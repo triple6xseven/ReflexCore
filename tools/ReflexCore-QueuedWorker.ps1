@@ -18,6 +18,7 @@ try {
     if($file.Length -gt 256 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid queue claim'}
     $lines=[IO.File]::ReadAllLines($claim)
     if($lines.Count -ne 2 -or $lines[0] -cnotin 'RUN','REVIEW' -or $lines[1] -cnotmatch '^[a-zA-Z0-9_-]{1,70}\.ps1$'){throw 'Invalid queue manifest'}
+    if($lines[1] -cne $env:REFLEXCORE_CLAIM_SCRIPT){throw 'The claimed task changed before execution'}
     $script=Join-Path (Join-Path $root 'tasks') $lines[1]
     if((Get-Item -LiteralPath $script).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Invalid task link'}
     $env:REFLEXCORE_QUEUE_MANIFEST=$Manifest

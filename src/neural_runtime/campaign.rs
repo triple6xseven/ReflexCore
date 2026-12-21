@@ -1,4 +1,6 @@
 //! Durable, process-independent reservation accounting for the checkpoint-two pilot.
+pub(crate) mod console;
+
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
 use std::{path::Path, time::Duration};
@@ -75,6 +77,56 @@ impl Plan {
 
 pub(crate) struct Ledger(Connection);
 
+/// Read-only qualification checks never create a database or infer a terminal
+/// result from a reservation. The optional connection represents missing history.
+pub(super) struct ReadEvidence(Option<Connection>);
+
+impl ReadEvidence {
+    pub(super) fn host() -> Result<Self> {
+        Self::open(&ledger_root()?.join("campaign-v2.sqlite"))
+    }
+
+    fn open(path: &Path) -> Result<Self> {
+        if !path.try_exists()? {
+            return Ok(Self(None));
+        }
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        db.busy_timeout(Duration::from_millis(250))?;
+        db.execute_batch("BEGIN DEFERRED")?;
+        let installed = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='evaluation_receipt')",
+            [], |r| r.get::<_, bool>(0),
+        )?;
+        Ok(Self(installed.then_some(db)))
+    }
+
+    pub(super) fn confirmed(&self, study: &str, attempt: u64, profile: &str, sha: &str) -> Result<bool> {
+        let Some(db) = &self.0 else { return Ok(false); };
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM attempt a JOIN evaluation_receipt e ON e.attempt=a.id
+                WHERE a.id=?1 AND a.campaign=?2 AND a.profile=?3 AND a.status='ended'
+                AND a.generations=1 AND e.sha256=?4)",
+            params![i64::try_from(attempt)?,study,profile,sha], |r| r.get(0),
+        )?)
+    }
+}
+
+fn ledger_root() -> Result<std::path::PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").ok_or("per-user runtime root unavailable")?;
+    Ok(std::path::PathBuf::from(local).join("ReflexCore").join("neural-runtime"))
+}
+
+#[derive(Debug)]
+pub(crate) struct HostPressure;
+
+impl std::fmt::Display for HostPressure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("provider admission deferred under measured host pressure")
+    }
+}
+
+impl std::error::Error for HostPressure {}
+
 /// The short SQLite transaction is complete before control returns to a caller.
 pub(crate) struct SharedRequest {
     ledger: Ledger,
@@ -93,7 +145,7 @@ impl SharedRequest {
         }
         let sampled=super::owned::headroom()?;
         if sampled.available < 768*1024*1024 || sampled.commit < 1024*1024*1024 {
-            return Err("provider admission deferred under measured host pressure".into());
+            return Err(HostPressure.into());
         }
         let ledger = Ledger::host()?;
         Self::begin_in(ledger, client, model)
@@ -103,6 +155,10 @@ impl SharedRequest {
         let tx = ledger
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // A new explicit client request may clear an interrupted console
+        // readback only when its original child proved the POST had ended.
+        // This transaction cannot replay the old request or charge a campaign.
+        console::reconcile(&tx, None)?;
         // Completed non-campaign requests have no historical spending authority.
         tx.execute(
             "DELETE FROM attempt WHERE campaign='local-provider' AND status='ended'",
@@ -132,19 +188,23 @@ impl SharedRequest {
     }
 }
 
+fn terminal_ack(mut input: impl std::io::Read) -> bool {
+    // Some .NET Framework writers prepend a UTF-8 preamble to the pipe.
+    matches!(console::first_byte(&mut input), Ok(b'1'))
+}
+
 /// A private pipe belongs to one cooperating client. EOF or a malformed
 /// acknowledgement leaves the endpoint unavailable for subsequent heavy work.
 pub(crate) fn shared_pipe(client: &str, model: &str) -> Result<()> {
-    use std::io::{Read, Write};
-    if !matches!(client, "vision" | "console") {
+    use std::io::Write;
+    if !matches!(client, "vision" | "console" | "shared-control" | "benchmark") {
         return Err("unsupported client".into());
     }
     let request = SharedRequest::begin(client, model)?;
     let mut out = std::io::stdout().lock();
     writeln!(out, "reserved")?;
     out.flush()?;
-    let mut ack = [0; 1];
-    let ended = std::io::stdin().read_exact(&mut ack).is_ok() && ack == [b'1'];
+    let ended = terminal_ack(std::io::stdin().lock());
     request.close(ended)
 }
 
@@ -158,25 +218,24 @@ pub(crate) fn recover() -> Result<()> {
 
 pub(crate) fn status() -> Result<()> {
     let ledger = Ledger::host()?;
-    let mut statement=ledger.0.prepare("SELECT bucket,COUNT(*),SUM(seconds),SUM(generations),SUM(updates),SUM(microbatches) FROM attempt WHERE campaign=?1 GROUP BY bucket ORDER BY bucket")?;
+    let snapshot = ledger.0.unchecked_transaction()?;
+    let mut statement=snapshot.prepare("SELECT bucket,COUNT(*),SUM(seconds),SUM(generations),SUM(updates),SUM(microbatches) FROM attempt WHERE campaign=?1 GROUP BY bucket ORDER BY bucket")?;
     let charges=statement.query_map([CAMPAIGN],|r|Ok(serde_json::json!({"bucket":r.get::<_,String>(0)?,
         "attempts":r.get::<_,i64>(1)?,"charged_seconds":r.get::<_,i64>(2)?,"generations":r.get::<_,i64>(3)?,
         "charged_updates":r.get::<_,i64>(4)?,"charged_microbatches":r.get::<_,i64>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    println!(
-        "{}",
-        serde_json::json!({"campaign":CAMPAIGN,"active":ledger.active()?,"charges":charges})
-    );
+    drop(statement);
+    let status = serde_json::json!({
+        "campaign": CAMPAIGN, "active": ledger.active()?, "provider": console::status(&ledger)?,
+        "charges": charges,
+    });
+    snapshot.commit()?;
+    println!("{status}");
     Ok(())
 }
 
 impl Ledger {
     pub(super) fn host() -> Result<Self> {
-        let local = std::env::var_os("LOCALAPPDATA").ok_or("per-user runtime root unavailable")?;
-        Self::open(
-            &std::path::PathBuf::from(local)
-                .join("ReflexCore")
-                .join("neural-runtime"),
-        )
+        Self::open(&ledger_root()?)
     }
 
     pub(crate) fn open(root: &Path) -> Result<Self> {
@@ -188,7 +247,10 @@ impl Ledger {
             id INTEGER PRIMARY KEY, bucket TEXT NOT NULL DEFAULT 'outside', campaign TEXT NOT NULL, profile TEXT NOT NULL, recipe TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('reserved','unknown','ended')),
             seconds INTEGER NOT NULL, generations INTEGER NOT NULL, updates INTEGER NOT NULL, microbatches INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS console_completion(
+            attempt INTEGER PRIMARY KEY, model TEXT NOT NULL, ticket TEXT NOT NULL UNIQUE CHECK(length(ticket)=32));
             CREATE TABLE IF NOT EXISTS owned_job(attempt INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, pid INTEGER NOT NULL, created INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS evaluation_receipt(attempt INTEGER PRIMARY KEY, sha256 TEXT NOT NULL CHECK(length(sha256)=64));
             CREATE UNIQUE INDEX IF NOT EXISTS heavy_slot ON attempt((1)) WHERE status != 'ended';")?;
         Ok(Self(db))
     }
@@ -230,8 +292,7 @@ impl Ledger {
             let fits: bool = tx.query_row(
             "SELECT COALESCE(SUM(seconds),0)+?2<=?6
         AND COALESCE(SUM(generations),0)+?3<=?7 AND COALESCE(SUM(updates),0)+?4<=?8
-        AND COALESCE(SUM(microbatches),0)+?5<=?9 FROM attempt WHERE (campaign=?1 OR (?10 IS NULL AND campaign='intent-repair-v3'))
-                 AND (?10 IS NULL OR bucket=?10)",
+        AND COALESCE(SUM(microbatches),0)+?5<=?9 FROM attempt WHERE campaign=?1 AND (?10 IS NULL OR bucket=?10)",
             params![
                 CAMPAIGN,
                 amount.seconds,
@@ -262,47 +323,6 @@ impl Ledger {
         Ok(id)
     }
 
-    pub(super) fn reserve_followup_sanity(
-        &mut self,
-        owner: &crate::uia_actions::session::ModelOwner,
-        profile: &str,
-        recipe: &str,
-        amount: Units,
-    ) -> Result<i64> {
-        const STUDY: &str = "intent-repair-v3";
-        const FINAL: Units = Units { seconds: 2360, generations: 244, updates: 0, microbatches: 0 };
-        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if tx.query_row("SELECT EXISTS(SELECT 1 FROM attempt WHERE campaign=?1)", [STUDY], |r| r.get::<_, bool>(0))? {
-            return Err("follow-up sanity allocation already used".into());
-        }
-        let fits: bool = tx.query_row(
-            "SELECT COALESCE(SUM(seconds),0)+?1<=?5
-             AND COALESCE(SUM(generations),0)+?2<=?6
-             AND COALESCE(SUM(updates),0)+?3<=?7
-             AND COALESCE(SUM(microbatches),0)+?4<=?8
-             FROM attempt WHERE campaign IN (?9,?10)",
-            params![amount.seconds+FINAL.seconds,amount.generations+FINAL.generations,amount.updates,
-                amount.microbatches,CEILING.seconds,CEILING.generations,CEILING.updates,CEILING.microbatches,
-                CAMPAIGN,STUDY], |r| r.get(0)
-        )?;
-        if !fits {
-            return Err("cumulative allowance or final reserve exceeded".into());
-        }
-        tx.execute(
-            "INSERT INTO attempt(bucket,campaign,profile,recipe,status,seconds,generations,updates,microbatches)
-             VALUES('sanity',?1,?2,?3,'reserved',?4,?5,?6,?7)",
-            params![STUDY,profile,recipe,amount.seconds,amount.generations,amount.updates,amount.microbatches],
-        )?;
-        let id = tx.last_insert_rowid();
-        tx.execute("INSERT INTO owned_job VALUES(?1,?2,?3,?4)",
-            params![id,owner.job_name,owner.pid,i64::try_from(owner.created)?])?;
-        // Reserve the entire forward diagnostic allowance conservatively even on interruption.
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS forward_diagnostic (attempt INTEGER PRIMARY KEY, evaluations INTEGER NOT NULL CHECK(evaluations BETWEEN 1 AND 24))")?;
-        tx.execute("INSERT INTO forward_diagnostic VALUES(?1,12)",[id])?;
-        tx.commit()?;
-        Ok(id)
-    }
-
     pub(super) fn recover_owned(&mut self) -> Result<bool> {
         let tx = self
             .0
@@ -326,12 +346,32 @@ impl Ledger {
 
     // Only the owning supervisor may call this after witnessing terminal exit.
     pub(crate) fn finish(&mut self, id: i64, observed: Units) -> Result<()> {
-        let changed=self.0.execute("UPDATE attempt SET status='ended',seconds=?2,generations=?3,updates=?4,microbatches=?5
+        self.finish_with_receipt(id, observed, None)
+    }
+
+    pub(super) fn finish_with_receipt(
+        &mut self,
+        id: i64,
+        observed: Units,
+        receipt: Option<&str>,
+    ) -> Result<()> {
+        if let Some(sha) = receipt {
+            if observed.generations != 1 || sha.len() != 64
+                || !sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err("invalid evaluation receipt identity".into());
+            }
+        }
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute("UPDATE attempt SET status='ended',seconds=?2,generations=?3,updates=?4,microbatches=?5
          WHERE id=?1 AND status='reserved' AND generations>=?3 AND updates>=?4 AND microbatches>=?5",
-         params![id,observed.seconds,observed.generations,observed.updates,observed.microbatches])?;
-        if changed != 1 {
+         params![id,observed.seconds,observed.generations,observed.updates,observed.microbatches])? != 1 {
             return Err("invalid or duplicate terminal accounting".into());
         }
+        if let Some(sha) = receipt {
+            tx.execute("INSERT INTO evaluation_receipt VALUES(?1,?2)", params![id,sha])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -361,6 +401,41 @@ impl Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_terminal_evidence_survives_reopen_without_accepting_pending_or_altered_rows() {
+        let root = std::env::temp_dir().join(crate::task_integrity::run_id());
+        let path = root.join("campaign-v2.sqlite");
+        assert!(!ReadEvidence::open(&path).unwrap().confirmed(CAMPAIGN, 1, "", "").unwrap());
+        assert!(!path.exists());
+        let mut ledger = Ledger::open(&root).unwrap();
+        let profile = "a".repeat(64);
+        let receipt = "b".repeat(64);
+        let amount = Units { seconds: 1, generations: 1, updates: 0, microbatches: 0 };
+        let id = ledger.reserve(None, "protocol", &profile, &profile, amount, CEILING).unwrap();
+        let pending = ReadEvidence::open(&path).unwrap();
+        assert!(!pending.confirmed(CAMPAIGN, id as u64, &profile, &receipt).unwrap());
+        ledger.finish_with_receipt(id, amount, Some(&receipt)).unwrap();
+        assert!(!pending.confirmed(CAMPAIGN, id as u64, &profile, &receipt).unwrap());
+        drop((pending, ledger));
+        let reopened = ReadEvidence::open(&path).unwrap();
+        assert!(reopened.confirmed(CAMPAIGN, id as u64, &profile, &receipt).unwrap());
+        assert!(!reopened.confirmed("foreign", id as u64, &profile, &receipt).unwrap());
+        assert!(!reopened.confirmed(CAMPAIGN, id as u64, &receipt, &receipt).unwrap());
+        assert!(!reopened.confirmed(CAMPAIGN, id as u64, &profile, &profile).unwrap());
+        drop(reopened);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exact_ack_accepts_an_eager_utf8_preamble_but_not_partial_or_wrong_bytes() {
+        for ack in [b"1".as_slice(), b"\xef\xbb\xbf1"] {
+            assert!(terminal_ack(ack));
+        }
+        for ack in [b"".as_slice(), b"\xef", b"\xef\xbb\xbf", b"\xef\xbb\xbf0", b"0", b" 1"] {
+            assert!(!terminal_ack(ack));
+        }
+    }
+
     #[test]
     fn budgets_survive_recipes_and_unknown_termination() {
         let root = std::env::temp_dir().join(crate::task_integrity::run_id());

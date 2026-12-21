@@ -399,7 +399,9 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
     let event = match (action.as_str(), rest) {
         ("status" | "resume", []) => None,
         ("resume", [id, cursor])
-            if engineering_memory::valid_topic(id) && parse_cursor(cursor).is_some() =>
+            if engineering_memory::valid_topic(id)
+                && parse_cursor(cursor)
+                    .is_some_and(|(_, index)| index < 10 || (session == "auto" && !hook)) =>
         {
             None
         }
@@ -793,6 +795,29 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
         packet["snapshot"] = json!(snapshot);
         if let Some((expected, index)) = rest.get(1).and_then(|cursor| parse_cursor(cursor)) {
             let fresh = expected == snapshot;
+            if index == 10 {
+                if let Some(task) = task.as_ref().filter(|_| fresh) {
+                    let batch = json!({
+                        "v":3, "state":"detail_batch", "snapshot":snapshot,
+                        "task_detail":task.task, "evidence":pages
+                    })
+                    .to_string();
+                    if batch.len() <= 98_304 {
+                        println!("{batch}");
+                        return Ok(());
+                    }
+                    emit(
+                        json!({"v":3,"state":"detail_batch_too_large","snapshot":snapshot}),
+                        hook,
+                    );
+                } else {
+                    emit(
+                        json!({"v":3,"state":"stale_or_invalid_cursor","snapshot":snapshot}),
+                        hook,
+                    );
+                }
+                return Ok(());
+            }
             let evidence = if fresh && index < 9 {
                 pages.get(index)
             } else {
@@ -839,6 +864,16 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
                 "required_evidence_needs_review"
             });
             compact_packet(&mut packet, 2950);
+            if auto && !hook && rest.len() == 1 && task.is_some() {
+                // Add the optional cursor only when it fits. The normal
+                // compaction policy and all existing summary fields stay intact.
+                const DETAIL_BATCH_FIELD: &str = "detail_batch_cursor";
+                let cursor = format!("{snapshot}.10");
+                // Field name and value quotes, the colon, and the comma.
+                if packet.to_string().len() + DETAIL_BATCH_FIELD.len() + cursor.len() + 6 <= 2950 {
+                    packet[DETAIL_BATCH_FIELD] = json!(cursor);
+                }
+            }
             emit(packet, hook);
         }
         return Ok(());
@@ -856,7 +891,7 @@ fn parse_cursor(cursor: &str) -> Option<(&str, usize)> {
         || !revision
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        || index.len() != 1
+        || (index.len() != 1 && index != "10")
     {
         return None;
     }

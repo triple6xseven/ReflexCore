@@ -2,6 +2,474 @@
   "schema": 1,
   "records": [
     {
+      "id": "visible-limit-note-01",
+      "component": "universal",
+      "topic": "visible-limit-note",
+      "kind": "contract",
+      "statement": "Bind a visible reset to a stable foreground observation or use the separately enabled account-bound usage response. Prepare both available periods together, recheck cancellation and confirm the published note.",
+      "rationale": "An optical shortcut can miss a hidden tooltip. A manual usage read can provide the reset without hovering. A display name alone cannot distinguish accounts and a managed-task cache cannot establish the active identity.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "57bf3bb126e5e2a431d1f17dd60edcea2bfb0a73",
+      "dependencies": [
+        "ui/WindowTextReader.cs",
+        "ui/CodexResetReader.cs",
+        "ui/CodexNote.cs",
+        "src/world/visual/labels.rs",
+        "tools/ReflexVision-WindowSession.cs"
+      ],
+      "created": "2026-12-19",
+      "validated": "2026-12-20"
+    },
+    {
+      "id": "scout-meter-timing-01",
+      "component": "universal",
+      "topic": "scout-meter-timing",
+      "kind": "contract",
+      "statement": "Freeze both waits when the same slot falls again. Score the first later repeated meter increase against two seconds and the last observed wait. Keep incomplete intervals out of the comparison.",
+      "rationale": "A fast rise may precede any reserve suggestion. The first rise is timing evidence only. Preserve the existing reserve rule until a separate evaluation justifies a change.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "06a6516c5af5162c397f44ed6947b368813e8e92",
+      "dependencies": [
+        "src/world/visual/field_slots.rs",
+        "src/world/visual/field_context.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "tasks/Test-StrategyGames.ps1",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-17",
+      "validated": "2026-12-17"
+    },
+    {
+      "id": "village-final-total-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "defect",
+      "statement": "A missed result must stay out of timing comparisons. Match green final digits independently of the live meter and require the complete return control.",
+      "rationale": "At 18% a narrow window distorted the percent sign and both button crops missed a word. Read the source grid from the same observation. Never merge words across crops or use the meter as the final value.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "c0cb02e8e152abf2421264480fa6a77e9637c50b",
+      "dependencies": [
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
+      "id": "village-reserve-clock-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "defect",
+      "statement": "Keep the UTC stop threshold in script scope. The damage meter at reserve release belongs to the decision function.",
+      "rationale": "PowerShell looked up a local percentage in the caller and treated an old stop signal as current. Exercise Check-Stop inside Read-PushWindow with both older and newer timestamps.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "23585807c6b27d42115ce06528e8eeafdb1fd07e",
+      "dependencies": [
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
+      "id": "village-boundary-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "defect",
+      "statement": "A narrow field can yield a complete plan. Before widening, give the reader three stable views. Require coherent geometry in every quadrant when only one outer edge is supported. Preserve the measured extrema and check the same route again before accepting it.",
+      "rationale": "Scenery spoiled three extremes on one private field. Lowering the vote threshold counted an outlier. Green terrain also looked like two deployed cards. Clip that region only at a unique full-width divider. Replay recovered a plan but cannot establish a legal landing.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "0c52c0f770dafab3c312144b6ec10b50dd67bf57",
+      "dependencies": [
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md",
+        "docs/BENCHMARKS.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
+      "id": "village-cleanup-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "decision",
+      "statement": "Recheck each of the last two archers against current motion on a sealed entry. A recent advance can resolve a close choice. Exclude overlapping approaches after a retreat and hold both orders after a hero dispatch with no confirmed health bar.",
+      "rationale": "The second landing can differ from the first. Recheck the selected card and count with the field. A count change supports consumption only. An unresolved order never permits a retry. A skin does not identify a hero or ability.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "ee5a2c1b2b3dd147b1d1cd6c246716c4e93c4ca5",
+      "dependencies": [
+        "ui/GameXProfile.cs",
+        "ui/VillageContract.cs",
+        "ui/VillageRecord.cs",
+        "tasks/Test-StrategyGames.ps1",
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
+      "id": "village-hero-decision-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "decision",
+      "statement": "After support, a rising approach can change entry before hero selection. After one brief burst at the edge, require three new matching views of a deeper group and a fresh meter reading. Selection locks the route.",
+      "rationale": "One frame can show a transient burst. Earlier votes cannot carry over. A second burst, an uncertain card or an ambiguous health strip vetoes placement. Skins cannot establish identity or equipment and selecting twice might spend an ability.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "95ec33054829bc8c9e2e6a55e486e71468c2d733",
+      "dependencies": [
+        "ui/GameXProfile.cs",
+        "ui/VillageContract.cs",
+        "ui/VillageRecord.cs",
+        "ui/GameXView.cs",
+        "tasks/Test-StrategyGames.ps1",
+        "tasks/Test-VillageObservations.ps1",
+        "docs/PROJECT-ORACLE.md"
+      ],
+      "created": "2026-12-20",
+      "validated": "2026-12-20"
+    },
+    {
+      "id": "strategy-games-results-01",
+      "component": "universal",
+      "topic": "strategy-observation",
+      "kind": "contract",
+      "statement": "Keep the Strategy Games private profile separate from Oracle observation. Render the complete coarse field map for one request and preserve a live reading separately from an independently observed final result.",
+      "rationale": "A result panel can be missed after a takeover. The last visible score can understate progress, and a practice list can disagree with the final panel. Only a complete, matching terminal receipt and clean exit can publish a final. Never infer server-side unlocks or restart a stopped attempt.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "28050066d2bfcaad048f6c4229c0aeb4bd144c3b",
+      "dependencies": [
+        "ui/GameXProfile.cs",
+        "ui/GameXView.cs",
+        "ui/PracticeRecord.cs",
+        "tasks/Test-StrategyGames.ps1"
+      ],
+      "created": "2026-12-15",
+      "validated": "2026-12-15"
+    },
+    {
+      "id": "oracle-focus-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Let one local request propose one field from a frozen review. Withdraw the suggestion on owner loss, changed bindings or a capture gap. Only emphasize a number after a newer matching observation. A proposal grants no interaction authority.",
+      "rationale": "Repeated adjacent labels can share an anchor. Reject the entire ambiguous choice list while preserving ordinary text. A cancelled client does not prove that the local provider finished. Preserve the request guard until settlement is known.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "542f2a565c77384c414bf2a527ef244d7ada344c",
+      "dependencies": [
+        "src/neural_runtime/ollama/managed.rs",
+        "src/world/tracking/reconcile/planning/fields.rs",
+        "src/world/visual/spatial.rs",
+        "ui/NativeRequest.cs",
+        "ui/OracleFieldReview.cs",
+        "ui/OracleFocus.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "oracle-counters-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Use a separate reader mode for tentative bright counters. Reject split labels and detached digits at projection. An unchanged number behind a modal prompt cannot establish continuity or authorize an action.",
+      "rationale": "Removing ambiguous regions before packing the OCR image changed unrelated readings. A generated font test also exposed an incorrect digit despite the grammar. Measure precision and omissions separately. Return to ordinary text for interruption cues.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "11ec1331ecd1b8c8414c088e0205ca9ab44c2bfb",
+      "dependencies": [
+        "src/world/visual/counters.rs",
+        "src/world/visual/labels.rs",
+        "src/world/visual/spatial.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "oracle-layout-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Project OCR corners into capture space before matching. Link only fresh unambiguous text in the same generation. Preserve the difference between tentative word matches, historical observations and authority to act.",
+      "rationale": "Matching recognition results missed a blank Studio overlay. Generated text returned a 4.5 degree angle. Measure independent ink coverage and clear links across partial readings, interruptions, changed geometry and observation gaps.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "d426e9600fbbd3ec4516bbec4556fd7b545eb14c",
+      "dependencies": [
+        "src/world/visual/labels.rs",
+        "src/world/visual/spatial.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleLayout.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "oracle-local-ocr-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Project Oracle reads optional text on a single bounded stream to the native World State reader. Accept only current labels from the selected session and generation. Retain the capture clock and check unchanged pixels before presenting each box.",
+      "rationale": "An OCR label can be wrong even if its geometry is correct. The 650 ms clock starts at capture and does not restart when text arrives. Keep readback separate from control, authority and verified facts.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "7836255c5c490755e239cdddaed85bd6f9508eeb",
+      "dependencies": [
+        "src/world/visual/labels.rs",
+        "src/world/visual.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "oracle-selected-observation-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Share Studio presentation between Oracle and ReflexVision. Bind one subscription and bitmap to each selected window session. Check client size for Oracle and retire queued work before releasing the helper.",
+      "rationale": "Reset and resize may precede either a fresh generation or a closed stream. Check both recovery and loss. Each viewer retains its own lifetime, source picker and authority. An observation cannot authorize input.",
+      "reference": "docs/PROJECT-ORACLE.md",
+      "commit": "b92a3607537387db62412f621ba3a7559e3ddee1",
+      "dependencies": [
+        "ui/ObservationWindows.cs",
+        "ui/OracleView.cs",
+        "ui/LocalPlayVision.cs",
+        "ui/VisionPreview.cs",
+        "ui/VisionPreview.Events.cs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tasks/vision/Lifecycle.cs",
+        "tasks/OracleObservationFixture.cs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-20"
+    },
+    {
+      "id": "vision-repaint-watermark-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "A refused frame must not advance the accepted timestamp or generation. A Windows fixture may repaint once within its original deadline. The consumer must still verify freshness and owner identity.",
+      "rationale": "A later current frame passed after an invalid timestamp. The Windows visual fixture also observed a changed frame and refreshed World State. This does not explain the origin of the earlier clock discrepancy.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "815b6d66e0053102824a7ee7b5bcf3d659c87dab",
+      "dependencies": [
+        "src/world/visual.rs",
+        "src/bin/reflex-vision-capture/wgc.rs"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "focused-transport-phases-01",
+      "component": "universal",
+      "topic": "focused-transport-reliability",
+      "kind": "experiment",
+      "statement": "Windows tests separate delayed startup from a stalled generation and cancellation after receipt. Mock connections have shutdown bounds. Test slot wait is separate from the child request deadline.",
+      "rationale": "Collect elapsed times through child exit and output readback. The original hosted timeout has no phase timestamps. These fixtures do not measure model inference or justify changes to production limits.",
+      "reference": "docs/COGNITIVE-ROUTER.md",
+      "commit": "815b6d66e0053102824a7ee7b5bcf3d659c87dab",
+      "dependencies": [
+        "src/world/tracking/reconcile/planning/focused.rs",
+        "src/world/tracking/reconcile/planning/focused_fixture.rs",
+        "src/world/tracking/reconcile/planning/focused_transport.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "semantic-shelf-preview-01",
+      "component": "universal",
+      "topic": "semantic-shelf-preview",
+      "kind": "contract",
+      "statement": "Selection preview proposes an operation only. One WebP transferred from Shelf and explicit Batch options bind the source and destination. Conversion requires a separate click and fresh proof.",
+      "rationale": "Do not infer file authority from text, a picker input or a current browser tab. Reject a changed selection, missing owner or occupied target. Keep the original folder protocol folder-only.",
+      "reference": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+      "commit": "35bee2e8fc0e23b6f0f0f183cbf41bc30bac95e5",
+      "dependencies": [
+        "src/skill_registry/semantic.rs",
+        "ui/AgentFolderCheck.cs",
+        "ui/ReflexBatch.cs",
+        "ui/BatchShelf.cs",
+        "src/batch.rs",
+        "src/batch/shelf/inventory.rs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "subject-match-cancellation-01",
+      "component": "universal",
+      "topic": "subject-match-cancellation",
+      "kind": "regression",
+      "statement": "Studio Stop cancels local subject matching and suppresses late results. The native cache checks owner loss after serialization and before atomic publication. Confirm worker exit before retry.",
+      "rationale": "The original header Stop allowed a match and an optional vector write. A completed cache commit can precede cancellation. Do not equate dismissal, owner EOF, timeout and confirmed exit.",
+      "reference": "docs/CHROME-LOCAL-PAGE.md",
+      "commit": "182e775fc1c3118eafa024b136daa51166a69731",
+      "dependencies": [
+        "ui/BrowserMediaSubjects.cs",
+        "ui/StudioWindow.cs",
+        "src/browser_media/journal.rs",
+        "src/browser_media/queue/subjects.rs",
+        "ui/BrowserImage.cs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "vision-frame-lifecycle-01",
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "kind": "contract",
+      "statement": "Offer the latest eligible frame to Studio without holding the capture reader lock during a UI callback. Validate identity, time and geometry independently. Retire the exact detector worker before a bounded retry.",
+      "rationale": "A presentation can retain an unchanged image without fresh evidence. Timer and event measurements have different boundaries. Keep future timestamps rejected and report unconfirmed retirement.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "be1d6710eb5d237edee473a4268dbc435a2f3de0",
+      "dependencies": [
+        "src/bin/reflex-vision-capture/wgc.rs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tools/ReflexVision-PersonSession.cs",
+        "ui/VisionFrameDispatch.cs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "webp-profile-previews-01",
+      "component": "universal",
+      "topic": "webp-profile-previews",
+      "kind": "contract",
+      "statement": "Queue and Shelf may sample the coded channels of a static WebP with one declared ICCP chunk. The original, its identity and its digest remain unchanged. The PNG converter refuses profiled inputs.",
+      "rationale": "An installed Chrome 158 witness saved the original 3840 x 2160 canvas but its thumbnail failed. The same generated VP8 payload without the ICCP container passed. A preview is not a color-managed export.",
+      "reference": "docs/CHROME-LOCAL-PAGE.md",
+      "commit": "1050b2bbe0960eed7ee36fe342d9237e04d640c0",
+      "dependencies": [
+        "src/batch.rs",
+        "src/batch/shelf/inventory/thumbnail.rs",
+        "tasks/MediaUhdFixture.mjs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "semantic-folder-discovery-01",
+      "component": "universal",
+      "topic": "semantic-folder-discovery",
+      "kind": "contract",
+      "statement": "A whole registered phrase proposes a single read-only folder check. Preview accepts no folder. The selected-folder worker re-resolves the phrase and checks skill, version and verifier before pinning files.",
+      "rationale": "Aliases cannot grant a capability. A changed inventory invalidates the outcome. Every tied maximum is retained and equal lengths alone cannot establish duplicate content.",
+      "reference": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+      "commit": "f9f1a6b2597a16cdbcccb1dd731f6f2951fc9881",
+      "dependencies": [
+        "src/skill_registry/semantic.rs",
+        "src/handoff/owned_agent/inspection.rs",
+        "ui/AgentFolderCheck.cs",
+        "ui/FolderWorker.cs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "media-pixel-approval-01",
+      "component": "universal",
+      "topic": "media-pixel-approval",
+      "kind": "contract",
+      "statement": "Apply the original watch pixel limit before queue admission, including after a reconnect. Only a new approval may raise a legacy watch above 8,000,000 pixels.",
+      "rationale": "Codec capacity and page consent have separate lifetimes. A missing UHD flag must keep its historical meaning even if a newer decoder accepts larger inputs.",
+      "reference": "docs/CHROME-LOCAL-PAGE.md",
+      "commit": "911bde2c2380689fdb0aa70174c474bce48f7ba5",
+      "dependencies": [
+        "src/browser_media/queue/automatic.rs",
+        "src/browser_media/photo.rs",
+        "browser/chrome/png-watch.js",
+        "ui/BrowserMediaRule.cs"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "console-end-witness-01",
+      "component": "universal",
+      "topic": "focused-terminal-and-usefulness-evidence",
+      "kind": "contract",
+      "statement": "A Model Console client keeps its native reservation through readback. Only the original child may witness a bounded terminal response for the admitted model. A matching ticket can settle that interrupted zero-debit exchange once. Preserve unwitnessed holds and never infer residency from completion.",
+      "rationale": "Two Windows installation roots shared Stop and Load ownership. Two interrupted readbacks made exactly two POSTs. SQLite may reuse numeric row IDs, so a stale ticket must fail even for the same model. The fixed text test also requires admission before HTTP.",
+      "reference": "docs/NEURAL-MANAGED-EXECUTION.md",
+      "commit": "0022c97d0adcf3186bc57e6f16bc2a8532de6619",
+      "dependencies": ["src/neural_runtime/campaign/console.rs", "src/neural_runtime/campaign.rs", "tools/ReflexCore-Models.ps1", "tools/ReflexCore-NeuralReservation.ps1", "tools/ReflexCore-SharedProvider.cs", "tools/Benchmark-ReflexQwen.ps1", "tests/managed_console.py", "tests/shared_provider.py"],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "focused-terminal-02",
+      "component": "universal",
+      "topic": "focused-terminal-and-usefulness-evidence",
+      "kind": "contract",
+      "statement": "Record the exact complete Focused provider witness before applying cancellation to proposal admission.",
+      "rationale": "A trustworthy terminal reply may release only its own reservation. Cancellation still suppresses the proposal. Missing or ambiguous evidence remains unresolved.",
+      "reference": "docs/NEURAL-MANAGED-EXECUTION.md",
+      "commit": "68776492e20e98ecefe5fe44b313b790de73f48c",
+      "dependencies": [
+        "src/neural_runtime/ollama.rs",
+        "src/world/tracking/reconcile/planning/focused.rs"
+      ],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
+      "id": "desktop-witness-selection-01",
+      "component": "universal",
+      "topic": "focused-terminal-and-usefulness-evidence",
+      "kind": "experiment",
+      "statement": "On eight frozen read-only synthetic witness decisions, the native ranking passed all cases. Qwen added no verified outcomes. Compact context saved tokens and missed one priority.",
+      "rationale": "When typed ownership, freshness and ranking suffice, the model consumes extra time without improving the independent readback. The fixture provides no case for changing production routing.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "7deebb8f2104194f4f4358bed655bf7c70413b2f",
+      "dependencies": [
+        "docs/BENCHMARKS.md",
+        "src/neural_runtime/campaign.rs"
+      ],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
+      "id": "engineering-hypotheses-01",
+      "component": "universal",
+      "topic": "engineering-evidence",
+      "kind": "contract",
+      "statement": "Treat external and internal designs as hypotheses. Consequential changes need a demonstrated need, known callers, bounded authority, independent verification, compatible behavior and a reversible path.",
+      "rationale": "An independently verified effect can expose attribution errors that a green test or an identical payload misses. Compare simpler deterministic routes before granting inference a role.",
+      "reference": "AGENTS.md",
+      "commit": "2a68119b2934b119724a939a87512e7bfd12e57b",
+      "dependencies": [
+        "AGENTS.md",
+        "docs/audit/FINDINGS.json",
+        "docs/COGNITIVE-ROUTER.md"
+      ],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
+      "id": "focused-transport-timeout-01",
+      "component": "universal",
+      "topic": "focused-transport-reliability",
+      "kind": "experiment",
+      "statement": "Windows push run 47182069194 attempt 1 hit timeouts in three legacy Focused loopback fixtures. The same SHA passed the Rust step on retry.",
+      "rationale": "The fixtures share a parent deadline for PowerShell startup and mock I/O. Logs do not isolate the delayed phase. Add bounded fixture instrumentation before drawing conclusions about product transport.",
+      "reference": "docs/COGNITIVE-ROUTER.md",
+      "commit": "dcf0bb062852f9738c2b216fac97ce388d7e1d5c",
+      "dependencies": ["src/world/tracking/reconcile/planning/focused.rs", "src/world/tracking/reconcile/planning/focused_transport.ps1"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
       "id": "verified-copy-contract-01",
       "component": "universal",
       "topic": "verified-artifact",
@@ -31,6 +499,25 @@
       ],
       "created": "2026-11-28",
       "validated": "2026-11-28"
+    },
+    {
+      "id": "phase-c-copy-check-01",
+      "component": "universal",
+      "topic": "phase-c-queue",
+      "kind": "contract",
+      "statement": "For an interrupted approved text composition, preserve the worker result separately. Check each prepared output against its exact request, attempt, ordinal, Windows identity and bytes. Never replay a write based on an observation.",
+      "rationale": "A worker can stop before its completion receipt. Flush the identity before publication and check the destination on restart. A prepared copy may never have reached that name. A same-byte replacement is a different object. Preserve the first observation if the tray stops during recovery.",
+      "reference": "docs/QUEUE.md",
+      "commit": "1db7c3679163f442255e922b709f39896f0380eb",
+      "dependencies": [
+        "src/skill_registry/composition.rs",
+        "tools/ReflexCore-Queue.cs",
+        "tools/ReflexCore-ExtensionRename.cs",
+        "tools/ReflexCore-Tray.cs",
+        "tasks/Test-Handoff.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
     },
     {
       "id": "phase-c-queue-01",
@@ -147,6 +634,19 @@
       ],
       "created": "2026-11-29",
       "validated": "2026-11-29"
+    },
+    {
+      "id": "goal-flow-input-binding-01",
+      "component": "universal",
+      "topic": "skill-experience",
+      "kind": "contract",
+      "statement": "A Goal invocation pins a parsed Flow and its eligible effect-proof v2 hash together. Selected inputs pass preflight before dispatch. A partial UI tree cannot establish a unique action target.",
+      "rationale": "A generated Windows witness changed the second command between steps and restored its path on input. Reopening the path after dispatch cannot prove the executed identity. Route history grants no execution authority or transferable skill qualification.",
+      "reference": "docs/COGNITIVE-RUNTIME.md",
+      "commit": "895d71b52e06eb1ad16b153f5c2c0b1001f86147",
+      "dependencies": ["src/agent.rs", "src/agent_memory.rs", "src/flow.rs", "src/flow/input.rs", "src/uia_actions.rs", "tasks/Test-FlowAttribution.ps1"],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
     },
     {
       "id": "phase-e-compatible-experience-01",
@@ -352,6 +852,40 @@
       ],
       "created": "2026-11-30",
       "validated": "2026-11-30"
+    },
+    {
+      "id": "frozen-neural-evaluation-01",
+      "component": "universal",
+      "topic": "frozen-neural-evaluation",
+      "kind": "contract",
+      "statement": "Only exact terminal ledger witnesses can complete a frozen paired neural evaluation.",
+      "rationale": "Matched profiles, the first attempt and conservative denominators prevent stale, duplicate or unconfirmed evidence from becoming qualification.",
+      "reference": "docs/NEURAL-EVALUATION.md",
+      "commit": "0b4ab3b5ffab03309154fa05e5fb08a99d59d3f2",
+      "dependencies": [
+        "src/neural_runtime/evaluation.rs",
+        "src/neural_runtime/campaign.rs",
+        "docs/NEURAL-EVALUATION.md",
+        "src/neural_runtime/evaluation/tests.rs"
+      ],
+      "created": "2026-12-01",
+      "validated": "2026-12-01"
+    },
+    {
+      "id": "model-console-ownership-01",
+      "component": "universal",
+      "topic": "model-console-lifecycle",
+      "kind": "contract",
+      "statement": "Model Console holds lifecycle ownership through provider response, residency readback and lease publication.",
+      "rationale": "An expired watcher can otherwise unload a freshly loaded model. Stop records cancellation while unconfirmed completion retains the shared reservation.",
+      "reference": "docs/NEURAL-MANAGED-EXECUTION.md",
+      "commit": "3c3aa726b806bbf6974d06fb4b20982edd834350",
+      "dependencies": [
+        "tools/ReflexCore-Models.ps1",
+        "tools/ReflexCore-NeuralReservation.ps1"
+      ],
+      "created": "2026-12-01",
+      "validated": "2026-12-01"
     },
     {
       "id": "neural-intent-export-agreement-02",

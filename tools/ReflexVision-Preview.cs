@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -21,7 +21,7 @@ namespace ReflexCore.Vision
             catch (WaitHandleCannotBeOpenedException) { return false; }
         }
 
-        public static string Run(string project, int pid, long window, int width, bool cpu, int samples, bool fixture, string lobbyLease = null)
+        public static string Run(string project, int pid, long window, int width, bool cpu, int samples, bool fixture, string lobbyLease = null, bool desktopCompatibility = false, int previewFps = 15, int detectionFps = 5, bool streamView = false)
         {
             using (var mutex = new Mutex(false, @"Local\ReflexVisionPreview"))
             {
@@ -42,11 +42,10 @@ namespace ReflexCore.Vision
                             pid = Process.GetCurrentProcess().Id;
                             window = fixtureWindow.Handle.ToInt64();
                         }
-                        string relay = fixture || !String.IsNullOrEmpty(lobbyLease) ? null : Path.Combine(project, "data", "bridge", "reflexvision.json");
-                        using (var form = new PreviewWindow(pid, new IntPtr(window), width, cpu, samples, stop, relay, fixtureWindow, project))
+                        string relay = fixture || !desktopCompatibility || !String.IsNullOrEmpty(lobbyLease) ? null : Path.Combine(project, "data", "bridge", "reflexvision.json");
+                        using (var form = new PreviewWindow(pid, new IntPtr(window), width, cpu, samples, stop, relay, fixtureWindow, project, desktopCompatibility, previewFps, detectionFps, streamView, !String.IsNullOrEmpty(lobbyLease)))
                         {
                             form.LobbyLease = lobbyLease;
-                            if (!String.IsNullOrEmpty(lobbyLease)) form.StartLobbyDetector(project);
                             Application.Run(form);
                             return form.Report();
                         }
@@ -124,11 +123,6 @@ namespace ReflexCore.Vision
                 if (Marshal.ReadInt32(scaled.Pixels, (3 + 2) * 4) != 1)
                     throw new InvalidOperationException("CPU scale changed source-to-destination mapping.");
             }
-            var pixels = Enumerable.Repeat((byte)255, 100 * 100 * 4).ToArray();
-            PlayerDetector.MaskOverlay(pixels, 100, 100);
-            if (pixels[0] != 0 || pixels[(23 * 100 + 17) * 4] != 0 || pixels[92 * 100 * 4] != 0 ||
-                pixels[(23 * 100 + 18) * 4] != 255 || pixels[91 * 100 * 4] != 255)
-                throw new InvalidOperationException("Player radar/HUD mask changed the active scene.");
             string root=Path.Combine(Path.GetTempPath(),"ReflexVision-Stop-"+Guid.NewGuid().ToString("N"));
             string bridge=Path.Combine(root,"data","bridge");
             string relay=Path.Combine(bridge,"reflexvision.json");
@@ -149,7 +143,7 @@ namespace ReflexCore.Vision
                 File.Delete(signal);File.Delete(relay);File.Delete(relay+".next");
                 Directory.Delete(bridge);Directory.Delete(Path.Combine(root,"data"));Directory.Delete(root);
             }
-            return "ReflexVision self-test passed: tracker, radar/HUD mask, independent stop and emergency relay.";
+            return "ReflexVision self-test passed: tracker, independent stop and emergency relay.";
         }
     }
 
@@ -179,7 +173,7 @@ namespace ReflexCore.Vision
     {
         internal static readonly Color TrackColor = Color.FromArgb(203, 131, 255);
         internal Surface Frame;
-        internal readonly List<Track> Visible = new List<Track>();
+        internal new readonly List<Track> Visible = new List<Track>();
         internal Overlay() { DoubleBuffered = true; BackColor = Color.FromArgb(14, 20, 27); }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -197,7 +191,7 @@ namespace ReflexCore.Vision
                 Rectangle bounds = track.Object.Box;
                 float x = target.X + bounds.X * scale, y = target.Y + bounds.Y * scale;
                 e.Graphics.DrawRectangle(border, x, y, bounds.Width * scale, bounds.Height * scale);
-                string kind = track.Object.Kind == "red_cue" ? "Scene cue" : track.Object.Kind.Replace("hud_", "HUD ");
+                string kind = track.Object.Kind == "red_cue" ? "Scene cue" : track.Object.Kind == "person_candidate" ? "Visual person" : track.Object.Kind.Replace("hud_", "HUD ");
                 string text = kind + " #" + track.Id;
                 if (!track.Object.Kind.StartsWith("hud_", StringComparison.Ordinal)) text += "  " + track.Object.Score.ToString("0.00");
                 SizeF size = e.Graphics.MeasureString(text, Font);
@@ -209,91 +203,62 @@ namespace ReflexCore.Vision
         }
     }
 
-    // One inference at a time. Copy the DIB before returning to the capture loop.
     internal sealed class PlayerDetector : IDisposable
     {
-        private readonly Process child;
-        private Task<double[][]> pending;
-        private long submitted;
-        private Size dimensions;
+        private readonly VisionPersonDetector detector;
+        private byte[] pixels;
+        private long localSequence, lastSequence, minimumSequence, resultSequence;
+        private int localWidth, localHeight;
+        private long localGeneration;
+        internal const int MaxResultAgeMs = VisionPersonDetector.MaxResultAgeMilliseconds;
         internal long LastResult { get; private set; }
+        internal string Status { get; private set; }
 
-        private PlayerDetector(Process process) { child = process; }
+        private PlayerDetector(VisionPersonDetector detector) { this.detector = detector; Status = detector.Status; }
 
-        internal static PlayerDetector TryStart(string project)
+        internal static PlayerDetector TryStart(string project, int hz)
         {
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReflexCore", "vision");
-            string script = Path.Combine(project, "tools", "reflexvision_players.py");
-            if (!File.Exists(Path.Combine(root, "yolox_tiny.onnx")) || !File.Exists(script)) return null;
-            try
-            {
-                return new PlayerDetector(Process.Start(new ProcessStartInfo {
-                    FileName = "py.exe", Arguments = "-3 \"" + script + "\" \"" + root + "\"",
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
-                    RedirectStandardOutput = true
-                }));
-            }
+            try { return new PlayerDetector(new VisionPersonDetector(project, hz)); }
+            catch (IOException) { return null; }
+            catch (InvalidOperationException) { return null; }
             catch (System.ComponentModel.Win32Exception) { return null; }
         }
 
-        internal bool Update(Surface frame, long now, List<Detection> output)
+        internal bool Update(Surface frame, VisionFrameInfo info, long now, List<Detection> output, bool newFrame)
         {
-            if (child.HasExited) return false;
-            if (pending != null)
+            if (info == null)
             {
-                if (!pending.IsCompleted) return now - submitted < 5000;
-                if (pending.Status != TaskStatus.RanToCompletion) return false;
-                if (now - submitted < 350 && dimensions == new Size(frame.Width, frame.Height))
+                if (!newFrame) return true;
+                if (frame.Width != localWidth || frame.Height != localHeight)
                 {
-                    LastResult = now;
-                    foreach (var box in pending.Result)
-                    {
-                        if (box.Length != 5 || box.Any(value => Double.IsNaN(value) || Double.IsInfinity(value))) continue;
-                        if (box[0] < 0 || box[1] < 0 || box[2] < 1 || box[3] < 1 ||
-                            box[0]+box[2] > frame.Width || box[1]+box[3] > frame.Height || box[4] < 0 || box[4] > 1) continue;
-                        output.Add(new Detection("player", new Rectangle((int)box[0],(int)box[1],(int)box[2],(int)box[3]),(float)box[4]));
-                    }
+                    localWidth = frame.Width;
+                    localHeight = frame.Height;
+                    localGeneration++;
                 }
-                pending = null;
+                info = new VisionFrameInfo(frame.Width, frame.Height, ++localSequence, localGeneration, VisionFrameInfo.Now100ns());
             }
-            if (now - submitted < 82) return true;
-            submitted = now;
-            dimensions = new Size(frame.Width, frame.Height);
-            int width = frame.Width, height = frame.Height;
-            var pixels = new byte[width * height * 4];
-            Marshal.Copy(frame.Pixels, pixels, 0, pixels.Length);
-            MaskOverlay(pixels, width, height);
-            pending = Task.Run(() =>
+            var newest = detector.Latest(info.Generation);
+            Status = detector.ResultStatus(newest, info.Generation);
+            if (newest != null && newest.Frame.Sequence > minimumSequence && newest.Frame.Sequence > resultSequence)
             {
-                var input = new BinaryWriter(child.StandardInput.BaseStream);
-                input.Write(width); input.Write(height); input.Write(pixels); input.Flush();
-                string response = child.StandardOutput.ReadLine();
-                if (response == "READY") response = child.StandardOutput.ReadLine();
-                if (response == null || response.Length > 4096) throw new IOException("Invalid player detector response");
-                return new JavaScriptSerializer().Deserialize<double[][]>(response) ?? new double[0][];
-            });
+                resultSequence = newest.Frame.Sequence;
+                LastResult = now - (long)newest.Frame.AgeMilliseconds;
+                foreach (var box in newest.Boxes)
+                    output.Add(new Detection("person_candidate", new Rectangle((int)box.X, (int)box.Y,
+                        (int)box.Width, (int)box.Height), (float)box.Score));
+            }
+            if (detector.Unavailable) return false;
+            if (!newFrame || !detector.CanSubmit(info)) return true;
+            lastSequence = info.Sequence;
+            int bytes = checked(frame.Width * frame.Height * 4);
+            if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
+            Marshal.Copy(frame.Pixels, pixels, 0, bytes);
+            detector.Submit(info, pixels);
             return true;
         }
 
-        internal static void MaskOverlay(byte[] pixels, int width, int height)
-        {
-            // Keep the original image and coordinate space for the independent HUD detector.
-            int radarBytes = width * 18 / 100 * 4;
-            for (int y = 0; y < height * 24 / 100; y++)
-                Array.Clear(pixels, y * width * 4, radarBytes);
-            int hudStart = height * 92 / 100 * width * 4;
-            Array.Clear(pixels, hudStart, pixels.Length - hudStart);
-        }
-
-        internal void Invalidate() { dimensions = Size.Empty; LastResult = 0; }
-
-        public void Dispose()
-        {
-            try { if (!child.HasExited) child.Kill(); }
-            catch (InvalidOperationException) {}
-            catch (System.ComponentModel.Win32Exception) {}
-            child.Dispose();
-        }
+        internal void Invalidate() { minimumSequence = lastSequence; localWidth = 0; LastResult = 0; }
+        public void Dispose() { detector.Dispose(); }
     }
 
     internal sealed class PreviewWindow : Form
@@ -316,7 +281,12 @@ namespace ReflexCore.Vision
         private readonly EventWaitHandle stop;
         private readonly string relay, globalStop;
         private readonly DateTime startedUtc = DateTime.UtcNow;
-        private readonly bool cpu;
+        private readonly bool cpu, desktopCompatibility;
+        private readonly int previewFps, detectionRate;
+        private readonly bool personSource;
+        private readonly string projectRoot;
+        private string personStatus;
+        private bool personEnabled;
         private readonly int samples;
         private readonly BenchmarkScene fixture;
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -325,14 +295,26 @@ namespace ReflexCore.Vision
         private readonly List<double> latency = new List<double>();
         private double startedAt, finishedAt, startedCpu, finishedCpu;
         private long peakWorkingSet, workingSet;
-        private int frames, framesWithTracks;
-        private long sequence, lastPublish, lastPlayerResult, lastStatusUpdate;
+        private int frames, framesWithTracks, freshPersonResults, framesWithPersonCandidates;
+        private long sequence, lastPublish, lastPlayerResult, lastStatusUpdate, lastGeneration;
         private string publishedMode;
         private Size lastFrameSize;
-        private double frameCost;
         private bool finalized, hotkey;
         private Rectangle placed;
-        internal void StartLobbyDetector(string project) { players = PlayerDetector.TryStart(project); }
+        private void SetPersonDetection(bool enabled)
+        {
+            personEnabled = enabled && personSource;
+            if (players != null) players.Dispose();
+            players = null;
+            playerTracker.Clear();
+            playerTracks.Clear();
+            lastPlayerResult = 0;
+            overlay.Visible.RemoveAll(track => track.Object.Kind == "person_candidate");
+            if (enabled && personSource) players = PlayerDetector.TryStart(projectRoot, detectionRate);
+            personStatus = !enabled ? "Detection off" : players != null
+                ? players.Status : "Person detection unavailable";
+            overlay.Invalidate();
+        }
         internal string LobbyLease { get; set; }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -347,15 +329,23 @@ namespace ReflexCore.Vision
             }
         }
 
-        internal PreviewWindow(int pid, IntPtr hwnd, int width, bool cpuScale, int count, EventWaitHandle signal, string relayPath, BenchmarkScene synthetic, string project)
+        internal PreviewWindow(int pid, IntPtr hwnd, int width, bool cpuScale, int count, EventWaitHandle signal, string relayPath, BenchmarkScene synthetic, string project,
+            bool compatibleDesktop = false, int requestedPreview = 15, int requestedDetection = 5, bool streamView = false,
+            bool ownedLobby = false)
         {
-            capture = new GameCapture(hwnd, (uint)pid, width, cpuScale, synthetic != null);
-            // A loopback server and a foreground window do not prove the local client is in a match.
-            // Keep live player inference disabled until a client scene source can confirm it.
+            desktopCompatibility = compatibleDesktop;
+            previewFps = Math.Max(1, Math.Min(requestedPreview, 60));
+            projectRoot = project;
+            personSource = synthetic == null && (!desktopCompatibility || ownedLobby);
+            detectionRate = Math.Max(1, Math.Min(requestedDetection > 0 ? requestedDetection : 5, 10));
+            capture = new GameCapture(hwnd, (uint)pid, width, cpuScale, synthetic != null, project, previewFps, desktopCompatibility);
+            timer.Interval = desktopCompatibility ? (1000 + previewFps - 1) / previewFps :
+                Math.Max(15, Math.Min(40, 500 / previewFps));
             globalStop = synthetic == null ? Path.Combine(project, "data", "bridge", "global-stop.signal") : null;
             cpu = cpuScale; stop = signal; relay = relayPath; samples = count; fixture = synthetic;
-            Text = "ReflexVision - live preview";
-            TopMost = true; StartPosition = FormStartPosition.Manual;
+            Text = streamView ? "ReflexVision Stream" : "ReflexVision - live preview";
+            TopMost = desktopCompatibility && !streamView;
+            StartPosition = desktopCompatibility ? FormStartPosition.Manual : FormStartPosition.CenterScreen;
             ClientSize = new Size(384, 300);
             MinimumSize = new Size(260, 220);
             BackColor = Color.FromArgb(23, 32, 43); ForeColor = Color.White;
@@ -364,7 +354,25 @@ namespace ReflexCore.Vision
             cancel.Click += (sender, args) => Close();
             footer.Controls.Add(status);
             footer.Controls.Add(cancel);
-            if (synthetic == null) {
+            var menu = new ContextMenuStrip();
+            var detectionToggle = new ToolStripMenuItem("Person detection") { CheckOnClick = true,
+                Checked = personSource && requestedDetection > 0, Enabled = personSource };
+            detectionToggle.CheckedChanged += (sender, args) => SetPersonDetection(detectionToggle.Checked);
+            var topmost = new ToolStripMenuItem("Always on Top") { CheckOnClick = true, Checked = TopMost };
+            topmost.CheckedChanged += (sender, args) => TopMost = topmost.Checked;
+            var clean = new ToolStripMenuItem("Clean stream view") { CheckOnClick = true, Checked = streamView };
+            clean.CheckedChanged += (sender, args) => footer.Visible = !clean.Checked;
+            var menuStop = new ToolStripMenuItem("Stop Capture");
+            menuStop.Click += (sender, args) => Close();
+            menu.Items.AddRange(new[] { detectionToggle, topmost, clean, menuStop });
+            overlay.ContextMenuStrip = menu;
+            if (personSource)
+            {
+                var toggle = new Button { Dock = DockStyle.Right, Text = "Detection", Width = 85, ForeColor = Color.Black };
+                toggle.Click += (sender, args) => detectionToggle.Checked = !detectionToggle.Checked;
+                footer.Controls.Add(toggle);
+            }
+            if (synthetic == null && desktopCompatibility) {
                 var focus = new Button { Text = "Focus game", Dock = DockStyle.Right, Width = 85, ForeColor = Color.Black };
                 focus.Click += (sender, args) => capture.FocusGame();
                 footer.Controls.Add(focus);
@@ -372,7 +380,8 @@ namespace ReflexCore.Vision
             overlay.Dock = DockStyle.Fill;
             Controls.Add(overlay);
             Controls.Add(footer);
-            CaptureBounds();
+            footer.Visible = !streamView;
+            if (desktopCompatibility) CaptureBounds();
             if (relay != null)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(relay));
@@ -380,8 +389,9 @@ namespace ReflexCore.Vision
             }
             Shown += (sender, args) =>
             {
+                SetPersonDetection(detectionToggle.Checked);
                 hotkey = RegisterHotKey(Handle, StopHotkey, 0x4003, 0x79);
-                if (samples > 0 && !String.IsNullOrEmpty(LobbyLease)) capture.FocusGame();
+                if (desktopCompatibility && samples > 0 && !String.IsNullOrEmpty(LobbyLease)) capture.FocusGame();
                 timer.Start();
             };
             timer.Tick += (sender, args) => OnFrame();
@@ -406,11 +416,11 @@ namespace ReflexCore.Vision
             base.WndProc(ref message);
         }
 
-        // Keep the preview outside the capture rectangle. Only the foreground game is sampled.
+        // Keep only the explicit desktop compatibility preview out of its sampled rectangle.
         private Rectangle CaptureBounds()
         {
             Rectangle game = capture.Bounds();
-            if (game.IsEmpty) return Rectangle.Empty;
+            if (!desktopCompatibility || game.IsEmpty) return game;
             if (placed != game || Bounds.IntersectsWith(game))
             {
                 Rectangle screen = Screen.FromRectangle(game).WorkingArea;
@@ -455,79 +465,103 @@ namespace ReflexCore.Vision
                 Surface surface = capture.Grab(CaptureBounds());
                 if (surface == null)
                 {
+                    if (capture.RetainStaticImage)
+                    {
+                        if (overlay.Frame != null && UpdatePerson(overlay.Frame, capture.FrameInfo, false))
+                            overlay.Invalidate();
+                        if (capture.LastPause != "Live" || !capture.FrameInfo.IsFresh(2000))
+                            status.Text = "Showing the last image. No new frame.";
+                        return;
+                    }
                     if (overlay.Frame != null)
                     {
                         overlay.Frame = null;
                         overlay.Visible.Clear();
                         ResetTracking();
-                        frameCost = 0;
                         overlay.Invalidate();
                     }
                     if (status.Text != capture.LastPause) status.Text = capture.LastPause;
-                    timer.Interval = 180;
                     if (relay != null && ShouldPublish("paused", publishedMode, clock.ElapsedMilliseconds - lastPublish))
                         Publish("paused", null);
                     return;
                 }
 
                 var size = new Size(surface.Width, surface.Height);
-                if (size != lastFrameSize)
+                long generation = capture.FrameInfo == null ? 0 : capture.FrameInfo.Generation;
+                if (size != lastFrameSize || generation != lastGeneration)
                 {
                     ResetTracking();
                     lastFrameSize = size;
+                    lastGeneration = generation;
                     lastStatusUpdate = clock.ElapsedMilliseconds - 250;
                 }
                 detector.Detect(surface, detections);
                 tracker.Update(detections, clock.ElapsedMilliseconds, overlay.Visible);
-                if (players != null)
-                {
-                    playerBoxes.Clear();
-                    if (!players.Update(surface, clock.ElapsedMilliseconds, playerBoxes))
-                    {
-                        players.Dispose(); players = null;
-                        playerTracks.Clear();
-                    }
-                    else if (players.LastResult != lastPlayerResult)
-                    {
-                        lastPlayerResult = players.LastResult;
-                        playerTracker.Update(playerBoxes, lastPlayerResult, playerTracks);
-                    }
-                    else if (clock.ElapsedMilliseconds - lastPlayerResult > 250) playerTracks.Clear();
-                    overlay.Visible.AddRange(playerTracks);
-                }
+                UpdatePerson(surface, capture.FrameInfo, true);
                 overlay.Frame = surface;
                 overlay.Refresh();
-                double elapsed = (Stopwatch.GetTimestamp() - frameStart) * 1000.0 / Stopwatch.Frequency;
+                double elapsed = capture.FrameInfo == null ?
+                    (Stopwatch.GetTimestamp() - frameStart) * 1000.0 / Stopwatch.Frequency : capture.FrameInfo.AgeMilliseconds;
                 frames++;
                 if (samples > 0)
                 {
-                    timer.Interval = 50;
                     if (frames == 8) { startedAt = clock.Elapsed.TotalMilliseconds; startedCpu = process.TotalProcessorTime.TotalMilliseconds; }
                     if (frames > 8)
                     {
                         latency.Add(elapsed);
                         if (overlay.Visible.Count > 0) framesWithTracks++;
+                        if (playerTracks.Count > 0) framesWithPersonCandidates++;
                         if (latency.Count >= samples) { finalized = true; Close(); return; }
                     }
                 }
-                else
-                {
-                    frameCost = frameCost == 0 ? elapsed : frameCost * .8 + elapsed * .2;
-                    bool throttled = timer.Interval == 125 ? frameCost >= 16 : frameCost > 24;
-                    timer.Interval = throttled ? 125 : detections.Count > 0 ? 65 : 100;
-                }
-
                 if (relay != null && ShouldPublish("live", publishedMode, clock.ElapsedMilliseconds - lastPublish))
-                    Publish("live", surface, frameUnixMs);
+                    Publish("live", surface, capture.FrameInfo == null ? frameUnixMs : frameUnixMs - (long)capture.FrameInfo.AgeMilliseconds);
                 if (!finalized && clock.ElapsedMilliseconds - lastStatusUpdate >= 250)
                 {
                     lastStatusUpdate = clock.ElapsedMilliseconds;
-                    status.Text = (!String.IsNullOrEmpty(LobbyLease) ? (players == null ? "Lobby Â· player detector unavailable" : "Lobby Â· visual player candidates") : players == null ? "Color / HUD Â· player scene unverified" : "YOLOX players + HUD") + " | " + elapsed.ToString("0.0") + " ms" +
-                        (hotkey ? " | Ctrl+Alt+F10" : "");
+                    double fpsMeasured = frames * 1000.0 / Math.Max(1, clock.ElapsedMilliseconds);
+                    status.Text = capture.Backend + " | " + fpsMeasured.ToString("0.0") + "/" + previewFps + " FPS" +
+                        " | Frame " + elapsed.ToString("0.0") + " ms" +
+                        " | " + personStatus + (players == null ? "" : " (up to " + detectionRate + "/s)");
                 }
             }
             catch (InvalidOperationException) { Close(); }
             catch (System.ComponentModel.Win32Exception) { Close(); }
+        }
+
+        private bool UpdatePerson(Surface surface, VisionFrameInfo info, bool newFrame)
+        {
+            var changed = false;
+            if (players != null)
+            {
+                playerBoxes.Clear();
+                var running = players.Update(surface, info, clock.ElapsedMilliseconds, playerBoxes, newFrame);
+                personStatus = players.Status;
+                if (!running)
+                {
+                    players.Dispose();
+                    players = null;
+                    playerTracks.Clear();
+                    changed = true;
+                }
+                else if (players.LastResult != lastPlayerResult)
+                {
+                    lastPlayerResult = players.LastResult;
+                    if (lastPlayerResult > 0) freshPersonResults++;
+                    if (playerBoxes.Count == 0) { playerTracks.Clear(); playerTracker.Clear(); }
+                    else playerTracker.Update(playerBoxes, lastPlayerResult, playerTracks);
+                    changed = true;
+                }
+                else if (playerTracks.Count > 0 && clock.ElapsedMilliseconds - lastPlayerResult > PlayerDetector.MaxResultAgeMs)
+                {
+                    playerTracks.Clear();
+                    changed = true;
+                }
+            }
+            if (changed && !newFrame)
+                overlay.Visible.RemoveAll(track => track.Object.Kind == "person_candidate");
+            if (changed || newFrame) overlay.Visible.AddRange(playerTracks);
+            return changed;
         }
 
         private void ResetTracking()
@@ -550,7 +584,7 @@ namespace ReflexCore.Vision
             string temporary = relay + ".next";
             try
             {
-                var objects = image == null ? new object[0] : overlay.Visible.Where(track => track.Object.Kind != "player").Select(track => (object)new
+                var objects = image == null ? new object[0] : overlay.Visible.Where(track => track.Object.Kind != "person_candidate").Select(track => (object)new
                 {
                     id = track.Id, kind = track.Object.Kind, confidence = track.Object.Score,
                     x = track.Object.Box.X, y = track.Object.Box.Y,
@@ -599,8 +633,11 @@ namespace ReflexCore.Vision
             {
                 schema = "reflexcore.vision.benchmark.v1",
                 source = fixture != null ? "visible_fixture" : "cs16",
-                capture = cpu ? "gdi_copy_cpu_scale" : "gdi_scaled_blit",
+                capture = desktopCompatibility ? (cpu ? "gdi_copy_cpu_scale" : "gdi_scaled_blit") : "windows_graphics_capture",
+                requested_preview_fps = previewFps, requested_detection_hz = personEnabled ? detectionRate : 0,
                 completed = finalized, pause_reason = capture.LastPause, frames = latency.Count, frames_with_tracks = framesWithTracks,
+                person_status = personStatus, fresh_person_results_including_warmup = freshPersonResults,
+                frames_with_person_candidates = framesWithPersonCandidates,
                 fps = interval > 0 && latency.Count > 0 ? Math.Round(latency.Count * 1000 / interval, 2) : 0,
                 p50_ms = Percentile(latency, .5), p95_ms = Percentile(latency, .95),
                 process_cpu_core_pct = interval > 0 && latency.Count > 0 ? Math.Round((finishedCpu - startedCpu) * 100 / interval, 2) : 0,
