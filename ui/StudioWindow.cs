@@ -56,7 +56,7 @@ public sealed partial class StudioWindow : Window
     readonly ComboBox category = new();
     readonly Sw motionSwitch = new(false);
     readonly Sw captionSwitch = new(false);
-    readonly Sw glowSwitch = new(true);
+    readonly Sw glowSwitch = new(true), advancedGlow = new(false), pointerGlow = new(true);
     readonly Sw wallpaperSwitch = new(true);
 
     public StudioWindow(Forms.TabControl pages, string initialTheme, Action<string> save, Action stop, Func<string> readStage)
@@ -83,6 +83,8 @@ public sealed partial class StudioWindow : Window
         motionSwitch.Put(animate);
         captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar", true));
         glowSwitch.Put(WidgetSettings.Bool(appearanceSettings, "oracle_glow", true));
+        advancedGlow.Put(WidgetSettings.Bool(appearanceSettings, "oracle_glow_advanced", false));
+        pointerGlow.Put(WidgetSettings.Bool(appearanceSettings, "oracle_glow_pointer", true));
         LoadLiving(); LoadOperationalLog(); InitStudioButtons(); InitSurfaceStyles();
         InitializeLimitNote();
         BuildShell(); ApplyTheme(current,false);

@@ -260,12 +260,12 @@ public sealed partial class StudioWindow
             UpdateButtons();
         }
 
-        void Clear(string message)
+        void Clear(string message, bool allowIdle = false)
         {
             trial?.Reset();
             StopReading(false);
             picture.Source = null;
-            preview?.Clear();
+            preview?.Clear(allowIdle);
             frame.Text = "No fresh frame";
             geometry.Text = "No current geometry";
             prompt.Text = message;
@@ -353,7 +353,7 @@ public sealed partial class StudioWindow
             if (!preview.Present(size.Width, size.Height))
             {
                 if (previous != null) Note("Frame expired");
-                Clear(session.State == VisionCaptureState.Live ? "Waiting for a fresh frame." : session.Status);
+                Clear(session.State == VisionCaptureState.Live ? "Waiting for a fresh frame." : session.Status, true);
                 state.Text = "Waiting";
                 return;
             }

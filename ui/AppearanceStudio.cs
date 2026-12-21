@@ -58,22 +58,63 @@ public sealed partial class StudioWindow
         typographySection=typography;
         var fontSection=new Expander{Header="Typography Studio",Content=typography,Margin=new Thickness(0,0,0,12)};
         page.Children.Insert(1,fontSection);
-        var capture = new DockPanel { LastChildFill = true, Margin = new Thickness(10,7,14,7) };
-        var swatch = new Image { Width = 86, Height = 50, Margin = new Thickness(0,0,9,0), IsHitTestVisible = false };
+        var capture = new DockPanel { LastChildFill = true, Margin = new Thickness(12,9,14,9) };
+        var swatch = new Image { Width = 108, Height = 68, Margin = new Thickness(0,0,15,0), IsHitTestVisible = false };
         capture.Children.Add(swatch);
-        glowSwitch.Content = "Sunset glow";
-        glowSwitch.Padding = new Thickness(7,5,7,5);
-        glowSwitch.VerticalAlignment = VerticalAlignment.Center;
-        System.Windows.Automation.AutomationProperties.SetName(glowSwitch,"Sunset glow for window capture");
-        DockPanel.SetDock(glowSwitch, Dock.Right);
-        capture.Children.Add(glowSwitch);
-        var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,8,0) };
-        var style = Label("",14);
-        style.FontWeight = FontWeights.SemiBold;
-        copy.Children.Add(style);
-        const string captureHelp = "Oracle, Strategy Games and ReflexVision · The Windows capture indicator stays on.";
-        var help = Label(captureHelp,12,"Sub");
-        help.TextWrapping = TextWrapping.Wrap;
+        var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var header = new DockPanel();
+        var style = Heading("Window capture", 15);
+        style.TextWrapping = TextWrapping.Wrap;
+        style.VerticalAlignment = VerticalAlignment.Center;
+        var help = Detail("", 12);
+        var options = new WrapPanel { Margin = new Thickness(-6,4,0,3) };
+        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        IDisposable demo = null;
+        Button preview = null;
+        void Describe()
+        {
+            bool enabled = glowSwitch.On;
+            bool advanced = enabled && advancedGlow.On;
+            advancedGlow.IsEnabled = pointerGlow.IsEnabled = enabled;
+            style.Text = "Window capture  ·  " + (advanced ? "Vaporwave + edges" : enabled ? "Vaporwave" : "Classic");
+            swatch.Source = OracleGlow.Preview(enabled, advanced, pointerGlow.On);
+            help.Text = appearanceFeedback.Text.Length > 0 ? appearanceFeedback.Text :
+                SystemParameters.HighContrast ? "High contrast keeps the Windows capture indicator." :
+                demo != null ? (!enabled ? "Classic preview · Windows draws the capture indicator during a session." :
+                    pointerGlow.On ? "Preview on Studio · Move the pointer here. Ends in 4 seconds." :
+                    "Preview on Studio · Cursor glow is off. Ends in 4 seconds.") :
+                advanced ? "Sunset frame and soft light around the active display. The Windows indicator stays on." :
+                enabled ? "Light around the captured window. Turn on Advanced glow to light the screen edges." :
+                "Windows capture indicator only. Turn on Sunset glow to customize the light.";
+            preview.IsEnabled = !SystemParameters.HighContrast;
+            preview.Content = demo == null ? "Preview 4s" : "Stop preview";
+        }
+        void StopDemo()
+        {
+            timeout.Stop();
+            if (demo == null) return;
+            demo.Dispose();
+            demo = null;
+            Describe();
+        }
+        void StartDemo()
+        {
+            StopDemo();
+            if (appearance.IsVisible && WindowState != WindowState.Minimized && !SystemParameters.HighContrast)
+            {
+                demo = DemonstrateCaptureLight();
+                timeout.Start();
+            }
+            Describe();
+        }
+        preview = LivingButton("Preview 4s", () => { if (demo == null) StartDemo(); else StopDemo(); });
+        preview.MinWidth = 112;
+        System.Windows.Automation.AutomationProperties.SetName(preview, "Preview capture style");
+        DockPanel.SetDock(preview, Dock.Right);
+        header.Children.Add(preview);
+        header.Children.Add(style);
+        copy.Children.Add(header);
+        copy.Children.Add(options);
         copy.Children.Add(help);
         capture.Children.Add(copy);
         var tile = new Border { Child = capture, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
@@ -81,22 +122,26 @@ public sealed partial class StudioWindow
         tile.SetResourceReference(Border.BackgroundProperty,"SurfaceFill");
         tile.SetResourceReference(Border.BorderBrushProperty,"PanelOutline");
         page.Children.Insert(2, tile);
-        void Preview(bool enabled)
+        void Option(Sw toggle, string text, string key, string tip)
         {
-            style.Text = enabled ? "Window capture  ·  Vaporwave" : "Window capture  ·  Classic";
-            swatch.Source = OracleGlow.Preview(enabled);
-            glowSwitch.ToolTip = enabled
-                ? "Sunset frame and pointer glow over the captured window. Turn off for Classic."
-                : "Show the sunset frame and pointer glow during capture.";
+            AddSwitch(options, text, toggle, enabled =>
+            {
+                SaveAppearance(key, enabled);
+                StartDemo();
+            });
+            toggle.ToolTip = tip;
+            toggle.Margin = new Thickness(0, 0, 14, 0);
         }
-        Preview(glowSwitch.On);
-        glowSwitch.Changed += enabled =>
-        {
-            Preview(enabled);
-            SaveAppearance("oracle_glow",enabled);
-            help.Text = appearanceFeedback.Text.Length == 0 ?
-                captureHelp : appearanceFeedback.Text;
-        };
+        Option(glowSwitch, "Sunset glow", "oracle_glow", "Show a violet-to-amber rim in Oracle, ReflexVision and Strategy Games.");
+        System.Windows.Automation.AutomationProperties.SetName(glowSwitch, "Sunset glow for window capture");
+        Option(advancedGlow, "Advanced glow", "oracle_glow_advanced", "Light the edges of the screen while the captured window has focus.");
+        Option(pointerGlow, "Cursor glow", "oracle_glow_pointer", "Soft light around the real pointer over the captured window.");
+        timeout.Tick += (_, _) => StopDemo();
+        appearance.IsVisibleChanged += (_, _) => { if (!appearance.IsVisible) StopDemo(); };
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) StopDemo(); };
+        Deactivated += (_, _) => StopDemo();
+        Closed += (_, _) => StopDemo();
+        Describe();
         fontSection.Expanded+=(_,_)=>{if(typography.Children.Count==0)TypographySettings(typography);};
         FillGallery();
     }

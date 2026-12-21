@@ -58,13 +58,14 @@ static partial class OracleObservationFixture
     static void CheckPointerArt()
     {
         var glow = typeof(StudioWindow).Assembly.GetType("ReflexCore.Studio.OracleGlow", true);
-        var paint = glow.GetMethod("PaintCursor", BindingFlags.Static | BindingFlags.NonPublic);
-        int spot = (int)glow.GetField("Spot", BindingFlags.Static | BindingFlags.NonPublic).GetRawConstantValue();
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        int spot = (int)glow.GetField("Spot", flags).GetRawConstantValue();
         int side = 2 * spot;
-        byte[] Draw(Vector wake, double pulse, bool down)
+        byte[] Draw(string name, params object[] args)
         {
             var visual = new DrawingVisual();
-            using (var dc = visual.RenderOpen()) paint.Invoke(null, new object[] { dc, wake, pulse, down });
+            using (var dc = visual.RenderOpen())
+                glow.GetMethod(name, flags).Invoke(null, new object[] { dc }.Concat(args).ToArray());
             var image = new RenderTargetBitmap(side, side, 96, 96, PixelFormats.Pbgra32);
             image.Render(visual);
             var pixels = new byte[4 * side * side];
@@ -72,15 +73,19 @@ static partial class OracleObservationFixture
             return pixels;
         }
         int Alpha(byte[] p, int dx, int dy) => p[4 * (side * (spot + dy) + spot + dx) + 3];
-        var rest = Draw(default, 0, false);
-        var move = Draw(new Vector(-22, 0), 0, false);
-        var down = Draw(default, 0, true);
-        var fade = Draw(default, .5, false);
-        Require(Alpha(rest, 0, 0) < 60 && Alpha(rest, 14, 0) > 90 &&
-            Alpha(rest, spot - 1, 0) == 0, "Missing transparent pointer halo");
-        Require(Alpha(move, -32, 0) > Alpha(move, 32, 0) + 20, "Lost pointer direction");
-        Require(Alpha(down, 11, 0) > Alpha(rest, 11, 0) + 40 &&
-            Alpha(fade, 42, 0) > Alpha(rest, 42, 0) + 40, "Missing pointer press or fading ring");
+        var rest = Draw("PaintCursor", 0d, false);
+        var down = Draw("PaintCursor", 0d, true);
+        var fade = Draw("PaintCursor", .55, false);
+        var edges = Draw("PaintEdges", new Rect(0, 0, side, side), 18d);
+        Require(Alpha(rest, 0, 0) <= 8 && Alpha(rest, 13, 0) is > 36 and < 90 &&
+            Alpha(rest, 3, 0) > 40 && Alpha(rest, 13, 0) >= Alpha(rest, 21, 0) &&
+            Alpha(rest, 21, 0) > Alpha(rest, 33, 0) && Alpha(rest, 39, 0) == 0,
+            "Pointer obscures the target or has a hollow or abrupt halo");
+        Require(Alpha(down, 8, 0) > Alpha(rest, 8, 0) + 18 &&
+            Alpha(fade, 23, 0) > Alpha(rest, 23, 0) + 15, "Missing pointer press or fading light");
+        Require(Alpha(edges, 0, 0) == 0 && Alpha(edges, -spot, -26) > 85 &&
+            Alpha(edges, 0, spot - 1) > 75 && Alpha(edges, 16, -spot) > 65 &&
+            Alpha(edges, spot - 1, 41) > 85, "Screen light did not stay on all four edges");
     }
 
     static bool Band(IntPtr source, bool pinned)
@@ -181,14 +186,23 @@ static partial class OracleObservationFixture
             ClientSize = new System.Drawing.Size(336, 240), BackColor = System.Drawing.Color.FromArgb(33, 166, 119) };
         var command = Task.Run(() => Console.ReadLine());
         using var timer = new Forms.Timer { Interval = 60 };
+        bool idle = false;
         timer.Tick += (_, _) =>
         {
-            field.Invalidate();
+            if (!idle) field.Invalidate();
             if (!command.IsCompleted) return;
             switch (command.GetAwaiter().GetResult())
             {
-                case "pin": field.TopMost = true; break;
-                case "unpin": field.TopMost = false; break;
+                case "idle": idle = true; break;
+                case "active": idle = false; break;
+                case "pin":
+                    field.TopMost = true;
+                    field.BackColor = System.Drawing.Color.FromArgb(86, 135, 205);
+                    break;
+                case "unpin":
+                    field.TopMost = false;
+                    field.BackColor = System.Drawing.Color.FromArgb(33, 166, 119);
+                    break;
                 case "labels": field.Stage = 1; break;
                 case "blank": field.Stage = 0; break;
                 case "routes": field.Stage = 10; field.ClientSize = new System.Drawing.Size(960, 540); break;
@@ -370,12 +384,23 @@ static partial class OracleObservationFixture
         if (lights)
         {
             var surface = Owned().Window;
-            child.StandardInput.WriteLine("pin");
-            await Until(() => Band(surface, true) && Match(33, 166, 119), "Missing light on topmost capture");
-            CheckLight();
-            child.StandardInput.WriteLine("unpin");
-            await Until(() => Band(surface, false) && Match(33, 166, 119), "Light remained pinned");
-            CheckLight();
+            async Task CheckBand(bool pinned)
+            {
+                child.StandardInput.WriteLine(pinned ? "pin" : "unpin");
+                try
+                {
+                    await Until(() => Band(surface, pinned) && (pinned ? Match(86, 135, 205) : Match(33, 166, 119)), "Capture band change failed");
+                }
+                catch (TimeoutException)
+                {
+                    throw new Exception($"Wanted pinned={pinned}, actual={(GetWindowLong(surface, -20) & 8) != 0}, " +
+                        $"lights={LightCount()}, band={Band(surface, pinned)}, pixel={Match(33, 166, 119)}, " +
+                        $"pinPixel={Match(86, 135, 205)}, exited={child.HasExited}, running={stop.IsEnabled}, hasImage={image.Source != null}");
+                }
+                CheckLight();
+            }
+            await CheckBand(true);
+            await CheckBand(false);
         }
         await Until(() => Named<TextBlock>("Observation resources").Text.Contains("MiB"), "Missing resource measurement");
         var history = Named<TextBlock>("Observation timeline");
@@ -639,6 +664,19 @@ static partial class OracleObservationFixture
             await Until(() => Reading("PAUSED", "938", 98, 174) && !locations.Text.Contains("RECONNECT") &&
                 !changes.Text.Contains("Possible reconnect"), "Scene after prompt did not recover");
         }
+        // Span both the 650 ms freshness deadline and the 3 s health
+        // deadline. Heartbeats may keep a light alive, never old pixels.
+        // Some compositors continue to deliver valid identical frames.
+        child.StandardInput.WriteLine("idle");
+        await Task.Delay(1300);
+        CheckLight();
+        await Task.Delay(2300);
+        CheckLight();
+        bool staticCleared = image.Source == null;
+        Require(stop.IsEnabled, "An idle capture ended");
+        child.StandardInput.WriteLine("active");
+        await Until(Red, "Idle source did not resume");
+        CheckLight();
         child.StandardInput.WriteLine("minimize");
         await Until(() => image.Source == null && stop.IsEnabled, "Minimized surface retained");
         if (recognize) Require(outlines.Children.Count == 0 && words.Text == "" && locations.Text == "", "Hidden label retained");
@@ -890,13 +928,37 @@ static partial class OracleObservationFixture
         Stopped();
         Click("Appearance");
         var captureStyle = Named<System.Windows.Controls.Primitives.ToggleButton>("Sunset glow for window capture");
-        Require(captureStyle.IsChecked == true, "Missing default glow");
-        captureStyle.IsChecked = false;
+        var ambient = Named<System.Windows.Controls.Primitives.ToggleButton>("Advanced glow");
+        var pointer = Named<System.Windows.Controls.Primitives.ToggleButton>("Cursor glow");
         string preferences = Path.Combine(Environment.GetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY"),
             "studio-appearance.json");
-        Require(new JavaScriptSerializer().Deserialize<Dictionary<string, bool>>(
-            File.ReadAllText(preferences))["oracle_glow"] == false, "Classic style was not saved");
+        bool Pref(string key) => new JavaScriptSerializer().Deserialize<Dictionary<string, bool>>(
+            File.ReadAllText(preferences))[key];
+        Require(captureStyle.IsChecked == true && pointer.IsChecked == true && ambient.IsChecked == false,
+            "Incorrect default lighting");
+        bool sawScreen = false;
+        if (lights)
+        {
+            ambient.IsChecked = true;
+            pointer.IsChecked = false;
+            await Until(() => LightCount() is 4 or 8, "Missing preview or unwanted pointer light");
+            sawScreen = LightCount() == 8;
+            Require(Pref("oracle_glow_advanced") && !Pref("oracle_glow_pointer"), "Light preferences were not independent");
+            await Until(() => LightCount() == 0, "Preview did not retire on its own");
+            Click("Preview capture style");
+            Require(LightCount() is 4 or 8, "No manual preview");
+            Click("Preview capture style");
+            Require(LightCount() == 0, "Manual preview did not stop");
+            ambient.IsChecked = false;
+            pointer.IsChecked = true;
+        }
+        captureStyle.IsChecked = false;
+        Require(!ambient.IsEnabled && !pointer.IsEnabled, "Classic style left dependent controls active");
+        Require(!Pref("oracle_glow"), "Classic style was not saved");
+        if (lights) Require(!Pref("oracle_glow_advanced") && Pref("oracle_glow_pointer"),
+            "Switching to Classic changed light preferences");
         Click("Project Oracle");
+        Require(LightCount() == 0, "Navigation retained a preview");
         Click("Start observation");
         await Until(Red, "No restart after navigation");
         Require(LightCount() == 0, "Classic capture added a glow");
@@ -916,6 +978,7 @@ static partial class OracleObservationFixture
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
             sunsetGlow = lights, classic = true, pointerArt = true, topmost = lights, exposedEdges,
+            idleLight = lights, staticCleared, demoExpired = lights, sawScreen,
             timingChecked, priorWait, laterWait, earlyWait,
             navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, responseChecked, reopenedLimit, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));

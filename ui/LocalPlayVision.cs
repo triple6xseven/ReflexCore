@@ -162,9 +162,9 @@ public sealed partial class StudioWindow
             catch (IOException) { state.Text = "The preview setting could not be saved."; }
             catch (UnauthorizedAccessException) { state.Text = "The preview setting could not be saved."; }
         }
-        void ClearFrame(string message)
+        void ClearFrame(string message, bool allowIdle = false)
         {
-            capture?.Clear();
+            capture?.Clear(allowIdle);
             ClearCandidates();
             picture.Source = null;
             if (streamImage != null) streamImage.Source = null;
@@ -299,7 +299,7 @@ public sealed partial class StudioWindow
             bool first = capture.Sequence == 0;
             if (!capture.Present())
             {
-                if (previous != null) ClearFrame("Waiting for a fresh frame.");
+                if (previous != null) ClearFrame("Waiting for a fresh frame.", true);
             }
             else if (previous != capture.Frame)
             {

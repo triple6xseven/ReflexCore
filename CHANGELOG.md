@@ -6,7 +6,7 @@
 
 - In the private Game X lab, Live view separates a single ability press from the following card observation. The updated signed profile checks for a sustained health drop and keeps the moving group in range when comparing shared spell targets.
 
-- **Appearance → Sunset glow** adds a sunset frame, pointer halo and press feedback to Oracle, Strategy Games and ReflexVision, including pinned windows. Switch it off for Classic. The Windows capture indicator stays on.
+- **Appearance → Window capture** previews the selected style for four seconds. Sunset glow stays visible when a watched window is still. Switch on **Advanced glow** for light around the active display or turn off the softer **Cursor glow** separately. Classic and the Windows capture indicator remain available.
 - Private Game X sessions can select troops, spells and a ready hero using visible number and letter labels. Reassigned labels work within the supported set. Unclear labels keep mouse selection available before any key press.
 
 - In the private Game X lab, a hero can follow moving cover behind the leading wave. Boost and heal now use separate motion estimates. Matching troop key labels allow a verified keyboard selection. The result reader also checks compact source pixels on narrow windows.
