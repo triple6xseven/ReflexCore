@@ -159,6 +159,25 @@ foreach($part in 'tracking 4','shortcut 5 83','aid 4 1','hero 1 1 81'){
     Send-Receipt $opening $part|Out-Null
 }
 Assert-Rejection {Send-Receipt $opening 'vanguard 2 0'}
+# A rejected entry can become viable on a later advance. This is
+# observation only until both a new meter and a selection are reported.
+$escort=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $escort "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9','push 2 1 2'){Send-Receipt $escort $part|Out-Null}
+Assert-Rejection {Send-Receipt $escort 'escort 2'}
+Send-Receipt $escort 'aid 4 1'|Out-Null
+Assert-Rejection {Send-Receipt $escort 'escort 1'}
+$pending=Send-Receipt $escort 'escort 2'
+if($event.GetField('Text',$instance).GetValue($pending) -notlike '*fresh cover*'){throw 'Missing hero wait status'}
+foreach($bad in 'escort 2','shortcut 6 87','vanguard 2 0','monitor'){
+    Assert-Rejection {Send-Receipt $escort $bad}
+}
+Send-Receipt $escort 'meter 11'|Out-Null
+Assert-Rejection {Send-Receipt $escort 'vanguard 2 0'}
+Send-Receipt $escort 'shortcut 6 87'|Out-Null
+Assert-Rejection {Send-Receipt $escort 'escort 2'}
+foreach($part in 'vanguard 2 0','follow 2 3 0'){Send-Receipt $escort $part|Out-Null}
+Assert-Rejection {Send-Receipt $escort 'escort 2'}
 # Current formation events are ordered by bound portrait. No legacy
 # sender, duplicate key or unverified deployment can advance the group.
 foreach($lost in $false,$true){

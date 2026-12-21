@@ -805,7 +805,7 @@ public sealed partial class StudioWindow
                             break;
                         case "flight": plan.Text += "\n" + update.Text; break;
                         case "push": plan.Text += "\n" + update.Text; break;
-                        case "shortcut": case "tracking": timing.Text = update.Text; break;
+                        case "escort": case "shortcut": case "tracking": timing.Text = update.Text; break;
                         case "vanguard": case "follow": case "guard":
                         case "hero": timing.Text = record.SupportStatus; break;
                         case "aid":

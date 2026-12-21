@@ -45,7 +45,7 @@ internal sealed class PracticePresentation
                 Stage = 2;
                 Status = update.Text;
                 break;
-            case "tracking": case "hero": case "aid": case "shortcut":
+            case "escort": case "tracking": case "hero": case "aid": case "shortcut":
             case "vanguard": case "follow": case "guard":
                 Stage = 2;
                 Status = update.Text;
