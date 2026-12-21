@@ -401,23 +401,7 @@ impl Witness {
         {
             return Err(WRITE);
         }
-        let mut hash = Sha256::new();
-        let mut buf = [0; 32768];
-        let mut left = self.bytes as usize;
-        while left > 0 {
-            check()?;
-            let count = left.min(buf.len());
-            file.read_exact(&mut buf[..count]).map_err(|_| WRITE)?;
-            hash.update(&buf[..count]);
-            left -= count;
-        }
-        check()?;
-        if file.read(&mut [0]).map_err(|_| WRITE)? != 0
-            || format!("{:x}", hash.finalize()) != self.sha256
-        {
-            return Err(WRITE);
-        }
-        file.rewind().map_err(|_| WRITE)?;
+        scope::verify_sha256(&mut file, self.bytes, &self.sha256, WRITE, check)?;
         Ok(file)
     }
 

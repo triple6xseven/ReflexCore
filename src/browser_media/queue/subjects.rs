@@ -3,7 +3,8 @@
 use super::*;
 use std::time::Instant;
 
-mod model;
+use crate::vision::clip as model;
+pub(super) mod session;
 
 const INVALID_SEARCH: &str = "Select up to 16 different verified images and enter a subject.";
 const STALE: &str = "The selected receipts changed. Refresh the queue before matching.";
@@ -167,103 +168,130 @@ fn millionths(score: f32) -> i32 {
     (score * 1_000_000.).round() as i32
 }
 
-fn rank(journal: &Journal, request: Search, stop: &watch::Receiver<()>) -> Checked<Value> {
-    request.validate()?;
-    let start = Instant::now();
-    let _lease = journal.claim("subjects.lock")?.ok_or(BUSY)?;
-    let jobs = selected(journal, &request.ids)?;
-    active(stop)?;
-    let home = std::env::var_os("LOCALAPPDATA").ok_or(ERROR)?;
-    let package = model::Package::open(Path::new(&home), stop)?;
-    active(stop)?;
-    let query = package.queries(&request.include, request.exclude.as_deref(), stop)?;
-    let text_ms = start.elapsed().as_millis();
-    active(stop)?;
-    let previous = if request.remember {
-        journal
-            .subject_cache::<Cache>()
-            .ok()
-            .filter(|value| value.as_ref().is_none_or(Cache::valid))
-    } else {
-        None
-    };
-    // An unknown or damaged cache may be ignored, never replaced.
-    let can_save = previous.is_some();
-    let replacing = matches!(previous, Some(Some(_)));
-    let mut cache = previous.flatten().unwrap_or_else(Cache::empty);
-    let mut visual = None;
-    let mut pins = Vec::new();
-    let mut rows = Vec::new();
-    let mut unavailable = Vec::new();
-    let mut encoded = 0;
-    for job in &jobs {
+#[derive(Default)]
+struct Ranker {
+    model: Option<model::Package>,
+    retain: bool,
+    query_hit: bool,
+}
+
+impl Ranker {
+    fn rank(&mut self, request: Search, stop: &watch::Receiver<()>) -> Checked<Value> {
+        request.validate()?;
         active(stop)?;
-        let Ok((parent, mut file)) = job.publication_while(|| active(stop)) else {
-            active(stop)?;
-            unavailable.push(&job.id);
-            continue;
+        let journal = &Journal::open()?;
+        let start = Instant::now();
+        let _lease = journal.claim("subjects.lock")?.ok_or(BUSY)?;
+        let jobs = selected(journal, &request.ids)?;
+        active(stop)?;
+        if let Some(package) = self.model.as_ref() {
+            package.recheck()?;
+        } else {
+            self.model = Some(model::Package::open(|| active(stop))?);
+        }
+        active(stop)?;
+        let package = self.model.as_mut().ok_or(ERROR)?;
+        self.retain = self.retain && session::can_retain();
+        let (query, reused_text) = package.queries(
+            &request.include,
+            request.exclude.as_deref(),
+            self.retain,
+            || active(stop),
+        )?;
+        self.query_hit = reused_text;
+        let text_ms = start.elapsed().as_millis();
+        active(stop)?;
+        let previous = if request.remember {
+            journal
+                .subject_cache::<Cache>()
+                .ok()
+                .filter(|value| value.as_ref().is_none_or(Cache::valid))
+        } else {
+            None
         };
-        // A digest hit is valid only after the actual retained file has
-        // been reopened and rehashed under its exact identity.
-        if !cache.reuse(&job.sha256) {
-            let mut data = Vec::with_capacity(job.bytes as usize);
-            if file.read_to_end(&mut data).is_err() || data.len() != job.bytes as usize {
-                unavailable.push(&job.id);
-                continue;
-            }
+        // An unknown or damaged cache may be ignored, never replaced.
+        let can_save = previous.is_some();
+        let replacing = matches!(previous, Some(Some(_)));
+        let mut cache = previous.flatten().unwrap_or_else(Cache::empty);
+
+        let mut pins = Vec::new();
+        let mut rows = Vec::new();
+        let mut unavailable = Vec::new();
+        let mut encoded = 0;
+        for job in &jobs {
             active(stop)?;
-            let ext = Format::from_path(&job.request.output)?.extension();
-            let Ok(pixels) = crate::batch::shelf::inventory::subject_pixels(
-                ext,
-                data,
-                job.request.width,
-                job.request.height,
-            ) else {
+            let Ok((parent, mut file)) = job.publication_while(|| active(stop)) else {
+                active(stop)?;
                 unavailable.push(&job.id);
                 continue;
             };
-            active(stop)?;
-            if visual.is_none() {
-                visual = Some(package.visual()?);
+            // A digest hit is valid only after the actual retained file has
+            // been reopened and rehashed under its exact identity.
+            if !cache.reuse(&job.sha256) {
+                let mut data = Vec::with_capacity(job.bytes as usize);
+                if file.read_to_end(&mut data).is_err() || data.len() != job.bytes as usize {
+                    unavailable.push(&job.id);
+                    continue;
+                }
+                active(stop)?;
+                let ext = Format::from_path(&job.request.output)?.extension();
+                let Ok(pixels) = crate::batch::shelf::inventory::subject_pixels(
+                    ext,
+                    data,
+                    job.request.width,
+                    job.request.height,
+                ) else {
+                    unavailable.push(&job.id);
+                    continue;
+                };
+                active(stop)?;
+                if self.retain && !session::can_retain() {
+                    self.retain = false;
+                    package.release_text();
+                }
+                let vector = package.image(&pixels, || active(stop))?;
+                active(stop)?;
+                encoded += 1;
+                cache.insert(&job.sha256, vector);
             }
-            active(stop)?;
-            let vector = visual.as_ref().ok_or(ERROR)?.image(&pixels)?;
-            active(stop)?;
-            encoded += 1;
-            cache.insert(&job.sha256, vector);
+            let (score, against) = query.score(&cache.images.last().ok_or(ERROR)?.embedding);
+            let score = millionths(score);
+            let against = against.map(millionths);
+            rows.push(Match {
+                id: job.id.clone(),
+                score,
+                against,
+                keep: score >= request.minimum * 1000 && against.is_none_or(|a| score > a),
+            });
+            pins.push((parent, file));
         }
-        let (score, against) = query.score(&cache.images.last().ok_or(ERROR)?.embedding);
-        let score = millionths(score);
-        let against = against.map(millionths);
-        rows.push(Match {
-            id: job.id.clone(),
-            score,
-            against,
-            keep: score >= request.minimum * 1000 && against.is_none_or(|a| score > a),
-        });
-        pins.push((parent, file));
-    }
-    drop(visual);
-    active(stop)?;
-    ensure_current(journal, &request.ids, &jobs)?;
-    rows.sort_by(|a, b| b.score.cmp(&a.score));
-    let reused = rows.len() - encoded;
-    active(stop)?;
-    let remembered = can_save
-        && !rows.is_empty()
-        && (encoded == 0
-            || journal
-                .save_subject_cache(&cache, replacing, Some(stop))
-                .is_ok());
-    active(stop)?;
-    Ok(
-        json!({"status":"ok","version":model::VERSION,"rows":rows,"unavailable":unavailable,
+        package.recheck()?;
+        active(stop)?;
+        ensure_current(journal, &request.ids, &jobs)?;
+        rows.sort_by(|a, b| b.score.cmp(&a.score));
+        let reused = rows.len() - encoded;
+        active(stop)?;
+        let remembered = can_save
+            && !rows.is_empty()
+            && (encoded == 0
+                || journal
+                    .save_subject_cache(&cache, replacing, Some(stop))
+                    .is_ok());
+        // A refinement can use the saved vectors. Keep the text encoder
+        // warm, and reacquire the image graph only on a cache miss.
+        if self.retain && remembered {
+            package.release_visual();
+        }
+        active(stop)?;
+        Ok(
+            json!({"status":"ok","version":model::VERSION,"rows":rows,"unavailable":unavailable,
         "encoded":encoded,"reused":reused,"remembered":remembered,
         "text_ms":text_ms,"elapsed_ms":start.elapsed().as_millis()}),
-    )
+        )
+    }
 }
 
-// Only the dedicated, one-request CLI owns this deadline. A synchronous
+// Only the dedicated ranking process owns this deadline. A synchronous
 // WinML call may never reach the next cooperative cancellation check.
 fn owner_gone(signal: watch::Sender<()>, done: std::sync::mpsc::Receiver<()>) {
     if signal.send(()).is_ok()
@@ -287,7 +315,7 @@ pub(super) fn run() -> Checked<Value> {
             owner_gone(signal, done);
         })
         .map_err(|_| ERROR)?;
-    let result = rank(&Journal::open()?, request, &stop);
+    let result = Ranker::default().rank(request, &stop);
     drop(finished);
     result.map_err(|error| {
         if error == CANCEL {
