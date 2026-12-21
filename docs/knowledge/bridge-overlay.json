@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "records": [
+    {
+      "id": "overlay-port-01",
+      "kind": "decision",
+      "statement": "Promote the overlay surface, physical right and middle input routing and hidden tray launcher as one source port.",
+      "rationale": "A stable renderer surface requires separate hit testing. The startup launcher is independent of gameplay and the active runtime queue.",
+      "reference": "tools/Start-ReflexCore-TrayHidden.vbs",
+      "commit": "190ef858d93cfaa308b823f315e94391488cacca",
+      "dependencies": [
+        "tools/ReflexCore-Companion.cs",
+        "tools/ReflexCore-CompanionHost.cs",
+        "tools/Start-ReflexCore-TrayHidden.vbs"
+      ],
+      "component": "bridge",
+      "topic": "overlay-startup",
+      "created": "2026-11-28",
+      "validated": "2026-11-28"
+    },
+    {
+      "id": "companion-gesture-01",
+      "component": "bridge",
+      "topic": "companion-gesture",
+      "kind": "contract",
+      "statement": "The companion tray correlates release to a gesture token and its physical mouse button.",
+      "rationale": "Middle-button drags also work with click-through off. The bridge previously inferred the button from the overlay setting and could end the gesture early.",
+      "reference": "tools/ReflexCore-CompanionHost.cs",
+      "commit": "6d3b4889468a55103c5daa5f8d66b2360a55b6ef",
+      "dependencies": [
+        "tools/ReflexCore-CompanionHost.cs",
+        "tools/ReflexCore-Tray.cs"
+      ],
+      "created": "2026-11-28",
+      "validated": "2026-11-28"
+    },
+    {
+      "id": "overlay-port-02",
+      "component": "bridge",
+      "topic": "overlay-startup",
+      "kind": "contract",
+      "statement": "Start with Windows registers the installation-specific hidden tray launcher. The first install leaves it off by default.",
+      "rationale": "The overlay from 819ac84 was ported at 190ef85. Replaying the legacy branch could restore a competing host. Use the current installer entry and the session tray owner.",
+      "reference": "packaging/ReflexCore-ShellRegistration.cs",
+      "commit": "7206fba483b73f7006e726a5bd3e5fc5ddf006fc",
+      "dependencies": [
+        "packaging/ReflexCore-ShellRegistration.cs",
+        "packaging/ReflexCore-InstallWizard.cs",
+        "tools/Start-ReflexCore-TrayHidden.vbs",
+        "tools/Ensure-ReflexCore-Tray.ps1"
+      ],
+      "created": "2026-12-21",
+      "validated": "2026-12-21",
+      "supersedes": "overlay-port-01"
+    },
+    {
+      "id": "companion-gesture-02",
+      "component": "bridge",
+      "topic": "companion-gesture",
+      "kind": "contract",
+      "statement": "The tray tracks the initiating mouse button. The renderer accepts a release marker only when its entire text matches the active gesture token.",
+      "rationale": "A numeric prefix could end a newer drag on malformed evidence. The rendered overlay fixture covers unrelated input, holding and release outside the model.",
+      "reference": "companion3d/companion.gd",
+      "commit": "7206fba483b73f7006e726a5bd3e5fc5ddf006fc",
+      "dependencies": [
+        "tools/ReflexCore-CompanionHost.cs",
+        "companion3d/companion.gd",
+        "companion3d/check_overlay.gd"
+      ],
+      "created": "2026-12-21",
+      "validated": "2026-12-21",
+      "supersedes": "companion-gesture-01"
+    }
+  ]
+}
