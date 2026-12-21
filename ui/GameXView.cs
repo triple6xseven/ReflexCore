@@ -38,6 +38,7 @@ public sealed partial class StudioWindow
     {
         internal readonly DockPanel Panel = new() { Margin = new Thickness(14, 8, 14, 14) };
         readonly StudioWindow studio;
+        OracleGlow glow;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
         readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here;
@@ -570,8 +571,15 @@ public sealed partial class StudioWindow
             history.Text = string.Join(Environment.NewLine, messages);
         }
 
+        void ClearGlow()
+        {
+            glow?.Dispose();
+            glow = null;
+        }
+
         internal void Stop()
         {
+            ClearGlow();
             pendingObservation = false;
             if (!owner.Armed && (activeRun == null || activeRun.IsCancellationRequested)) return;
             owner.Cancel();
@@ -760,6 +768,8 @@ public sealed partial class StudioWindow
             {
                 if (activeRun != run || run.IsCancellationRequested) return;
                 operation.Observe(update);
+                if (update.Kind == "phase" && update.Numbers[0] == 4 && studio.glowSwitch.On)
+                    glow ??= new OracleGlow(source);
                 lastEvent = clock.ElapsedMilliseconds;
                 record?.Observe(update, lastEvent);
                 if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
@@ -927,6 +937,7 @@ public sealed partial class StudioWindow
             }
             finally
             {
+                ClearGlow();
                 elapsed.Stop();
                 RefreshZones(true);
                 var reading = operation.Reading;

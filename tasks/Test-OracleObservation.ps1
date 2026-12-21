@@ -126,7 +126,7 @@ try {
         if (Test-Path -LiteralPath $dir) { Assert-OrdinaryDirectory $dir }
     }
     if ([IO.File]::ReadAllText($marker) -cne $token) { throw 'Fixture ownership changed. Retaining scratch.' }
-    $files = @($exe,"$companion\settings.json",$marker)
+    $files = @($exe,"$companion\settings.json","$companion\studio-appearance.json",$marker)
     foreach ($path in $files) {
         if ((Test-Path -LiteralPath $path) -and
             ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {

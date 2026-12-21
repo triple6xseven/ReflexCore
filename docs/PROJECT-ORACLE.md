@@ -31,6 +31,8 @@ The QA use case is visible in the failures. One earlier attempt showed a winning
 
 Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows Graphics Capture and Direct3D. The page is separate from the optional game add-on. Preview 6 predates it.
 
+**Window capture style (unreleased).** In **Appearance**, turn **Sunset glow** on for a violet-to-amber rim or off for Classic. The new style starts on by default. It follows the live source in Oracle and the private Strategy Games viewer. The pointer lights up only over the active source. High contrast and always-on-top sources keep Classic. Neither option changes Windows capture indicators, sends input or adds effects to the captured frame.
+
 1. Restore the application you are authorized to observe. Choose **Refresh windows** if it opened after Oracle.
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.
 3. Choose **Start observation**. Watch the preview, frame age, generation, sequence and client-to-frame scale. The resource line measures the capture worker. The Studio footer reports system usage.
