@@ -15,7 +15,7 @@ internal sealed class VillageContract
     bool searching, ready, revised, watching, final;
     bool reconnecting, resumed;
     int air, reported, pulses;
-    int tracking, nextHero;
+    int tracking, nextHero, shortcuts, lastSwitch = -1;
     int vanguardLane, followLane, finishMode;
     bool assessed, canRedirect;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
@@ -137,6 +137,16 @@ internal sealed class VillageContract
                 var timing = (air & 8) == 0 ? "No boost identified" :
                     (v[1] == 0 ? "Early boost" : "Later boost") + $" · {v[2] + v[3]} comparable results";
                 return Event($"Air formation · {timing}");
+            // Live card selection only. No stock or plan change until
+            // the normal deployment / charge readback arrives.
+            case "shortcut" when request != null && ready && !watching && air != 0 &&
+                spent > 0 && changes == 0 && Args(3) && v[0] > 0 &&
+                (v[0] == 1 ? spent < stock && spent != lastSwitch :
+                    (shortcuts & (1 << v[0])) == 0 && (reported & (1 << (v[0]-1))) == 0 &&
+                    (v[0] == 2 ? spent < stock : assessed && spent == stock && vanguardLane == 0)):
+                if (v[0] == 1) lastSwitch = spent;
+                shortcuts |= 1 << v[0];
+                return Event($"Key {v[0]} · Selection confirmed");
             case "tracking" when request != null && ready && !watching && spent > 0 && changes == 0 &&
                 Args(4) && v[0] >= 3 && (air & (1 << v[0])) != 0 && ((tracking | reported) & (1 << v[0])) == 0:
                 tracking |= 1 << v[0];

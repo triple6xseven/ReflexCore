@@ -110,21 +110,37 @@ fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card), Hold> {
     Ok(result)
 }
 
-// Short or low-health bars must veto selection even when the longer green
-// strip needed for positive confirmation is missing.
+// A translucent divider can carry a one-row red trace of the scenery.
+// Discard only the right-hand continuation of that same ink across a
+// measured divider. No exception for green, the fill origin or a second row.
 fn partial_strip(px: &[u8], c: Card) -> bool {
     let top = c.bottom - c.width * 5 / 4;
-    (super::status_start(px, c)..=top + 2).any(|y| {
+    let first = super::status_start(px, c);
+    let half = c.width * 3 / 8;
+    let ink = |x, y| {
+        let [b, g, r] = pixel(px, x, y);
+        let vivid = g.max(r) > 130 && g.max(r).saturating_sub(b) > 64;
+        if vivid && r.abs_diff(g) > 45 {
+            i16::from(r) - i16::from(g)
+        } else {
+            0
+        }
+    };
+    (first..=top + 2).any(|y| {
         let mut run = 0;
-        (c.x - c.width * 3 / 8..=c.x + c.width * 3 / 8).any(|x| {
-            let [b, g, r] = pixel(px, x, y);
-            let vivid = g.max(r) > 130 && g.max(r).saturating_sub(b) > 64;
-            run = if vivid && r.abs_diff(g) > 45 {
-                run + 1
-            } else {
-                0
-            };
-            run >= 5
+        (c.x - half..=c.x + half).any(|x| {
+            run = if ink(x, y) != 0 { run + 1 } else { 0 };
+            if run < 5 {
+                return false;
+            }
+            if y != first || first <= top.saturating_sub(9) || x - 4 <= c.x {
+                return true;
+            }
+            // Require a continuous red patch in the same columns above the
+            // bright separator. One extra pixel into the HUD retains the veto.
+            !(x - 4..=x).all(|u| {
+                ink(u, y) > 0 && (ink(u, y - 2) > 0 || ink(u, y - 3) > 0) && ink(u, y + 1) == 0
+            })
         })
     })
 }
@@ -156,29 +172,68 @@ fn compare(depth: u16, motion: u16, edge: u16, scale: bool) -> Advice {
     }
 }
 
+// A lane can have an advancing tip and a following band of activity.
+// Use only the latter for entry, never a remembered location without a
+// new measurement. The owner still verifies the entry after selection.
+pub(super) fn screen(
+    levels: &[u16; STRIP.len()],
+    edge: u16,
+    measured: bool,
+    previous: Option<(usize, u16)>,
+) -> Option<(usize, u16)> {
+    let viable = |k: usize| {
+        let t = STRIP[k].0;
+        matches!(t, 34 | 56) && compare(t, levels[k], edge, measured) == Advice::Follow
+    };
+    let k = previous.map(|p| p.0).filter(|&k| viable(k)).or_else(|| {
+        (0..STRIP.len())
+            .filter(|&k| viable(k))
+            .max_by_key(|&k| (levels[k], STRIP[k].1 == 0, STRIP[k].0))
+    })?;
+    Some((k, levels[k]))
+}
+
 impl Advance {
-    // Same frame as the card. Only the current winner on each sealed lane
-    // contributes. Even a single fresh edge flash can veto a dispatch.
-    fn corridors(&self) -> Vec<[u16; 3]> {
+    // Preselection and placement need cover between the entry and the core.
+    // Keep a still-supported band even when a brighter fight moves elsewhere.
+    // Later observations report the actual leading group, including retreats.
+    fn approaches(&self, behind: bool) -> Vec<Approach> {
         self.bands
             .iter()
             .enumerate()
             .map(|(i, bands)| {
-                let (depth, level, side) = self.active[i]
-                    .and_then(|f| {
-                        let k = bands.iter().position(|b| b.center == f.center)?;
-                        let (t, side) = STRIP[k];
-                        Some((t, f.level, side))
-                    })
-                    .unwrap_or_default();
-                let edge = bands[4].signal[3];
-                // Do not mistake a new group across the lane for advance
-                // of the observed group. Preserve the lateral band as well.
-                [
-                    compare(depth, level, edge, self.radius != 0) as u16,
+                let edge = &bands[4];
+                let front = self.active[i].and_then(|f| {
+                    bands
+                        .iter()
+                        .position(|b| b.center == f.center)
+                        .map(|k| (k, f.level))
+                });
+                let cover = if behind { self.cover[i] } else { None };
+                let (depth, side, motion) = cover
+                    .or(front)
+                    .map(|(k, level)| (STRIP[k].0, (STRIP[k].1 + 1) as u16, level))
+                    .unwrap_or((0, 1, 0));
+                Approach {
+                    lane: (i + 1) as u16,
+                    landing: self.landings[i],
+                    boundary: edge.center,
                     depth,
-                    (side + 1) as u16,
-                ]
+                    side,
+                    motion,
+                    exposure: edge.signal[2].max(edge.signal[3]),
+                }
+            })
+            .collect()
+    }
+
+    fn corridors(&self, routes: &[Approach]) -> Vec<[u16; 3]> {
+        routes
+            .iter()
+            .zip(&self.bands)
+            .map(|(p, b)| {
+                let advice = compare(p.depth, p.motion, b[4].signal[3], self.radius != 0);
+                [advice as u16, p.depth, p.side]
             })
             .collect()
     }
@@ -195,8 +250,8 @@ impl Deck {
             Ok((state, c)) => (state, c, 0),
             Err(issue) => (Stance::Unclear, Card::default(), issue as u8),
         };
-        let corridors = advance.corridors();
-        let routes = advance.approaches(&corridors);
+        let routes = advance.approaches(matches!(state, Stance::Ready | Stance::Selected));
+        let corridors = advance.corridors(&routes);
         let alternate = relief(&routes, advance.radius != 0);
         format!(
             r#"{{"seq":{seq},"stance":{},"issue":{issue},"x":{},"y":{},"alternate":{alternate},"corridors":{corridors:?}}}"#,
@@ -293,28 +348,8 @@ fn finish(paths: &[Approach], context: u32, measured: bool) -> Option<[u16; 3]> 
 }
 
 impl Advance {
-    fn approaches(&self, corridors: &[[u16; 3]]) -> Vec<Approach> {
-        self.bands
-            .iter()
-            .enumerate()
-            .map(|(i, bands)| {
-                let [_, depth, side] = corridors[i];
-                let edge = &bands[4];
-                Approach {
-                    lane: (i + 1) as u16,
-                    landing: self.landings[i],
-                    boundary: edge.center,
-                    depth,
-                    side,
-                    motion: self.active[i].map_or(0, |f| f.level),
-                    exposure: edge.signal[2].max(edge.signal[3]),
-                }
-            })
-            .collect()
-    }
-
     pub(in super::super) fn cleanup(&self, context: u32) -> Option<[u16; 3]> {
-        let routes = self.approaches(&self.corridors());
+        let routes = self.approaches(false);
         finish(&routes, context, self.radius != 0)
     }
 }
@@ -323,6 +358,36 @@ impl Advance {
 mod tests {
     use super::super::{Entry, W};
     use super::*;
+
+    #[test]
+    fn only_a_red_continuation_across_the_divider_can_be_scenery() {
+        let c = super::super::cell(407, 44);
+        let mut px = vec![0; super::super::super::BYTES];
+        let line = |p: &mut [u8], y: usize, x: usize, color: [u8; 3]| {
+            for j in x..x + 5 {
+                let i = (y * W + j) * 4;
+                p[i..i + 3].copy_from_slice(&color);
+            }
+        };
+        let red = [21, 51, 205];
+        line(&mut px, 476, 412, red);
+        line(&mut px, 478, 412, red);
+        assert!(partial_strip(&px, c));
+        px[477 * W * 4..478 * W * 4].fill(200);
+        assert!(!partial_strip(&px, c));
+        line(&mut px, 479, 412, red);
+        assert!(partial_strip(&px, c));
+        line(&mut px, 479, 412, [0; 3]);
+        line(&mut px, 478, 412, [18, 220, 57]);
+        assert!(partial_strip(&px, c));
+        line(&mut px, 478, 412, [0; 3]);
+        line(&mut px, 478, 417, red);
+        assert!(partial_strip(&px, c));
+        line(&mut px, 478, 417, [0; 3]);
+        line(&mut px, 476, 396, red);
+        line(&mut px, 478, 396, red);
+        assert!(partial_strip(&px, c));
+    }
 
     #[test]
     fn reconsider_the_pair_without_reopening_a_retreat() {
@@ -406,6 +471,26 @@ mod tests {
     }
 
     #[test]
+    fn follow_the_second_line_only_while_it_still_moves() {
+        let mut levels = [0; STRIP.len()];
+        levels[0] = 123; // exposed end
+        levels[3] = 220; // too far
+        assert_eq!(screen(&levels, 0, true, None), None);
+        levels[7] = 25;
+        let cover = screen(&levels, 3, true, None);
+        assert_eq!(cover, Some((7, 25)));
+        levels[2] = 90;
+        levels[7] = 22;
+        assert_eq!(screen(&levels, 3, true, cover), Some((7, 22)));
+        assert_eq!(screen(&levels, 3, false, cover), Some((2, 90)));
+        levels[7] = 0;
+        assert_eq!(screen(&levels, 0, true, cover), Some((2, 90)));
+        assert_eq!(screen(&levels, 12, true, cover), None);
+        levels[2] = 0;
+        assert_eq!(screen(&levels, 0, true, cover), None);
+    }
+
+    #[test]
     fn weak_evidence_or_an_unknown_scale_can_change_the_choice() {
         assert_eq!(compare(34, 20, 2, true), Advice::Follow);
         assert_eq!(compare(34, 20, 2, false), Advice::Weak);
@@ -443,18 +528,18 @@ mod tests {
             }
             a.observe(&px, (i as u64 + 1) * 950_000);
             if i == 0 {
-                assert_eq!(a.corridors(), [[0, 0, 1]]);
+                assert_eq!(a.corridors(&a.approaches(true)), [[0, 0, 1]]);
             }
             if i == 3 {
-                assert_eq!(a.corridors(), [[4, 34, 1]]);
+                assert_eq!(a.corridors(&a.approaches(true)), [[4, 34, 1]]);
                 assert_eq!(a.cleanup(0), Some([1, 34, 1]));
                 assert_eq!(a.cleanup(4), Some([0; 3]));
             }
         }
-        assert_eq!(a.corridors(), [[1, 34, 1]]);
+        assert_eq!(a.corridors(&a.approaches(true)), [[1, 34, 1]]);
         assert_eq!(a.cleanup(1), Some([0; 3]));
         a.observe(&px, 10_000_000);
-        assert_eq!(a.corridors(), [[0, 0, 1]]);
+        assert_eq!(a.corridors(&a.approaches(true)), [[0, 0, 1]]);
     }
 
     #[test]

@@ -631,6 +631,8 @@ impl Survey {
                 .map_or([0; 6], |a| a.observe(px, source.stamp));
             let lanes = self.advance.as_ref().map_or([[0; 6]; 3], |a| a.lanes());
             let alternate = self.advance.as_ref().map_or(0, |a| a.alternate(front[0]));
+            let heal = self.advance.as_ref().map_or(0, |a| a.healing());
+            let shortcut = self.deck.lead_shortcut(px);
             let base = json_frame(seq, live, c.width, 0, 0, stroke);
             let badge = if live.valid() && stroke >= 74 {
                 Badge::read(px, *c)
@@ -639,7 +641,7 @@ impl Survey {
             };
             let effect = self.effect.observe(badge, step == 4);
             return Some(format!(
-                r#"{{{base},"change":{shifts:?},"effect":{effect},"front":{front:?},"lanes":{lanes:?},"alternate":{alternate}}}"#
+                r#"{{{base},"change":{shifts:?},"effect":{effect},"shortcut":{shortcut},"front":{front:?},"lanes":{lanes:?},"heal":{heal},"alternate":{alternate}}}"#
             ));
         }
         if !matches!(step, 1 | 2) {

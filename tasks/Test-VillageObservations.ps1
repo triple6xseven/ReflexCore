@@ -177,6 +177,10 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
         } elseif ($y -eq 431) {
             if ($gridW -eq 882 -and $gridH -eq 496 -and $cut -eq 198) { return $originalButton }
             if ($button) { $button }
+        } elseif ($gridW -eq 882 -and $gridH -eq 496) {
+            if ($sourceScores -and $sourceScores.ContainsKey($scale)) {
+                [pscustomobject]@{label=$sourceScores[$scale];x=463;y=79;width=37;height=15}
+            }
         } elseif ($scaleFixtures.ContainsKey($cut)) {
             [pscustomobject]@{label=$scaleFixtures[$cut];x=463;y=79;width=37;height=15}
         }
@@ -200,6 +204,18 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
     $hasHome=$true
     $report.stars=@(0,4,0)
     $scaleFixtures=@{}
+    $battle.damage=9
+    $sourceScores=@{4='18%'}
+    if(Read-PrivateResult){throw 'Accepted a single source-scale result'}
+    $sourceScores[3]='18%'
+    if((Read-PrivateResult).value -ne 18){throw 'Lost two aligned native readings'}
+    $scaleFixtures=@{105='15%'}
+    if(Read-PrivateResult){throw 'Ignored a conflicting projected number'}
+    $scaleFixtures=@{}
+    $sourceScores[3]='16%'
+    if(Read-PrivateResult){throw 'Accepted different native percentages'}
+    $sourceScores=$null
+    $battle.damage=29
     Draw-Total 16
     if (Read-PrivateResult) { throw 'Final reading decreased' }
     $battle.damage=7
@@ -259,9 +275,10 @@ function New-Observation {
     $report.snapshot=if ($report.seq -ge $recoverAt) {,$anchor} else {,$px}
 }
 function Read-Survey([int]$step) {
-    if ($step -eq 3 -and $case -eq 'alternating') {
+    if ($step -eq 3 -and $case -in 'alternating','healing') {
         $a=@(1,21,280,150,320,165)
         $b=@(2,27,630,260,614,239)
+        if ($case -eq 'healing') {return @{lanes=@($a,$b);front=$b;heal=1}}
         if ($report.seq -eq 2) {return @{lanes=@($a,$b);front=$a}}
         return @{lanes=@($a,$b);front=$b}
     }
@@ -311,6 +328,10 @@ try {
     $report.seq=1
     $spot=Read-Front 11 -AfterSelection
     if ($report.seq -ne 3 -or $spot.lane -ne 2 -or $spot.x -ne 614) {throw 'Lost simultaneous moving groups'}
+    $case='healing'
+    $report.seq=1
+    $spot=Read-Front 11 -AfterSelection
+    if ($report.seq -ne 3 -or $spot.lane -ne 1 -or $spot.x -ne 320) {throw 'Heal followed the boost target'}
     $battle.plan.deck=31
     $battle.plan.radius=55
     $battle.confirmed=$battle.left=0
@@ -348,6 +369,8 @@ try {
                 ($case -eq 'repeated-edge' -and $report.seq -eq 3)) {$advice=1}
             if ($case -eq 'shallow' -and $report.seq -gt 1) {$depth=12}
             if ($case -eq 'new-lane' -and $report.seq -gt 1) {$advice=1;$alt=1}
+            if ($case -eq 'boundary') {$depth=12}
+            if ($case -eq 'moving' -and $report.seq -ge 2) {$depth=56}
             if ($case -eq 'active') {$pose=3}
             if ($case -eq 'unclear') {$pose=0;$issue=5}
             if ($case -eq 'blocked' -or ($case -eq 'blink' -and $report.seq -eq 1)) {$pose=0;$issue=1}
@@ -378,6 +401,7 @@ try {
         function Send-PrivateChoice($x,$y,$card) {
             if ($card) {
                 if ($x -ne 414 -or $y -ne 515) {throw 'Unbound hero card'}
+                if ($case -eq 'moving' -and $report.seq -ne 2) {throw 'Lost an advancing screen'}
                 if ($case -in 'blink','changed' -and $report.seq -ne 3) {throw 'Premature card choice'}
                 if ($case -in 'edge','new-lane' -and $report.seq -ne 4) {throw 'Expected three new readings after exposure'}
                 $report.selected++;return
@@ -420,6 +444,7 @@ try {
             @('blink',1,1,'0|follow 2 3 0'), @('late-blink',1,0,'12 2'),
             @('changed',1,1,'0 2|follow 1 3 0'), @('flicker',0,0,'4'), @('late-switch',1,0,'4'),
             @('active',0,0,'2'), @('pressure',0,0,'4'), @('no-meter',0,0,'11'),
+            @('boundary',0,0,'5'), @('moving',1,1,'0|follow 2 3 0'),
             @('edge',1,1,'0|follow 2 3 0'), @('new-lane',1,1,'0 2|follow 1 3 0'),
             @('repeated-edge',0,0,'4'), @('shallow',0,0,'4'), @('old-meter',0,0,'11'),
             @('lost',1,0,'3'), @('retreat',1,0,'7'), @('not-selected',1,0,'8'),
@@ -452,6 +477,8 @@ try {
             if ($case -eq 'no-drop') {$stock=2}
             $reading=@{seq=$report.seq;x=271;y=515;aligned=$true;card=$true;dim=(!$stock)
               stock=$stock;stroke=100*[int]$report.selected}
+            if($case -eq 'keys'){$reading.shortcut=3}
+            if($case -eq 'unreadable'){$reading.shortcut=1}
             if ($step -eq 9) {return $reading}
             if ($step -ne (13+$battle.finishMode)) {throw 'Wrong motion request'}
             $lane=if($report.sent -and $case -eq 'switch'){2}else{1}
@@ -461,8 +488,9 @@ try {
             if ($case -eq 'lost' -and $report.selected) {$reading.finish=@(0,0,0)}
             return $reading
         }
-        function Send-PrivateChoice($x,$y,$card) {
+        function Send-PrivateChoice($x,$y,$card,$digit=0) {
             if ($card) {
+                if ($digit -ne $(if($case -eq 'keys'){3}else{0})){throw 'Unexpected numeric selection'}
                 if ($x -ne 271 -or $y -ne 515) {throw 'Wrong selection'}
                 $report.selected++;return
             }
@@ -471,11 +499,12 @@ try {
             if ($x -ne $p[0] -or $y -ne $p[1]) {throw 'Wrong follow-up entry'}
             $report.sent++
         }
-        $flags=@('REFLEX_GAME_X_FLIGHT','REFLEX_GAME_X_TACTICS','REFLEX_GAME_X_FINISH')
+        $flags=@('REFLEX_GAME_X_FLIGHT','REFLEX_GAME_X_TACTICS','REFLEX_GAME_X_FINISH','REFLEX_GAME_X_KEYS')
         $original=@{}
         try {
             foreach($key in $flags){$original[$key]=[Environment]::GetEnvironmentVariable($key);[Environment]::SetEnvironmentVariable($key,'1')}
             foreach($t in @(
+                @('keys',0,1,2,'2 1 1 0 0'), @('unreadable',0,1,2,'2 1 1 0 0'),
                 @('freeze',7,0,0,'0 0 0 7 7'), @('quiet',0,0,0,'0 0 0 0 2'),
                 @('no-meter',0,0,0,'0 0 0 0 2'), @('lost',0,1,0,'0 0 0 0 5'),
                 @('avoid',5,1,2,'2 1 1 5 0'), @('switch',1,1,2,'2 1 2 1 0'),
@@ -488,8 +517,9 @@ try {
                 $battle.support=$report.selected=$report.sent=0
                 $report.receipts=@()
                 Use-Support 9 $null 2
+                $prefix=if($case -eq 'keys'){'shortcut 3|'}else{''}
                 if ($report.selected -ne $t[2] -or $report.sent -ne $t[3] -or
-                    ($report.receipts -join '|') -cne ('aid 2 '+$t[4])) {throw "Wrong pair for $case ($($report.receipts))"}
+                    ($report.receipts -join '|') -cne ($prefix+'aid 2 '+$t[4])) {throw "Wrong pair for $case ($($report.receipts))"}
                 if ((Send-Support 9 $null 2 5) -notin 1,7) {throw 'Reopened the pair'}
             }
         }finally{
