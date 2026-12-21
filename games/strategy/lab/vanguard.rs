@@ -57,30 +57,38 @@ enum Hold {
     Ambiguous,
 }
 
-fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card, u8), Hold> {
-    let mut anchors = group.iter().enumerate().filter(|(_, s)| crest(&s.face));
-    let (hero, slot) = anchors.next().ok_or(Hold::Ambiguous)?;
-    if anchors.next().is_some() {
+// Card numbers are indices in the four verified portraits, never hotkeys.
+// A later member can only follow the cards already seen with health.
+const ORDER: [usize; 4] = [1, 0, 3, 2];
+
+fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8), Hold> {
+    let hero = *ORDER.get(rank).ok_or(Hold::Ambiguous)?;
+    if group
+        .iter()
+        .enumerate()
+        .any(|(i, s)| crest(&s.face) != (i == ORDER[0]))
+    {
         return Err(Hold::Ambiguous);
     }
+    let slot = &group[hero];
     let c = slot.origin;
     let face = field_portrait(px, c);
     let health = health_strip(px, c);
     let result = if health && dimmed(&slot.face, &face) {
         (Stance::DimWithHealth, c)
     } else {
-        if !health && partial_strip(px, c) {
+        if !health && partial_strip(px, c, slot.header) {
             return Err(Hold::ShortHealth);
         }
         let colors = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
-        if !hero_face(1, colors) {
+        if !hero_face(hero, colors) {
             return Err(Hold::Portrait);
         }
         let live = locate(px, &slot.face, c.width, Some(c));
         if !live.valid()
             || live.x.abs_diff(c.x) > 5
             || live.error >= 95
-            || !same_crest(px, slot, &face, live.x)
+            || !same_face(px, slot, &face, live.x, rank == 0)
         {
             return Err(Hold::Portrait);
         }
@@ -105,7 +113,19 @@ fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card, u8), Hold> {
         let c = neighbor.origin;
         let face = field_portrait(px, c);
         let colors = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
-        if !hero_face(index, colors) || distance(&neighbor.face, &face) >= 85 || crest(&face) {
+        let deployed = health_strip(px, c);
+        if rank > 0 && (ORDER[..rank].contains(&index) != deployed) {
+            return Err(Hold::Ambiguous);
+        }
+        // A dimmed, already deployed neighbor must not hide the lead bar.
+        // Never start a new reinforcement behind that neighbor.
+        if rank == 0 && deployed && dimmed(&neighbor.face, &face) {
+            continue;
+        }
+        if !hero_face(index, colors)
+            || distance(&neighbor.face, &face) >= 85
+            || crest(&face) != (index == ORDER[0])
+        {
             return Err(if result.0 == Stance::Ready {
                 Hold::Neighbor
             } else {
@@ -124,21 +144,21 @@ fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card, u8), Hold> {
 // Re-sample the original card at the offset that best preserves its
 // interior. The measured frame bounds the search. Never pick an offset
 // because it happens to contain more red pixels.
-fn same_crest(px: &[u8], slot: &Slot, face: &Thumb, found: usize) -> bool {
-    if crest(face) {
+fn same_face(px: &[u8], slot: &Slot, face: &Thumb, found: usize, lead: bool) -> bool {
+    if crest(face) == lead && distance(&slot.face, face) < 85 {
         return true;
     }
     let c = slot.origin;
     let top = c.bottom - c.width * 5 / 4;
-    let Some(rim) = raised_rim(px, c, super::status_start(px, c), top) else {
+    let Some(rim) = raised_rim(px, c, slot.header.start(px, c), top) else {
         return false;
     };
-    // The independently located center can round to the adjacent column.
-    if found.abs_diff(c.x) > 1 {
+    // Match the bound interior over the measured vertical travel. A
+    // shifted portrait can sample either side of the nearest scaled pixel.
+    if found.abs_diff(c.x) > 3 {
         return false;
     }
-    [c.x, found]
-        .into_iter()
+    (c.x - 1..=c.x + 1)
         .flat_map(|x| {
             (0..=top - rim).map(move |rise| Card {
                 x,
@@ -148,70 +168,148 @@ fn same_crest(px: &[u8], slot: &Slot, face: &Thumb, found: usize) -> bool {
         })
         .map(|card| field_portrait(px, card))
         .min_by_key(|sample| distance(&slot.face, sample))
-        .is_some_and(|best| distance(&slot.face, &best) < 59 && crest(&best))
+        .is_some_and(|best| distance(&slot.face, &best) < 59 && crest(&best) == lead)
 }
 
-// Selecting a skinned portrait raises its painted top inside a white frame.
-// Exclude only the red corner below a unique raised rim and a long side rail.
-// A real strip above the frame or any green run still vetoes placement.
+// The HUD is fixed for this attempt, but the selected portrait rises inside
+// it. Learn the painted header on the same bound card. A mask bit needs
+// both original frame bindings. No image survives a run.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Header {
+    paint: [u64; 9],
+    divider: usize,
+}
+
+fn ink(px: &[u8], x: usize, y: usize) -> i16 {
+    let [b, g, r] = pixel(px, x, y);
+    let vivid = g.max(r) > 130 && g.max(r).saturating_sub(b) > 64;
+    if vivid && r.abs_diff(g) > 45 {
+        i16::from(r) - i16::from(g)
+    } else {
+        0
+    }
+}
+
+impl Header {
+    pub(super) fn bind(px: &[u8], c: Card) -> Self {
+        let divider = super::status_start(px, c);
+        let top = c.bottom - c.width * 5 / 4;
+        if divider == top.saturating_sub(9) {
+            return Self::default();
+        }
+        let paint = std::array::from_fn(|dy| {
+            let mut row = 0;
+            for i in 0..c.width {
+                if ink(px, c.x + i - c.width / 2, top + dy) > 0 {
+                    row |= 1 << i;
+                }
+            }
+            row
+        });
+        Self { paint, divider }
+    }
+
+    pub(super) fn confirm(&mut self, old: Self, c: Card, before: Card) {
+        if self.divider != old.divider {
+            *self = Self::default();
+            return;
+        }
+        let left = |p: Card| p.x - p.width / 2;
+        for (row, prior) in self.paint.iter_mut().zip(old.paint) {
+            *row &= if left(c) >= left(before) {
+                prior >> (left(c) - left(before))
+            } else {
+                prior << (left(before) - left(c))
+            };
+        }
+    }
+
+    // Only the two-dimensional red pattern of this card can move with it.
+    // The top edge and one adjacent row must agree. Neither a green pixel
+    // nor a horizontal streak outside the registered face can be discounted.
+    fn painted(&self, px: &[u8], c: Card, x: usize, y: usize, rim: Option<usize>) -> bool {
+        let top = c.bottom - c.width * 5 / 4;
+        let edge = rim.unwrap_or(top);
+        if y < edge || self.divider == 0 || (x - 4..=x).any(|u| ink(px, u, y) <= 0) {
+            return false;
+        }
+        let run = 31u64 << (x - 4 + c.width / 2 - c.x);
+        let offset = y - edge;
+        let range = if rim.is_some() {
+            offset.saturating_sub(1)..=offset + 1
+        } else {
+            offset..=offset
+        };
+        range.filter_map(|r| self.paint.get(r)).any(|&row| {
+            let mask = row | (row << 1) | (row >> 1);
+            mask & run == run
+        }) && [y - 1, y + 1].into_iter().any(|v| {
+            // A diagonal edge can touch at either end of this run.
+            (x - 4..=x).any(|u| ink(px, u, v) > 0)
+                && (x - 6..=x + 2).filter(|&u| ink(px, u, v) > 0).count() >= 3
+        })
+    }
+
+    fn start(&self, px: &[u8], c: Card) -> usize {
+        let start = super::status_start(px, c);
+        // An animation can obscure a few samples of the continuous divider.
+        // Reconfirm the exact previously measured row in all six regions.
+        if self.divider != 0 && start == (c.bottom - c.width * 5 / 4).saturating_sub(9) {
+            let top = c.bottom - c.width * 5 / 4;
+            let mut rows = (start + 1..=top - 3).filter(|&y| super::divider_at(px, y, 28));
+            if rows.next() == Some(self.divider) && rows.next().is_none() {
+                return self.divider;
+            }
+        }
+        start
+    }
+}
+
+// Fit the selection frame to the live card, independently of its color.
+// Both the top and the side must move together. A line in the terrain or
+// a flash in a different slot cannot register this portrait.
 fn raised_rim(px: &[u8], c: Card, first: usize, top: usize) -> Option<usize> {
-    if first <= top.saturating_sub(9) || c.width < 32 || c.width > 52 {
+    if first <= top.saturating_sub(9) || !(32..=52).contains(&c.width) {
         return None;
     }
     let white = |x, y| pixel(px, x, y).into_iter().all(|v| v > 198);
-    let half = c.width * 3 / 8;
-    let mut rows = (first + 1..top).filter(|&y| (c.x - half..=c.x + half).all(|x| white(x, y)));
+    let half = c.width / 3;
+    let mut rows = (first + 1..=top).filter(|&y| (c.x - half..=c.x + half).all(|x| white(x, y)));
     let rim = rows.next()?;
-    if rows.next().is_some() || !(3..=5).contains(&(top - rim)) {
+    if rows.next().is_some() || !(1..=7).contains(&(top - rim)) {
         return None;
     }
     let right = c.x + c.width / 2;
-    (right - 2..=right + 2)
+    (right - 3..=right + 3)
         .any(|x| (rim + 3..=rim + 17).filter(|&y| white(x, y)).count() >= 12)
         .then_some(rim)
 }
 
-// A translucent divider can carry a one-row red trace of the scenery.
-// Discard only the right-hand continuation of that same ink across a
-// measured divider. No exception for green, the fill origin or a second row.
-fn partial_strip(px: &[u8], c: Card) -> bool {
+// Status ink outside the frame is never painted artwork. Inside the frame
+// reject new ink, green fragments and isolated single-row streaks. Align the
+// existing two-row pattern with a one-pixel tolerance for rasterization.
+fn partial_strip(px: &[u8], c: Card, header: Header) -> bool {
     let top = c.bottom - c.width * 5 / 4;
-    let first = super::status_start(px, c);
+    let first = header.start(px, c);
     let half = c.width * 3 / 8;
     let rim = raised_rim(px, c, first, top);
-    let ink = |x, y| {
-        let [b, g, r] = pixel(px, x, y);
-        let vivid = g.max(r) > 130 && g.max(r).saturating_sub(b) > 64;
-        if vivid && r.abs_diff(g) > 45 {
-            i16::from(r) - i16::from(g)
-        } else {
-            0
-        }
-    };
-    let corner = rim.filter(|&y| {
-        let left = c.x - half;
-        (left..left + 5).all(|x| ink(x, y + 4) > 0 && ink(x, y + 5) > 0)
-    });
     (first..=top + 2).any(|y| {
         let mut run = 0;
         (c.x - half..=c.x + half).any(|x| {
-            run = if ink(x, y) != 0 { run + 1 } else { 0 };
+            run = if ink(px, x, y) != 0 { run + 1 } else { 0 };
             if run < 5 {
                 return false;
             }
-            if corner.is_some_and(|r| y >= r + 4)
-                && x < c.x - c.width / 8
-                && (x - 4..=x).all(|u| ink(u, y) > 0)
-            {
+            if header.painted(px, c, x, y, rim) {
                 return false;
             }
             if y != first || first <= top.saturating_sub(9) || x - 4 <= c.x {
                 return true;
             }
-            // Require a continuous red patch in the same columns above the
-            // bright separator. One extra pixel into the HUD retains the veto.
             !(x - 4..=x).all(|u| {
-                ink(u, y) > 0 && (ink(u, y - 2) > 0 || ink(u, y - 3) > 0) && ink(u, y + 1) == 0
+                ink(px, u, y) > 0
+                    && (ink(px, u, y - 2) > 0 || ink(px, u, y - 3) > 0)
+                    && ink(px, u, y + 1) == 0
             })
         })
     })
@@ -313,23 +411,44 @@ impl Advance {
 
 impl Deck {
     pub(in super::super) fn vanguard(&self, seq: u64, px: &[u8], advance: &mut Advance) -> String {
+        self.hero(seq, px, advance, 0)
+    }
+
+    pub(in super::super) fn hero(
+        &self,
+        seq: u64,
+        px: &[u8],
+        advance: &mut Advance,
+        rank: usize,
+    ) -> String {
         let (state, c, shortcut, issue) = match self
             .heroes
             .as_ref()
             .ok_or(Hold::Ambiguous)
-            .and_then(|g| read(px, g))
+            .and_then(|g| read(px, g, rank))
         {
             Ok((state, c, key)) => (state, c, key, 0),
             Err(issue) => (Stance::Unclear, Card::default(), 0, issue as u8),
         };
-        let health = advance
-            .bar
-            .observe(px, (state == Stance::Health).then_some(c), advance.last);
+        // Keep the first hero's calibration independent of the selected card.
+        // A later order never supplies a health vote for an ability.
+        let primary = if rank == 0 {
+            (state == Stance::Health).then_some(c)
+        } else {
+            self.heroes.as_ref().and_then(|g| {
+                let lead = g[ORDER[0]].origin;
+                health_strip(px, lead).then_some(lead)
+            })
+        };
+        let observed = advance.bar.observe(px, primary, advance.last);
+        let health = if rank == 0 { observed } else { [0; 3] };
+        let alert = rank != 0 && (observed[2] != 0 || primary.is_none());
+        let index = ORDER.get(rank).map_or(0, |i| i + 1);
         let routes = advance.approaches(matches!(state, Stance::Ready | Stance::Selected));
         let corridors = advance.corridors(&routes);
         let alternate = relief(&routes, advance.radius != 0);
         format!(
-            r#"{{"seq":{seq},"stance":{},"issue":{issue},"shortcut":{shortcut},"x":{},"y":{},"alternate":{alternate},"health":{health:?},"corridors":{corridors:?}}}"#,
+            r#"{{"seq":{seq},"hero":{index},"alert":{alert},"stance":{},"issue":{issue},"shortcut":{shortcut},"x":{},"y":{},"alternate":{alternate},"health":{health:?},"corridors":{corridors:?}}}"#,
             state as u8,
             c.x,
             c.bottom.saturating_sub(c.width / 2),
@@ -447,21 +566,21 @@ mod tests {
         let red = [21, 51, 205];
         line(&mut px, 476, 412, red);
         line(&mut px, 478, 412, red);
-        assert!(partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
         px[477 * W * 4..478 * W * 4].fill(200);
-        assert!(!partial_strip(&px, c));
+        assert!(!partial_strip(&px, c, Header::default()));
         line(&mut px, 479, 412, red);
-        assert!(partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
         line(&mut px, 479, 412, [0; 3]);
         line(&mut px, 478, 412, [18, 220, 57]);
-        assert!(partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
         line(&mut px, 478, 412, [0; 3]);
         line(&mut px, 478, 417, red);
-        assert!(partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
         line(&mut px, 478, 417, [0; 3]);
         line(&mut px, 476, 396, red);
         line(&mut px, 478, 396, red);
-        assert!(partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
     }
 
     #[test]
@@ -633,13 +752,13 @@ mod tests {
         // A bright local edge must not cancel the original veto.
         paint(&mut px, 477, 160, 800, [155; 3]);
         assert!(health_strip(&px, c));
-        assert!(!partial_strip(&px, c));
+        assert!(!partial_strip(&px, c, Header::default()));
         paint(&mut px, 476, 390, 425, [30, 165, 112]);
-        assert!(partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
         paint(&mut px, 477, 0, W, [155; 3]);
-        assert!(!health_strip(&px, c) && !partial_strip(&px, c));
+        assert!(!health_strip(&px, c) && !partial_strip(&px, c, Header::default()));
         paint(&mut px, 481, 395, 402, [35, 40, 215]);
-        assert!(!health_strip(&px, c) && partial_strip(&px, c));
+        assert!(!health_strip(&px, c) && partial_strip(&px, c, Header::default()));
         for y in 482..484 {
             paint(&mut px, y, 395, 423, [35, 210, 41]);
         }
@@ -661,16 +780,34 @@ mod tests {
         let red = [24, 55, 199];
         let green = [24, 205, 56];
         paint(&mut px, 477, 0, W, [158; 3]);
+        let mut original = px.clone();
+        for row in 488..490 {
+            paint(&mut original, row, 399, 7, red);
+        }
+        let header = Header::bind(&original, c);
         paint(&mut px, 480, 398, 33, [228; 3]);
         paint(&mut px, 484, 399, 7, red);
         paint(&mut px, 485, 399, 7, red);
         paint(&mut px, 486, 398, 6, red);
-        assert!(partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
         for y in 481..501 {
             paint(&mut px, y, 434, 1, [245; 3]);
         }
         assert_eq!(selection(&px, c), 100);
-        assert!(!partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
+        assert!(!partial_strip(&px, c, header));
+        let mut shifted = px.clone();
+        for y in 484..=486 {
+            paint(&mut shifted, y, 398, 1, [0; 3]);
+            paint(&mut shifted, y, 400, 6, red);
+        }
+        let moved = super::super::cell(413, 44);
+        let mut bound = Header::bind(&original, moved);
+        bound.confirm(header, moved, c);
+        assert!(!partial_strip(&shifted, moved, bound));
+        let mut changed_header = header;
+        changed_header.confirm(Header::default(), c, c);
+        assert!(partial_strip(&px, c, changed_header));
         for (row, x, n, color) in [
             (477, 0, W, [0; 3]),
             (478, 399, 5, red),
@@ -684,7 +821,7 @@ mod tests {
         ] {
             let mut changed = px.clone();
             paint(&mut changed, row, x, n, color);
-            assert!(partial_strip(&changed, c), "{row} {x}");
+            assert!(partial_strip(&changed, c, header), "{row} {x}");
         }
         for y in 482..484 {
             paint(&mut px, y, 398, 32, green);
@@ -718,6 +855,6 @@ mod tests {
             px[i..i + 3].copy_from_slice(&[50, 56, 214]);
         }
         assert!(!health_strip(&px, c));
-        assert!(partial_strip(&px, c));
+        assert!(partial_strip(&px, c, Header::default()));
     }
 }

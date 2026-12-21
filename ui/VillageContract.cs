@@ -18,7 +18,7 @@ internal sealed class VillageContract
     int tracking, nextHero, lastSwitch = -1;
     int vanguardLane, followLane, finishMode;
     bool assessed, canRedirect;
-    int abilityLane;
+    int abilityLane, reinforcement;
     bool checkingAbility, pressedAbility;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
 
@@ -50,7 +50,9 @@ internal sealed class VillageContract
 
     // Roles 1..6 are lead, escort, cleanup, boost, heal and hero. An old
     // controller can only report the first three matching number keys.
-    readonly int[] keyByRole = new int[6];
+    readonly int[] keyByRole = new int[9];
+    static bool SupportedKey(int key) => key is >= 1 and <= 3 ||
+        (key is >= 'A' and <= 'Z' && "QWERASDFGH".IndexOf((char)key) >= 0);
     internal static string KeyName(int key) => key <= 3 ? key.ToString() : ((char)key).ToString();
 
     bool ConfirmSelection(int[] v)
@@ -58,8 +60,7 @@ internal sealed class VillageContract
         if (v.Length is not (1 or 2) || v[0] is < 1 or > 6) return false;
         int role = v[0], key = v[v.Length - 1];
         if (v.Length == 1 && role > 3 || v.Length == 2 && role == key && role <= 3) return false;
-        if (key is not (>= 1 and <= 3) &&
-            (key is < 'A' or > 'Z' || "QWERASDFGH".IndexOf((char)key) < 0)) return false;
+        if (!SupportedKey(key)) return false;
         int prior = keyByRole[role - 1];
         if (prior != 0 ? prior != key || role != 1 : keyByRole.Contains(key)) return false;
         int bit = 1 << (role - 1);
@@ -239,6 +240,7 @@ internal sealed class VillageContract
                 Args(groups, 4, 1) && v[0] == followLane && (v[1] != 0 || v[2] == 0):
                 finishMode = v[1] switch { 0 => 7, 2 => followLane, 4 => 3 + followLane, _ => 0 };
                 abilityLane = v[1] > 0 && v[2] == 0 ? followLane : 0;
+                reinforcement = abilityLane != 0 && v[1] != 4 ? 1 : 0;
                 followLane = 0;
                 return Event((v[1] switch
                 {
@@ -277,6 +279,18 @@ internal sealed class VillageContract
                 checkingAbility = false;
                 abilityLane = 0;
                 return Event(result);
+            // A three-field receipt belongs only to the current formation.
+            // Retain the old two-field contract for earlier signed owners.
+            case "hero" when request != null && !watching && reinforcement > 0 &&
+                (reported & 4) == 0 && keyByRole[2] == 0 && Args(4, 2, 90) &&
+                v[0] == HeroOrder[reinforcement] &&
+                (v[1] == 0 ? v[2] == 0 : SupportedKey(v[2]) && !keyByRole.Contains(v[2])):
+                keyByRole[5 + reinforcement] = v[2];
+                reinforcement = v[1] == 1 && reinforcement < 3 ? reinforcement + 1 : 0;
+                if (v[1] == 2) finishMode = 7;
+                return Event(v[1] == 0 ? $"Hero {v[0]} · No clear follow-up, hold" :
+                    $"Hero {v[0]} · Key {KeyName(v[2])} · " +
+                    (v[1] == 1 ? "Health appeared" : "No confirmed health bar · No retry"));
             case "hero" when request != null && !watching && nextHero > 0 &&
                 (reported & 16) != 0 && (reported & 4) == 0 &&
                 Args(4, 2) && v[0] == HeroOrder[nextHero - 1]:

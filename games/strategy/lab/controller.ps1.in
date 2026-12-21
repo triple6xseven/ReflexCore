@@ -3219,11 +3219,16 @@ function Read-PushWindow {
 
 # A single joint observation. The survey matches a portrait and checks the
 # other three anchors even if the opening troops are now grayed out.
-function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[bool]$watch=$false) {
+function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[bool]$watch=$false,[int]$rank=0) {
  New-Observation
  if($watch -and !(Confirm-FieldHud)){return}
  Check-PrivateField
- $reading=Read-Survey 12
+ if($rank -lt 0 -or $rank -gt 3){throw 'Invalid hero rank'}
+ $step=if($rank){19+$rank}else{12}
+ $reading=Read-Survey $step
+ if($rank -and ($reading.hero -ne @(2,1,4,3)[$rank] -or $reading.alert -isnot [bool])){
+    throw 'Wrong formation card'
+ }
  $at=$battle.clock.ElapsedMilliseconds
  if($reading.corridors.Count -ne $battle.plan.plan.Count -or $reading.seq -ne $report.seq){throw 'Unbound hero survey'}
  foreach($n in @($reading.stance,$reading.issue,$reading.x,$reading.y,$reading.alternate)){
@@ -3266,29 +3271,31 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[bool]$watch=$false) 
     $path=$other
  }
  Observe-VillageDamage
- return @{state=$reading.stance;shortcut=(Read-CardKey $reading);hp=$hp;issue=$reading.issue;lane=$lane;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
+ return @{state=$reading.stance;alert=$reading.alert;shortcut=(Read-CardKey $reading);hp=$hp;issue=$reading.issue;lane=$lane;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
 }
 
 # Two consecutive agreements before selection and two new ones after it.
 # A quiet boundary alone is not a reason to commit. A stale prediction
 # cannot be used if the group retreats or the entry becomes busy.
-function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
+function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false,[int]$rank=0) {
  $prior=$edge=$null
  $misses=$streak=0
  $reason=if($selected){8}else{3}
  $start=$battle.clock.ElapsedMilliseconds
  for($k=0;$k -lt 14;$k++){
     if($k -and $cancel.WaitOne(85)){Check-Stop}
-    $v=Read-Vanguard $lane ($reconsider -and !$selected)
+    $v=Read-Vanguard $lane ($reconsider -and !$selected) $false $rank
+    if($rank -and $v.alert){return @{reason=2}}
     $now=$battle.clock.ElapsedMilliseconds
     if($now-$start -gt 1800 -or $now -gt 96000){return @{reason=9}}
     if($v.state -eq 4){return @{reason=10}}
     if($v.state -eq 3){return @{reason=2}}
     if(!$v.state){
        $reason=11+$v.issue
-       # Recover only a missing neighbor while the target itself is ready.
-       # This consumes the original window and never retries a selection.
-       if(!$selected -and !$edge -and $v.issue -eq 1 -and $misses -lt 2){
+       # Selection animations can temporarily hide the outline. Discard
+       # the previous votes and wait for fresh evidence. Never resend a key.
+       if(!$edge -and $misses -lt 2 -and
+          ((!$selected -and $v.issue -eq 1) -or ($selected -and $v.issue -eq 4))){
           $misses++;$prior=$null;continue
        }
        return @{reason=$reason}
@@ -3302,6 +3309,7 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
     if($v.advice -ne 4){
        $prior=$null;$reason=3+$v.advice
        if($edge -and $v.depth -eq 12){return @{reason=4}}
+       if($selected -and !$v.advice -and $misses -lt 2){$misses++;continue}
        if($selected -or $edge){break}
        if($v.advice -eq 1){
           # A single burst on a rising approach may clear. It grants no
@@ -3384,7 +3392,62 @@ function Observe-Vanguard([int]$lane,$sent) {
     $battle.heroGuard=$last
  }
 }
-# Watch the one deployed hero during the existing control budget. One
+# Follow the first verified deployment, never an attempted click. Each
+# extra portrait needs its own live key, cover check and health transition.
+# The binding order does not prescribe keys, coordinates or a firing time.
+function Send-Reinforcements([int]$available) {
+ $origin=$battle.heroGuard
+ if(!$origin -or $origin.hp[2] -or $battle.finishMode -gt 3 -or
+    $env:REFLEX_GAME_X_FORMATION -cne '1' -or $env:REFLEX_GAME_X_KEYS -cne '1'){return}
+ if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.left -or
+    $battle.confirmed -or !$battle.plan.heroes -or $battle.plan.deck -ne 31){throw 'Unbound formation'}
+ $lane=[int]$origin.lane
+ if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count){throw 'Unbound flank'}
+ $entry=$battle.plan.plan[$lane-1]
+ if($entry.Count -ne 3){throw 'Missing flank'}
+ # Leave the last pair and the primary ability their own input budget.
+ $end=[Math]::Min([long]94000,[long]($battle.clock.ElapsedMilliseconds+6500))
+ for($rank=1;$rank -le 3 -and $available -ge 6;$rank++){
+    if($battle.clock.ElapsedMilliseconds -ge $end){break}
+    $step=19+$rank
+    if($battle.closed.ContainsKey($step)){throw 'Repeated reinforcement'}
+    $battle.closed[$step]=$true
+    $number=@(2,1,4,3)[$rank]
+    Confirm-Private
+    Check-Peer
+    $ready=Get-VanguardWindow $lane $null $false $rank
+    $code=if(!$ready.reason){Read-CardKey $ready.card}else{0}
+    if(!$code -or $battle.clock.ElapsedMilliseconds -ge $end){Emit "hero $number 0 0";break}
+    Send-PrivateChoice $ready.card.x $ready.card.y $true $code
+    $selected=Get-VanguardWindow $lane $ready.card $false $rank
+    if($selected.reason -or $battle.clock.ElapsedMilliseconds -ge $end){Emit "hero $number 0 0";break}
+    Send-PrivateChoice $entry[0] $entry[1] $false
+    $available-=2
+    $last=$selected.card
+    $hits=0
+    $stop=$false
+    for($i=0;$i -lt 12;$i++){
+       if($cancel.WaitOne(85)){Check-Stop}
+       $v=Read-Vanguard $lane $false $false $rank
+       if($v.seq -le $last.seq -or $v.at -le $last.at){throw 'Stale reinforcement'}
+       if($v.at-$selected.card.at -gt 1700){break}
+       if($v.at-$last.at -gt 450){$hits=0}
+       $last=$v
+       if($v.alert -or $v.advice -eq 1 -or $v.state -eq 4){$stop=$true}
+       if($v.state -notin 3,4 -or [Math]::Abs($v.x-$selected.card.x) -gt 5){$hits=0;continue}
+       $hits++
+       if($hits -ge 3){break}
+    }
+    if($hits -lt 3){
+       $battle.finishMode=7
+       Emit "hero $number 2 $code"
+       break
+    }
+    Emit "hero $number 1 $code"
+    if($stop){break}
+ }
+}
+# Watch the primary hero during the existing control budget. One
 # card press is possible. No field tap, fallback selector or repeated order.
 function Watch-Ability([int]$available) {
  $origin=$battle.heroGuard
@@ -3529,6 +3592,7 @@ function Send-AirColumn {
     $battle.heroGuard=$null
     $battle.finishMode=0
     if($heroes){Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
+    if($battle.heroGuard){Send-Reinforcements ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
     Use-Support 9 $null 2
     if($battle.heroGuard){Watch-Ability ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
  }

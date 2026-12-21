@@ -143,6 +143,32 @@ Send-Receipt $guard 'aid 2 0 0 0 7 7'|Out-Null
 Assert-Rejection { Send-Receipt $guard 'guard 2 0' }
 Assert-Rejection { Send-Receipt $guard 'aid 2 1' }
 Send-Receipt $guard 'monitor'|Out-Null
+# Current formation events are ordered by bound portrait. No legacy
+# sender, duplicate key or unverified deployment can advance the group.
+foreach($lost in $false,$true){
+    $squad=New-VillageRequest
+    foreach($y in 0..15){Send-Receipt $squad "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+    foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9','push 2 1 2','aid 4 1','shortcut 6 87','vanguard 2 0'){
+        Send-Receipt $squad $part|Out-Null
+    }
+    Assert-Rejection { Send-Receipt $squad 'hero 1 1 81' }
+    Send-Receipt $squad 'follow 2 3 0'|Out-Null
+    foreach($bad in 'hero 1 1','hero 1 1 87','hero 4 1 81','hero 1 0 81','hero 1 1 0'){
+        Assert-Rejection { Send-Receipt $squad $bad }
+    }
+    Send-Receipt $squad 'hero 1 1 81'|Out-Null
+    Assert-Rejection { Send-Receipt $squad 'hero 4 1 81' }
+    if($lost){
+        Send-Receipt $squad 'hero 4 2 82'|Out-Null
+        Assert-Rejection { Send-Receipt $squad 'hero 3 1 69' }
+        Send-Receipt $squad 'aid 2 0 0 0 7 7'|Out-Null
+    }else{
+        Send-Receipt $squad 'hero 4 1 82'|Out-Null
+        Send-Receipt $squad 'hero 3 1 69'|Out-Null
+        Send-Receipt $squad 'aid 2 0 0 0 0 2'|Out-Null
+    }
+    Assert-Rejection { Send-Receipt $squad 'hero 1 1 65' }
+}
 # Live-only changes must name the initial entry. A fallback from a flat
 # meter cannot switch back to the lane that was deliberately left behind.
 foreach($kind in 1,2){
