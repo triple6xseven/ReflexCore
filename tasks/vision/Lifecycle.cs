@@ -175,21 +175,29 @@ public static class Lifecycle
                 step.Set();
                 Wait(() => Volatile.Read(ref published) == i, "Preview frame " + i);
             };
+            // A stream exposes disposal through CanRead without creating UI.
+            MemoryStream light = null;
+            int starts = 0;
             var preview = new VisionPreview(root, source, 60, 160, 2000, ui, () => callbacks++, (data, pixels) =>
             {
                 Check(data.Sequence == pixels[0], "Borrowed pixels");
                 observed++;
                 if (data.Sequence == 5) send(6); // Reset before the observer returns.
+            }, window =>
+            {
+                Check(source.SameWindow(window) && (light == null || !light.CanRead), "Duplicate or unbound light");
+                starts++;
+                return light = new MemoryStream();
             });
             using (preview)
             {
                 preview.Session.FrameReady += () => Interlocked.Increment(ref published);
                 send(1);
                 Check(!preview.Present(0, 0) && !preview.Present(320, 190) && observed == 0 &&
-                    preview.Image == null && preview.Sequence == 0, "Invalid client was observed");
+                    preview.Image == null && preview.Sequence == 0 && starts == 0, "Invalid client was observed");
                 Check(preview.Present(320, 192) && observed == 1, "Measured preview");
                 var original = preview.Image;
-                Check(preview.Present() && observed == 1, "Duplicate observer");
+                Check(preview.Present() && observed == 1 && starts == 1 && light.CanRead, "Duplicate observer");
                 send(2);
                 send(3);
                 Check(preview.Present() && preview.Image == original && preview.Sequence == 3 &&
@@ -201,16 +209,17 @@ public static class Lifecycle
                 Check(preview.Present() && preview.Image != original && preview.Frame.Generation == 2,
                     "Old bitmap survived reset");
                 send(5);
-                Check(!preview.Present() && preview.Image == null && preview.Frame == null,
-                    "Stale observer published");
-                Check(preview.Present() && preview.Frame.Sequence == 6 && observed == 5, "Post-reset recovery");
+                Check(!preview.Present() && preview.Image == null && preview.Frame == null && !light.CanRead,
+                    "Stale observer or light published");
+                Check(preview.Present() && preview.Frame.Sequence == 6 && observed == 5 &&
+                    starts == 2 && light.CanRead, "Post-reset recovery");
                 Check(!preview.Present(100, 100) && !preview.Present() && observed == 5,
                     "Old frame offered twice after resize");
             }
             preview.Schedule();
             ui.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => {}));
             Check(callbacks == 0 && preview.Frame == null && preview.Image == null &&
-                preview.Session.State == VisionCaptureState.Stopped, "Disposed callback or session");
+                preview.Session.State == VisionCaptureState.Stopped && !light.CanRead, "Disposed callback or session");
         }
     }
 

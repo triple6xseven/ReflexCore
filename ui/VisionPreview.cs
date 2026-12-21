@@ -76,7 +76,7 @@ namespace ReflexCore.Studio
             {
                 // A detached view mirrors this owner. Only a fresh presented
                 // frame may start the light and it follows the source window.
-                light ??= indicator?.Invoke(Source);
+                if (light == null && indicator != null) light = indicator(Source);
                 return true;
             }
             Clear();
@@ -107,7 +107,7 @@ namespace ReflexCore.Studio
 
         internal void Clear()
         {
-            light?.Dispose();
+            if (light != null) light.Dispose();
             light = null;
             // Keep the high-water mark. A cleared frame cannot be offered twice.
             Image = null;
