@@ -2,6 +2,13 @@
   "schema": 2,
   "routes": [
     {
+      "component": "bridge",
+      "topic": "cs16-beta-short-retake",
+      "shard": "bridge-retake",
+      "keys": ["CT short rail", "owned B retake", "raised C4", "4b0be22", "666618f"],
+      "record_ids": ["cs16-beta-short-retake-01"]
+    },
+    {
       "component": "universal",
       "topic": "visible-limit-note",
       "shard": "universal-01",

@@ -2,12 +2,12 @@
 [CmdletBinding()]
 param(
     [string]$Server,
-    [string]$Compiler,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [switch]$AllowOwnedFixture,
-    [switch]$RecoveryObstruction,
+    [ValidateRange(1024,65535)][int]$Port=27174,
     [switch]$CompileOnly,
-    [ValidateRange(1024,65535)][int]$Port=27174
+    [string]$Compiler,
+    [switch]$RecoveryObstruction
 )
 $ErrorActionPreference='Stop'
 if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline server.'}
