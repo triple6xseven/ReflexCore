@@ -857,6 +857,9 @@ impl Band {
             (i32::from(at(p[2], 480)) - side * 40 * dy / scale).clamp(212, 748) as u16,
             (i32::from(at(p[3], 252)) + side * 30 * dx / scale).clamp(78, 400) as u16,
         ];
+        Self::at(px, center)
+    }
+    fn at(px: &[u8], center: [u16; 2]) -> Self {
         let last = Self::patch(px, center);
         Self {
             center,
@@ -866,8 +869,13 @@ impl Band {
             signal: [0; 4],
         }
     }
-    fn update(&mut self, px: &[u8]) -> u16 {
+    fn sample(&mut self, px: &[u8], reset: bool) -> u16 {
         let cur = Self::patch(px, self.center);
+        if reset {
+            self.signal.fill(0);
+            self.last = cur;
+            return 0;
+        }
         let mut energy = 0u16;
         let (mut sx, mut sy) = (0u16, 0u16);
         for (i, p) in cur.iter().enumerate() {
@@ -898,6 +906,68 @@ impl Band {
         }
     }
 }
+
+// The outside pad can be 36 to 49 pixels from the red line. The strip
+// centered on the line mixes activity inside the village with incoming
+// movement, yet can miss the pad itself. Sample the full path separately.
+struct Landing {
+    band: Band,
+    inward: [i32; 2],
+    recent: [u16; 2],
+    previous_inside: i32,
+}
+
+impl Landing {
+    fn new(px: &[u8], p: &strategy::Site) -> Self {
+        let dx = i32::from(p[2]) - i32::from(p[0]);
+        let dy = i32::from(p[3]) - i32::from(p[1]);
+        let inward = match (dx, dy) {
+            (x, 0) if (36..=49).contains(&x.abs()) => [x.signum(), 0],
+            (0, y) if (36..=49).contains(&y.abs()) => [0, y.signum()],
+            _ => [0, 0],
+        };
+        // At 24 pixels outside the boundary, even the shorter half-axis
+        // covers the farthest pad and extends four pixels past the line.
+        let center = [
+            (i32::from(p[2]) - 24 * inward[0]).clamp(164, 796) as u16,
+            (i32::from(p[3]) - 24 * inward[1]).clamp(48, 420) as u16,
+        ];
+        Self {
+            band: Band::at(px, center),
+            inward,
+            recent: [0; 2],
+            previous_inside: 0,
+        }
+    }
+
+    fn observe(&mut self, px: &[u8], edge: &Band, reset: bool) {
+        if reset {
+            self.previous_inside = 0;
+            self.recent.fill(0);
+        }
+        self.band.sample(px, reset);
+        let pad = self.band.signal[3];
+        let raw = edge.signal[3];
+        let [dx, dy] = self.inward;
+        // Only discount motion on the inside of a measured line. A
+        // straddling burst, retreat, busy landing or unclear axis still vetoes.
+        let inside = (i32::from(edge.spot[0]) - i32::from(edge.center[0])) * dx
+            + (i32::from(edge.spot[1]) - i32::from(edge.center[1])) * dy;
+        let receding = inside + 4 < self.previous_inside;
+        self.previous_inside = if raw >= 12 { inside } else { 0 };
+        let pressure = if raw >= 12 && inside >= 12 && !receding && pad < 6 {
+            6
+        } else {
+            raw.max(pad)
+        };
+        self.recent = [self.recent[1], pressure];
+    }
+
+    fn exposure(&self) -> u16 {
+        self.recent[0].max(self.recent[1])
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Front {
     lane: u16,
@@ -934,6 +1004,7 @@ const STRIP: [(u16, i32); 11] = [
 pub(super) struct Advance {
     bands: Vec<[Band; STRIP.len()]>,
     landings: [[u16; 2]; 3],
+    paths: Vec<Landing>,
     active: [Option<Front>; 3],
     cover: [Option<(usize, u16)>; 3],
     pub(super) screened: u16,
@@ -952,6 +1023,11 @@ impl Advance {
                 .iter()
                 .take(3)
                 .map(|e| STRIP.map(|(t, side)| Band::new(px, &e.point, t, side)))
+                .collect(),
+            paths: entries
+                .iter()
+                .take(3)
+                .map(|e| Landing::new(px, &e.point))
                 .collect(),
             landings: std::array::from_fn(|i| {
                 entries.get(i).map_or([0; 2], |e| [e.point[0], e.point[1]])
@@ -1010,11 +1086,7 @@ impl Advance {
             self.active[lane] = follow(
                 previous,
                 bands.iter_mut().enumerate().map(|(k, band)| {
-                    if reset {
-                        band.signal.fill(0);
-                        band.last = Band::patch(px, band.center);
-                    }
-                    levels[k] = band.update(px);
+                    levels[k] = band.sample(px, reset);
                     Front {
                         lane: lane as u16 + 1,
                         level: levels[k],
@@ -1023,16 +1095,15 @@ impl Advance {
                 }),
             );
             let prior = if reset { None } else { self.cover[lane] };
-            let edge = &bands[4].signal;
-            self.cover[lane] = vanguard::screen(&levels, edge[3], self.radius != 0, prior);
+            let path = &mut self.paths[lane];
+            path.observe(px, &bands[4], reset);
+            let edge = path.exposure();
+            self.cover[lane] = vanguard::screen(&levels, edge, self.radius != 0, prior);
             // Spell coverage can alternate between clusters. A hero needs
             // the same sheltered approach across observations instead.
-            if let Some(strength) = vanguard::backing(
-                prior,
-                self.cover[lane],
-                edge[2].max(edge[3]),
-                self.radius != 0,
-            ) {
+            if let Some(strength) =
+                vanguard::backing(prior, self.cover[lane], edge, self.radius != 0)
+            {
                 let key = (strength, self.screened == lane as u16 + 1);
                 if key > best {
                     best = key;

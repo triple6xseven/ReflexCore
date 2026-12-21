@@ -3720,6 +3720,27 @@ function Send-FrontSupport($decision) {
  Send-Vanguard $decision $available $probe
  if($first){Use-Support 11 $null 1}
 }
+# A broken input anchor never recovers authorization. Only a completed
+# reserve with an unbroken HUD and part of the original field still in
+# view may switch to score observation before another support order.
+function Test-ScoreContinuity {
+ if(!$battle.sealed -or $battle.confirmed -ne 0 -or $battle.left -ne 0 -or
+    $battle.stock -lt 8 -or $battle.plan.reserve -lt 1 -or $battle.damage -lt 0 -or
+    ($battle.plan.deck -band 7) -ne 7 -or $env:REFLEX_GAME_X_FLIGHT -cne '1'){return $false}
+ for($frame=0;$frame -lt 2;$frame++){
+    if($frame){
+       $previous=$report.seq
+       New-Observation
+       if($report.seq -le $previous){return $false}
+    }
+    if($report.generation -ne $battle.generation -or !(Confirm-FieldHud)){return $false}
+    $sectors=[ReadOnlyCapture]::Stationary($battle.anchor,$report.snapshot)
+    if(@($sectors|Where-Object {$_ -ge 7}).Count -lt 3){return $false}
+ }
+ Confirm-Private
+ Check-Peer
+ return $true
+}
 function Send-AirColumn {
  $battle.reserveStart=$null
  $routes=$battle.plan.plan
@@ -3760,7 +3781,17 @@ function Send-AirColumn {
     $decision=$null
     $heroes=$false
     if($env:REFLEX_GAME_X_TACTICS -ceq '1' -and !$battle.confirmed){
-       if($battle.clock.ElapsedMilliseconds -lt 90000){$decision=Read-PushWindow}
+       if($battle.clock.ElapsedMilliseconds -lt 90000){
+          try{$decision=Read-PushWindow}
+          catch {
+             if($phase.state -ne 34 -or $_.Exception.Message -cne 'View changed'){throw}
+             [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
+             if(!(Test-ScoreContinuity)){throw}
+             $battle.sealed=$false
+             $battle.scoreOnly=$true
+             return
+          }
+       }
        if($decision){
           $heroes=$battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31 -and $env:REFLEX_GAME_X_VANGUARD -ceq '1'
           if(!$heroes){Emit ('push '+$decision.lane+' '+$decision.kind+' 0')}
@@ -3883,7 +3914,7 @@ function Read-PrivateResult {
 function Wait-PrivateOutcome {
  [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
  if($battle.confirmed -eq $battle.stock){$phase.state=33;throw 'No numeric readback'}
- Emit 'monitor'
+ if($battle.scoreOnly){Emit 'monitor 34'}else{Emit 'monitor'}
  $pulse=0;$nextPulse=$battle.clock.ElapsedMilliseconds+4000
  $miss=0;$confirmed=0;$last=-1
  while($battle.clock.ElapsedMilliseconds -lt 227000){

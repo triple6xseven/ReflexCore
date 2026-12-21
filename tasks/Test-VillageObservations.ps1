@@ -449,6 +449,56 @@ try {
             } elseif ($x -ne 241 -or $y -ne 151) {throw 'Unbound hero placement'}
             $report.sent++
         }
+        # Losing one quadrant cannot authorize another action. A completed
+        # reserve can still observe the original panel on the same stream.
+        & {
+            $savedFlight=$env:REFLEX_GAME_X_FLIGHT
+            $savedTactics=$env:REFLEX_GAME_X_TACTICS
+            try {
+                $env:REFLEX_GAME_X_FLIGHT=$env:REFLEX_GAME_X_TACTICS='1'
+                $code=Section 'function Send-AirColumn' 'function Follow-Reserve'
+                . ([scriptblock]::Create($code.Replace('[ReflexCore.SharedControl.OraclePointer]::DisarmPointer()','$report.stops++')))
+                $partial=$anchor.Clone()
+                for($y=240;$y -lt 420;$y++){[array]::Clear($partial,4*($y*960+468),4*330)}
+                if([ReadOnlyCapture]::SameField([ReadOnlyCapture]::Stationary($anchor,$partial))){throw 'Input still permitted'}
+                function New-Observation {
+                    if ($case -ne 'stale') {$report.seq++}
+                    if ($case -eq 'changed') {$report.snapshot=$px}
+                }
+                function Confirm-FieldHud {return $case -ne 'lost'}
+                function Read-PushWindow {
+                    $phase.state=34
+                    if($case -eq 'cancel'){$phase.state=5;throw 'Control stopped'}
+                    throw 'View changed'
+                }
+                function Follow-Reserve {throw 'Sent reserve twice'}
+                function Send-Lead {}
+                function Emit {}
+                function Use-Support($step) {if($step -in 9,11){throw 'Support resumed after loss'}}
+                foreach ($case in 'valid','lost','changed','partial','stale','stream','cancel') {
+                    $report=@{generation=3;seq=10;stops=0;snapshot=$partial}
+                    $battle=@{clock=@{ElapsedMilliseconds=12000};generation=3;sealed=$true;anchor=$anchor;damage=40
+                        stock=17;confirmed=0;left=0;plan=@{plan=@(@(610,290,13),@(245,166,2));choice=@(0,0,0);deck=31;reserve=2}}
+                    if($case -eq 'partial'){
+                        $battle.confirmed=1
+                        if(Test-ScoreContinuity){throw 'Unconfirmed reserve entered score-only mode'}
+                        continue
+                    }
+                    if($case -eq 'stream'){$report.generation++}
+                    try{Send-AirColumn}
+                    catch{
+                        if($case -eq 'cancel' -and $_.Exception.Message -ceq 'Control stopped' -and !$report.stops){continue}
+                        if($case -notin 'valid','cancel' -and $_.Exception.Message -ceq 'View changed' -and $report.stops -eq 1){continue}
+                        throw
+                    }
+                    if($case -ne 'valid' -or $battle.sealed -or !$battle.scoreOnly -or
+                        $report.stops -ne 1 -or $report.seq -ne 11){throw "Invalid score continuation $case"}
+                }
+            } finally {
+                $env:REFLEX_GAME_X_FLIGHT=$savedFlight
+                $env:REFLEX_GAME_X_TACTICS=$savedTactics
+            }
+        }
         # Run the real stop guard inside the reserve decision. A stub missed
         # PowerShell resolving a damage counter as the global stop time.
         $push = & {

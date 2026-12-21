@@ -144,6 +144,9 @@ internal sealed class VillageRecord
             else spellNote = Environment.NewLine + update.Text;
             Add("aid", new[] { update.Numbers[0], update.Numbers[1] });
         }
+        // Keep the GX-34 detail live. RV1 can replay a normal monitor
+        // and can distinguish an incomplete formation by the missing pair.
+        else if (update.Kind == "monitor") Add("monitor", Array.Empty<int>());
         else Add(update.Kind, update.Numbers);
         if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
         switch (update.Kind)
@@ -235,7 +238,8 @@ internal sealed class VillageRecord
         {
             return string.Join(";", Read(path).Where(r =>
                 r.profile == expectedProfile && r.exit == 0 && r.final >= 0 &&
-                r.stock == r.deployed && !r.unclear && (r.deck & 15) == 15 && r.charges[2] == 1)
+                r.stock == r.deployed && !r.unclear && (r.deck & 15) == 15 && r.charges[2] == 1 &&
+                r.charges[1] >= 0)
                 .Select(r => FormattableString.Invariant($"{r.deck},{r.stock},{r.groups},{r.timing},{r.final}")));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -266,6 +270,7 @@ internal sealed class VillageRecord
             string plan = r.combinations == 0 ? "No plan" : $"{r.combinations:N0} candidates · Confirmed drop {r.deployed}/{r.stock}";
             if (r.opened) plan = "Current field · " + plan;
             if (r.unclear) plan += " · Count uncertain";
+            if (r.exit == 0 && (r.deck & 7) == 7 && r.charges[1] < 0) plan += " · Support incomplete";
             string response = r.reserve == 0 ? "" : Environment.NewLine + r.ReserveStatus;
             string support = r.SupportStatus == "" ? "" : Environment.NewLine + r.SupportStatus;
             return $"{r.began.ToLocalTime():dd MMM, HH:mm}   {plan} · {result}{hud}{response}{support}";

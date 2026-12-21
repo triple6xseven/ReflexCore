@@ -420,7 +420,11 @@ impl Advance {
                     depth,
                     side,
                     motion,
-                    exposure: edge.signal[2].max(edge.signal[3]),
+                    exposure: if behind {
+                        self.paths[i].exposure()
+                    } else {
+                        edge.signal[2].max(edge.signal[3])
+                    },
                 }
             })
             .collect()
@@ -429,9 +433,8 @@ impl Advance {
     fn corridors(&self, routes: &[Approach]) -> Vec<[u16; 3]> {
         routes
             .iter()
-            .zip(&self.bands)
-            .map(|(p, b)| {
-                let advice = compare(p.depth, p.motion, b[4].signal[3], self.radius != 0);
+            .map(|p| {
+                let advice = compare(p.depth, p.motion, p.exposure, self.radius != 0);
                 [advice as u16, p.depth, p.side]
             })
             .collect()
@@ -612,6 +615,85 @@ impl Advance {
 mod tests {
     use super::super::{Entry, W};
     use super::*;
+
+    #[test]
+    fn separate_inside_activity_from_the_sealed_landing() {
+        for (x, y, dx, dy) in [
+            (250, 252, 1, 0),
+            (710, 252, -1, 0),
+            (480, 108, 0, 1),
+            (480, 380, 0, -1),
+        ] {
+            for length in [36, 42, 49] {
+                let mut px = vec![0; super::super::super::BYTES];
+                let pad = [(x - dx * length) as u16, (y - dy * length) as u16];
+                let entry = Entry {
+                    point: [pad[0], pad[1], x as u16, y as u16, 99, 18],
+                    units: 10,
+                };
+                let mut a = Advance::new(&px, &[entry], 0);
+                let front = a.bands[0][1].center;
+                let paint = |px: &mut [u8], [cx, cy]: [u16; 2], r: i32, c: u8| {
+                    for j in -r..=r {
+                        for i in -r..=r {
+                            let at = ((i32::from(cy) + j) as usize * W
+                                + (i32::from(cx) + i) as usize)
+                                * 4;
+                            px[at..at + 3].fill(c);
+                        }
+                    }
+                };
+                let inside = [(x + dx * 20) as u16, (y + dy * 20) as u16];
+                for (i, c) in [240, 65, 220, 80, 212, 75, 235].into_iter().enumerate() {
+                    paint(&mut px, front, 15, c);
+                    paint(&mut px, inside, 8, c);
+                    if i == 5 {
+                        paint(&mut px, pad, 9, 200);
+                    }
+                    a.observe(&px, (i as u64 + 1) * 950_000);
+                    if i == 4 {
+                        assert!(a.bands[0][4].signal[3] >= 12);
+                        assert_eq!(a.screened, 1);
+                        assert_eq!(a.corridors(&a.approaches(true))[0][0], 4);
+                        // Cleanup decisions retain the original wall measurement.
+                        assert_eq!(a.cleanup(1), Some([0; 3]));
+                    }
+                    if i >= 5 {
+                        assert_eq!(a.screened, 0);
+                        assert_eq!(a.corridors(&a.approaches(true))[0][0], 1);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_quiet_line_cannot_hide_a_busy_landing() {
+        let mut px = vec![0; super::super::super::BYTES];
+        let mut a = Advance::new(
+            &px,
+            &[Entry {
+                point: [201, 252, 250, 252, 99, 18],
+                units: 10,
+            }],
+            0,
+        );
+        let [cx, cy] = a.bands[0][1].center;
+        for (i, c) in [240, 65, 220, 80, 212].into_iter().enumerate() {
+            for [x, y] in [[cx, cy], [201, 252]] {
+                for j in y - 14..=y + 14 {
+                    for k in x - 14..=x + 14 {
+                        let at = (usize::from(j) * W + usize::from(k)) * 4;
+                        px[at..at + 3].fill(c);
+                    }
+                }
+            }
+            a.observe(&px, (i as u64 + 1) * 950_000);
+        }
+        assert_eq!(a.bands[0][4].signal[3], 0);
+        assert_eq!(a.screened, 0);
+        assert_eq!(a.corridors(&a.approaches(true))[0][0], 1);
+    }
 
     #[test]
     fn only_a_red_continuation_across_the_divider_can_be_scenery() {
