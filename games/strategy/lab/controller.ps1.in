@@ -2888,7 +2888,7 @@ function Observe-VillageDamage {
  if($pct -gt $battle.damage){$battle.damage=$pct;Emit ("meter "+$pct)}
  $battle.sameMeter=$pct -eq $battle.damage
 }
-function Send-Formation($entry,[int]$count) {
+function Send-Formation($entry,[int]$count,[switch]$Reserve) {
  if($count -lt 1 -or $count -gt $battle.left){throw 'Invalid wave'}
  Confirm-Private
  Check-Peer
@@ -2908,6 +2908,7 @@ function Send-Formation($entry,[int]$count) {
    $sent=$report.seq
    $expected=$battle.left-1
    Send-PrivateChoice $entry[0] $entry[1] $false
+   if($Reserve -and !$n){$battle.reserveStart=@{damage=$battle.damage;seq=$sent;at=$battle.clock.ElapsedMilliseconds}}
    $hits=0;$unread=0
    $verify=[Diagnostics.Stopwatch]::StartNew()
    while($verify.ElapsedMilliseconds -lt 2400){
@@ -3187,6 +3188,14 @@ function Send-Lead($entry,[int]$count) {
 # An unknown meter or an unstable front cannot authorize either choice.
 function Read-PushWindow {
  $initialDamage=$battle.damage
+ # The meter can move while the last card count is being confirmed.
+ # Keep the first reserve dispatch as the reference for this window only.
+ $reserveBase=$battle.reserveStart
+ $battle.reserveStart=$null
+ $now=$battle.clock.ElapsedMilliseconds
+ if($reserveBase -and $reserveBase.seq -lt $report.seq -and $reserveBase.at -le $now -and $now-$reserveBase.at -le 5000 -and
+    $reserveBase.damage -ge 0 -and $reserveBase.damage -lt $initialDamage){$initialDamage=$reserveBase.damage}
+ $previousCover=$null
  $clock=[Diagnostics.Stopwatch]::StartNew()
  $previous=$null
  while($clock.ElapsedMilliseconds -lt 3200){
@@ -3196,6 +3205,21 @@ function Read-PushWindow {
     $sample=Read-Survey 3
     $seen=$battle.clock.ElapsedMilliseconds
     Observe-VillageDamage
+    # A moving spell target can switch lanes while the escort stays put.
+    # This nominates an approach only. Selection and placement recheck it.
+    $priorCover=$previousCover
+    $previousCover=$null
+    if($battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31 -and
+       ($sample.screened -is [int] -or $sample.screened -is [long]) -and
+       $sample.screened -ge 1 -and $sample.screened -le $battle.plan.plan.Count){
+       $previousCover=@{lane=[int]$sample.screened;at=$seen}
+       if($priorCover -and $priorCover.lane -eq $previousCover.lane -and $seen-$priorCover.at -le 450 -and
+          $clock.ElapsedMilliseconds -le 3200 -and $battle.clock.ElapsedMilliseconds-$seen -le 450 -and
+          $battle.meterFrame -eq $report.seq -and $battle.sameMeter -and $initialDamage -ge 0 -and
+          $battle.damage -gt $initialDamage -and $battle.damage -lt 100){
+          return @{lane=$previousCover.lane;kind=1}
+       }
+    }
     $v=$sample.front
     if($v.Count -ne 6 -or $v[0] -lt 1 -or $v[0] -gt $battle.plan.plan.Count -or
        $v[1] -lt 12 -or $v[1] -gt 255){$previous=$null;continue}
@@ -3645,6 +3669,7 @@ function Send-FrontSupport($decision) {
  if($first){Use-Support 11 $null 1}
 }
 function Send-AirColumn {
+ $battle.reserveStart=$null
  $routes=$battle.plan.plan
  $main=$routes[0]
  $timing=$battle.plan.choice
@@ -3733,7 +3758,7 @@ function Follow-Reserve {
  }
  $progress=if($battle.damage -lt 0){101}else{$battle.damage}
  if($battle.confirmed -eq $battle.left){Emit ('response '+($lead+1)+' '+$battle.left+' '+$progress)}
- Send-Formation $battle.plan.plan[$lead] $battle.left
+ Send-Formation $battle.plan.plan[$lead] $battle.left -Reserve
 }
 function Read-VillageTotal([byte[]]$pixels){
  # The green glyph mask can lose the percent sign over a dark backdrop.
