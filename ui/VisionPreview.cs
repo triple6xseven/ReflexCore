@@ -66,7 +66,7 @@ namespace ReflexCore.Studio
             measured = width.HasValue || height.HasValue;
             clientWidth = width.GetValueOrDefault();
             clientHeight = height.GetValueOrDefault();
-            Session.WithLatest(Sequence, copy);
+            Session.WithPendingPreview(Sequence, copy);
             // The producer can reset while a consumer submits a detector job.
             if (Frame != null && Fits(Frame) && Frame.IsFresh(lifetime) && Session.CanPresent(Frame)) return true;
             Clear();

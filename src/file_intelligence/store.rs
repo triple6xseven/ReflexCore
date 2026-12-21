@@ -7,14 +7,6 @@ use std::time::Duration;
 const APPLICATION_ID: i64 = 0x52434649;
 const SCHEMA_VERSION: i64 = 1;
 
-pub(super) fn path() -> Result<PathBuf> {
-    resolve_path(true)?.ok_or_else(|| "Local file index directory unavailable".into())
-}
-
-pub(super) fn existing_path() -> Result<Option<PathBuf>> {
-    resolve_path(false)
-}
-
 fn resolve_path(create: bool) -> Result<Option<PathBuf>> {
     let local = PathBuf::from(
         std::env::var_os("LOCALAPPDATA").ok_or("Local application data unavailable")?,
@@ -51,21 +43,61 @@ fn resolve_path(create: bool) -> Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 
-pub(super) fn open(path: &Path) -> Result<(local_files::Directory, File, Connection)> {
-    open_with_access(path, false)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Update,
+    Initialize,
 }
 
-pub(super) fn open_read_only(path: &Path) -> Result<(local_files::Directory, File, Connection)> {
-    open_with_access(path, true)
+// The connection drops before both identity pins. Only a selected scan
+// may create the profile, create a file or initialize an empty database.
+pub(super) struct Index {
+    pub(super) db: Connection,
+    pub(super) root: PathBuf,
+    path: PathBuf,
+    _database: File,
+    _directory: local_files::Directory,
 }
 
-fn open_with_access(
-    path: &Path,
-    read_only: bool,
-) -> Result<(local_files::Directory, File, Connection)> {
+impl Index {
+    pub(super) fn existing() -> Result<Option<Self>> {
+        resolve_path(false)?
+            .map(|path| open(path, Access::Read))
+            .transpose()
+    }
+
+    pub(super) fn required() -> Result<Self> {
+        Self::existing()?.ok_or_else(|| "The selected index is unavailable.".into())
+    }
+
+    pub(super) fn for_scan() -> Result<Self> {
+        let path = resolve_path(true)?.ok_or("Local file index directory unavailable")?;
+        open(path, Access::Initialize)
+    }
+
+    pub(super) fn for_update() -> Result<Option<Self>> {
+        resolve_path(false)?
+            .map(|path| open(path, Access::Update))
+            .transpose()
+    }
+
+    pub(super) fn into_writer(self) -> Result<Self> {
+        // Delta checked the selection on this reader. Keep its file and
+        // directory pinned while obtaining the new connection.
+        open(self.path, Access::Update)
+    }
+
+    pub(super) fn bytes(&self) -> u64 {
+        size(&self.path)
+    }
+}
+
+fn open(path: PathBuf, access: Access) -> Result<Index> {
     let parent =
         local_files::Directory::owned_parent(path.parent().ok_or("Missing index directory")?)?;
     parent.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
+    let root = windows::canonical_scope(&parent)?;
     for name in [
         "index.sqlite3",
         "index.sqlite3-wal",
@@ -93,9 +125,9 @@ fn open_with_access(
             .read(true)
             .share_mode(3)
             .custom_flags(0x0020_0000)
-            .open(path)
+            .open(&path)
     };
-    let pin = if read_only {
+    let pin = if access != Access::Initialize {
         pin_existing()?
     } else {
         match OpenOptions::new()
@@ -104,7 +136,7 @@ fn open_with_access(
             .create_new(true)
             .share_mode(3)
             .custom_flags(0x0020_0000)
-            .open(path)
+            .open(&path)
         {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => pin_existing()?,
@@ -119,14 +151,14 @@ fn open_with_access(
     }
     use rusqlite::OpenFlags;
     use std::os::windows::fs::MetadataExt;
-    let access = if read_only {
+    let flags = if access == Access::Read {
         OpenFlags::SQLITE_OPEN_READ_ONLY
     } else {
         OpenFlags::SQLITE_OPEN_READ_WRITE
     };
     let mut db = Connection::open_with_flags(
-        path,
-        access | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        &path,
+        flags | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
 
     db.busy_timeout(Duration::from_millis(900))?;
@@ -135,7 +167,7 @@ fn open_with_access(
     db.pragma_update(None, "cache_size", -8192)?;
     db.pragma_update(None, "temp_store", 1)?;
     let (id, version) = header(&db)?;
-    if !read_only && (id, version) == (0, 0) {
+    if access == Access::Initialize && (id, version) == (0, 0) {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version == 0 {
@@ -155,7 +187,13 @@ fn open_with_access(
     if (id, version) != (APPLICATION_ID, SCHEMA_VERSION) {
         return Err("Unsupported file-index schema. Preserve it for recovery.".into());
     }
-    Ok((parent, pin, db))
+    Ok(Index {
+        db,
+        root,
+        path,
+        _database: pin,
+        _directory: parent,
+    })
 }
 
 fn header(db: &Connection) -> Result<(i64, i64)> {
@@ -229,7 +267,7 @@ pub(super) fn has_parent_search(db: &Connection) -> Result<bool> {
     )?)
 }
 
-pub(super) fn size(path: &Path) -> u64 {
+fn size(path: &Path) -> u64 {
     ["", "-wal", "-shm", "-journal"]
         .iter()
         .filter_map(|suffix| {

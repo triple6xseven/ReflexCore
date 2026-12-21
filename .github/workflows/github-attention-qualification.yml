@@ -6,7 +6,10 @@ on:
       - '.github/workflows/github-attention-qualification.yml'
       - '.agents/skills/reflexcore-github-attention/**'
       - 'tools/github-attention*.mjs'
+      - 'tools/Compare-IntegrationBranches.ps1'
+      - 'tasks/Test-IntegrationBranches.ps1'
       - 'tasks/Test-GitHubAttention*.mjs'
+      - 'tasks/fixtures/github-attention-*.mjs'
 
 permissions:
   contents: read
@@ -25,6 +28,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.24.0'
+      - name: Check branch stacks on an isolated history
+        shell: pwsh
+        run: ./tasks/Test-IntegrationBranches.ps1
       - name: Verify the offline attention contract
         run: node --test tasks/Test-GitHubAttention*.mjs
       - name: Verify a bounded current sample and reuse its snapshot

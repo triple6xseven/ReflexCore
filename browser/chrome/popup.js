@@ -1,3 +1,5 @@
+import { disclosureRequest } from "./disclosure-document.js";
+import { runDisclosureDiscovery, runDisclosureGoal, runDisclosurePath } from "./disclosure-policy.js";
 import { pageRequest } from "./document.js";
 import { enableWindowCheck } from "./window-check.js";
 
@@ -7,6 +9,15 @@ const headings = document.getElementById("headings");
 const links = document.getElementById("links");
 const filter = document.getElementById("filter");
 const stop = document.getElementById("stop");
+const disclosureForm = document.getElementById("disclosure-form");
+const disclosureGoal = document.getElementById("disclosure-goal");
+const disclosureMode = document.getElementById("disclosure-mode");
+const disclosurePathFields = document.getElementById("disclosure-path-fields");
+const disclosureDiscoveryNote = document.getElementById("disclosure-discovery-note");
+const disclosureChild = document.getElementById("disclosure-child");
+const disclosureGrandchild = document.getElementById("disclosure-grandchild");
+const disclosureRun = document.getElementById("disclosure-run");
+const disclosureStatus = document.getElementById("disclosure-status");
 const studioForm = document.getElementById("studio-form");
 const pairingCode = document.getElementById("pairing-code");
 const studioRun = document.getElementById("studio-run");
@@ -20,6 +31,7 @@ let active = true;
 let pending = false;
 let expiry;
 let studioSession;
+let disclosureSession;
 
 async function execute(target, operation, heading) {
   const tabTarget = { tabId: target.tabId };
@@ -59,6 +71,14 @@ function end(message) {
   active = false;
   clearTimeout(expiry);
   if (studioSession) disconnectStudio(studioSession);
+  const disclosureInterrupted = disclosureSession?.openRequested;
+  if (disclosureSession) stopDisclosure(disclosureSession);
+  disclosureGoal.value = "";
+  disclosureChild.value = "";
+  disclosureGrandchild.value = "";
+  disclosureMode.value = "single";
+  syncDisclosureForm();
+  disclosureStatus.textContent = "";
   results.hidden = true;
   headings.replaceChildren();
   links.replaceChildren();
@@ -67,7 +87,7 @@ function end(message) {
   inspection = undefined;
   // Stop also controls the window check, which can outlive a heading observation.
   stop.disabled = document.getElementById("browser-check").hidden;
-  status.textContent = message;
+  status.textContent = disclosureInterrupted ? message + " A section may have changed; check the page." : message;
   if (target?.documentId) execute(target, "stop").catch(() => {});
 }
 
@@ -75,6 +95,7 @@ function setPending(value) {
   pending = value;
   studioRun.disabled = value;
   pairingCode.disabled = value;
+  syncDisclosureForm();
   if (active) renderHeadings();
 }
 
@@ -111,14 +132,138 @@ function renderHeadings() {
   headings.replaceChildren(...items);
 }
 
-async function currentTab() {
+async function currentTab(expectedWindowId) {
   const tab = await chrome.tabs.get(target.tabId);
   if (!active) return false;
-  if (!tab.active || tab.status !== "complete" || tab.pendingUrl || tab.url !== target.url) {
+  if (!tab.active || tab.status !== "complete" || tab.pendingUrl || tab.url !== target.url ||
+      (expectedWindowId !== undefined && tab.windowId !== expectedWindowId)) {
     end("The tab changed. Open the extension again to continue.");
     return false;
   }
   return true;
+}
+
+function syncDisclosureForm() {
+  const locked = !active || pending;
+  const nested = disclosureMode.value === "nested";
+  disclosureMode.disabled = locked;
+  disclosureRun.disabled = locked;
+  disclosureGoal.disabled = locked;
+  disclosurePathFields.hidden = !nested;
+  disclosureDiscoveryNote.hidden = disclosureMode.value !== "discovery";
+  disclosureChild.required = nested;
+  disclosureChild.disabled = locked || !nested;
+  disclosureGrandchild.disabled = locked || !nested;
+}
+
+const disclosureMessages = {
+  opened: "Opened the section and verified its state.",
+  already_open: "The section was already open; its state was verified.",
+  not_found: "No available section has that label.",
+  ambiguous: "More than one section has that label. Nothing changed.",
+  incomplete: "The page scan was incomplete. Nothing changed.",
+  invalid_goal: "Enter the exact visible section label (up to 120 characters).",
+  unconfirmed: "The section's final state could not be verified.",
+};
+
+function disclosurePathMessage(result, run) {
+  const total = run.segments.length;
+  if (result.status === "opened" || result.status === "already_open") {
+    const suffix = result.status === "already_open" ? " The sections were already open." : "";
+    return `Verified all ${total} sections in the path.` + suffix;
+  }
+  const problem = {
+    not_found: "No available section has the next label.",
+    ambiguous: "More than one section has the next label.",
+    incomplete: "Could not fully inspect this part of the path.",
+    invalid_goal: "Enter 2 or 3 exact labels (up to 120 characters each).",
+    unconfirmed: "The next section or its scope could not be verified.",
+  }[result.status] ?? disclosureMessages.unconfirmed;
+  const verified = result.verified ?? 0;
+  const progress = result.status === "invalid_goal" ? "" : `Verified ${verified} of ${total} sections. `;
+  const effects = run.openRequested ? " Sections may have opened; no changes were undone." : "";
+  return progress + problem + effects;
+}
+
+function disclosureDiscoveryMessage(result, run) {
+  if (result.targetVerified === true) {
+    return "Found and verified the requested section." +
+      (result.status === "already_open" ? " It was already open." : "");
+  }
+  const problem = {
+    not_found: "No available section has that label within the search limit.",
+    ambiguous: "Stopped: more than one section could match or continue the search.",
+    incomplete: "Could not fully inspect this part of the page.",
+    invalid_goal: disclosureMessages.invalid_goal,
+    unconfirmed: "The requested section could not be verified.",
+  }[result.status] ?? disclosureMessages.unconfirmed;
+  const progress = result.verified > 0
+    ? ` Verified ${result.verified} ${result.verified === 1 ? "section" : "sections"} on the way.` : "";
+  const effects = run.openRequested ? " Sections may have opened; no changes were undone." : "";
+  return problem + progress + effects;
+}
+
+async function executeDisclosure(run, operation, id, label) {
+  const [reply, extra] = await chrome.scripting.executeScript({
+    target: { tabId: run.tabId, documentIds: [run.documentId] },
+    world: "ISOLATED",
+    func: disclosureRequest,
+    args: [{ operation, url: run.url, session: run.session, ...(run.pathMode ? { pathMode: true } : {}),
+      ...(run.discoveryMode ? { discoveryMode: true } : {}), ...(id === undefined ? {} : { id }),
+      ...(run.discoveryMode && operation === "locate-visible" ? { goal: label } : {}) }],
+  });
+  if (!reply || extra || reply.frameId !== 0 || reply.documentId !== run.documentId) {
+    throw new Error("Document binding unavailable");
+  }
+  return reply.result;
+}
+
+function stopDisclosure(run) {
+  if (disclosureSession !== run) return;
+  disclosureSession = undefined;
+  void executeDisclosure(run, "stop").catch(() => {});
+}
+
+async function runDisclosure(event) {
+  event.preventDefault();
+  if (!active || pending || !inspection || !target?.documentId) return;
+  const url = new URL(target.url);
+  if (url.username || url.password) {
+    disclosureStatus.textContent = "Unavailable on a page address containing credentials.";
+    return;
+  }
+  const goal = disclosureGoal.value;
+  const mode = disclosureMode.value;
+  const discovery = mode === "discovery";
+  const segments = mode === "nested" ? [goal, disclosureChild.value] : null;
+  if (segments && disclosureGrandchild.value.trim()) segments.push(disclosureGrandchild.value);
+  const run = { ...target, session: crypto.randomUUID(), segments, pathMode: discovery || segments !== null,
+    discoveryMode: discovery, openRequested: false };
+  disclosureSession = run;
+  setPending(true);
+  disclosureStatus.textContent = segments ? "Looking for the sections…" : "Looking for the section…";
+  const request = async (operation, id, label) => {
+    if (!(await currentTab(run.windowId)) || disclosureSession !== run) throw new Error("Task stopped");
+    if (operation === "open" || operation === "open-visible") run.openRequested = true;
+    return executeDisclosure(run, operation, id, label);
+  };
+  try {
+    const result = await (discovery ? runDisclosureDiscovery({ goal, request }) :
+      segments ? runDisclosurePath({ segments, request }) : runDisclosureGoal({ goal, request }));
+    if (active && disclosureSession === run) {
+      disclosureStatus.textContent = discovery ? disclosureDiscoveryMessage(result, run) :
+        segments ? disclosurePathMessage(result, run) :
+        disclosureMessages[result.status] ?? disclosureMessages.unconfirmed;
+    }
+  } catch {
+    if (active && disclosureSession === run) {
+      disclosureStatus.textContent = disclosureMessages.unconfirmed +
+        (run.openRequested ? " A section may have changed; check the page." : "");
+    }
+  } finally {
+    stopDisclosure(run);
+    setPending(false);
+  }
 }
 
 async function applyHighlight(index, exact) {
@@ -280,6 +425,11 @@ async function observe() {
   }
 }
 
+disclosureForm.addEventListener("submit", runDisclosure);
+disclosureMode.addEventListener("change", syncDisclosureForm);
+window.addEventListener("pagehide", () => {
+  if (disclosureSession) stopDisclosure(disclosureSession);
+}, { once: true });
 filter.addEventListener("input", renderHeadings);
 studioForm.addEventListener("submit", runStudioTask);
 stop.addEventListener("click", () => end("Stopped. Open the extension again to start a new observation."));

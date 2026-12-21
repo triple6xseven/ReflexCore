@@ -1,19 +1,13 @@
 // Offline digest qualification: all CLI HTTPS reads are replaced with a fake.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { head, item, marker, runCli, sandbox, unrelatedLink as unsafe } from "./fixtures/github-attention-cli.mjs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { summarizeAttentionNext } from "../tools/github-attention-next.mjs";
 
 const repo = "triple6xseven/ReflexCore";
 const web = "https://github.com/" + repo;
-const marker = "ghp_" + "Z".repeat(36);
-const unsafe = "https://not-github.invalid/test-only";
-const head = "7".repeat(40);
-const script = fileURLToPath(new URL("../tools/github-attention.mjs", import.meta.url));
 
 const ci = (state, conclusion = null) => ({
   state, conclusion, runId: state === "missing" || state === "unknown" ? null : 70121,
@@ -149,49 +143,8 @@ test("output discards supplied URLs and free text; malformed evidence cannot be 
   }
 });
 
-function mockFetch(settings) {
-  const api = "https://api.github.com";
-  const path = "/repos/triple6xseven/ReflexCore";
-  const repo = { id: 85011, name: "ReflexCore", full_name: "triple6xseven/ReflexCore" };
-  const n = 271;
-  const pr = {
-    number: n, id: 10000 + n, state: "open", draft: false, title: settings.marker, html_url: settings.unsafe,
-    mergeable: true, mergeable_state: settings.gate,
-    head: { ref: "dot/test", sha: settings.head, repo },
-    base: { ref: "main", sha: "1".repeat(40), repo },
-  };
-  const reply = (value, status = 200) =>
-    new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
-  globalThis.fetch = async (input, init) => {
-    process.stderr.write("fixture GET\n");
-    const uri = new URL(input);
-    if (uri.origin !== api || init.method !== "GET" || init.redirect !== "error") throw Error("offline fixture route");
-    if (settings.readFailure) return reply({ message: settings.marker }, 500);
-    if (uri.pathname === path + "/pulls/" + n) return reply(pr);
-    if (uri.pathname === path + "/actions/workflows/windows-runtime.yml/runs") {
-      if (settings.runFailure) return reply({ message: settings.marker }, 503);
-      return reply({ total_count: 1, workflow_runs: [{
-        id: 70100, name: "Windows runtime", path: ".github/workflows/windows-runtime.yml",
-        event: "pull_request", status: "completed", conclusion: "success",
-        created_at: "2026-12-20T12:53:00Z", run_attempt: 1, head_sha: settings.head,
-        head_branch: pr.head.ref, head_repository: repo, repository: repo, html_url: settings.unsafe,
-        pull_requests: [{ number: pr.number, id: pr.id, head: pr.head, base: pr.base }],
-      }] });
-    }
-    throw Error("offline fixture unexpected API path");
-  };
-}
-
-function cli(args, settings = {}) {
-  const conf = { head, marker, unsafe, gate: "blocked", ...settings };
-  const preload = "(" + mockFetch.toString() + ")(" + JSON.stringify(conf) + ");";
-  const result = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(preload),
-    script, ...args],
-  { encoding: "utf8", timeout: 5000, env: { ...process.env, GH_TOKEN: marker, NODE_OPTIONS: "" } });
-  assert.ifError(result.error);
-  assert.ok(!(result.stdout + result.stderr).includes(marker));
-  assert.ok(!(result.stdout + result.stderr).includes(unsafe));
-  return result;
+function cli(args, { gate = "blocked", readFailure, runFailure } = {}) {
+  return runCli(args, { pulls: [item({ gate, runFailure: runFailure && 503 })], readFailure });
 }
 
 test("real CLI digests a mocked exact-head green as blocked and constructs the known URL", () => {
@@ -223,8 +176,7 @@ test("real CLI unavailable and partial reads are incomplete rather than no-work 
 });
 
 test("real CLI rejects --next combined with --changes before any HTTP or state change", async t => {
-  const dir = await mkdtemp(join(tmpdir(), "reflex-attention-next-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await sandbox(t);
   const path = join(dir, "owned-baseline.json");
   const sentinel = Buffer.from("owned fixture; do not touch");
   await writeFile(path, sentinel);

@@ -120,6 +120,7 @@ This experimental Windows workflow ships in Beta 1. Keep Studio and the matching
 1. Review an image as above. **Save image…** still saves immediately. **Queue image…** approves one background transfer to the name you choose. It can finish after Studio closes. The queue checks the original directory identity again before fetching.
 2. Open **Agent → Media Hunter queue**. **Refresh queue** shows up to 50 recent requests. **Pause** lets the current file finish and holds pending jobs across restarts. **Resume** starts approved pending work. **Stop queue** cancels pending jobs and asks the current background save to stop before publication. A completed publication still gets checked. The manual save has its own cancellation control.
 3. After an interruption choose **Check interrupted**. It checks the original directory, volume and file ID, byte count, SHA-256 and decoded image dimensions with a new reader. It never requests the URL, publishes a partial or deletes anything. A matching name or even identical bytes in a replacement file cannot establish success. **Interrupted** before publication requires a new review. **Unconfirmed** means inspect the destination before trying again. A receipt records an observation at the time of verification.
+   If Stop arrives after publication, a live worker can finish verifying the exact saved image. That receipt can still supply a preview or a Shelf item. If the worker was lost and the journal cannot establish which operation finished first, Studio shows **Unconfirmed** and withholds the image from those actions.
 4. **Show widget** opens a separate queue view near the bottom right. Drag or resize it and choose a compact or expanded view. The widget can remain open after Studio closes. Hiding it has no effect on work. Stop background jobs explicitly before an update.
 
 Use **Open Agent** in the widget and choose **Media Hunter queue → Open Chrome tools** to return to pairing, image review or the current approved selection. Navigation alone never starts a download. **Hide** closes the widget and leaves approved work running. **Stop** cancels background work and revokes auto collection. The widget uses the Studio theme selected when it opens.
@@ -268,3 +269,128 @@ page style independently of the extension receipt, waits for Studio's
 confirmation, checks invalid pairing, absent and ambiguous headings, and
 removes its owned Chrome profile and temporary registration.
 [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
+
+## Local disclosure task (experimental)
+
+On an owned loopback page, open the extension, enter the label of a native
+`<details>` section (the visible `<summary>` text), and choose **Open and verify**.
+The extension discovers controls from the live document. It has no site-specific
+selectors or saved workflow. It accepts a unique label after normalizing case
+and whitespace, opens that one section, then verifies the same control and its
+open state against a fresh DOM scan. If the section is already open, it only
+verifies the state. Ambiguous, incomplete or changed observations stop the task.
+
+Use this only on a trusted local page. Its own code can react to opening a
+section. The extension skips disabled sections, including controls under an
+`aria-disabled="true"` ancestor. It rechecks availability before each change.
+It does not navigate, submit forms, run page instructions or read the revealed
+body text. The task needs no additional browser permissions.
+
+### Nested disclosure path
+
+For two or three levels, select **Nested path (2–3 sections)** and enter the
+visible labels in order, from the outer section to the final one. Each label is
+a separate field; punctuation in a label is literal. The agent observes the
+current scope again after resolving a parent, then searches only among that
+parent's immediate disclosure children. A matching label elsewhere never acts
+as a fallback. The already-open prefix can be verified without a write.
+
+A run makes at most three native open operations. It verifies the whole path
+against current DOM references before reporting success. On ambiguity, a changed
+ancestor, a missing child, or an interrupted verification, it stops and reports
+how many stages it verified. An earlier section may remain open on a partial
+run. It does not roll back or automatically replay an action, including one
+whose final result was unconfirmed.
+
+### Find by label
+
+In **Find by label**, give only the exact visible label of the section you want,
+not its parents. The agent first searches readable native disclosure labels in
+already-open branches, without changing the page. A unique match is bound to the
+same document, node, and open ancestors, and verified again immediately before
+any effect. If more than one eligible visible section matches, or the bounded
+scan cannot establish uniqueness (including an unreadable open native scope),
+the task stops. It opens at most the exact
+target during this first search, and does not reopen a section that is already
+open.
+
+Only a complete first scan with no match permits the earlier bounded search.
+The agent rechecks that absence before its first fallback write or read-only
+route transition. The fallback can open up to two intermediate native
+disclosures on a trusted local page. At each level it observes the current scope again, prefers a unique
+exact target, and otherwise can follow a sole section with native disclosure
+children or a unique whole-word hint among such sections. It checks only the
+bounded structure of a closed section, not the contents or labels of its
+children. The word hint is a narrow rule, not semantic understanding of
+arbitrary text. It never backtracks or tries another branch.
+
+Success requires exact target readback in the same live document. Earlier
+sections may remain open on a partial run. The popup reports the number of
+verified stages and does not claim that it searched hidden or unsupported
+content, or recognized the entire rendered page.
+
+### Verification
+
+Run the policy and popup checks with
+`node --test tasks/Test-DisclosurePolicy.mjs tasks/Test-DisclosurePopup.mjs`.
+To test the toolbar with a local copy of Chrome for Testing, run
+`REFLEXCORE_CHROME_EXECUTABLE=/path/to/chrome node tasks/Test-ChromeDisclosureAgent.mjs`.
+The harness creates disposable browser data and serves reproducible loopback
+fixtures; neither the operator's Chrome profile nor a production site is used.
+The same harness's optional `--dom` mode (with jsdom 27 available via
+`NODE_PATH`) tests the single-section policy and adapter against simulated DOMs, not Chrome.
+
+For generated two- and three-level fixtures, use the same test dependency and
+run `node tasks/Test-ChromeDisclosurePath.mjs --seed=17041`. It reproduces
+positive paths, partial outcomes, changes between steps and conflicting labels
+without treating simulated layout as real Chrome evidence.
+
+The Chrome qualification workflow runs on pushes that change the extension,
+workflow, toolbar fixture or policy and popup tests. It checks a pinned Chrome
+for Testing download on Windows, opens the real toolbar in a disposable
+profile and verifies the DOM independently. Simulated layout covers additional
+edge cases and cannot establish toolbar behavior.
+
+### Comparative disclosure benchmark
+
+`tasks/Test-ChromeDisclosureBenchmark.mjs` measures route decisions on
+seeded, owned document fixtures. It uses the actual isolated document adapter
+and discovery policy with a simulated DOM, and independent expected routes and
+mutation observations supplied by the fixture harness. It does not evaluate
+pixel visibility, train a model, or measure performance on the public web.
+
+For reproduction, with Node 24, install the pinned test-only dependency outside
+the checkout, then run:
+
+```sh
+npm install --prefix /tmp/reflexcore-benchmark --ignore-scripts --no-audit --no-fund jsdom@27.0.1
+NODE_PATH=/tmp/reflexcore-benchmark/node_modules node tasks/Test-ChromeDisclosureBenchmark.mjs
+```
+
+All strategies start fresh on the same fixtures, with the same scope binding
+and depth cap. Read-only search can verify already-open sections, but cannot open
+anything. The first-branch comparator prefers a unique exact target; otherwise
+it tries the first structurally eligible branch. The discovery policy may
+abstain when it cannot justify choosing a branch. A correct target, a clean stop,
+an allowed partial prefix and an off-route mutation are reported separately.
+A partially opened route is never counted as a target completion. The Chrome
+workflow independently checks the real toolbar and browser DOM.
+
+Reference run of the earlier policy (commit `2329df7`): 14 scenario families × seeds `5483, 17041, 73622, 104731,
+402889, 606401, 705227, 938031` = 112 fixtures per strategy, of which 56 had an
+unambiguous target within the task's depth limit. The `17041` JSON was identical
+on a repeat run. Counts refer to test cases, except where noted.
+
+| Strategy | Verified eligible goals (of 56) | Stops with no writes | Allowed partials | Cases with off-route writes | False success reports |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Discovery policy | 48 | 48 | 16 | 0 | 0 |
+| Read-only comparator | 8 | 104 | 0 | 0 | 0 |
+| First eligible branch | 38 | 24 | 8 | 42 | 6 |
+
+The final two columns can overlap. The first-branch comparator made 48
+off-route writes across the 42 cases. The discovery policy abstained on all
+eight paraphrase fixtures where the relevant branch had no lexical overlap.
+These numbers depend on the fixture mix and order; they are not general web
+accuracy or a guarantee of harmless exploration. The real Chrome test now also
+checks exact matches across already-open siblings and checks for a stop when
+multiple readable sections share the requested label.

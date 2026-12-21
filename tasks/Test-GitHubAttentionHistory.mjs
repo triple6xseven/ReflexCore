@@ -1,26 +1,19 @@
 // Offline fixture tests for the explicit --changes FILE mode.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { link as hardLink, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { head, item, marker, runCli, sandbox, unrelatedLink } from "./fixtures/github-attention-cli.mjs";
+import { link as hardLink, mkdir, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { diffAttentionSnapshots, projectAttentionSnapshot, validateAttentionSnapshot }
   from "../tools/github-attention-history.mjs";
 import { loadAttentionState, saveAttentionState } from "../tools/github-attention-state.mjs";
 
 const repo = "triple6xseven/ReflexCore";
 const scope = { repo, limit: 6, prNumber: null };
-const head = "7".repeat(40);
 const nextHead = "8".repeat(40);
 const origin = "https://github.com/" + repo;
 const stamp = "2026-12-20T13:01:00Z";
 const later = "2026-12-20T13:02:00Z";
-const marker = "ghp_" + "Z".repeat(36);
-const unrelatedLink = "https://not-github.invalid/test-only";
-const root = "/repos/" + repo;
-const script = fileURLToPath(new URL("../tools/github-attention.mjs", import.meta.url));
 
 function row(number, overrides = {}) {
   return {
@@ -105,62 +98,10 @@ test("known intentional top-N truncation is not a partial source or evidence of 
   }
 });
 
-async function sandbox(t) {
-  const path = await mkdtemp(join(await realpath(tmpdir()), "reflex-attention-history-"));
-  t.after(() => rm(path, { recursive: true, force: true }));
-  return path;
-}
-
-function mockFetch(settings) {
-  // Serialized into a Node preload; every simulated CLI GET stays local.
-  const api = "https://api.github.com";
-  const path = "/repos/triple6xseven/ReflexCore";
-  const repo = { id: 85011, name: "ReflexCore", full_name: "triple6xseven/ReflexCore" };
-  const makePr = n => ({
-    number: n, id: 10000 + n, state: "open", draft: Boolean(settings.draft),
-    title: settings.marker, html_url: settings.link, mergeable: true,
-    mergeable_state: settings.gate ?? "clean",
-    head: { ref: "dot/test-" + n, sha: settings.head, repo },
-    base: { ref: "main", sha: "1".repeat(40), repo },
-  });
-  const reply = (value, status = 200) =>
-    new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
-  globalThis.fetch = async (input, init) => {
-    process.stderr.write("fixture GET\n");
-    const uri = new URL(input);
-    if (uri.origin !== api || init.method !== "GET" || init.redirect !== "error") throw Error("offline fixture route");
-    if (settings.readFailure) return reply({ message: settings.marker }, 500);
-    if (uri.pathname === path + "/pulls") return reply(settings.numbers.map(makePr));
-    const request = new RegExp("^" + path + "/pulls/(\\d+)$", "u").exec(uri.pathname);
-    if (request) return reply(makePr(Number(request[1])));
-    if (uri.pathname === path + "/actions/workflows/windows-runtime.yml/runs") {
-      if (settings.runFailure) return reply({ message: settings.marker }, 500);
-      // The endpoint is head-scoped; multiple PRs may deliberately share the
-      // fixture SHA. Include one exact association per PR for row selection.
-      return reply({ total_count: settings.numbers.length, workflow_runs: settings.numbers.map(number => {
-        const pr = makePr(number);
-        return {
-          id: 70100 + pr.number, name: "Windows runtime", path: ".github/workflows/windows-runtime.yml",
-          event: "pull_request", status: settings.state, conclusion: settings.state === "completed" ? "success" : null,
-          created_at: "2026-12-20T12:53:00Z", run_attempt: settings.attempt, head_sha: settings.head,
-          head_branch: pr.head.ref, head_repository: repo, repository: repo, html_url: settings.link,
-          pull_requests: [{ number: pr.number, id: pr.id, head: pr.head, base: pr.base }],
-        };
-      }) });
-    }
-    throw Error("offline fixture unexpected API path");
-  };
-}
-
 function cli(path, settings = {}, scopeArgs = ["--pr", "271"]) {
-  const args = { numbers: [271], head, attempt: 1, state: "completed", marker, link: unrelatedLink, ...settings };
-  const preload = "(" + mockFetch.toString() + ")(" + JSON.stringify(args) + ");";
-  const result = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(preload),
-    script, ...scopeArgs, "--changes", path, "--json"],
-  { encoding: "utf8", timeout: 5000, env: { ...process.env, GH_TOKEN: marker, NODE_OPTIONS: "" } });
-  assert.ifError(result.error);
-  assert.ok(!(result.stdout + result.stderr).includes(marker));
-  return { ...result, json: JSON.parse(result.stdout) };
+  const { numbers = [271], state = "completed", readFailure, ...rest } = settings;
+  const pulls = numbers.map(n => item({ n, status: state, conclusion: state === "completed" ? "success" : null, ...rest }));
+  return runCli([...scopeArgs, "--changes", path, "--json"], { pulls, readFailure });
 }
 
 test("actual CLI establishes, reuses, and updates the exact-PR baseline without storing links or secrets", async t => {

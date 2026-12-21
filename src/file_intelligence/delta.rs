@@ -590,23 +590,19 @@ impl Request {
 pub(super) fn run(input: &[u8]) -> Result<()> {
     let request: Request = decode(input)?;
     request.validate()?;
-    let path = store::existing_path()?.ok_or("Index a folder before using Delta.")?;
-    // Pin an existing recognized index. Never initialize a database just
-    // because an old Studio selection still contains a scope number.
-    let (_parent, _pin, mut db) = store::open_read_only(&path)?;
+    let mut index = store::Index::existing()?.ok_or("Index a folder before using Delta.")?;
     if request.writes() {
-        request.selected(&db)?;
-        drop(db);
-        db = store::open(&path)?.2;
-        store::enable_writer(&db)?;
+        request.selected(&index.db)?;
+        index = index.into_writer()?;
+        store::enable_writer(&index.db)?;
     }
     let deadline = Instant::now() + PREVIEW_TIMEOUT;
     let output = store::interruptible(
-        &mut db,
+        &mut index.db,
         move || Instant::now() >= deadline,
         |db| request.execute(db, deadline),
     )?;
-    drop(db);
+    drop(index);
     println!("{output}");
     Ok(())
 }

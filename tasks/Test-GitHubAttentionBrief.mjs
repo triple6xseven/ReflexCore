@@ -1,20 +1,14 @@
 // Offline --brief integration: native CLI, canned HTTPS GETs and temporary state.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { head, item, marker, runCli, sandbox, unrelatedLink } from "./fixtures/github-attention-cli.mjs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { buildAttentionBrief } from "../tools/github-attention-brief.mjs";
 
 const repo = "triple6xseven/ReflexCore";
 const scope = { repo, limit: 6, prNumber: 271 };
 const web = "https://github.com/" + repo;
-const script = fileURLToPath(new URL("../tools/github-attention.mjs", import.meta.url));
-const marker = "ghp_" + "Z".repeat(36);
-const unrelatedLink = "https://not-github.invalid/test-only";
-const head = "7".repeat(40);
 const nextHead = "8".repeat(40);
 const stamp = "2026-12-20T13:01:00Z";
 const later = "2026-12-20T13:02:00Z";
@@ -61,89 +55,8 @@ test("pure composition refuses invalid prior save or chronology without suppress
   assert.throws(() => buildAttentionBrief(report(), baseline, { ...scope, limit: 5 }, { asOf: later }));
 });
 
-async function sandbox(t) {
-  const path = await mkdtemp(join(tmpdir(), "reflex-attention-brief-"));
-  t.after(() => rm(path, { recursive: true, force: true }));
-  return realpath(path);
-}
-
-function installFetch(settings, fileApi) {
-  const api = "https://api.github.com";
-  const path = "/repos/triple6xseven/ReflexCore";
-  const repo = { id: 85011, name: "ReflexCore", full_name: "triple6xseven/ReflexCore" };
-  const makePr = item => ({
-    number: item.n, id: 10000 + item.n, state: "open", draft: Boolean(item.draft),
-    title: settings.marker, html_url: settings.unrelatedLink, mergeable: true,
-    mergeable_state: item.gate, head: { ref: "dot/test-" + item.n, sha: item.head, repo },
-    base: { ref: "main", sha: "1".repeat(40), repo },
-  });
-  const reply = (value, status = 200) =>
-    new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
-  globalThis.fetch = async (input, init) => {
-    const uri = new URL(input);
-    if (uri.origin !== api || init.method !== "GET" || init.redirect !== "error") throw Error("offline fixture route");
-    if (uri.pathname === path + "/pulls") {
-      process.stderr.write("BRIEF_GET list\n");
-      return reply(settings.pulls.map(makePr));
-    }
-    const match = new RegExp("^" + path + "/pulls/(\\d+)$", "u").exec(uri.pathname);
-    if (match) {
-      const item = settings.pulls.find(candidate => candidate.n === Number(match[1]));
-      if (!item) throw Error("unknown mock PR identity");
-      process.stderr.write("BRIEF_GET detail:" + item.n + "\n");
-      return settings.readFailure ? reply({ message: settings.marker }, 500) : reply(makePr(item));
-    }
-    if (uri.pathname === path + "/actions/workflows/windows-runtime.yml/runs") {
-      const item = settings.pulls.find(candidate => candidate.head === uri.searchParams.get("head_sha"));
-      if (!item || uri.searchParams.get("event") !== "pull_request") throw Error("unexpected mock runtime query");
-      process.stderr.write("BRIEF_GET runtime:" + item.n + "\n");
-      if (settings.racingBytes !== undefined) await fileApi.writeFile(settings.statePath, settings.racingBytes);
-      if (item.runFailure) return reply({ message: settings.marker }, 500);
-      const pr = makePr(item);
-      return reply({ total_count: 1, workflow_runs: [{
-        id: 70100 + item.n, name: "Windows runtime", path: ".github/workflows/windows-runtime.yml",
-        event: "pull_request", status: item.status, conclusion: item.conclusion,
-        created_at: "2026-12-20T12:53:00Z", run_attempt: item.attempt, head_sha: item.head,
-        head_branch: pr.head.ref, head_repository: repo, repository: repo, html_url: settings.unrelatedLink,
-        pull_requests: [{ number: pr.number, id: pr.id, head: pr.head, base: pr.base }],
-      }] });
-    }
-    throw Error("offline fixture unexpected API path");
-  };
-}
-
-function observeStatePublish(fileApi, statePath) {
-  for (const name of ["link", "rename"]) {
-    const original = fileApi[name];
-    fileApi[name] = async (from, to, ...args) => {
-      const result = await original(from, to, ...args);
-      if (to === statePath) process.stderr.write("BRIEF_PUBLISH " + name + "\n");
-      return result;
-    };
-  }
-}
-
-function item(overrides = {}) {
-  return { n: 271, head, gate: "clean", status: "completed", conclusion: "success", attempt: 1, ...overrides };
-}
-function cli(path, { pulls = [item()], scopeArgs = ["--pr", "271"], flags = ["--brief", path, "--json"],
-  ...settings } = {}) {
-  const conf = { statePath: path, pulls, marker, unrelatedLink, ...settings };
-  const preload = "import fileApi from 'node:fs/promises'; import {syncBuiltinESMExports} from 'node:module';" +
-    "(" + observeStatePublish.toString() + ")(fileApi," + JSON.stringify(path) + ");syncBuiltinESMExports();" +
-    "(" + installFetch.toString() + ")(" + JSON.stringify(conf) + ",fileApi);";
-  const result = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(preload),
-    script, ...scopeArgs, ...flags],
-  { encoding: "utf8", timeout: 5000, env: { ...process.env, GH_TOKEN: marker, NODE_OPTIONS: "" } });
-  assert.ifError(result.error);
-  assert.ok(!(result.stdout + result.stderr).includes(marker));
-  assert.ok(!(result.stdout + result.stderr).includes(unrelatedLink));
-  return {
-    ...result,
-    gets: [...result.stderr.matchAll(/^BRIEF_GET (.+)$/gmu)].map(match => match[1]),
-    publishes: [...result.stderr.matchAll(/^BRIEF_PUBLISH (.+)$/gmu)].map(match => match[1]),
-    json: flags.includes("--json") && result.stdout.trim() ? JSON.parse(result.stdout) : null,
-  };
+function cli(path, { scopeArgs = ["--pr", "271"], flags = ["--brief", path, "--json"], ...settings } = {}) {
+  return runCli([...scopeArgs, ...flags], { statePath: path, ...settings });
 }
 
 test("real CLI uses exactly one PR collection and one history publish on every complete brief", async t => {

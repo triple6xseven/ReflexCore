@@ -15,6 +15,71 @@ remote and record the current main SHA and candidate head before comparing.
 - Keep active, draft, archived and blocked refs intact. Publish a small reviewable
   port when only part of an old branch is still useful.
 
+### Check the current branches
+
+Fetch the branches once. Review each independent tip with its dependencies.
+Use the [local comparison](../tools/Compare-IntegrationBranches.ps1) for
+ancestry and the [GitHub summary](../tools/github-attention.mjs) for PR status.
+
+```powershell
+git fetch --no-prune origin
+./tools/Compare-IntegrationBranches.ps1 -Remote origin -Stacks
+node tools/github-attention.mjs --next
+```
+
+- **Stacks** groups equal tips under `aliases`. A parent in two stacks appears
+  under both in `contains`. Check shared changes once, then review each tip.
+  Omit `-Stacks` for every outstanding name and exact revision. Both views
+  support `-Json`, default to the remote's `main` and exclude symbolic refs.
+  Use `-Base` for a different revision. A shallow clone can hide ancestors.
+- **Next** checks six recent open PRs and returns up to three suggestions.
+  Use `--pr NUMBER --json` for one head. A passing run alone cannot authorize
+  a merge. The [read-only skill](../.agents/skills/reflexcore-github-attention/SKILL.md)
+  explains incomplete samples and optional local history.
+
+For a closer look, pass up to 32 names with `-Branches` and use the recorded base SHA with `-Base`. The `included` field reports ancestry. A zero `patch_differences` count can still hide merge commits. The `outside_patch_comparison` count shows how many commits ahead of the base were absent from `git cherry`. The PowerShell comparison works locally and leaves refs unchanged. The GitHub summary reads the API.
+
+## December 20 follow-up on previously integrated branches
+
+The starting point was [a870bbf](https://github.com/triple6xseven/ReflexCore/commit/a870bbf1087c256c6ef4ef46db5a8e906d491ec1). Of 321 remote branches, 53 had tips outside its history. We traced 21 of those tips to earlier integrations. Each of the 21 merge commits has the starting tree `d1c441d41d83c6234f3b0f826e1d32c2a831b944`. Only this audit changes in the combined diff. The other 32 tips remain separate.
+
+### Reproduced integrations
+
+For each row, merging the original tip into the first parent of the landed commit reproduced the entire landed tree. Recheck with `git merge-tree --write-tree <landed>^1 <tip>` and compare the tree with `git rev-parse <landed>^{tree}`.
+
+| Change | Original tip | Landed commit |
+| --- | --- | --- |
+| [Studio page styles](https://github.com/triple6xseven/ReflexCore/pull/68) | `e782211` | `1028aed` |
+| [Studio fields and scrolling](https://github.com/triple6xseven/ReflexCore/pull/69) | `fe6e2a6` | `ff0af3e` |
+| [Index status](https://github.com/triple6xseven/ReflexCore/pull/139) | `7876220` | `08a0ef4` |
+| [Preview 5 instructions](https://github.com/triple6xseven/ReflexCore/pull/140) | `51c3ee6` | `6adb8b5` |
+| [Project Genesis](https://github.com/triple6xseven/ReflexCore/pull/141) | `a52cebb` | `f46864b` |
+| [Folder search](https://github.com/triple6xseven/ReflexCore/pull/142) | `bb7fd6b` | `97bf89f` |
+| [Interrupted work](https://github.com/triple6xseven/ReflexCore/pull/143) | `fd4a23a` | `d6a7276` |
+| [Fast resume](https://github.com/triple6xseven/ReflexCore/pull/144) | `f6a8f81` | `ded5494` |
+| [Air support timing](https://github.com/triple6xseven/ReflexCore/pull/247) | `67555c2` | `c58e56b` |
+| [Beta 1 download](https://github.com/triple6xseven/ReflexCore/pull/248) | `e6a4e79` | `ba3d660` |
+
+### Equivalent patches and reviewed ports
+
+For the first six rows, stable patch IDs match and each final file version is present in protected history. For the other five rows, the review covered the differing files and retained the later implementation.
+
+| Original tip | Evidence and resolution |
+| --- | --- |
+| `df9b944` | Map alias in `b9c2ee9`. All affected files still match. |
+| `62885a8` | Studio logs and selection in `ddff509` and `4002e6d`. |
+| `8b0e5a2` | Integration check UI in `feadd1b`. |
+| `feca987` | Integration status in `c5fcdf8`. |
+| `b1760fb` | Owner installation transaction in `d165e72` and `b49bd7a`. |
+| `55c48b0` | Repository decisions and recall in `b76b08c` and `fd8126f`. |
+| `756871d` | The [architecture proposal](architecture/REFLEXCORE-1.0.md) matches `c8ff1d4`. Keep current navigation and contributor instructions. |
+| `0178173` | `f55f0f2` integrated read-only discovery, including the encoding fix. Keep the current CLI and independent effect checks. |
+| `104ca34` | Four shell patches match earlier integrations. All nine acknowledgement files match [#75](https://github.com/triple6xseven/ReflexCore/pull/75). |
+| `36cfc7a` | The map generator, plugin and runner match `44cce7d`. Keep the later dispatch, fresh spawn checks and cancellation handling. |
+| `c9bfff0` | Local join patches match `e5ebd58` and `8bc7297`. The original restart trial matched the replacement process to the joined player's UDP port. The F8 trial lacked focus and sent no key. |
+
+An empty final diff alone cannot establish that the commits inside an archive were reviewed. The multi-parent archive, active work, draft PRs and experiments with unresolved ownership or behavior stay separate. No reference was deleted.
+
 ## December 20 integration review
 
 The protected baseline [b61e7d3](https://github.com/triple6xseven/ReflexCore/commit/b61e7d3273ed151e8b1f0dd7c70bccbb7b46bf6c) includes the [three runtime and tooling fixes](https://github.com/triple6xseven/ReflexCore/pull/263) and [shared Oracle and ReflexVision preview](https://github.com/triple6xseven/ReflexCore/pull/264). The preview shares frame delivery, expiry and recovery. Each selected window retains its own capture lifetime. Read-only inspection grants no control over that window.
