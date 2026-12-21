@@ -1,5 +1,13 @@
 ## Unreleased
 
+- Media Hunter can reuse a local subject model for up to 16 comparisons. Unload the model explicitly or leave the panel. Saved vectors release the image encoder.
+
+- Group independent branch reviews with -Stacks and inspect a bounded sample of current PRs using the read-only GitHub attention command.
+
+- Companion ignores incomplete release markers during a middle drag. Studio explains how to restore a missing capture helper.
+
+- **Practice controls** share visible contact checks and view projection. The selector checks the selected identity again before publishing a position. Stale cached attacks are revoked.
+
 - **Owner console** supports duel and 2v2 presets in source. Single and grouped admissions recheck human capacity after engine callbacks. The ten-seat test build stays separate from the four-seat package.
 
 - **Chrome extension** can open and verify a section by label on a trusted local page. Choose a nested path for up to three sections. Ambiguous labels stop the action. Disabled sections stay closed.

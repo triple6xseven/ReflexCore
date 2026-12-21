@@ -17,17 +17,27 @@ remote and record the current main SHA and candidate head before comparing.
 
 ### Check the current branches
 
-After refreshing the remote, run the [branch comparison](../tools/Compare-IntegrationBranches.ps1) from the repository root.
+Fetch the branches once. Review each independent tip with its dependencies.
+Use the [local comparison](../tools/Compare-IntegrationBranches.ps1) for
+ancestry and the [GitHub summary](../tools/github-attention.mjs) for PR status.
 
 ```powershell
-$review = ./tools/Compare-IntegrationBranches.ps1 -Remote origin -Json | ConvertFrom-Json
-$review | Select-Object base,revision,shallow,total,included,outside
-$review.branches | Format-Table branch,revision
+git fetch --no-prune origin
+./tools/Compare-IntegrationBranches.ps1 -Remote origin -Stacks
+node tools/github-attention.mjs --next
 ```
 
-This reads local remote-tracking refs once and walks the base history once. The default base is the selected remote's `main`. Use `-Base` to compare another revision. Each branch name counts separately, even when two names point to the same commit. Symbolic aliases such as `origin/HEAD` are excluded. A shallow clone can hide ancestors. Refresh the full history before deciding how to integrate a branch.
+- **Stacks** groups equal tips under `aliases`. A parent in two stacks appears
+  under both in `contains`. Check shared changes once, then review each tip.
+  Omit `-Stacks` for every outstanding name and exact revision. Both views
+  support `-Json`, default to the remote's `main` and exclude symbolic refs.
+  Use `-Base` for a different revision. A shallow clone can hide ancestors.
+- **Next** checks six recent open PRs and returns up to three suggestions.
+  Use `--pr NUMBER --json` for one head. A passing run alone cannot authorize
+  a merge. The [read-only skill](../.agents/skills/reflexcore-github-attention/SKILL.md)
+  explains incomplete samples and optional local history.
 
-For a closer look, pass up to 32 names with `-Branches` and use the recorded base SHA with `-Base`. The `included` field reports ancestry. A zero `patch_differences` count can still hide merge commits. The `outside_patch_comparison` count shows how many commits ahead of the base were absent from `git cherry`. Neither mode changes refs, contacts a remote, or decides whether a merge is safe.
+For a closer look, pass up to 32 names with `-Branches` and use the recorded base SHA with `-Base`. The `included` field reports ancestry. A zero `patch_differences` count can still hide merge commits. The `outside_patch_comparison` count shows how many commits ahead of the base were absent from `git cherry`. The PowerShell comparison works locally and leaves refs unchanged. The GitHub summary reads the API.
 
 ## December 20 follow-up on previously integrated branches
 
