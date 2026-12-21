@@ -168,6 +168,19 @@ foreach($lost in $false,$true){
         Send-Receipt $squad 'aid 2 0 0 0 0 2'|Out-Null
     }
     Assert-Rejection { Send-Receipt $squad 'hero 1 1 65' }
+    Send-Receipt $squad 'guard 2 0'|Out-Null
+    if($lost){Assert-Rejection {Send-Receipt $squad 'guard 2 4 34 23 4'}}
+    Send-Receipt $squad 'guard 2 4 35 22 1'|Out-Null
+    foreach($bad in 'guard 2 4 34 23 2','guard 2 5 2','guard 2 1','monitor'){
+        Assert-Rejection { Send-Receipt $squad $bad }
+    }
+    Send-Receipt $squad 'guard 2 5 1'|Out-Null
+    Assert-Rejection {Send-Receipt $squad 'guard 2 4 35 22 1'}
+    Send-Receipt $squad 'guard 2 4 34 23 2'|Out-Null
+    Send-Receipt $squad 'guard 2 6 2'|Out-Null
+    Assert-Rejection {Send-Receipt $squad 'guard 2 4 34 23 4'}
+    Send-Receipt $squad 'guard 2 2'|Out-Null
+    Send-Receipt $squad 'monitor'|Out-Null
 }
 # Live-only changes must name the initial entry. A fallback from a flat
 # meter cannot switch back to the lane that was deliberately left behind.

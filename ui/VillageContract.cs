@@ -19,7 +19,8 @@ internal sealed class VillageContract
     int vanguardLane, followLane, finishMode;
     bool assessed, canRedirect;
     int abilityLane, reinforcement;
-    bool checkingAbility, pressedAbility;
+    bool checkingAbility, pressedAbility, groupedWatch;
+    int eligiblePowers, pendingPower;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
 
     // Live overlay only. A reduced card count proves consumption. It
@@ -241,6 +242,7 @@ internal sealed class VillageContract
                 finishMode = v[1] switch { 0 => 7, 2 => followLane, 4 => 3 + followLane, _ => 0 };
                 abilityLane = v[1] > 0 && v[2] == 0 ? followLane : 0;
                 reinforcement = abilityLane != 0 && v[1] != 4 ? 1 : 0;
+                if (abilityLane != 0) eligiblePowers = 1 << HeroOrder[0];
                 followLane = 0;
                 return Event((v[1] switch
                 {
@@ -250,9 +252,29 @@ internal sealed class VillageContract
                     3 => "Health appeared · No further advance seen",
                     _ => "Health appeared · Motion fell back"
                 }) + (v[2] == 1 ? " · Card dimmed" : ""));
+            // The final field on each group press/readback is the bound
+            // portrait position. A later receipt cannot borrow another bar.
+            case "guard" when request != null && abilityLane > 0 && checkingAbility &&
+                !watching && !pressedAbility && (reported & 4) != 0 && (Args(groups, 4, 46, 46, 4) || Args(groups, 6, 4)) &&
+                v[0] == abilityLane:
+                int slot = v[v.Length - 1];
+                int bit = 1 << slot;
+                if (v.Length == 5 && v[1] == 4 && pendingPower == 0 &&
+                    (eligiblePowers & bit) != 0 && v[2] >= 24 && v[3] >= 16 && 4 * v[3] <= 3 * v[2])
+                {
+                    pendingPower = slot;
+                    groupedWatch = true;
+                    eligiblePowers &= ~bit;
+                    return Event($"Hero {slot} · Health {v[2]} → {v[3]} px · Ability pressed");
+                }
+                if (v.Length != 3 || v[1] is not (5 or 6) || pendingPower == 0 || slot != pendingPower)
+                    throw new InvalidDataException();
+                pendingPower = 0;
+                if (v[1] == 6) eligiblePowers = 0;
+                return Event($"Hero {slot} · " + (v[1] == 5 ? "Card dimmed with health visible" : "Effect unclear, no retry"));
             // The live owner has already placed this hero, checked health
             // and closed the last pair. A press never implies a power fired.
-            case "guard" when request != null && abilityLane > 0 && !watching &&
+            case "guard" when request != null && abilityLane > 0 && !watching && pendingPower == 0 &&
                 (reported & 4) != 0 && (Args(groups, 6) || Args(groups, 4, 46, 46)) &&
                 v[0] == abilityLane && (v.Length == 4) == (v[1] == 4):
                 if (v[1] == 0 && !checkingAbility)
@@ -260,7 +282,7 @@ internal sealed class VillageContract
                     checkingAbility = true;
                     return Event($"Entry {v[0]} · Watching hero health");
                 }
-                if (!checkingAbility || pressedAbility != (v[1] >= 5))
+                if (!checkingAbility || pressedAbility != (v[1] >= 5) || groupedWatch && v[1] >= 4)
                     throw new InvalidDataException();
                 if (v[1] == 4 && v[2] >= 24 && v[3] >= 16 && 4 * v[3] <= 3 * v[2])
                 {
@@ -278,13 +300,14 @@ internal sealed class VillageContract
                 };
                 checkingAbility = false;
                 abilityLane = 0;
-                return Event(result);
+                return Event(groupedWatch ? "Ability watch complete" : result);
             // A three-field receipt belongs only to the current formation.
             // Retain the old two-field contract for earlier signed owners.
             case "hero" when request != null && !watching && reinforcement > 0 &&
                 (reported & 4) == 0 && keyByRole[2] == 0 && Args(4, 2, 90) &&
                 v[0] == HeroOrder[reinforcement] &&
                 (v[1] == 0 ? v[2] == 0 : SupportedKey(v[2]) && !keyByRole.Contains(v[2])):
+                if (v[1] == 1) eligiblePowers |= 1 << v[0];
                 keyByRole[5 + reinforcement] = v[2];
                 reinforcement = v[1] == 1 && reinforcement < 3 ? reinforcement + 1 : 0;
                 if (v[1] == 2) finishMode = 7;

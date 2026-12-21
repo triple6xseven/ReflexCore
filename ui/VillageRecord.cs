@@ -24,6 +24,7 @@ internal sealed class VillageRecord
     int observedHeroes;
     string heroNote = "";
     string abilityNote = "";
+    int abilityPresses, dimmedCards;
     string finishNote = "";
     // Only confirmed, on-card shortcuts are kept with this live attempt.
     // No raw input, timestamps or keyboard data enter the saved history.
@@ -94,6 +95,15 @@ internal sealed class VillageRecord
         {
             // Replace the watching message. Keep the decision visible with
             // its separate readback. Live observations stay outside RV1.
+            if (update.Numbers.Length is 3 or 5)
+            {
+                if (update.Numbers[1] == 4) abilityPresses++;
+                if (update.Numbers[1] == 5) dimmedCards++;
+                abilityNote = Environment.NewLine + $"Ability presses {abilityPresses} · Cards dimmed {dimmedCards}" +
+                    Environment.NewLine + update.Text;
+                return;
+            }
+            if (abilityPresses > 0) return;
             if (update.Numbers[1] >= 5) abilityNote += Environment.NewLine + update.Text;
             else abilityNote = Environment.NewLine + update.Text;
             return;

@@ -3219,9 +3219,18 @@ function Read-PushWindow {
 
 # A single joint observation. The survey matches a portrait and checks the
 # other three anchors even if the opening troops are now grayed out.
-function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[bool]$watch=$false,[int]$rank=0) {
+function Assert-Health([int]$stance,$hp) {
+    if($hp -isnot [array] -or $hp.Count -ne 3){throw 'Missing health sample'}
+    foreach($n in $hp){if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid health sample'}}
+    if($hp[0] -eq 0){
+       if($hp[1] -or $hp[2]){throw 'Missing strip baseline'}
+    }elseif($stance -ne 3 -or $hp[0] -lt 24 -or $hp[0] -gt 46 -or
+       $hp[1] -lt 16 -or $hp[1] -gt $hp[0]+1 -or $hp[2] -notin 0,1 -or
+       ($hp[2] -and 4*$hp[1] -gt 3*$hp[0])){throw 'Inconsistent health sample'}
+}
+
+function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[int]$rank=0) {
  New-Observation
- if($watch -and !(Confirm-FieldHud)){return}
  Check-PrivateField
  if($rank -lt 0 -or $rank -gt 3){throw 'Invalid hero rank'}
  $step=if($rank){19+$rank}else{12}
@@ -3244,13 +3253,7 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[bool]$watch=$false,[
  $hp=@(0,0,0)
  if($env:REFLEX_GAME_X_ABILITY -ceq '1'){
     $hp=$reading.health
-    if($hp -isnot [array] -or $hp.Count -ne 3){throw 'Missing health sample'}
-    foreach($n in $hp){if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid health sample'}}
-    if($hp[0] -eq 0){
-       if($hp[1] -or $hp[2]){throw 'Missing strip baseline'}
-    }elseif($reading.stance -ne 3 -or $hp[0] -lt 24 -or $hp[0] -gt 46 -or
-       $hp[1] -lt 16 -or $hp[1] -gt $hp[0]+1 -or $hp[2] -notin 0,1 -or
-       ($hp[2] -and 4*$hp[1] -gt 3*$hp[0])){throw 'Inconsistent health sample'}
+    Assert-Health $reading.stance $hp
  }
  foreach($view in $reading.corridors){
     if($view -isnot [array] -or $view.Count -ne 3){throw 'Missing approach'}
@@ -3284,7 +3287,7 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false,[int]$
  $start=$battle.clock.ElapsedMilliseconds
  for($k=0;$k -lt 14;$k++){
     if($k -and $cancel.WaitOne(85)){Check-Stop}
-    $v=Read-Vanguard $lane ($reconsider -and !$selected) $false $rank
+    $v=Read-Vanguard $lane ($reconsider -and !$selected) $rank
     if($rank -and $v.alert){return @{reason=2}}
     $now=$battle.clock.ElapsedMilliseconds
     if($now-$start -gt 1800 -or $now -gt 96000){return @{reason=9}}
@@ -3390,6 +3393,7 @@ function Observe-Vanguard([int]$lane,$sent) {
  Emit ('follow '+$lane+' '+$effect+' '+[int]$muted)
  if($confirmed -and !$muted -and $health -ge 3 -and $last.state -eq 3 -and $env:REFLEX_GAME_X_ABILITY -ceq '1'){
     $battle.heroGuard=$last
+    $battle.members=@()
  }
 }
 # Follow the first verified deployment, never an attempted click. Each
@@ -3428,7 +3432,7 @@ function Send-Reinforcements([int]$available) {
     $stop=$false
     for($i=0;$i -lt 12;$i++){
        if($cancel.WaitOne(85)){Check-Stop}
-       $v=Read-Vanguard $lane $false $false $rank
+       $v=Read-Vanguard $lane $false $rank
        if($v.seq -le $last.seq -or $v.at -le $last.at){throw 'Stale reinforcement'}
        if($v.at-$selected.card.at -gt 1700){break}
        if($v.at-$last.at -gt 450){$hits=0}
@@ -3443,12 +3447,40 @@ function Send-Reinforcements([int]$available) {
        Emit "hero $number 2 $code"
        break
     }
+    if(!$stop -and $last.state -eq 3){$battle.members+=@($last)}
     Emit "hero $number 1 $code"
     if($stop){break}
  }
 }
-# Watch the primary hero during the existing control budget. One
-# card press is possible. No field tap, fallback selector or repeated order.
+# Read the entire bound strip once. Only a card with an independently
+# confirmed deployment can enter the watch. Never infer life from a key.
+function Read-GuardFrame($members) {
+ New-Observation
+ if(!(Confirm-FieldHud)){return}
+ Check-PrivateField
+ $reading=Read-Survey 23
+ if($reading.seq -ne $report.seq -or $reading.bars -isnot [array] -or $reading.bars.Count -ne 4){throw 'Unbound health group'}
+ $at=$battle.clock.ElapsedMilliseconds
+ for($rank=0;$rank -lt 4;$rank++){
+    $b=$reading.bars[$rank]
+    if($b -isnot [array] -or $b.Count -ne 7){throw 'Missing health row'}
+    foreach($n in $b){if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid health row'}}
+    if($b[0] -ne @(2,1,4,3)[$rank] -or $b[1] -notin 0,3,4){throw 'Wrong hero binding'}
+    if(!$b[1]){
+       if($b[2] -or $b[3]){throw 'Unconfirmed portrait'}
+    }elseif($b[2] -lt 20 -or $b[2] -gt 940 -or $b[3] -lt 464 -or $b[3] -ge 528){throw 'Invalid portrait'}
+    Assert-Health $b[1] $b[4..6]
+    if($rank -lt $members.Count -and $b[1]){
+       $old=$members[$rank]
+       if([Math]::Abs($old.x-$b[2]) -gt 5 -or [Math]::Abs($old.y-$b[3]) -gt 3){return}
+    }
+ }
+ Observe-VillageDamage
+ return @{seq=$reading.seq;at=$at;bars=$reading.bars}
+}
+
+# Prioritize the lowest fraction of the member's own calibrated bar.
+# A press blocks all subsequent orders until three independent dim readings.
 function Watch-Ability([int]$available) {
  $origin=$battle.heroGuard
  if(!$origin -or $env:REFLEX_GAME_X_ABILITY -cne '1'){return}
@@ -3456,53 +3488,81 @@ function Watch-Ability([int]$available) {
  if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.confirmed -or
     $battle.left -or !$battle.plan.heroes -or $battle.plan.deck -ne 31){throw 'Unbound ability'}
  $lane=$origin.lane
+ $members=@($origin)
+ if($battle.members){
+    if($env:REFLEX_GAME_X_FORMATION -cne '1' -or $battle.members.Count -gt 3){throw 'Unbound formation'}
+    $members+=$battle.members
+ }
  $end=[Math]::Min([long]108000, [long]($battle.clock.ElapsedMilliseconds+16000))
  Emit "guard $lane 0"
  if($available -lt 1 -or $battle.clock.ElapsedMilliseconds -ge $end){Emit "guard $lane 1";return}
- $last=$origin
- $risk=$dim=$samples=0
- $verified=$pressed=0
+ $last=$members[-1]
+ $dim=$samples=$verified=$pressed=0
  $reason=1
+ $used=@($false,$false,$false,$false)
+ $votes=@(0,0,0,0)
+ $pending=-1
  for($k=0;$k -lt 152;$k++){
     if($cancel.WaitOne(98)){Check-Stop}
     if($battle.clock.ElapsedMilliseconds -ge $end){break}
-    $v=Read-Vanguard $lane $false $true
+    $v=Read-GuardFrame $members
     if(!$v){$reason=2;break}
     if($v.seq -le $last.seq -or $v.at -le $last.at){throw 'Stale ability reading'}
     $gap=$v.at-$last.at
     $last=$v
     if($v.at -ge $end){break}
-    if($v.state -notin 3,4 -or [Math]::Abs($v.x-$origin.x) -gt 5 -or
-       [Math]::Abs($v.y-$origin.y) -gt 3){$reason=2;break}
-    if($pressed){
-       if($gap -gt 450 -or $v.state -ne 4){$dim=0}
-       if($v.state -eq 4){$dim++}
-       if($dim -ge 3){Emit "guard $lane 5";return}
-       if($v.at-$pressed -gt 1800){break}
+    if($pending -ge 0){
+       $row=$v.bars[$pending]
+       if($gap -gt 450 -or $row[1] -ne 4){$dim=0}
+       if($row[1] -eq 4){$dim++}
+       if($dim -ge 3){
+          if($members.Count -eq 1){Emit "guard $lane 5";return}
+          Emit ('guard '+$lane+' 5 '+$row[0])
+          $pending=-1
+          if(!$available){break}
+       }elseif($v.at-$pressed -gt 1800){break}
        continue
     }
-    if($v.state -eq 4){$reason=3;break}
-    $samples+=[int]($v.hp[0] -gt 0)
-    if($gap -gt 450 -or !$v.hp[2]){$risk=0}
-    if(!$v.hp[2]){continue}
-    # Recheck the enrolled peer and foreground. They can take time.
-    # Require another live vote and meter after the check.
+    $best=-1
+    $count=0
+    for($i=0;$i -lt $members.Count;$i++){
+       $row=$v.bars[$i]
+       if($row[1] -eq 4){$used[$i]=$true}
+       if($used[$i]){continue}
+       $count++
+       if($gap -gt 450 -or !$row[6]){$votes[$i]=0}
+       $samples+=[int]($row[4] -gt 0)
+       if(!$row[6]){continue}
+       $votes[$i]++
+       if($best -lt 0 -or $row[5]*$v.bars[$best][4] -lt $v.bars[$best][5]*$row[4]){$best=$i}
+    }
+    if(!$count){$reason=3;break}
+    if($best -lt 0){continue}
     if(!$verified -or $v.at-$verified -gt 2200){
        Confirm-Private
        Check-Peer
        $verified=$battle.clock.ElapsedMilliseconds
-       $risk=0
+       $votes=@(0,0,0,0)
        continue
     }
-    $risk++
-    if($risk -lt 2 -or !$battle.sameMeter -or $battle.meterFrame -ne $v.seq -or
+    if($votes[$best] -lt 2 -or !$battle.sameMeter -or $battle.meterFrame -ne $v.seq -or
        $battle.damage -lt 0 -or $battle.damage -ge 100 -or
        $battle.clock.ElapsedMilliseconds-$v.at -gt 450){continue}
+    $row=$v.bars[$best]
+    $pending=$best
+    $used[$best]=$true
     $pressed=$v.at
-    Send-PrivateChoice $v.x $v.y $true
-    Emit ('guard '+$lane+' 4 '+$v.hp[0]+' '+$v.hp[1])
+    $dim=$verified=0
+    $available--
+    Send-PrivateChoice $row[2] $row[3] $true
+    $suffix=if($members.Count -gt 1){" "+$row[0]}else{''}
+    Emit ('guard '+$lane+' 4 '+$row[4]+' '+$row[5]+$suffix)
  }
- if($pressed){$reason=6}elseif(!$samples -and $reason -eq 1){$reason=2}
+ if($pending -ge 0){
+    if($members.Count -eq 1){Emit "guard $lane 6";return}
+    Emit ('guard '+$lane+' 6 '+@(2,1,4,3)[$pending])
+    $reason=2
+ }elseif(!$samples -and $reason -eq 1){$reason=2}
  Emit "guard $lane $reason"
 }
 

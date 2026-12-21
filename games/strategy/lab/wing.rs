@@ -938,7 +938,7 @@ pub(super) struct Advance {
     cover: [Option<(usize, u16)>; 3],
     tracks: [cast::Track; 3],
     casts: [[u16; 6]; 3],
-    bar: ability::Guard,
+    bars: [ability::Guard; 4],
     healing: u16,
     radius: u16,
     last: u64,
@@ -959,7 +959,7 @@ impl Advance {
             cover: [None; 3],
             tracks: [cast::Track::default(); 3],
             casts: [[0; 6]; 3],
-            bar: ability::Guard::default(),
+            bars: std::array::from_fn(|_| ability::Guard::default()),
             healing: 0,
             last: 0,
         }
