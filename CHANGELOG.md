@@ -1,5 +1,17 @@
 ## Unreleased
 
+- The Ultra title ribbon uses a hardware shader when supported. Other rendering modes keep the existing fallback. The capture picker respects Stop before accepting a source.
+
+- Shared Control explicitly reports unresolved requests when stopping. The live strategy reader keeps its 12 ms frame budget.
+
+- Local file readers share Windows identity and link checks. File Intelligence retains its existing storage and snapshot verification.
+
+- Goal shares its planner with Flow and World State. A missing claim or uncertain cancellation marker stops later actions. Status reads only published events.
+
+- Media Hunter can reuse a local subject model for up to 16 comparisons. Unload the model explicitly or leave the panel. Saved vectors release the image encoder.
+
+- Group independent branch reviews with -Stacks and inspect a bounded sample of current PRs using the read-only GitHub attention command.
+
 - Companion ignores incomplete release markers during a middle drag. Studio explains how to restore a missing capture helper.
 
 - **Practice controls** share visible contact checks and view projection. The selector checks the selected identity again before publishing a position. Stale cached attacks are revoked.

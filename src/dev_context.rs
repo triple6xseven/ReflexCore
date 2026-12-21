@@ -51,6 +51,9 @@ const MCP: &[&str] = &[
 const UNIVERSAL: &[&str] = &[
     "docs/knowledge/universal-01.json",
     "src/agent.rs",
+    "src/agent/planner.rs",
+    "src/agent/runtime.rs",
+    "src/task_integrity.rs",
     "src/flow.rs",
     "src/world.rs",
     "src/neural_runtime.rs",

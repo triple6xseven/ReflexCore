@@ -18,6 +18,8 @@ Use [Studio](STUDIO.md), [downloads and installation](WINDOWS-DOWNLOADS.md), [th
 
 ## Component map
 
+- [Local file checks](../src/local_files.rs) read Windows identities and link information by handle. Batch owns output publication. Handoff and File Intelligence keep their own selection rules. The standalone FIDX reader rejects missing or zero file identity and checks for pending deletion and directories before accepting a single link. [Integration evidence](BRANCH-AUDIT.md#december-21-review-of-the-two-dot-branches).
+
 - Native execution owns UIA isolation, identity, cancellation and independent verification. The opt-in session worker and process baseline descend from `efa3436` and instrumentation from `53bb69b`. [Runtime](COGNITIVE-RUNTIME.md) and [measurements](BENCHMARKS.md).
 - Phase C at `2b92bff` adds an approved composition queue, typed execution and terminal readback. Rust owns effects and receipts, Studio and MCP submit to the queue. The shell never promotes an interrupted publication to verified. [Contracts and reproductions](UNIVERSAL-SKILL-RUNTIME.md), [queue](QUEUE.md).
 - The developer observer, Revision Guard and durable catalogue descend from `448d55e`. Git selects evidence by branch and blob. SQLite holds reconstructible retrieval state and private worktree-local checkpoints. Repository evidence carries no execution authority. [Observer protocol](CODEX-INTEGRATION.md), [MCP tools](MCP.md).
