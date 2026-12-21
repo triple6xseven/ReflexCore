@@ -44,7 +44,17 @@ mod vision;
 #[cfg(windows)]
 mod handoff;
 #[cfg(windows)]
+mod file_intelligence;
+#[cfg(windows)]
 mod local_files;
+#[cfg(windows)]
+mod local_dpapi;
+#[cfg(windows)]
+mod batch;
+#[cfg(windows)]
+mod chrome_heading;
+#[cfg(windows)]
+mod browser_media;
 mod legacy_demo;
 
 use std::env;
@@ -55,9 +65,11 @@ fn print_help() {
     #[cfg(windows)]
     println!("world plan [matching|mismatching|empty|unreadable|lifecycle] [confirm-expected|derive-copy]");
     println!("cognitive route [profile] [goal] [--refresh]");
-    println!("cognitive focused <case> --model <local-model> [--refresh] [--profile matching|conflict|capability]");
     println!("cognitive deep <match-first|copy-first> --model <resident-model> --intent <fixture-phrase> [--refresh]");
     println!("cognitive deep structured <match-first|copy-first>");
+    println!("cognitive focused <case> --model <local-model> [--refresh] [--async-controller] [--profile matching|conflict|capability] [--execute-owned-copy]");
+    println!("cognitive focused example-copy --deterministic-copy");
+    println!("cognitive focused --reviewed-fields  Local field suggestion from one bounded Studio request on stdin");
     println!("world track | world reconcile [matching|mismatching|empty|unrecognized|unreadable] | world observe [empty|matching|mismatching]");
     println!("learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory");
     println!("learning discover (fixture descriptor on stdin) | learning qualify (candidate on stdin) | learning registry | learning models | learning experiment | learning validate <checkpoint-id>");
@@ -83,7 +95,18 @@ COMMANDS:
   act <window>     Inspect / act on a UI element (dry-run by default)
   flow <command>   Validate/run local UI automation scenarios
   agent <command>  Plan and run verified goal skills
+  files <command>  Index and search an explicitly selected local folder (JSON stdin)
+  files delta      Save, compare or forget a named metadata checkpoint (JSON stdin)
+  browser save-png  Save one approved PNG, JPEG or static WebP (Windows, JSON stdin)
+  browser media-thumbnail  Preview a retained verified download by exact queue selection (Windows, JSON stdin)
+  browser queue-png | media-status | media-priority | cancel-media | recover-png | pause-media | resume-media | stop-media | run-media | auto-enable | auto-filters | auto-update | auto-disable
+  browser media-rank  (local model, selected verified image receipts only)
+  browser media-rank-session  (bounded Studio pipe, same receipt checks)
+  browser media-forget-vectors  Clear the verified per-user image vector cache only (Windows)
   handoff <folder> <checklist.json> <new-report.json>  Verify a handoff folder
+  batch webp-png    Preview or convert a selected static WebP into a new PNG (Windows, JSON stdin)
+  shelf inspect     Recheck a verified Batch PNG reference for one run (Windows, JSON stdin)
+  shelf inventory   Manage private task collections and recheck file references (Windows, JSON stdin)
   unified <command>  Bounded CS16 goal coordinator (no SendInput)
   cs16 <command>   Inspect Counter-Strike 1.6 telemetry and benchmark offline rounds
   citadel-bridge serve  JSONL Rust Goal Agent for Citadel
@@ -107,6 +130,25 @@ The new, step, run, status, skills, mode and reset commands are legacy-demo alia
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
+    #[cfg(windows)]
+    if let [area, operation] = args.as_slice() {
+        if area == "batch" && operation == "webp-png" {
+            return batch::run();
+        }
+        if area == "shelf" && operation == "inspect" {
+            return batch::shelf::run();
+        }
+        if area == "shelf" && operation == "inventory" {
+            return batch::shelf::inventory::run();
+        }
+        if area == "browser" {
+            return browser_media::command(operation);
+        }
+    }
+    #[cfg(windows)]
+    if args.first().is_some_and(|argument| argument.starts_with("chrome-extension://")) {
+        return chrome_heading::run(&args);
+    }
 
     let command = args
         .first()
@@ -114,7 +156,26 @@ fn main() -> Result<()> {
         .unwrap_or("help");
 
     #[cfg(windows)]
+    if command == "neural-campaign" {
+        return match &args[1..] {
+            [op] if op == "recover-owned" => neural_runtime::campaign::recover(),
+            [status] if status == "status" => neural_runtime::campaign::status(),
+            [op, client, model] if op == "shared-pipe" => neural_runtime::campaign::shared_pipe(client, model),
+            [op, model] if op == "console-pipe" => neural_runtime::campaign::console::console_pipe(model),
+            [op, ticket] if op == "recover-provider" => neural_runtime::campaign::console::recover(ticket),
+            [op, case] if op == "inspect-cpu" => neural_runtime::llama::inspect(case),
+            [action, freeze, evidence] if action == "evaluate" => {
+                neural_runtime::evaluation::report(freeze, evidence)
+            }
+            [action, final_freeze, validation, receipts, transfer, case, arm] if action == "check-final" =>
+                neural_runtime::evaluation::inspect_admission(final_freeze, validation, receipts, transfer, case, arm),
+            _ => Err("expected neural-campaign status, recover-owned, recover-provider TICKET, inspect-cpu, evaluate or check-final".into()),
+        };
+    }
+    #[cfg(windows)]
     if command == "dev-context" { return dev_context::run(&args[1..]); }
+    #[cfg(windows)]
+    if command == "files" { return file_intelligence::run(&args[1..]); }
     #[cfg(windows)]
     if command == "handoff" { return handoff::run(&args[1..]); }
     #[cfg(windows)]

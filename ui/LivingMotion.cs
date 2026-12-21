@@ -11,19 +11,23 @@ namespace ReflexCore.Studio;
 
 sealed class LivingMotion
 {
-    // Each filament follows the same swell. The two waist points keep the
-    // reflected colours together while the edges of the sheet fan out.
-    static Geometry Wave(double t,bool crest,bool face)
+    // Positive half-widths keep the opposing contours from intersecting.
+    static Geometry Wave(double t,bool crest,bool face,double layer)
     {
-        Point P(double x,double y,double spread)=>new Point(x,y+t*spread);
+        Point P(double x,double y,double spread)
+        {
+            double sweep=(x+14)/135d*Math.PI*2;
+            double bend=layer*(3+8*Math.Sin(sweep+layer*.8));
+            return new Point(x,y+bend+t*spread*(1-.29*Math.Abs(layer)));
+        }
         var shape=new StreamGeometry();
         using(var g=shape.Open())
         {
             void Sweep(double edge,bool reverse)
             {
                 t=edge;
-                Point a=P(-14,crest?18:51,2), b=P(15,crest?4:64,28), c=P(28,crest?66:60,-11);
-                Point d=P(54,crest?50:38,1), e=P(78,crest?56:10,34), f=P(83,crest?4:19,-13), h=P(121,crest?20:42,1);
+                Point a=P(-14,crest?22:47,7), b=P(15,crest?17:55,14), c=P(28,crest?52:57,8);
+                Point d=P(54,crest?44:38,10), e=P(78,crest?50:19,15), f=P(83,crest?11:21,8), h=P(121,crest?24:41,8);
                 if(!reverse)
                 {
                     g.BeginFigure(a,face,face);
@@ -33,7 +37,7 @@ sealed class LivingMotion
                 else {g.LineTo(h,true,true);g.BezierTo(f,e,d,true,true);g.BezierTo(c,b,a,true,true);}
             }
             Sweep(t,false);
-            if(face)Sweep(1,true);
+            if(face)Sweep(-t,true);
         }
         shape.Freeze();
         return shape;
@@ -41,6 +45,7 @@ sealed class LivingMotion
     readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     readonly Stopwatch clock = new();
     readonly List<(Grid Subject, TranslateTransform Offset, ScaleTransform Scale, double Phase)> waves = new();
+    readonly List<(Canvas Sheet, TranslateTransform Shift, double Phase)> sheetDrift = new();
     readonly List<(Ellipse Glow, TranslateTransform Offset, double Phase, double Strength)> fields = new();
     readonly List<Ellipse> cores = new();
     readonly List<(System.Windows.Shapes.Rectangle Sheet, TranslateTransform Drift, RotateTransform Turn, double Phase)> roomLights = new();
@@ -143,7 +148,6 @@ sealed class LivingMotion
             Margin=new Thickness(-42,-2,-42,0), IsHitTestVisible=false };
         if(!stationary)
         {
-            group.CacheMode=new BitmapCache();
             waves.Add((group,movement,scale,waves.Count*.21));
         }
         else
@@ -157,16 +161,30 @@ sealed class LivingMotion
         var fabric = new Canvas { Width=129, Height=74 };
         group.Children.Add(new Viewbox { Child=fabric, Stretch=Stretch.Fill });
         fabric.RenderTransform=new TranslateTransform(10,0);
-        var fill=new Path {Data=Wave(-1,crest,true),Tag="sheet",Opacity=.77};
-        accents.Add(fill);
-        fabric.Children.Add(fill);
-        for(int strand=0;strand<=26;strand++)
+        // Three independently drifting sheets. Nested fills feather each
+        // edge without blur effects or rebuilding geometry on every tick.
+        for(int index=-1;index<=1;index++)
         {
-            double t=strand/13d-1;
-            var weave=new Path {Data=Wave(t,crest,false),StrokeThickness=strand==26?.55:.23,
-                Opacity=.40+.56*Math.Pow(Math.Abs(t),3)};
-            (strand<12?accents:strand<23?secondary:violet).Add(weave);
-            fabric.Children.Add(weave);
+            double layer=index;
+            var shift=new TranslateTransform();
+            var depth=new Canvas {Width=129,Height=74,RenderTransform=shift,Opacity=index==0?.9:.56,CacheMode=new BitmapCache(1.5)};
+            fabric.Children.Add(depth);
+            if(!stationary)
+                sheetDrift.Add((depth,shift,1.65*index));
+            var palette=index<0?violet:index>0?secondary:accents;
+            foreach(double width in new[]{1d,.94,.86,.75,.62,.48})
+            {
+                var fill=new Path {Data=Wave(-width,crest,true,layer),Tag="sheet",Opacity=.19};
+                palette.Add(fill);
+                depth.Children.Add(fill);
+            }
+            for(int strand=-4;strand<=4;strand++)
+            {
+                var weave=new Path {Data=Wave(strand*.19,crest,false,layer),
+                    StrokeThickness=.26,Opacity=.27};
+                palette.Add(weave);
+                depth.Children.Add(weave);
+            }
         }
         surface.Children.Add(group);
         return surface;
@@ -325,6 +343,8 @@ sealed class LivingMotion
         foreach(var core in cores)
             if(core.IsVisible)
                 core.Opacity=Math.Min(1,(verifying?.76:working?.65:.56)+.16*breathing+.36*completion);
+        foreach(var sheet in sheetDrift)
+            if(sheet.Sheet.IsVisible)sheet.Shift.Y=Math.Sin(angle*.41+sheet.Phase)*1.6;
         for (int i = 0; i < waves.Count; i++)
         {
             var wave=waves[i];

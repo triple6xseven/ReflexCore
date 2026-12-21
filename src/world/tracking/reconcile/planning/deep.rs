@@ -1,13 +1,6 @@
 //! Typed compositional advice over the owned original. This module cannot dispatch.
-use super::focused::{
-    completion_payload, explicitly_unsupported, match_revision, renew_evidence,
-    status_from_decision, transport_with_residency, ProviderMeasurements, Status, CONTEXT_TOKENS,
-    INPUT_TOKENS, MAX_PACKET, PORT,
-};
 use super::*;
-use serde::Deserialize;
-use serde_json::json;
-use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
+use crate::neural_runtime::local_resource_headroom;
 
 const SCHEMA: &str = "reflexcore.cognitive.deep.v1";
 const MODEL: &str = "qwen3-vl:4b-instruct";
@@ -143,26 +136,18 @@ fn intent_allowed(text: &str) -> bool {
 
 #[derive(Clone, Copy, Debug, Serialize)]
 struct Resources {
-    physical_total_bytes: u64,
     physical_available_bytes: u64,
-    commit_bytes: u64,
-    commit_limit_bytes: u64,
+    commit_headroom_bytes: u64,
     minimum_available_bytes: u64,
     minimum_commit_headroom_bytes: u64,
 }
 
 impl Resources {
     fn sample() -> Option<Self> {
-        let mut perf = PERFORMANCE_INFORMATION::default();
-        let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
-        perf.cb = size;
-        unsafe { GetPerformanceInfo(&mut perf, size) }.ok()?;
-        let pages = |count: usize| count.checked_mul(perf.PageSize).map(|b| b as u64);
+        let available = local_resource_headroom().ok()?;
         Some(Self {
-            physical_total_bytes: pages(perf.PhysicalTotal)?,
-            physical_available_bytes: pages(perf.PhysicalAvailable)?,
-            commit_bytes: pages(perf.CommitTotal)?,
-            commit_limit_bytes: pages(perf.CommitLimit)?,
+            physical_available_bytes: available.available as u64,
+            commit_headroom_bytes: available.commit as u64,
             minimum_available_bytes: MIN_AVAILABLE_BYTES,
             minimum_commit_headroom_bytes: MIN_COMMIT_HEADROOM,
         })
@@ -170,8 +155,7 @@ impl Resources {
 
     fn admits(self) -> bool {
         self.physical_available_bytes >= self.minimum_available_bytes
-            && self.commit_limit_bytes.saturating_sub(self.commit_bytes)
-                >= self.minimum_commit_headroom_bytes
+            && self.commit_headroom_bytes >= self.minimum_commit_headroom_bytes
     }
 }
 
@@ -323,7 +307,10 @@ fn budget(start: Instant, request: &Request<'_>) -> Budget {
     budget
 }
 
-pub(super) fn run(args: &[String]) -> Result<()> {
+pub(in super::super) fn run(args: &[String]) -> Result<()> {
+    if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+        return Err("Deep previews require an interactive owner".into());
+    }
     let request = parse(args).ok_or("Usage: cognitive deep <match-first|copy-first> --model qwen3-vl:4b-instruct --intent <fixture-phrase> [--refresh], or cognitive deep structured <contract>")?;
     let start = Instant::now();
     let foreground = observer::foreground_window();
@@ -447,6 +434,7 @@ fn advise(
         renew_evidence(
             session,
             &original,
+            false,
             &mut report.refreshed_for_validation,
             &mut report.reacquisition_us,
         )?;
@@ -483,25 +471,49 @@ fn generate(
         task_integrity::cancelled(),
         Duration::from_millis(VALIDATION_RESERVE_MS),
     )?;
-    report.provider.request_bytes = body.len();
-    let started = Instant::now();
-    let wire = transport_with_residency(
+    let pin = ollama::Resident {
+        name: MODEL,
+        digest: MODEL_DIGEST,
+        min_context: CONTEXT_TOKENS,
+        max_context: 2048,
+    };
+    let evidence = std::cell::RefCell::new(&mut *session);
+    let pressured = std::cell::Cell::new(false);
+    let wire = managed_request(
+        ollama::managed::Purpose::DeepPreview(pin),
         &body,
-        PORT,
         deadline,
+        &mut report.provider,
         task_integrity::cancelled,
-        Some(MODEL_DIGEST),
+        || {
+            if !Resources::sample().is_some_and(Resources::admits) {
+                pressured.set(true);
+                return false;
+            }
+            let mut session = evidence.borrow_mut();
+            let slot = session.slot;
+            session.ownership(&original.revision).is_ok()
+                && original.applicability(&mut session.index, slot, Instant::now())
+                    == Applicability::CurrentForInspection
+        },
     );
-    report.provider.client_us = elapsed_us(started.elapsed());
+    if report.provider.generation_submission == ollama::Submission::NotAttempted {
+        report.provider.generation_requested = Some(false);
+    }
+    let wire = match wire {
+        Err(Status::MemoryPressure) => return Err(Status::ResourcePressure),
+        Err(Status::EvidenceExpired) if pressured.get() => return Err(Status::ResourcePressure),
+        other => other?,
+    };
+    confirmed_exchange(&wire, &report.provider)?;
     session
         .budget
         .check(Instant::now(), task_integrity::cancelled())
         .map_err(status_from_decision)?;
     let response = completion_payload(
-        wire?,
+        wire,
         model,
         &mut report.provider,
-        INPUT_TOKENS,
         MAX_OUTPUT_TOKENS,
         MAX_GRAPH_BYTES,
     )?;
@@ -652,10 +664,8 @@ mod tests {
     #[test]
     fn deep_admission_and_budget_are_fail_closed() {
         let mut sample = Resources {
-            physical_total_bytes: 8 << 30,
             physical_available_bytes: MIN_AVAILABLE_BYTES,
-            commit_bytes: 8 << 30,
-            commit_limit_bytes: (8 << 30) + MIN_COMMIT_HEADROOM,
+            commit_headroom_bytes: MIN_COMMIT_HEADROOM,
             minimum_available_bytes: MIN_AVAILABLE_BYTES,
             minimum_commit_headroom_bytes: MIN_COMMIT_HEADROOM,
         };
@@ -663,7 +673,7 @@ mod tests {
         sample.physical_available_bytes -= 1;
         assert!(!sample.admits());
         sample.physical_available_bytes = MIN_AVAILABLE_BYTES;
-        sample.commit_limit_bytes -= 1;
+        sample.commit_headroom_bytes -= 1;
         assert!(!sample.admits());
         let start = Instant::now();
         let request = Request {

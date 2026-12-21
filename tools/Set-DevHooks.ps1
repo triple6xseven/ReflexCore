@@ -35,6 +35,13 @@ foreach($event in 'PreToolUse','PostToolUse','PreCompact','Interrupt','Stop'){
     if($event -like '*ToolUse'){$item.matcher='^(apply_patch|Edit|Write|Bash)$'}
     $config[$event]=@($item)
 }
+if(!$Diagnostic){
+    $startup='cmd.exe /d /v:off /s /c ""'+$observer+'" session-start "'+$root+'""'
+    $config['SessionStart']=@([ordered]@{
+        matcher='^(startup|resume|compact|clear|fork)$'
+        hooks=@([ordered]@{type='command';command=$startup;timeout=12})
+    })
+}
 $content=@{hooks=$config}|ConvertTo-Json -Depth 7
 if($Action -eq 'Inspect'){return $content}
 if($Action -eq 'Remove'){

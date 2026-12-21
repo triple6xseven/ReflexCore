@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -14,6 +16,285 @@ using System.Windows.Forms;
 
 namespace ReflexCore.Diagnostics
 {
+    // Buttons crossing the WindowsFormsHost boundary follow Studio's palette.
+    // Paint only invalidated controls and retain the standard Button input and accessibility behavior.
+    internal class HostedAction : Button
+    {
+        readonly bool prominent, destructive;
+        bool hover, pressed, selected;
+        Color surface, highlight;
+        protected Color Surface {get{return surface;}}
+        protected Color Highlight {get{return highlight;}}
+        protected virtual bool HasMenu {get{return false;}}
+
+        internal HostedAction(string caption, bool primary=false, bool danger=false)
+        {
+            Text=caption;prominent=primary;destructive=danger;
+            FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;UseVisualStyleBackColor=false;
+            MinimumSize=new Size(0,34);
+            Padding=new Padding(8,0,8,0);
+            Margin=new Padding(0,0,8,7);
+            surface=Color.FromArgb(21,46,49);highlight=Color.FromArgb(106,234,189);
+            Tag=new Action<Color,Color,Color>((card,ink,accent)=>{
+                surface=card;ForeColor=ink;highlight=accent;Invalidate();
+            });
+            SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw,true);
+        }
+
+        internal void SelectAction(bool value)
+        {
+            if(selected==value)return;
+            selected=value;AccessibleDescription=value?"Current section":null;Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hover=true;Invalidate();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=false;Invalidate();}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=e.Button==MouseButtons.Left;Invalidate();}
+        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);pressed=false;Invalidate();}
+        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(!Capture){pressed=false;Invalidate();}}
+
+        static Color Mix(Color a,Color b,float t)
+        {
+            return Color.FromArgb((int)(a.R+(b.R-a.R)*t),(int)(a.G+(b.G-a.G)*t),(int)(a.B+(b.B-a.B)*t));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if(Width<4 || Height<4)return;
+            var g=e.Graphics;
+            var container=Parent;
+            while(container!=null && container.BackColor.A==0)container=container.Parent;
+            var parent=container==null?surface:container.BackColor;
+            g.Clear(SystemInformation.HighContrast?SystemColors.Window:parent);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            Color signal=destructive?Mix(highlight,Color.IndianRed,.80f):highlight;
+            Color top=Mix(surface,signal,hover?.32f:.17f),bottom=Mix(surface,signal,.07f);
+            Color outline=Mix(surface,signal,hover||selected?.90f:.48f);
+            Color ink=Enabled?ForeColor:Mix(ForeColor,surface,.45f);
+            if(prominent||selected){
+                top=Mix(surface,signal,hover?.44f:.32f);
+                bottom=Mix(surface,signal,.18f);
+                outline=selected?Mix(signal,ForeColor,.28f):signal;
+            }
+            if(pressed){var shade=top;top=bottom;bottom=shade;}
+            if(!Enabled){top=bottom=surface;outline=Mix(surface,signal,.20f);}
+            if(SystemInformation.HighContrast){
+                top=bottom=selected?SystemColors.Highlight:SystemColors.Window;
+                outline=SystemColors.WindowText;
+                ink=!Enabled?SystemColors.GrayText:selected?SystemColors.HighlightText:SystemColors.WindowText;
+            }
+            var rect=new Rectangle(1,1,Width-3,Height-3);
+            int d=Math.Min(DeviceDpi*14/96,Math.Min(rect.Width,rect.Height));
+            using(var shape=new GraphicsPath()){
+                shape.AddArc(rect.X,rect.Y,d,d,180,90);
+                shape.AddArc(rect.Right-d,rect.Y,d,d,270,90);
+                shape.AddArc(rect.Right-d,rect.Bottom-d,d,d,0,90);
+                shape.AddArc(rect.X,rect.Bottom-d,d,d,90,90);
+                shape.CloseFigure();
+                using(var fill=new LinearGradientBrush(rect,top,bottom,LinearGradientMode.Vertical))g.FillPath(fill,shape);
+                using(var edge=new Pen(outline,selected?2f:1f))g.DrawPath(edge,shape);
+            }
+            var textBounds=Rectangle.Inflate(rect,-Padding.Left,0);
+            if(HasMenu){
+                textBounds.Width=Math.Max(0,textBounds.Width-20);
+                HostedChrome.Chevron(g,ink,rect.Right-14,rect.Top+rect.Height/2,false);
+            }
+            TextRenderer.DrawText(g,Text,Font,textBounds,ink,(HasMenu?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter)|TextFormatFlags.VerticalCenter|
+                TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|(ShowKeyboardCues?0:TextFormatFlags.HidePrefix));
+            if(Focused && ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(rect,-4,-4),ink,bottom);
+        }
+    }
+
+    internal static class HostedChrome
+    {
+        internal static void Chevron(Graphics g,Color ink,int x,int y,bool up)
+        {
+            int direction=up?-1:1;
+            using(var line=new Pen(ink,1.4f))
+                g.DrawLines(line,new[]{new Point(x-4,y-direction*2),new Point(x,y+direction*2),new Point(x+4,y-direction*2)});
+        }
+
+        internal static Panel Field(System.Windows.Forms.Control input)
+        {
+            var field=new Panel{Padding=new Padding(8,6,8,6),Height=input.PreferredSize.Height+12,Width=input.Width,
+                BackColor=input.BackColor,Margin=input.Margin,TabStop=false};
+            Color rim=Color.FromArgb(56,102,105);
+            Color accent=Color.FromArgb(106,234,189);
+            field.Tag=new Action<Color,Color,Color>((card,ink,signal)=>{
+                field.BackColor=card;rim=SystemInformation.HighContrast?SystemColors.WindowText:Color.FromArgb(
+                    (card.R+ink.R)/2,(card.G+ink.G)/2,(card.B+ink.B)/2);
+                accent=signal;field.Invalidate();
+            });
+            field.Paint+=delegate(object sender,PaintEventArgs e){
+                if(field.Width<8 || field.Height<8)return;
+                var width=field.Width-2;var height=field.Height-2;
+                e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                using(var border=new Pen(field.ContainsFocus?accent:rim))
+                using(var shape=new GraphicsPath()){
+                    shape.AddArc(1,1,7,7,180,90);
+                    shape.AddArc(width-6,1,7,7,270,90);
+                    shape.AddArc(width-6,height-6,7,7,0,90);
+                    shape.AddArc(1,height-6,7,7,90,90);
+                    shape.CloseFigure();e.Graphics.DrawPath(border,shape);
+                }
+            };
+            input.Enter+=delegate{field.Invalidate();};
+            input.Leave+=delegate{field.Invalidate();};
+            input.Dock=DockStyle.Fill;
+            field.Controls.Add(input);
+            return field;
+        }
+    }
+
+    // Keep the native input and accessibility behavior while owning the rendered pixels.
+    internal sealed class HostedControlPaint : NativeWindow
+    {
+        readonly System.Windows.Forms.Control control;
+        readonly Action<Graphics> paint;
+        internal HostedControlPaint(System.Windows.Forms.Control control,Action<Graphics> paint)
+        {
+            this.control=control;this.paint=paint;
+            control.HandleCreated+=OnCreated;
+            control.HandleDestroyed+=OnDestroyed;
+            if(control.IsHandleCreated)AssignHandle(control.Handle);
+        }
+        void OnCreated(object sender,EventArgs e){AssignHandle(control.Handle);}
+        void OnDestroyed(object sender,EventArgs e){if(Handle!=IntPtr.Zero)ReleaseHandle();}
+        protected override void WndProc(ref Message message)
+        {
+            base.WndProc(ref message);
+            if(Handle==IntPtr.Zero || SystemInformation.HighContrast || !control.Visible)return;
+            if((message.Msg==0x0317 || message.Msg==0x0318) && message.WParam!=IntPtr.Zero){
+                using(var graphics=Graphics.FromHdc(message.WParam))paint(graphics);
+            }else if(message.Msg==0x000F){
+                using(var graphics=Graphics.FromHwnd(Handle))paint(graphics);
+            }
+        }
+    }
+
+    internal sealed class HostedScrollPanel : Panel
+    {
+        readonly Panel viewport=new Panel{Dock=DockStyle.Fill,BackColor=Color.Transparent};
+        readonly Panel offsetPanel=new Panel{BackColor=Color.Transparent};
+        readonly VScrollBar bar=new VScrollBar{Dock=DockStyle.Right,TabStop=false,Visible=false};
+        readonly System.Windows.Forms.Control content;
+        Color thumbTint=Color.FromArgb(106,234,189);
+        bool sizing;
+
+        internal HostedScrollPanel(System.Windows.Forms.Control content)
+        {
+            this.content=content;Dock=DockStyle.Fill;BackColor=Color.Transparent;
+            content.Dock=DockStyle.Top;
+            offsetPanel.Controls.Add(content);
+            viewport.Controls.Add(offsetPanel);
+            Controls.Add(viewport);
+            Controls.Add(bar);
+            Tag=new Action<Color,Color,Color>((card,ink,accent)=>{thumbTint=accent;bar.Invalidate();});
+            AttachScrollPaint(bar,()=>BackColor.A==0 && Parent!=null?Parent.BackColor:BackColor,()=>thumbTint);
+            viewport.SizeChanged+=delegate{Fit();};
+            content.SizeChanged+=delegate{Fit();};
+            bar.ValueChanged+=delegate{offsetPanel.Top=-bar.Value;bar.Invalidate();};
+            HookFocus(content);
+            Fit();
+        }
+        void HookFocus(System.Windows.Forms.Control parent)
+        {
+            foreach(System.Windows.Forms.Control child in parent.Controls){
+                child.Enter+=delegate{
+                    if(!child.TabStop || !bar.Visible)return;
+                    var bounds=content.RectangleToClient(child.RectangleToScreen(child.ClientRectangle));
+                    if(bounds.Top<bar.Value)MoveTo(bounds.Top);
+                    else if(bounds.Bottom>bar.Value+viewport.Height)MoveTo(bounds.Bottom-viewport.Height);
+                };
+                HookFocus(child);
+            }
+        }
+        void Fit()
+        {
+            if(sizing)return;
+            sizing=true;
+            try{
+                offsetPanel.Width=viewport.Width;
+                bool overflow=content.Height>viewport.Height;
+                bar.Visible=overflow;
+                offsetPanel.Width=viewport.Width;
+                offsetPanel.Height=content.Height;
+                bar.Maximum=Math.Max(0,content.Height-1);
+                bar.LargeChange=Math.Max(1,viewport.Height);
+                bar.SmallChange=28;
+                MoveTo(overflow?bar.Value:0);
+                bar.Invalidate();
+            }finally{sizing=false;}
+        }
+        void MoveTo(int offset)
+        {
+            bar.Value=Math.Max(0,Math.Min(offset,bar.Maximum-bar.LargeChange+1));
+            offsetPanel.Top=-bar.Value;
+        }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if(!bar.Visible)return;
+            int lines=SystemInformation.MouseWheelScrollLines;
+            MoveTo(bar.Value-e.Delta*(lines<0?bar.LargeChange:lines*bar.SmallChange)/120);
+            var handled=e as HandledMouseEventArgs;
+            if(handled!=null)handled.Handled=true;
+        }
+        internal void VerifyScroll()
+        {
+            if(!bar.Visible || content.Width<viewport.Width-1 || content.Height<=viewport.Height)
+                throw new InvalidOperationException("The themed viewport lost content or its scrollbar.");
+            int previous=bar.Value;
+            MoveTo(0);
+            OnMouseWheel(new HandledMouseEventArgs(MouseButtons.None,0,0,0,-120));
+            if(SystemInformation.MouseWheelScrollLines!=0 && (bar.Value<=0 || offsetPanel.Top!=-bar.Value))
+                throw new InvalidOperationException("The themed viewport did not respond to the mouse wheel.");
+            MoveTo(int.MaxValue);
+            if(bar.Value<=0 || offsetPanel.Top!=-bar.Value ||
+                offsetPanel.Bottom!=viewport.Height)
+                throw new InvalidOperationException("The themed viewport did not expose its last row.");
+            MoveTo(previous);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct ScrollBarInfo
+        {
+            internal int Size,Left,Top,Right,Bottom,Arrow,ThumbStart,ThumbEnd,Reserved;
+            internal int Bar,Before,PageBack,Thumb,PageForward,After;
+        }
+        [DllImport("user32.dll")]
+        static extern bool GetScrollBarInfo(IntPtr hwnd,int objectId,ref ScrollBarInfo info);
+
+        internal static void AttachScrollPaint(ScrollBar bar,Func<Color> background,Func<Color> foreground)
+        {
+            new HostedControlPaint(bar,g=>{
+                var info=new ScrollBarInfo{Size=Marshal.SizeOf(typeof(ScrollBarInfo))};
+                if(!GetScrollBarInfo(bar.Handle,-4,ref info))return;
+                var surface=background();
+                if(surface.A==0)surface=Color.FromArgb(16,35,43);
+                var ink=foreground();
+                var fill=Color.FromArgb((surface.R+ink.R)/2,(surface.G+ink.G)/2,(surface.B+ink.B)/2);
+                using(var brush=new SolidBrush(surface))g.FillRectangle(brush,bar.ClientRectangle);
+                bool vertical=bar is VScrollBar;
+                var thumb=vertical?new Rectangle(3,info.ThumbStart,bar.Width-6,info.ThumbEnd-info.ThumbStart):
+                    new Rectangle(info.ThumbStart,3,info.ThumbEnd-info.ThumbStart,bar.Height-6);
+                if(thumb.Width>0 && thumb.Height>0){
+                    using(var brush=new SolidBrush(fill))g.FillRectangle(brush,thumb);
+                }
+                if(vertical && info.Arrow>0){
+                    HostedChrome.Chevron(g,ink,bar.Width/2,info.Arrow/2,true);
+                    HostedChrome.Chevron(g,ink,bar.Width/2,bar.Height-info.Arrow/2,false);
+                }else if(info.Arrow>0){
+                    using(var arrow=new Pen(ink,1.4f)){
+                        int x=info.Arrow/2,y=bar.Height/2;
+                        g.DrawLines(arrow,new[]{new Point(x+2,y-4),new Point(x-2,y),new Point(x+2,y+4)});
+                    }
+                    ControlPaint.DrawMenuGlyph(g,new Rectangle(bar.Width-info.Arrow,0,info.Arrow,bar.Height),MenuGlyph.Arrow,ink,surface);
+                }
+            });
+        }
+    }
+
     internal static class Read
     {
         public static Dictionary<string,object> Json(string file)
@@ -94,17 +375,17 @@ namespace ReflexCore.Diagnostics
             chart.Invalidate();
             foreach(var grid in new[]{runs,trace,procGrid})
                 if(grid!=null)foreach(System.Windows.Forms.Control child in grid.Controls)
-                    if(child is ScrollBar && child.IsHandleCreated)ThemeScroll(child,surface);
+                    if(child is ScrollBar)child.Invalidate();
 
         }
 
-        private static void SelectSection(Panel[] screens,List<Button> buttons,int selected)
+        private static void SelectSection(Panel[] screens,List<HostedAction> buttons,int selected)
         {
             screens[selected].BringToFront();
             screens[selected].Show();
             for(int i=0;i<screens.Length;i++){
                 if(i!=selected) screens[i].Hide();
-                buttons[i].FlatAppearance.BorderColor=i==selected?buttons[i].ForeColor:buttons[i].BackColor;
+                buttons[i].SelectAction(i==selected);
             }
         }
 
@@ -115,36 +396,38 @@ namespace ReflexCore.Diagnostics
             Text="REFLEXCORE | Measurement & Intelligence Lab v0.6.1";
             Width=1180;Height=810;MinimumSize=new Size(820,590);BackColor=bg;ForeColor=fg;
             Font=new Font("Segoe UI",9F);StartPosition=FormStartPosition.CenterScreen;
-            var outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=bg};
+            var outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=bg,Padding=new Padding(12,9,12,8)};
             outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            outer.RowStyles.Add(new RowStyle(SizeType.Absolute,108));
+            outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             Controls.Add(outer);
-            var header=new Panel{Dock=DockStyle.Fill,BackColor=panel};outer.Controls.Add(header,0,0);
-            // Responsive 2-column header, safe under high-DPI and embedded tab widths.
-            var headerGrid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(10,7,10,8)};
-            headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,53));
-            headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,47));
-            headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
-            headerGrid.RowStyles.Add(new RowStyle(SizeType.Percent,100));header.Controls.Add(headerGrid);
-            Label title=MakeLabel("REFLEXCORE  /  PERFORMANCE LAB",new Font("Consolas",15,FontStyle.Bold),accent);
-            title.Dock=DockStyle.Fill;title.TextAlign=ContentAlignment.MiddleLeft;title.AutoEllipsis=true;headerGrid.Controls.Add(title,0,0);
-            stage=MakeLabel("STATUS  waiting for measurements",new Font("Consolas",9),fg);
-            stage.Dock=DockStyle.Fill;stage.TextAlign=ContentAlignment.TopLeft;stage.AutoEllipsis=true;headerGrid.Controls.Add(stage,0,1);
-            var tools=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=true,AutoScroll=true,Margin=new Padding(0)};
-            headerGrid.Controls.Add(tools,1,0);headerGrid.SetRowSpan(tools,2);
-            var launch=new Button{Text="RUN VERIFIED BENCHMARK",FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(31,76,47),ForeColor=fg,Width=220,Height=33};
+            var headerGrid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,AutoSize=true,
+                AutoSizeMode=AutoSizeMode.GrowAndShrink,BackColor=panel,Padding=new Padding(12,8,12,3),Margin=new Padding(0,0,0,9)};
+            headerGrid.Tag=new Action<Color,Color,Color>((card,ink,outline)=>headerGrid.BackColor=card);
+            headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            for(int row=0;row<3;row++)headerGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            outer.Controls.Add(headerGrid,0,0);
+            Label title=MakeLabel("Performance lab",new Font(Font.FontFamily,12,FontStyle.Bold),accent);
+            title.AutoSize=true;title.Padding=new Padding(0);title.Margin=new Padding(0,0,0,3);headerGrid.Controls.Add(title,0,0);
+            stage=MakeLabel("Waiting for measurements",Font,fg);
+            stage.Dock=DockStyle.Fill;stage.AutoSize=true;stage.Padding=new Padding(0);stage.Margin=new Padding(0,0,0,8);
+            headerGrid.Controls.Add(stage,0,1);
+            var tools=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                FlowDirection=FlowDirection.LeftToRight,WrapContents=false,Margin=new Padding(0),BackColor=Color.Transparent};
+            headerGrid.Controls.Add(tools,0,2);
+            var launch=new HostedAction("Run verified benchmark",true){AutoSize=true};
             launch.Click+=OnBenchmark;tools.Controls.Add(launch);
-            n=new ThemedNumericUpDown{Minimum=1,Maximum=50,Value=5,BackColor=panel,ForeColor=fg,Width=62,Margin=new Padding(3,8,3,3),
-                AccessibleName="Benchmark runs"};tools.Controls.Add(n);
-            var open=new Button{Text="OPEN REPORTS",FlatStyle=FlatStyle.Flat,BackColor=panel,ForeColor=fg,Width=135,Height=33};
+            n=new ThemedNumericUpDown{Minimum=1,Maximum=50,Value=5,BackColor=panel,ForeColor=fg,Width=74,Margin=new Padding(3,0,8,0),
+                AccessibleName="Benchmark runs"};tools.Controls.Add(HostedChrome.Field(n));
+            var open=new HostedAction("Open reports"){AutoSize=true};
             open.Click+=delegate{Directory.CreateDirectory(dir);Process.Start("explorer.exe","\""+dir+"\"");};tools.Controls.Add(open);
             var sectionLayout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(0)};
-            sectionLayout.RowStyles.Add(new RowStyle(SizeType.Absolute,44));
+            sectionLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             sectionLayout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             outer.Controls.Add(sectionLayout,0,2);
-            var sectionBar=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,AutoScroll=true};
+            var sectionBar=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,AutoSize=true,
+                AutoSizeMode=AutoSizeMode.GrowAndShrink,Margin=new Padding(0,0,0,6)};
             sectionLayout.Controls.Add(sectionBar,0,0);
             var content=new BufferedSectionHost{Dock=DockStyle.Fill,Margin=new Padding(0)};
             sectionLayout.Controls.Add(content,0,1);
@@ -188,19 +471,19 @@ namespace ReflexCore.Diagnostics
             var modelLayout=Rows(50);modelPage.Controls.Add(modelLayout);
             qwen.Dock=DockStyle.Fill;qwen.TextAlign=ContentAlignment.TopLeft;modelLayout.Controls.Add(qwen,0,1);
             var toolbar=new Panel{Dock=DockStyle.Fill};modelLayout.Controls.Add(toolbar,0,0);
-            var inspect=new Button{Text="REFRESH QWEN REVIEW",FlatStyle=FlatStyle.Flat,BackColor=panel,ForeColor=fg};inspect.SetBounds(20,8,240,32);toolbar.Controls.Add(inspect);
+            var inspect=new HostedAction("Refresh Qwen review"){AutoSize=true,Location=new Point(8,5)};
+            toolbar.Controls.Add(inspect);
             inspect.Click+=delegate{LaunchKnownScript("Review-ReflexPerformance.ps1","");};
             help=new Label{Text="Local-only. No prompts, screenshots, window titles or user text are read. CPU excludes short-lived child UIA processes.",
                 AutoSize=true,Margin=new Padding(12,3,12,8),ForeColor=fg};
-            outer.SizeChanged+=delegate{help.MaximumSize=new Size(Math.Max(1,outer.ClientSize.Width-6),0);};
+            outer.SizeChanged+=delegate{help.MaximumSize=new Size(Math.Max(1,outer.ClientSize.Width-outer.Padding.Horizontal-help.Margin.Horizontal),0);};
             outer.Controls.Add(help,0,1);
             var screens=new[]{overview,details,resourcePage,modelPage};
             var sectionNames=new[]{"Benchmark / history","Evidence / decisions","Live resources","Qwen / bottlenecks"};
-            var sectionButtons=new List<Button>();
+            var sectionButtons=new List<HostedAction>();
             for(int index=0;index<screens.Length;index++){
                 int selected=index;
-                var button=new Button{Text=sectionNames[index],AutoSize=true,Height=32,
-                    Padding=new Padding(9,0,9,0),FlatStyle=FlatStyle.Flat,BackColor=panel,ForeColor=fg};
+                var button=new HostedAction(sectionNames[index]){AutoSize=true};
                 button.Click+=delegate{SelectSection(screens,sectionButtons,selected);};
                 sectionButtons.Add(button);
                 sectionBar.Controls.Add(button);
@@ -227,34 +510,20 @@ namespace ReflexCore.Diagnostics
         {
             public ThemedNumericUpDown()
             {
-                foreach(System.Windows.Forms.Control child in Controls)
-                    if(!(child is TextBox))new ArrowPainter(this,child);
-            }
-            sealed class ArrowPainter : NativeWindow
-            {
-                private readonly ThemedNumericUpDown owner;
-                private readonly System.Windows.Forms.Control buttons;
-                public ArrowPainter(ThemedNumericUpDown owner,System.Windows.Forms.Control buttons)
-                {
-                    this.owner=owner;this.buttons=buttons;
-                    buttons.HandleCreated+=OnCreated;
-                    buttons.HandleDestroyed+=OnDestroyed;
-                    if(buttons.IsHandleCreated)AssignHandle(buttons.Handle);
-                }
-                private void OnCreated(object sender,EventArgs e){AssignHandle(buttons.Handle);}
-                private void OnDestroyed(object sender,EventArgs e){ReleaseHandle();}
-                protected override void WndProc(ref Message message)
-                {
-                    base.WndProc(ref message);
-                    if(message.Msg!=0x000f || Handle==IntPtr.Zero)return;
-                    using(var graphics=Graphics.FromHwnd(Handle))
-                    using(var brush=new SolidBrush(owner.ForeColor))
-                    {
-                        graphics.Clear(owner.BackColor);
-                        int x=buttons.Width/2,y=buttons.Height/2;
-                        graphics.FillPolygon(brush,new[]{new Point(x-3,y/2+1),new Point(x+3,y/2+1),new Point(x,y/2-2)});
-                        graphics.FillPolygon(brush,new[]{new Point(x-3,y+y/2-1),new Point(x+3,y+y/2-1),new Point(x,y+y/2+2)});
-                    }
+                BorderStyle=BorderStyle.None;
+                foreach(System.Windows.Forms.Control child in Controls){
+                    var buttons=child;
+                    if(buttons is TextBox)continue;
+                    new HostedControlPaint(buttons,g=>{
+                        using(var brush=new SolidBrush(BackColor))g.FillRectangle(brush,buttons.ClientRectangle);
+                        int x=buttons.Width/2,half=buttons.Height/2;
+                        var ink=Enabled?ForeColor:Color.FromArgb((ForeColor.R+BackColor.R)/2,
+                            (ForeColor.G+BackColor.G)/2,(ForeColor.B+BackColor.B)/2);
+                        HostedChrome.Chevron(g,ink,x,half/2,true);
+                        HostedChrome.Chevron(g,ink,x,half+half/2,false);
+                    });
+                    BackColorChanged+=delegate{buttons.Invalidate();};
+                    ForeColorChanged+=delegate{buttons.Invalidate();};
                 }
             }
         }
@@ -267,12 +536,6 @@ namespace ReflexCore.Diagnostics
             return layout;
         }
         static Label MakeLabel(string s,Font font,Color color){return new Label{Text=s,ForeColor=color,BackColor=Color.Transparent,Font=font,AutoEllipsis=true,Padding=new Padding(10)};}
-        [System.Runtime.InteropServices.DllImport("uxtheme.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
-        static extern int SetWindowTheme(IntPtr window,string theme,string subId);
-        static void ThemeScroll(System.Windows.Forms.Control bar,Color surface){
-            SetWindowTheme(bar.Handle,surface.GetBrightness()<.5f?"DarkMode_Explorer":"Explorer",null);
-            bar.Invalidate();
-        }
         static DataGridView Grid(){
             var g=new DataGridView{ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,
                 RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,
@@ -280,8 +543,10 @@ namespace ReflexCore.Diagnostics
             g.ColumnHeadersDefaultCellStyle.BackColor=panel;g.ColumnHeadersDefaultCellStyle.ForeColor=accent;
             g.DefaultCellStyle.BackColor=bg;g.DefaultCellStyle.ForeColor=fg;g.DefaultCellStyle.SelectionBackColor=Color.FromArgb(35,83,55);
             g.DefaultCellStyle.SelectionForeColor=Color.White;g.RowTemplate.Height=25;
-            foreach(System.Windows.Forms.Control child in g.Controls)
-                if(child is ScrollBar)child.HandleCreated+=delegate{ThemeScroll(child,g.BackgroundColor);};
+            foreach(System.Windows.Forms.Control child in g.Controls){
+                var bar=child as ScrollBar;
+                if(bar!=null)HostedScrollPanel.AttachScrollPaint(bar,()=>g.BackgroundColor,()=>g.ColumnHeadersDefaultCellStyle.ForeColor);
+            }
             return g;
         }
         void OnBenchmark(object sender,EventArgs e)

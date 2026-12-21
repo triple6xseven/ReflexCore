@@ -21,6 +21,8 @@ namespace ReflexCore.Bridge
         [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook,int code,IntPtr message,IntPtr data);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window,int index);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr window,int index,int value);
+        [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr window,uint key,byte alpha,uint flags);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window,out Rect rect);
         [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
         [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window,uint flags);
@@ -37,6 +39,7 @@ namespace ReflexCore.Bridge
         private bool attempted;
         internal IntPtr Target;
         internal bool Ready {get{return hook!=IntPtr.Zero && Target!=IntPtr.Zero;}}
+        internal bool OwnsMiddle(IntPtr renderer){return renderer!=IntPtr.Zero && middleTarget==renderer;}
         internal RightClickRouter(bool rectangularWidget=false){this.rectangularWidget=rectangularWidget;callback=Handle;}
         internal void Start()
         {
@@ -91,6 +94,7 @@ namespace ReflexCore.Bridge
 
         private bool HitTarget(IntPtr window,Point point)
         {
+            if(!rectangularWidget && !InWorkArea(point.X,point.Y))return false;
             Rect rect;
             if(!IsWindowVisible(window) || (rectangularWidget && (GetWindowLong(window,-20)&0x20)==0) ||
                 !GetWindowRect(window,out rect) || point.X<rect.Left || point.X>=rect.Right ||
@@ -100,6 +104,25 @@ namespace ReflexCore.Bridge
                 if(above==foregroundHit)return false;
             if(rectangularWidget)return true;
             return RendererHit!=null && RendererHit(point.X,point.Y);
+        }
+
+        internal static bool InWorkArea(int x,int y)
+        {
+            var point=new System.Drawing.Point(x,y);
+            return Screen.FromPoint(point).WorkingArea.Contains(point);
+        }
+
+        internal static void ApplyPassthrough(IntPtr window,bool through)
+        {
+            const int layered=0x80000, transparent=0x20;
+            if(window==IntPtr.Zero)return;
+            int current=GetWindowLong(window,-20);
+            int desired=(current|layered)&~transparent;
+            if(through)desired|=transparent;
+            if(current==desired)return;
+            SetWindowLong(window,-20,desired);
+            if((current&layered)==0 && !SetLayeredWindowAttributes(window,0,255,2))
+                SetWindowLong(window,-20,current);
         }
 
         private static bool Send(IntPtr window,uint message,Point point)
@@ -273,11 +296,15 @@ namespace ReflexCore.Bridge
                 classicRightClickRouter.Target=hud.Visible && hud.ClassicClickThrough?hud.Handle:IntPtr.Zero;
                 if(classicRightClickRouter.Target!=IntPtr.Zero)classicRightClickRouter.Start();
                 rightClickRouter.Target=IntPtr.Zero;
-                if(Running && leftClickThrough)
+                if(Running)
                 {
                     child.Refresh();
-                    rightClickRouter.Target=child.MainWindowHandle;
-                    rightClickRouter.Start();
+                    rendererWindow=child.MainWindowHandle;
+                    if(leftClickThrough)
+                    {
+                        rightClickRouter.Target=rendererWindow;
+                        rightClickRouter.Start();
+                    }
                 }
                 long now=Stopwatch.GetTimestamp();
                 if(Running && stopDeadline!=0 && now>=stopDeadline)
@@ -444,7 +471,8 @@ namespace ReflexCore.Bridge
                 !Path.GetFileName(executable).StartsWith("Godot",StringComparison.OrdinalIgnoreCase) ||
                 !Path.GetExtension(executable).Equals(".exe",StringComparison.OrdinalIgnoreCase) ||
                 !File.Exists(executable)){message="Godot executable is unavailable.";return;}
-            foreach(string name in new[]{"stop.flag","status.json"})if(File.Exists(InBridge(name)))File.Delete(InBridge(name));
+            foreach(string name in new[]{"stop.flag","status.json","mouse-menu.txt","mouse-hit.txt","drag-active.txt","drag-release.txt"})
+                if(File.Exists(InBridge(name)))File.Delete(InBridge(name));
             if (!File.Exists(Path.Combine(root, "portable.flag")))
                 PreferHighPerformanceGpu(executable);
             var start=new ProcessStartInfo {
@@ -458,23 +486,50 @@ namespace ReflexCore.Bridge
                 WriteText("surfaces.json","{\"edges\":[]}");
                 watchedGesture=0;
                 surfaces=new WindowSurfaces(child.Id,snapshot=>WriteText("surfaces.json",json.Serialize(snapshot)),
-                    ()=>physics||mode=="windows"||mode=="roam",CheckGesture);
+                    ()=>physics||mode=="windows"||mode=="roam",CheckRendererInput);
             }
         }
 
         [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
         [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+        private IntPtr rendererWindow;
+
+        private bool PointerInMenu(int x,int y)
+        {
+            try{
+                var file=new FileInfo(InBridge("mouse-menu.txt"));
+                if(!file.Exists || file.Length>96)return false;
+                var values=File.ReadAllText(file.FullName).Split(',');
+                int pid,left,top,width,height;
+                return values.Length==5 && Int32.TryParse(values[0],out pid) && Running && pid==child.Id &&
+                    Int32.TryParse(values[1],out left) && Int32.TryParse(values[2],out top) &&
+                    Int32.TryParse(values[3],out width) && Int32.TryParse(values[4],out height) &&
+                    width>0 && width<=4096 && height>0 && height<=4096 &&
+                    (long)x-left>=0 && (long)x-left<width && (long)y-top>=0 && (long)y-top<height;
+            }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+        }
+
+        private void CheckRendererInput()
+        {
+            if(!Running)return;
+            var point=Cursor.Position;
+            bool through=!RightClickRouter.InWorkArea(point.X,point.Y) ||
+                (!PointerInMenu(point.X,point.Y) && (leftClickThrough ||
+                    (!File.Exists(InBridge("drag-active.txt")) && !RendererHit(point.X,point.Y))));
+            RightClickRouter.ApplyPassthrough(rendererWindow,through);
+            CheckGesture();
+        }
 
         private bool RendererHit(int x,int y)
         {
             try {
                 var file=new FileInfo(InBridge("mouse-hit.txt"));
-                if(!file.Exists || file.Length>96 || (DateTime.UtcNow-file.LastWriteTimeUtc).TotalMilliseconds>400)return false;
+                if(!file.Exists || file.Length>96 || (DateTime.UtcNow-file.LastWriteTimeUtc).TotalMilliseconds>250)return false;
                 var values=File.ReadAllText(file.FullName).Split(',');
                 int pid,px,py;
                 return values.Length==3 && Int32.TryParse(values[0],out pid) && Running && pid==child.Id
                     && Int32.TryParse(values[1],out px) && Int32.TryParse(values[2],out py)
-                    && Math.Abs((long)x-px)<=16 && Math.Abs((long)y-py)<=16;
+                    && Math.Abs((long)x-px)<=2 && Math.Abs((long)y-py)<=2;
             }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
         }
 
@@ -502,6 +557,9 @@ namespace ReflexCore.Bridge
                 int token;
                 bool middle;
                 if(!ParseDragMarker(File.ReadAllText(active),leftClickThrough,out token,out middle) || token==watchedGesture)return;
+                // A swallowed hook down is not guaranteed to appear in GetAsyncKeyState.
+                // The router owns the physical up for a routed middle press.
+                if(middle && rightClickRouter.OwnsMiddle(rendererWindow))return;
                 int primary=middle?4:GetSystemMetrics(23)!=0?2:1;
                 if((GetAsyncKeyState(primary)&0x8000)!=0)return;
                 WriteText("drag-release.txt",token.ToString(System.Globalization.CultureInfo.InvariantCulture));

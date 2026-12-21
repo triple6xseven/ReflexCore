@@ -289,6 +289,8 @@ def main():
     parser.add_argument("--start", type=float, nargs=3, metavar=("X", "Y", "Z"))
     parser.add_argument("--lobby-site", type=int, choices=(0,1))
     parser.add_argument("--lobby-spawn", action="store_true", help="Plan from a map spawn for lobby waypoint discovery")
+    parser.add_argument("--lobby-team", choices=("t", "ct"), default="t",
+                        help="Select the spawn team when building lobby corridors")
     parser.add_argument("--auto", action="store_true", help="Discover and search all brush bomb targets")
     parser.add_argument("--blocked-heading", type=float,
                         help="Exclude the failed direction on the first recovery hop")
@@ -318,8 +320,13 @@ def main():
             raise ValueError("too many brush bomb targets")
         if not args.auto and args.target_model not in targets:
             raise ValueError("target-model must be a brush bomb target")
+        if args.lobby_team != "t" and not args.lobby_spawn:
+            raise ValueError("the lobby team applies only to generated corridors")
+        spawn_type = "info_player_start" if args.lobby_team == "ct" else "info_player_deathmatch"
         spawns = [vector(e["origin"]) for e in bsp.entities
-                  if e.get("classname") == "info_player_deathmatch" and "origin" in e]
+                  if e.get("classname") == spawn_type and "origin" in e]
+        if not spawns:
+            raise ValueError("the selected team has no map spawns")
         if args.lobby_spawn == bool(args.start):
             raise ValueError("choose one start source")
         start = spawns[0] if args.lobby_spawn else tuple(args.start)

@@ -1,6 +1,8 @@
 """Deep fixture qualification. Resource deferral is never semantic success."""
+import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -63,6 +65,12 @@ def native_refusal(report):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="Run the native checks only. Skip semantic qualification.")
+    args = parser.parse_args()
+    cases = list(frozen_cases())
+    assert len(cases) == len({row[0] for row in cases}) == 8
+    assert sum(expected.startswith("provider graph") for _, _, _, expected in cases) == 4
     correct = 0
     deferrals = 0
     failures = 0
@@ -88,9 +96,18 @@ def main():
         assert single["status"] == "use_focused" and single["usage"]["model_calls"] == 0
         reflex, _, _ = harness.run(root, ["route", "matching", "confirm-expected"])
         assert reflex["decision"]["outcome"] == "reflex_satisfied" and reflex["usage"]["model_calls"] == 0
+        denied = subprocess.run(
+            [str(harness.native.EXE), "cognitive", "deep", "structured", "match-first"],
+            env=dict(os.environ, REFLEXCORE_QUEUE_MANIFEST="fixture.job"),
+            cwd=root, capture_output=True, timeout=5,
+        )
+        assert denied.returncode != 0 and b"interactive owner" in denied.stderr
+        if args.offline:
+            print(json.dumps({"native_checks": "passed", "semantic_qualification": "not_run"}))
+            return 0
         focused, _, _ = harness.run(root, ["focused", "example-copy", "--model", MODEL, "--profile", "conflict"])
         assert focused["status"] == "refused" and focused["usage"]["model_calls"] == 0
-        for case, contract, text, expected in list(frozen_cases()) * 2:
+        for case, contract, text, expected in cases * 2:
             report, measurements = read_deep(root, [contract, "--model", MODEL, "--intent", text, "--refresh"])
             status = report["status"]
             sent = report["provider"]["generation_requested"] is True
@@ -104,9 +121,10 @@ def main():
                     failures += 1
             elif status in ("resource_pressure", "residency_required"):
                 outcome = "deferred"
-                assert not sent and report["proposed_nodes"] == []
+                assert report["provider"]["generation_requested"] is False and report["proposed_nodes"] == []
                 deferrals += 1
-            elif expected.startswith("provider graph") and sent and status == "proposed":
+            elif (expected.startswith("provider graph") and sent and status == "proposed"
+                  and report["provider"]["generation_submission"] == "completion_reported"):
                 check_graph(report, contract)
                 outcome = "correct"
                 correct += 1
