@@ -1,0 +1,1082 @@
+using ReflexCore.Vision;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    const int GameXPage = 14;
+    const string StrategyGamesTitle = "Strategy Games";
+    readonly bool gameXInstalled = GameXProfile.Present;
+    GameXView gameX;
+
+    static bool IsStrategyGamesRequest(string text) =>
+        string.Equals(text?.Trim(), StrategyGamesTitle, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(text?.Trim(), "game x", StringComparison.OrdinalIgnoreCase);
+
+    void ShowGameX(bool show)
+    {
+        if (show) gameX ??= new GameXView(this);
+        if (gameX == null) return;
+        if (!show) gameX.Leave();
+        gameX.Panel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        gameX.UpdateBridge();
+    }
+
+    sealed partial class GameXView
+    {
+        internal readonly DockPanel Panel = new() { Margin = new Thickness(14, 8, 14, 14) };
+        readonly StudioWindow studio;
+        readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
+        readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
+        readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here;
+        readonly Expander training = new() { Header = "Practice" };
+        readonly Expander analysis = new() { Header = "Watch & review" };
+        readonly List<Button> actions = new();
+        readonly TextBlock target = Heading("Looking for the practice window…", 19);
+        readonly TextBlock state = Detail("", 14);
+        readonly TextBlock screen = Heading("No reading", 17);
+        readonly TextBlock steps = Detail("");
+        readonly TextBlock plan = Detail("", 14);
+        readonly TextBlock outcome = Heading("No score yet", 18);
+        readonly TextBlock timing = Detail("");
+        readonly TextBlock effects = Detail("");
+        readonly List<VillageContract.Area> casts = new(2);
+
+        void RefreshZones(bool clear = false)
+        {
+            if (casts.Count == 0) return;
+            long now = Stopwatch.GetTimestamp();
+            if (clear) casts.Clear();
+            else casts.RemoveAll(z => z.Seconds(now) == 0);
+            effects.Visibility = casts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            effects.Text = casts.Count == 0 ? "" : "Estimated · 5 tiles · " +
+                string.Join(" · ", casts.Select(z => z.Label(now)));
+            map.Zones = casts;
+            map.InvalidateVisual();
+            if (display?.Reviewing == false)
+            {
+                display.Map.Zones = casts;
+                display.Map.InvalidateVisual();
+            }
+        }
+        readonly TextBlock history = Detail("");
+        readonly TextBlock summary = Detail("");
+        readonly TextBlock signal = Detail("", 12);
+        readonly TextBlock earlier = Detail("", 12);
+        readonly TextBlock saved = Detail("");
+        readonly TextBlock villageLog = Detail("");
+        readonly TextBlock attempts = Detail("");
+        readonly TextBlock receipt = Detail("", 12);
+        PracticeAttempt[] recent = Array.Empty<PracticeAttempt>();
+        PracticeRecord[] readings = Array.Empty<PracticeRecord>();
+        Dictionary<Guid, PracticeIntent> requests = new();
+        readonly TextBlock legend = Detail("", 12);
+        readonly Viewbox diagram;
+        readonly PracticeMap map = new() { Width = 330, Height = 176 };
+        readonly Queue<string> messages = new();
+        readonly PracticeOwner owner = new(Path.GetDirectoryName(PracticeRecord.Location));
+        CancellationTokenSource activeRun => owner.Active?.Stop;
+        string profile;
+        bool scanning;
+        bool pendingObservation;
+        string lastScreen;
+        string[] names = Array.Empty<string>();
+
+        internal GameXView(StudioWindow studio)
+        {
+            this.studio = studio;
+            var top = new StackPanel { Margin = new Thickness(16, 12, 16, 12) };
+            var title = new DockPanel();
+            var badge = Label("PRIVATE SIMULATION", 11, "Accent2");
+            DockPanel.SetDock(badge, Dock.Right);
+            title.Children.Add(badge);
+            title.Children.Add(target);
+            top.Children.Add(title);
+            var row = new DockPanel { Margin = new Thickness(0, 9, 0, 8) };
+            refresh = studio.LivingButton("Refresh windows", Refresh);
+            refresh.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(refresh, Dock.Right);
+            row.Children.Add(refresh);
+            AutomationProperties.SetName(windows, "Game window");
+            AutomationProperties.SetName(exercise, "Exercise");
+            exercise.Margin = new Thickness(0, 0, 8, 0);
+            exercise.ToolTip = "Auto uses the current supported field or the first matching practice row.";
+            row.Children.Add(windows);
+            top.Children.Add(row);
+
+            var startBar = new WrapPanel();
+            var practice = new WrapPanel();
+            var tools = new WrapPanel();
+            exercise.Margin = new Thickness(0, 0, 8, 5);
+            practice.Children.Add(exercise);
+            random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
+            random.Margin = new Thickness(0, 0, 8, 5);
+            random.Visibility = Visibility.Collapsed;
+            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Checks support and whether to deploy one recognized hero.";
+            AutomationProperties.SetAutomationId(random, "Random village");
+            AutomationProperties.SetHelpText(random, (string)random.ToolTip);
+            startBar.Children.Add(random);
+            here = studio.LivingButton("Fight here", () => Start(GameXAction.Here));
+            here.Margin = random.Margin;
+            here.Visibility = Visibility.Collapsed;
+            here.ToolTip = "Use the field already open in the private simulator. Add support only for a recognized army. No new search.";
+            AutomationProperties.SetAutomationId(here, "Fight here");
+            AutomationProperties.SetHelpText(here, (string)here.ToolTip);
+            startBar.Children.Add(here);
+            Add(practice, "Scan & Battle", GameXAction.Play, "Discover the window, resume an idle session if needed, scan and play one practice.", true);
+            stop = studio.LivingButton("Stop", Stop);
+            stop.Margin = new Thickness(0, 0, 14, 5);
+            stop.ToolTip = "Release control. The game stays open.";
+            startBar.Children.Add(stop);
+            scout = studio.LivingButton("Watch in Oracle", () => ObserveVillage(false));
+            scout.Margin = new Thickness(0, 0, 8, 5);
+            scout.ToolTip = "Start on the army screen. After a count drops, Scout checks the reserve at 5s and adjusts it 2s later if needed. No game input.";
+            AutomationProperties.SetAutomationId(scout, "Scout new village");
+            tools.Children.Add(scout);
+            testVillage = studio.LivingButton("Check six frames", () => ObserveVillage(true));
+            testVillage.Margin = scout.Margin;
+            testVillage.ToolTip = "Test six views. Automatically adjust the largest stable count and check it on the next view. No game input.";
+            tools.Children.Add(testVillage);
+            Add(practice, "Find practice", GameXAction.Find, "Find the exercise and stop at its entry. An open field is left alone.");
+            Add(practice, "Scan only", GameXAction.Check, "Read this window once. If the private reader cannot start after session verification, Scout checks the same window for up to six seconds. No game input or model.");
+            Add(practice, "Plan only", GameXAction.Plan, "Compare routes and preview the local decision without sending input. Zoom out first if needed.");
+            live = studio.LivingButton("Live view", ShowLive);
+            live.Margin = new Thickness(0, 0, 8, 5);
+            live.ToolTip = "Show the field, route scores and live actions in a separate window.";
+            startBar.Children.Add(live);
+            review = studio.LivingButton("Review scans", () => OpenReview(false));
+            review.Margin = live.Margin;
+            review.ToolTip = "Try Auto-adjust on a saved field. Rust checks each split on the next view without game input.";
+            review.Visibility = File.Exists(PracticeReview.Location) ? Visibility.Visible : Visibility.Collapsed;
+            tools.Children.Add(review);
+            study = studio.LivingButton("Study attacks", ToggleStudy);
+            study.Margin = live.Margin;
+            study.ToolTip = "Let Rust choose from an earlier scan, then reveal the recorded outcome. No game window needed.";
+            tools.Children.Add(study);
+            Add(practice, "Open practice", GameXAction.Open, "Open the exercise and fit the camera without deploying.");
+            Add(practice, "Play again", GameXAction.Again, "Return from this result and fit the camera without deploying.");
+            var settings = new WrapPanel();
+            settings.Children.Add(fast);
+            AddBridge(settings);
+            var practicePanel = new StackPanel();
+            practicePanel.Children.Add(practice);
+            practicePanel.Children.Add(settings);
+            practicePanel.Children.Add(Detail("Rust only and Bridge apply to practice. Private villages always use the local Rust planner.", 12));
+            training.Content = practicePanel;
+            content.Children.Add(training);
+            var reviewPanel = new StackPanel();
+            reviewPanel.Children.Add(Detail("Watch in Oracle follows your play. Check six frames takes a short sample. Both are read-only.", 12));
+            Space(reviewPanel, tools, 6);
+            analysis.Content = reviewPanel;
+            Space(content, analysis, 5);
+            training.Expanded += (_, _) => analysis.IsExpanded = false;
+            analysis.Expanded += (_, _) => training.IsExpanded = false;
+            top.Children.Add(startBar);
+            top.Children.Add(permission);
+            AutomationProperties.SetName(state, "Practice status");
+            AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
+            state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
+            top.Children.Add(state);
+            top.Children.Add(Detail("Move the mouse or press Esc to take over. Switching pages or minimizing Studio stops control.", 12));
+            var header = studio.LivingCard(top);
+            DockPanel.SetDock(header, Dock.Top);
+            Panel.Children.Add(header);
+
+            var cards = new Grid();
+            cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.05, GridUnitType.Star) });
+            cards.ColumnDefinitions.Add(new ColumnDefinition());
+            var observed = Block("Field scan");
+            observed.Children.Add(screen);
+            diagram = new Viewbox { Child = map, MaxHeight = 176, Stretch = Stretch.Uniform,
+                Margin = new Thickness(0, 6, 0, 3) };
+            AutomationProperties.SetName(diagram, "Approximate field outline and entry points");
+            observed.Children.Add(diagram);
+            legend.Visibility = Visibility.Collapsed;
+            observed.Children.Add(legend);
+            effects.Visibility = Visibility.Collapsed;
+            effects.ToolTip = "Estimated from confirmed inventory use and reference durations. A dashed ring requires a stable map scale.";
+            Space(observed, effects, 3);
+            Space(observed, steps, 5);
+            Space(observed, earlier, 3);
+            tryAdjustment = studio.LivingButton("Try Auto-adjust", () => OpenReview(true));
+            tryAdjustment.Visibility = review.Visibility;
+            tryAdjustment.HorizontalAlignment = HorizontalAlignment.Left;
+            tryAdjustment.ToolTip = "Open a saved field with 27 hypothetical units. No game window needed.";
+            tryAdjustment.Margin = live.Margin;
+            tools.Children.Add(tryAdjustment);
+            reviewPanel.Children.Add(Detail("Review scans and Try Auto-adjust use saved fields. Study attacks compares past practice decisions with their results.", 12));
+            var left = studio.LivingCard(observed);
+            left.Margin = new Thickness(0, 0, 5, 0);
+            cards.Children.Add(left);
+            var result = Block("Current attempt");
+            result.Children.Add(outcome);
+            Space(result, timing, 4);
+            Space(result, signal, 3);
+            Space(result, Label("Strategy", 13, "Accent2"), 14);
+            Space(result, plan, 4);
+            Space(result, summary, 5);
+            var right = studio.LivingCard(result);
+            right.Margin = new Thickness(5, 0, 0, 0);
+            Grid.SetColumn(right, 1);
+            cards.Children.Add(right);
+            Space(content, cards, 10);
+
+            villageLog.Margin = new Thickness(12, 9, 12, 0);
+            villageLog.Visibility = Visibility.Collapsed;
+            content.Children.Add(villageLog);
+            var records = Block("Practice history on this PC");
+            AutomationProperties.SetName(attempts, "Local solo attempt statistics");
+            attempts.SetBinding(AutomationProperties.HelpTextProperty, new System.Windows.Data.Binding("Text") { Source = attempts });
+            records.Children.Add(attempts);
+            Space(records, receipt, 5);
+            saved.Margin = new Thickness(0, 9, 0, 0);
+            records.Children.Add(saved);
+            Space(records, Detail("These readings stay in Studio. In-battle readings are separate from final scores and game progress.", 12), 5);
+            Space(content, new Expander { Header = "Practice history", Content = studio.LivingCard(records) }, 10);
+
+            var events = Block("This session");
+            events.Children.Add(history);
+            Space(content, studio.LivingCard(events), 10);
+            scroll.Content = content;
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            scroll.Margin = new Thickness(0, 10, 0, 0);
+            scroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = studio.Resources["LivingScroll"];
+            Panel.Children.Add(scroll);
+            studio.body.Children.Add(Panel);
+            foreach (var label in new[] { screen, target, outcome }) label.TextWrapping = TextWrapping.Wrap;
+            AutomationProperties.SetName(screen, "Current practice screen");
+            AutomationProperties.SetName(outcome, "Observed practice result");
+            AutomationProperties.SetName(saved, "Local practice results");
+            AutomationProperties.SetName(plan, "Local practice strategy");
+            AutomationProperties.SetName(earlier, "Outcome estimate");
+            foreach (var label in new[] { state, screen, outcome, saved, plan })
+                label.SetBinding(AutomationProperties.HelpTextProperty, new System.Windows.Data.Binding("Text") { Source = label });
+            windows.SelectionChanged += (_, _) => { if (!scanning) ResetWindow(); Buttons(); };
+            exercise.SelectionChanged += (_, _) => { if (!scanning) ResetWindow(); Buttons(); };
+            Refresh();
+        }
+
+        static StackPanel Block(string name)
+        {
+            var block = new StackPanel { Margin = new Thickness(16, 11, 16, 13) };
+            var heading = Label(name, 13, "Accent2");
+            heading.Margin = new Thickness(0, 0, 0, 7);
+            block.Children.Add(heading);
+            return block;
+        }
+
+        void Add(System.Windows.Controls.Panel bar, string name, GameXAction action, string help, bool primary = false)
+        {
+            var button = studio.LivingButton(name, () => Start(action), primary);
+            button.ToolTip = help;
+            button.Margin = new Thickness(0, 0, 8, 5);
+            AutomationProperties.SetHelpText(button, help);
+            bar.Children.Add(button);
+            actions.Add(button);
+        }
+
+        void Buttons()
+        {
+            bool free = !scanning && activeRun == null && !owner.Armed;
+            if (!free && !ReferenceEquals(scroll.Content, content)) CloseStudy(false);
+            study.IsEnabled = free;
+            free &= ReferenceEquals(scroll.Content, content);
+            UpdateGrant(free);
+            tryAdjustment.IsEnabled = review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
+            scout.IsEnabled = testVillage.IsEnabled = free && profile != null &&
+                (windows.SelectedItem is VisionWindowSource || windows.Items.Count == 0);
+            random.IsEnabled = scout.IsEnabled && random.Visibility == Visibility.Visible;
+            here.IsEnabled = scout.IsEnabled && here.Visibility == Visibility.Visible;
+            exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
+            stop.IsEnabled = pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
+            foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
+                (windows.SelectedItem != null || windows.Items.Count == 0);
+        }
+
+        // The simulator may have opened after the page. Only discover a
+        // missing source on demand. Never substitute for a stale selection.
+        async void ObserveVillage(bool trial)
+        {
+            if (studio.active != GameXPage || activeRun != null || owner.Armed || scanning || profile == null) return;
+            if (windows.Items.Count == 0)
+            {
+                var since = DateTime.UtcNow;
+                pendingObservation = true;
+                await RefreshProfile();
+                if (!pendingObservation) return;
+                pendingObservation = false;
+                Buttons();
+                if (studio.active != GameXPage || studio.WindowState == WindowState.Minimized ||
+                    !studio.IsVisible || profile == null) return;
+                if (File.GetLastWriteTimeUtc(Path.Combine(studio.projectRoot, "data", "bridge", "global-stop.signal")) >= since)
+                {
+                    state.Text = "Observation cancelled by global stop.";
+                    return;
+                }
+                if (windows.SelectedItem == null)
+                {
+                    string action = trial ? "Check six frames" : "Watch in Oracle";
+                    state.Text = windows.Items.Count == 0 ? $"Open or restore the practice window, then choose {action}." :
+                        "Select one practice window to observe.";
+                    return;
+                }
+            }
+            Scout(null, trial);
+        }
+
+        void Scout(DateTime? singleScan, bool trial = false)
+        {
+            if (studio.active != GameXPage || activeRun != null || owner.Armed || scanning ||
+                windows.SelectedItem is not VisionWindowSource source) return;
+            if (!GameXProfile.Current(source))
+            {
+                state.Text = "The selected window changed. Refresh windows and select it again.";
+                return;
+            }
+            // Never translate this navigation into a practice grant. Project
+            // Oracle owns the existing read-only session, including Stop.
+            studio.SelectPage(OraclePage);
+            studio.oracle?.Scout(source, singleScan, trial);
+        }
+
+        internal void ShowScan(VisionWindowSource expected, string scene, int plans, int quantities)
+        {
+            if (studio.active != OraclePage || studio.WindowState == WindowState.Minimized ||
+                activeRun != null || owner.Armed || scanning || !ReferenceEquals(windows.SelectedItem, expected) ||
+                !GameXProfile.Current(expected)) return;
+            studio.SelectPage(GameXPage);
+            if (studio.active != GameXPage) return;
+            state.Text = $"Scout snapshot · {scene} · Capture off";
+            screen.Text = scene;
+            steps.Text = $"Read at {DateTime.Now:HH:mm:ss} · The private reader did not start (GX-94).";
+            if (quantities > 0) steps.Text += $" Repeated counts in {quantities} slots. Partial inventory.";
+            outcome.Text = "Read only";
+            signal.Text = "No game input or score saved.";
+            plan.Text = plans > 0 ? $"Rust compared {plans} plans. Use Watch in Oracle for a live comparison." :
+                "Choose Watch in Oracle to follow the next field.";
+            summary.Text = "This snapshot does not authorize an attack.";
+            Note(state.Text);
+        }
+
+        void DrawField(int[][] rows = null, bool partial = false)
+        {
+            map.Show(rows);
+            if (display?.Reviewing == false) display.Map.Show(rows);
+            diagram.Visibility = legend.Visibility = rows == null ? Visibility.Collapsed : Visibility.Visible;
+            legend.Text = partial ? "Partial view · Visible red boundary only" :
+                "Red line · boundary     + target     • entry     ◉ selected";
+        }
+
+        void ResetWindow()
+        {
+            CloseStudy();
+            presentation = new PracticePresentation();
+            display?.Present(presentation);
+            messages.Clear();
+            signal.Text = earlier.Text = "";
+            history.Text = "No actions yet.";
+            screen.Text = "No reading";
+            outcome.Text = "No score yet";
+            timing.Text = "Final scores come from the result screen.";
+            plan.Text = "Use Plan only to preview a strategy. Battle always scans the current field.";
+            steps.Text = "Scan only shows the current screen without taking control.";
+            summary.Text = "";
+            DrawField();
+            ResetChoices();
+            bool privateMode = random.Visibility == Visibility.Visible;
+            if (privateMode)
+            {
+                screen.Text = "Waiting for a field";
+                steps.Text = "The map shows the red boundary, targets and selected entries once a plan is ready.";
+                plan.Text = "Rust checks the leading stack. A matched air army can add balloons, archers and spells.";
+            }
+            state.Text = windows.SelectedItem == null ? "Choose a game window." :
+                privateMode && here.Visibility == Visibility.Visible ?
+                    "Random village starts a match using in-game gold. Fight here uses the open field." :
+                privateMode ? "Random village starts one match from home or My Army using in-game gold." :
+                exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Scan & Battle." :
+                "Auto-detect uses the open training field or finds a supported practice.";
+            Results();
+            ShowAttempts();
+        }
+
+        string NameOf(int id) => id >= 1 && id <= names.Length ? names[id - 1] : "Practice";
+
+        void Results()
+        {
+            RefreshVillageLog();
+            try
+            {
+                string path = PracticeRecord.Location;
+                var records = PracticeRecord.Load(path);
+                readings = records.ToArray();
+                var lines = new List<string>();
+                for (int p = 1; p <= names.Length; p++)
+                {
+                    if (exercise.SelectedIndex > 0 && exercise.SelectedIndex != p) continue;
+                    var attempts = records.Where(r => r.Exercise == p).ToList();
+                    var best = PracticeRecord.Best(attempts);
+                    if (best != null) lines.Add($"{NameOf(p)}   ·   Best {best.Stars}/3 stars · {best.Damage}%");
+                    else lines.Add($"{NameOf(p)}   ·   No final screen recorded");
+                    foreach (var r in attempts.Take(exercise.SelectedIndex > 0 ? 5 : 1))
+                        lines.Add($"    {r.Utc.ToLocalTime():dd MMM, HH:mm}    {r.Describe()}");
+                }
+                saved.Text = string.Join(Environment.NewLine, lines);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+                                       ArgumentException or System.Security.SecurityException)
+            {
+                readings = Array.Empty<PracticeRecord>();
+                saved.Text = "Local history unavailable. Check the existing results file before saving more readings.";
+            }
+        }
+
+        void RefreshVillageLog()
+        {
+            try
+            {
+                string recentVillages = VillageRecord.Summary(VillageRecord.Location);
+                villageLog.Text = "Recent private villages on this PC\n" + recentVillages;
+                villageLog.Visibility = recentVillages.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch (Exception ex) when (BrowserCheckError(ex))
+            {
+                villageLog.Text = "Private village history is unavailable. Existing records were kept.";
+                villageLog.Visibility = Visibility.Visible;
+            }
+        }
+
+        void ShowAttempts()
+        {
+            try
+            {
+                string path = PracticeAttempt.Location;
+                var rows = PracticeAttempt.Load(path);
+                var intents = PracticeIntent.Load(PracticeIntent.Location);
+                var index = intents.ToDictionary(r => r.Run);
+                requests = index;
+                recent = rows.Where(r => !index.TryGetValue(r.Run, out var intent) || intent.Bound(r)).ToArray();
+                var unresolved = intents.Count(i => (exercise.SelectedIndex <= 0 || i.Choice == 0 || i.Choice == exercise.SelectedIndex)
+                    && !recent.Any(r => i.Run == r.Run));
+                string caution = unresolved == 0 ? "" : $"{unresolved} unresolved request(s). No automatic replay.\n";
+                var group = recent.Where(r => exercise.SelectedIndex <= 0 || r.Exercise == exercise.SelectedIndex).ToArray();
+                if (group.Length == 0)
+                {
+                    attempts.Text = caution + "Scan & Battle saves up to 96 attempts. Manual scans are excluded.";
+                    receipt.Text = "";
+                    return;
+                }
+                var finals = group.Where(r => r.Final).ToArray();
+                int lost = finals.Count(r => r.Stars == 0);
+                string typical = finals.Length == 0 ? "No confirmed results" :
+                    $"Final averages   {finals.Average(r => r.Stars):0.0} stars   ·   {finals.Average(r => r.Damage):0.0}%";
+                attempts.Text = caution + $"Attempts {group.Length}   ·   Wins {finals.Length - lost}   ·   Losses {lost}   ·   " +
+                    $"No final {group.Length - finals.Length}\n{typical}";
+                var evidence = new PracticeForecast(null, false, recent, readings, requests)
+                    .Experience(profile, exercise.SelectedIndex);
+                attempts.Text += $"\nThis profile · {evidence.Linked} plans linked to execution and final score" +
+                    (evidence.Legacy > 0 ? $" · {evidence.Legacy} older results without a request record" : "") +
+                    " · No weight updates";
+                var last = group[0];
+                string origin = last.Source == "model" ? $"Local model {last.Plan[6] / 1000.0:0.0}s" : last.Source == "native" ? (last.NativeOnly ? "Rust only" : "Rust fallback") : "No strategy";
+                string plan = last.Plan[0] == 0 ? "" : $"   ·   {last.Plan[0]} {(last.Plan[0] == 1 ? "group" : "groups")}   ·   {last.Confirmed} changes seen";
+                string reason = last.Final ? $"   ·   {last.Stars}/3 stars · {last.Damage}%" :
+                    $"   ·   Last step {last.Last}   ·   " +
+                    (last.Failure == 0 ? "No error code supplied" : $"GX-{last.Failure:00}");
+                receipt.Text = $"Latest   {last.Result}   ·   {last.ElapsedMs / 1000.0:0.0}s   ·   {origin}{plan}{reason}";
+                if (index.TryGetValue(last.Run, out var provenance))
+                {
+                    receipt.Text += $"\nStarted in {(provenance.Bridge ? "Bridge" : "Studio")}   ·   " +
+                        (last.NativeOnly ? "Rust only" : last.Source == "model" ? "Local model" : "Model use unconfirmed");
+                    if (provenance.Stop != "none") receipt.Text += "   ·   Stopped (" + provenance.Stop.Replace('_', ' ') + ")";
+                    if (provenance.FirstMs >= 0) receipt.Text += $"   ·   First screen {provenance.FirstMs / 1000.0:0.0}s";
+                    if (provenance.AppliedMs >= 0) receipt.Text += $"   ·   First change {provenance.AppliedMs / 1000.0:0.0}s";
+                }
+                if (last.Candidates > 0)
+                    receipt.Text += $"\n{last.Candidates:N0} combinations   ·   {last.RankingUs / 1000.0:0.0} ms in Rust";
+                foreach (var by in group.Where(r => r.Source != "none").GroupBy(r => r.Source))
+                {
+                    var verified = by.Where(r => r.Final).ToArray();
+                    string average = verified.Length == 0 ? "" : $"   ·   {verified.Average(r => r.Damage):0.0}% average damage";
+                    receipt.Text += $"\n{(by.Key == "model" ? "Local model" : "Rust")}   {verified.Length}/{by.Count()} final screens{average}";
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+                                       ArgumentException or System.Security.SecurityException)
+            {
+                recent = Array.Empty<PracticeAttempt>();
+                requests = new();
+                attempts.Text = "Attempt history unavailable. Score history remains separate.";
+                receipt.Text = "";
+            }
+        }
+
+        async void Refresh() => await RefreshProfile();
+
+        async Task RefreshProfile()
+        {
+            if (scanning || activeRun != null || owner.Armed) return;
+            profile = null;
+            random.Visibility = here.Visibility = Visibility.Collapsed;
+            scanning = true;
+            int choice = exercise.SelectedIndex;
+            windows.ItemsSource = exercise.ItemsSource = null;
+            names = Array.Empty<string>();
+            ResetWindow();
+            state.Text = "Checking the private profile…";
+            Buttons();
+            try
+            {
+                var found = await Task.Run(GameXProfile.Scan);
+                target.Text = found.Villages ? "Village battle" : "Solo training";
+                here.Visibility = found.OpenField ? Visibility.Visible : Visibility.Collapsed;
+                if (!found.Villages) training.IsExpanded = true;
+                random.Visibility = found.Villages ? Visibility.Visible : Visibility.Collapsed;
+                names = found.Exercises;
+                profile = found.Profile;
+                exercise.ItemsSource = new[] { "Auto-detect" }.Concat(names).ToArray();
+                exercise.SelectedIndex = choice > 0 && choice <= names.Length ? choice : 0;
+                windows.ItemsSource = found.Windows;
+                windows.SelectedIndex = found.Windows.Count == 1 ? 0 : -1;
+                ResetWindow();
+                if (found.Windows.Count == 0) state.Text = "Open the simulator window, then refresh or start a request.";
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or
+                                       System.ComponentModel.Win32Exception or ArgumentException or System.Security.SecurityException)
+            {
+                target.Text = "Private practice unavailable";
+                state.Text = "The private profile is missing or changed. Restore the matching profile before trying again.";
+            }
+            finally { scanning = false; Buttons(); }
+        }
+
+        void Note(string line)
+        {
+            if (messages.Count == 5) messages.Dequeue();
+            messages.Enqueue($"{DateTime.Now:HH:mm:ss}   {line}");
+            history.Text = string.Join(Environment.NewLine, messages);
+        }
+
+        internal void Stop()
+        {
+            pendingObservation = false;
+            if (!owner.Armed && (activeRun == null || activeRun.IsCancellationRequested)) return;
+            owner.Cancel();
+            state.Text = activeRun != null ? "Releasing control…" : "Bridge permission cancelled. No attempt started.";
+            Buttons();
+        }
+
+        void ShowProgress(GameXUpdate update, Guid id, bool input)
+        {
+            presentation.Observe(update);
+            display?.Present(presentation);
+            int[] v = update.Numbers;
+            if (update.Kind is not ("applied" or "progress" or "routes")) state.Text = update.Text;
+            if (update.Kind is "phase" or "reconnect" or "resumed" or "scroll")
+            {
+                if (input && (update.Kind == "resumed" || update.Kind == "phase" && v[0] == 3) &&
+                    windows.SelectedItem is VisionWindowSource window)
+                    display?.CheckPosition(window.Window);
+                steps.Text = update.Text;
+                if (update.Kind is not ("phase" or "scroll")) Note(update.Text);
+                return;
+            }
+            if (update.Kind == "routes")
+            {
+                costs = v;
+                display?.ShowCosts(costs, selected);
+                return;
+            }
+            if (update.Kind == "wave")
+            {
+                timing.Text = update.Text;
+                Note(update.Text);
+                return;
+            }
+            if (update.Kind is "thinking" or "executing" or "watching" or "widen" or "ended")
+                timing.Text = update.Text;
+            if (update.Kind is "field" or "village" or "result" or "target" or "practice" or "tabs" or "armyReady")
+            {
+                lastScreen = update.Kind;
+                screen.Text = update.Exercise == 0 ? update.Text : $"{NameOf(update.Exercise)} · {update.Text}";
+                steps.Text = update.Kind == "field" ? "Reading the lineup, targets and deployment edge…" :
+                    input ? "Checking visible controls." : "Read only";
+                if (input) timing.Text = update.Text;
+            }
+            if (update.Kind == "outline")
+            {
+                DrawField(update.Map, true);
+                steps.Text = "Checking the lineup and entry points…";
+            }
+            if (update.Kind == "widen")
+            {
+                // A wheel gesture can change the camera. Never leave the old
+                // outline on the operator's panel while waiting for a rescan.
+                DrawField();
+                steps.Text = update.Text;
+            }
+            if (update.Kind == "board")
+            {
+                DrawField(update.Map);
+                steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} combinations  ·  {v[3] / 1000.0:0.0} ms in Rust\n" +
+                    (!update.Map.Any(row => row[4] != 0) ? "3 route options, one per group count." : "Selected entries are circled.");
+                if (v[4] == 1) steps.Text += " Matched the earlier practice notes.";
+            }
+            if (update.Kind == "thinking") plan.Text = "Choosing between one, two or three groups…";
+            if (update.Kind is "plan" or "ranked")
+            {
+                selected = v[0];
+                display?.ShowCosts(costs, selected);
+                studio.logs.Record(update.Kind == "plan" ? OperationalEvent.GameXPlanned : OperationalEvent.GameXRanked, id);
+                string flank = new[] { "left flank", "right flank", "rear" }[v[3]];
+                string finish = new[] { "spread out", "escort", "support the flank" }[v[4]];
+                string tactic = update.Exercise == 1 ?
+                    $"Boost {(v[2] == 0 || v[0] == 1 ? "after each wave" : "after all waves")}. Reserve on the {flank}." :
+                    $"Send {v[3] + 2} first. Breach {(v[2] == 0 || v[0] == 1 ? "together" : "on two fronts")}.";
+                plan.Text = (update.Kind == "plan" ? $"Qwen3-VL 2B   ·   Local   ·   {v[6] / 1000.0:0.0} s\n" :
+                    "Rust route ranking   ·   Native choice\n") +
+                    $"{v[0]} {(v[0] == 1 ? "group" : "groups")}" +
+                    (v[0] > 1 ? $", {(v[1] == 0 ? "left" : "right")} first. " : ". ") +
+                    $"{tactic} Cleanup units {finish} {(v[5] == 0 ? "early" : "after a short wait for damage")}.";
+            }
+            if (update.Kind is "applied" or "ended")
+            {
+                int total = update.Exercise == 1 ? 59 : 26;
+                summary.Text = $"{v[0]} / {total} deployment changes observed" +
+                    (total > v[0] ? $"   ·   {total - v[0]} unconfirmed" : "");
+                return;
+            }
+            if (update.Kind == "progress")
+            {
+                outcome.Text = $"{v[1]}%   ·   {v[0]} / 3 stars";
+                timing.Text = "In battle · Waiting for a final screen.";
+                return;
+            }
+            Note(update.Text);
+        }
+
+        void Start(GameXAction action)
+        {
+            bool village = action is GameXAction.Random or GameXAction.Here;
+            if (village && !(action == GameXAction.Here ? here : random).IsEnabled) return;
+            int choice = village ? 0 : exercise.SelectedIndex;
+            if (activeRun != null || scanning || owner.Armed || studio.active != GameXPage || choice < 0) return;
+            if (windows.SelectedItem == null && windows.Items.Count > 0) return;
+            try
+            {
+                var mark = action is GameXAction.Check or GameXAction.Plan ? 0 : GameXProfile.InputMark();
+                bool adapt = !fast.On && action is (GameXAction.Plan or GameXAction.Play) &&
+                    new PracticeForecast(null, false, recent, readings, requests).PreferRust(profile, choice);
+                Execute(owner.Begin(action, choice, village || fast.On || adapt, profile, mark));
+            }
+            catch (Exception ex) when (BrowserCheckError(ex))
+            {
+                state.Text = "Cannot reserve this attempt. Check local history and the private profile. No input sent.";
+                Buttons();
+            }
+        }
+
+        async void Execute(PracticeRun operation)
+        {
+            if (display?.Reviewing == true) display.Close();
+            var run = operation.Stop;
+            var id = operation.Id;
+            var action = operation.Action;
+            bool village = action is GameXAction.Random or GameXAction.Here;
+            bool current = action == GameXAction.Here;
+            if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
+            string villageScore = null;
+            bool settledScore = false;
+            var source = windows.SelectedItem as VisionWindowSource;
+            bool input = action is not (GameXAction.Check or GameXAction.Plan);
+            var attempt = operation.Attempt;
+            bool adapted = operation.Native && operation.Intent?.Bridge != true && !fast.On &&
+                action is (GameXAction.Plan or GameXAction.Play);
+            var forecast = action is GameXAction.Plan or GameXAction.Play ?
+                new PracticeForecast(attempt, operation.Native, recent, readings, requests) : null;
+            int issue = 90;
+            bool recoverScan = false;
+            var requested = DateTime.UtcNow;
+            var record = village ? new VillageRecord(id, requested, operation.Profile) : null;
+            var clock = operation.Clock;
+            Buttons();
+            long lastEvent = -1, lastScan = -1;
+            bool watchingVillage = false;
+            earlier.Text = "";
+            signal.Text = "Waiting for a session update";
+            var elapsed = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            elapsed.Tick += (_, _) =>
+            {
+                if (!run.IsCancellationRequested)
+                {
+                    if (forecast != null)
+                    {
+                        forecast.Expire(clock.ElapsedMilliseconds);
+                        earlier.Text = forecast.Text;
+                    }
+                    RefreshZones();
+                    stop.Content = $"Stop  {clock.Elapsed.Minutes}:{clock.Elapsed.Seconds:00}";
+                    if (watchingVillage && lastEvent >= 0)
+                        signal.Text = $"No more orders  ·  Last update {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago";
+                    else if (lastEvent >= 0)
+                        signal.Text = $"Last event   {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago" +
+                            (lastScan < 0 ? "" : $"   ·   Field scan {(clock.ElapsedMilliseconds - lastScan) / 1000}s ago");
+                }
+            };
+            AutomationProperties.SetName(stop, "Stop");
+            elapsed.Start();
+            string final = null;
+            state.Text = input ? "Checking the window. Release the controls." : "Reading the selected window…";
+            screen.Text = "Checking…";
+            outcome.Text = village ? "Reading the field" : "No new result";
+            timing.Text = action == GameXAction.Play ? "Waiting for a reading." : "Local history is shown below.";
+            steps.Text = village ? "Checking the private simulator and army." : "Checking the practice session.";
+            summary.Text = "";
+            DrawField();
+            ResetChoices();
+            presentation.Begin(operation.Intent?.Bridge == true, !input);
+            display?.Present(presentation);
+            bool hasPlan = false, fullMap = false;
+            lastScreen = null;
+            plan.Text = action is GameXAction.Plan or GameXAction.Play ? "Waiting for a fresh field." : "This request uses no model.";
+            if (village) plan.Text = current ? "Rust  ·  Checking the open battlefield" : "Rust  ·  Waiting for a new field";
+            studio.logs.Record(OperationalEvent.GameXRequested, id);
+            var terminal = OperationalEvent.GameXWithheld;
+
+            void Observe(GameXUpdate update)
+            {
+                if (activeRun != run || run.IsCancellationRequested) return;
+                operation.Observe(update);
+                lastEvent = clock.ElapsedMilliseconds;
+                record?.Observe(update, lastEvent);
+                if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
+                if (update.Kind == "widen") lastScan = -1;
+                signal.Text = "Just updated";
+                hasPlan |= update.Kind is "plan" or "ranked" or "approach";
+                fullMap |= update.Kind is "board" or "approach";
+                forecast?.Observe(update, lastEvent);
+                if (forecast != null) earlier.Text = forecast.Text;
+                if (village && update.Kind != "phase")
+                {
+                    if (update.Kind == "villageScore") { villageScore = update.Text; return; }
+                    var v = update.Numbers;
+                    presentation.Observe(update);
+                    display?.Present(presentation);
+                    state.Text = update.Text;
+                    lastScreen = "private";
+                    screen.Text = current ? "Current battlefield" : "Random village";
+                    switch (update.Kind)
+                    {
+                        case "navigation": case "army": case "onField": case "search": case "survey": case "reconnect": case "resumed":
+                            steps.Text = update.Text;
+                            break;
+                        case "scanInfo":
+                            timing.Text = update.Text;
+                            break;
+                        case "approach":
+                            DrawField(update.Map);
+                            outcome.Text = "Plan ready";
+                            steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} candidates  ·  {v[3] / 1000.0:0.0} ms in Rust";
+                            plan.Text = update.Text;
+                            studio.logs.Record(OperationalEvent.GameXRanked, id);
+                            break;
+                        case "flight": plan.Text += "\n" + update.Text; break;
+                        case "push": plan.Text += "\n" + update.Text; break;
+                        case "tracking": timing.Text = update.Text; break;
+                        case "vanguard": case "follow":
+                        case "hero": timing.Text = record.SupportStatus; break;
+                        case "aid":
+                            timing.Text = record.SupportStatus;
+                            if (update.Zone != null)
+                            {
+                                casts.Add(update.Zone);
+                                RefreshZones();
+                            }
+                            break;
+                        case "label": summary.Text = update.Text; break;
+                        case "deployed":
+                            summary.Text = update.Text;
+                            if (!outcome.Text.Contains("%")) outcome.Text = v[1] == 0 ? "First stack deployed" : "Deploying";
+                            break;
+                        case "monitor":
+                            watchingVillage = true;
+                            timing.Text = record.SupportStatus.Length == 0 ? update.Text : record.SupportStatus;
+                            break;
+                        case "reinforced":
+                            timing.Text = update.Text;
+                            break;
+                        case "meter": outcome.Text = update.Text; break;
+                    }
+                    if (update.Kind is "response" or "deployed" or "meter")
+                        earlier.Text = record.ReserveStatus;
+                    if (update.Kind is not ("meter" or "pulse" or "survey" or "scanInfo")) Note(update.Text);
+                    return;
+                }
+                ShowProgress(update, id, input);
+                if (adapted && update.Kind == "ranked")
+                    plan.Text += "\nRust selected from history · Better results in three matched pairs for this exercise.";
+            }
+            try
+            {
+                uint mark = operation.InputMark;
+                run.Token.ThrowIfCancellationRequested();
+                // A window can close and reopen while the page is already
+                // visible. Rebind only an unambiguous automatic selection.
+                if (!GameXProfile.Current(source))
+                {
+                    if (operation.Intent?.Bridge == true)
+                    {
+                        issue = 1;
+                        final = "Authorized window changed. Refresh windows and allow a new request.";
+                        return;
+                    }
+                    var found = await Task.Run(GameXProfile.Scan, run.Token);
+                    run.Token.ThrowIfCancellationRequested();
+                    bool choose = windows.Items.Count <= 1 && found.Windows.Count == 1;
+                    scanning = true;
+                    try
+                    {
+                        windows.ItemsSource = found.Windows;
+                        windows.SelectedIndex = choose ? 0 : -1;
+                    }
+                    finally { scanning = false; }
+                    if (!choose)
+                    {
+                        issue = 1;
+                        final = found.Windows.Count == 0 ? "Open or restore the game window, then retry." :
+                            "Select the intended game window before continuing.";
+                        return;
+                    }
+                    source = found.Windows[0];
+                }
+                if (input)
+                {
+                    display?.CheckPosition(source.Window);
+                    if (!await GameXProfile.Focus(source, mark, run.Token))
+                    {
+                        issue = 5;
+                        final = "Could not take control. Leave the window visible and release the mouse after pressing the button.";
+                        return;
+                    }
+                }
+                var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, operation.Choice,
+                    operation.Native, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update))));
+                run.Token.ThrowIfCancellationRequested();
+                if (result.Kind == "blocked")
+                {
+                    issue = result.Numbers[0];
+                    final = action == GameXAction.Check || village ? $"GX-{issue:00} · {result.Text}" : result.Text;
+                    recoverScan = result.ReaderUnavailable;
+                }
+                else
+                {
+                    issue = 0;
+                    if (village && villageScore != null)
+                    {
+                        outcome.Text = villageScore;
+                        settledScore = true;
+                    }
+                    if (result.Numbers.Length > 0)
+                    {
+                        operation.FinishReading(result);
+                        var reading = operation.Reading;
+                        outcome.Text = $"{reading.Damage}%   ·   {reading.Stars} / 3 stars";
+                        timing.Text = reading.Stars == 0 ? "Defeat confirmed on the final screen." : "Confirmed on the final screen.";
+                    }
+                    terminal = OperationalEvent.GameXFinished;
+                    final = action switch
+                    {
+                        GameXAction.Find => lastScreen == "target" ? "Practice found. Choose Scan & Battle to open it and play." : "Practice is already open. Choose Scan & Battle.",
+                        GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Scan & Battle.",
+                        GameXAction.Check => "Screen checked. No input sent.",
+                        GameXAction.Plan => "Plan ready. Nothing deployed.",
+                        GameXAction.Random or GameXAction.Here => result.Text,
+                        _ => "Attempt complete. Control released."
+                    };
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidDataException or InvalidOperationException or
+                                        TimeoutException or System.ComponentModel.Win32Exception or ArgumentException or
+                                        UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                issue = ex switch
+                {
+                    TimeoutException => 91, InvalidDataException => 92,
+                    IOException or UnauthorizedAccessException => 93, _ => 90
+                };
+                final = ex switch
+                {
+                    TimeoutException => "Timed out. Check the visible result before retrying.",
+                    InvalidDataException => "The profile or its responses no longer match Studio. Check the installed version.",
+                    IOException or UnauthorizedAccessException => "Cannot read the profile or its worker output. Check access to the private installation.",
+                    _ => "Could not start or keep control of this window. Check for another active attempt."
+                };
+            }
+            finally
+            {
+                elapsed.Stop();
+                RefreshZones(true);
+                var reading = operation.Reading;
+                signal.Text = $"Session ended   ·   {clock.Elapsed.TotalSeconds:0.0}s";
+                stop.Content = "Stop";
+                if (run.IsCancellationRequested)
+                {
+                    terminal = OperationalEvent.GameXStopped;
+                    final = "Stopped. Check the game before starting another attempt.";
+                }
+                if (reading?.Kind == PracticeRecord.Evidence.Reading) timing.Text = "Last seen during battle · No final score.";
+                else if (reading == null && action == GameXAction.Play) timing.Text = "No score confirmed.";
+                else if (reading == null) timing.Text = $"{clock.Elapsed.TotalSeconds:0.0} s elapsed · " +
+                    (input ? "Control released." : "No input sent.");
+                if (village && record.SupportStatus.Length > 0) timing.Text += "\n" + record.SupportStatus;
+                if (terminal != OperationalEvent.GameXFinished)
+                {
+                    if (lastScreen == null) screen.Text = "Check stopped";
+                    if (lastScreen == "field" && !fullMap) steps.Text = final;
+                    else if (lastScreen == null) steps.Text = "No field reading.";
+                    if (!hasPlan && action is (GameXAction.Plan or GameXAction.Play)) plan.Text = "No strategy selected.";
+                    if (reading == null && (!village || !outcome.Text.Contains("%")))
+                        outcome.Text = run.IsCancellationRequested ? "Stopped" : village ? "Control released" : "Could not continue";
+                    if (fullMap || lastScreen != "field") summary.Text = string.IsNullOrEmpty(summary.Text) ? final :
+                        summary.Text + Environment.NewLine + final;
+                }
+                try
+                {
+                    owner.Settle(operation, issue);
+                    if (record != null)
+                    {
+                        record.Save(VillageRecord.Location, run.IsCancellationRequested ? 5 : issue);
+                        RefreshVillageLog();
+                    }
+                    if (reading != null) Results();
+                    if (attempt != null)
+                    {
+                        ShowAttempts();
+                        if (!attempt.Final) final += $"  ·  GX-{attempt.Failure:00}  ·  {attempt.Last}";
+                    }
+                }
+                catch (Exception ex) when (BrowserCheckError(ex))
+                {
+                    recoverScan = false;
+                    final += " Could not verify the local receipt. Do not retry until you check the result.";
+                    ShowAttempts();
+                }
+                if (forecast != null)
+                {
+                    forecast.Finish(reading, run.IsCancellationRequested || issue != 0);
+                    earlier.Text = forecast.Text;
+                }
+                presentation.End(run.IsCancellationRequested, settledScore || reading?.Kind == PracticeRecord.Evidence.Final,
+                    terminal == OperationalEvent.GameXFinished);
+                display?.Present(presentation);
+                state.Text = final;
+                Note(final);
+                studio.logs.Record(terminal, id, clock.ElapsedMilliseconds);
+                Buttons();
+            }
+            // Settle and release the private reader first. Never carry input
+            // authority, a Bridge request or a result into the read-only scan.
+            if (recoverScan && action == GameXAction.Check && !run.IsCancellationRequested &&
+                studio.WindowState != WindowState.Minimized && operation.Profile == profile &&
+                ReferenceEquals(windows.SelectedItem, source)) Scout(requested);
+        }
+    }
+
+    // A non-interactive sketch. Display cells are deliberately much coarser
+    // than capture pixels. Only the private controller can select actual sites.
+    sealed class PracticeMap : FrameworkElement
+    {
+        int[][] rows;
+        FieldStudy.Adjustment split;
+        internal int[][] Rows => rows;
+        internal bool Edge = true, Targets = true, Entries = true;
+        internal IReadOnlyList<VillageContract.Area> Zones = Array.Empty<VillageContract.Area>();
+        internal void ShowPlan(FieldStudy.Adjustment value)
+        {
+            Show(value.Map);
+            split = value;
+        }
+
+        internal void Show(int[][] value)
+        {
+            split = null;
+            rows = value;
+            Visibility = rows == null ? Visibility.Collapsed : Visibility.Visible;
+            InvalidateVisual();
+        }
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);
+            Brush Get(string key) => (Brush)FindResource(key);
+            dc.DrawRoundedRectangle(Get("SurfaceInset"), null, new Rect(0, 0, Width, Height), 10, 10);
+            var active = Get("Accent2");
+            var point = Get("Text");
+            var mark = new Pen(point, 1.5);
+            var faint = Get("Sub");
+            var edge = new SolidColorBrush(Color.FromRgb(237, 86, 87));
+            for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 30; x++)
+            {
+                double a = 5.5 + 11 * x, b = 5.5 + 11 * y;
+                var center = new Point(a, b);
+                bool Has(int k) => rows != null && (rows[y][k] & 1 << x) != 0;
+                if (Edge && Has(1)) dc.DrawRoundedRectangle(edge, null, new Rect(a - 4.5, b - 2, 9, 4), 2, 2);
+                if (Targets && Has(2))
+                {
+                    dc.DrawLine(mark, new Point(a - 3.5, b), new Point(a + 3.5, b));
+                    dc.DrawLine(mark, new Point(a, b - 3.5), new Point(a, b + 3.5));
+                }
+                if (Entries && Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
+                else if ((!Edge || !Has(1)) && (!Targets || !Has(2))) dc.DrawEllipse(faint, null, center, .45, .45);
+            }
+            // Use the same normalized origin and scale as the map bins.
+            // At unknown zoom leave the ring off and keep the timer visible.
+            if (rows != null && Zones.Count != 0 && split == null)
+            {
+                dc.PushClip(new RectangleGeometry(new Rect(0, 0, Width, Height)));
+                foreach (var zone in Zones)
+                {
+                    if (zone.Radius == 0 || zone.Seconds(Stopwatch.GetTimestamp()) <= 0) continue;
+                    const double scale = 11.0 / 25;
+                    double radius = scale * zone.Radius;
+                    var center = new Point((zone.X - 100) * scale, (zone.Y - 40) * scale);
+                    var color = zone.Role == 3 ? Color.FromRgb(215, 128, 255) : Color.FromRgb(255, 202, 71);
+                    var ring = new SolidColorBrush(color);
+                    var line = new Pen(ring, 1.8) { DashStyle = DashStyles.Dash };
+                    dc.DrawEllipse(new SolidColorBrush(color) { Opacity = 0.18 }, line, center, radius, 0.75 * radius);
+                    dc.DrawEllipse(ring, null, center, 2.4, 2.4);
+                }
+                dc.Pop();
+            }
+            if (!Entries || split == null) return;
+            var font = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+            var border = new Pen(active, 1);
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            for (int i = 0; i < split.cells.Length && split.cells[i] != 0; i++)
+            {
+                int cell = split.cells[i] - 1;
+                double x = 5.5 + 11 * (cell % 30), y = 5.5 + 11 * (cell / 30);
+                var number = new FormattedText(split.groups[i].ToString(CultureInfo.InvariantCulture),
+                    CultureInfo.InvariantCulture, FlowDirection.LeftToRight, font, 11, point, dpi);
+                double w = Math.Max(18, number.Width + 8);
+                double left = Math.Max(1, Math.Min(Width - w - 1, x - w / 2));
+                double top = y > 25 ? y - 24 : y + 7;
+                dc.DrawRoundedRectangle(Get("SurfaceInset"), border, new Rect(left, top, w, 17), 5, 5);
+                dc.DrawText(number, new Point(left + (w - number.Width) / 2, top + (17 - number.Height) / 2));
+            }
+        }
+    }
+}

@@ -13,6 +13,7 @@ public sealed partial class StudioWindow
     readonly TextBlock queueNotice = new(), inspectorTitle = new(), inspectorStatus = new(), inspectorEvidence = new();
     readonly TextBlock queueEmpty = new();
     readonly ListBox queueList = new();
+    readonly WrapPanel queueFilters = new();
     string queueFilter = "All";
     TextBox queueSearch;
     Button approveTask, cancelTask, openTaskReport, nextTaskStep;
@@ -42,20 +43,13 @@ public sealed partial class StudioWindow
         queueSearch.TextChanged += (_, _) => FilterQueue();
         Space(controls, Detail("Search by workflow or status", 12), 11);
         Space(controls, queueSearch, 5);
-        var filters = new WrapPanel();
         foreach (string value in new[] { "All", "Awaiting approval", "In progress", "Verified", "History" })
         {
-            var button = LivingButton(value, () =>
-            {
-                queueFilter = value;
-                foreach (Button item in filters.Children)
-                    item.SetResourceReference(StyleProperty, (string)item.Content == value ? "LivingPrimary" : "LivingButton");
-                FilterQueue();
-            }, value == "All");
+            var button = LivingButton(value, () => SetQueueFilter(value), value == "All");
             button.Margin = new Thickness(0,0,6,6);
-            filters.Children.Add(button);
+            queueFilters.Children.Add(button);
         }
-        Space(controls, filters, 9);
+        Space(controls, queueFilters, 9);
         DockPanel.SetDock(controls, Dock.Top);
         queue.Children.Add(controls);
         var listArea = new Grid { Margin = new Thickness(0,7,0,0) };
@@ -110,6 +104,30 @@ public sealed partial class StudioWindow
         Grid.SetColumn(right,2);
         queueWorkspace.Children.Add(right);
         FilterQueue();
+    }
+
+    void SetQueueFilter(string value)
+    {
+        queueFilter = value;
+        foreach (Button item in queueFilters.Children)
+            item.SetResourceReference(StyleProperty, (string)item.Content == value ? "LivingPrimary" : "LivingButton");
+        FilterQueue();
+    }
+
+    void OpenQueueFromOverview(bool review)
+    {
+        SelectPage(QueuePage);
+        queueSearch.Clear();
+        bool awaiting = latest.Any(row => row.Status == "Awaiting approval");
+        SetQueueFilter(!review ? "All" : awaiting ? "Awaiting approval" : "History");
+        if (review && queueList.Items.Count != 0)
+        {
+            queueList.SelectedIndex = 0;
+            queueList.ScrollIntoView(queueList.SelectedItem);
+        }
+        else if (review) queueEmpty.Text = "No pending approvals or completed tasks yet.";
+        if (review && queueList.SelectedItem != null) queueList.Focus();
+        else queueSearch.Focus();
     }
 
     void SendQueue(string command)
@@ -167,24 +185,30 @@ public sealed partial class StudioWindow
             ("Overview", () => SelectPage(OverviewPage)), ("Agent", () => SelectPage(0)), ("Queue & History", () => SelectPage(QueuePage)),
             ("Run Agent Demo", () => RunWorkflow("demo")), ("Verify a Handoff Folder", () => RunWorkflow("handoff")),
             ("Rename Extensions", () => RunWorkflow("rename")), ("Compose Text", () => RunWorkflow("compose")),
-            ("Skill Flow", () => SelectPage(SkillsPage)), ("Diagnostics", () => SelectPage(2)), ("Logs", () => SelectPage(LogsPage)), ("Appearance", () => SelectPage(6))
+            ("Project Oracle", () => SelectPage(OraclePage)),
+            (StrategyGamesTitle, () => SelectPage(GameXPage)),
+            ("Skill Flow", () => SelectPage(SkillsPage)), ("File Intelligence", () => SelectPage(FileIntelligencePage)), ("Diagnostics", () => SelectPage(2)), ("Logs", () => SelectPage(LogsPage)), ("Appearance", () => SelectPage(6))
         };
         var form = new DockPanel { Margin = new Thickness(14) };
         var search = new TextBox { MinHeight = 37 };
         search.SetResourceReference(StyleProperty,"LivingInput");
         AutomationProperties.SetName(search,"Search commands");
         var results = new ListBox { DisplayMemberPath = "Name" };
-        var commands = entries.Select(item => new { item.Name, item.Invoke }).ToArray();
+        var commands = entries.Where(item => (item.Name != "File Intelligence" || actions?.FileIndex != null) &&
+                (item.Name != StrategyGamesTitle || gameXInstalled))
+            .Select(item => new { item.Name, item.Invoke }).ToArray();
+        bool Match(string name) => name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0 ||
+            name == StrategyGamesTitle && IsStrategyGamesRequest(search.Text);
         void Update()
         {
-            results.ItemsSource = commands.Where(item => item.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+            results.ItemsSource = commands.Where(item => Match(item.Name)).ToArray();
             results.SelectedIndex = results.Items.Count == 0 ? -1 : 0;
         }
         void Run()
         {
             int index = results.SelectedIndex;
             if (index < 0) return;
-            var selection = commands.Where(item => item.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0).ElementAt(index);
+            var selection = commands.Where(item => Match(item.Name)).ElementAt(index);
             palette.Close();
             selection.Invoke();
         }

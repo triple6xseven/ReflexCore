@@ -230,7 +230,20 @@ try{
     $script:freshCamera=$true
     function Read-InlineActor {if($script:freshCamera){return $snapshot}}
     if((Read-InlineDevState $snapshot $scope).pid){throw 'Camera evidence admitted a process without its current client witness.'}
+    [void][IO.Directory]::CreateDirectory($witness)
+    try{
+        if((Read-InlineDevState $snapshot $scope).pid -or $script:devSpectator.pid){throw 'A directory is not a client witness.'}
+    }finally{[IO.Directory]::Delete($witness)}
     [IO.File]::WriteAllText($witness,'local-client')
+    [IO.File]::SetLastWriteTimeUtc($witness,[DateTime]::UtcNow.AddMinutes(2))
+    if((Read-InlineDevState $snapshot $scope).pid -or $script:devSpectator.pid){throw 'A future client witness was used.'}
+    [IO.File]::SetLastWriteTimeUtc($witness,[DateTime]::UtcNow)
+    $pending=$script:devSpectator
+    $result=Request-InlineDevClose $scope
+    if($spectator.CloseCalls -or $pending.pid -or $result -notlike '*close it yourself*'){
+        throw 'Stop acquired a new process identity instead of releasing an observed one.'
+    }
+    $script:devSpectator=$pending
     if((Read-InlineDevState $snapshot 'different').pid){throw 'Camera crossed the worker session.'}
     $snapshot.teammate_userid='0'
     if((Read-InlineDevState $snapshot $scope).pid){throw 'Camera admitted a missing actor.'}
@@ -276,7 +289,7 @@ try{
     if(!$script:devRunning -or $script:sandboxLaunches -ne 1){throw 'Dev retry started a second spectator.'}
     $spectator.StartTime=$spectator.StartTime.AddMilliseconds(10)
     $script:spectatorEndpoint=$true
-    [IO.File]::WriteAllText($witness,'replacement')
+    [IO.File]::WriteAllText($witness,'local-client')
     if((Read-InlineDevState $snapshot $scope).pid){throw 'A replacement process was admitted as the old spectator.'}
     [void](Request-InlineDevClose $scope)
     if($spectator.CloseCalls -ne 1){throw 'The replacement process was asked to close.'}
@@ -360,7 +373,14 @@ try{
     $bindingBefore='bind F9 fixture_action'
     [IO.File]::WriteAllText($binding,$bindingBefore)
     New-FixtureGame $spectatorImage $dll
-    & (Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1') -SelectSpectator -Client $spectatorImage
+    $workerPath=Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1'
+    foreach($conflict in @(@{Probe=$true},@{ServiceRoot=$Fixture},@{OwnerMatchPerTeam=1},@{OwnerMatchT=1;OwnerMatchCT=2})){
+        $message=try{& $workerPath -SelectSpectator -Client $spectatorImage @conflict}catch{$_.Exception.Message}
+        if($message -notlike '*Choose the spectator client separately*' -or [IO.File]::Exists($spectatorChoice)){
+            throw 'Mixed worker and spectator setup modes must not change the selected client.'
+        }
+    }
+    & $workerPath -SelectSpectator -Client $spectatorImage
     if((Resolve-LobbyClient $private) -ine $steamImage -or (Resolve-LobbyClient $private -Spectator) -ine $spectatorImage -or
        @(Get-ChildItem -LiteralPath $spectatorGame -Filter '*.cfg' -File).Count -ne 1 -or
        [IO.File]::ReadAllText($binding) -cne $bindingBefore){

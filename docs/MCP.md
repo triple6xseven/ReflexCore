@@ -1,5 +1,13 @@
 # Local MCP server
 
+## Read current Studio activity
+
+In Windows Preview 6, enable **MCP** and turn on **Logs → Enable logging** and **Share activity with MCP**. The sharing preference is local and defaults to off. A developer client can call `get_studio_activity` with no arguments. Reconnect older clients to discover the new tool.
+
+The tool returns a fresh time-stamped packet from the verified running Studio process. It contains at most 32 recent event codes since opt-in, the last accepted Delta counts and the last observed Media Hunter queue counts and Batch totals. Batch distinguishes preview from conversion. A passed preview means ready, while a passed conversion means verified. Observation times can be older than the packet. A missing observation means unknown. A closed Studio, disabled sharing or an unverifiable connection returns unavailable. Turning sharing off clears this session's shared observations.
+
+This local read does not start Studio, subscribe to events, run a comparison or start a download. File paths, URLs, names, browser contents, pairing codes and free-form log messages are excluded. Review individual changes in Studio.
+
 The [Windows preview](WINDOWS-DOWNLOADS.md) includes the local MCP server. The [Codex plugin and worktree recovery](CODEX-INTEGRATION.md) are available separately.
 
 The ReflexCore MCP server uses stdio. It reuses the local skill catalog, SQLite movement statistics, and the existing tray queue. The queue supervisor and Rust worker still own execution and verification.
@@ -28,6 +36,19 @@ On current source, exact task lookup examines only the named task in the configu
 
 `list_skills` exposes the executable workflow separately from the experimental movement catalog. It distinguishes missing memory from an empty replay history and groups retained handoff receipts by verified, cancelled, interrupted and other unverified outcomes. The optional `data/settings/mcp-memory-root.txt` selects another local ReflexCore installation for read-only SQLite access. Values and paths stay local. The bridge does not add a trainer or share observations between incompatible workflows.
 
+## One private practice
+
+This development feature requires an enrolled Game X profile, a current developer MCP client and **Studio → Runtime → Strategy Games**. Preview 6 does not include it. Turn on MCP. Activity sharing and logging are optional.
+
+1. Select the authorized window and exercise. **Auto-detect** recognizes a supported field or finds a supported practice. Choose **Allow Bridge once** and release the controls.
+2. Send `submit_practice` with the exact two arguments displayed in Studio. The shape is `{"request_id":"<one-time ID from Studio>","exercise":"auto"}`. Studio can also issue `"1"` or `"2"` for a selected exercise. One permission lasts 90 seconds. It binds one attempt with native planning and a seven-minute limit.
+3. If you used **Copy request**, switched windows or moved the mouse, wait for `pending_approval`, return to Studio and choose **Start request**. Otherwise the foreground Studio can accept directly. Keep the page visible. The client can exit after acceptance.
+4. Later, call `get_task_result` with the returned `task_id` (`practice-` followed by the request ID). To stop, use `cancel_task` with that ID or **Stop** in Studio. Leaving the page or minimizing Studio stops control. An accepted cancellation request may still be settling.
+
+An identical retry returns the existing state. A changed exercise conflicts. If the reply was lost, check the same ID before considering any new action. Reopen Strategy Games to reconnect. An expired or forgotten ID cannot start work. A damaged or incomplete settlement cannot prove a result. Only a verified final includes stars and damage. An in-battle reading remains provisional. Unmeasured assistance stays unknown.
+
+The client has no permission to set a window handle, supply an endpoint, run a script, send keys, provide coordinates or approve its own request. Practice uses a separate typed message on Studio's local, current-user pipe transport. The activity reader remains passive. No persistent service is installed.
+
 ## Local Codex plugin
 
 The source checkout includes the ReflexCore plugin catalog. It carries release-check, offline-lab-evidence, reflex-continue, reflex-resume, and reflex-validate. The Windows app package does not install this Codex plugin. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
@@ -51,6 +72,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tasks\Test-Handoff.ps1
 ```
 
 The fixture covers stdio initialization, tool discovery, the off switch, scope rejection, saved presets, approval, edited-checklist rejection, independent report readback, typed receipts, cancellation before execution and rejection of foreign lab summaries. Its inert panel checks the 101st task, contended access, conflicting names, a pending-to-running move and cancellation against the retained on-disk receipt without pumping the tray.
+
+If the MCP launcher lives outside the runtime folder, add `-CompareMcpReaders $launcherRoot` to the test command. Set `$launcherRoot` to the full local directory containing the launcher’s `tools` folder. This option compares the MCP entry script and all three C# sources it compiles against the checkout under test. A mismatch stops the test before any fixture runs. The test only reads the specified folder.
+
+After a launcher update, connect a new MCP process and verify the project list and exact task lookup. A running process may have loaded the previous reader. File equality does not prove which version is in memory. The comparison does not cover developer permissions, project mappings or account state.
 
 For the owned combat fixture, use list_combat_runs for discovery, get_combat_run for a diagnosis by run ID, and compare_combat_runs for compatible pairs. The returned evidence separates command delivery, primary attack, discharge, and damage. See [the fixture and reproduction commands](CS16-BENCHMARK.md#offline-combat-fixture).
 

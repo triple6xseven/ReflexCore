@@ -32,13 +32,14 @@ function Put-Json([string]$path,[object]$value){
  }finally{if(Test-Path $tmp){Remove-Item -LiteralPath $tmp -Force}}
 }
 . (Join-Path $PSScriptRoot 'ReflexCore-NeuralReservation.ps1')
-function Api([string]$method,[string]$path,[object]$body=$null,[int]$seconds=30){
+function Api([string]$method,[string]$path,[object]$body=$null,[int]$seconds=30,$admission=$null){
  Add-Type -AssemblyName System.Net.Http
  $handler=New-Object System.Net.Http.HttpClientHandler
  $handler.UseProxy=$false
  $handler.AllowAutoRedirect=$false
  $client=[System.Net.Http.HttpClient]::new($handler)
  $client.Timeout=[TimeSpan]::FromSeconds($seconds)
+ $client.MaxResponseContentBufferSize=if($admission){32768}else{524288}
  $response=$null
  try{
   $uri=$api+$path
@@ -49,6 +50,11 @@ function Api([string]$method,[string]$path,[object]$body=$null,[int]$seconds=30)
    try{$response=$client.PostAsync($uri,$content).GetAwaiter().GetResult()}finally{$content.Dispose()}
   }
   if(-not $response.IsSuccessStatusCode){throw ('Ollama HTTP '+[int]$response.StatusCode)}
+  if($admission){
+   if([int]$response.StatusCode -ne 200){throw 'Provider completion unavailable.'}
+   $raw=$response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+   Write-ConsoleCompletion $admission $raw
+  }
   $s=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
   if($s.Length -gt 524288){throw 'Ollama metadata response exceeded limit'}
   $parsed=$s | ConvertFrom-Json -ErrorAction Stop
@@ -80,8 +86,8 @@ function Lease-Refresh-Needed([DateTime]$expires,[DateTime]$deadline,[DateTime]$
  # Reassert only if another client shortened Ollama's independent keep_alive.
  return (($deadline-$now).TotalSeconds -gt 18 -and ($expires-$now).TotalSeconds -lt 16)
 }
-function Generate([string]$name,$keepAlive,[int]$seconds){
- $reply=Api 'POST' '/api/generate' @{model=$name;prompt='';stream=$false;keep_alive=$keepAlive} $seconds
+function Generate([string]$name,$keepAlive,[int]$seconds,$admission=$null){
+ $reply=Api 'POST' '/api/generate' @{model=$name;prompt='';stream=$false;keep_alive=$keepAlive} $seconds $admission
  if($reply.done -isnot [bool] -or !$reply.done -or $reply.model -cne $name){
   throw 'Provider completion unconfirmed.'
  }
@@ -213,7 +219,7 @@ function Watch-Once {
   $reservation=Start-NeuralReservation 'console' $name
   Assert-NotStopped $name
   $providerKnown=$false
-  Generate $name $keepAlive 60
+  Generate $name $keepAlive 60 $reservation
   $providerKnown=$true
   if($keepAlive -eq 0){
    Clear-Lease $LeaseId
@@ -292,7 +298,7 @@ if($Action -eq 'Load'){
   $reservation=Start-NeuralReservation 'console' $Model
   Assert-NotStopped $Model
   $providerKnown=$false
-  Generate $Model ('{0}m' -f $Minutes) 180
+  Generate $Model ('{0}m' -f $Minutes) 180 $reservation
   $providerKnown=$true
   $confirmed=$false
   for($attempt=0;$attempt -lt 3;$attempt++){

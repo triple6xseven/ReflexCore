@@ -73,6 +73,9 @@ fn safe_name(name: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || "<>:\"|?*".contains(c))
 }
+pub(crate) fn index_name(name: &str) -> bool {
+    safe_name(name) && !name.contains(['\\', '/'])
+}
 pub(super) fn relative(s: &str) -> io::Result<PathBuf> {
     if s.len() > 1024 || !s.split(['/', '\\']).all(safe_name) {
         return Err(invalid());
@@ -222,12 +225,26 @@ impl Directory {
         mark_for_removal(&handle)
     }
 
-    pub(crate) fn require_ntfs(&self)->io::Result<()> {
+    pub(crate) fn is_ntfs(&self) -> io::Result<bool> {
         use windows::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
-        let mut name=[0u16;32];
-        let dir=self._pins.last().ok_or_else(invalid)?;
-        unsafe {GetVolumeInformationByHandleW(HANDLE(dir.as_raw_handle()),None,None,None,None,Some(&mut name))}.map_err(|_|invalid())?;
-        if !name.starts_with(&[78,84,70,83,0]) { return Err(invalid()); }
+        let mut name = [0u16; 32];
+        let dir = HANDLE(self.index_handle()?.as_raw_handle());
+        unsafe { GetVolumeInformationByHandleW(dir, None, None, None, None, Some(&mut name)) }
+            .map_err(io::Error::from)?;
+        Ok(name.starts_with(&[78, 84, 70, 83, 0]))
+    }
+    pub(crate) fn require_ntfs(&self) -> io::Result<()> {
+        self.is_ntfs()?.then_some(()).ok_or_else(invalid)
+    }
+    pub(crate) fn index_handle(&self) -> io::Result<&File> {
+        self._pins.last().ok_or_else(invalid)
+    }
+    pub(crate) fn check_index_path(&self, excluded_attributes: u32) -> io::Result<()> {
+        for pin in &self._pins {
+            if pin.metadata()?.file_attributes() & excluded_attributes != 0 {
+                return Err(invalid());
+            }
+        }
         Ok(())
     }
     pub fn physical(&self) -> io::Result<PathBuf> {
@@ -258,7 +275,7 @@ impl Directory {
         Ok(dir)
     }
 }
-fn open_directory(path: &Path, protect_rename: bool) -> io::Result<File> {
+pub(crate) fn open_directory(path: &Path, protect_rename: bool) -> io::Result<File> {
     use windows::Win32::Storage::FileSystem::FILE_LIST_DIRECTORY;
     let file = if protect_rename {
         OpenOptions::new()
@@ -305,6 +322,12 @@ pub(super) fn target(path: &Path) -> io::Result<(Directory, PathBuf)> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FileIdentity(u64, [u8; 16]);
 
+impl FileIdentity {
+    pub(crate) fn parts(self) -> (u64, [u8; 16]) {
+        (self.0, self.1)
+    }
+}
+
 pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
     if !file.metadata()?.is_file() {
         return Err(invalid());
@@ -312,7 +335,7 @@ pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
     object_identity(file)
 }
 
-fn object_identity(file: &File) -> io::Result<FileIdentity> {
+pub(crate) fn object_identity(file: &File) -> io::Result<FileIdentity> {
     let mut info = FILE_ID_INFO::default();
     unsafe {
         GetFileInformationByHandleEx(
@@ -366,24 +389,61 @@ pub(crate) struct StagedFile {
 
 impl StagedFile {
     pub(crate) fn create(path: PathBuf) -> io::Result<Self> {
-        let file = OpenOptions::new()
-            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based rename.
+        let file = Self::open_new(&path, 0)?;
+        Ok(Self { file, path, published: false })
+    }
+
+    pub(crate) fn temporary(path: &Path) -> io::Result<File> {
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+        Self::open_new(path, FILE_FLAG_DELETE_ON_CLOSE.0)
+    }
+
+    fn open_new(path: &Path, flags: u32) -> io::Result<File> {
+        OpenOptions::new()
+            .custom_flags(flags)
+            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based publication.
             .read(true)
             .write(true)
             .create_new(true)
             .share_mode(1)
-            .open(&path)?;
-        Ok(Self { file, path, published: false })
+            .open(path)
     }
 
     pub(crate) fn publish(&mut self, output: &Path) -> io::Result<()> {
-        let name: Vec<_> = output.as_os_str().encode_wide().collect();
+        self.rename_open_file(output, false)
+    }
+
+    /// Only fixed adjacent private records can be replaced. No operation
+    /// accepts an arbitrary replacement target from a caller.
+    pub(crate) fn commit_media_history(&mut self) -> io::Result<()> {
+        self.rename_open_file(&self.path.with_file_name("queue.bin"), true)
+    }
+
+    pub(crate) fn commit_subject_cache(&mut self, replacing: bool) -> io::Result<()> {
+        self.rename_open_file(&self.path.with_file_name("subject-cache.bin"), replacing)
+    }
+
+    fn rename_open_file(&mut self, output: &Path, replace: bool) -> io::Result<()> {
+        let mut name: Vec<_> = output.as_os_str().encode_wide().collect();
+        // FileRenameInfo still applies MAX_PATH to an ordinary DOS name.
+        // Rebuild only a validated local path in the stage's own directory.
+        // Never take a device path or a verbatim name from the caller.
+        let _pin;
+        if name.len() >= 260 {
+            let (parent, normal) = target(output)?;
+            if self.path.parent() != Some(&parent.path) {
+                return Err(invalid());
+            }
+            _pin = parent;
+            name = r"\\?\".encode_utf16().chain(normal.as_os_str().encode_wide()).collect();
+        }
         let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
         let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
         let record = words.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-        // Aligned zeroed storage leaves ReplaceIfExists false. The flexible
+        // Only internal media records allow replacement. The flexible
         // UTF-16 name stays inside the allocation until the system call returns.
         unsafe {
+            (*record).Anonymous.ReplaceIfExists = replace;
             (*record).FileNameLength = (name.len() * 2) as u32;
             std::ptr::copy_nonoverlapping(
                 name.as_ptr(),

@@ -308,29 +308,17 @@ bool:known_enemy(id,CsTeams:team,actor=0)
     return (other==CS_TEAM_T || other==CS_TEAM_CT) && other!=team;
 }
 
+#include "reflexcore_lobby_contact.inc"
+
 select_contact(const scope[ActorCueScope],CsTeams:team,const Float:eye[3],Float:now)
 {
     new actor=scope[cue_slot];
-    new trace=create_tr2(), Float:point[3], Float:selected_point[3], Float:best=99999.0;
-    new selected, selected_userid, selected_life;
-    for(new id=1;id<=get_maxplayers();id++){
-        if(!known_enemy(id,team,actor)) continue;
-        new userid=get_user_userid(id),life=g_player_life[id];
-        if(userid<=0) continue;
-        pev(id,pev_origin,point);
-        new Float:dist=get_distance_f(eye,point);
-        new bool:previous=contact_matches(scope,id,userid,life);
-        if(dist>2048.0) continue;
-        new Float:yaw=floatatan2(point[1]-eye[1],point[0]-eye[0],degrees);
-        if(floatabs(angle_delta(yaw,g_yaw[actor]))>(previous ? 105.0 : 80.0)) continue;
-        if(!visible_body(id,eye,point,trace,actor) || get_user_userid(id)!=userid || g_player_life[id]!=life) continue;
-        new Float:score=dist*(previous ? 0.60 : 1.0);
-        if(score<best){
-            best=score;selected=id;
-            selected_userid=userid;selected_life=life;
-            copy_point(selected_point,point);
-        }
-    }
+    new trace=create_tr2(), bool:retained, Float:selected_point[3];
+    new selected=select_visible_contact(actor,team,eye,g_yaw[actor],trace,selected_point,retained,true,
+        g_actor_contact[actor][contact_target],g_actor_contact[actor][contact_target_userid],
+        g_actor_contact[actor][contact_target_life]);
+    new selected_userid=selected ? get_user_userid(selected) : 0;
+    new selected_life=selected ? g_player_life[selected] : 0;
     free_tr2(trace);
     new change=update_visible_contact(scope,selected,selected_userid,selected_life,selected_point,now);
     if(change==contact_rejected) return;
@@ -816,17 +804,16 @@ tick_actor(actor)
     if(pev_valid(active_item)==2 && cs_get_weapon_id(active_item)==weapon) clip=cs_get_weapon_ammo(active_item);
     else active_item=0;
     if(weapon!=g_last_weapon[actor]){g_last_weapon[actor]=weapon;g_burst[actor]=0;g_shot_at[actor]=now+0.16;}
-    new bool:combat=false, bool:aim_eligible=false;
     new trace=create_tr2();
     new Float:seen_at=g_actor_contact[actor][contact_observed_at];
-    if(current_contact && seen_at<=now && now-seen_at<0.26){
-        combat=visible_body(contact,eye,target,trace,actor);
-        aim_eligible=combat;
-        if(combat && g_precision[actor]){
-            new Float:head[3];
-            aim_eligible=visible_head(actor,contact,eye,head,trace);
-            if(aim_eligible) copy_point(target,head);
-        }
+    new bool:combat=current_contact && revalidate_visible_contact(actor,team,contact,
+        g_actor_contact[actor][contact_target_userid],g_actor_contact[actor][contact_target_life],
+        eye,target,trace,seen_at,now,0.26);
+    new bool:aim_eligible=combat;
+    if(combat && g_precision[actor]){
+        new Float:head[3];
+        aim_eligible=visible_head(actor,contact,eye,head,trace);
+        if(aim_eligible) copy_point(target,head);
     }
     if(combat && g_precision[actor] && !aim_eligible){
         if(g_precision_lost_at[actor]==0.0) g_precision_lost_at[actor]=now;
@@ -859,16 +846,10 @@ tick_actor(actor)
     }else copy(g_camera_intent[actor],charsmax(g_camera_intent[]),"idle");
     if(!combat && watch_point) copy_point(target,g_look_point[actor]);
     if(combat || watch_point){
-        new Float:dx=target[0]-eye[0],Float:dy=target[1]-eye[1];
-        new Float:horizontal=floatsqroot(dx*dx+dy*dy);
-        if(horizontal>=8.0){
-            desired_yaw=floatatan2(dy,dx,degrees);
-            desired_pitch=floatclamp(-floatatan2(target[2]-eye[2],horizontal,degrees),-67.0,67.0);
-            if(combat){
-                pev(actor,pev_punchangle,punch);
-                desired_pitch-=punch[0];
-                desired_yaw-=punch[1];
-            }
+        if(lobby_target_view(eye,target,desired_pitch,desired_yaw,true) && combat){
+            pev(actor,pev_punchangle,punch);
+            desired_pitch-=punch[0];
+            desired_yaw-=punch[1];
         }
     }
     g_yaw[actor]=turn_axis(g_yaw[actor],desired_yaw,g_yaw_velocity[actor],dt,combat && !g_precision[actor] ? 595.0 : 360.0);

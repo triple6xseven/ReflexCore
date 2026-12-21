@@ -23,6 +23,14 @@ pub(crate) enum Fault {
     Infrastructure,
 }
 impl Fault {
+    pub(crate) fn outcome(self) -> &'static str {
+        match self {
+            Self::Cancelled | Self::CancelledUnknown => "cancelled",
+            Self::EffectUnknown => "unverified",
+            _ => "failed",
+        }
+    }
+
     pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Cancelled => "operator_cancelled",
@@ -117,35 +125,46 @@ pub(crate) fn check_cancel() -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn write_receipt(run: &str, fault: Option<Fault>, verified: bool) -> Result<()> {
-    write_goal_receipt(run, fault, verified, None)
+pub(crate) fn fault_of<T>(result: &Result<T>) -> Option<Fault> {
+    result.as_ref().err().map(|error| {
+        error.downcast_ref::<Fault>().copied().unwrap_or(Fault::Infrastructure)
+    })
 }
 
-pub(crate) fn write_goal_receipt(run: &str, fault: Option<Fault>, verified: bool,
-    evidence: Option<&crate::skill_registry::saved_text::Evidence<'_>>) -> Result<()> {
-    let Some(id) = task_id() else { return Ok(()) };
-    let outcome = match fault {
-        Some(Fault::Cancelled | Fault::CancelledUnknown) => "cancelled",
-        Some(Fault::EffectUnknown) => "unverified",
-        Some(_) => "failed",
-        None => {
-            if verified {
-                "verified"
-            } else {
-                "unverified"
-            }
+// A storage failure blocks success. It must not turn a known cancellation
+// or uncertain effect into an unrelated error that invites a new attempt.
+pub(crate) fn with_evidence<T>(
+    result: Result<T>,
+    recorded: Result<()>,
+    label: &'static str,
+) -> Result<T> {
+    if let Err(error) = recorded {
+        if result.is_ok() {
+            return Err(error);
         }
-    };
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "[ReflexCore] {label} unavailable.");
+    }
+    result
+}
+
+pub(crate) fn write_goal_receipt<T>(
+    run: &str,
+    result: &Result<T>,
+    evidence: Option<&crate::skill_registry::saved_text::Evidence<'_>>,
+) -> Result<()> {
+    let Some(id) = task_id() else { return Ok(()) };
+    let fault = fault_of(result);
     let verification = match fault {
         Some(Fault::VerificationFailed) => "failed",
         Some(Fault::EffectUnknown | Fault::CancelledUnknown) => "unknown",
-        None if verified => "verified",
+        None => "verified",
         _ => "not_confirmed",
     };
     let mut document = serde_json::json!({
         "schema": "reflexcore.task.receipt.v1", "task_id": id, "run_id": run,
-        "stage": "goal", "outcome": outcome, "verification": verification,
-        "reason": fault.map(Fault::code).unwrap_or(if verified { "verified_goal" } else { "no_effect_evidence" })
+        "stage": "goal", "outcome": fault.map_or("verified", Fault::outcome),
+        "verification": verification, "reason": fault.map_or("verified_goal", Fault::code)
     });
     if let Some(evidence) = evidence {
         document["skill"] = serde_json::to_value(evidence)?;

@@ -1,0 +1,96 @@
+{
+  "schema": "reflexcore.oracle.strategy_study.v1",
+  "environment": "Game X",
+  "platform": "Windows",
+  "study_design": "Three selected, successful lab runs across development builds, plus a screen rejection. Not a consecutive trial or a win-rate estimate.",
+  "public_adapter": false,
+  "public_installer": false,
+  "eligible_layout_families_for_generalization": 0,
+  "calibrated_exercises": 2,
+  "measurement": {
+    "candidate": "One set of one to three admissible entry points in a single view",
+    "native_us": "Native field interpretation and ranking after frame read",
+    "excludes": [
+      "worker startup",
+      "window capture",
+      "OCR",
+      "model request",
+      "dispatch",
+      "game time"
+    ],
+    "terminal": "Star and damage reading accepted by the local result protocol",
+    "model_time_included_in_native": false
+  },
+  "observations": [
+    {
+      "exercise": "air",
+      "entry": "Studio replay",
+      "revision": "442108710cde80f4342d574f1b495b1ed486bcf3",
+      "controller": "0007",
+      "decision": "native",
+      "candidates": 721,
+      "native_us": 31943,
+      "selected_groups": 3,
+      "changes_observed": 59,
+      "stars": 3,
+      "damage_percent": 100,
+      "worker_observation_ms": 87337
+    },
+    {
+      "exercise": "ground",
+      "entry": "Studio",
+      "revision": "6ceb1da02e05c4ade279e268c7068ff334b66517",
+      "controller": "0008",
+      "decision": "native",
+      "candidates": 981,
+      "native_us": 16724,
+      "route_costs": [
+        338,
+        386,
+        449
+      ],
+      "selected_groups": 1,
+      "changes_observed": 26,
+      "stars": 3,
+      "damage_percent": 100,
+      "studio_attempt_ms": 207594
+    },
+    {
+      "exercise": "air",
+      "entry": "private controller",
+      "decision": "local model from native alternatives",
+      "candidates": 1175,
+      "native_us": 117036,
+      "recheck_us": 113804,
+      "model_request_ms": 12119,
+      "selected_groups": 2,
+      "changes_observed": 59,
+      "stars": 3,
+      "damage_percent": 100,
+      "controller_elapsed_ms": 115647
+    }
+  ],
+  "other_evidence": {
+    "stopped_before_planning": {
+      "revision": "83d5aba2c485f485311a647eca18ca632b219971",
+      "reason": "GX-03",
+      "studio_attempt_ms": 9367,
+      "candidates": null,
+      "changes_observed": 0,
+      "stars": null,
+      "damage_percent": null
+    },
+    "unlabeled_excerpts": [
+      {
+        "observations": 40,
+        "proposals": 38
+      },
+      {
+        "observations": 19,
+        "proposals": 17
+      }
+    ],
+    "live_attempts_on_unlabeled_excerpts": 0
+  },
+  "interpretation": "The counts measure geometric comparisons. Performance on random layouts is unmeasured. No model weights changed."
+}

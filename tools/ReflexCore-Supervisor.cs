@@ -13,7 +13,7 @@ using Microsoft.Win32.SafeHandles;
 namespace ReflexCore.Bridge
 {
     public enum SupervisorRole { Tray, Studio }
-    public enum SupervisorCommand { Stop, Exit, Overview, Agent, Models, Diagnostics }
+    public enum SupervisorCommand { Stop, Exit, Overview, Agent, Models, Diagnostics, Shelf }
 
     // The global mutex excludes duplicate UI owners. A private endpoint binds
     // local signals to one role, runtime root, process lifetime and generation.
@@ -26,7 +26,7 @@ namespace ReflexCore.Bridge
         static readonly SupervisorCommand[] TrayCommands = { SupervisorCommand.Stop, SupervisorCommand.Exit };
         static readonly SupervisorCommand[] StudioCommands = {
             SupervisorCommand.Exit, SupervisorCommand.Overview, SupervisorCommand.Agent,
-            SupervisorCommand.Models, SupervisorCommand.Diagnostics
+            SupervisorCommand.Models, SupervisorCommand.Diagnostics, SupervisorCommand.Shelf
         };
         static readonly Encoding Utf8 = new UTF8Encoding(false, true);
 
@@ -103,12 +103,14 @@ namespace ReflexCore.Bridge
             return @"Local\ReflexCore-" + role + "-" + key + "-" + generation.ToString("N") + "-" + command;
         }
 
+        public Guid Generation { get; private set; }
+
         public SupervisorEndpoint(string rootPath, SupervisorRole role)
         {
             var commands = Commands(role);
             string root = Root(rootPath);
             string key = RootKey(root);
-            Guid generation = Guid.NewGuid();
+            Guid generation = Generation = Guid.NewGuid();
             try
             {
                 foreach (var command in commands)
@@ -138,7 +140,7 @@ namespace ReflexCore.Bridge
             }
         }
 
-        static void Publish(string path, string record)
+        internal static void Publish(string path, string record)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -165,6 +167,7 @@ namespace ReflexCore.Bridge
             readonly int processId;
             readonly long processStart;
             readonly Guid generation;
+            public Guid Generation { get { return generation; } }
 
             internal Target(string root, string key, SupervisorRole role, int processId, long processStart, Guid generation)
             {

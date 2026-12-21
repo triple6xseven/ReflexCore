@@ -7,7 +7,11 @@ function Start-NeuralReservation([string]$Owner, [string]$ModelName) {
     $candidate = Join-Path (Split-Path $PSScriptRoot -Parent) 'target/release/reflexcore.exe'
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $candidate
-    $start.Arguments = "neural-campaign shared-pipe $Owner $ModelName"
+    $start.Arguments = if ($Owner -ceq 'console') {
+        "neural-campaign console-pipe $ModelName"
+    } else {
+        "neural-campaign shared-pipe $Owner $ModelName"
+    }
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
@@ -22,6 +26,22 @@ function Start-NeuralReservation([string]$Owner, [string]$ModelName) {
         try { Confirm-NeuralReservation $p; $p.StandardInput.Close() } catch {}
         $p.Dispose()
         throw
+    }
+}
+function Write-ConsoleCompletion($Process, [byte[]]$Response) {
+    # Keep admission while the console checks residency and publishes the lease.
+    # The child independently validates the actual bounded HTTP body before the
+    # script can lose its final pipe acknowledgement. No prompt or reply is saved.
+    if (!$Response -or $Response.Length -gt 32768) { throw 'Invalid console completion size.' }
+    $pipe = $Process.StandardInput.BaseStream
+    $pipe.WriteByte(84)
+    $length = [BitConverter]::GetBytes([int]$Response.Length)
+    $pipe.Write($length, 0, 4)
+    $pipe.Write($Response, 0, $Response.Length)
+    $pipe.Flush()
+    $observed = $Process.StandardOutput.ReadLineAsync()
+    if (!$observed.Wait(5000) -or $observed.Result -cne 'observed') {
+        throw 'Model completion could not be witnessed.'
     }
 }
 function Confirm-NeuralReservation($Process) {

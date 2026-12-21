@@ -128,6 +128,17 @@ try{
  }
  $refresh.Invoke($lobby,@())
  if($log.GetType().GetProperty('Dropped',$flags).GetValue($log) -ne 93){throw 'Repeated packet duplicated event'}
+ $w.ObserveTrayReport('one','queue','queue','t1','')
+ $w.ObserveTrayReport('one','queue','queue','t1','')
+ $w.ObserveTrayReport('one','none','queue','t1','t2')
+ $w.ObserveTrayReport('one','none','queue','t1','t2')
+ $w.ObserveTrayReport('two','none','private-fixture-sentinel','t3','')
+ $w.GetType().GetMethod('RefreshLogs',$flags).Invoke($w,@())
+ (Field logComponent).SelectedItem='Tray'
+ $rows=(Field logList).Items
+ if($rows.Count -ne 3 -or $rows[0].Line -notmatch 'TrayQueueDelayed' -or
+    $rows[1].Line -notmatch 'TrayStatusRetried' -or $rows[2].Line -notmatch 'TrayRecovered' -or
+    ($rows.Line -join '') -match 'private-fixture-sentinel'){throw 'Tray status was duplicated, unfiltered or unsanitized'}
 }finally{
  $workerField.SetValue($lobby,$null)
  $worker.Dispose()

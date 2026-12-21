@@ -51,7 +51,7 @@ The community target is a visibly identified server-side bot installed through c
 
 The local profile seals the selected engine, GameDLL, routes and critical extension files. Studio reports file verification separately from confirming a live listener, loaded modules and a connected client.
 
-The managed HLDS build retains Valve's `hlds_steamgames.vdf` and verifies the x86 Steam runtime libraries from the same source. Setup uses SteamCMD to acquire server files. Studio confirms the engine reaches a live round. If HLDS reports that it could not initialize Steam, open the Steam desktop app and retry. RC-AUD-039 tracks that failure and the shutdown assertion observed after it.
+The managed HLDS build retains Valve's `hlds_steamgames.vdf` and verifies the x86 Steam runtime libraries from the same source. Setup uses SteamCMD to acquire server files. Studio confirms the engine reaches a live round. For the installed local practice workflow, use **Start local teammate → Join Studio server**. [Direct join](CS16-QUICK-START.md#join-directly-when-favorites-does-not-list-the-match) works independently of the server browser.
 
 AMX Mod X 1.10.0.5488 emits CRC mismatch warnings for several gamedata entries on the pinned engine and GameDLL. Their observed CRCs are `E739418A` and `57C8CF95`. The same warning class occurred in working starts and did not block the earlier client join, bot spawn or movement. Those outcomes do not cover every CRC-gated hook. Keep the compatibility checks enabled.
 

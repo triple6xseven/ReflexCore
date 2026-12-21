@@ -1,16 +1,16 @@
+mod inspection;
 use super::*;
-use crate::neural_runtime::{campaign::SharedRequest, ollama};
-use std::{
-    io::BufRead,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    time::Duration,
+use crate::neural_runtime::ollama::{
+    self,
+    managed::{Purpose, Session as LocalSession},
 };
+use crate::skill_registry::semantic::{
+    MAX_COMPARISON_BYTES as MAX_INPUT_BYTES, MAX_ENTRIES, MAX_FILES, MAX_NAME_BYTES,
+};
+use std::{io::BufRead, time::Duration};
 
-const MAX_FILES: usize = 16;
-const MAX_INPUT_BYTES: u64 = 1024 * 1024;
+// Reparse point, offline, recall on open or recall on data access.
+const NON_LOCAL: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
 type AgentResult<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -66,13 +66,26 @@ fn owned_root(path: &Path) -> bool {
 }
 
 fn open_owned_input(boundary: &Path, path: &Path) -> AgentResult<File> {
+    let pin = pin_input(boundary, path)?;
+    let reader = scope::open(path, true, 1)?;
+    if scope::file_identity(&pin)? != scope::file_identity(&reader)? {
+        return Err("file changed before reading content".into());
+    }
+    Ok(reader)
+}
+
+fn pin_input(boundary: &Path, path: &Path) -> AgentResult<File> {
+    use std::os::windows::fs::MetadataExt;
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::{
         Foundation::HANDLE,
         Storage::FileSystem::{FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO},
     };
 
-    let file = scope::open(path, true, 1)?;
+    let file = scope::open(path, false, 1)?;
+    if file.metadata()?.file_attributes() & NON_LOCAL != 0 {
+        return Err("select ordinary local files".into());
+    }
     if !scope::physical(&file)?.starts_with(boundary) {
         return Err("handoff input escaped its owned directory".into());
     }
@@ -154,7 +167,7 @@ fn choose(
     brief: &str,
     candidates: &[Candidate],
     model: &str,
-    port: u16,
+    session: &mut LocalSession,
     deadline: Instant,
     cancelled: impl Fn() -> bool,
 ) -> AgentResult<(Vec<usize>, RequestMetrics)> {
@@ -183,14 +196,26 @@ fn choose(
         },
         "options":{"temperature":0,"num_ctx":1536,"num_predict":80,"num_batch":64}
     }).to_string();
-    let admission = SharedRequest::begin("owned-handoff", model)?;
+    let (selection, metrics) = model_reply(Purpose::Handoff, &body, session, deadline, cancelled)?;
+    Ok((checked_ids(selection, candidates.len())?, metrics))
+}
+
+fn model_reply<T: serde::de::DeserializeOwned>(
+    purpose: Purpose,
+    body: &str,
+    session: &mut LocalSession,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> AgentResult<(T, RequestMetrics)> {
     let mut submission = ollama::Submission::default();
-    let exchange = ollama::generate(&body, port, deadline, |_| cancelled(), &mut submission);
-    admission.close(submission.release_proven())?;
-    let wire = exchange.map_err(|interruption| match interruption {
-        ollama::Interrupted::Cancelled => "local model request stopped",
-        ollama::Interrupted::Timeout => "local model request timed out",
-    })?;
+    let wire = session.request(
+        purpose,
+        body,
+        deadline,
+        &cancelled,
+        || true,
+        &mut submission,
+    )?;
     if !matches!(wire.status, ollama::WireStatus::Ok)
         || !wire.sent
         || submission != ollama::Submission::CompletionReported
@@ -200,9 +225,11 @@ fn choose(
     let identity = wire.metadata.ok_or("local model identity unavailable")?;
     let reply: Completion =
         serde_json::from_str(&wire.reply.ok_or("local model reply unavailable")?)?;
-    let ids = checked_ids(serde_json::from_str(&reply.response)?, candidates.len())?;
+    if cancelled() {
+        return Err("local model request stopped".into());
+    }
     Ok((
-        ids,
+        serde_json::from_str(&reply.response)?,
         RequestMetrics {
             model_digest: identity.digest,
             quantization: identity.quantization,
@@ -225,10 +252,11 @@ struct SuggestionRequest {
 }
 
 fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candidate>> {
+    root.check_index_path(NON_LOCAL)?;
     let mut files = Vec::new();
     for (index, entry) in std::fs::read_dir(&root.path)?.enumerate() {
         cancel()?;
-        if index >= 128 {
+        if index >= MAX_ENTRIES {
             return Err("select a smaller handoff folder".into());
         }
         let entry = entry?;
@@ -239,10 +267,13 @@ fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candida
             .file_name()
             .into_string()
             .map_err(|_| "invalid candidate name")?;
-        if files.len() == MAX_FILES || name.len() > 80 || scope::relative(&name).is_err() {
+        if files.len() == MAX_FILES
+            || name.len() > MAX_NAME_BYTES
+            || scope::relative(&name).is_err()
+        {
             return Err("suggestions support up to sixteen files with short names".into());
         }
-        let file = open_owned_input(boundary, &entry.path())?;
+        let file = pin_input(boundary, &entry.path())?;
         let metadata = file.metadata()?;
         files.push(Candidate {
             name,
@@ -259,9 +290,10 @@ fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candida
 }
 
 // Standard input is a single request line followed by an open pipe owned by Studio.
-// Closing it cancels inference and discards any result. This command never publishes
-// a checklist, starts a queue job, or claims to have interpreted the goal correctly.
-pub(super) fn suggest() -> AgentResult<()> {
+// Closing it withdraws the result. A submitted call drains under its deadline.
+// This command never publishes a checklist or starts a queue job.
+pub(super) fn studio_request(mode: &str) -> AgentResult<()> {
+    let started = SystemTime::now();
     let mut wire = Vec::new();
     io::stdin()
         .lock()
@@ -270,23 +302,33 @@ pub(super) fn suggest() -> AgentResult<()> {
     if wire.len() > 16384 || wire.last() != Some(&b'\n') {
         return Err("invalid checklist suggestion request".into());
     }
+    if matches!(mode, "--preview-inspection" | "--preview-selection") {
+        return inspection::preview(&wire, mode == "--preview-selection");
+    }
+    // A disconnected parent cannot approve a suggestion, even if inference completes.
+    let disconnected = ollama::managed::owner_watch()?;
+    let inspect = matches!(mode, "--inspect-folder" | "--check-folder");
+    let cancelled = || {
+        stopped()
+            || disconnected()
+            || (inspect
+                && crate::skill_registry::composition::check_global_stop_since(started).is_err())
+    };
+    if mode == "--check-folder" {
+        return inspection::check(&wire, cancelled);
+    }
     let request: SuggestionRequest = decode(&wire)?;
     if request.brief.trim().is_empty() || request.brief.len() > 768 {
         return Err("describe the handoff in at most 768 UTF-8 bytes".into());
     }
-    // A disconnected parent cannot approve a suggestion, even if inference completes.
-    let disconnected = Arc::new(AtomicBool::new(false));
-    let state = Arc::clone(&disconnected);
-    std::thread::spawn(move || {
-        let _ = io::stdin().read(&mut [0]);
-        state.store(true, Ordering::Release);
-    });
-    let cancelled = || stopped() || disconnected.load(Ordering::Acquire);
     let root = Directory::owned_parent(&request.folder)?;
     let boundary = root.physical()?;
     let port = 11434;
-    let _lease = ollama::lease(port)?;
     let deadline = Instant::now() + Duration::from_secs(60);
+    if inspect {
+        return inspection::run(request, &root, &boundary, port, deadline, cancelled);
+    }
+    let mut session = LocalSession::acquire(port)?;
     let mut files = draft_inventory(&root, &boundary)?;
     let mut metrics = Vec::with_capacity(2);
     for attempt in 0..2 {
@@ -294,7 +336,7 @@ pub(super) fn suggest() -> AgentResult<()> {
             &request.brief,
             &files,
             &request.model,
-            port,
+            &mut session,
             deadline,
             cancelled,
         )?;
@@ -344,15 +386,16 @@ pub(super) fn run(folder: &Path, model: &str, clock: Instant) -> AgentResult<()>
     if out.try_exists()? {
         return Err("handoff report already exists".into());
     }
-    let _lease = ollama::lease(port)?;
+    let mut session = LocalSession::acquire(port)?;
     let mut candidates = snapshot(&artifacts, &boundary)?;
     let deadline = Instant::now() + Duration::from_secs(100);
-    let (mut selected, request) = choose(&brief, &candidates, model, port, deadline, stopped)?;
+    let (mut selected, request) =
+        choose(&brief, &candidates, model, &mut session, deadline, stopped)?;
     let mut model_requests = vec![request];
     let latest = snapshot(&artifacts, &boundary)?;
     if latest != candidates {
         candidates = latest;
-        let (ids, request) = choose(&brief, &candidates, model, port, deadline, stopped)?;
+        let (ids, request) = choose(&brief, &candidates, model, &mut session, deadline, stopped)?;
         selected = ids;
         model_requests.push(request);
         if snapshot(&artifacts, &boundary)? != candidates {

@@ -13,7 +13,11 @@ function Pct([double[]]$a,[double]$q){if($a.Count -eq 0){return $null};$b=@($a|S
 function Get-Val([object]$obj,[string]$name,[object]$fallback,[double]$lo,[double]$hi){
  try{$v=[double]$obj.$name;if($v -lt $lo -or $v -gt $hi -or [double]::IsNaN($v)){return $fallback};return $v}catch{return $fallback}
 }
-function Milli($obj,[string]$name){try{return [Math]::Round(([double]$obj.$name / 1000000),3)}catch{return $null}}
+function Milli($obj,[string]$name){
+ $n=$obj[$name]
+ if(($n -is [int] -or $n -is [long]) -and $n -ge 0){return [Math]::Round(([double]$n / 1000000),3)}
+ return $null
+}
 if($SelfTest){
  if((Pct ([double[]]@(2,9,4,8,5)) 0.50) -ne 5){throw 'p50 regression'}
  if((Pct ([double[]]@(2,9,4,8,5)) 0.95) -ne 9){throw 'p95 regression'}
@@ -48,51 +52,58 @@ $serialized=ConvertTo-Json -InputObject $payload -Depth 12 -Compress
 $hash=[Security.Cryptography.SHA256]::Create();try{$configHash=[BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($serialized))).Replace('-','')}finally{$hash.Dispose()}
 $start=[DateTime]::UtcNow
 $api='http://127.0.0.1:11434/api/generate'
-Add-Type -AssemblyName System.Net.Http
-$handler=New-Object Net.Http.HttpClientHandler;$handler.UseProxy=$false
-$client=[System.Net.Http.HttpClient]::new($handler);$client.Timeout=[TimeSpan]::FromSeconds(180)
+# Reuse the same bounded, loopback-only transport and native admission as
+# interactive clients. Keep the whole batch inside the panel's 110 s limit.
+Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-SharedProvider.cs') -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Web.Extensions.dll
 $lat=New-Object 'System.Collections.Generic.List[double]'
 $promptTimes=New-Object 'System.Collections.Generic.List[double]'
 $evalTimes=New-Object 'System.Collections.Generic.List[double]'
-$passed=0;$failed=0;$cancelled=$false
+$parser=[System.Web.Script.Serialization.JavaScriptSerializer]::new()
+$passed=0;$failed=0;$cancelled=$false;$blocked=$null
 $stopPath=Join-Path $root 'data\bridge\global-stop.signal'
-$baseline=if(Test-Path $stopPath){(Get-Item $stopPath).LastWriteTimeUtc}else{[DateTime]::MinValue}
-try{
- for($i=0;$i -lt $Runs+$Warmups;$i++){
-  if((Test-Path $stopPath) -and (Get-Item $stopPath).LastWriteTimeUtc -gt $baseline){$cancelled=$true;break}
-  $sw=[Diagnostics.Stopwatch]::StartNew();$good=$false;$obj=$null
-  try{
-   $content=[System.Net.Http.StringContent]::new($serialized,[Text.Encoding]::UTF8,'application/json')
-   $reply=$null
-   try{$reply=$client.PostAsync($api,$content).GetAwaiter().GetResult()}finally{$content.Dispose()}
-   try{
-    if(-not $reply.IsSuccessStatusCode){throw ('Ollama HTTP '+[int]$reply.StatusCode)}
-    $body=$reply.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-    if($body.Length -gt 200000){throw 'Response too large'}
-    $obj=$body|ConvertFrom-Json -ErrorAction Stop
-   }finally{$reply.Dispose()}
-   $answer=([string]$obj.response)|ConvertFrom-Json -ErrorAction Stop
-   $good=$answer.action -ceq 'WAIT' -and $answer.at_bombsite -ceq 'unknown' -and @($answer.PSObject.Properties).Count -eq 2
-  }catch{}
-  finally{$sw.Stop()}
-  if($i -ge $Warmups){
-   if($good){
-    $passed++
-    $lat.Add($sw.Elapsed.TotalMilliseconds)
-    $pm=Milli $obj 'prompt_eval_duration';$em=Milli $obj 'eval_duration'
-    if($null -ne $pm){$promptTimes.Add([double]$pm)}
-    if($null -ne $em){$evalTimes.Add([double]$em)}
-   }else{$failed++}
+$baseline=[Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime()
+$batch=[Diagnostics.Stopwatch]::StartNew()
+for($i=0;$i -lt $Runs+$Warmups;$i++){
+ if([IO.File]::GetLastWriteTimeUtc($stopPath) -gt $baseline){$cancelled=$true;break}
+ $remaining=90-$batch.Elapsed.TotalSeconds
+ if($remaining -le 0){$blocked='deadline';break}
+ $sw=[Diagnostics.Stopwatch]::StartNew();$good=$false;$obj=$null
+ try{
+  $obj=[ReflexCore.SharedControl.SharedProvider]::Benchmark(
+   $root,$model,$serialized,[Uri]$api,[TimeSpan]::FromSeconds($remaining),$baseline)
+  if($obj['response'] -isnot [string]){throw 'Missing fixed-task answer.'}
+  # PowerShell can unwrap a single-item array into a passing answer.
+  $answer=$parser.DeserializeObject($obj['response'])
+  $good=$answer -is [Collections.Generic.Dictionary[string,object]] -and $answer.Count -eq 2 -and
+   [object]::Equals($answer['action'],'WAIT') -and [object]::Equals($answer['at_bombsite'],'unknown')
+ }catch{
+  if(!$obj){
+   $reason=$_.Exception.GetBaseException().Message
+   if([IO.File]::GetLastWriteTimeUtc($stopPath) -gt $baseline){$cancelled=$true}
+   elseif($reason -like 'Managed provider admission*'){$blocked='admission'}
+   elseif($reason -like 'The selected model was not identified*'){$blocked='not-local'}
+   elseif($batch.Elapsed.TotalSeconds -ge 90){$blocked='deadline'}
+   else{$blocked='unconfirmed'}
   }
+ }finally{$sw.Stop()}
+ if($blocked -or $cancelled){break}
+ if($i -ge $Warmups){
+  if($good){
+   $passed++
+   $lat.Add($sw.Elapsed.TotalMilliseconds)
+   $pm=Milli $obj 'prompt_eval_duration';$em=Milli $obj 'eval_duration'
+   if($null -ne $pm){$promptTimes.Add([double]$pm)}
+   if($null -ne $em){$evalTimes.Add([double]$em)}
+  }else{$failed++}
  }
-}finally{$client.Dispose();$handler.Dispose()}
+}
 $summary=[ordered]@{
- schema=$fmt;task=$task;model=$model;config_sha256=$configHash;
+ schema=$fmt;task=$task;transport='managed-local-v1';blocked=$blocked;unscored=($Runs-$passed-$failed);model=$model;config_sha256=$configHash;
  started_utc=$start.ToString('o');runs=$Runs;warmups=$Warmups;success=$passed;failed=$failed;cancelled=$cancelled;
  p50_ms=(Pct ($lat.ToArray()) 0.50);p95_ms=(Pct ($lat.ToArray()) 0.95);
  mean_ms=if($lat.Count){[Math]::Round((($lat.ToArray()|Measure-Object -Average).Average),3)}else{$null};
  prompt_p50_ms=(Pct ($promptTimes.ToArray()) 0.50);eval_p50_ms=(Pct ($evalTimes.ToArray()) 0.50);
- notes='Synthetic text-only verified JSON task; NOT image VLM speed, Windows UI completion or general intelligence.'
+ notes='Fixed text JSON. Timings include admission, local model identification, response verification and settlement.'
 }
 if(-not(Test-Path $diag)){[void](New-Item -ItemType Directory -Path $diag -Force)}
 $file=Join-Path $diag 'latest.json';$temp=$file+'.reflex-tmp-'+[guid]::NewGuid().ToString('N')
@@ -107,4 +118,4 @@ if((Test-Path $history) -and (Get-Item $history).Length -gt 1048576){Move-Item -
 [IO.File]::AppendAllText($history,(ConvertTo-Json -InputObject $summary -Compress)+[Environment]::NewLine,$utf8)
 # Public stdout contains only bounded metrics; never the model's answer or fixed prompt.
 $summary|ConvertTo-Json -Depth 7 -Compress
-if($cancelled -or $failed){exit 2}
+if($cancelled -or $failed -or $blocked){exit 2}

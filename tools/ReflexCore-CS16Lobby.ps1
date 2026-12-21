@@ -2,18 +2,26 @@
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
     [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest,[switch]$IsolateServer,
-    [switch]$SelectSpectator,[ValidateSet(0,1,2)][int]$OwnerMatchPerTeam)
+    [switch]$SelectSpectator,
+    [Alias('OwnerMatchPerTeam')][ValidateSet(0,1,2)][int]$OwnerMatchT,
+    [ValidateSet(0,1,2)][int]$OwnerMatchCT=$OwnerMatchT)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $port=27164
-if($IsolateServer -and (!$ServiceRoot -or $ShowLan)){
-    throw 'The isolated server profile is available only for private Studio play.'
+if($SelectSpectator -and ($ServiceRoot -or $OwnerProcessId -or $OwnerCreationFileTime -or $OwnerMatchT -or $OwnerMatchCT -or
+   $DevTest -or $ShowLan -or $IsolateServer -or $InstallKeys -or $UiSmoke -or $Probe -or $ProbeClient -or
+   $ProbeRound -or $ProbeNormalRound -or $ProbeVision)){
+    throw 'Choose the spectator client separately from setup, probes or a server session.'
+}
+if($IsolateServer -and !$ServiceRoot){
+    throw 'Server isolation requires an owned Studio session.'
 }
 if ($ProbeVision) { $ProbeClient = $true }
-if($OwnerMatchPerTeam){
+if(($OwnerMatchT -eq 0) -ne ($OwnerMatchCT -eq 0)){throw 'Choose at least one Reflex on each team.'}
+if($OwnerMatchT){
     # This worker deliberately detaches from its console to submit fixed HLDS
     # commands. CIM progress rendering needs a console buffer on PowerShell 5.1.
     $ProgressPreference='SilentlyContinue'
@@ -28,7 +36,6 @@ if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke
 }
 . (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
 . (Join-Path $PSScriptRoot 'CS16ProcessModules.ps1')
-if($SelectSpectator -and $InstallKeys){throw 'Choose the spectator client separately from player key setup.'}
 if($IsolateServer){. (Join-Path $PSScriptRoot 'CS16LobbySandbox.ps1')}
 if($InstallKeys){
     Set-LobbyKeys $Client $assets
@@ -398,7 +405,7 @@ function Start-Lobby {
             $evidence=Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession
             Assert-LobbyServerHealthy $proc $evidence -Starting -ClientPath $settings.client_exe
             if($IsolateServer){
-                $endpointSeen=Test-Cs16SandboxEndpoint $proc $port
+                $endpointSeen=Test-Cs16SandboxEndpoint $proc $port $bind
             }elseif(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                 $endpointSeen=$true
             }

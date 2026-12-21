@@ -1,0 +1,313 @@
+using System;
+using System.IO;
+using System.Linq;
+
+namespace ReflexCore.Studio;
+
+// A single private simulation, never an exercise or a Bridge replay.
+// The UI receives only the diagram and measurements. It cannot issue an input
+// from this channel. A sent command does not advance the observed count.
+internal sealed class VillageContract
+{
+    int navigation, stock, spent, reserve, groups, rows, selected, damage = -1, support;
+    int[][] diagram;
+    int[] header;
+    bool searching, ready, revised, watching, final;
+    bool reconnecting, resumed;
+    int air, reported, pulses;
+    int tracking, nextHero;
+    int vanguardLane, followLane, finishMode;
+    bool assessed, canRedirect;
+    static readonly int[] HeroOrder = { 2, 1, 4, 3 };
+
+    // Live overlay only. A reduced card count proves consumption. It
+    // cannot establish pixel coverage, buffs, healing or damage credit.
+    internal sealed class Area
+    {
+        internal readonly int Role, X, Y, Radius;
+        readonly long received = System.Diagnostics.Stopwatch.GetTimestamp();
+        readonly int remaining;
+        internal Area(int[] v)
+        {
+            Role = v[0];
+            X = v[2];
+            Y = v[3];
+            Radius = v[4];
+            remaining = 1000 * v[6] - v[5];
+        }
+        internal int Seconds(long now) => (int)Math.Max(0, Math.Ceiling(remaining / 1000.0 -
+            Math.Max(0, now - received) / (double)System.Diagnostics.Stopwatch.Frequency));
+        internal string Label(long now) => (Role == 3 ? "Rage" : "Heal") + $" {Seconds(now)}s" +
+            (Radius == 0 ? " (zoom unknown)" : "");
+    }
+    int changes;
+    readonly GameXAction? request;
+
+    // History replays both routes. A live owner accepts only its requested route.
+    internal VillageContract(GameXAction? request = null) => this.request = request;
+
+    internal GameXUpdate Read(string kind, int[] v)
+    {
+        bool Args(params int[] max) => v.Length == max.Length && !v.Where((n, i) => n < 0 || n > max[i]).Any();
+        GameXUpdate Event(string text) => new() { Kind = kind, Text = text, Numbers = v };
+        if (kind == "blocked" && Args(39))
+        {
+            if (v[0] == 0) v[0] = 94;
+            return Event(v[0] switch
+            {
+                1 => "Select the private simulator window again.",
+                2 or 22 => "Reconnect to the enrolled private simulation first.",
+                4 => "Restore the simulator window and keep the field visible.",
+                5 => "Control released after a stop or window change.",
+                17 => "The enrolled emulator changed. Check the private profile.",
+                20 or 21 => "The private session is idle. Reconnect and verify the home screen.",
+                26 => "Show Battle with Find a Match on the left, or open My Army. On a field, use Fight here.",
+                27 => "Could not verify the current army and its leading stack.",
+                28 => "The private village reader is missing or changed.",
+                29 => "The field did not appear before the search deadline.",
+                30 => "No clear entry outside the red boundary. Zoom out to show the edges, then use Fight here.",
+                31 => "Cannot read the first troop count. Keep the full troop bar in view and retry Fight here.",
+                32 => "The stack selection was not visible. No further input sent.",
+                33 => spent > 0 ? $"Last confirmed count {stock - spent} of {stock}. The next drop was unclear. Control released." :
+                    "Could not confirm a drop after deployment. Control released without repeating the order.",
+                34 => "Lost the original field or HUD. Control released without retrying the order.",
+                35 => "Control window expired. Check the battle in the simulator.",
+                36 => "The simulator did not confirm the requested menu.",
+                37 => "The private field reader stopped before the next observation.",
+                38 => "Fight here needs a visible private battlefield with a timer and troop bar. No match requested.",
+                39 => "Control ended before a final reading.",
+                _ => "Private village check stopped. Check the window and profile."
+            });
+        }
+        if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
+        if (followLane != 0 && kind is not ("meter" or "follow")) throw new InvalidDataException();
+        if (vanguardLane != 0 && (kind == "monitor" || kind == "aid" && v.Length > 0 && v[0] == 2))
+            throw new InvalidDataException();
+        if (reconnecting && kind != "resumed") throw new InvalidDataException();
+        switch (kind)
+        {
+            case "reconnect" when request != GameXAction.Here && !resumed && stock == 0 && navigation == 0 && Args():
+                reconnecting = true;
+                return Event("Reconnecting to the private simulator…");
+            case "resumed" when reconnecting && Args():
+                reconnecting = false;
+                resumed = true;
+                return Event("Connection restored. Checking the current screen…");
+            case "navigation" when request != GameXAction.Here && stock == 0 && Args(2) && v[0] > navigation:
+                navigation = v[0];
+                return Event(navigation == 1 ? "Checking the ordinary Battle card…" : "Looking for My Army…");
+            case "onField" when request != GameXAction.Random && stock == 0 && !resumed && navigation == 0 &&
+                Args(60) && v[0] >= 2:
+                stock = v[0];
+                searching = true;
+                return Event($"Current field  ·  {stock} units in the leading stack");
+            case "army" when request != GameXAction.Here && stock == 0 && Args(60) && v[0] >= 2:
+                stock = v[0];
+                return Event($"Army checked  ·  {stock} units in the leading stack");
+            case "search" when stock > 0 && !searching && Args():
+                searching = true;
+                return Event("Looking for a new village in the private simulation…");
+            case "survey" when searching && !ready && Args(4, 64, 60):
+                return Event($"Reading the field  ·  Zoom steps {v[0]}  ·  {v[1]} entries  ·  Stack {(v[2] == 0 ? "—" : v[2].ToString())}");
+            case "scanInfo" when searching && !ready && Args(90, 440, 260, 255, 100, 1000000):
+                return Event($"Field  ·  {v[1]} boundary rows  ·  {v[0]} px card spacing  ·  {v[5]:N0} candidates");
+            case "approach" when searching && !ready && Args(3, 64, 1000000, 500000, 59, 60) &&
+                v[0] > 0 && v[1] >= v[0] && v[2] > 0 && v[3] > 0 && v[4] + v[0] <= stock && v[5] == stock:
+                header = v;
+                groups = v[0];
+                reserve = v[4];
+                diagram = new int[16][];
+                return null;
+            case "line" when diagram != null && Args(15, 0x3fffffff, 0x3fffffff, 0x3fffffff, 0x3fffffff)
+                && v[0] == rows && (v[4] & ~v[3]) == 0:
+                for (int mask = v[4]; mask != 0; mask &= mask - 1) selected++;
+                diagram[rows++] = v;
+                if (rows < diagram.Length) return null;
+                if (selected != groups || !diagram.Any(r => r[1] != 0) || !diagram.Any(r => r[2] != 0))
+                    throw new InvalidDataException();
+                ready = true;
+                var board = new GameXUpdate { Kind = "approach", Numbers = header, Map = diagram,
+                    Text = $"Rust  ·  Entry groups {groups}  ·  {stock - reserve} opening units  ·  {reserve} in reserve" };
+                diagram = null;
+                return board;
+            case "flight" when ready && !watching && spent == 0 && changes == 0 && air == 0 &&
+                stock >= 8 && Args(31, 1, 96, 96) && (v[0] & 7) == 7 && v[2] + v[3] <= 96 &&
+                ((v[0] & 8) != 0 || v[1] + v[2] + v[3] == 0):
+                air = v[0];
+                var timing = (air & 8) == 0 ? "No boost identified" :
+                    (v[1] == 0 ? "Early boost" : "Later boost") + $" · {v[2] + v[3]} comparable results";
+                return Event($"Air formation · {timing}");
+            case "tracking" when request != null && ready && !watching && spent > 0 && changes == 0 &&
+                Args(4) && v[0] >= 3 && (air & (1 << v[0])) != 0 && ((tracking | reported) & (1 << v[0])) == 0:
+                tracking |= 1 << v[0];
+                return Event((v[0] == 3 ? "Rage" : "Heal") + " · Rechecking moving groups before casting");
+            case "push" when request != null && ready && !watching && !assessed && spent == stock &&
+                changes == 0 && air != 0 && Args(groups, 2, 2) &&
+                (v[1] == 0 ? v[0] == 0 && v[2] == 0 :
+                    v[0] > 0 && damage >= 0 && (v[1] == 1 ? damage > 0 : groups > 1) &&
+                    (v[2] == 0 || air == 31)):
+                assessed = true;
+                // Version 1 receipts are still readable from the previous signed controller.
+                nextHero = v[2] == 1 ? 1 : 0;
+                vanguardLane = v[2] == 2 ? v[0] : 0;
+                canRedirect = vanguardLane > 0 && v[1] == 1;
+                string hold = v[2] == 0 ? " · Hero group unconfirmed, hold" : "";
+                return Event(v[1] switch
+                {
+                    1 => $"Damage rising · Active group at entry {v[0]}" + hold,
+                    2 => $"Damage flat · Check flank at entry {v[0]}" + hold,
+                    _ => "No stable front · Hold heroes"
+                });
+            case "vanguard" when request != null && !watching && vanguardLane > 0 &&
+                (reported & 16) != 0 && (reported & 4) == 0 &&
+                (Args(groups, 11) && v[0] == vanguardLane ||
+                 Args(groups, 16, groups) && v[2] == vanguardLane && v[0] > 0 &&
+                 (v[0] == vanguardLane ? v[1] > 11 : canRedirect)):
+                string approach = v[0] != vanguardLane
+                    ? $"Entry {v[2]} → {v[0]} · Clearer route"
+                    : $"Entry {v[0]}";
+                vanguardLane = 0;
+                if (v[1] == 0)
+                {
+                    followLane = v[0];
+                    return Event($"Hero order · {approach} · Quiet edge, motion inside");
+                }
+                return Event($"Hero held · {approach} · " + (v[1] switch
+                {
+                    1 => "Portrait or readiness unclear",
+                    2 => "Health already visible",
+                    3 => "No sustained motion inside",
+                    4 => "Boundary too active",
+                    5 => "Weak movement beyond the boundary",
+                    6 => "Group too far ahead",
+                    7 => "Approach changed",
+                    8 => "Selection unclear · No retry",
+                    9 => "Time or input limit",
+                    10 => "Dimmed card with health · No ability input",
+                    12 => "Neighboring cards no longer match",
+                    13 => "Tracked portrait changed",
+                    14 => "Possible short health bar",
+                    15 => "Selection outline unclear",
+                    16 => "Cannot isolate one ready card",
+                    _ => "Damage reading unstable"
+                }));
+            case "follow" when request != null && !watching && followLane > 0 &&
+                Args(groups, 4, 1) && v[0] == followLane && (v[1] != 0 || v[2] == 0):
+                finishMode = v[1] switch { 0 => 7, 2 => followLane, 4 => 3 + followLane, _ => 0 };
+                followLane = 0;
+                return Event((v[1] switch
+                {
+                    0 => "No confirmed health bar · No retry",
+                    1 => "Health appeared · Movement unclear",
+                    2 => "Health appeared · Activity moved deeper",
+                    3 => "Health appeared · No further advance seen",
+                    _ => "Health appeared · Motion fell back"
+                }) + (v[2] == 1 ? " · Card dimmed" : ""));
+            case "hero" when request != null && !watching && nextHero > 0 &&
+                (reported & 16) != 0 && (reported & 4) == 0 &&
+                Args(4, 2) && v[0] == HeroOrder[nextHero - 1]:
+                nextHero = v[1] == 1 && nextHero < HeroOrder.Length ? nextHero + 1 : 0;
+                return Event($"Hero {v[0]} · " + (v[1] switch
+                {
+                    1 => "Health bar appeared",
+                    2 => "Order sent, no clear health bar. No retry.",
+                    _ => "Card or selection unclear. Group held."
+                }));
+            // Live cleanup context is bound to the health and motion outcome.
+            // Legacy RV1 only records the number of confirmed card decreases.
+            case "aid" when request != null && ready && !watching && assessed && spent == stock &&
+                changes == 0 && (air & 4) != 0 && (reported & 4) == 0 &&
+                (air & 16) == (reported & 16) && Args(2, 2, groups, groups, 7, 7) && v[0] == 2 &&
+                v[4] == finishMode && (v[2] > 0) == (v[1] >= 1) && (v[3] > 0) == (v[1] == 2) &&
+                (finishMode == 7 ? v[5] == 7 : v[5] != 7) &&
+                (finishMode < 4 || v[2] != finishMode - 3 && v[3] != finishMode - 3) &&
+                (v[5] == 0 ? v[1] > 0 : v[1] == 0 || v[1] == 1 && v[5] is 4 or 5 or 6):
+                reported |= 4;
+                string entry = v[1] switch
+                {
+                    2 when v[2] != v[3] => $"Entries {v[2]} → {v[3]}",
+                    > 0 => $"Entry {v[2]}",
+                    _ => "No confirmed drop"
+                };
+                string outcome = v[5] switch
+                {
+                    1 => "Input budget reached",
+                    2 => "No clear approach",
+                    3 or 4 => "Card or selection unclear",
+                    5 => "Approach changed",
+                    6 => "Count unclear · No retry",
+                    7 => "Prior order unconfirmed · Hold",
+                    _ when finishMode > 3 => $"Avoid retreat at {finishMode - 3}",
+                    _ when finishMode > 0 && v[2] == finishMode => "Follow the advance",
+                    _ => "Stronger motion inside a quiet edge"
+                };
+                return Event($"Archers · {entry} · {outcome}");
+            case "aid" when ready && !watching && air != 0 &&
+                (Args(4, 2) || request != null && Args(4, 0, 6) && v[0] >= 3 && v[2] > 0 ||
+                    Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&
+                    v[2] >= 208 && v[3] >= 70 && (v[4] == 0 || v[4] >= 35) &&
+                    v[6] == (v[0] == 3 ? 18 : 12) && v[5] < 1000 * v[6]) && v[0] >= 1 &&
+                (air & (1 << v[0])) != 0 && (reported & (1 << v[0])) == 0 &&
+                (v[1] == 0 || spent > 0 && changes == 0) && (v[0] <= 2 || v[1] <= 1):
+                reported |= 1 << v[0];
+                var role = v[0] switch { 1 => "Balloons", 2 => "Archers", 3 => "Rage", _ => "Heal" };
+                if (v.Length == 3)
+                {
+                    string detail = v[2] switch
+                    {
+                        1 => "Held for the lead stack or input limit",
+                        2 => "No active group in range",
+                        3 => "Card or charge count unclear",
+                        4 => "Selection could not be confirmed",
+                        5 => "Lost the moving group before casting",
+                        _ => "Order sent, charge change unclear. No retry."
+                    };
+                    return Event($"{role} · {detail}");
+                }
+                var aid = Event(v[1] == 0 ? $"{role} · No confirmed use" : $"{role} · {v[1]} confirmed");
+                if (v.Length == 7)
+                {
+                    aid.Zone = new Area(v);
+                    aid.Numbers = new[] { v[0], v[1] };
+                }
+                return aid;
+            case "label" when ready && !watching && Args() && changes < 3 && spent + changes + 1 < stock:
+                changes++;
+                return Event($"Counter changed  ·  Rechecking digits  ·  Last confirmed {stock - spent} of {stock}");
+            case "deployed" when ready && !watching && Args(stock, stock) && v[0] > spent + changes && v[0] + v[1] == stock:
+                changes = 0;
+                spent = v[0];
+                return Event($"Stack decreased by {spent} of {stock}  ·  {v[1]} remaining");
+            case "response" when spent > 0 && changes == 0 && !watching && !revised && Args(3, stock, 101) &&
+                v[0] > 0 && v[0] <= groups && v[1] == stock - spent && v[1] > 0:
+                revised = true;
+                return Event($"Reserve  ·  {v[1]} toward entry {v[0]}  ·  " +
+                    (v[2] == 101 ? "No damage reading" : $"Observed damage {v[2]}%"));
+            case "reinforced" when air == 0 && spent > 0 && !watching && Args(24) && v[0] > support:
+                support = v[0];
+                return Event($"Support cards changed  ·  {support}");
+            case "monitor" when spent > 0 && !watching && Args():
+                watching = true;
+                return Event("Control released  ·  Watching for the result");
+            // A live check can confirm the last observation or report a gap.
+            // It has no authority to advance damage or produce a score.
+            case "pulse" when watching && request != null && Args(56, 1) &&
+                v[0] == pulses + 1 && (v[1] == 0 || damage >= 0):
+                pulses++;
+                return Event(v[1] == 1 ? $"Watching  ·  Confirmed {damage}% again" :
+                    "Watching  ·  Waiting for a stable damage reading");
+            case "meter" when ready && Args(100) && v[0] > damage:
+                damage = v[0];
+                return Event($"Observed in battle  ·  {damage}% damage");
+            case "villageScore" when watching && Args(3, 100) && v[1] >= damage &&
+                (v[0] == 3) == (v[1] == 100) && (v[1] < 50 || v[0] > 0) &&
+                (v[0] < 2 || v[1] >= 50) && (v[0] == 0 || v[1] > 0):
+                final = true;
+                return Event($"Final screen  ·  {v[1]}%  ·  {v[0]}/3 stars");
+            case "done" when watching && Args():
+                return Event(final ? "Private battle ended. Final screen confirmed." :
+                    "Private deployment observed. No final score confirmed.");
+            default: throw new InvalidDataException();
+        }
+    }
+}

@@ -129,6 +129,24 @@ function Set-SelectedPlayerLink([string]$Request,[string]$Addons,[string]$Sessio
                 }catch{$reply.state='keys_unavailable';return $reply}
             }
             if((Get-ConnectedLobbyPlayer $client $Addons $SessionId) -ne $user -or (Test-InlineLobbyCancelled)){return $reply}
+            # Attach the optional legacy tool only to this confirmed ordinary client.
+            # Missing window details must not prevent a normal player connection.
+            if(!$ShowLan){
+                try{
+                    $client.Refresh()
+                    $reply.studio_pid=[string]$OwnerProcessId
+                    $reply.studio_created=[string]$OwnerCreationFileTime
+                    $reply.worker_pid=[string]$PID
+                    $worker=[Diagnostics.Process]::GetCurrentProcess()
+                    try{$reply.worker_created=[string]$worker.StartTime.ToUniversalTime().ToFileTimeUtc()}
+                    finally{$worker.Dispose()}
+                    $reply.client_pid=[string]$client.Id
+                    $reply.client_created=[string]$started.ToFileTimeUtc()
+                    $reply.client_window=[string]$client.MainWindowHandle.ToInt64()
+                    $reply.client_port=[string]$actor.host_port
+                    $reply.mode='connected'
+                }catch{$reply.mode='unavailable'}
+            }
         }
         $reply.written=[DateTime]::UtcNow.ToString('o')
         Write-InlineLobbyFile (Join-Path $Addons 'pilot-link.txt') "$SessionId $mode"
@@ -200,13 +218,23 @@ function Get-InlineDevSpectator($Launch){
            ($Launch.created -and $Launch.created -ne $created.ToFileTimeUtc()) -or
            !@(Get-LobbyModulePaths $client | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){return}
         $live=Get-Item -LiteralPath (Join-Path $script:lobbyAddonRoot "client-$($Launch.port).live") -ErrorAction SilentlyContinue
-        if(!$live -or ($live.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-           $live.LastWriteTimeUtc -lt $created -or $live.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddSeconds(-4)){return}
+        $now=[DateTime]::UtcNow
+        if($live -isnot [IO.FileInfo] -or ($live.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+           $live.LastWriteTimeUtc -lt $created -or $live.LastWriteTimeUtc -lt $now.AddSeconds(-4) -or
+           $live.LastWriteTimeUtc -gt $now){return}
+        # The local lobby writes this fixed marker for the owning UDP endpoint.
+        if($live.Length -ne 12){return}
+        $stream=[IO.File]::OpenRead($live.FullName)
+        try{
+            $bytes=[byte[]]::new(12)
+            if($stream.Length -ne $bytes.Length -or $stream.Read($bytes,0,$bytes.Length) -ne $bytes.Length -or
+               [Text.Encoding]::ASCII.GetString($bytes) -cne 'local-client'){return}
+        }finally{$stream.Dispose()}
         $Launch.pid=$client.Id
         $Launch.created=$created.ToFileTimeUtc()
         $verified=$true
         return $client
-    }catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
+    }catch [IO.IOException]{}catch [UnauthorizedAccessException]{}catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
     finally{if(!$verified){$client.Dispose()}}
 }
 
@@ -217,7 +245,8 @@ function Request-InlineDevClose([string]$SessionId){
     if($script:devSpectator){
         $launch=$script:devSpectator
         try{[IO.File]::Delete($launch.ticket)}catch [IO.IOException]{}catch [UnauthorizedAccessException]{}
-        $client=Get-InlineDevSpectator $launch
+        # Stop may recheck a known client, but cannot claim one for the first time.
+        $client=if($launch.pid -and $launch.created){Get-InlineDevSpectator $launch}
         if($client){
             try {
                 $actor=Read-InlineActor $script:lobbyAddonRoot $SessionId
@@ -226,7 +255,7 @@ function Request-InlineDevClose([string]$SessionId){
                     if($client.CloseMainWindow()){$waiting++}
                 }else{$unverifiedSpectator=$true}
             }finally{$client.Dispose()}
-        }elseif($launch.pid){$unverifiedSpectator=$true}
+        }else{$unverifiedSpectator=$true}
         # A normal close can be refused or wait for Quit confirmation. Keep its exact identity for a later Dev start.
         if(!$launch.pid){$script:devSpectator=$null}
     }
@@ -238,8 +267,7 @@ function Request-InlineDevClose([string]$SessionId){
                 if($client.StartTime.ToUniversalTime().ToFileTimeUtc() -eq $identity.created -and
                     (Get-OrdinaryPlayerImage $client) -ieq $identity.image -and
                     (Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot $SessionId)){
-                    [void]$client.CloseMainWindow()
-                    $waiting++
+                    if($client.CloseMainWindow()){$waiting++}
                 }
             }finally{$client.Dispose()}
         }
@@ -344,6 +372,18 @@ function Update-InlineLobbyJoin($Actor,[string]$SessionId) {
     }finally{$client.Dispose()}
 }
 
+# An unreadable Windows socket table is not evidence that the game stopped.
+function Test-InlineEndpointHealth($Server, [int]$Port, [ref]$Missing) {
+    if (!$script:lobbyIsolation) { return $true }
+    $address = if ($script:lanAddress) { $script:lanAddress } else { '127.0.0.1' }
+    $observation = Get-Cs16SandboxEndpointState $Server $Port $address
+    if ($observation -ceq 'missing') {
+        $Missing.Value++
+        if ($Missing.Value -ge 3) { throw 'Three consecutive checks found no private server UDP endpoint.' }
+    } else { $Missing.Value = 0 }
+    $observation -ceq 'verified'
+}
+
 function Invoke-InlineLobby {
     $parent=[IO.Path]::GetFullPath((Join-Path $private 'runtime/cs16-lobby'))
     $inlineSession=[IO.Path]::GetFullPath($ServiceRoot)
@@ -413,9 +453,10 @@ function Invoke-InlineLobby {
                 throw 'All LAN UDP ports (27015-27019) are in use. Retry after one becomes free, or start privately on this PC.'
             }
         }
-        if($OwnerMatchPerTeam){
+        $missingEndpoints=0
+        if($OwnerMatchT){
             Write-InlineLobbyState 'starting' 'Preparing a private Reflex match.' $null $null
-            $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchPerTeam $port
+            $owned=Start-Cs16OwnerMatch $root $inlineSession $OwnerMatchT $port $OwnerMatchCT
             $detail=if($script:lobbyWitness.client_map_compatible){
                 'Join T or CT to play, or choose Spectate.'
             }else{
@@ -425,10 +466,11 @@ function Invoke-InlineLobby {
             while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
                 $recent=Read-LobbyStartupLog $script:logPath $script:offset
                 Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence $recent $identity)
-                if($script:lobbyIsolation -and !(Test-Cs16SandboxEndpoint $owned $port)){
-                    throw 'The private Reflex match lost its verified loopback endpoint.'
+                if(Test-InlineEndpointHealth $owned $port ([ref]$missingEndpoints)){
+                    Write-InlineLobbyState 'running' $detail $null $script:lobbyWitness
+                }else{
+                    Write-InlineLobbyState 'unresponsive' 'Cannot verify the private UDP endpoint. Checking again.' $null $null
                 }
-                Write-InlineLobbyState 'running' $detail $null $script:lobbyWitness
                 Start-Sleep -Milliseconds 750
             }
             if(!(Test-InlineLobbyCancelled)){
@@ -459,16 +501,20 @@ function Invoke-InlineLobby {
         $packetKey=''
         $written=[DateTime]::MinValue
         $nextSlot=0
+        $endpointVerified=$true
         $nextHealthCheck=[DateTime]::MinValue
         while(!$owned.WaitForExit(0) -and !(Test-InlineLobbyCancelled)){
             $now=[DateTime]::UtcNow
             if($script:lobbyWitness.startup_stage -eq 'ready' -and $now -ge $nextHealthCheck){
                 $nextHealthCheck=$now.AddSeconds(1)
                 Assert-LobbyServerHealthy $owned (Get-LobbyStartupEvidence (Read-LobbyStartupLog $script:logPath $script:offset) $identity)
-                if($script:lobbyIsolation -and !(Test-Cs16SandboxEndpoint $owned $port)){
-                    throw 'The isolated server lost its private loopback endpoint.'
+                $endpointVerified=Test-InlineEndpointHealth $owned $port ([ref]$missingEndpoints)
+                if(!$endpointVerified){
+                    Write-InlineLobbyState 'unresponsive' 'Cannot verify the private UDP endpoint. Commands are paused while Studio checks again.' $null $null
+                    $packetKey=''
                 }
             }
+            if(!$endpointVerified){Start-Sleep -Milliseconds 125;continue}
             $devRequest=Read-InlineLobbyRequest 'dev-stop' @('stop')
             $devStart=Read-InlineLobbyRequest 'dev-start' @('start')
             $join=Read-InlineLobbyRequest 'join' @('join','primary','spectator','confirm','devtest')
@@ -636,7 +682,7 @@ function Invoke-InlineLobby {
                     if($script:lobbyIsolation.broker){$script:lobbyIsolation.broker.Dispose()}
                 }
             }
-            if($OwnerMatchPerTeam -and $serverReleased -and ($owned -or $script:lobbyIsolation)){
+            if($OwnerMatchT -and $serverReleased -and ($owned -or $script:lobbyIsolation)){
                 try{Remove-Cs16OwnerMatch $inlineSession}
                 catch{$state='failed';$detail+=" The private match files could not be retired. $($_.Exception.Message)"}
             }

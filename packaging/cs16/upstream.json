@@ -31,6 +31,10 @@
       "source": "0ed37a4188875f69888ae8bbbbc75943feb3e5eb",
       "module_sha256": "8ef24c3c55ceeae54645fb945a0445c9bfbf62d86c16295cb5ba5d66728a31a4"
     },
+    "private_match_recipe": {
+      "script_sha256": "8d9602a3b1299fe37ce854f383a860248373bbb530dfc915e4972ea219f6a37e",
+      "asset_recipe_sha256": "71D663287BA3696AB6DBBFDE75FAAA1C35EAD7101D1242D9C2514AB2ACD1F313"
+    },
     "private_alias_package": {
       "source": "b9c2ee99cb374f00f81dfe6fc43c434bb563a8c5",
       "module_sha256": "bc39344b6021643a73974409a7aa62bacf727c5513247a7517117d2ca4e7b317"
