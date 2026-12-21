@@ -126,13 +126,16 @@ internal sealed class OracleGlow : IDisposable
             dc.DrawRoundedRectangle(null, new Pen(ink, width * scale), rect, 8 * scale, 8 * scale);
             dc.Pop();
         }
-        Line(36, .035);
-        Line(28, .06);
-        Line(21, .075);
-        Line(15, .12);
-        Line(10, .23);
-        Line(6, .35);
-        Line(2.5, 1);
+        // Build a smooth falloff in physical pixels. Adjacent strokes overlap,
+        // so only add the missing opacity at each distance from the rim.
+        double previous = 0;
+        for (int d = Rim - 1; d >= 2; --d)
+        {
+            double opacity = .92 * Math.Exp(-d / 4.2) * (1 - Math.Pow((double)d / Rim, 3));
+            Line(d * 2, (opacity - previous) / (1 - previous));
+            previous = opacity;
+        }
+        Line(2.6, 1);
     }
 
     // A soft violet bloom around the real hardware pointer. Keep the
@@ -144,12 +147,17 @@ internal sealed class OracleGlow : IDisposable
         var glow = new RadialGradientBrush();
         void Add(double offset, byte alpha, byte r, byte g, byte b) =>
             glow.GradientStops.Add(new GradientStop(Color.FromArgb(alpha, r, g, b), offset));
-        Add(0, 0, 235, 222, 255);
-        Add(.10, 4, 223, 215, 255);
-        Add(.23, pressed ? (byte)104 : (byte)58, 181, 135, 255);
-        Add(.39, pressed ? (byte)102 : (byte)64, 230, 75, 210);
-        Add(.61, 38, 172, 49, 255);
-        Add(.84, 11, 92, 56, 240);
+        // The transparent tip is only a pixel wide. A broad, nearly flat
+        // highlight fades into indigo without drawing a ring or a tail.
+        Add(0, 0, 236, 178, 255);
+        Add(.02, 5, 236, 178, 255);
+        Add(.065, 48, 225, 146, 251);
+        Add(.14, pressed ? (byte)101 : (byte)64, 236, 106, 230);
+        Add(.24, pressed ? (byte)97 : (byte)63, 227, 81, 228);
+        Add(.34, pressed ? (byte)90 : (byte)54, 199, 61, 245);
+        Add(.55, pressed ? (byte)55 : (byte)29, 158, 57, 245);
+        Add(.75, 10, 104, 60, 246);
+        Add(.9, 2, 89, 57, 235);
         Add(1, 0, 74, 56, 223);
         glow.Freeze();
         return glow;
@@ -161,7 +169,7 @@ internal sealed class OracleGlow : IDisposable
         if (pulse > 0)
         {
             double spread = 26 + 32 * (1 - pulse * pulse);
-            dc.PushOpacity(pulse);
+            dc.PushOpacity(pulse * (down ? .48 : .78));
             dc.DrawEllipse(flash, null, center, spread, spread);
             dc.Pop();
         }

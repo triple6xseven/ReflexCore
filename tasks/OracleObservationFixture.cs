@@ -78,7 +78,9 @@ static partial class OracleObservationFixture
         var fade = Draw("PaintCursor", .55, false);
         var edges = Draw("PaintEdges", new Rect(0, 0, side, side), 18d);
         Require(Alpha(rest, 0, 0) <= 8 && Alpha(rest, 13, 0) is > 36 and < 90 &&
-            Alpha(rest, 39, 0) == 0, "Pointer obscures the target or lacks a soft halo");
+            Alpha(rest, 3, 0) > 40 && Alpha(rest, 13, 0) >= Alpha(rest, 21, 0) &&
+            Alpha(rest, 21, 0) > Alpha(rest, 33, 0) && Alpha(rest, 39, 0) == 0,
+            "Pointer obscures the target or has a hollow or abrupt halo");
         Require(Alpha(down, 8, 0) > Alpha(rest, 8, 0) + 18 &&
             Alpha(fade, 23, 0) > Alpha(rest, 23, 0) + 15, "Missing pointer press or fading light");
         Require(Alpha(edges, 0, 0) == 0 && Alpha(edges, -spot, -26) > 85 &&
