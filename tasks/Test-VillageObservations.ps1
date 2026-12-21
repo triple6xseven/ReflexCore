@@ -417,6 +417,8 @@ try {
                 if ($case -eq 'not-selected') {$pose=1}
                 if ($case -eq 'late-blink' -and $report.seq -eq 3) {$pose=0;$issue=1}
                 if ($case -eq 'late-switch') {$advice=1;$alt=1}
+                if ($case -eq 'moving-outline' -and $report.seq -eq 4) {$pose=0;$issue=4}
+                if ($case -eq 'short-after-key' -and $report.seq -eq 4) {$pose=0;$issue=3}
             }
             if ($report.sent) {
                 $pose=3
@@ -439,6 +441,7 @@ try {
                 if ($case -in 'edge','new-lane' -and $report.seq -ne 4) {throw 'Expected three new readings after exposure'}
                 $report.selected++;return
             }
+            if ($case -eq 'moving-outline' -and $report.seq -ne 6) {throw 'Stale selection vote'}
             if ($case -eq 'new-lane') {
                 if ($x -ne 639 -or $y -ne 283 -or $report.seq -ne 6) {throw 'Lost the new post-burst route'}
             } elseif ($case -eq 'changed') {
@@ -475,6 +478,7 @@ try {
         foreach ($sample in @(
             @('unclear',0,0,'16 2'), @('blocked',0,0,'12 2'), @('short',0,0,'14 2'),
             @('changed-key',1,1,'0|follow 2 3 0'),
+            @('moving-outline',1,1,'0|follow 2 3 0'), @('short-after-key',1,0,'14 2'),
             @('blink',1,1,'0|follow 2 3 0'), @('late-blink',1,0,'12 2'),
             @('changed',1,1,'0 2|follow 1 3 0'), @('flicker',0,0,'4'), @('late-switch',1,0,'4'),
             @('active',0,0,'2'), @('pressure',0,0,'4'), @('no-meter',0,0,'11'),
@@ -551,6 +555,56 @@ try {
                     }
                 }
             } finally { $env:REFLEX_GAME_X_ABILITY=$saved }
+        }
+        # Run the formation through the actual owner. The keys are deliberately
+        # reassigned. A missing transition must end the sequence, not skip ahead.
+        & {
+            $battle=$battle.Clone()
+            $report=$report.Clone()
+            $saved=$env:REFLEX_GAME_X_FORMATION
+            $env:REFLEX_GAME_X_FORMATION='1'
+            $action='Here'
+            try {
+                function Read-Survey([int]$step) {
+                    if ($step -notin 20,21,22) {throw 'Wrong wing card'}
+                    $battle.clock.ElapsedMilliseconds+=98
+                    $k=$step-20
+                    $pose=if($report.sent -gt $k -and $case -ne 'lost-health'){3}elseif($report.selected -gt $k){2}else{1}
+                    $advice=if($case -eq 'exposed' -and $pose -eq 2){1}else{4}
+                    $key=if($case -eq 'missing'){0}else{@(82,69,81)[$k]}
+                    return @{seq=$report.seq;x=367+44*$k;y=515;stance=$pose;hero=@(1,4,3)[$k]
+                             shortcut=$key;alert=($case -eq 'danger');issue=0;alternate=0
+                             corridors=@(@(4,34,1),@($advice,34,1))}
+                }
+                function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
+                    $k=$report.sent
+                    if($card){
+                        if($report.selected -ne $k -or $keyCode -ne @(82,69,81)[$k] -or $x -ne 367+44*$k){throw 'Wrong slot or repeated key'}
+                        $report.selected++
+                    }else{
+                        if($report.selected -ne $k+1 -or $keyCode -or $x -ne 241 -or $y -ne 151){throw 'Off route'}
+                        $report.sent++
+                    }
+                }
+                foreach($inputCase in @(
+                    @('ready',3,3,'hero 1 1 82|hero 4 1 69|hero 3 1 81'),
+                    @('exposed',1,0,'hero 1 0 0'), @('lost-health',1,1,'hero 1 2 82'),
+                    @('missing',0,0,'hero 1 0 0'), @('danger',0,0,'hero 1 0 0'), @('retreat',0,0,'')
+                )){
+                    $case=$inputCase[0]
+                    $battle.closed=@{12=$true}
+                    $battle.heroGuard=@{hp=@(33,31,0);lane=2}
+                    $battle.clock=@{ElapsedMilliseconds=0}
+                    $battle.finishMode=if($case -eq 'retreat'){5}else{0}
+                    $report.sent=$report.selected=$report.seq=0
+                    $report.receipts=@()
+                    Send-Reinforcements 10
+                    if($report.sent -ne $inputCase[2] -or $report.selected -ne $inputCase[1] -or
+                        ($report.receipts -join '|') -cne $inputCase[3] -or ($battle.finishMode -eq 7) -ne ($case -eq 'lost-health')){
+                        throw "Wrong reinforcement decision $case ($($report.receipts))"
+                    }
+                }
+            } finally { $env:REFLEX_GAME_X_FORMATION=$saved }
         }
         # Replace only the host's tap budget. Selection, preflight, readback
         # and wire receipts come from the same functions as the live owner.

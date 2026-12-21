@@ -27,7 +27,7 @@ internal sealed class VillageRecord
     string finishNote = "";
     // Only confirmed, on-card shortcuts are kept with this live attempt.
     // No raw input, timestamps or keyboard data enter the saved history.
-    readonly int[] selections = new int[6], keyCodes = new int[6];
+    readonly int[] selections = new int[9], keyCodes = new int[9];
 
     string Switches => string.Join(" · ", selections.Select((n, i) => n switch
     {
@@ -103,13 +103,22 @@ internal sealed class VillageRecord
             // The release reason and subsequent observation belong together.
             // Neither is a charge, an attributed hit or a final score in RV1.
             if (update.Kind == "vanguard") heroNote = Environment.NewLine + update.Text;
-            else heroNote += Environment.NewLine + update.Text;
+            else
+            {
+                if (update.Numbers[1] > 0) observedHeroes++;
+                heroNote += Environment.NewLine + update.Text;
+            }
             return;
         }
         // Only live health transitions count. An individual role has no
         // charge count and cannot be represented as an RV1 support card.
         if (update.Kind == "hero")
         {
+            if (update.Numbers.Length == 3 && update.Numbers[2] != 0)
+            {
+                keyCodes[5 + observedHeroes] = update.Numbers[2];
+                selections[5 + observedHeroes]++;
+            }
             if (update.Numbers[1] == 1) observedHeroes++;
             heroNote = Environment.NewLine + $"Hero health bars · {observedHeroes}/4" +
                 (update.Numbers[1] == 1 ? "" : " · " + update.Text);
