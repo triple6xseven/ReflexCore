@@ -477,7 +477,7 @@
     {
       "component": "bridge",
       "topic": "overlay-startup",
-      "shard": "bridge-01",
+      "shard": "bridge-overlay",
       "keys": [
         "startup",
         "fix/overlay-input-startup",
@@ -486,7 +486,8 @@
         "companion3d/companion.gd"
       ],
       "record_ids": [
-        "overlay-port-01"
+        "overlay-port-01",
+        "overlay-port-02"
       ]
     },
     {
@@ -530,7 +531,7 @@
     {
       "component": "bridge",
       "topic": "companion-gesture",
-      "shard": "bridge-01",
+      "shard": "bridge-overlay",
       "keys": [
         "companion",
         "overlay",
@@ -538,7 +539,8 @@
         "companion3d/companion.gd"
       ],
       "record_ids": [
-        "companion-gesture-01"
+        "companion-gesture-01",
+        "companion-gesture-02"
       ]
     },
     {
