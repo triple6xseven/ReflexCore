@@ -6,6 +6,7 @@ const Wardrobe = preload("res://wardrobe.gd")
 const Cloud = preload("res://magic_cloud.gd")
 const BASE_SIZE := Vector2i(344, 500)
 const VIEW_MARGIN := Vector2i(80, 48)
+const PROJECTED_ROLES := ["head","chest","hips","leftUpperArm","rightUpperArm","leftLowerArm","rightLowerArm","leftHand","rightHand","leftUpperLeg","rightUpperLeg","leftLowerLeg","rightLowerLeg","leftFoot","rightFoot"]
 const STATUS_SCHEMA := "reflexcore.companion.runtime.v1"
 const DEFAULTS := {
 	"model": "", "mode": "taskbar", "x": -1, "y": -1, "zoom": 1.0, "physics": true,
@@ -14,7 +15,7 @@ const DEFAULTS := {
 	"legwear_den": 40, "legwear_color": "dark", "custom_legwear_den": 40, "custom_legwear_color": "dark",
 	"custom_outfit": "lunar", "custom_hair": "lunar", "custom_head": "lunar", "sit_style": "swing", "intensity": 1.0,
 	"animate": true, "bubble": true, "top": true, "fullscreen_overlay": false, "clickthrough": false, "fps": 30,
-	"bubble_style": "glass", "poll_ms": 400, "magic": true, "msaa": 2, "edition": "nocturne"
+	"bubble_style": "glass", "poll_ms": 400, "magic": true, "window_magnet_enabled": true, "window_magnet": 1.0, "msaa": 2, "edition": "nocturne"
 }
 const MODE_NAMES := ["Stationary", "Taskbar Companion", "Window Companion", "Free Roam", "Follow Cursor", "Hover"]
 const MODE_VALUES := ["stationary", "taskbar", "windows", "roam", "follow", "hover"]
@@ -34,11 +35,12 @@ var bubble: Panel
 var bubble_label: Label
 var bubble_style: StyleBoxFlat
 var menu: PanelContainer
+var menu_scroll: ScrollContainer
+var menu_rows: VBoxContainer
 var menu_buttons: Dictionary = {}
 var outside_menu_since := -1.0
-var region_landmarks := PackedVector2Array()
-var native_region := PackedVector2Array()
-var next_region_at := 0.0
+var menu_opened_at := -1.0
+var published_menu_rect := Rect2i()
 var rig: RefCounted
 var model_file := ""
 var model_error := ""
@@ -56,7 +58,8 @@ var seat_offset := 0.0
 var body_size := BASE_SIZE
 var view_margin := VIEW_MARGIN
 var press_origin := Vector2.ZERO
-var can_click_until := -1.0
+var hit_image: Image
+var hit_image_at := -1.0
 var surface_clock := 0.0
 var last_geometry := ""
 var identities := {}
@@ -80,8 +83,14 @@ var metrics: Array[String] = []
 var show_metrics := false
 var paused := false
 var passthrough := false
+var right_click_ready := false
+var routed_hit_at := -1.0
+var routed_hit_position := Vector2.INF
+var drag_button := MOUSE_BUTTON_LEFT
+var routed_drag := false
 var avatar_state := "idle"
 var last_reported_pose := ""
+var transition_fps_until := 0.0
 var pressed_zone := "happy"
 var last_animated_touch := -99.0
 var click_pose := "happy"
@@ -101,7 +110,7 @@ var cloud_turn_target := 0.0
 var cloud_turning := false
 const PREVIEW_LENGTH := {"idle":4.0,"walk":4.0,"run":4.0,"hover":4.0,
 	"dragged":3.0,"thrown":1.5,"landing":1.2,"sit":12.5,"cloud_summon":1.4,
-	"cloud_sit":15.0,"petted":2.0,"face_smile":2.0,"tickled":2.0,
+	"cloud_sit":24.2,"petted":2.0,"face_smile":2.0,"tickled":2.0,
 	"thinking":4.0,"working":4.0,"happy":2.0}
 var preview_token := ""
 var preview_pose := ""
@@ -248,16 +257,20 @@ func _build_scene() -> void:
 	panel_style.content_margin_bottom=6
 	menu.add_theme_stylebox_override("panel",panel_style)
 	layer.add_child(menu)
-	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation",2)
-	menu.add_child(rows)
+	menu_scroll=ScrollContainer.new()
+	menu.add_child(menu_scroll)
+	menu_rows=VBoxContainer.new()
+	menu_rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	menu_rows.add_theme_constant_override("separation",2)
+	menu_scroll.add_child(menu_rows)
 	for i in MODE_NAMES.size():
-		_add_menu_button(rows,i,false)
-	rows.add_child(HSeparator.new())
-	for id in [10,11,12]:
-		_add_menu_button(rows,id,true)
-	rows.add_child(HSeparator.new())
-	_add_menu_button(rows,20,false)
+		_add_menu_button(menu_rows,i,false)
+	menu_rows.add_child(HSeparator.new())
+	for id in [10,11,12,13,14]:
+		_add_menu_button(menu_rows,id,true)
+	menu_rows.add_child(HSeparator.new())
+	_add_menu_button(menu_rows,15,false)
+	_add_menu_button(menu_rows,20,false)
 	menu.hide()
 
 func _add_menu_button(rows: VBoxContainer, id: int, check: bool) -> void:
@@ -276,24 +289,52 @@ func _show_menu(anchor: Vector2) -> void:
 		var button: CheckButton=menu_buttons[entry[0]]
 		button.text=entry[1]
 		button.set_pressed_no_signal(entry[2])
+	var classic := _read_json(bridge.path_join("host-status.json"), 4096)
+	menu_buttons[13].text="Classic telemetry widget"
+	menu_buttons[13].set_pressed_no_signal(classic.get("classic_visible", false)==true)
+	menu_buttons[14].text="Left-click through"
+	menu_buttons[14].set_pressed_no_signal(bool(options.clickthrough))
+	menu_buttons[15].text="Reset position"
 	menu_buttons[20].text="Close ReflexCompanion"
-	menu.reset_size()
-	var limit := Vector2(get_window().size)-menu.get_combined_minimum_size()
-	menu.position=anchor.clamp(Vector2.ZERO,limit.max(Vector2.ZERO))
+	var origin := get_window().position
+	var work := _screen_rect(origin+Vector2i(anchor))
+	var visible := Rect2i(Vector2i.ZERO,get_window().size).intersection(Rect2i(work.position-origin,work.size))
+	if not visible.has_area():
+		return
+	var bounds := Rect2(visible)
+	var desired := menu_rows.get_combined_minimum_size()+Vector2(16,16)
+	menu.size=desired.min(bounds.size)
+	var preferred := anchor
+	if preferred.x+menu.size.x>bounds.end.x:
+		preferred.x-=menu.size.x
+	if preferred.y+menu.size.y>bounds.end.y:
+		preferred.y-=menu.size.y
+	menu.position=preferred.clamp(bounds.position,(bounds.end-menu.size).max(bounds.position))
+	menu_scroll.scroll_vertical=0
+	menu_scroll.scroll_horizontal=0
 	outside_menu_since=-1
+	menu_opened_at=now
 	menu.show()
-	next_region_at=0
-	_update_window_region()
+	_publish_mouse_menu()
 	_set_cursor_passthrough(false)
 	_publish()
 
 func _hide_menu() -> void:
 	menu.hide()
 	outside_menu_since=-1
-	can_click_until=-1
-	next_region_at=0.0
-	_update_window_region()
+	published_menu_rect=Rect2i()
+	DirAccess.remove_absolute(bridge.path_join("mouse-menu.txt"))
 	_publish()
+
+func _publish_mouse_menu() -> void:
+	var rect := Rect2i(get_window().position+Vector2i(menu.position.floor()),Vector2i(menu.size.ceil()))
+	if rect==published_menu_rect:
+		return
+	var file := FileAccess.open(bridge.path_join("mouse-menu.txt"),FileAccess.WRITE)
+	if file!=null:
+		file.store_string("%d,%d,%d,%d,%d" % [OS.get_process_id(),rect.position.x,rect.position.y,rect.size.x,rect.size.y])
+		file.close()
+		published_menu_rect=rect
 
 func _read_json(path: String, limit: int) -> Dictionary:
 	var file := FileAccess.open(path,FileAccess.READ)
@@ -311,6 +352,7 @@ func _read_options() -> Dictionary:
 			next[key] = value
 	if not next.mode in MODE_VALUES:
 		next.mode = "taskbar"
+	next.window_magnet=clampf(float(next.window_magnet),0.5,2.0)
 	next.zoom = clampf(float(next.zoom),0.65,2.0)
 	next.gravity = clampf(float(next.gravity),120,2400)
 	next.walk_speed = clampf(float(next.walk_speed),10,280)
@@ -467,13 +509,7 @@ func _apply_options(resize_window := true) -> void:
 		if not initial:
 			motion.position+=Vector2(float(old_body.x-body_size.x)/2,float(old_body.y-body_size.y))
 	window.always_on_top=bool(options.top)
-	# A doubled window has four times the pixels. Keep the MSAA sample budget bounded.
-	var effective_msaa := int(options.msaa)
-	if float(options.zoom)>=1.40:
-		effective_msaa=mini(effective_msaa,1)
-	if float(options.zoom)>=1.80:
-		effective_msaa=0
-	window.msaa_3d=effective_msaa as Viewport.MSAA
+	window.msaa_3d=int(options.msaa) as Viewport.MSAA
 	bubble_style.bg_color=Color("#101b27e9") if options.bubble_style=="minimal" else Color("#182238ed")
 	bubble_style.set_corner_radius_all(5 if options.bubble_style=="minimal" else 13)
 	_camera_layout()
@@ -486,8 +522,13 @@ func _camera_layout() -> void:
 	camera.size=1.65*h/(body_size.y-horizontal_pad)
 	camera.position.y=(0.5-(39.0*float(options.zoom)+view_margin.y)/h)*camera.size
 
-func _screen_rect() -> Rect2i:
+func _screen_rect(pointer := Vector2i.MAX) -> Rect2i:
 	var screen := get_window().current_screen
+	if pointer!=Vector2i.MAX:
+		for candidate in DisplayServer.get_screen_count():
+			if Rect2i(DisplayServer.screen_get_position(candidate),DisplayServer.screen_get_size(candidate)).has_point(pointer):
+				screen=candidate
+				break
 	if screen<0 or screen>=DisplayServer.get_screen_count():
 		screen=DisplayServer.get_primary_screen()
 	var rect := DisplayServer.screen_get_usable_rect(screen)
@@ -517,6 +558,8 @@ func _restore_position(reset := false) -> void:
 	initial=false
 
 func _poll() -> void:
+	var host_status := _read_json(bridge.path_join("host-status.json"),4096)
+	right_click_ready=host_status.get("right_click_ready",false)==true
 	if FileAccess.file_exists(bridge.path_join("stop.flag")):
 		_shutdown()
 		return
@@ -544,6 +587,7 @@ func _poll() -> void:
 			stage="idle"
 			message=""
 			metrics.clear()
+			show_metrics=false
 			pending=0
 			paused=false
 		return
@@ -671,7 +715,7 @@ func _process(delta: float) -> void:
 	var pointer_distance := _model_distance(local)
 	_check_drag_release()
 	if pressed:_maybe_grab(Vector2(pointer))
-	var area := _screen_rect()
+	var area := _screen_rect(pointer) if motion.held else _screen_rect()
 	if motion.held:
 		var wanted := Vector2(pointer)-contact
 		# Follow the cursor between displays while leaving all applications untouched.
@@ -736,11 +780,13 @@ func _process(delta: float) -> void:
 		var animation_velocity: Vector2 = motion.velocity
 		if preview:
 			animation_velocity=Vector2(350*sin(now*3),-80) if physical in ["hover","dragged","thrown"] else Vector2.ZERO
-		rig.animate(dt,now,avatar_state,gaze,animation_velocity,bool(options.hair),preview or bool(options.animate),seated,motion.impact,cloud_pose,physical=="sit" and (preview or _is_midnight_loaded()),"relaxed" if preview else str(options.sit_style),1.0 if preview else float(options.intensity),new_touch)
+		rig.animate(dt,now,avatar_state,gaze,animation_velocity,bool(options.hair),preview or bool(options.animate),seated,motion.impact,cloud_pose,physical=="sit" and (preview or _is_midnight_loaded()),"relaxed" if preview else str(options.sit_style),1.0 if preview else float(options.intensity),new_touch,preview)
 		var edge := float(motion.support.position.y) if motion.seated and not preview else motion.position.y+body_size.y*DesktopMotion.SEAT_RATIO
 		var hip_pad := 11*float(options.zoom)
-		var hip_y := camera.unproject_position(rig.world_bone("hips")).y+hip_pad
-		var target_offset := (hip_y-(edge-actual.y))*camera.size/window.size.y if seated else 0.0
+		var target_offset := 0.0
+		if seated:
+			var hip_y := camera.unproject_position(rig.world_bone("hips")).y+hip_pad
+			target_offset=(hip_y-(edge-actual.y))*camera.size/window.size.y
 		var contact_y := -1.0
 		var stand_on_floor := not preview and not pressed and not seated and not motion.supported \
 			and physical in ["idle","sleepy","walk","run","landing","recovering"]
@@ -753,9 +799,10 @@ func _process(delta: float) -> void:
 		seat_offset=lerpf(seat_offset,target_offset,1-exp(-14*dt))
 		sole_contact_y=roundi(actual.y+contact_y-seat_offset*window.size.y/camera.size) if contact_y>=0.0 else -1
 		pivot.position.y+=seat_offset
-		seat_contact_y=roundi(actual.y+camera.unproject_position(rig.world_bone("hips")).y+hip_pad) if seated else -1
-		for role in rig.roles:
-			projected_bones[role]=camera.unproject_position(rig.world_bone(role))
+		for role in PROJECTED_ROLES:
+			if rig.roles.has(role):
+				projected_bones[role]=camera.unproject_position(rig.world_bone(role))
+		seat_contact_y=roundi(actual.y+projected_bones.hips.y+hip_pad) if seated else -1
 		head=projected_bones["head"]
 		projected_ears.clear()
 		for ear in rig.ear_anchors():
@@ -777,23 +824,25 @@ func _process(delta: float) -> void:
 		cloud.show_at(camera,Vector2(motion.cloud_x,motion.cloud_edge if not motion.cloud_seated else motion.position.y+body_size.y*DesktopMotion.SEAT_RATIO)-Vector2(actual),float(options.zoom),motion.cloud_alpha*motion.portal_scale,now,window.size.y)
 	if actual!=window.position:
 		window.position=actual
+	local=Vector2(pointer-window.position)
 	_update_bubble()
 	shown=true
-	_update_window_region()
 	pointer_distance=_model_distance(local)
 	_track_input(local,Vector2(pointer),pointer_distance)
 	var interactive := menu.visible or pressed or motion.falling or attentive_pointer or pointer_distance<25.0 \
 		or avatar_state in ["walk","run","landing","petted","approach","reach","grip","pull_up","settle","stand_up","hover","cloud_summon"]
 	var frame_limit := clampi(int(options.fps),15,60)
 	var seat_transition: bool = physical in ["settle","pull_up","cloud_summon"] or (rig!=null and (physical in ["sit","cloud_sit"] and rig.stance<.99))
-	var changing_cloud_pose: bool = rig!=null and motion.cloud_seated and options.sit_style!="still" and options.animate and (fmod(rig.cloud_clock,4.8)<1.6 or fmod(rig.cloud_clock,4.8)>3.08)
-	var changing_window_pose: bool = rig!=null and rig.crossed>0 and rig.crossed<1
+	var changing_cloud_pose: bool = rig!=null and motion.cloud_seated and options.sit_style!="still" and options.animate and (fmod(rig.cloud_clock,Rig.CLOUD_POSE_SECONDS)<1.6 or fmod(rig.cloud_clock,Rig.CLOUD_POSE_SECONDS)>3.08)
+	var changing_leg_cross: bool = rig!=null and rig.crossed>0 and rig.crossed<1
 	var starting_walk: bool = rig!=null and physical in ["walk","run"] and rig.gait<.95
-	if preview or physical in ["cloud_fly","portal","stand_up"] or seat_transition or starting_walk or changing_cloud_pose or changing_window_pose or cloud_turning:
+	if preview or physical in ["cloud_fly","portal","stand_up"] or seat_transition or starting_walk or changing_cloud_pose or changing_leg_cross or cloud_turning:
+		transition_fps_until=now+.52
+	if now<transition_fps_until:
 		interactive=true
 		frame_limit=maxi(frame_limit,48)
 	Engine.max_fps=frame_limit if interactive else mini(24,frame_limit)
-	if status_clock>=1.8 or avatar_state!=last_reported_pose:
+	if status_clock>=1.8 or (status_clock>=0.22 and avatar_state!=last_reported_pose):
 		last_reported_pose=avatar_state
 		_publish()
 	if smoke_time>0 and now>=smoke_time:
@@ -901,7 +950,7 @@ func _bubble_message() -> String:
 		return "Ã¢Å“Â¦"
 	if stage=="idle" and pending==0:
 		return ""
-	if stage=="success" and pending==0 and now-stage_at>4.2:
+	if stage in ["success","warning"] and pending==0 and now-stage_at>4.2:
 		return ""
 	var slot := int(now/5)%3
 	if slot==2 and show_metrics and not metrics.is_empty():
@@ -937,39 +986,46 @@ func _model_distance(local: Vector2) -> float:
 		distance=minf(distance,local.distance_to(point)-float(pair[2])*zoom)
 	return distance
 
-func _pointer_on_character(local: Vector2, pointer_distance: float) -> bool:
-	for ear in projected_ears:
-		if local.distance_to(ear)<24*float(options.zoom):
-			return true
-	if pointer_distance<12.0:
-		return true
-	var zoom := float(options.zoom)
-	if projected_bones.has("hips"):
-		var hips: Vector2=projected_bones["hips"]
-		var outfit := (local-hips-Vector2(0,14*zoom))/Vector2(62,47)/zoom
-		if outfit.length_squared()<1.0:
-			return true
-	if motion.cloud_seated and cloud.visible:
-		var seat := Vector2(motion.cloud_x,motion.position.y+body_size.y*DesktopMotion.SEAT_RATIO)-Vector2(get_window().position)
-		return ((local-seat-Vector2(0,19*zoom))/Vector2(77,23)/zoom).length_squared()<1.0
-	return false
+func _pointer_on_character(local: Vector2) -> bool:
+	var size := Vector2(get_window().size)
+	if not Rect2(Vector2.ZERO,size).has_point(local):
+		return false
+	if now-hit_image_at>=0.075:
+		hit_image=get_window().get_texture().get_image()
+		hit_image_at=now
+	if hit_image==null or hit_image.is_empty():
+		return false
+	var pixel := Vector2i(local/size*Vector2(hit_image.get_size()))
+	return hit_image.get_pixelv(pixel).a>=0.20
 
 func _track_input(local: Vector2, desktop_pointer: Vector2, pointer_distance: float) -> void:
-	# Leave the rendered pixels intact while letting clicks outside projected hit
-	# zones reach the desktop. No polling of other applications' input.
+	# Native passthrough polygons also clip rendering. Sample the composed alpha instead.
+	var left_through := bool(options.clickthrough)
+	var can_click := not menu.visible and not pressed and _pointer_on_character(local)
+	if can_click:
+		if routed_hit_position!=desktop_pointer or now-routed_hit_at>0.15:
+			var hit := FileAccess.open(bridge.path_join("mouse-hit.txt"),FileAccess.WRITE)
+			if hit!=null:
+				hit.store_string("%d,%d,%d" % [OS.get_process_id(),int(desktop_pointer.x),int(desktop_pointer.y)])
+				hit.close()
+				routed_hit_position=desktop_pointer
+				routed_hit_at=now
+	elif routed_hit_at>=0:
+		DirAccess.remove_absolute(bridge.path_join("mouse-hit.txt"))
+		routed_hit_at=-1.0
+		routed_hit_position=Vector2.INF
 	if menu.visible:
+		_publish_mouse_menu()
 		var over_menu := menu.get_rect().has_point(local)
-		if over_menu:
+		if menu.get_rect().grow(32.0).has_point(local):
 			outside_menu_since=-1
 		elif outside_menu_since<0:
 			outside_menu_since=now
-		if bool(options.clickthrough) or (outside_menu_since>=0 and now-outside_menu_since>0.20):
+		if outside_menu_since>=0 and now-menu_opened_at>=1.0 and now-outside_menu_since>=0.65:
 			_hide_menu()
-		_set_cursor_passthrough(bool(options.clickthrough) or not (over_menu or _pointer_on_character(local,pointer_distance)))
+		_set_cursor_passthrough(not over_menu)
 		return
-	var can_click := _pointer_on_character(local,pointer_distance)
-	if can_click:can_click_until=now+0.14
-	_set_cursor_passthrough(bool(options.clickthrough) or not (pressed or can_click or now<can_click_until))
+	_set_cursor_passthrough(left_through or not (pressed or can_click))
 	if pressed:
 		_sample_throw(desktop_pointer)
 		_maybe_grab(desktop_pointer)
@@ -999,68 +1055,6 @@ func _track_input(local: Vector2, desktop_pointer: Vector2, pointer_distance: fl
 			click_at=-5.0
 			gesture_turns=0
 
-func _update_window_region() -> void:
-	if OS.get_name()!="Windows" or now<next_region_at or projected_bones.is_empty():
-		return
-	next_region_at=now+0.042
-	var zoom := float(options.zoom)
-	var centers := PackedVector2Array()
-	var radii := PackedVector2Array()
-	for role in ["head","chest","hips","leftUpperArm","rightUpperArm","leftLowerArm","rightLowerArm","leftHand","rightHand","leftLowerLeg","rightLowerLeg","leftFoot","rightFoot"]:
-		if not projected_bones.has(role):
-			continue
-		var center: Vector2=projected_bones[role]
-		var radius := Vector2(68,73) if role=="head" else Vector2(89,74) if role=="hips" else Vector2(47,53) if role.ends_with("Foot") else Vector2(46,47)
-		centers.append(center)
-		radii.append(radius*zoom)
-	for ear in projected_ears:
-		centers.append(ear)
-		radii.append(Vector2.ONE*31*zoom)
-	var rects: Array[Rect2] = []
-	if bubble.visible:
-		rects.append(bubble.get_rect().grow(2))
-	if motion.portal_time>0:
-		var center: Vector2=projected_bones.get("chest",head)
-		var radius := Vector2(70,84)*zoom
-		rects.append(Rect2(center-radius,2*radius))
-	if cloud.visible:
-		var base := Vector2(motion.cloud_x,motion.position.y+body_size.y*DesktopMotion.SEAT_RATIO if motion.cloud_seated else motion.cloud_edge)-Vector2(get_window().position)
-		rects.append(Rect2(base-Vector2(106,35)*zoom,Vector2(212,94)*zoom))
-	if menu.visible:
-		rects.append(menu.get_rect().grow(1))
-
-	# Avoid replacing the native window region for subpixel idle motion. Compare
-	# against the last applied region so slow cumulative movement still updates.
-	var landmarks := centers.duplicate()
-	landmarks.append(Vector2(zoom*100,centers.size()))
-	for rect in rects:
-		landmarks.append(rect.position)
-		landmarks.append(rect.end)
-	var stable := landmarks.size()==region_landmarks.size()
-	if stable:
-		for i in landmarks.size():
-			if landmarks[i].distance_squared_to(region_landmarks[i])>9:
-				stable=false
-				break
-	if stable:
-		return
-	region_landmarks=landmarks
-	var points := PackedVector2Array()
-	for n in centers.size():
-		for i in 8:
-			points.append(centers[n]+Vector2.from_angle(i*TAU/8)*(radii[n]+Vector2(4,4)))
-	var outline := Geometry2D.convex_hull(points)
-	for rect in rects:
-		outline=_add_region_rect(outline,rect.grow(4))
-	if outline!=native_region:
-		native_region=outline
-		get_window().mouse_passthrough_polygon=native_region
-
-func _add_region_rect(outline: PackedVector2Array, rect: Rect2) -> PackedVector2Array:
-	var corners := PackedVector2Array([rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y)])
-	var merged := Geometry2D.merge_polygons(outline,corners)
-	return merged[0] if merged.size()==1 else Geometry2D.convex_hull(outline+corners)
-
 func _set_cursor_passthrough(value: bool) -> void:
 	if value==passthrough:
 		return
@@ -1080,26 +1074,27 @@ func _input(event: InputEvent) -> void:
 			_hide_menu()
 		elif mouse.pressed and mouse.button_index==MOUSE_BUTTON_RIGHT:
 			_hide_menu()
-			_set_cursor_passthrough(not _pointer_on_character(mouse.position,_model_distance(mouse.position)))
+			_set_cursor_passthrough(bool(options.clickthrough) or not _pointer_on_character(mouse.position))
 			return
 		else:
 			return
-	if mouse.button_index==MOUSE_BUTTON_LEFT and not mouse.pressed and pressed:
+	if mouse.button_index==drag_button and not mouse.pressed and pressed:
 		_release()
 		return
-	if bool(options.clickthrough):
+	if pressed and mouse.button_index!=drag_button:
 		return
-	if mouse.button_index==MOUSE_BUTTON_RIGHT and mouse.pressed and (_pointer_on_character(mouse.position,_model_distance(mouse.position)) or now<can_click_until):
+	if mouse.button_index==MOUSE_BUTTON_RIGHT and mouse.pressed and _pointer_on_character(mouse.position):
 		preview_until=0.0
 		if pressed:_release(false)
 		motion.interrupt(now,bool(options.physics))
 		_show_menu(mouse.position)
 		return
-	if mouse.button_index!=MOUSE_BUTTON_LEFT:
+	if mouse.button_index!=MOUSE_BUTTON_MIDDLE and (bool(options.clickthrough) or mouse.button_index!=MOUSE_BUTTON_LEFT):
 		return
-	if mouse.pressed and (_pointer_on_character(mouse.position,_model_distance(mouse.position)) or pressed or now<can_click_until):
-		# A fresh press supersedes a stale capture even if the prior mouse-up was lost.
+	if mouse.pressed and _pointer_on_character(mouse.position):
 		if pressed:_release(false)
+		drag_button=mouse.button_index
+		routed_drag=drag_button==MOUSE_BUTTON_MIDDLE and bool(options.clickthrough) and right_click_ready
 		pressed=true
 		pressed_zone=_click_pose_at(mouse.position)
 		motion.interrupt(now,bool(options.physics))
@@ -1109,7 +1104,7 @@ func _input(event: InputEvent) -> void:
 		gesture_token=randi_range(1,2147483600)
 		var marker := FileAccess.open(bridge.path_join("drag-active.txt"),FileAccess.WRITE)
 		if marker!=null:
-			marker.store_string(str(gesture_token))
+			marker.store_string(str(gesture_token)+(":m" if drag_button==MOUSE_BUTTON_MIDDLE else ":p"))
 			marker.close()
 		interaction_count+=1
 		previous_pointer=position
@@ -1119,7 +1114,7 @@ func _input(event: InputEvent) -> void:
 func _check_drag_release() -> void:
 	if not pressed:
 		return
-	if bool(options.clickthrough) or now-last_drag_motion>12.0:
+	if routed_drag and not right_click_ready and now-last_drag_motion>12.0:
 		_release(false)
 		return
 	if now<release_check_at:
@@ -1128,7 +1123,7 @@ func _check_drag_release() -> void:
 	var marker := FileAccess.open(bridge.path_join("drag-release.txt"),FileAccess.READ)
 	if marker!=null and marker.get_length()<=24 and marker.get_as_text().to_int()==gesture_token:
 		_release()
-	elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	elif not routed_drag and not Input.is_mouse_button_pressed(drag_button):
 		_release()
 
 func _click_pose_at(point: Vector2) -> String:
@@ -1152,6 +1147,7 @@ func _sample_throw(point: Vector2) -> void:
 
 func _release(react := true) -> void:
 	pressed=false
+	routed_drag=false
 	var active := bridge.path_join("drag-active.txt")
 	if FileAccess.file_exists(active):
 		DirAccess.remove_absolute(active)
@@ -1163,7 +1159,7 @@ func _release(react := true) -> void:
 		var speed:=throw_velocity*(1-smoothstep(0.07,0.18,age)) if react else Vector2.ZERO
 		if speed.length()<90:
 			speed=Vector2.ZERO
-		motion.release(speed,bool(options.physics),now,0.22)
+		motion.release(speed,bool(options.physics),now,0.22,react)
 		_write_position()
 	elif react:
 		pet_at=-5.0
@@ -1184,6 +1180,13 @@ func _menu_action(id: int) -> void:
 	if id==20:
 		_shutdown()
 		return
+	if id==13:
+		_write_json("classic-visibility-request.json",{"pid":OS.get_process_id(),"visible":menu_buttons[13].button_pressed})
+		return
+	if id==15:
+		_restore_position(true)
+		_write_position()
+		return
 	var values := _read_json(bridge.path_join("settings.json"),16384)
 	if id>=0 and id<MODE_VALUES.size():
 		values.mode=MODE_VALUES[id]
@@ -1194,6 +1197,8 @@ func _menu_action(id: int) -> void:
 		values[key]=not options[key]
 	elif id==12:
 		values.magic=not options.magic
+	elif id==14:
+		values.clickthrough=menu_buttons[14].button_pressed
 	if _write_json("settings.json",values):
 		poll_clock=0.0
 
@@ -1227,7 +1232,7 @@ func _loaded_edition() -> String:
 func _runtime_status() -> Dictionary:
 	return {
 		"schema":STATUS_SCHEMA,"ready":rig!=null and not stopping,"running":not stopping,
-		"model_loaded":rig!=null,"error":model_error,"renderer":renderer,"stage":avatar_state,"paused":paused,
+		"model_loaded":rig!=null,"error":model_error,"renderer":renderer,"gpu":RenderingServer.get_video_adapter_name(),"stage":avatar_state,"paused":paused,
 		"bones":rig.skeleton.get_bone_count() if rig!=null else 0,"meshes":rig.meshes.size() if rig!=null else 0,
 		"animations":rig.animation_player.get_animation_list().size() if rig!=null and rig.animation_player!=null else 0,
 		"mapped_bones":rig.roles.size() if rig!=null else 0,"facial_binds":rig.expression_binds if rig!=null else 0,

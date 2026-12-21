@@ -1,5 +1,37 @@
 # Upstream engineering decisions
 
+## OpenCode and Oracle
+
+Reviewed [OpenCode at 221f2f8](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/cli-rs/README.md#L1-L21) on 2026-12-14. The Rust client in this revision talks to a TypeScript server. The useful comparison for Oracle is who owns each decision and what survives interruption. This was a source review. No upstream code or performance measurements are incorporated.
+
+* **A proposal has a bounded vocabulary.** OpenCode [validates choices against the request](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/ai/src/decision-client.ts#L76-L100). For Oracle, offer only reviewed observations with local identifiers and include a refusal. A response must refer to the same request. Check the current source, generation and visible evidence separately before highlighting a region.
+* **Stop and completion can be different events.** The [session coordinator](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/core/src/session/run-coordinator.ts#L146-L186) distinguishes pending work from settlement. Oracle should withdraw the preview immediately on Stop and keep accounting for any outstanding model request until it settles. A late reply cannot attach to a new observation session.
+* **Retry requires evidence.** The [restart contract](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/core/src/session/execution/restart.ts#L93-L107) describes repeated external effects after interruption. For a desktop skill, first verify the effect independently. Keep an ambiguous outcome unresolved. A restored conversation cannot renew permission or justify replay.
+
+These are design and test criteria for the [Oracle research program](PROJECT-ORACLE.md). The counter reader makes no model calls and performs no actions.
+
+### What a live update can prove
+
+We exercised the published transport code in [OpenCode SDK](https://opencode.ai/docs/build/sdk/) and [client](https://opencode.ai/docs/build/client/) 2.5.1 under Node 24.11.0 with controlled streams and delayed handlers. These were isolated tests of `SharedEvents` and `OwnedFetch`. No provider or OpenCode server participated.
+
+* One reader stopped without closing the stream for another. An active subscriber saw all 4,098 events. A stalled subscriber lost its subscription after exhausting its 4,096-slot buffer. A filtered subscriber received the final event.
+* After a disconnect, the test had to subscribe again. The new reader received no business event from before the gap.
+* Aborting a call rejected the caller before the handler finished. Disposal waited for the handler. A separate open response body was cancelled once.
+
+Oracle can discard old frames. It must withdraw a review across a gap, retain ownership of any unsettled inference and check a new observation before presenting a suggestion. The SDK remains a research reference. Studio uses its existing Rust worker.
+
+[Microsoft Hybrid Computer Use](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/ExactFocusSettlement.cs) checks the identity of the object that acquired focus. [OpenAdapt](https://github.com/OpenAdaptAI/OpenAdapt/blob/469ba81c085ca7b25b06f9f2defa22431169d46e/packages/flow/openadapt_flow/agent_guard/readback.py#L107-L115) distinguishes independent readback from a reported effect. Our [window check](../tasks/OracleFieldSample.cs) compares pixels in predefined regions after a proposal. A valid model reply alone cannot pass that check. [modl](https://modl.ai/) is a product reference for presenting reproducible QA evidence. We have no measurements of its implementation.
+
+### What changed in the local architecture
+
+| Design question | Reference behavior reviewed | ReflexCore decision |
+| --- | --- | --- |
+| Which request can a reply settle? | OpenCode associates [prepared requests](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/core/src/session/model-request.ts#L75-L103) with context and tests [decision validation](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/ai/test/decision.test.ts#L512-L567). [Codex](https://github.com/openai/codex/blob/146a2639cf1cb5fa7a1a27b95487e73497f4b5b9/codex-rs/core/src/tasks/mod.rs#L768-L798) scopes interruption to a turn. [Goose](https://github.com/aaif-goose/goose/blob/6c4ab23bb97632e3a166c87c98bfd5fdb9c194a8/crates/goose/src/agents/tool_confirmation_coordinator.rs#L40-L87) consumes a pending confirmation once. | One reviewed list, one request digest, one possible result. Changing the goal or reader invalidates the association. |
+| When is the local model free? | OpenCode exercises [interrupted work](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/core/test/session-run-coordinator.test.ts#L370-L463). [Ollama](https://github.com/ollama/ollama/blob/44d73022700baa29e84d41d2e73b28972cbe95e2/server/sched.go#L429-L472) separates active references from idle residency. | Release the preview immediately. [Keep accounting](../src/neural_runtime/ollama/managed.rs) until a terminal reply or a proved absence of submission. Unknown state blocks a new admission. |
+| What does a box prove? | [UFO](https://github.com/microsoft/UFO/blob/eae3c0a8d168c47cb10df0652e293e092eda1078/ufo/agents/processors/strategies/app_agent_processing_strategy.py#L660-L709) reconciles visual and accessibility candidates. [OmniParser](https://github.com/microsoft/OmniParser/blob/a25511420c0785b4d1b92c0809aabf29cbb01285/util/utils.py#L241-L319) handles overlapping regions. Windows Agent Arena separates [observations](https://github.com/microsoft/WindowsAgentArena/blob/eb220c4dcf64babefc1bfc287edda91ab04132ed/src/win-arena-container/client/desktop_env/evaluators/getters/fileexplorer.py#L9-L50) from [evaluation](https://github.com/microsoft/WindowsAgentArena/blob/eb220c4dcf64babefc1bfc287edda91ab04132ed/src/win-arena-container/client/desktop_env/evaluators/metrics/general.py#L28-L69). | [World State](../src/world/visual/spatial.rs) offers only distinct repeated label and number pairs. Studio checks the new observation independently. Action permission remains separate. |
+
+These are source comparisons. No reference project was installed, run or used as a performance baseline.
+
 ## ReflexVision v0.1
 
 * The CS2 bot separates capture, ONNX detection, HUD recognition and confirmation. Its settings expose inference confidence and NMS. Its detector selects CUDA if available and retains a CPU provider, and its localization tests exercise false flips and stale evidence. We adopted bounded input, independent HUD ROIs and confirmation. The repository exposed no license through GitHub metadata. We used only its documentation and source as references. [Capture](https://github.com/MrM0o0/cs2-deathmatch-bot/blob/9b34642875eb8150817973b26e1bdad20da6fb4f/src/capture/screen.py) · [Detector](https://github.com/MrM0o0/cs2-deathmatch-bot/blob/9b34642875eb8150817973b26e1bdad20da6fb4f/src/vision/detector.py) · [Confirmation](https://github.com/MrM0o0/cs2-deathmatch-bot/blob/9b34642875eb8150817973b26e1bdad20da6fb4f/src/vision/confirmation_filter.py) · [Localization tests](https://github.com/MrM0o0/cs2-deathmatch-bot/blob/9b34642875eb8150817973b26e1bdad20da6fb4f/tests/test_localizer.py)
@@ -32,3 +64,20 @@ Sources were read at the linked commits. The table identifies the selected imple
 | [WindowsAgentArena](https://github.com/microsoft/WindowsAgentArena/blob/eb220c4dcf64babefc1bfc287edda91ab04132ed/src/win-arena-container/client/desktop_env/evaluators/metrics/basic_os.py) | Environment-derived getters and metric functions score expected state. | Keep deterministic postconditions. A full evaluator VM has much higher setup and storage cost. | MIT | Local OS fixtures only |
 | [OSWorld-V2](https://github.com/xlang-ai/OSWorld-V2/blob/3f7bee39938c7fc707b6ce81a682066f9ff813cc/desktop_env/evaluators/metrics/docs.py) | Document evaluators inspect resulting files independently of the agent transcript. | Read back the owned file separately and explicitly distinguish editor success from saved output. | Apache-2.0 | 20 verified native runs |
 | [WinAppDriver](https://github.com/microsoft/WinAppDriver/blob/09e3f7111eb2fae2b4eff0ab058cc7a5dbc14d02/Samples/C%23/NotepadTest/NotepadSession.cs) | Application-scoped test sessions isolate a real editor target. | Use the actual Notepad executable and unique fixture files without a WebDriver server. Avoid localized window-title assumptions. | MIT | Real modern Notepad fixture |
+
+## Non-activating desktop tasks
+
+UFO2 documents native UIA and application APIs as separate execution channels. ReflexCore applies that boundary by exposing Background only for native folder tasks and a tested owned-window UIA route. Foreground-only tasks require explicit selection of Active window. UFO2 also describes a separate isolated desktop approach for input-dependent applications. ReflexCore's current background mode runs in the same Windows session with a non-activating fixture. [UFO2 architecture](https://github.com/microsoft/UFO/blob/main/ufo/README.md) and [control backends](https://github.com/microsoft/UFO/blob/main/documents/docs/ufo2/core_features/control_detection/overview.md)
+
+Microsoft Hybrid Computer Use documents semantic UIA and physical input as separate channels. ReflexCore uses the native semantic patterns in the background fixture and retains independent disk verification. [Hybrid Computer Use Windows platform](https://github.com/microsoft/Hybrid-Computer-Use/blob/main/docs/PLATFORMS.md)
+
+## Agent page discoverability
+
+The local ZxcLagLab sources expose preferences through visible toggles in SettingsUi.cs and separate Windows hotkey registration from optional input hooks in Hotkey.cs. Studio places the persisted background toggle above the queue, supports Enter in the request field, and keeps the existing tray stop shortcut visible. The Agent UI smoke test checks the empty state and verifies the controls do not overlap.
+
+## MCP workflow and offline feedback
+
+- The MCP SDK and tools specification expose structured tool results and retain text results for compatible clients. ReflexCore declares output schemas and returns both representations without adding a resident service. [SDK](https://github.com/modelcontextprotocol/typescript-sdk) and [tool contract](https://modelcontextprotocol.io/specification/2025-11-25/server/tools).
+- Voyager combines a skill library with feedback about execution. ReflexCore exposes its available workflow contracts and separately reports retained task outcomes. These outcomes can inform later selection without granting a command-generation path. [Voyager](https://github.com/MineDojo/Voyager).
+- Windows Agent Arena defines task evaluation independently of agent execution. ReflexCore checks file reports with independent readback and confirms a game round from fresh server events before publishing its verdict. [Windows Agent Arena task guide](https://github.com/microsoft/WindowsAgentArena/blob/main/docs/Develop-Tasks.md).
+- Gymnasium distinguishes task termination from truncation. ReflexCore carries the distinction into its offline summary, with independent categories for operator cancellation and infrastructure failure. [Gymnasium environment contract](https://github.com/Farama-Foundation/Gymnasium/blob/main/gymnasium/core.py).

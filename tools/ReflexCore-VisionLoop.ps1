@@ -24,6 +24,7 @@ param(
     [ValidateSet('Auto','Visual')][string]$Route='Auto',
     [switch]$TestFixture,
     [switch]$UnicodeFixture,
+    [ValidatePattern('\A[0-9a-f]{32}\z')][string]$CompositionRun,
     [switch]$TestNativeInput
 )
 $ErrorActionPreference='Stop'
@@ -40,6 +41,7 @@ $sequence=0
 $watch=[Diagnostics.Stopwatch]::StartNew()
 $mutex=$null
 $mutexHeld=$false
+
 $ownedPath=''
 $demoCreated=$false
 $script:lastTps=0.0
@@ -192,9 +194,10 @@ function Test-ModelAlreadyLoaded {
     } catch {return $null}
     finally {if($null -ne $client){$client.Dispose()};if($null -ne $handler){$handler.Dispose()}}
 }
+. (Join-Path $PSScriptRoot 'ReflexCore-NeuralReservation.ps1')
 function Try-UnloadOwnedModel {
     if($script:apiRequests -lt 1 -and !$script:loadRequested){return}
-    if(-not $UnloadModelAfter -and $script:modelLoadedAtStart -cne $false){
+    if(-not $UnloadModelAfter -or $script:modelLoadedAtStart -cne $false){
         Write-Host '[ReflexCore] Ollama model preserved: preloaded or ownership unknown.'
         return
     }
@@ -209,7 +212,7 @@ function Try-UnloadOwnedModel {
         # This unloads ONLY the selected local model, not Ollama and not arbitrary processes.
         $data=ConvertTo-Json -InputObject ([ordered]@{model=$Model;keep_alive=0;stream=$false}) -Compress
         $content=[System.Net.Http.StringContent]::new($data,[Text.Encoding]::UTF8,'application/json')
-        $http=$client.PostAsync('http://127.0.0.1:11434/api/generate',$content).GetAwaiter().GetResult()
+        $http=Send-GuardedModelRequest $client $content
         if(-not $http.IsSuccessStatusCode){throw ('HTTP '+[int]$http.StatusCode)}
         Write-Host '[ReflexCore] VisionLoop requested unload of its selected Ollama model.'
     } catch {
@@ -221,8 +224,17 @@ function Try-UnloadOwnedModel {
 }
 function Send-GuardedModelRequest($client,$content) {
     $cancel=[Threading.CancellationTokenSource]::new()
+    $reservation=$null
+    $requestLease=$null
+    $ended=$true
     try{
         Require-NotStopped
+        $reservation=Start-NeuralReservation 'vision' $Model
+        $leaseDir=Join-Path $env:LOCALAPPDATA 'ReflexCore/provider-leases'
+        [void][IO.Directory]::CreateDirectory($leaseDir)
+        $requestLease=[IO.File]::Open((Join-Path $leaseDir 'ollama-11434.lock'),'OpenOrCreate','Write','None')
+        Require-NotStopped
+        $ended=$false
         $pending=$client.PostAsync('http://127.0.0.1:11434/api/generate',$content,$cancel.Token)
         while(!$pending.IsCompleted){
             if(!$pending.Wait(150) -and (Test-StopRequested)){
@@ -231,9 +243,15 @@ function Send-GuardedModelRequest($client,$content) {
             }
         }
         $reply=$pending.GetAwaiter().GetResult()
-        try{Require-NotStopped}catch{$reply.Dispose();throw}
+        try{
+            if ($reply.IsSuccessStatusCode) {
+                $obj=ConvertFrom-Json -InputObject ($reply.Content.ReadAsStringAsync().GetAwaiter().GetResult())
+                $ended=($obj.done -is [bool] -and $obj.done -and $obj.model -ceq $Model)
+            }
+            Require-NotStopped
+        }catch{$reply.Dispose();throw}
         return $reply
-    }finally{$cancel.Dispose()}
+    }finally{$cancel.Dispose();if($requestLease){$requestLease.Dispose()};if($reservation){Close-NeuralReservation $reservation $ended}}
 }
 function Initialize-VisualModel {
     if($script:modelLoadedAtStart -cne $false){return}
@@ -363,11 +381,41 @@ function Get-NotepadDemoGate([string]$app,[string]$editable,[bool]$osEditable) {
     return 'uia_uncertain'
 }
 
-function Safe-ReadText([string]$path) {
-    if(-not (Test-Path -LiteralPath $path -PathType Leaf)) {return ''}
-    $item=Get-Item -LiteralPath $path
-    if($item.Length -gt 4096) {throw 'Demo readback exceeds expected size'}
-    return [IO.File]::ReadAllText($path)
+function Invoke-SkillReader([string]$arguments,[string]$text) {
+    $info=[Diagnostics.ProcessStartInfo]::new($verifier,$arguments)
+    $info.WorkingDirectory=$root
+    $info.UseShellExecute=$false
+    $info.CreateNoWindow=$true
+    $info.RedirectStandardOutput=$true
+    if($text){$info.EnvironmentVariables['REFLEXCORE_EXPECTED_TEXT']=$text}
+    Require-NotStopped
+    $worker=[Diagnostics.Process]::Start($info)
+    try {
+        $output=$worker.StandardOutput.ReadToEndAsync()
+        $deadline=[Diagnostics.Stopwatch]::StartNew()
+        while(!$worker.WaitForExit(75)){
+            Require-NotStopped
+            if($deadline.Elapsed.TotalSeconds -ge 11){throw 'Disk readback deadline exceeded; effect unknown'}
+        }
+        Require-NotStopped
+        if($worker.ExitCode -ne 0){throw 'The requested saved-text skill could not be verified'}
+        $json=$output.GetAwaiter().GetResult()
+        if($json.Length -gt 1024){throw 'Invalid skill evidence'}
+        return ($json | ConvertFrom-Json)
+    } finally {
+        if(!$worker.HasExited){$worker.Kill();$worker.WaitForExit()}
+        $worker.Dispose()
+    }
+}
+
+function Confirm-SavedText([string]$run,[string]$text) {
+    $scope=if($TestFixture){'fixture'}else{'desktop'}
+    $e=Invoke-SkillReader "learning verify-notepad $run $scope" $text
+    if($e.schema -cne 'reflexcore.skill.evidence.v1' -or $e.run_id -cne $run -or
+       $e.skill_id -cne 'artifact.verify_saved_text' -or $e.skill_version -ne 1 -or
+       $e.adapter -cne 'notepad' -or $e.adapter_version -ne 1 -or $e.verifier_version -ne 1 -or
+       $e.outcome -cne 'verified'){throw 'Unexpected disk evidence identity'}
+    return $e
 }
 
 . (Join-Path $PSScriptRoot 'ReflexCore-SkillMemory.ps1')
@@ -451,6 +499,15 @@ if($Action -eq 'SelfTest') {
         if($actual -cne [string]$c.want){throw ('Notepad policy matrix failed: '+$c.app+'/'+$c.edit+'/'+$c.os)}
     }
     if(-not ([ReflexCore.VisionLoop.Host].GetMethod('ConfirmEditableForeground'))){throw 'OS UIA guard missing'}
+    $stopped=[ReflexCore.VisionLoop.Host]::ActivateDemoTarget('ReflexCore-CancelledReadinessFixture',15000,[Func[bool]]{$true})
+    if($stopped -cne 'cancelled'){throw 'Cancelled editor readiness wait did not stop'}
+    $script:readinessChecks=0
+    $missingToken='ReflexCore-'+[guid]::NewGuid().ToString('N')
+    $stopped=[ReflexCore.VisionLoop.Host]::ActivateDemoTarget($missingToken,15000,[Func[bool]]{
+        $script:readinessChecks++
+        $script:readinessChecks -ge 2
+    })
+    if($stopped -cne 'cancelled' -or $script:readinessChecks -ne 2){throw 'Editor readiness ignored an in-flight cancellation'}
     Write-Host '[ReflexCore] VisionLoop policy and response parser self-tests PASSED (no screen, Ollama or input).'
     return
 }
@@ -461,7 +518,9 @@ try {
     try {$mutexHeld=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException] {$mutexHeld=$true}
     if(-not $mutexHeld) {throw 'Another VisionLoop session is active'}
     Require-NotStopped
-    if($Action -ne 'DemoNotepad' -or $Route -eq 'Visual'){$script:modelLoadedAtStart=Test-ModelAlreadyLoaded}
+    if($Action -ne 'DemoNotepad' -or $Route -eq 'Visual'){
+        $script:modelLoadedAtStart=Test-ModelAlreadyLoaded
+    }
     Write-Stage 'ready'
     if($Action -eq 'Probe') {
         $prompt='Classify the dominant BACKGROUND color in the supplied synthetic JPEG (ignore a small white rectangle in the middle). Respond with JSON only: {"dominant_color":"red"} or {"dominant_color":"blue"} or {"dominant_color":"unknown"}. Use pixel evidence.'
@@ -501,7 +560,20 @@ try {
             Initialize-VisualModel
             Require-NotStopped
         }
-        $token='ReflexCore-VisionLoop-'+[guid]::NewGuid().ToString('N').Substring(0,12)+'.txt'
+        $verifier=Join-Path $root 'target/release/reflexcore.exe'
+        if(![IO.File]::Exists($verifier)){throw 'Build the release runtime before starting the editor'}
+        $bound=Invoke-SkillReader 'learning bind artifact.verify_saved_text 1 notepad foreground' ''
+        if($bound.schema -cne 'reflexcore.skill.binding.v1' -or $bound.skill_id -cne 'artifact.verify_saved_text' -or
+           $bound.skill_version -ne 1 -or $bound.binding.adapter -cne 'notepad' -or
+           $bound.binding.contract_version -ne 1){throw 'Incompatible Notepad binding'}
+        $skillRun=if($CompositionRun){
+            if(!$TestFixture -or ($env:REFLEXCORE_QUEUE_MANIFEST -and $CompositionRun -cne $env:REFLEXCORE_EDITOR_RUN)){throw 'Invalid composition fixture attempt'}
+            $CompositionRun
+        }elseif($env:REFLEXCORE_QUEUE_MANIFEST -and $null -ne $env:REFLEXCORE_EDITOR_RUN){
+            if($env:REFLEXCORE_EDITOR_RUN -cnotmatch '\A[0-9a-f]{32}\z'){throw 'Invalid editor run identity'}
+            $env:REFLEXCORE_EDITOR_RUN
+        }else{[guid]::NewGuid().ToString('N')}
+        $token='ReflexCore-VisionLoop-'+$skillRun+'.txt'
         if(-not [ReflexCore.VisionLoop.Host]::IsValidWindowToken($token)){throw 'Demo token generation rejected'}
         $desktop=if($TestFixture){[IO.Directory]::CreateDirectory((Join-Path $runtime 'fixtures')).FullName}else{[Environment]::GetFolderPath('Desktop')}
         if([string]::IsNullOrEmpty($desktop) -or -not(Test-Path -LiteralPath $desktop -PathType Container)) {throw 'Windows Desktop directory unavailable'}
@@ -512,9 +584,10 @@ try {
         $notepad=Join-Path $env:WINDIR 'System32\notepad.exe'
         if(-not [IO.File]::Exists($notepad)) {throw 'Windows Notepad executable not found'}
         Write-Stage 'observing'
-        [void](Start-Process -FilePath $notepad -ArgumentList @('"'+$ownedPath+'"') -WorkingDirectory ([Environment]::SystemDirectory) -PassThru)
-        if(-not [ReflexCore.VisionLoop.Host]::ActivateNewDemoWindow($token,15000)) {throw 'Cannot securely identify and focus the unique Notepad demo window; no keys were sent'}
+        Start-Process -FilePath $notepad -ArgumentList @('"'+$ownedPath+'"') -WorkingDirectory ([Environment]::SystemDirectory) -WindowStyle Normal
+        $activation=[ReflexCore.VisionLoop.Host]::ActivateDemoTarget($token,15000,[Func[bool]]{Test-StopRequested})
         Require-NotStopped
+        if($activation -cne 'ready'){throw ('Cannot securely identify and focus the Notepad demo window: '+$activation)}
         if($Route -eq 'Visual'){
             Write-Stage 'capturing'
             $frame=Capture-WithoutHud $token
@@ -550,14 +623,9 @@ try {
         Write-Stage 'executing'
         $used=[ReflexCore.VisionLoop.Host]::EditAndSave($token,$text,$preferred,[Func[bool]]{Test-StopRequested})
         Write-Stage 'awaiting_effect'
-        $verified=$false
-        for($i=0;$i -lt 60;$i++) {
-            Start-Sleep -Milliseconds 150
-            Require-NotStopped
-            if([string]::Equals((Safe-ReadText $ownedPath),$text,[StringComparison]::Ordinal)) {$verified=$true;break}
-        }
         Write-Stage 'verifying'
-        if(-not $verified) {throw 'Notepad disk readback did not match exactly; goal is NOT VERIFIED'}
+        $evidence=Confirm-SavedText $skillRun $text
+        Require-NotStopped
         Write-Stage 'verified' 'pass'
         $memorySaved=$false
         try {if(!$TestNativeInput -and $family -ne 'unknown'){Save-VerifiedSkill $memory $family $used $skill; $memorySaved=$true}}
@@ -568,7 +636,7 @@ try {
             Require-NotStopped
             [ReflexCore.VisionLoop.Host]::CloseVerifiedTab($token)
         }
-        [pscustomobject]@{schema='reflexcore.notepad.result.v1';verified=$true;method=$used;memory_hit=$hit;memory_saved=$memorySaved;model_calls=$script:apiRequests;elapsed_ms=$watch.ElapsedMilliseconds}
+        [pscustomobject]@{schema='reflexcore.notepad.result.v1';verified=$true;skill=$evidence;method=$used;memory_hit=$hit;memory_saved=$memorySaved;model_calls=$script:apiRequests;elapsed_ms=$watch.ElapsedMilliseconds}
         Write-Stage 'completed' 'pass'
     }
 } catch {
@@ -581,6 +649,7 @@ try {
     throw
 } finally {
     try {Try-UnloadOwnedModel}catch{}
+
     if($mutexHeld -and $null -ne $mutex){try{$mutex.ReleaseMutex()}catch{}}
     if($null -ne $mutex){$mutex.Dispose()}
 }

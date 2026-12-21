@@ -25,20 +25,34 @@ public sealed partial class StudioWindow
     {
         widgetDraft = WidgetSettings.Load();
         widgetSave.Tick += (_, _) => ApplyWidgetChanges();
-        new SmoothWheel(widgets, () => smooth, () => 210);
+
         LayoutWidgets();
     }
 
     void LayoutWidgets()
     {
         var page = new StackPanel { Margin = new Thickness(22, 18, 22, 26) };
-        widgets.Content = page;
+        ConfigureScroll(widgets,page);
         widgetFeedback = WidgetHint("Settings save automatically.");
         page.Children.Add(widgetFeedback);
         var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
         page.Children.Add(toolbar);
+        var settings=new StackPanel();
+        var tools=StatusPanel("Desktop overlay","\uE7F4");
+        companionStatus=WidgetHint("Waiting for tray status.");
+        tools.Children.Add(companionStatus);
+        Space(tools,Detail("Live poses appear on the desktop when the 3D renderer is running.",12),10);
+        WidgetButtons(tools,("Show 3D",() => SendWidgetCommand("start-3d")),
+            ("Stop 3D",() => SendWidgetCommand("stop-3d",false)), ("Restart",() => SendWidgetCommand("restart-3d")));
+        var side=new StackPanel();
+        var shelf = StatusPanel("Reflex Shelf", "\uE8B7");
+        Space(shelf, Detail("Group files for up to 24 hours and check the originals before reuse. No copies are made.", 12), 5);
+        WidgetButtons(shelf, ("Show Shelf", ShowShelfWidget));
+        side.Children.Add(LivingCard(shelf));
+        side.Children.Add(LivingCard(tools));
+        page.Children.Add(SplitWorkspace(settings,side));
         var panels = new[] { new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel() };
-        var names = new[] { "Character", "Editor", "Movement", "Classic", "Advanced", "Dev" };
+        var names = new[] { "Character", "Editor", "Behavior", "Classic", "Window & performance", "Animation preview" };
         var tabs = new List<Button>();
         Action reloadWardrobe = null;
         void Select(int index)
@@ -55,11 +69,11 @@ public sealed partial class StudioWindow
         for(int i=0;i<names.Length;i++)
         {
             int index=i;
-            var tab=Command(names[i],()=>Select(index));
+            var tab=LivingButton(names[i],()=>Select(index));
             tab.Margin=new Thickness(0,0,8,5);
             tabs.Add(tab);
             toolbar.Children.Add(tab);
-            page.Children.Add(panels[i]);
+            settings.Children.Add(panels[i]);
         }
         var dev = Section(panels[5], "Animation preview");
         var previewStatus = WidgetHint("Start the companion, then click a pose to preview it on the desktop.");
@@ -104,19 +118,18 @@ public sealed partial class StudioWindow
             ("Hide Classic", () => SendWidgetCommand("hide-classic", false)),
             ("Reset position", () => SendWidgetCommand("reset-classic-position", false)));
         WidgetNumber(classic, "Opacity", "classic_opacity", 40, 100, "%", 100);
+        WidgetToggle(classic, "Click through Classic widget", "classic_clickthrough");
         WidgetToggle(classic, "CPU & system memory", "classic_host");
         WidgetToggle(classic, "GPU & video memory", "classic_gpu");
+        WidgetToggle(classic, "Show graphics card names", "classic_gpu_names");
         WidgetToggle(classic, "Ollama throughput", "classic_ollama");
 
         var companionHost = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
         panels[0].Children.Add(companionHost);
         var companion = Section(companionHost, "ReflexCompanion 3D");
-        companionStatus = WidgetHint("Waiting for tray status.");
-        companion.Children.Add(companionStatus);
-        WidgetButtons(companion,
-            ("Show 3D", () => SendWidgetCommand("start-3d")),
-            ("Stop", () => SendWidgetCommand("stop-3d", false)),
-            ("Restart", () => SendWidgetCommand("restart-3d")));
+
+
+
 
         var modelRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 8, 0, 8) };
         var modelLabel = Label("", 13);
@@ -156,9 +169,8 @@ public sealed partial class StudioWindow
         }
         modelRow.Children.Add(modelLabel);
         var appearanceGroup = Section(panels[0], "Model and outfit");
-        var movement = Section(panels[2], "Behavior and animation");
-        var desktop = Section(panels[4], "Window and performance");
-        desktop.Children.Add(modelRow);
+        var movement = Section(panels[2], "Movement");
+        var desktop = Section(panels[4], "Desktop overlay");
         var edition = WidgetChoice(appearanceGroup, "Edition", "edition",
             new[] { "Midnight Nocturne", "Lunar Temptation", "Velvet Enchantress", "Velvet Bloom", "ZXC", "Midnight Edition", "Original", "Custom character" },
             new object[] { "nocturne", "lunar", "velvet", "velvet_bloom", "zxc", "midnight", "original", "custom" });
@@ -185,21 +197,31 @@ public sealed partial class StudioWindow
         updateModelControls = DisplayLegwear;
         edition.SelectionChanged += (_, _) => DisplayLegwear();
         DisplayLegwear();
-        WidgetChoice(movement, "Sitting style", "sit_style", new[] { "Still", "Leg swing", "Relaxed stretch" }, new object[] { "still", "swing", "relaxed" });
-        WidgetNumber(movement, "Sitting motion intensity", "intensity", 0, 100, "%", 100);
-        WidgetToggle(movement, "Animations", "animate");
-        WidgetToggle(movement, "Hair motion", "hair");
-        WidgetToggle(appearanceGroup, "Keep companion above other windows", "top");
-        WidgetToggle(appearanceGroup, "Show companion over fullscreen apps", "fullscreen_overlay");
-        WidgetToggle(appearanceGroup, "Thought bubble", "bubble");
-        WidgetChoice(appearanceGroup, "Bubble style", "bubble_style", new[] { "Glass", "Minimal" }, new object[] { "glass", "minimal" });
-        WidgetNumber(desktop, "Status refresh", "poll_ms", 200, 2500, "ms");
+        var animation = Section(panels[2], "Animation");
+        WidgetChoice(animation, "Sitting style", "sit_style", new[] { "Still", "Leg swing", "Relaxed stretch" }, new object[] { "still", "swing", "relaxed" });
+        WidgetNumber(animation, "Sitting motion intensity", "intensity", 0, 100, "%", 100);
+        WidgetToggle(animation, "Animations", "animate");
+        WidgetToggle(animation, "Hair motion", "hair");
+        WidgetToggle(desktop, "Keep companion above other windows", "top");
+        WidgetToggle(desktop, "Show companion over fullscreen apps", "fullscreen_overlay");
+        WidgetToggle(desktop, "Thought bubble", "bubble");
+        WidgetChoice(desktop, "Bubble style", "bubble_style", new[] { "Glass", "Minimal" }, new object[] { "glass", "minimal" });
 
         var behavior = movement;
         WidgetChoice(behavior, "Mode", "mode", new[] { "Taskbar", "Window edges", "Free roam", "Stationary", "Follow cursor", "Hover" },
             new object[] { "taskbar", "windows", "roam", "stationary", "follow", "hover" });
         WidgetToggle(behavior, "Physics", "physics");
         WidgetToggle(behavior, "Magic Platforms", "magic");
+        var magnet = Section(panels[2], "Window magnet");
+        WidgetToggle(magnet, "Attract companion to window edges", "window_magnet_enabled");
+        WidgetNumber(magnet, "Magnet strength", "window_magnet", 50, 200, "%", 100);
+        WidgetButtons(magnet, ("Reset window magnet", () =>
+        {
+            ChangeWidget("window_magnet_enabled", true);
+            ChangeWidget("window_magnet", 1.0);
+            LayoutWidgets();
+            ApplyWidgetChanges();
+        }));
         WidgetNumber(behavior, "Gravity", "gravity", 120, 2400, "px/s²");
         WidgetNumber(behavior, "Walk speed", "walk_speed", 10, 280, "px/s");
         WidgetButtons(behavior, ("Reset 3D position", () =>
@@ -209,8 +231,14 @@ public sealed partial class StudioWindow
             SendWidgetCommand("reset-3d-position");
         }));
 
-        WidgetToggle(desktop, "Click-through", "clickthrough");
+        WidgetToggle(desktop, "Left-click through", "clickthrough");
         WidgetToggle(desktop, "Start with ReflexCore", "app_start");
+        desktop = Section(panels[4], "Rendering and refresh");
+        WidgetNumber(desktop, "Status refresh", "poll_ms", 200, 2500, "ms");
+        desktop.Children.Add(modelRow);
+        var notifications = Section(panels[4], "Notifications");
+        WidgetToggle(notifications, "Windows activity notifications", "windows_notifications");
+        notifications.Children.Add(WidgetHint("These notifications appear in Windows under Windows PowerShell 5.1."));
         WidgetChoice(desktop, "Maximum edge smoothing", "msaa", new[] { "Off", "2× MSAA", "4× MSAA" }, new object[] { 0, 1, 2 });
         WidgetNumber(desktop, "FPS limit", "fps", 15, 60, "FPS");
         WidgetButtons(desktop, ("Use low-power preset", () =>
@@ -446,16 +474,10 @@ public sealed partial class StudioWindow
         bool loaded = WidgetSettings.Bool(runtime, "model_loaded");
         companionStatus.Text = loaded && fps > 0 && frame > 0 ? String.Format(CultureInfo.InvariantCulture,
             "Running · {0:0} FPS · {1:0.0} ms", fps, frame) : loaded ? "Running" : "Running · waiting for a model";
+        var gpu = WidgetSettings.String(runtime, "gpu");
+        if (loaded && !String.IsNullOrWhiteSpace(gpu))
+            companionStatus.Text += " · " + gpu;
     }
 
-    static bool TrayIsRunning()
-    {
-        try
-        {
-            using var tray = System.Threading.Mutex.OpenExisting(@"Local\ReflexCoreAgentTray");
-            return true;
-        }
-        catch (System.Threading.WaitHandleCannotBeOpenedException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
-    }
+    bool TrayIsRunning() => actions?.SupervisorReady?.Invoke() ?? false;
 }

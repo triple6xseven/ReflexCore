@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Main = preload("res://main.tscn")
+const Rig = preload("res://avatar_rig.gd")
 var failed := false
 
 func _initialize() -> void:
@@ -31,14 +32,7 @@ func _verify() -> void:
 			_expect(variant==(visit==1),"Wrong rotation for "+pose)
 			if visit==1:
 				_expect(point.distance_to(classic)>.001,"No joint variation in "+pose)
-	if rig.nocturne:
-		rig.animate(1.0/60,0,"idle",Vector2.ZERO,Vector2.ZERO,true,true)
-		for tick in 750:
-			rig.animate(1.0/60,tick/60.0,"sit",Vector2.ZERO,Vector2.ZERO,true,true,true,"",false,true,"relaxed")
-			if tick==449:
-				_expect(rig.crossed>.99,"Window leg cross never reached its hold")
-			if tick==735:
-				_expect(rig.crossed<.01,"Classic window pose did not return")
+	_check_seated_variations(rig)
 	avatar.click_at=avatar.now
 	for phase in ["approach","reach","grip","pull_up","settle","landing"]:
 		_expect(avatar._choose_pose(phase,INF)==phase,"Click interrupted "+phase)
@@ -69,20 +63,31 @@ func _verify() -> void:
 		var pixels := image.get_used_rect()
 		_expect(pixels.has_area() and root.get_visible_rect().grow(-10).encloses(Rect2(pixels)),
 			"An extreme tilt clipped the rendered model: "+str(pixels))
-		var outside := 0
-		for y in range(pixels.position.y,pixels.end.y,4):
-			for x in range(pixels.position.x,pixels.end.x,4):
-				if image.get_pixel(x,y).a>0.55 and not Geometry2D.is_point_in_polygon(Vector2(x,y),avatar.native_region):
-					outside+=1
-		_expect(outside==0,"The Windows input region cut into the silhouette: "+str(outside))
+		_expect(root.mouse_passthrough_polygon.is_empty(),"Tilt must not clip the native Windows overlay.")
 
+	# Pose joints can project onto transparent pixels. Select a pixel from the actual render.
+	var rendered := root.get_texture().get_image()
+	var center := Vector2i(rendered.get_used_rect().get_center())
+	var hit := Vector2i(-1,-1)
+	var distance := INF
+	for y in range(rendered.get_height()):
+		for x in range(rendered.get_width()):
+			var pixel := Vector2i(x,y)
+			var squared := Vector2(pixel-center).length_squared()
+			if squared<distance and rendered.get_pixelv(pixel).a>=0.20:
+				hit=pixel
+				distance=squared
+	_expect(hit.x>=0,"No clickable rendered pixels.")
+	var rendered_point := (Vector2(hit)+Vector2(0.5,0.5))*Vector2(root.size)/Vector2(rendered.get_size())
+	avatar.hit_image=rendered
+	avatar.hit_image_at=avatar.now
 	for previous in ["fall","climb","cloud"]:
 		avatar.motion.falling=previous=="fall"
 		avatar.motion.climb_progress=0.5 if previous=="climb" else 0.0
 		avatar.motion.cloud_seated=previous=="cloud"
 		var down := InputEventMouseButton.new()
 		down.button_index=MOUSE_BUTTON_LEFT
-		down.position=avatar.projected_bones["chest"]
+		down.position=rendered_point
 		down.pressed=true
 		avatar._input(down)
 		var first_token:int=avatar.gesture_token
@@ -100,26 +105,81 @@ func _verify() -> void:
 		_expect(not avatar.motion.held and not avatar.pressed,"Mouse-up did not clear the current drag.")
 	var right := InputEventMouseButton.new()
 	right.button_index=MOUSE_BUTTON_RIGHT
-	right.position=avatar.projected_bones["chest"]
+	right.position=rendered_point
 	right.pressed=true
 	avatar.preview_until=avatar.now+5.0
 	avatar._input(right)
 	_expect(avatar.preview_until<=avatar.now,"Right click must cancel Dev preview.")
 	_expect(avatar.menu.visible,"Right click must open the overlay menu.")
-	var far_corner := Vector2.ZERO
+	var work: Rect2=Rect2(avatar._screen_rect(root.position+Vector2i(right.position)))
+	var bounds:=Rect2(Vector2(root.position)+avatar.menu.position,avatar.menu.size)
+	_expect(work.encloses(bounds),"Overlay menu crossed the monitor work area.")
+	var far_corner := Vector2(-100,-100)
 	avatar._track_input(far_corner,far_corner,INF)
 	_expect(avatar.passthrough,"An open menu must pass through the background immediately.")
-	avatar.now+=0.25
+	avatar.now+=0.35
+	avatar._track_input(far_corner,far_corner,INF)
+	_expect(avatar.menu.visible,"The first mouse movement closed the menu before it could be reached.")
+	avatar.now+=0.75
 	avatar._track_input(far_corner,far_corner,INF)
 	_expect(not avatar.menu.visible and avatar.passthrough,"Leaving the menu did not return control.")
+	avatar.hit_image_at=avatar.now
 	avatar._input(right)
 	_expect(avatar.menu.visible,"The menu did not reopen after dismissing it.")
+	avatar._hide_menu()
+	avatar.options.clickthrough=true
+	avatar.right_click_ready=true
+	avatar._track_input(right.position,Vector2(root.position)+right.position,0.0)
+	_expect(avatar.passthrough,"Left click-through must stay enabled over the avatar.")
+	_expect(not avatar._pointer_on_character(Vector2.ZERO),"Transparent corner intercepted clicks.")
+	var middle := InputEventMouseButton.new()
+	middle.button_index=MOUSE_BUTTON_MIDDLE
+	middle.position=right.position
+	middle.pressed=true
+	avatar._input(middle)
+	avatar._maybe_grab(avatar.press_origin+Vector2(28,0))
+	avatar.now+=13.0
+	avatar._check_drag_release()
+	avatar._input(right)
+	_expect(avatar.pressed and avatar.motion.held,"Routed middle drag lost ownership while held.")
+	middle.pressed=false
+	avatar._input(middle)
+	_expect(not avatar.pressed and not avatar.motion.held,"Middle release did not end the drag.")
+	avatar.hit_image_at=avatar.now
+	avatar._input(right)
 	avatar.menu_buttons[20].pressed.emit()
 	_expect(avatar.stopping and not avatar.menu.visible,"The menu close action did not stop the overlay.")
 	if not failed:
 		print("Windows overlay: stable cloud turns, attentive hover hysteresis, full alpha bounds at both extreme tilts; immediate re-grab, dismissible menu, background passthrough and close action passed.")
 	avatar.queue_free()
 	quit(1 if failed else 0)
+
+func _check_seated_variations(rig: RefCounted) -> void:
+	const FRAME := 1.0/60
+	_expect(Rig.CLOUD_SEQUENCE.count(Rig.CloudPose.TUCK)*6<=Rig.CLOUD_SEQUENCE.size(),
+		"Knee tucks must occupy at most half the previous share of cloud poses")
+	for cloudy in [false,true]:
+		rig.animate(FRAME,0,"idle",Vector2.ZERO,Vector2.ZERO,true,true)
+		var sides: Array[float] = []
+		var crossing := false
+		var tucked := false
+		var hugs := 0
+		# Standalone preview shows both leg orders before the tucked variation.
+		for tick in 1500:
+			rig.animate(FRAME,tick*FRAME,"cloud_sit" if cloudy else "sit",Vector2.ZERO,Vector2.ZERO,true,true,true,"",cloudy,true,"relaxed",1.0,false,true)
+			if rig.crossed>.99 and not crossing:
+				sides.append(rig.cross_direction)
+				var left: Vector3 = rig.world_bone("leftLowerLeg")
+				var right: Vector3 = rig.world_bone("rightLowerLeg")
+				_expect(signf(left.y-right.y)==rig.cross_direction,"Raised knee must match the crossed side")
+			crossing=rig.crossed>.99
+			if rig.hug_progress>.9 and not tucked:
+				hugs+=1
+			tucked=rig.hug_progress>.9
+		_expect(sides.size()==2 and sides[0]==-sides[1],"Seated leg crossings must alternate legs")
+		_expect(hugs==(1 if cloudy else 0),"Only the cloud preview should briefly tuck the knees")
+		rig.animate(FRAME,30,"sit",Vector2.ZERO,Vector2.ZERO,true,true,true,"",cloudy,true,"still")
+		_expect(rig.crossed==0.0,"Still must suppress crossing")
 
 func _check_cloud_turn(avatar: Node) -> void:
 	avatar.pivot.rotation.y=-.77

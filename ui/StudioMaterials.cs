@@ -6,6 +6,17 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
+    readonly System.Collections.Generic.Dictionary<bool,ControlTemplate> classicButtonFaces=new();
+    ControlTemplate ClassicButtonFace(bool luna)
+    {
+        if(classicButtonFaces.TryGetValue(luna,out var face))return face;
+        string theme=luna?"Luna":"Aero";
+        var uri=new System.Uri("/PresentationFramework."+theme+";v4.0.0.0;31bf3856ad364e35;component/themes/"+
+            theme.ToLowerInvariant()+".normalcolor.xaml",System.UriKind.Relative);
+        var styles=new ResourceDictionary{Source=uri};
+        var button=new Button{Style=(Style)styles[typeof(Button)]};
+        return classicButtonFaces[luna]=button.Template;
+    }
     void InitStudioButtons()
     {
         const string ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";

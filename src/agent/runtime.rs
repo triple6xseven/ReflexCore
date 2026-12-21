@@ -1,77 +1,33 @@
+//! Execute one pinned plan. Keep observed effects and reporting failures separate.
 use super::{memory, Goal, Result};
-use crate::task_control::{Cancellation, Cancelled};
+use crate::task_integrity::{self, Fault};
 use serde::Serialize;
-use std::{
-    error::Error,
-    fmt,
-    fs::{self, OpenOptions},
-    io::Write,
-    path::Path,
-    time::{Instant, SystemTime, UNIX_EPOCH},
-};
+use std::{fs, io::Write, path::Path, time::Instant};
 
 const EVENT_DIR: &str = "data/agent/events";
-
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Phase {
-    Running,
-    Verified,
-    Failed,
-    Cancelled,
-}
-
-#[derive(Debug)]
-pub(super) enum TaskError {
-    Journal(Box<dyn Error>),
-    SkillFailed { step: usize },
-    Cancelled(Cancelled),
-}
-
-impl fmt::Display for TaskError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Journal(err) => write!(f, "Goal event could not be written: {err}"),
-            Self::SkillFailed { step } => {
-                write!(f, "Agent stopped: skill {step} failed verification")
-            }
-            Self::Cancelled(err) => err.fmt(f),
-        }
-    }
-}
-
-impl Error for TaskError {}
 
 #[derive(Serialize)]
 struct Event {
     schema: &'static str,
     run_id: String,
-    phase: Phase,
+    phase: &'static str,
     completed_skills: usize,
     total_skills: usize,
     elapsed_ms: u128,
 }
 
-fn now_ns() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos())
+fn log_event(event: &Event, number: usize) -> Result<()> {
+    let dir = std::env::current_dir()?.join(EVENT_DIR);
+    fs::create_dir_all(&dir)?;
+    publish_event(&dir, event, number)
 }
 
-fn log_event(run_id: &str, event: &Event, number: usize) -> Result<()> {
-    fs::create_dir_all(EVENT_DIR)?;
-    let filename = format!("{run_id}-{number:05}.json");
-    let path = Path::new(EVENT_DIR).join(filename);
-    let temporary = path.with_extension("pending");
-    {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(&serde_json::to_vec_pretty(event)?)?;
-        file.sync_all()?;
-    }
-    fs::rename(temporary, path)?;
+fn publish_event(dir: &Path, event: &Event, number: usize) -> Result<()> {
+    let path = dir.join(format!("{}-{number:05}.json", event.run_id));
+    let mut stage = crate::local_files::StagedFile::create(path.with_extension("pending"))?;
+    stage.file.write_all(&serde_json::to_vec_pretty(event)?)?;
+    stage.file.sync_all()?;
+    stage.publish(&path)?;
     Ok(())
 }
 
@@ -84,7 +40,15 @@ pub(super) fn print_status() -> Result<()> {
     let last = fs::read_dir(directory)?
         .filter_map(|item| item.ok())
         .filter(|entry| entry.path().extension().is_some_and(|s| s == "json"))
-        .max_by_key(|entry| entry.file_name());
+        .max_by_key(|entry| {
+            (
+                entry
+                    .metadata()
+                    .and_then(|metadata| metadata.modified())
+                    .ok(),
+                entry.file_name(),
+            )
+        });
     if let Some(last) = last {
         println!("{}", fs::read_to_string(last.path())?);
     } else {
@@ -96,108 +60,146 @@ pub(super) fn print_status() -> Result<()> {
 pub(super) fn execute(
     goal: &Goal,
     planned: &[usize],
+    inputs: &mut crate::flow::Inputs,
     mut memory: Option<&mut memory::Memory>,
-) -> std::result::Result<(), TaskError> {
+    run_id: &str,
+) -> Result<()> {
     let started = Instant::now();
-    let stop = Cancellation::from_queue();
+    // Resolve every selected input before the first effect. A late refusal cannot
+    // leave the first half of a plan applied.
+    let flows = inputs.prepare(planned.iter().map(|&i| goal.skills[i].flow.as_str()))?;
+    if let Some(guard) = &goal.guard {
+        for input in &flows {
+            input.check_window(&guard.window)?;
+        }
+    }
+    let total = planned.len();
     let mut event = Event {
         schema: "reflexcore.agent.event.v1",
-        run_id: format!("{:020}-{}", now_ns(), std::process::id()),
-        phase: if stop.check().is_err() {
-            Phase::Cancelled
-        } else if planned.is_empty() {
-            Phase::Verified
-        } else {
-            Phase::Running
-        },
+        run_id: run_id.to_owned(),
+        phase: if total == 0 { "unverified" } else { "running" },
         completed_skills: 0,
-        total_skills: planned.len(),
+        total_skills: total,
         elapsed_ms: 0,
     };
-    log_event(&event.run_id, &event, 0).map_err(TaskError::Journal)?;
-    if matches!(event.phase, Phase::Cancelled) {
-        return Err(TaskError::Cancelled(Cancelled));
-    }
+    log_event(&event, 0)?;
+    let mut record = |number, completed, outcome: Result<()>| {
+        event.phase = match task_integrity::fault_of(&outcome) {
+            Some(fault) => fault.outcome(),
+            None if completed == total => "verified",
+            None => "running",
+        };
+        event.completed_skills = completed;
+        event.elapsed_ms = started.elapsed().as_millis();
+        task_integrity::with_evidence(outcome, log_event(&event, number), "Goal event")
+    };
+    let target = match goal
+        .guard
+        .as_ref()
+        .map(|g| crate::flow::GoalWindow::bind(&g.window))
+        .transpose()
+    {
+        Ok(target) => target,
+        Err(error) => return record(1, 0, Err(error)),
+    };
+    let guarded = target.as_ref().zip(goal.guard.as_ref());
 
     for (step, &index) in planned.iter().enumerate() {
         let skill = &goal.skills[index];
-        let result = stop
-            .check()
-            .map_err(|err| Box::new(err) as Box<dyn Error>)
-            .and_then(|()| {
-                println!(
-                    "[Agent {:02}/{}] skill={} (running verified Flow Engine)",
-                    step + 1,
-                    planned.len(),
-                    skill.id
-                );
-                let version = memory
-                    .as_ref()
-                    .and_then(|_| memory::Memory::fingerprint(&skill.flow));
-                let result = crate::flow::execute_skill(&skill.flow, &stop);
-                if !matches!(&result, Err(err) if err.is::<Cancelled>()) {
-                    if let (Some(db), Some(version)) = (memory.as_deref_mut(), version) {
-                        if memory::Memory::fingerprint(&skill.flow).as_ref() == Some(&version)
-                            && db.record(index, &version, result.is_ok()).is_err()
-                        {
-                            eprintln!("[ReflexCore] Could not persist skill outcome.");
-                        }
-                    }
+        println!(
+            "[Agent {:02}/{}] skill={} (running verified Flow Engine)",
+            step + 1,
+            total,
+            skill.id
+        );
+        let input = &flows[step];
+        let outcome = if let Some((target, guard)) = guarded {
+            (|| -> Result<()> {
+                task_integrity::check_cancel()?;
+                if !target.observe(&guard.states[&skill.from])? {
+                    return Err(Fault::PreconditionFailed.into());
                 }
-                result
-            });
-        let error = match result {
-            Ok(()) => {
-                event.completed_skills += 1;
-                event.phase = if event.completed_skills == event.total_skills {
-                    Phase::Verified
-                } else {
-                    Phase::Running
+                target.run_flow(input)?;
+                task_integrity::check_cancel().map_err(|_| Fault::CancelledUnknown)?;
+                let verify = |state: &str| -> Result<()> {
+                    match target.observe(&guard.states[state]) {
+                        Ok(true) => Ok(()),
+                        Ok(false) => Err(Fault::VerificationFailed.into()),
+                        Err(error)
+                            if matches!(error.downcast_ref::<Fault>(), Some(Fault::Cancelled)) =>
+                        {
+                            Err(Fault::CancelledUnknown.into())
+                        }
+                        Err(_) => Err(Fault::EffectUnknown.into()),
+                    }
                 };
-                None
-            }
-            Err(err) if err.is::<Cancelled>() => {
-                event.phase = Phase::Cancelled;
-                Some(TaskError::Cancelled(Cancelled))
-            }
-            Err(_) => {
-                event.phase = Phase::Failed;
-                Some(TaskError::SkillFailed { step: step + 1 })
-            }
+                verify(&skill.to)?;
+                if step + 1 == total {
+                    verify(&goal.goal_state)?;
+                }
+                Ok(())
+            })()
+        } else {
+            input.execute()
         };
-        event.elapsed_ms = started.elapsed().as_millis();
-        log_event(&event.run_id, &event, step + 1).map_err(TaskError::Journal)?;
-        if let Some(error) = error {
-            return Err(error);
+        let fault = task_integrity::fault_of(&outcome);
+        if let (Some(db), Some(digest)) = (memory.as_deref_mut(), input.fingerprint()) {
+            if matches!(fault, None | Some(Fault::VerificationFailed))
+                && db.record(goal, index, digest, outcome.is_ok()).is_err()
+            {
+                eprintln!("[ReflexCore] Could not persist skill outcome.");
+            }
         }
+        record(step + 1, step + usize::from(outcome.is_ok()), outcome)?;
     }
 
-    println!(
-        "[ReflexCore] GOAL VERIFIED: {}/{} skills, {} ms",
-        event.completed_skills,
-        event.total_skills,
-        started.elapsed().as_millis()
-    );
+    if total == 0 {
+        let Some((target, guard)) = guarded else {
+            return Err(Fault::EffectUnknown.into());
+        };
+        let observed = match target.observe(&guard.states[&goal.goal_state]) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Fault::PreconditionFailed.into()),
+            Err(error) => Err(error),
+        };
+        return record(1, 0, observed);
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
-    fn event_records_no_skill_names_or_values() {
+    fn event_publication_preserves_the_first_complete_record() -> Result<()> {
         let event = Event {
             schema: "reflexcore.agent.event.v1",
             run_id: "test".into(),
-            phase: Phase::Verified,
+            phase: "verified",
             completed_skills: 1,
             total_skills: 1,
             elapsed_ms: 100,
         };
-        let text = serde_json::to_string(&event).unwrap();
-        assert!(!text.contains("private@example.com"));
-        assert!(!text.contains("secret"));
-        assert!(!text.contains("fixture-verify"));
+        let dir = std::env::temp_dir().join(task_integrity::run_id());
+        fs::create_dir(&dir)?;
+        let path = dir.join("test-00001.json");
+        publish_event(&dir, &event, 1)?;
+        let updated = Event {
+            phase: "running",
+            ..event
+        };
+        assert!(publish_event(&dir, &updated, 1).is_err());
+        assert!(!path.with_extension("pending").try_exists()?);
+        let saved = fs::read(&path)?;
+        fs::remove_file(path)?;
+        fs::remove_dir(dir)?;
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&saved)?,
+            serde_json::json!({
+                "schema": "reflexcore.agent.event.v1", "run_id": "test", "phase": "verified",
+                "completed_skills": 1, "total_skills": 1, "elapsed_ms": 100
+            })
+        );
+        Ok(())
     }
 }

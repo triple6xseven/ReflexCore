@@ -1,0 +1,343 @@
+# World State Engine
+
+World State records bounded, timestamped observations from a named source.
+Observation Foundation covers the owned, non-activating WinForms discovery
+fixture. It uses the existing window observer, isolated UI Automation worker,
+owned fixture script and saved-text verifier. The developer Intelligence
+Bridge keeps its own source, checkpoint and evidence model.
+
+## Checkpoints
+
+A. Observation Foundation defines typed facts, identity, freshness and
+independent fixture comparison.
+B. Entity & State Tracking maintains a bounded process-local index for
+appearance, temporary loss, replacement and confirmed disappearance.
+C. State Reconciliation compares scoped expected-value predicates across
+fresh UI and independent disk observations and preserves both findings.
+D. State-Aware Planning will consume compatible current facts through a
+separately reviewed planner input contract.
+E. World State Qualification will validate coherent observations, privacy,
+recovery and planner boundaries through end-to-end workflows.
+
+These are internal 0.8.4 checkpoints.
+
+## Inspect a synthetic fixture
+
+Build the locked release and run from the source root on an unlocked Windows
+desktop.
+
+```powershell
+.\target\release\reflexcore.exe world observe empty
+.\target\release\reflexcore.exe world observe matching
+.\target\release\reflexcore.exe world observe mismatching
+```
+
+Setup starts a source-pinned owned app and creates a private local NTFS scratch
+folder. The optional synthetic file is prepared before observation and its path
+is withheld from the fixture. The two samples then inspect only that generation.
+They do not focus the target, send input, invoke the Apply button or alter the
+artifact. The process and scratch folder are released at the end.
+
+World fixtures keep the NTFS directory handle returned by exclusive creation
+through the first write and use the original file identity for later readback.
+The temporary path components deny directory rename while the fixture lives.
+Once the source is ready, ordinary sibling publication can proceed. Cleanup
+removes its witnessed file and marks the matching empty directory by handle.
+Unrelated contents and replaced leaves survive. Windows validation covered
+an occupied name, rename refusal, independent contents, equal-byte replacement
+and normal copy publication. Other fixture types retain their existing contract.
+
+In all three profiles the UI comparison can read `expected`. Disk evidence is
+independently absent, matching or the exact negative control, respectively.
+`match` confirms a comparison against the prepared synthetic file. It supplies
+no evidence that an action caused a save. An unrecognized readable file produces
+`unknown` without exposing bytes. The CLI emits a bounded JSON batch to stdout
+and stores no observation history.
+
+The explicit `world visual-fixture` diagnostic uses the same World State
+stream across separate owned WinForms and WPF processes. A fresh change in
+captured geometry requests one new read. The WPF status variant uses a small
+pixel sample to trigger the same read and corroborates the logical state with
+UI Automation. The visual sample carries its own source and frame identities.
+See [the ReflexVision fixture](REFLEXVISION.md#read-only-world-state-refresh-fixture).
+
+Studio uses the same source, generation and age boundaries when it
+rechecks the current Dev test preview. The selected camera's logical
+identity and the detached surface's current frame remain separate
+observations. Its presentation verdict is local to the status view. It
+has no admission or replay path into the saved-text World State index or
+the Skill Runtime outcome store. See [the practical capture workflow](REFLEXVISION.md#selected-window-capture).
+
+## Contract
+
+`reflexcore.world.observation.v1` identifies the schema. The envelope includes
+an observation ID, process-local session, sequence, opaque logical entity
+identity and generation, owned-fixture scope, source and adapter versions,
+diagnostic UTC Unix milliseconds, capture duration, monotonic session offset,
+age at reporting and per-property freshness limits. Its compatibility
+fingerprint covers observation and verifier implementation, fixture source and
+architecture. Provenance includes the synthetic setup profile and a build
+source commit when supplied by the build. The process and window handles, program
+paths, UI labels and values, and disk bytes are outside the serialized schema.
+
+Each typed property carries `known` with a value, `unknown` with a
+classifier, `unavailable` for a missing source, `ambiguous` for identity
+refusal, or `stale` when a confirmed value or absence expires. No synthetic
+zero, false or empty string substitutes for missing data. Independent disk
+evidence is a separate property from UI comparison. Observed data is separated
+from future inferred or predicted state.
+
+The supervisor holds the actual child process handle and establishes a witness
+on the unique owned HWND during setup. The process must remain live. Each
+window read checks the current PID against that child, the generation witness,
+and the existing unique-title ownership census. A foreign or ambiguous window
+is refused. A reused numeric handle cannot retain a destroyed window's property.
+A new fixture gets a new generation, even when it represents the same logical
+entity. Retained handles protect the app/process lifetime, and a same-user
+process with equivalent access to the fixture and binaries remains outside the
+trust boundary.
+
+The store accepts only the current process-local session and generation, the
+next sequence and a newer capture start from its own monotonic clock. The
+stream rejects captures older than five seconds. Facts age conservatively from
+capture start. The defaults in milliseconds are 800 for process and window,
+1600 for element presence, 1200 for compared UI value and 3000 for artifact and
+disk finding. Internal settings accept 100 to 5000 milliseconds. UTC is
+diagnostic and never controls freshness. A restart loses the stream and the
+report has no import or execution‐eligibility path.
+
+A command has one fixture generation, one latest frame in memory and two
+reported samples in at most 8192 JSON bytes. Existing fixture setup has a ten
+second budget. Each isolated worker gets a 64-node traversal budget, 650 ms
+provider budget and the existing supervisor exit allowance of 1500 ms. Worker
+timeouts and incomplete scans keep affected values unknown. The disk verifier
+uses its existing 4096-byte limit. Scoped cancellation stops publication of the
+batch. There are no background polling clocks or model calls.
+
+ReflexVision can later contribute independently scoped capture sources with
+separate provenance and freshness. The planner should consume source-compatible
+observations via an explicitly qualified interface. Observation Foundation
+exposes no planning, admission, verification-of-mutation or execution authority.
+
+## Qualification
+
+`cargo test --locked world::tests` exercises the deterministic contract.
+Run the ignored `live_fixture_window_lifetime_and_independent_disk` Rust test
+on an unlocked desktop for actual disappearance, generation replacement,
+same-title ambiguity and fresh disk evidence. After a locked release build run
+`tasks/Test-WorldObservation.py` with `psutil`. It captures the live
+fixture, monitors the actual read-only worker request, stalls one owned worker,
+and applies isolated cancellation to a second command. With `--baseline`,
+it also exercises an admission made by the previous binary and reopened by the
+candidate. Test decisions stay in disposable roots.
+
+
+## Entity and State Tracking
+
+Run `reflexcore world track` on an unlocked Windows desktop. The demonstration
+opens fixtures sequentially. The index holds several logical entities, while
+the existing unique-title ownership check still allows only one live fixture of
+this class. It observes one entity twice, reads its value after freshness
+expires, refreshes it, confirms disappearance, replaces its generation, and
+then tracks a second logical entity. Fixture creation and teardown belong to
+the demonstration setup. Each acquisition uses the existing read-only UIA
+assertion and independent disk verifier.
+
+`reflexcore.world.tracking.v1` is a bounded inspection report. Entries carry
+opaque logical and generation IDs, a generation ordinal, the last accepted
+sequence, time, typed facts and the latest blockage reason. Each logical ID
+retains its slot for the life of the process. A fresh generation may replace a
+confirmed disappearance and begins without facts. The supervisor issues
+generation identities internally. A late frame cannot register or revive a
+generation. There is no persisted index or report import.
+
+- Only the current process-local session, trusted source compatibility key
+  and current generation can update a slot. Checkpoint A's sequence, capture
+  order and age checks apply per generation. Query time and application time
+  are monotonic across the index.
+- A held process exit or destroyed window confirms disappearance. Timeout,
+  incomplete reads and ambiguous ownership cause temporary observation loss.
+  The lifecycle state records the last accepted ownership observation, and
+  property freshness is evaluated independently when queried.
+- An unknown or ambiguous value holds onto the previous successful timestamp
+  without exposing its previous value. Expiration remains stale across further
+  failed samples. A fresh observed value or a conclusive unavailable result
+  refreshes that property. Reading the clock alone does not create a history
+  event. The latest provider blockage remains available in a separate field.
+- History records appearance, property changes, temporary loss, recovery,
+  disappearance and replacement. The property list compares effective facts at
+  the update time. UI and disk remain separate properties.
+- The index holds 16 logical slots and a 32-record transition ring. It refuses
+  excess entities before fixture setup and evicts only the oldest history
+  record on overflow. It retains one frame per slot and directly serializes
+  the retained views to a report capped at 24 KiB. There is no database or
+  background task.
+
+Run `cargo test --locked tracking::tests` for deterministic transition,
+capacity, session and stale-frame checks. On an unlocked Windows desktop run
+`cargo test --locked live_ambiguity_does_not_retire_generation -- --ignored`
+for the same-title ownership refusal. After a locked Release build run
+`tasks/Test-WorldTracking.py` with the existing `psutil` and `pywinpty`
+environment. It inspects real worker requests, stalls one owned worker to
+test loss and recovery, and exercises scoped cancellation. The optional
+`--baseline` argument verifies that prior controlled admission and compatible
+experience survive the change in a disposable root.
+
+`cargo test --locked --release benchmark_bounded_index -- --ignored --nocapture`
+measures update and query costs for 1, 4 and 16 synthetic entries with the
+same implementation used by the live demo. See [BENCHMARKS](BENCHMARKS.md)
+for sample sizes and observed costs.
+
+Checkpoint C applies the separate State Reconciliation contract below.
+
+
+## State Reconciliation
+
+`reflexcore world reconcile [matching|mismatching|empty|unrecognized|unreadable]`
+runs two read-only assessments with one isolated fixture generation. The
+profile provisions the synthetic artifact before observation. The unreadable
+profile keeps an exclusive read handle in the fixture supervisor, so the
+independent verifier cannot open the file. All collection uses the existing
+read-only UIA assertion and the existing independent verifier.
+
+`reflexcore.world.reconciliation.v1` compares the predicate
+`equals_fixture_expected`. An agreement means both sources establish the same
+truth value for that predicate. Two different values can both fail the
+predicate. Neither agreement nor disagreement identifies arbitrary contents
+or establishes that any action caused a save.
+
+The only evidence input is the latest frame accepted by the same process-local
+entity index. Frame acceptance still checks source compatibility, session,
+logical entity, generation, increasing sequence, and freshness. Private
+capture tags bind the UI finding and the independent disk finding to the same
+frame. A retired generation cannot establish agreement. The schema is a
+diagnostic output. It provides no import or replay path.
+
+UI and filesystem reads are sequential. The frame records when UIA was
+invoked and returned, when the disk comparison started and finished, and
+when the owner witness was rechecked after disk collection. Witness checks
+occur before UIA, after UIA and after disk comparison. An agreeing or
+disagreeing verdict requires ordered intervals with a maximum 750 ms
+capture span, the same checked fixture generation, an exact verifier identity
+and fresh properties. The checks establish bounded temporal coherence
+for the predicate comparison. The report preserves the individual intervals.
+
+The verdict includes the exact sequence, session, entity and generation,
+source compatibility and adapters, verifier identity and version, freshness
+limits, interval bounds, outcome, and reason. It keeps observed UI and disk
+facts alongside the availability of each at assessment time. Missing
+artifacts, unreadable artifacts, unrecognized readable bytes, expired
+properties, lost ownership, and provider timeouts yield insufficient
+evidence. In particular, a timeout remains distinguishable from conclusive
+absence.
+
+A conclusive absence refreshes its property's clock just as a present value
+does, then expires under that property's TTL. A later failed read leaves
+that last conclusive timestamp intact. Expired absence is stale, and the
+original observation remains inspectable in its historical verdict. An
+assessment is tied to the checked monotonic time. Reassessment uses the
+current accepted frame and cannot rewrite an earlier output. Lifecycle
+retirement remains terminal even when the property report that documented
+the disappearance becomes stale.
+
+The 16-slot index and 32-event history are unchanged. The latest frame
+retains timing and capture tags inline. The CLI directly serializes two
+diagnostic samples within 8 KiB. There is no separate verdict store,
+inference, polling, admission, execution or mutation-verification authority.
+
+Run `cargo test --locked reconcile::tests` for deterministic cases,
+including identity change between reads, cross-generation mixing, timestamp
+refusals, expiry, old-verdict replay, and cancellation. After a Release
+build run `tasks/Test-WorldReconciliation.py` on the unlocked desktop with
+`psutil` and `pywinpty`. The Windows run reads all five fixture profiles,
+observes the non-atomic intervals, and stalls one owned worker to check
+recovery on the next read. It also cancels one isolated job. The intraframe
+owner-change case is a synthetic contract test. Passing `--baseline` runs
+a paired acquisition comparison and checks the prior binary's admission
+and compatible experience in a disposable root. See
+[benchmarks](BENCHMARKS.md#084-state-reconciliation).
+
+Checkpoint D consumes the current reconciled predicate through the
+read-only planner input described below.
+
+
+## State-Aware Planning
+
+`reflexcore world plan` evaluates the registered `editor.derive_copy` goal
+against a live matching fixture. The route is a preview of the existing
+WinForms background composition. It creates a **new owned fixture** under
+its separate execution contract. The observed preview artifact only
+gates the proposal and is never passed to the composition as an input.
+
+```powershell
+.\target\release\reflexcore.exe world plan matching derive-copy
+.\target\release\reflexcore.exe world plan matching confirm-expected
+.\target\release\reflexcore.exe world plan mismatching
+.\target\release\reflexcore.exe world plan empty
+.\target\release\reflexcore.exe world plan unreadable
+.\target\release\reflexcore.exe world plan lifecycle
+```
+
+A planner input is constructed only from the latest accepted frame in the
+process-local index. It binds session, logical identity, generation, source
+and verifier, exact sequence and private capture tag, evaluation time, and
+the earliest required freshness deadline. Time offsets are monotonic and
+relative to the index session. The frame supplies the reconciled Boolean
+and current artifact presence. The goal and available workflow capabilities
+come from the closed demo contract. Capability descriptions in the report
+are adapter support, and independent execution grants remain a prerequisite.
+
+The bounded goals use the following rules.
+
+- Confirm expected returns a satisfied empty route only when fresh agreement
+  establishes that the predicate is true. Agreement that both comparisons
+  are false yields no compatible route for that goal.
+- Derive copy requires fresh agreement that the predicate is true plus known
+  presence of the owned artifact. It projects the existing four-step
+  composition contract and verifies its port chain, skill IDs and versions,
+  required capabilities and background adapter binding. The deterministic
+  Goal planner selects the route, and the selected chain must match the
+  registered contract. Preview uses unit costs for this fixed chain.
+- Conflict and ambiguity block the proposal. Missing, unreadable and expired
+  evidence request a fresh observation. The structured decision carries the
+  reconciliation reason for a future router.
+
+`reflexcore.world.plan.v1` reports an inspection-only result. It has no
+decoder that converts it into planner input, a Goal manifest or a queue
+request. No step is dispatched by the demo. The report's applicability is
+evaluated against the exact frame and the earliest required TTL. A newer
+sequence supersedes it, even when the new findings agree. It also expires,
+becomes unavailable after loss of ownership, and is refused after
+cancellation, retirement or replacement. The lifecycle demo checks these
+transitions with a held prior proposal and a fresh capture after expiry.
+
+For future pre-dispatch integration, recheck live owner and generation,
+source and verifier compatibility, current sequence and reconciliation,
+the deadline and workflow preconditions, and cancellation. Obtain the
+independent operator approval and matching capability grants for the exact
+request. The existing executor must still check the fresh execution target,
+honor cancellation and obtain an independently verified terminal effect.
+An applicable preview carries no execution consent.
+
+Run `cargo test --locked planning::tests` for the deterministic
+truth, scope, capability, tie-break, expiry, cancellation and replay
+tests. Both-false agreement and the equal-cost branch are synthetic.
+`tasks/Test-WorldPlanning.py` checks the native WinForms cases,
+foreground and read-only worker requests on an unlocked Windows desktop.
+The optional baseline executable checks retained admission and experience in
+a disposable root. See [benchmarks](BENCHMARKS.md#084-state-aware-planning).
+
+The next checkpoint is end-to-end World State Qualification. Qualify acquisition
+through proposal on the live owned fixture, including stale, conflict, ambiguity,
+replacement and cancellation refusals. Separately approve the existing owned
+WinForms composition through its normal execution boundary and independently
+read back the terminal artifact. Verify that the observed preview grants no
+authority, the real executor owns its distinct fixture and outputs, and
+historical reports cannot cross the approval or dispatch boundary.
+
+## End-to-end qualification
+
+The [World State qualification guide](WORLD-STATE-QUALIFICATION.md) documents
+the live Windows preview, separate exact queue approval, owned composition,
+recovery and independent byte readback. The fixture and report remain private
+and process-local. The scope covers the registered WinForms copy workflow.

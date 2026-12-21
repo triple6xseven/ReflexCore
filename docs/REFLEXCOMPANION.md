@@ -2,7 +2,7 @@
 
 Open **Companion & Widgets** in Studio. **Preview 3D** starts the renderer and applies pending settings. **Stop** closes the renderer owned by ReflexCore. Classic can stay visible independently. Drag Classic from its labels or background when position is unlocked and click-through is off. **Reset position** returns it to its default corner.
 
-With the 3D avatar visible, drag the body to move it. Release after a quick movement to throw it when physics is enabled. Stroke across the head for a pet reaction. Double-click the avatar to greet it. When click-through is enabled, restore the avatar’s mouse controls with **Widget → 3D mouse interaction** in the tray or turn off **Click-through** in Studio. The Classic telemetry widget remains available independently. Taskbar mode stands on the work area. Window edges and Free roam use exposed window edges within reach, or a stable magic platform when enabled.
+With the 3D avatar visible, drag the body to move it. Release after a quick movement to throw it when physics is enabled. Stroke across the head for a pet reaction. Double-click the avatar to greet it. Right-click the avatar to open its menu. **Left-click through** passes left clicks to the desktop while preserving the right-click menu. **Classic telemetry widget** controls the independent Live Status widget. Taskbar mode stands on the work area. Window edges and Free roam use exposed window edges within reach, or a stable magic platform when enabled.
 
 ## Windows setup
 
@@ -34,7 +34,9 @@ A drag ends on button release, even when a non-activating overlay misses the rel
 
 Cloud lobes render in the avatar's 3D scene, so the skirt and legs can cover the platform from the front. Turning off magic clears its support immediately.
 
-Motion uses the original body footprint while the transparent viewport adds margins around it. Tilt pivots around the torso and the seated hip contact is aligned to the actual support in screen space. A fresh press replaces an older capture without waiting for the release watcher. Test with check_overlay.gd, using a scratch bridge directory containing the private avatar.
+Motion uses the original body footprint while the transparent viewport adds margins around it. Tilt pivots around the torso and the seated hip contact is aligned to the actual support in screen space. Pointer hit testing samples the rendered alpha, so transparent margins pass input to the desktop. Left-click through applies across the overlay when its menu is closed. Middle-button dragging keeps ownership until release, even when the pointer leaves the rendered model or stops moving. Test with check_overlay.gd, using a scratch bridge directory containing the private avatar.
+
+On Windows the tray applies native layered-window passthrough to the owned Companion window, including over the taskbar. The context menu receives input inside its bounds and stays open near its edge. It closes after the pointer leaves the surrounding margin and the dismissal delay expires. A routed middle-button gesture finishes on the physical mouse-up from the tray hook.
 
 The right-click menu is rendered inside the companion viewport. Moving away dismisses it. The Windows input region follows the projected body and visible panels so the transparent area can pass clicks to the desktop. A Windows test opened and dismissed the menu with the mouse, clicked a second application's window through the transparent area, and closed the companion through the menu. The pose check measures each seated thigh and shin in body space rather than assuming the default model's orientation.
 
@@ -215,7 +217,7 @@ Free Roam can make short cloud trips when the cursor is well clear and no reacha
 
 Each interaction starts with its classic animation and alternates on repeated occurrences during the same avatar session. The second climb leads with one hand. Thinking raises one hand and working alternates both hands. Each seat type remembers its own turn. The second visit adds an independent ankle extension when seated motion is enabled.
 
-While sitting on a cloud with sitting motion enabled, the companion shifts between dangling legs, knees drawn up and a side sit about every five seconds. Still mode keeps a single pose.
+With sitting motion enabled, window and cloud leg crossings use the same lift, hold and release and alternate which leg goes on top. The cloud also uses a side sit and draws both knees up once every eight poses. **Dev > Cloud sit cycle** previews both leg orders, the side sit and the knee tuck in 24 seconds. Still mode keeps one pose.
 
 ### Velvet Enchantress
 
@@ -247,3 +249,21 @@ Select **Reload parts** in the editor afterward. Use the current ZXC asset build
 Select ZXC under Character > Edition. The ZXC sculpt uses an articulated face and standalone hair fitted to the seated rig, with separate eyelids, eyes and mouth shapes. The body combines fitted Lumen anatomy and Lunar forefeet with ZXC's painted bodice and sleeves, tailored shorts and short hip panels. The face, hairstyle and outfit can be swapped independently in the Editor. Build the private anatomical surface cache with `blender -b --factory-startup --python-exit-code 1 -P examples/sculpt_zxc_body.py -- ORIGINAL_VRM LUNAR_VRM body.npz`. Pass it to `py examples/build_companion_zxc.py LUNAR_VRM FRONT BACK OUTPUT --anatomy body.npz`, optionally with `--stockings`. The original inputs, illustrations, cache and exports stay local. Both illustrations must match the ZXC atlas layout. Private runtime filenames are avatar-zxc.vrm and avatar-zxc-stockings.vrm. The face supports blink, smile, warning and surprise. The two hip panels follow the pelvis and skirt bones. A seated corrective shape guides the hem over a window ledge. Ankle rings join the shin to the remeshed forefoot. On the cloud, moving the cursor beyond the centre dead zone turns the seated silhouette gradually through the front view.
 
 With magic enabled, Window Companion and Free Roam may travel from a cloud to a distant visible ledge with sufficient room on the current monitor. Successful remote trips alternate cloud flight and heart portal. Drag interrupts either trip. Window leg crossing begins five seconds into an uninterrupted seat with Leg swing or Relaxed stretch enabled. Still disables pose cycling.
+
+## Display scale and GPU preference
+
+The runtime preserves the selected MSAA at every scale. Native input regions reuse their previous outline for small pose changes, with scale-aware clearance. Studio reports the active Godot graphics adapter. When Windows has no preference for that exact renderer executable, the tray requests High performance for it. Existing application preferences take priority. This setting does not select hardware for Studio or Ollama.
+
+On GTX 1650 Ti in the same ZXC cloud preview capped at 60 FPS, scale 100% held 60 FPS. Scale 200% averaged 45.7 FPS before the change with MSAA disabled by the old scale guard and 48.2 FPS afterward with 4x MSAA. Frame p95 moved from 27.2 ms to 23.4 ms in this run. Identical performance at roughly three times the viewport pixels is not guaranteed.
+
+## Window magnet and monitor contact
+
+Companion & Widgets / Movement / Window magnet enables attraction to exposed window edges, controls the reach from 50% to 200%, and restores the standard 100% with Reset window magnet. Gentle mouse releases near an eligible ledge blend into the seat. Throws keep their physical trajectory. Ledge clearance is based on the seated body above and below the support. Monitor collisions use the visible-body bounds, while the transparent render margin remains available for animation and effects.
+
+## Overlay controls and Windows sign-in
+
+With **Left-click through** enabled, left clicks reach the application underneath. Right-click either overlay to open its settings. Hold the middle mouse button to drag, with the Classic position unlocked.
+
+For Windows sign-in, point the existing tray startup entry at `tools/Start-ReflexCore-TrayHidden.vbs` using Windows Script Host. The tray restores the saved overlay visibility. The renderer and user models remain private local files.
+
+The drag bridge records the gesture token and physical button together. Tray release checks use the recorded button even when the click-through setting differs. Numeric records from earlier renderers retain their original interpretation.

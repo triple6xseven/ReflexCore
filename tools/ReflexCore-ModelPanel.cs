@@ -13,10 +13,68 @@ using System.Windows.Forms;
 
 namespace ReflexCore.Control
 {
+    internal sealed class ThemedModelPicker : ReflexCore.Diagnostics.HostedAction
+    {
+        readonly ContextMenuStrip menu=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=true};
+        internal string SelectedItem {get;private set;}
+        internal int ItemCount {get;private set;}
+        protected override bool HasMenu {get{return true;}}
+        internal ThemedModelPicker():base("No Ollama models")
+        {
+            AccessibleName="Ollama model";Width=224;Height=34;Enabled=false;
+            Disposed+=delegate{menu.Dispose();};
+        }
+        internal void ReplaceModels(List<string> models,string preferred)
+        {
+            if(menu.Visible)menu.Close();
+            while(menu.Items.Count>0){
+                var previous=menu.Items[0];menu.Items.RemoveAt(0);previous.Dispose();
+            }
+            ItemCount=models.Count;
+            SelectModel(models.Contains(preferred)?preferred:models.Count>0?models[0]:null);
+            foreach(var model in models){
+                var item=new ToolStripMenuItem(model){Checked=model==SelectedItem,AutoSize=true};
+                item.Click+=delegate{SelectModel(model);};
+                menu.Items.Add(item);
+            }
+            Enabled=ItemCount>0;
+        }
+        void SelectModel(string model)
+        {
+            SelectedItem=model;Text=model??"No Ollama models";
+            AccessibleDescription=model;
+            foreach(ToolStripMenuItem item in menu.Items)item.Checked=item.Text==model;
+        }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if(ItemCount==0)return;
+            if(SystemInformation.HighContrast)menu.RenderMode=ToolStripRenderMode.System;
+            else menu.Renderer=new ReflexCore.Presentation.DarkMenuRenderer(Surface,BackColor,Highlight,ForeColor);
+            menu.Font=Font;
+            menu.MinimumSize=new Size(Width,0);
+            menu.Show(this,new Point(0,Height+2));
+        }
+        internal void VerifyMenu()
+        {
+            var previous=menu.Items.Cast<ToolStripMenuItem>().Select(item=>item.Text).ToList();
+            var selection=SelectedItem;
+            try{
+                ReplaceModels(new List<string>{"fixture:small","fixture:large"},"fixture:small");
+                PerformClick();
+                if(!menu.Visible || !((ToolStripMenuItem)menu.Items[0]).Checked)
+                    throw new InvalidOperationException("The themed model picker did not open with its current selection.");
+                menu.Items[1].PerformClick();
+                if(SelectedItem!="fixture:large" || Text!=SelectedItem)
+                    throw new InvalidOperationException("The themed model picker did not apply the selected model.");
+            }finally{ReplaceModels(previous,selection);}
+        }
+    }
+
     public sealed class ModelPanel : UserControl
     {
         readonly string root, tool, settings;
-        readonly ComboBox models;
+        readonly ThemedModelPicker models;
         readonly NumericUpDown minutes;
         readonly Label stage,leaseStatus;
         readonly System.Windows.Forms.Timer leasePollTimer;
@@ -26,7 +84,7 @@ namespace ReflexCore.Control
         readonly Color bg=Color.FromArgb(11,19,18), panel=Color.FromArgb(18,35,32), fg=Color.FromArgb(221,244,231), muted=Color.FromArgb(151,187,174), green=Color.FromArgb(143,246,113);
         bool busy;
         volatile int operation=0;
-        Process activeTool;
+        readonly object modelLaunchGate=new object();
         bool initialSelection;
         string savedModel="qwen3-vl:2b-instruct";
         readonly JavaScriptSerializer json=new JavaScriptSerializer();
@@ -35,34 +93,37 @@ namespace ReflexCore.Control
             root=project;tool=Path.Combine(root,"tools","ReflexCore-Models.ps1");settings=Path.Combine(root,"data","settings","ollama-local.json");
             BackColor=bg;ForeColor=fg;Dock=DockStyle.Fill;Font=new Font("Segoe UI",10);
             TableLayoutPanel outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,BackColor=bg,Padding=new Padding(14,8,14,8)};
-            outer.RowStyles.Add(new RowStyle(SizeType.Absolute,63));outer.RowStyles.Add(new RowStyle(SizeType.Absolute,94));
+            outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            outer.RowStyles.Add(new RowStyle(SizeType.Absolute,36));outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.RowStyles.Add(new RowStyle(SizeType.Absolute,68));
             Controls.Add(outer);
-            outer.RowStyles[0].Height=30;
-            outer.Controls.Add(new Label{Text="Local models · Ollama",Dock=DockStyle.Fill,ForeColor=fg},0,0);
-            var commands=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,WrapContents=true,BackColor=panel,Padding=new Padding(8,7,8,5)};
-            outer.Controls.Add(commands,0,1);
-            commands.Controls.Add(new Label{Text="Model",ForeColor=fg,Width=65,Height=30,TextAlign=ContentAlignment.MiddleLeft});
-            models=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,DrawMode=DrawMode.OwnerDrawFixed,
-                FlatStyle=FlatStyle.Flat,Width=240,Height=31,BackColor=panel,ForeColor=fg};
-            models.DrawItem+=(sender,args)=>{
-                bool selected=(args.State&DrawItemState.Selected)!=0 && (args.State&DrawItemState.ComboBoxEdit)==0;
-                Color background=selected?Color.FromArgb(65,67,93):models.BackColor;
-                using(var brush=new SolidBrush(background))args.Graphics.FillRectangle(brush,args.Bounds);
-                if(args.Index>=0)TextRenderer.DrawText(args.Graphics,models.GetItemText(models.Items[args.Index]),
-                    models.Font,args.Bounds,selected?Color.White:models.ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
-                args.DrawFocusRectangle();
-            };
-            commands.Controls.Add(models);
-            commands.Controls.Add(new Label{Text="Minutes",ForeColor=fg,Width=61,Height=30,TextAlign=ContentAlignment.MiddleRight});
-            minutes=new NumericUpDown{Minimum=1,Maximum=240,Value=15,Width=62,BackColor=panel,ForeColor=fg};commands.Controls.Add(minutes);
-            loadButton=MakeModelButton("▶  LOAD MODEL",147,()=>Call("Load",true));commands.Controls.Add(loadButton);
-            stopButton=MakeModelButton("■  UNLOAD MODEL",161,()=>Call("Stop",true));commands.Controls.Add(stopButton);
-            refreshButton=MakeModelButton("↻  REFRESH",145,()=>Call("List",false));commands.Controls.Add(refreshButton);
-            benchmarkButton=MakeModelButton("TEST QWEN ×3",150,()=>Call("Benchmark",false));commands.Controls.Add(benchmarkButton);
-            allButton=MakeModelButton("■  STOP ALL",155,()=>{
+            outer.Controls.Add(new Label{Text="Local models · Ollama",Dock=DockStyle.Fill,ForeColor=fg,
+                Font=new Font(Font.FontFamily,12,FontStyle.Bold)},0,0);
+            var modelCard=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                ColumnCount=1,RowCount=2,BackColor=panel,Padding=new Padding(12,9,12,3),Margin=new Padding(0,0,0,12)};
+            modelCard.Tag=new Action<Color,Color,Color>((card,ink,outline)=>modelCard.BackColor=card);
+            modelCard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            modelCard.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            modelCard.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            outer.Controls.Add(modelCard,0,1);
+            var fields=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=false,Margin=new Padding(0,0,0,5),BackColor=Color.Transparent};
+            var commands=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=false,Margin=new Padding(0),BackColor=Color.Transparent};
+            modelCard.Controls.Add(fields,0,0);modelCard.Controls.Add(commands,0,1);
+            fields.Controls.Add(new Label{Text="Ollama model",ForeColor=fg,AutoSize=true,Margin=new Padding(3,8,7,0),BackColor=Color.Transparent});
+            models=new ThemedModelPicker();
+            fields.Controls.Add(models);
+            fields.Controls.Add(new Label{Text="Minutes",ForeColor=fg,Width=61,Height=30,TextAlign=ContentAlignment.MiddleRight,BackColor=Color.Transparent});
+            minutes=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=1,Maximum=240,Value=15,Width=74,BackColor=panel,ForeColor=fg,AccessibleName="Load duration in minutes"};
+            fields.Controls.Add(ReflexCore.Diagnostics.HostedChrome.Field(minutes));
+            loadButton=MakeModelButton("Load model",()=>Call("Load",true),true);commands.Controls.Add(loadButton);
+            stopButton=MakeModelButton("Unload model",()=>Call("Stop",true));commands.Controls.Add(stopButton);
+            refreshButton=MakeModelButton("Refresh",()=>Call("List",false));commands.Controls.Add(refreshButton);
+            benchmarkButton=MakeModelButton("Test text ×3",()=>Call("Benchmark",false));commands.Controls.Add(benchmarkButton);
+            allButton=MakeModelButton("Stop all",()=>{
                 if(MessageBox.Show("Stop ReflexCore tasks and unload all local Ollama models?\nThis also unloads models in use by other Ollama clients.","ReflexCore — Confirm Stop All",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes)EmergencyStop();
-            });allButton.BackColor=Color.FromArgb(105,43,47);commands.Controls.Add(allButton);
+            },false,true);commands.Controls.Add(allButton);
             var settingsPane=new Panel{Dock=DockStyle.Fill,BackColor=bg};outer.Controls.Add(settingsPane,0,2);
             var selector=new FlowLayoutPanel{Dock=DockStyle.Top,Height=44,WrapContents=false};
             var sections=new Panel{Dock=DockStyle.Fill};
@@ -70,9 +131,13 @@ namespace ReflexCore.Control
             var basic=new Panel{Dock=DockStyle.Fill,BackColor=bg};
             var advanced=new Panel{Dock=DockStyle.Fill,BackColor=bg,Visible=false};
             sections.Controls.Add(advanced);sections.Controls.Add(basic);
-            selector.Controls.Add(MakeModelButton("BASIC",107,()=>{advanced.Hide();basic.Show();basic.BringToFront();}));
-            selector.Controls.Add(MakeModelButton("ADVANCED",127,()=>{basic.Hide();advanced.Show();advanced.BringToFront();}));
-            var basicFlow=SettingsFlow(basic);var advancedFlow=SettingsFlow(advanced);
+            var basicButton=MakeModelButton("Basic",()=>{advanced.Hide();basic.Show();basic.BringToFront();});
+            var advancedButton=MakeModelButton("Advanced",()=>{basic.Hide();advanced.Show();advanced.BringToFront();});
+            basicButton.SelectAction(true);
+            basicButton.Click+=delegate{basicButton.SelectAction(true);advancedButton.SelectAction(false);};
+            advancedButton.Click+=delegate{basicButton.SelectAction(false);advancedButton.SelectAction(true);};
+            selector.Controls.Add(basicButton);selector.Controls.Add(advancedButton);
+            var basicFlow=SettingsFlow();var advancedFlow=SettingsFlow();
             temp=Field(basicFlow,"Temperature",0m,2m,0.05m,2,"Use 0 for repeatable decisions. Higher values increase variety.");
             context=Field(basicFlow,"Context (num_ctx)",512m,8192m,256m,0,"Context size defaults to 2048. At 4096 or more, expect higher RAM and VRAM use.");
             predict=Field(basicFlow,"Output tokens (num_predict)",1m,512m,1m,0,"Maximum response length. A shorter limit may speed up inference or cut off JSON.");
@@ -83,36 +148,50 @@ namespace ReflexCore.Control
             threads=Field(advancedFlow,"CPU threads (0 = auto)",0m,32m,1m,0,"CPU threads for inference. Use 0 for automatic selection.");
             gpu=Field(advancedFlow,"GPU layers (-1 = auto)",-1m,99m,1m,0,"Layers assigned to the GPU. High values may exhaust 4 GB of VRAM.");
             seed=Field(advancedFlow,"Seed (-1 = auto)",-1m,2147483647m,1m,0,"A fixed seed improves repeatability. Use -1 for the default.");
-            advancedFlow.Controls.Add(new Label{Text="These settings apply to local Qwen in Shared Control. OpenAI API and Citadel use their own settings.",ForeColor=muted,AutoSize=false,Width=760,Height=52,Margin=new Padding(8,12,8,8)});
-            var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2};footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,240));
+            advancedFlow.Controls.Add(new Label{Text="These settings apply to local Qwen in Shared Control. OpenAI API and Citadel use their own settings.",
+                ForeColor=muted,AutoSize=true,Dock=DockStyle.Top,Margin=new Padding(8,12,8,8)});
+            basic.Controls.Add(new ReflexCore.Diagnostics.HostedScrollPanel(basicFlow));
+            advanced.Controls.Add(new ReflexCore.Diagnostics.HostedScrollPanel(advancedFlow));
+            var footer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2};footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             footer.RowStyles.Add(new RowStyle(SizeType.Absolute,30));footer.RowStyles.Add(new RowStyle(SizeType.Absolute,29));outer.Controls.Add(footer,0,3);
             stage=new Label{Text="Checking Ollama status…",Dock=DockStyle.Fill,ForeColor=muted,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};footer.Controls.Add(stage,0,0);
             leaseStatus=new Label{Text="Checking loaded models through Ollama /api/ps",Dock=DockStyle.Fill,ForeColor=green,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};footer.Controls.Add(leaseStatus,0,1);
-            saveButton=MakeModelButton("SAVE SETTINGS",230,Save);saveButton.Dock=DockStyle.Fill;footer.Controls.Add(saveButton,1,0);footer.SetRowSpan(saveButton,2);
+            saveButton=MakeModelButton("Save settings",Save);saveButton.Anchor=AnchorStyles.Right;footer.Controls.Add(saveButton,1,0);footer.SetRowSpan(saveButton,2);
             LoadSettings();
             leasePollTimer=new System.Windows.Forms.Timer{Interval=4000};
             leasePollTimer.Tick+=delegate{PollLease();};leasePollTimer.Start();
             Disposed+=delegate{leasePollTimer.Stop();leasePollTimer.Dispose();};
             HandleCreated+=delegate{if(!initialSelection){initialSelection=true;Call("List",false);}PollLease();};
         }
-        static FlowLayoutPanel SettingsFlow(Panel tab)
+        static TableLayoutPanel SettingsFlow()
         {
-            var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,WrapContents=false,FlowDirection=FlowDirection.TopDown,Padding=new Padding(12,9,12,12),BackColor=Color.FromArgb(11,19,18)};
-            tab.Controls.Add(flow);
-            flow.Resize+=delegate{foreach(System.Windows.Forms.Control c in flow.Controls)if(c is Panel)c.Width=Math.Max(450,flow.ClientSize.Width-44);};
-            return flow;
+            var stack=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                ColumnCount=1,RowCount=0,Padding=new Padding(12,9,12,12),BackColor=Color.Transparent};
+            stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            return stack;
         }
-        NumericUpDown Field(FlowLayoutPanel parent,string title,decimal min,decimal max,decimal step,int decimals,string explanation)
+        NumericUpDown Field(TableLayoutPanel parent,string title,decimal min,decimal max,decimal step,int decimals,string explanation)
         {
-            var line=new Panel{Height=75,Width=775,BackColor=panel,Margin=new Padding(3,3,3,7)};
-            line.Controls.Add(new Label{Text=title,Location=new Point(12,7),Width=310,Height=26,ForeColor=fg,Font=new Font("Segoe UI",10,FontStyle.Bold)});
-            var n=new NumericUpDown{Minimum=min,Maximum=max,Increment=step,DecimalPlaces=decimals,Width=144,Location=new Point(330,8),BackColor=Color.FromArgb(25,44,40),ForeColor=fg};line.Controls.Add(n);
-            line.Controls.Add(new Label{Text=explanation,Location=new Point(12,40),Width=745,Height=28,ForeColor=muted,AutoEllipsis=true});parent.Controls.Add(line);
-            line.Resize+=delegate{line.Controls[2].Width=Math.Max(290,line.ClientSize.Width-25);};return n;
+            var line=new Panel{Height=75,Dock=DockStyle.Top,BackColor=panel,Margin=new Padding(3,3,3,7)};
+            line.Tag=new Action<Color,Color,Color>((card,ink,outline)=>line.BackColor=card);
+            var label=new Label{Text=title,Location=new Point(12,8),Width=310,Height=26,ForeColor=fg,
+                AutoEllipsis=true,BackColor=Color.Transparent,Font=new Font("Segoe UI",10,FontStyle.Bold)};
+            line.Controls.Add(label);
+            var n=new ReflexCore.Diagnostics.Dashboard.ThemedNumericUpDown{Minimum=min,Maximum=max,Increment=step,DecimalPlaces=decimals,
+                Width=124,BackColor=panel,ForeColor=fg,AccessibleName=title};
+            var field=ReflexCore.Diagnostics.HostedChrome.Field(n);field.Top=5;line.Controls.Add(field);
+            var hint=new Label{Text=explanation,Location=new Point(12,40),Width=745,Height=28,ForeColor=muted,
+                AutoEllipsis=true,BackColor=Color.Transparent};line.Controls.Add(hint);parent.Controls.Add(line);
+            line.Resize+=delegate{
+                field.Left=Math.Max(12,line.ClientSize.Width-field.Width-12);
+                label.Width=Math.Max(1,field.Left-22);
+                hint.Width=Math.Max(1,line.ClientSize.Width-24);
+            };
+            return n;
         }
-        Button MakeModelButton(string name,int width,Action click)
+        ReflexCore.Diagnostics.HostedAction MakeModelButton(string name,Action click,bool primary=false,bool danger=false)
         {
-            var b=new Button{Text=name,Width=width,Height=34,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(29,74,52),ForeColor=green,Margin=new Padding(4,0,4,4),Font=new Font("Segoe UI",9,FontStyle.Bold)};
+            var b=new ReflexCore.Diagnostics.HostedAction(name,primary,danger){AutoSize=true};
             b.Click+=delegate{try{click();}catch(Exception){stage.Text="Model action failed. Check the local Ollama service.";}};return b;
         }
         static decimal Get(Dictionary<string,object> raw,string key,decimal fallback,decimal min,decimal max)
@@ -152,20 +231,22 @@ namespace ReflexCore.Control
         }
         string SelectedModel()
         {
-            string s=models.SelectedItem as string;
+            string s=models.SelectedItem;
             return s!=null&&s.Length<=128&&Regex.IsMatch(s,@"^[a-zA-Z0-9_.:/-]+$")?s:"";
         }
         void Busy(bool value){busy=value;loadButton.Enabled=stopButton.Enabled=refreshButton.Enabled=benchmarkButton.Enabled=!value;allButton.Enabled=true;}
         void EmergencyStop()
         {
             // STOP must not wait for the current model loading or benchmark request to finish.
-            try{
-                string path=Path.Combine(root,"data","bridge");Directory.CreateDirectory(path);
-                File.WriteAllText(Path.Combine(path,"control.txt"),"stop-all");
-                File.WriteAllText(Path.Combine(path,"global-stop.signal"),DateTime.UtcNow.ToString("o"));
-            }catch{}
-            try{if(activeTool!=null&&!activeTool.HasExited)activeTool.Kill();}catch{}
-            ++operation;busy=false;
+            lock(modelLaunchGate){
+                ++operation;
+                try{
+                    string path=Path.Combine(root,"data","bridge");Directory.CreateDirectory(path);
+                    File.WriteAllText(Path.Combine(path,"global-stop.signal"),DateTime.UtcNow.ToString("o"));
+                }catch{}
+            }
+            // Let the previous owner observe provider completion and handle cancellation.
+            busy=false;
             Call("StopAll",false);
         }
         void Call(string action,bool requiresModel)
@@ -174,7 +255,7 @@ namespace ReflexCore.Control
             string model=SelectedModel();if(requiresModel&&model.Length==0){stage.Text="Select an installed local model.";return;}
             int span=(int)minutes.Value;
             Busy(true);int myOperation=++operation;
-            stage.Text=action=="Load"?"Loading the model…":action=="StopAll"?"Stopping ReflexCore tasks and unloading models…":action=="Benchmark"?"Running the Qwen benchmark with one warmup and three JSON checks…":"Checking Ollama…";
+            stage.Text=action=="Load"?"Loading the model…":action=="StopAll"?"Stopping ReflexCore tasks and unloading models…":action=="Benchmark"?"Testing the saved model with one warmup and three text checks…":"Checking Ollama…";
             Task.Run(delegate{
                 string response="";string error="";
                 try{
@@ -185,47 +266,70 @@ namespace ReflexCore.Control
                         Arguments="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+"\""+args,
                         WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
                     using(var p=new Process{StartInfo=psi}){
-                        if(!p.Start())throw new Exception("Tool start failed");
-                        activeTool=p;
-                        if(myOperation!=operation){try{p.Kill();}catch{}return;}
+                        lock(modelLaunchGate){
+                            if(myOperation!=operation)return;
+                            if(!p.Start())throw new Exception("Tool start failed");
+                        }
                         var outTask=p.StandardOutput.ReadToEndAsync();var errTask=p.StandardError.ReadToEndAsync();
-                        if(!p.WaitForExit(action=="Load"?205000:110000)){
+                        if(!p.WaitForExit(action=="Load"?270000:110000)){
                             try{p.Kill();}catch{}throw new Exception("Timeout");
                         }
                         response=outTask.GetAwaiter().GetResult();errTask.GetAwaiter().GetResult();
                         if(response.Length>65536)throw new Exception("Local tool response exceeded size limit");
                         // Failed fixed-model tasks still provide a sanitized result record.
-                        if(p.ExitCode!=0 && action!="Benchmark")throw new Exception("Local manager returned error code "+p.ExitCode);
+                        if(p.ExitCode!=0 && action!="Benchmark" && action!="Stop" && action!="StopAll")throw new Exception("Local manager returned error code "+p.ExitCode);
                     }
                 }catch(Exception ex){error=ex.GetType().Name;}
                 if(IsDisposed||!IsHandleCreated)return;
                 try{BeginInvoke((Action)(()=>{
                     if(myOperation!=operation)return;
-                    activeTool=null;Busy(false);
+                    Busy(false);
                     if(error.Length>0){stage.Text="Ollama / "+error+" — check that the local server is running.";return;}
                     if(action=="List"||action=="Stop"||action=="Load"||action=="StopAll"||action=="Benchmark"){
                         if(action=="Benchmark"){
                             try{
                                 var b=json.Deserialize<Dictionary<string,object>>(response);
                                 if(Convert.ToString(b["schema"])!="reflexcore.model.benchmark.v1")throw new Exception();
-                                stage.Text="Qwen fixed JSON: verified "+b["success"]+"/"+b["runs"]+" · p50 "+b["p50_ms"]+" ms · p95 "+b["p95_ms"]+" ms (text only)";
-                            }catch{stage.Text="Qwen benchmark result unavailable; see Diagnostics.";}
+                                object blocker;
+                                b.TryGetValue("blocked",out blocker);
+                                if(Object.Equals(b["cancelled"],true))stage.Text="Text test stopped. No further requests will run.";
+                                else if(Convert.ToString(blocker)=="admission")stage.Text="Model slot unavailable. Check pending work and available memory.";
+                                else if(Convert.ToString(blocker)=="not-local")stage.Text="Choose an installed local GGUF model and save its settings.";
+                                else if(Convert.ToString(blocker)=="deadline")stage.Text="The text test reached its time limit. Check model readiness.";
+                                else if(blocker!=null)stage.Text="No verified local completion. Check the provider before retrying.";
+                                else stage.Text=Convert.ToString(b["model"])+" · verified "+b["success"]+"/"+b["runs"]+" text replies"+
+                                    (b["p95_ms"]==null?"":" · p50 "+b["p50_ms"]+" ms · p95 "+b["p95_ms"]+" ms");
+                            }catch{stage.Text="Text test unavailable. See Diagnostics.";}
                         }else if(action=="List"){
                             try{
                                 var obj=json.Deserialize<Dictionary<string,object>>(response);
                                 if(Convert.ToString(obj["schema"])!="reflexcore.models.status.v1")throw new Exception();
                                 var installed=obj["installed"] as System.Collections.IEnumerable;
-                                models.Items.Clear();
-                                if(installed!=null)foreach(object v in installed){string name=v as string;if(name!=null&&Regex.IsMatch(name,@"^[a-zA-Z0-9_.:/-]{1,128}$"))models.Items.Add(name);}
-                                if(models.Items.Contains(savedModel))models.SelectedItem=savedModel;
-                                else if(models.Items.Count>0)models.SelectedIndex=0;
+                                var names=new List<string>();
+                                if(installed!=null)foreach(object v in installed){string name=v as string;if(name!=null&&Regex.IsMatch(name,@"^[a-zA-Z0-9_.:/-]{1,128}$"))names.Add(name);}
+                                models.ReplaceModels(names,savedModel);
                                 var loaded=obj["loaded"] as System.Collections.IEnumerable;int count=0;
                                 if(loaded!=null)foreach(object v in loaded)count++;
-                                stage.Text="Ollama · Installed "+models.Items.Count+" · Loaded "+count;
+                                object cleanup;
+                                obj.TryGetValue("cleanup",out cleanup);
+                                string stop=Convert.ToString(cleanup);
+                                stage.Text="Ollama · Installed "+models.ItemCount+" · Loaded "+count+
+                                    (stop=="pending"?" · Stop requested":stop=="unknown"?" · Cleanup unconfirmed":"");
                             }catch{stage.Text="Invalid response from local Ollama.";}
                         }else{
-                            stage.Text=action=="Load"?"Model loaded. Unload timer set for "+span+" min.":action=="Stop"?"Model unloaded.":"Requested a stop for supervised tasks and model unloading.";
-                            PollLease(); // Live, read-only status; no additional model generation.
+                            try{
+                                var obj=json.Deserialize<Dictionary<string,object>>(response);
+                                if(Convert.ToString(obj["schema"])!="reflexcore.models.action.v1")throw new InvalidOperationException();
+                                if(action=="Load"){
+                                    if(!Equals(obj["verified_loaded"],true))throw new InvalidOperationException();
+                                    stage.Text="Model loaded. Unload timer set for "+span+" min.";
+                                }else{
+                                    string cleanup=Convert.ToString(obj["cleanup"]);
+                                    stage.Text=cleanup=="confirmed"?"Model cleanup confirmed.":cleanup=="pending"?
+                                        "Cancellation requested. Model cleanup is pending.":"Model cleanup remains unconfirmed.";
+                                }
+                            }catch{stage.Text="Model action result unavailable.";}
+                            PollLease();
                         }
                     }
                 }));}catch{}

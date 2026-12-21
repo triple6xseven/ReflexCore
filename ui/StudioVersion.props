@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Application version. VERSION.txt belongs to the installed package and its add-ons. -->
+    <Version>0.7.1-beta.1</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

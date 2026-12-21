@@ -1,0 +1,444 @@
+﻿using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+
+namespace ReflexCore.Vision
+{
+    public sealed class VisionWindowSource
+    {
+        public int Pid { get; private set; }
+        public IntPtr Window { get; private set; }
+        public long CreationFileTime { get; private set; }
+        public string Label { get; private set; }
+        public string SandboxIdentity { get { return "Unverified"; } }
+
+        internal VisionWindowSource(int pid, IntPtr window, long creationFileTime, string label)
+        {
+            Pid = pid;
+            Window = window;
+            CreationFileTime = creationFileTime;
+            Label = label;
+        }
+
+        // Labels and client size may change. A reused PID or HWND alone
+        // does not identify a source, nor does identity authorize input.
+        internal bool SameWindow(VisionWindowSource other)
+        {
+            return other != null && Window == other.Window && Pid == other.Pid &&
+                CreationFileTime == other.CreationFileTime;
+        }
+
+        public override string ToString() { return Label; }
+    }
+
+    public sealed class VisionFrameInfo
+    {
+        public readonly int Width, Height, Stride;
+        public readonly long Sequence, Generation, Captured100ns;
+        internal readonly object Capture;
+        private readonly bool validStamp;
+
+        internal VisionFrameInfo(int width, int height, long sequence, long generation, long captured)
+            : this(width, height, sequence, generation, captured, null) {}
+
+        internal VisionFrameInfo(int width, int height, long sequence, long generation, long captured, object capture)
+        {
+            Width = width; Height = height; Stride = width * 4;
+            Sequence = sequence; Generation = generation; Captured100ns = captured;
+            Capture = capture;
+            validStamp = captured > 0 && captured <= Now100ns();
+        }
+
+        // Same QPC domain and integer 100 ns units as WGC SystemRelativeTime.
+        internal static long Now100ns()
+        {
+            if (!Stopwatch.IsHighResolution) return 0;
+            long ticks = Stopwatch.GetTimestamp(), hz = Stopwatch.Frequency;
+            return (ticks / hz) * 10000000 + (ticks % hz) * 10000000 / hz;
+        }
+
+        public double AgeMilliseconds
+        {
+            get
+            {
+                long now = Now100ns();
+                if (!validStamp || Captured100ns > now || Sequence <= 0 || Generation <= 0 ||
+                    Width <= 0 || Height <= 0 || Width > Int32.MaxValue / 4) return Double.PositiveInfinity;
+                return (now - Captured100ns) / 10000.0;
+            }
+        }
+
+        internal bool IsFresh(double limit)
+        {
+            return limit >= 0 && !Double.IsInfinity(limit) && AgeMilliseconds <= limit;
+        }
+    }
+
+    public enum VisionCaptureState
+    {
+        Live = 0, NoNewFrame = 1, Minimized = 2, SourceLost = 3, Unsupported = 4,
+        AccessDenied = 5, GeometryUnavailable = 6, DeviceReset = 7, Starting,
+        ProtocolError, Unresponsive, Stopped
+    }
+
+    // One reader and one synchronous borrower. A third slot is allocated only
+    // when the reader laps the borrower. Never overwrite a buffer still in use.
+    public sealed class VisionFrameSession : IDisposable
+    {
+        private const uint Magic = 0x31465652; // RVF1
+        private const int MaxWidth = 1280, MaxHeight = 2160;
+        private readonly object gate = new object();
+        private readonly VisionWindowSource source;
+        private readonly Process child;
+        private readonly Task receive;
+        private readonly object identity = new object();
+        private readonly byte[][] slots = new byte[3][];
+        private int latest = -1, borrowed = -1;
+        private VisionFrameInfo info;
+        private long generation, lastSequence;
+        private long checkedAt = Stopwatch.GetTimestamp();
+        private VisionCaptureState state = VisionCaptureState.Starting;
+        private bool disposed;
+
+        public int RequestedFps { get; private set; }
+        public string Backend { get { return "Windows Graphics Capture"; } }
+        public long Generation { get { lock (gate) return generation; } }
+        // Wake a subscriber without holding the capture gate or handing
+        // pixels across threads. It must still acquire and verify the frame.
+        internal event Action FrameReady;
+
+        // The helper may resume after a resize or device reset, or end the
+        // stream with that same status. Every resumable state needs liveness.
+        private static bool ExpectsPackets(VisionCaptureState value)
+        {
+            return value == VisionCaptureState.Starting || value == VisionCaptureState.Live ||
+                value == VisionCaptureState.NoNewFrame || value == VisionCaptureState.Minimized ||
+                value == VisionCaptureState.GeometryUnavailable || value == VisionCaptureState.DeviceReset;
+        }
+
+        public VisionCaptureState State
+        {
+            get
+            {
+                lock (gate)
+                {
+                    if (ExpectsPackets(state) &&
+                        (Stopwatch.GetTimestamp() - checkedAt) / (double)Stopwatch.Frequency > 3)
+                        return VisionCaptureState.Unresponsive;
+                    return state;
+                }
+            }
+        }
+
+        public string Status
+        {
+            get
+            {
+                switch (State)
+                {
+                    case VisionCaptureState.Live: return "Live";
+                    case VisionCaptureState.NoNewFrame: return "No new frame from the selected window";
+                    case VisionCaptureState.Minimized: return "Capture paused. Restore the selected window.";
+                    case VisionCaptureState.SourceLost: return "Capture ended. Restore the window or select a source again.";
+                    case VisionCaptureState.Unsupported: return "Window capture unavailable. Check Windows 10 1903+ and Direct3D support.";
+                    case VisionCaptureState.AccessDenied: return "Windows denied access to the selected source";
+                    case VisionCaptureState.GeometryUnavailable: return "Waiting for supported client dimensions";
+                    case VisionCaptureState.DeviceReset: return "Graphics device reset. Reconnecting to the same window.";
+                    case VisionCaptureState.Starting: return "Starting window capture";
+                    case VisionCaptureState.ProtocolError: return "Capture helper returned invalid data";
+                    case VisionCaptureState.Unresponsive: return "Capture helper is unresponsive. Stop and start capture again.";
+                    default: return "Capture stopped";
+                }
+            }
+        }
+
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsIconic(IntPtr window);
+
+        public static VisionWindowSource[] Enumerate()
+        {
+            var results = new List<VisionWindowSource>();
+            foreach (string name in new[] { "hl", "cstrike" })
+            {
+                foreach (Process game in Process.GetProcessesByName(name))
+                {
+                    using (game)
+                    {
+                        try
+                        {
+                            IntPtr window = game.MainWindowHandle;
+                            if (window == IntPtr.Zero) continue;
+                            uint owner;
+                            if (GetWindowThreadProcessId(window, out owner) == 0 || owner != (uint)game.Id) continue;
+                            results.Add(new VisionWindowSource(game.Id, window, game.StartTime.ToUniversalTime().ToFileTimeUtc(),
+                                String.Format("CS 1.6 · {0} · PID {1} · HWND 0x{2:x}", game.ProcessName, game.Id, window.ToInt64())));
+                        }
+                        catch (InvalidOperationException) {}
+                        catch (Win32Exception) {}
+                    }
+                }
+            }
+            return results.OrderBy(item => item.Pid).Take(16).ToArray();
+        }
+
+        internal static VisionWindowSource Bind(int pid, IntPtr window, string label)
+        {
+            if (pid <= 0 || window == IntPtr.Zero) throw new ArgumentException("Select a capture window.");
+            using (Process process = Process.GetProcessById(pid))
+            {
+                uint owner;
+                if (GetWindowThreadProcessId(window, out owner) == 0 || owner != (uint)pid)
+                    throw new ArgumentException("The selected source identity changed.");
+                return new VisionWindowSource(pid, window, process.StartTime.ToUniversalTime().ToFileTimeUtc(), label);
+            }
+        }
+
+        public VisionFrameSession(string project, VisionWindowSource source, int fps, int width = 640)
+        {
+            if (source == null) throw new ArgumentNullException("source");
+            if (fps < 1 || fps > 60) throw new ArgumentOutOfRangeException("fps");
+            if (width < 160 || width > MaxWidth) throw new ArgumentOutOfRangeException("width");
+            this.source = source;
+            RequestedFps = fps;
+            string tool = Path.GetFullPath(Path.Combine(project, "target", "release", "reflex-vision-capture.exe"));
+            if (!File.Exists(tool)) throw new FileNotFoundException("Build the ReflexVision window-capture helper before starting capture.");
+            var launch = new ProcessStartInfo {
+                FileName = tool, WorkingDirectory = Path.GetDirectoryName(tool),
+                Arguments = String.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4}",
+                    unchecked((ulong)source.Window.ToInt64()), source.Pid, source.CreationFileTime, fps, width),
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
+            };
+            child = Process.Start(launch);
+            try
+            {
+                var stream = child.StandardOutput.BaseStream;
+                receive = Task.Run(() => ReadPackets(stream));
+            }
+            catch { Dispose(); throw; }
+        }
+
+        // Sample only the worker owned by this session. A missing sample
+        // does not imply zero load or prove that a frame is current.
+        internal bool TryReadUsage(out double cpuMilliseconds, out long workingSetBytes)
+        {
+            cpuMilliseconds = 0;
+            workingSetBytes = 0;
+            if (disposed) return false;
+            try
+            {
+                child.Refresh();
+                if (child.HasExited) return false;
+                cpuMilliseconds = child.TotalProcessorTime.TotalMilliseconds;
+                workingSetBytes = child.WorkingSet64;
+                return true;
+            }
+            catch (InvalidOperationException) { return false; }
+            catch (Win32Exception) { return false; }
+        }
+
+        // Do not retain or modify pixels. Busy or recursive consumers skip a frame.
+        public bool WithLatest(long afterSequence, Action<VisionFrameInfo, byte[]> copy)
+        {
+            return Borrow(afterSequence, false, copy);
+        }
+
+        // A coalesced WPF wake-up may arrive after an idle heartbeat. The
+        // preview can still consume an unseen real sequence once, using its
+        // original timestamp. General-purpose readers remain live-only.
+        internal bool WithPendingPreview(long afterSequence, Action<VisionFrameInfo, byte[]> copy)
+        {
+            return Borrow(afterSequence, true, copy);
+        }
+
+        private bool Borrow(long afterSequence, bool preview, Action<VisionFrameInfo, byte[]> copy)
+        {
+            if (copy == null) throw new ArgumentNullException("copy");
+            VisionFrameInfo captured;
+            byte[] pixels;
+            lock (gate)
+            {
+                bool eligible = state == VisionCaptureState.Live ||
+                    (preview && state == VisionCaptureState.NoNewFrame);
+                if (disposed || borrowed >= 0 || info == null || !eligible ||
+                    info.Sequence <= afterSequence || !info.IsFresh(2000))
+                    return false;
+                captured = info;
+                borrowed = latest;
+                pixels = slots[borrowed];
+            }
+            try
+            {
+                if (!CanPresent(captured)) return false;
+                copy(captured, pixels);
+                return true;
+            }
+            finally { lock (gate) borrowed = -1; }
+        }
+
+        // Static display can outlive the observation's freshness deadline.
+        internal bool CanPresent(VisionFrameInfo displayed)
+        {
+            uint pid;
+            if (displayed == null || displayed.Capture != identity ||
+                GetWindowThreadProcessId(source.Window, out pid) == 0 || pid != (uint)source.Pid || IsIconic(source.Window))
+                return false;
+            lock (gate)
+            {
+                return !disposed && info != null && (state == VisionCaptureState.Live || state == VisionCaptureState.NoNewFrame) &&
+                    (Stopwatch.GetTimestamp() - checkedAt) / (double)Stopwatch.Frequency <= 3 &&
+                    displayed.Generation == generation && displayed.Sequence <= info.Sequence &&
+                    displayed.Captured100ns <= info.Captured100ns &&
+                    displayed.Width == info.Width && displayed.Height == info.Height;
+            }
+        }
+
+        // A displayed frame can be one of several from this generation, but a
+        // frame from a previous generation cannot witness current presentation.
+        internal bool IsCurrentFrame(VisionFrameInfo displayed, double maximumAgeMilliseconds)
+        {
+            if (displayed == null || displayed.Capture != identity) return false;
+            try
+            {
+                using (var process = Process.GetProcessById(source.Pid))
+                    if (process.StartTime.ToUniversalTime().ToFileTimeUtc() != source.CreationFileTime)
+                        return false;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (Win32Exception) { return false; }
+            return CanPresent(displayed) && displayed.IsFresh(maximumAgeMilliseconds);
+        }
+
+        // Only zero bytes at a packet boundary can indicate a clean exit.
+        // Partial reads are legal on the pipe, including within the magic.
+        private static bool TryFill(BinaryReader input, byte[] buffer)
+        {
+            int offset = 0;
+            while (offset < buffer.Length)
+            {
+                int count = input.Read(buffer, offset, buffer.Length - offset);
+                if (count == 0)
+                {
+                    if (offset == 0) return false;
+                    throw new EndOfStreamException();
+                }
+                offset += count;
+            }
+            return true;
+        }
+
+        private void ReadPackets(Stream stream)
+        {
+            try
+            {
+                using (var input = new BinaryReader(stream))
+                {
+                    long lastCapture = 0;
+                    var prefix = new byte[sizeof(uint)];
+                    for (;;)
+                    {
+                        if (!TryFill(input, prefix)) { FinishReader(false); return; }
+                        if (BitConverter.ToUInt32(prefix, 0) != Magic) throw new InvalidDataException();
+                        uint code = input.ReadUInt32();
+                        int width = input.ReadInt32(), height = input.ReadInt32();
+                        long nextGeneration = input.ReadInt64(), sequence = input.ReadInt64(), captured = input.ReadInt64();
+                        if (code > (uint)VisionCaptureState.DeviceReset || nextGeneration <= 0 ||
+                            nextGeneration < generation)
+                            throw new InvalidDataException();
+                        int writing = 0;
+                        if (code == (uint)VisionCaptureState.Live)
+                        {
+                            if (width < 1 || width > MaxWidth || height < 1 || height > MaxHeight ||
+                                sequence <= lastSequence || captured <= lastCapture || captured > VisionFrameInfo.Now100ns())
+                                throw new InvalidDataException();
+                            lock (gate)
+                            {
+                                if (disposed) return;
+                                if (info != null && nextGeneration == generation &&
+                                    (info.Width != width || info.Height != height))
+                                    throw new InvalidDataException();
+                                while (writing == latest || writing == borrowed) writing++;
+                            }
+                            // Only this reader can publish. Until then a new
+                            // borrower can take only latest, never writing.
+                            int needed = width * height * 4;
+                            var spare = slots[writing];
+                            if (spare == null || spare.Length != needed) slots[writing] = spare = new byte[needed];
+                            if (!TryFill(input, spare)) throw new EndOfStreamException();
+                        }
+                        else if (width != 0 || height != 0 || captured != 0 || sequence != lastSequence)
+                            throw new InvalidDataException();
+                        lock (gate)
+                        {
+                            if (disposed) return;
+                            if (code == (uint)VisionCaptureState.Live)
+                            {
+                                latest = writing;
+                                lastCapture = captured;
+                                info = new VisionFrameInfo(width, height, sequence, nextGeneration, captured, identity);
+                                if (!info.IsFresh(2000)) code = (uint)VisionCaptureState.NoNewFrame;
+                            }
+                            else if (info != null && nextGeneration == generation && code != (uint)VisionCaptureState.NoNewFrame)
+                                throw new InvalidDataException();
+                            else if (nextGeneration != generation || code != (uint)VisionCaptureState.NoNewFrame)
+                                info = null;
+                            generation = nextGeneration;
+                            lastSequence = sequence;
+                            checkedAt = Stopwatch.GetTimestamp();
+                            state = (VisionCaptureState)code;
+                            if (state == VisionCaptureState.SourceLost || state == VisionCaptureState.Unsupported ||
+                                state == VisionCaptureState.AccessDenied) return;
+                        }
+                        NotifyReader();
+                    }
+                }
+            }
+            catch (InvalidDataException) { FinishReader(true); }
+            catch (IOException) { FinishReader(true); }
+            catch (ObjectDisposedException) { FinishReader(false); }
+            finally { NotifyReader(); }
+        }
+
+        private void NotifyReader()
+        {
+            var notify = FrameReady;
+            if (notify != null) notify();
+        }
+
+        private void FinishReader(bool badProtocol)
+        {
+            lock (gate)
+            {
+                info = null;
+                if (disposed) return;
+                if (badProtocol) state = VisionCaptureState.ProtocolError;
+                else if (ExpectsPackets(state)) state = VisionCaptureState.SourceLost;
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                if (disposed) return;
+                disposed = true;
+                info = null;
+                state = VisionCaptureState.Stopped;
+            }
+            if (child != null)
+            {
+                try { if (!child.HasExited) { child.Kill(); child.WaitForExit(500); } }
+                catch (InvalidOperationException) {}
+                catch (Win32Exception) {}
+                child.Dispose();
+            }
+            GC.KeepAlive(receive);
+        }
+    }
+}

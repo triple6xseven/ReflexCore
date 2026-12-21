@@ -14,26 +14,26 @@ public sealed partial class StudioWindow
     void BuildAppearance()
     {
         var page=new StackPanel{Margin=new Thickness(22,18,22,26)};
-        appearance.Content=page;new SmoothWheel(appearance,()=>smooth,()=>210);
+        appearance.Content=page;new SmoothWheel(appearance,()=>smooth && DecorativeActive,()=>210);
         var filters=new WrapPanel{Margin=new Thickness(0,0,0,12)};
         category.ItemsSource=new[]{"All themes","Studio","Retro","Dark","Light","With artwork"};
         category.SelectedIndex=0;category.MinWidth=140;System.Windows.Automation.AutomationProperties.SetName(category,"Theme category");
         filters.Children.Add(category);page.Children.Add(filters);
+        var detail=new Flow{MinW=310,MaxCols=2,Gap=14,Anim=animate};
+        page.Children.Insert(0,new Expander{Header="Background and motion",Content=detail,Margin=new Thickness(0,0,0,12)});
         page.Children.Add(gallery);category.SelectionChanged+=(_,_)=>FillGallery();
-        var detail=new Flow{MinW=310,MaxCols=2,Gap=14,Anim=animate,Margin=new Thickness(0,16,0,0)};
-        page.Children.Add(detail);
         var material=Section(detail,"Material and background");
         AddSwitch(material,"Show theme artwork",wallpaperSwitch,v=>{showWallpaper=v;RefreshBackground();});
         var wall=Choice(material,"Background",new[]{"Use theme default","Alienwave","Dark Fantasy","zxc 2003","Overdrive"});
         wall.SelectionChanged+=(_,_)=>{chosenWall=new[]{null,"alien-studio.png","gothic-studio.png","zxc-2003-studio.png","zxc-overdrive-rain.png"}[wall.SelectedIndex];RefreshBackground();};
         var tintLabel=Label("",12,"Sub");material.Children.Add(tintLabel);
         var slider=new Sld(0,100,tint);material.Children.Add(slider);
-        System.Windows.Automation.AutomationProperties.SetName(slider,"Material opacity");
-        void PaintTint(){tintLabel.Text="Material opacity · "+tint.ToString("0")+"%";}
+        System.Windows.Automation.AutomationProperties.SetName(slider,"Theme artwork tint");
+        void PaintTint(){tintLabel.Text="Theme artwork tint · "+tint.ToString("0")+"%";}
         slider.Changed+=v=>{tint=v;PaintTint();RefreshBackground();};PaintTint();
-        var behaviour=Section(detail,"Motion and type");
-        AddSwitch(behaviour,"Smooth scrolling",new Sw(true),v=>smooth=v);
+        var behaviour=Section(detail,"Motion");
         var appearanceFeedback = WidgetHint("");
+        BuildLivingSettings(behaviour, appearanceFeedback);
         void SaveAppearance(string key, bool value)
         {
             try
@@ -46,7 +46,7 @@ public sealed partial class StudioWindow
             catch (UnauthorizedAccessException) { appearanceFeedback.Text = "Appearance settings folder is unavailable."; }
         }
         AddSwitch(behaviour,"Theme animations",motionSwitch,v=>{
-            animate=Fx.Fun=v;detail.Anim=v;RefreshBackground();
+            animate=v;detail.Anim=v && DecorativeActive;UpdateLivingClock();
             SaveAppearance("theme_animations",v);
         });
         AddSwitch(behaviour,"Themed title bar",captionSwitch,v=>{
@@ -54,8 +54,11 @@ public sealed partial class StudioWindow
             SaveAppearance("themed_title_bar",v);
         });
         behaviour.Children.Add(appearanceFeedback);
-        var fonts=Choice(behaviour,"Studio font",new[]{"Use theme default","Segoe UI","Consolas","Cambria","Tahoma"});
-        fonts.SelectionChanged+=(_,_)=>{typeface=fonts.SelectedIndex==0?null:(string)fonts.SelectedItem;FontFamily=new FontFamily(typeface??current.Font);};
+        var typography=new StackPanel();
+        typographySection=typography;
+        var fontSection=new Expander{Header="Typography Studio",Content=typography,Margin=new Thickness(0,0,0,12)};
+        page.Children.Insert(1,fontSection);
+        fontSection.Expanded+=(_,_)=>{if(typography.Children.Count==0)TypographySettings(typography);};
         FillGallery();
     }
     static StackPanel Section(Panel parent,string text)
@@ -68,9 +71,12 @@ public sealed partial class StudioWindow
     }
     static void AddSwitch(Panel parent,string text,Sw control,Action<bool> change)
     {
-        var row=new DockPanel{Margin=new Thickness(0,4,0,4)};control.Changed+=change;
+        control.Content=text;
+        control.Padding=new Thickness(7,5,7,5);
+        control.Margin=new Thickness(0,3,0,3);
+        control.Changed+=change;
         System.Windows.Automation.AutomationProperties.SetName(control,text);
-        DockPanel.SetDock(control,Dock.Right);row.Children.Add(control);row.Children.Add(Label(text,13));parent.Children.Add(row);
+        parent.Children.Add(control);
     }
     static ComboBox Choice(Panel panel,string text,string[] options){
         var label=Label(text,12,"Sub");label.Margin=new Thickness(0,6,0,3);panel.Children.Add(label);
@@ -97,13 +103,18 @@ public sealed partial class StudioWindow
     // Exercise the same view and dispatch paths as an operator, without writing preferences.
     public void VerifyView()
     {
-        for(int i=0;i<6;i++){
+        for(int i=1;i<6;i++){
             SelectPage(i);UpdateLayout();Forms.Application.DoEvents();
+            if(i==3 && actions?.GameTool!=null){
+                if(!localPlay.IsVisible || localPlay.Content==null || native.IsVisible)
+                    throw new InvalidOperationException("Local play workspace did not become visible");
+                continue;
+            }
             if(pages.SelectedIndex!=i || !native.IsVisible || !pages.TabPages[i].Visible)
                 throw new InvalidOperationException("An operator page did not become visible");
         }
         SelectPage(6);UpdateLayout();
-        if(gallery.Children.Count!=45||!appearance.IsVisible)throw new InvalidOperationException("Appearance gallery incomplete");
+        if(gallery.Children.Count!=Theme.All.Length||!appearance.IsVisible)throw new InvalidOperationException("Appearance gallery incomplete");
         category.SelectedIndex=3;
         if(gallery.Children.Count!=Theme.All.Count(theme=>theme.Dark))throw new InvalidOperationException("Theme category filter failed");
         category.SelectedIndex=0;
@@ -111,7 +122,22 @@ public sealed partial class StudioWindow
         if(!widgets.IsVisible || native.IsVisible || widgets.Content==null)throw new InvalidOperationException("Widget settings page unavailable");
         SelectPage(6);
         foreach(var theme in Theme.All){ApplyTheme(theme,false);UpdateLayout();}
-        Width=900;UpdateLayout();if(railWidth.Width.Value!=72)throw new InvalidOperationException("Compact navigation failed");
+        VerifyTypography();
+        if(typographySection.Children.Count==0)TypographySettings(typographySection);
+        SelectPage(6);UpdateLayout();
+        if(typographySection.Children.Count!=1)throw new InvalidOperationException("Typography gallery did not initialize");
+        var settings=typeSettings;
+        try{
+            typeSettings=new System.Collections.Generic.Dictionary<string,object>{{"size",18},{"font","Inter"}};
+            ApplyTypography();
+            SelectPage(7);UpdateLayout();
+            var companion=navLabels.Single(label=>label.Text=="Companion & Widgets");
+            if(Math.Abs(companion.FontSize-13d*18/14)>.05 ||
+                !Equals(companion.FontFamily,TypefaceFor("Inter")) || companion.ActualWidth<=0)
+                throw new InvalidOperationException("Navigation did not inherit the global typography");
+        }finally{typeSettings=settings;ApplyTypography();}
+        SelectPage(6);
+        Width=900;UpdateLayout();if(railWidth.Width.Value!=66)throw new InvalidOperationException("Compact navigation failed");
         Width=1180;UpdateLayout();ApplyCaption(true);ApplyCaption(false);
         SelectPage(0);VisitHistory(-1);
         if(active!=6)throw new InvalidOperationException("Navigation history failed");

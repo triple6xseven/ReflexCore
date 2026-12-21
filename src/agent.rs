@@ -6,18 +6,19 @@
 //! Runtime reports store structural status only, never goal text or UI values.
 
 #[path = "agent_memory.rs"]
-mod memory;
+pub(crate) mod memory;
+
 mod planner;
 mod runtime;
-
 use planner::plan;
-
+pub(crate) use planner::plan_edges;
+use crate::task_integrity;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     error::Error,
-    fs,
     path::{Component, Path},
+    time::Instant,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -52,7 +53,7 @@ pub(crate) fn citadel_skill_score(kind: &str, s: &CitadelSignals, previous_failu
 }
 
 const SCHEMA: &str = "reflexcore.goal.v1";
-const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
+const GUARDED_SCHEMA: &str = "reflexcore.goal.v2";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +63,15 @@ struct Goal {
     initial_state: String,
     goal_state: String,
     skills: Vec<Skill>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    guard: Option<GoalGuard>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct GoalGuard {
+    window: String,
+    states: HashMap<String, crate::flow::ValuePredicate>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -73,6 +83,8 @@ struct Skill {
     flow: String,
     #[serde(default = "default_cost")]
     cost: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version: Option<u32>,
 }
 
 fn default_cost() -> u32 {
@@ -108,8 +120,19 @@ fn safe_flow_path(path: &str) -> bool {
 }
 
 fn validate(goal: &Goal) -> Result<()> {
-    if goal.schema != SCHEMA {
-        return Err("Unsupported goal manifest schema".into());
+    match (goal.schema.as_str(), &goal.guard) {
+        (SCHEMA, None) => {}
+        (GUARDED_SCHEMA, Some(guard)) => {
+            if guard.window.trim().is_empty() || guard.window.len() > 512
+                || !guard.states.contains_key(&goal.initial_state)
+                || !guard.states.contains_key(&goal.goal_state)
+                || guard.states.iter().any(|(id, p)| !valid_id(id)
+                    || p.automation_id.trim().is_empty() || p.automation_id.len() > 512
+                    || p.equals.len() > 4096 || p.equals.contains('\0') || p.automation_id.contains('\0')) {
+                return Err("Invalid guarded Goal state contract".into());
+            }
+        }
+        _ => return Err("Unsupported goal manifest schema or missing guard contract".into()),
     }
     for id in [&goal.name, &goal.initial_state, &goal.goal_state] {
         if !valid_id(id) {
@@ -136,6 +159,13 @@ fn validate(goal: &Goal) -> Result<()> {
         if !safe_flow_path(&skill.flow) {
             return Err("Skill flow must be 'demo' or an examples/tasks JSON path".into());
         }
+        if skill.version == Some(0) {
+            return Err("Skill version must be positive".into());
+        }
+        if goal.guard.as_ref().is_some_and(|guard| skill.flow == "demo"
+            || !guard.states.contains_key(&skill.from) || !guard.states.contains_key(&skill.to)) {
+            return Err("Guarded skills require an explicit Flow and both state predicates".into());
+        }
     }
     Ok(())
 }
@@ -147,10 +177,7 @@ fn parse(source: &str) -> Result<Goal> {
 }
 
 fn read_goal(path: &Path) -> Result<Goal> {
-    if fs::metadata(path)?.len() > MAX_MANIFEST_BYTES {
-        return Err("Goal file exceeds 2 MiB".into());
-    }
-    parse(&fs::read_to_string(path)?)
+    parse(&crate::flow::read_manifest(path)?)
 }
 
 fn print_plan(goal: &Goal, planned: &[usize]) {
@@ -172,6 +199,21 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         return runtime::print_status();
     }
+    if command=="compose-claimed" && args.len()==1 {return crate::skill_registry::composition::claimed();}
+    if command == "compose-text" { return crate::skill_registry::composition::run(&args[1..]); }
+    if command == "verified-demo" {
+        let background = match &args[1..] {
+            [execute] if execute == "--execute" => false,
+            [execute, mode] if execute == "--execute" && mode == "--background" => true,
+            _ => return Err("Usage: agent verified-demo --execute [--background]".into()),
+        };
+        let run_id = crate::task_integrity::editor_run_id()?;
+        let result = crate::flow::verified_demo(background, &run_id, None);
+        let receipt = task_integrity::write_goal_receipt(&run_id, &result, result.as_ref().ok());
+        let evidence = task_integrity::with_evidence(result, receipt, "Goal receipt")?;
+        println!("{}", serde_json::to_string(&evidence)?);
+        return Ok(());
+    }
     let (goal, execute_flag) = match command {
         "demo" => {
             if args.len() > 2 || args.get(1).is_some_and(|x| x != "--execute") {
@@ -190,24 +232,40 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         _ => return Err("Unknown agent command".into()),
     };
-    let mut memory = memory::Memory::open(&goal, execute_flag).unwrap_or_else(|_| {
+    let mode = crate::learning::Mode::configured()?;
+    let mut memory = (if mode.records() || mode.adapts() {
+        memory::Memory::open(&goal, execute_flag && mode.records())
+    } else {
+        Ok(None)
+    }).unwrap_or_else(|_| {
         eprintln!("[ReflexCore] Skill memory unavailable. Using manifest costs.");
         None
     });
-    let mut adjusted = goal.clone();
-    if let Some(db) = &memory {
-        if db.apply(&mut adjusted).is_err() {
-            adjusted = goal.clone();
+    let mut inputs = crate::flow::Inputs::default();
+    let adjusted = memory.as_ref().filter(|_| mode.adapts()).and_then(|db| {
+        let mut candidate = goal.clone();
+        db.apply(&mut candidate, &mut inputs).map_err(|_| {
             eprintln!("[ReflexCore] Could not read skill history. Using manifest costs.");
-        }
-    }
-    let planned = plan(&adjusted)?;
-    print_plan(&adjusted, &planned);
+        }).ok().map(|_| candidate)
+    });
+    let planning_goal = adjusted.as_ref().unwrap_or(&goal);
+    let planned = plan(planning_goal)?;
+    print_plan(planning_goal, &planned);
     if !execute_flag {
         println!("[ReflexCore] Preview only. Append --execute to run the verified skills.");
         return Ok(());
     }
-    Ok(runtime::execute(&goal, &planned, memory.as_mut())?)
+    let run_id = crate::task_integrity::run_id();
+    let started = Instant::now();
+    let result = runtime::execute(&goal, &planned, &mut inputs, memory.as_mut(), &run_id);
+    let elapsed = started.elapsed().as_millis();
+    let receipt = task_integrity::write_goal_receipt(&run_id, &result, None);
+    task_integrity::with_evidence(result, receipt, "Goal receipt")?;
+    let total = planned.len();
+    if total != 0 {
+        println!("[ReflexCore] GOAL VERIFIED: {total}/{total} skills, {elapsed} ms");
+    }
+    Ok(())
 }
 
 // Small, verified CS16 skill policy used by Unified Coordinator.
@@ -252,6 +310,14 @@ pub(crate) fn plan_cs16_step(
 mod tests {
     use super::*;
 
+    #[test]
+    fn guarded_manifest_requires_each_state_predicate() {
+        let mut goal = parse(include_str!("../examples/guarded_goal.json")).unwrap();
+        assert_eq!(plan(&goal).unwrap(), vec![0, 1]);
+        goal.guard.as_mut().unwrap().states.remove("prepared");
+        assert!(validate(&goal).is_err());
+    }
+
     fn fixture() -> Goal {
         parse(include_str!("../examples/goal_agent_demo.json")).unwrap()
     }
@@ -262,6 +328,7 @@ mod tests {
             from: from.into(),
             to: to.into(),
             flow: "demo".into(),
+            version: None,
             cost,
         }
     }

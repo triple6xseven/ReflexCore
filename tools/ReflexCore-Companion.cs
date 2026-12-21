@@ -24,9 +24,27 @@ namespace ReflexCore.Bridge
     {
         private bool pinned,clickThrough,positioned,dragging;
         private Point dragStart,windowStart;
+        private readonly Timer classicDragTimer=new Timer{Interval=16};
+
+        internal void RouteClassicDrag(bool start)
+        {
+            if(start)
+            {
+                if(pinned || !Visible)return;
+                dragStart=Cursor.Position;windowStart=Location;
+                classicDragTimer.Start();
+            }
+            else if(classicDragTimer.Enabled)
+            {
+                classicDragTimer.Stop();
+                Reposition();SaveClassicPreferences();
+            }
+        }
         private string classicPreferences;
         internal bool feedWhenHidden;
         internal bool ClassicVisible {get{return Visible;}}
+        internal bool ClassicClickThrough {get{return clickThrough;}}
+        internal bool ClassicGpuNames {get{return gpuNames;}}
 
         internal void ConfigureClassicWidget()
         {
@@ -50,15 +68,21 @@ namespace ReflexCore.Bridge
                 }
             }
             catch(IOException){} catch(UnauthorizedAccessException){}
-            foreach(Control control in Controls)BindWidgetDrag(control);
+            foreach(System.Windows.Forms.Control control in Controls)BindWidgetDrag(control);
             BindWidgetDrag(this);
+            classicDragTimer.Tick+=(s,e)=>{
+                if(!Visible){RouteClassicDrag(false);return;}
+                Location=new Point(windowStart.X+Cursor.Position.X-dragStart.X,windowStart.Y+Cursor.Position.Y-dragStart.Y);
+                positioned=true;
+            };
+            Disposed+=(s,e)=>classicDragTimer.Dispose();
             LayoutClassic();
         }
 
-        private void BindWidgetDrag(Control surface)
+        private void BindWidgetDrag(System.Windows.Forms.Control surface)
         {
             surface.MouseDown+=(s,e)=>{
-                if(e.Button!=MouseButtons.Left || pinned)return;
+                if(e.Button!=MouseButtons.Middle && e.Button!=MouseButtons.Left || pinned)return;
                 dragStart=Cursor.Position;windowStart=Location;
                 dragging=true;surface.Capture=true;
             };
@@ -69,7 +93,7 @@ namespace ReflexCore.Bridge
             };
             surface.MouseCaptureChanged+=(s,e)=>{if(!surface.Capture)dragging=false;};
             surface.MouseUp+=(s,e)=>{
-                if(e.Button!=MouseButtons.Left || !dragging)return;
+                if(e.Button!=MouseButtons.Middle && e.Button!=MouseButtons.Left || !dragging)return;
                 dragging=false;surface.Capture=false;
                 Reposition();SaveClassicPreferences();
             };
@@ -96,17 +120,31 @@ namespace ReflexCore.Bridge
         }
         internal void ResetWidgetPosition(){positioned=false;Reposition();SaveClassicPreferences();}
 
-        internal void ConfigureClassic(double opacity,bool host,bool gpus,bool ollama)
+        internal void ConfigureClassic(double opacity,bool host,bool gpus,bool ollama,bool showGpuNames)
         {
             if(Math.Abs(Opacity-opacity)>.01)Opacity=opacity;
             hostMetric=host;gpuMetric=gpus;ollamaMetric=ollama;
+            if(gpuNames!=showGpuNames)
+            {
+                gpuNames=showGpuNames;
+                RenderGpuSample();
+                return;
+            }
             LayoutClassic();
         }
 
-        internal void AddClassicActions(ToolStripItemCollection items)
+        internal void SetClassicClickThrough(bool enabled)
+        {
+            if(clickThrough==enabled)return;
+            clickThrough=enabled;
+            RecreateHandle();
+            SaveClassicPreferences();
+        }
+
+        internal void AddClassicActions(ToolStripItemCollection items,Action<bool> setClickThrough)
         {
             items.Add(clickThrough?"Disable Classic click-through":"Enable Classic click-through",null,(s,e)=>{
-                clickThrough=!clickThrough;RecreateHandle();SaveClassicPreferences();
+                setClickThrough(!clickThrough);
             });
             items.Add(pinned?"Unlock Classic position":"Pin Classic position",null,(s,e)=>{
                 pinned=!pinned;SaveClassicPreferences();
@@ -123,7 +161,7 @@ namespace ReflexCore.Bridge
             speedLabel.Top=gpuMetric?gpuLabel.Bottom+2:gpuLabel.Top;
             int bottom=ollamaMetric?speedLabel.Bottom+7:gpuMetric?gpuLabel.Bottom+7:gpuLabel.Top;
             ClientSize=new Size(420,bottom);
-            foreach(Control label in Controls)label.Width=396;
+            foreach(System.Windows.Forms.Control label in Controls)label.Width=396;
             Reposition();
         }
 

@@ -2,6 +2,9 @@
 //! The parent supervises a disposable COM worker; mutations require --execute.
 //! No broad credential capture, no raw keyboard injection, no arbitrary shell execution.
 
+mod metrics;
+pub(crate) mod session;
+use metrics::clock_us;
 use serde_json::{json, Value};
 use std::{
     error::Error,
@@ -10,7 +13,7 @@ use std::{
     io::Read,
     path::PathBuf,
     process::{Command, Stdio},
-    thread,
+    os::windows::io::AsRawHandle,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use windows::{
@@ -128,14 +131,14 @@ fn parse(args: &[String]) -> Result<Request> {
     Ok(req)
 }
 
-fn valid_path(path: &str) -> bool {
+pub(crate) fn valid_path(path: &str) -> bool {
     if path.len() > 192 { return false; }
     let mut segments = path.split('/');
     if segments.next() != Some("0") { return false; }
     let mut depth=0usize;
     for segment in segments {
         depth+=1;
-        if depth>32 || segment.is_empty() || (segment.len()>1 && segment.starts_with('0')) ||
+        if depth>32 || segment.is_empty() || !segment.bytes().all(|b| b.is_ascii_digit()) || (segment.len()>1 && segment.starts_with('0')) ||
            !segment.parse::<usize>().is_ok_and(|index|index<=1024) {return false;}
     }
     true
@@ -176,32 +179,87 @@ fn now_ms() -> Result<u128> {
 
 pub fn run(args: &[String]) -> Result<()> {
     let req = parse(args)?;
-    let (hwnd, window_title) = resolve_window(&req)?;
-    let temp = std::env::temp_dir().join(format!(
-        "reflexcore-act-{}-{}.json", std::process::id(), now_ms()?
-    ));
-    let mut child = Command::new(std::env::current_exe()?)
+    let run_id = crate::task_integrity::run_id();
+    let report = execute(args, &run_id, 1, None)?;
+    fs::create_dir_all("data")?;
+    fs::write("data/uia_last_action.json", serde_json::to_vec_pretty(&report)?)?;
+    print_report(&req, &report);
+    Ok(())
+}
+
+pub(crate) fn execute(args: &[String], run_id: &str, action_id: usize, fixture_owner: Option<u32>) -> Result<Value> {
+    execute_scoped(args, run_id, action_id, fixture_owner, false)
+}
+
+pub(crate) fn execute_scoped(args: &[String], run_id: &str, action_id: usize, owner: Option<u32>, foreground: bool) -> Result<Value> {
+    dispatch(args, run_id, action_id, owner, foreground, None)
+}
+
+pub(crate) fn dispatch(args: &[String], run_id: &str, action_id: usize, owner: Option<u32>, foreground: bool, session: Option<&mut session::Session>) -> Result<Value> {
+    let entry = clock_us();
+    crate::task_integrity::check_cancel()?;
+    let req = parse(args)?;
+    let resolve = clock_us();
+    let (hwnd, window_title) = resolve_window(&req).map_err(|_| crate::task_integrity::Fault::Infrastructure)?;
+    let resolved = clock_us();
+    crate::task_integrity::check_cancel()?;
+    let mut wire = req.to_wire();
+    wire["fixture_owner"] = json!(owner);
+    wire["require_foreground"] = json!(foreground);
+    if let Some(session) = session {
+        let prepared = clock_us();
+        let mut report = session.dispatch(hwnd, owner, action_id, wire)?;
+        report["phases"]["request_us"] = json!(resolve-entry + prepared-resolved);
+        report["phases"]["resolve_us"] = json!(resolved-resolve);
+        return Ok(report);
+    }
+    let request = crate::task_integrity::ActionExchange::new(run_id, action_id)?;
+    let temp = request.path();
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .creation_flags(CREATE_NO_WINDOW.0)
         .arg("uia-act-worker")
         .arg(hwnd.to_string())
         .arg(&temp)
-        .arg(serde_json::to_string(&req.to_wire())?)
+        .arg(request.encode(wire)?)
+        .env("REFLEXCORE_UIA_TIMING_ACK", "1")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let spawning = clock_us();
+    let mut child = command.spawn()?;
+    let spawned = clock_us();
 
     let started = Instant::now();
     let limit = Duration::from_millis(req.timeout_ms.saturating_add(1_500));
+    let mut concurrent = None;
     let status = loop {
         if let Some(s) = child.try_wait()? { break s; }
-        if started.elapsed() >= limit {
+        metrics::sample_pair(&child, &mut concurrent);
+        let stopped = crate::task_integrity::cancelled();
+        if stopped || started.elapsed() >= limit {
             let _ = child.kill();
             let _ = child.wait();
             let _ = fs::remove_file(&temp);
+            if stopped { return Err(crate::task_integrity::Fault::CancelledUnknown.into()); }
             return Err("UIA action worker timed out; result may be unknown if an action was already issued".into());
         }
-        thread::sleep(Duration::from_millis(25));
+        // Wake on worker exit while keeping the existing cancellation check interval.
+        use windows::Win32::Foundation::{HANDLE, WAIT_FAILED};
+        use windows::Win32::System::Threading::WaitForSingleObject;
+        let wait = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), 25) };
+        if wait == WAIT_FAILED {
+            let error = std::io::Error::last_os_error();
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("UIA worker wait failed; action outcome unknown: {error}").into());
+        }
     };
+    if !status.success() && crate::task_integrity::cancelled() {
+        return Err(crate::task_integrity::Fault::CancelledUnknown.into());
+    }
     if !status.success() {
         let _ = fs::remove_file(&temp);
         let mut err = String::new();
@@ -211,18 +269,38 @@ pub fn run(args: &[String]) -> Result<()> {
         return Err(format!("UIA action worker failed: {status}. {}", err.trim()).into());
     }
 
-    let bytes = fs::read(&temp)?;
-    let _ = fs::remove_file(&temp);
-    let mut report: Value = serde_json::from_slice(&bytes)?;
+    let exited = clock_us();
+    let mut stamp = [0; 8];
+    child.stdout.take().ok_or("Missing worker timing pipe")?.read_exact(&mut stamp)?;
+    let published = u64::from_le_bytes(stamp);
+    let mut report = request.read()?;
+    let validated = clock_us();
+    drop(request);
+    drop(child);
+    let m = &mut report["phases"];
+    m["request_us"] = json!(resolve-entry + spawning-resolved);
+    m["resolve_us"] = json!(resolved-resolve);
+    m["spawn_us"] = json!(spawned-spawning);
+    m["startup_from_spawn_us"] = json!(m["entry_us"].as_u64().map(|v| v.saturating_sub(spawning)));
+    m["publish_to_exit_us"] = json!(m["publishing_us"].as_u64().map(|v| exited.saturating_sub(v)));
+    m["response_write_us"] = json!(m["publishing_us"].as_u64().map(|v| published.saturating_sub(v)));
+    m["exit_us"] = json!(exited.saturating_sub(published));
+    m["validate_us"] = json!(validated-exited);
+    m["cleanup_us"] = json!(clock_us()-validated);
+    m["root_private_bytes"] = json!(metrics::private_bytes());
+    m["root_cpu_us"] = json!(metrics::cpu_us());
+    m["concurrent_private_bytes"] = json!(concurrent);
+    m["action_id"] = json!(action_id);
     report["window_title"] = json!(window_title);
     report["window_hwnd"] = json!(format!("0x{hwnd:X}"));
     crate::privacy::sanitize_uia_report(&mut report);
 
-    fs::create_dir_all("data")?;
-    fs::write("data/uia_last_action.json", serde_json::to_vec_pretty(&report)?)?;
+    Ok(report)
+}
 
+fn print_report(req: &Request, report: &Value) {
     println!("ReflexCore UIA Action Engine 0.0.5");
-    println!("Window: {} [0x{hwnd:X}]", report["window_title"].as_str().unwrap_or(""));
+    println!("Window: {} [{}]", report["window_title"].as_str().unwrap_or(""), report["window_hwnd"].as_str().unwrap_or(""));
     println!("Action: {} | execute: {} | nodes scanned: {} | matches: {}",
         req.action, req.execute, report["nodes_scanned"], report["match_count"]);
     if let Some(arr) = report["matches"].as_array() {
@@ -239,7 +317,6 @@ pub fn run(args: &[String]) -> Result<()> {
         eprintln!("UIA error: {error}");
     }
     println!("Report: data/uia_last_action.json");
-    Ok(())
 }
 
 impl Request {
@@ -342,7 +419,7 @@ fn verify_assertion(element: &IUIAutomationElement, request: &Value) -> Result<b
     }
 }
 
-fn apply(element: &IUIAutomationElement, request: &Value) -> Result<&'static str> {
+fn apply(element: &IUIAutomationElement, request: &Value, readback: &mut Option<u64>) -> Result<&'static str> {
     let action = request["action"].as_str().ok_or("Missing action")?;
     let is_password = unsafe { element.CurrentIsPassword() }
         .ok().is_some_and(|v| v.as_bool());
@@ -356,6 +433,7 @@ fn apply(element: &IUIAutomationElement, request: &Value) -> Result<&'static str
     match action {
         "focus" => {
             unsafe { element.SetFocus()?; }
+            *readback = Some(clock_us());
             Ok(if unsafe { element.CurrentHasKeyboardFocus() }.ok().is_some_and(|v| v.as_bool()) {
                 "verified" } else { "not_verified" })
         }
@@ -368,12 +446,14 @@ fn apply(element: &IUIAutomationElement, request: &Value) -> Result<&'static str
             let p: IUIAutomationTogglePattern = unsafe { element.GetCurrentPatternAs(UIA_TogglePatternId)? };
             let before = unsafe { p.CurrentToggleState() }.ok();
             unsafe { p.Toggle()?; }
+            *readback = Some(clock_us());
             let after = unsafe { p.CurrentToggleState() }.ok();
             Ok(if before.is_some() && after.is_some() && before != after { "verified" } else { "not_verified" })
         }
         "select" => {
             let p: IUIAutomationSelectionItemPattern = unsafe { element.GetCurrentPatternAs(UIA_SelectionItemPatternId)? };
             unsafe { p.Select()?; }
+            *readback = Some(clock_us());
             Ok(if unsafe { p.CurrentIsSelected() }.ok().is_some_and(|v| v.as_bool()) {
                 "verified" } else { "not_verified" })
         }
@@ -384,6 +464,7 @@ fn apply(element: &IUIAutomationElement, request: &Value) -> Result<&'static str
                 return Err("Target value is read-only".into());
             }
             unsafe { p.SetValue(&BSTR::from(value))?; }
+            *readback = Some(clock_us());
             Ok(if unsafe { p.CurrentValue() }.ok().is_some_and(|v| v.to_string() == value) {
                 "verified" } else { "not_verified" })
         }
@@ -392,38 +473,73 @@ fn apply(element: &IUIAutomationElement, request: &Value) -> Result<&'static str
 }
 
 pub fn run_worker(args: &[String]) -> Result<()> {
+    let entry = clock_us();
     if args.len() != 3 { return Err("Invalid action worker arguments".into()); }
     let hwnd: usize = args[0].parse()?;
     let output = PathBuf::from(&args[1]);
-    let req: Value = serde_json::from_str(&args[2])?;
-    let timeout_ms = req["timeout_ms"].as_u64().ok_or("Missing timeout")?;
-    let max_nodes = req["max_nodes"].as_u64().ok_or("Missing max_nodes")? as usize;
-    let started = Instant::now();
+    let mut request = crate::task_integrity::ActionEnvelope::decode(args[2].as_bytes())?;
+    let context = initialize()?;
+    request.payload = perform(&context.0, hwnd, &request.payload, entry, context.2, context.3)?;
+    let staging = output.with_extension("tmp");
+    fs::OpenOptions::new().write(true).create_new(true).open(&staging)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, &serde_json::to_vec(&request)?))?;
+    fs::rename(staging, output)?;
+    if std::env::var_os("REFLEXCORE_UIA_TIMING_ACK").is_some() {
+        std::io::Write::write_all(&mut std::io::stdout().lock(), &clock_us().to_le_bytes())?;
+    }
+    Ok(())
+}
+
+fn initialize() -> Result<(IUIAutomation, ComApartment, u64, u64)> {
+    let init = clock_us();
     let _com = ComApartment::enter()?;
+    let com_ready = clock_us();
     let automation: IUIAutomation = unsafe {
         CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?
     };
+    let uia_ready = clock_us();
+    Ok((automation, _com, com_ready-init, uia_ready-com_ready))
+}
+
+fn perform(automation: &IUIAutomation, hwnd: usize, req: &Value, entry: u64, com_us: u64, uia_us: u64) -> Result<Value> {
+    let fixture_owner = req["fixture_owner"].as_u64().map(u32::try_from).transpose()?;
+    let target_window = hwnd as *mut c_void;
+    if fixture_owner.is_some_and(|owner| owner != crate::observer::window_process(target_window)) {
+        return Err("Owned UIA fixture disappeared".into());
+    }
+    let timeout_ms = req["timeout_ms"].as_u64().ok_or("Missing timeout")?;
+    let max_nodes = req["max_nodes"].as_u64().ok_or("Missing max_nodes")? as usize;
+    let started = Instant::now();
+    let discovery_start = clock_us();
     let root = unsafe { automation.ElementFromHandle(HWND(hwnd as *mut c_void))? };
     let walker: IUIAutomationTreeWalker = unsafe { automation.RawViewWalker()? };
+
+    // The root is already enumerated. Reserve capacity before requesting
+    // another child or sibling, including siblings skipped by a direct path.
+    let mut enumerated = 1usize;
+    let budget_used = |n: usize| (max_nodes != 0 && n >= max_nodes)
+        || started.elapsed() >= Duration::from_millis(timeout_ms);
+    let mut interrupted = false;
 
     // Addressed path only: walk that path directly, no full-tree scan.
     let direct = req["path"].as_str().map(|path| {
         let mut current=root.clone();
         for ordinal in path.split('/').skip(1) {
             let index:usize=ordinal.parse().map_err(|_| "Bad path index")?;
-            if index>1024 || started.elapsed()>=Duration::from_millis(timeout_ms) {
-                return Err("UIA path bounds or deadline exceeded".into());
-            }
-            let mut child=unsafe {walker.GetFirstChildElement(&current)}
-                .map_err(|_| "Path child not found")?;
-            for _ in 0..index {
-                if started.elapsed()>=Duration::from_millis(timeout_ms) {
-                    return Err("UIA path deadline exceeded".into());
+            if index > 1024 { return Err("Bad path index".into()); }
+            for hop in 0..=index {
+                if budget_used(enumerated) {
+                    interrupted = true;
+                    break;
                 }
-                child=unsafe {walker.GetNextSiblingElement(&child)}
-                    .map_err(|_| "Path sibling not found")?;
+                current = if hop == 0 {
+                    unsafe { walker.GetFirstChildElement(&current) }.map_err(|_| "Path child not found")?
+                } else {
+                    unsafe { walker.GetNextSiblingElement(&current) }.map_err(|_| "Path sibling not found")?
+                };
+                enumerated += 1;
             }
-            current=child;
+            if interrupted { break; }
         }
         Ok::<IUIAutomationElement,Box<dyn Error>>(current)
     }).transpose()?;
@@ -433,10 +549,8 @@ pub fn run_worker(args: &[String]) -> Result<()> {
     let mut found: usize = 0;
     let mut samples: Vec<Value> = Vec::new();
     let mut target: Option<IUIAutomationElement> = None;
-    let mut interrupted = false;
-
     while let Some(frame) = stack.pop() {
-        if started.elapsed() >= Duration::from_millis(timeout_ms) {
+        if interrupted || started.elapsed() >= Duration::from_millis(timeout_ms) {
             interrupted = true; break;
         }
         if max_nodes != 0 && scanned >= max_nodes {
@@ -451,31 +565,43 @@ pub fn run_worker(args: &[String]) -> Result<()> {
         if found > 1 { break; } // never act on ambiguous selection
         if path_only { break; } // O(depth), not O(total UIA nodes)
 
-        let mut children: Vec<(IUIAutomationElement, usize)> = Vec::new();
-        if let Ok(mut child) = unsafe { walker.GetFirstChildElement(&frame.element) } {
-            loop {
-                if started.elapsed() >= Duration::from_millis(timeout_ms) {
-                    interrupted = true; break;
+        let siblings = stack.len();
+        loop {
+            if budget_used(enumerated) {
+                interrupted = true;
+                break;
+            }
+            let ordinal = stack.len() - siblings;
+            let next = if ordinal == 0 {
+                unsafe { walker.GetFirstChildElement(&frame.element) }
+            } else {
+                unsafe { walker.GetNextSiblingElement(&stack[stack.len() - 1].element) }
+            };
+            match next {
+                Ok(element) => {
+                    enumerated += 1;
+                    stack.push(Frame { element, path: format!("{}/{}", frame.path, ordinal) });
                 }
-                let next = unsafe { walker.GetNextSiblingElement(&child) };
-                let ordinal = children.len();
-                children.push((child, ordinal));
-                match next { Ok(s) => child = s, Err(_) => break }
+                // windows-rs represents a successful null interface as an
+                // empty error. A failing provider cannot prove uniqueness.
+                Err(e) if e.code().is_ok() => break,
+                Err(_) => {
+                    interrupted = true;
+                    break;
+                }
             }
         }
         if interrupted { break; }
-        for (child, ordinal) in children.into_iter().rev() {
-            stack.push(Frame {
-                element: child,
-                path: format!("{}/{}", frame.path, ordinal),
-            });
-        }
+        stack[siblings..].reverse();
     }
 
+    let discovered = clock_us();
+    let mut readback = None;
     let mut result = json!({
         "schema": "reflexcore.uia.action.v1",
         "timestamp_ms": now_ms()?,
         "nodes_scanned": scanned,
+        "nodes_enumerated": enumerated,
         "match_count": found,
         "matches": samples,
         "status": "not_executed",
@@ -493,6 +619,7 @@ pub fn run_worker(args: &[String]) -> Result<()> {
         if req["action"].as_str() == Some("inspect") {
             result["status"] = json!("inspected");
         } else if matches!(req["action"].as_str(), Some("assert-value" | "assert-name")) {
+            readback = Some(clock_us());
             match verify_assertion(element, &req) {
                 Ok(true) => {
                     result["status"] = json!("assertion_passed");
@@ -511,22 +638,41 @@ pub fn run_worker(args: &[String]) -> Result<()> {
         } else if req["execute"].as_bool() != Some(true) {
             result["status"] = json!("dry_run");
         } else {
-            match apply(element, &req) {
-                Ok(verified) => {
-                    result["status"] = json!("issued");
-                    result["verification"] = json!(verified);
-                },
-                Err(err) => {
-                    result["status"] = json!("action_error");
-                    result["error"] = json!(err.to_string());
-                },
+            if crate::task_integrity::cancelled() {
+                result["status"] = json!("cancelled");
+            } else if req["deadline_us"].as_u64().is_some_and(|deadline| clock_us() >= deadline) {
+                return Err("Worker deadline expired".into());
+            } else if fixture_owner.is_some_and(|owner| crate::observer::window_process(target_window) != owner)
+                || ((req["require_foreground"] == true || (fixture_owner.is_none() && crate::task_integrity::task_id().is_some()))
+                    && crate::observer::foreground_window() != target_window) {
+                result["status"] = json!("focus_lost");
+            } else {
+                match apply(element, req, &mut readback) {
+                    Ok(verified) => {
+                        result["status"] = json!("issued");
+                        result["verification"] = json!(verified);
+                    }
+                    Err(err) => {
+                        result["status"] = json!("action_error");
+                        result["error"] = json!(err.to_string());
+                    }
+                }
             }
         }
     }
-    result["duration_ms"] = json!(started.elapsed().as_millis());
+    result["duration_ms"] = json!((started.elapsed().as_micros() + u128::from(com_us + uia_us)) / 1000);
     crate::privacy::sanitize_uia_report(&mut result);
-    fs::write(output, serde_json::to_vec_pretty(&result)?)?;
-    Ok(())
+    if fixture_owner.is_some_and(|owner| crate::observer::window_process(target_window) != owner) {
+        return Err("Owned UIA target changed during action".into());
+    }
+    result["phases"] = json!({
+        "entry_us":entry, "com_us":com_us, "uia_us":uia_us,
+        "discovery_us":discovered-discovery_start, "operation_us":readback.unwrap_or_else(clock_us)-discovered,
+        "verification_us":readback.map(|t| clock_us()-t),
+        "child_private_bytes":metrics::private_bytes(), "child_cpu_us":metrics::cpu_us(),
+        "publishing_us":clock_us()
+    });
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -568,6 +714,7 @@ mod tests {
         assert!(valid_path("0/1/2"));
         assert!(valid_path("0/0/2"));
         assert!(!valid_path("0/1025"));
+        assert!(!valid_path("0/+1"));
         assert!(!valid_path("../2"));
     }
     #[test]

@@ -21,14 +21,27 @@ sealed class HostedWheel : IDisposable
     double position, target, velocity;
     bool running;
     int appliedOffset;
-    public HostedWheel(Forms.Control root,Func<bool> enabled)
+    readonly Action<int> navigate;
+    public HostedWheel(Forms.Control root,Func<bool> enabled,Action<int> navigate)
     {
-        this.root=root;this.enabled=enabled;
+        this.root=root;this.enabled=enabled;this.navigate=navigate;
         ComponentDispatcher.ThreadFilterMessage+=Wheel;
     }
     void Wheel(ref MSG message,ref bool handled)
     {
-        if(handled||!enabled()||message.message!=0x020a)return;
+        if(handled)return;
+        if(message.message==0x020b) // WM_XBUTTONDOWN on a hosted child HWND
+        {
+            for(var control=Forms.Control.FromChildHandle(message.hwnd);control!=null;control=control.Parent)
+                if(control==root)
+                {
+                    long button=message.wParam.ToInt64()>>16;
+                    if(button==1 || button==2){navigate(button==1?-1:1);handled=true;}
+                    break;
+                }
+            return;
+        }
+        if(!enabled()||message.message!=0x020a)return;
         long keys=message.wParam.ToInt64();
         if((keys&8)!=0)return;
         Forms.ScrollableControl recipient=null;

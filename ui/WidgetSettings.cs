@@ -11,19 +11,20 @@ static class WidgetSettings
 {
     const int MaxBytes = 16 * 1024;
     static readonly UTF8Encoding Utf8 = new(false, true);
-    internal static readonly string Folder = Path.Combine(
+    internal static readonly string Folder = Environment.GetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY") ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReflexCore", "companion3d");
 
     internal static Dictionary<string, object> Defaults() => new()
     {
         ["model"] = "", ["mode"] = "taskbar", ["x"] = -1, ["y"] = -1, ["zoom"] = 1.0,
-        ["edition"] = "nocturne", ["midnight_stockings"] = false, ["sit_style"] = "swing", ["intensity"] = 1.0, ["magic"] = true, ["msaa"] = 2,
+        ["edition"] = "nocturne", ["midnight_stockings"] = false, ["sit_style"] = "swing", ["intensity"] = 1.0, ["magic"] = true, ["window_magnet_enabled"] = true, ["window_magnet"] = 1.0, ["msaa"] = 2,
         ["custom_outfit"] = "lunar", ["custom_hair"] = "lunar", ["custom_head"] = "lunar", ["custom_stockings"] = false,
         ["legwear_den"] = 40, ["legwear_color"] = "dark", ["custom_legwear_den"] = 40, ["custom_legwear_color"] = "dark",
         ["physics"] = true, ["gravity"] = 900, ["walk_speed"] = 58, ["hair"] = true,
         ["stockings"] = true, ["animate"] = true, ["bubble"] = true, ["bubble_style"] = "glass",
         ["top"] = true, ["fullscreen_overlay"] = false, ["clickthrough"] = false, ["fps"] = 30, ["poll_ms"] = 450, ["app_start"] = false,
-        ["classic_opacity"] = 0.94, ["classic_host"] = true, ["classic_gpu"] = true, ["classic_ollama"] = true
+        ["windows_notifications"] = false, ["classic_opacity"] = 0.94, ["classic_host"] = true, ["classic_gpu"] = true,
+        ["classic_gpu_names"] = true, ["classic_ollama"] = true, ["classic_clickthrough"] = false
     };
 
     internal static Dictionary<string, object> Read(string path)
@@ -51,7 +52,20 @@ static class WidgetSettings
     internal static Dictionary<string, object> Load()
     {
         var defaults = Defaults();
-        foreach (var pair in Read(Path.Combine(Folder, "settings.json")))
+        var saved = Read(Path.Combine(Folder, "settings.json"));
+        if (!saved.ContainsKey("classic_clickthrough"))
+        {
+            var legacy = new FileInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ReflexCore", "companion", "classic-v1.txt"));
+            try
+            {
+                if (legacy.Exists && legacy.Length < 128)
+                    defaults["classic_clickthrough"] = File.ReadAllText(legacy.FullName).StartsWith("1,", StringComparison.Ordinal);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        foreach (var pair in saved)
             if (defaults.ContainsKey(pair.Key)) defaults[pair.Key] = pair.Value;
         return defaults;
     }
