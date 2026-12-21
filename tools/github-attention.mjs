@@ -1,5 +1,5 @@
 import { ATTENTION_REPO, readAttention } from "./github-attention-client.mjs";
-import { diffAttentionSnapshots, projectAttentionSnapshot, validateAttentionSnapshot } from "./github-attention-history.mjs";
+import { validateAttentionSnapshot } from "./github-attention-history.mjs";
 import { loadAttentionState, saveAttentionState } from "./github-attention-state.mjs";
 import { summarizeAttentionNext } from "./github-attention-next.mjs";
 import { buildAttentionBrief } from "./github-attention-brief.mjs";
@@ -165,11 +165,7 @@ function showDelta(outcome, standalone = true) {
     console.log(`ReflexCore GitHub attention changes | ${repo}`);
     showSampleScope(scope, "; more PRs exist");
   } else console.log("Changes");
-  const status = delta.status === "unverified" ? ({
-    "invalid-baseline": "invalid-state",
-    "invalid-chronology": "state-conflict",
-    "state-not-saved": "state-not-saved",
-  }[delta.reason] ?? "unverified") : delta.status;
+  const status = deltaStatus(delta);
 
   if (status === "invalid-state") {
     console.log("The baseline file is invalid, unreadable, or for a different scope. Not replaced.");
@@ -196,47 +192,13 @@ function showDelta(outcome, standalone = true) {
   }
 }
 
-async function runChanges(options) {
-  const repo = ATTENTION_REPO;
-  const scope = { prNumber: options.prNumber ?? null, limit: options.limit ?? 6, truncated: false };
-  const expectedScope = { repo, prNumber: scope.prNumber, limit: scope.limit };
-  function finish(delta, source) {
-    const output = { repo, scope, delta, ...(source ? { source } : {}) };
-    if (options.json) console.log(JSON.stringify(output, null, 2));
-    else showDelta(output);
-    if (!["baseline", "changed", "unchanged"].includes(delta.status)) process.exitCode = 1;
-  }
-
-  let loaded, previous;
-  try {
-    loaded = await loadAttentionState(options.changes);
-    previous = loaded.snapshot === null ? null : validateAttentionSnapshot(loaded.snapshot, expectedScope);
-  } catch {
-    return finish({ status: "invalid-state" });
-  }
-
-  const result = await readAttention({ prNumber: options.prNumber, limit: options.limit });
-  scope.truncated = result.scope.truncated;
-  let latest;
-  try {
-    latest = projectAttentionSnapshot(result, expectedScope, { asOf: new Date().toISOString() });
-  } catch {
-    return finish({ status: "unverified" }, { state: "partial", issues: [{ code: "invalid-report" }] });
-  }
-  if (latest === null) return finish({ status: "unverified" }, result.source);
-
-  let delta;
-  try {
-    delta = diffAttentionSnapshots(previous, latest);
-  } catch {
-    return finish({ status: "state-conflict" });
-  }
-  try {
-    await saveAttentionState(loaded, latest);
-  } catch {
-    return finish({ status: "state-not-saved" });
-  }
-  return finish(delta);
+function deltaStatus(delta) {
+  if (delta.status !== "unverified") return delta.status;
+  return ({
+    "invalid-baseline": "invalid-state",
+    "invalid-chronology": "state-conflict",
+    "state-not-saved": "state-not-saved",
+  })[delta.reason] ?? "unverified";
 }
 
 function briefWithoutDelta(reason, previousAsOf = null) {
@@ -255,43 +217,50 @@ function showBrief(output) {
   }
 }
 
-async function runBrief(options) {
+// Both views use the same validated baseline, observation and publication.
+async function runHistory({ prNumber = null, limit = 6, changes, brief, json }) {
   const repo = ATTENTION_REPO;
-  const scope = { prNumber: options.prNumber ?? null, limit: options.limit ?? 6, truncated: false };
-  const expectedScope = { repo, prNumber: scope.prNumber, limit: scope.limit };
+  const scope = { prNumber, limit, truncated: false };
+  const expected = { repo, prNumber, limit };
+  let loaded, previous, report;
   function finish(next, delta, status) {
-    const output = { repo, scope, next, delta, state: { status } };
-    if (options.json) console.log(JSON.stringify(output, null, 2));
-    else showBrief(output);
+    const output = { repo, scope };
+    if (brief) Object.assign(output, { next, delta, state: { status } });
+    else if (status === "updated") output.delta = delta;
+    else {
+      output.delta = { status: deltaStatus(delta) };
+      if (output.delta.status === "unverified") {
+        output.source = delta.reason === "source-incomplete" ? report.source :
+          { state: "partial", issues: [{ code: "invalid-report" }] };
+      }
+    }
+    if (json) console.log(JSON.stringify(output, null, 2));
+    else if (brief) showBrief(output);
+    else showDelta(output);
     if (status !== "updated") process.exitCode = 1;
   }
-
-  let loaded, previous;
   try {
-    loaded = await loadAttentionState(options.brief);
-    previous = loaded.snapshot === null ? null : validateAttentionSnapshot(loaded.snapshot, expectedScope);
+    loaded = await loadAttentionState(brief ?? changes);
+    previous = loaded.snapshot === null ? null : validateAttentionSnapshot(loaded.snapshot, expected);
   } catch {
     return finish(null, briefWithoutDelta("invalid-baseline"), "invalid-state");
   }
-
-  let brief;
+  let sample;
   try {
-    // One observed sample feeds the changes, next steps, and the next baseline.
-    const result = await readAttention({ prNumber: options.prNumber, limit: options.limit });
-    scope.truncated = result.scope.truncated;
-    brief = buildAttentionBrief(result, previous, expectedScope, { asOf: new Date().toISOString() });
+    report = await readAttention({ prNumber, limit });
+    scope.truncated = report.scope.truncated;
+    sample = buildAttentionBrief(report, previous, expected, { asOf: new Date().toISOString() });
   } catch {
     return finish(null, briefWithoutDelta("invalid-sample", previous?.asOf), "not-updated");
   }
-  if (brief.snapshot === null) return finish(brief.next, brief.delta, "not-updated");
-
+  const { next, delta, snapshot } = sample;
+  if (!snapshot) return finish(next, delta, "not-updated");
   try {
-    await saveAttentionState(loaded, brief.snapshot);
+    await saveAttentionState(loaded, snapshot);
   } catch {
-    // The prospective delta is not a recorded daily result until state commits.
-    return finish(brief.next, briefWithoutDelta("state-not-saved", previous?.asOf), "state-not-saved");
+    return finish(next, briefWithoutDelta("state-not-saved", previous?.asOf), "state-not-saved");
   }
-  return finish(brief.next, brief.delta, "updated");
+  return finish(next, delta, "updated");
 }
 
 async function main() {
@@ -308,8 +277,7 @@ async function main() {
     return;
   }
   try {
-    if (options.brief) return await runBrief(options);
-    if (options.changes) return await runChanges(options);
+    if (options.brief || options.changes) return await runHistory(options);
     const result = await readAttention({ prNumber: options.prNumber, limit: options.limit });
     if (options.next) {
       const digest = summarizeAttentionNext(result);

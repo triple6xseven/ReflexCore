@@ -2,16 +2,11 @@ name: GitHub attention qualification
 
 on:
   push:
-    branches:
-      - dot/github-attention-skill
     paths:
       - '.github/workflows/github-attention-qualification.yml'
       - '.agents/skills/reflexcore-github-attention/**'
       - 'tools/github-attention*.mjs'
-      - 'tasks/Test-GitHubAttention.mjs'
-      - 'tasks/Test-GitHubAttentionHistory.mjs'
-      - 'tasks/Test-GitHubAttentionNext.mjs'
-      - 'tasks/Test-GitHubAttentionBrief.mjs'
+      - 'tasks/Test-GitHubAttention*.mjs'
 
 permissions:
   contents: read
@@ -20,7 +15,7 @@ permissions:
 
 jobs:
   qualify:
-    if: github.repository == 'triple6xseven/ReflexCore' && github.ref == 'refs/heads/dot/github-attention-skill'
+    if: github.repository == 'triple6xseven/ReflexCore'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -31,83 +26,30 @@ jobs:
         with:
           node-version: '24.24.0'
       - name: Verify the offline attention contract
-        run: node --test tasks/Test-GitHubAttention.mjs tasks/Test-GitHubAttentionHistory.mjs tasks/Test-GitHubAttentionNext.mjs tasks/Test-GitHubAttentionBrief.mjs
-      - name: Read and verify a single public pull request through the CLI
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          result=$(node tools/github-attention.mjs --pr 125 --json)
-          printf '%s' "$result" | node --input-type=module -e '
-            import assert from "node:assert/strict";
-            let input = "";
-            for await (const chunk of process.stdin) input += chunk;
-            const data = JSON.parse(input);
-            assert.equal(data.source.state, "ok", JSON.stringify(data.source.issues));
-            assert.equal(data.rows.length, 1);
-            const row = data.rows[0];
-            assert.equal(row.number, 125);
-            assert.notEqual(row.mergeGate.state, "closed", "Use an open PR to qualify the live CI read.");
-            assert.match(row.headSha, /^[0-9a-f]{40}$/);
-            assert.ok(["green", "queued", "in_progress", "failure", "missing", "unknown"].includes(row.ci.state));
-            console.log("Live read verified: PR #" + row.number + " head " + row.headSha.slice(0, 8)
-              + "; Windows runtime " + row.ci.state + "; merge gate " + row.mergeGate.state);
-          '
-      - name: Compare two live reads with an isolated local snapshot
+        run: node --test tasks/Test-GitHubAttention*.mjs
+      - name: Verify a bounded current sample and reuse its snapshot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           scratch=$(mktemp -d "$RUNNER_TEMP/reflexcore-attention-XXXXXX")
-          node tools/github-attention.mjs --pr 125 --changes "$scratch/state.json" --json > "$scratch/first.json"
-          node tools/github-attention.mjs --pr 125 --changes "$scratch/state.json" --json > "$scratch/second.json"
-          node --input-type=module -e '
-            import assert from "node:assert/strict";
-            import { readFileSync } from "node:fs";
-            const [first, second] = process.argv.slice(1).map(path => JSON.parse(readFileSync(path, "utf8")));
-            assert.equal(first.repo, "triple6xseven/ReflexCore");
-            assert.equal(first.scope.prNumber, 125);
-            assert.equal(first.delta.status, "baseline");
-            assert.ok(["changed", "unchanged"].includes(second.delta.status));
-            console.log("Live delta verified: " + first.delta.status + " -> " + second.delta.status);
-          ' "$scratch/first.json" "$scratch/second.json"
-      - name: Verify the read-only next-step digest against an existing PR
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          result=$(node tools/github-attention.mjs --pr 125 --next --json)
-          printf '%s' "$result" | node --input-type=module -e '
-            import assert from "node:assert/strict";
-            let input = "";
-            for await (const chunk of process.stdin) input += chunk;
-            const data = JSON.parse(input);
-            assert.equal(data.repo, "triple6xseven/ReflexCore");
-            assert.equal(data.scope.prNumber, 125);
-            assert.equal(data.sourceState, "ok");
-            assert.ok(Array.isArray(data.suggestions) && data.suggestions.length <= 1);
-            assert.equal(Object.values(data.counts).reduce((a, b) => a + b, 0), 1);
-            console.log("Live next-step digest verified: " + data.status + "; counts " + JSON.stringify(data.counts));
-          '
-      - name: Verify the combined daily brief reuses a verified snapshot
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          scratch=$(mktemp -d "$RUNNER_TEMP/reflexcore-brief-XXXXXX")
-          node tools/github-attention.mjs --pr 125 --changes "$scratch/state.json" --json > "$scratch/first.json"
-          node tools/github-attention.mjs --pr 125 --brief "$scratch/state.json" --json > "$scratch/brief.json"
-          node --input-type=module -e '
-            import assert from "node:assert/strict";
-            import { readFileSync } from "node:fs";
-            const [first, brief] = process.argv.slice(1).map(path => JSON.parse(readFileSync(path, "utf8")));
-            assert.equal(first.delta.status, "baseline");
-            assert.equal(brief.repo, "triple6xseven/ReflexCore");
-            assert.equal(brief.scope.prNumber, 125);
-            assert.equal(brief.next.scope.prNumber, brief.scope.prNumber);
-            assert.equal(brief.next.sourceState, "ok");
-            assert.equal(brief.delta.previousAsOf, first.delta.asOf);
-            assert.ok(["changed", "unchanged"].includes(brief.delta.status));
-            assert.equal(brief.state.status, "updated");
-            console.log("Live combined brief verified: changes " + brief.delta.status + "; next steps " + brief.next.status);
-          ' "$scratch/first.json" "$scratch/brief.json"
+          node tools/github-attention.mjs --limit 1 --changes "$scratch/state.json" --json > "$scratch/first.json"
+          node tools/github-attention.mjs --limit 1 --brief "$scratch/state.json" --json > "$scratch/brief.json"
+          node --input-type=module - "$scratch" <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const read = name => JSON.parse(readFileSync(process.argv[2] + "/" + name + ".json", "utf8"));
+          const first = read("first"), brief = read("brief"), state = read("state");
+          assert.equal(first.delta.status, "baseline");
+          assert.equal(brief.repo, "triple6xseven/ReflexCore");
+          assert.equal(brief.scope.limit, 1);
+          assert.deepEqual(brief.next.scope, brief.scope);
+          assert.equal(brief.next.sourceState, "ok");
+          assert.equal(brief.delta.previousAsOf, first.delta.asOf);
+          assert.ok(["changed", "unchanged"].includes(brief.delta.status));
+          assert.equal(brief.state.status, "updated");
+          assert.equal(state.asOf, brief.delta.asOf);
+          assert.ok(state.pulls.length <= 1);
+          for (const row of state.pulls) assert.match(row.headSha, /^[0-9a-f]{40}$/);
+          console.log("Verified a sample of " + state.pulls.length + " open PRs.");
+          JS

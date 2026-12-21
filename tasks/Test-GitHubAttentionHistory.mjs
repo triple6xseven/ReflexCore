@@ -1,7 +1,7 @@
 // Offline fixture tests for the explicit --changes FILE mode.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { link as hardLink, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -235,24 +235,31 @@ test("invalid or wrong-scope state fails before HTTP and preserves prior bytes",
   assert.deepEqual(await readFile(path), damaged);
 });
 
-test("nonregular, symlinked and oversized paths are rejected rather than read or replaced", async t => {
+test("reject nonregular, aliased and oversized paths before reading GitHub", async t => {
   const dir = await sandbox(t);
   const directory = join(dir, "directory.json");
-  const target = join(dir, "target.json");
-  const link = join(dir, "linked.json");
+  const target = join(directory, "target.json");
+  const link = join(dir, "linked");
+  const shared = join(dir, "shared.json");
   const giant = join(dir, "giant.json");
   await mkdir(directory);
-  await writeFile(target, marker);
-  await symlink(target, link, "file");
+  assert.equal(cli(target).status, 0);
+  const original = await readFile(target);
+  // A junction exercises directory redirection on Windows without requiring elevation.
+  const windows = process.platform === "win32";
+  await symlink(windows ? directory : target, link, windows ? "junction" : "file");
+  await writeFile(shared, original);
+  await hardLink(shared, join(dir, "alias.json"));
   await writeFile(giant, " ".repeat(128 * 1024 + 1));
-  for (const path of [directory, link, giant]) {
+  for (const path of [directory, windows ? join(link, "target.json") : link, giant, shared]) {
     const result = cli(path);
     assert.equal(result.status, 1);
     assert.equal(result.json.delta.status, "invalid-state");
     assert.doesNotMatch(result.stderr, /fixture GET/u);
     assert.ok(!(result.stdout + result.stderr).includes(marker));
   }
-  assert.equal(await readFile(target, "utf8"), marker);
+  assert.deepEqual(await readFile(target), original);
+  assert.deepEqual(await readFile(shared), original);
   assert.equal((await readFile(giant)).length, 128 * 1024 + 1);
 });
 

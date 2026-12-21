@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 
 export const MAX_ATTENTION_STATE_BYTES = 128 * 1024;
-const fingerprint = stat => [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+const fingerprint = stat => [stat.dev, stat.ino, stat.mode, stat.nlink, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
 const identity = stat => stat.dev + ":" + stat.ino;
 const windows = process.platform === "win32";
 const pathKey = path => windows ? path.toLowerCase() : path;
@@ -28,8 +28,8 @@ async function existingFile(path) {
     if (error?.code === "ENOENT") return null;
     throw error;
   }
-  if (!stat.isFile() || stat.size > BigInt(MAX_ATTENTION_STATE_BYTES)) {
-    throw new Error("State must be a regular file no larger than 128 KiB.");
+  if (!stat.isFile() || stat.nlink !== 1n || stat.size > BigInt(MAX_ATTENTION_STATE_BYTES)) {
+    throw new Error("Use one unshared regular file up to 128 KiB.");
   }
 
   const file = await open(path, constants.O_RDONLY | posixFlags);
@@ -37,7 +37,7 @@ async function existingFile(path) {
     const identity = fingerprint(stat);
     const held = await file.stat({ bigint: true });
     if (!held.isFile() || fingerprint(held) !== identity) throw new Error("State changed during read.");
-    const buffer = Buffer.alloc(MAX_ATTENTION_STATE_BYTES + 1);
+    const buffer = Buffer.alloc(Number(stat.size) + 1);
     let used = 0;
     while (used < buffer.length) {
       const { bytesRead } = await file.read(buffer, used, buffer.length - used, used);
@@ -45,7 +45,7 @@ async function existingFile(path) {
       used += bytesRead;
     }
     const now = await lstat(path, { bigint: true });
-    if (used > MAX_ATTENTION_STATE_BYTES || now.isSymbolicLink() ||
+    if (used !== Number(stat.size) || now.isSymbolicLink() ||
         fingerprint(now) !== identity || fingerprint(await file.stat({ bigint: true })) !== identity) {
       throw new Error("State changed during read.");
     }
@@ -102,6 +102,12 @@ export async function saveAttentionState(loaded, snapshot) {
   const checkDirectory = async () => {
     if (await currentDirectory(parent) !== parentId) throw new Error("State directory changed.");
   };
+  const checkPrior = async () => {
+    const current = await existingFile(path);
+    if (current?.identity !== prior?.identity || (prior && !current.bytes.equals(prior.bytes))) {
+      throw new Error("State changed since it was read.");
+    }
+  };
   await checkDirectory();
   const destinationKey = createHash("sha256").update(basename(path).normalize("NFC").toLowerCase()).digest("hex");
   const lockPath = join(parent, ".reflexcore-attention-" + destinationKey + ".lock");
@@ -120,11 +126,7 @@ export async function saveAttentionState(loaded, snapshot) {
   };
   try {
     lockId = identity(await lock.stat({ bigint: true }));
-    const current = await existingFile(path);
-    if ((prior === null) !== (current === null) ||
-        (prior && (current.identity !== prior.identity || !current.bytes.equals(prior.bytes)))) {
-      throw new Error("State changed since it was read.");
-    }
+    await checkPrior();
     const handle = await open(temp, "wx", 0o600);
     try {
       tempId = identity(await handle.stat({ bigint: true }));
@@ -139,11 +141,7 @@ export async function saveAttentionState(loaded, snapshot) {
     await owned(temp, tempId);
     // Recheck even though cooperating writers are serialized. A manual editor
     // may not take the lock; a hostile same-directory writer is not sandboxed.
-    const rechecked = await existingFile(path);
-    if ((prior === null) !== (rechecked === null) ||
-        (prior && (rechecked.identity !== prior.identity || !rechecked.bytes.equals(prior.bytes)))) {
-      throw new Error("State changed since it was read.");
-    }
+    await checkPrior();
     if (prior) {
       await rename(temp, path);
       tempId = undefined;
