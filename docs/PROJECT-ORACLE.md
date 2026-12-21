@@ -23,7 +23,7 @@ In the ground run, the agent compared one, two and three groups. Their costs wer
 
 The QA use case is visible in the failures. One earlier attempt showed a winning result but the automatic final reader missed it. Another stopped when the screen changed. A dashboard that counts only wins would hide both defects. [Timings and failed attempts](BENCHMARKS.md#private-solo-study) · [Measurements in JSON](benchmarks/game-x-strategy-windows.json) · [Unfamiliar fields](BENCHMARKS.md#field-observations-without-an-exercise-label)
 
-**Scope.** These selected runs cover two calibrated exercises on a supervised Windows lab PC. The study also compared proposals on two unfamiliar recordings without acting. There is no measured win rate on random layouts, cross-game transfer claim or neural weight update. Public code includes [geometry and timing tests](../tests/strategy_observer.rs). The private adapter, game assets, credentials and recordings are excluded.
+**Scope.** These selected runs cover two calibrated exercises on a supervised Windows lab PC. The study also compared proposals on two unfamiliar recordings without acting. There is no measured win rate on random layouts, cross-game transfer claim or neural weight update. Public code includes [geometry and timing tests](../games/strategy/tests.rs) and a [stream boundary check](../tests/strategy_observer.rs). The private adapter, game assets, credentials and recordings are excluded.
 
 **Independent research.** Game X is an alias for an operator-selected laboratory task. Results describe the observed session only. The project makes no claim of publisher endorsement or permission to automate a third-party service.
 

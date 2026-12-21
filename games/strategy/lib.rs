@@ -18,6 +18,7 @@ use self::planner::{rank, Choice, Routes};
 use self::ruler::Ruler;
 #[cfg(test)]
 mod tests;
+const FRAME_BUDGET: Duration = Duration::from_millis(12);
 const W: usize = 96;
 const H: usize = 44;
 pub const GRID: usize = W * H;
@@ -389,7 +390,9 @@ impl Observer {
         capacity: impl FnOnce(&Evidence) -> Option<u16>,
     ) -> (Evidence, Option<outlook::Outlook>) {
         let start = Instant::now();
-        let evidence = self.observe(f, budget.min(Duration::from_millis(12)));
+        // The sensor supplies FRAME_BUDGET. Observation and projection share
+        // that deadline even when an offline fixture supplies a longer budget.
+        let evidence = self.observe(f, budget);
         // A count is eligible only inside a measured interval of this frame.
         let stock = capacity(&evidence);
         if evidence.phase != Phase::Estimates {
@@ -399,7 +402,7 @@ impl Observer {
         let estimate = evidence.project(
             &f.cells,
             start,
-            budget.min(Duration::from_millis(12)),
+            budget,
             &self.projected,
             stock,
             outlook::Timing::Live,

@@ -39,6 +39,18 @@ node tools/github-attention.mjs --next
 
 For a closer look, pass up to 32 names with `-Branches` and use the recorded base SHA with `-Base`. The `included` field reports ancestry. A zero `patch_differences` count can still hide merge commits. The `outside_patch_comparison` count shows how many commits ahead of the base were absent from `git cherry`. The PowerShell comparison works locally and leaves refs unchanged. The GitHub summary reads the API.
 
+## Overlay and local teammate history
+
+The five overlay files in [819ac84](https://github.com/triple6xseven/ReflexCore/commit/819ac84c342d24b4c1b4e0ec408b3480126b9fa4) match the existing port [190ef85](https://github.com/triple6xseven/ReflexCore/commit/190ef858d93cfaa308b823f315e94391488cacca) when ignoring carriage returns at line endings. To reproduce this comparison, run the following from the repository root.
+
+```sh
+git diff --exit-code --ignore-cr-at-eol 819ac84 190ef85 -- companion3d/check_overlay.gd companion3d/companion.gd tools/ReflexCore-Companion.cs tools/ReflexCore-CompanionHost.cs tools/Start-ReflexCore-TrayHidden.vbs
+```
+
+[Companion controls](REFLEXCOMPANION.md#overlay-controls-and-windows-sign-in) cover the old README instructions. The current drag owner includes [#64](https://github.com/triple6xseven/ReflexCore/pull/64). The integration keeps those newer controls and the existing runtime tree.
+
+The parent `d4b46ef` remains a separate lab reference. Only the earlier reviewed ports at `6bf3c3f` and `d817709` reached the lobby. Connecting Git history leaves the lab's dual-actor logic, manual learning, scoring and weapon experiments inactive. Look up either original branch name or its short revision with `reflex-observer find auto bridge` to distinguish the two decisions.
+
 ## December 20 follow-up on previously integrated branches
 
 The starting point was [a870bbf](https://github.com/triple6xseven/ReflexCore/commit/a870bbf1087c256c6ef4ef46db5a8e906d491ec1). Of 321 remote branches, 53 had tips outside its history. We traced 21 of those tips to earlier integrations. Each of the 21 merge commits has the starting tree `d1c441d41d83c6234f3b0f826e1d32c2a831b944`. Only this audit changes in the combined diff. The other 32 tips remain separate.
