@@ -30,6 +30,7 @@ const BRIDGE: &[&str] = &[
     "src/dev_task.rs",
     "src/engineering_memory.rs",
     "src/repository_knowledge.rs",
+    "docs/knowledge/bridge-retake.json",
     "docs/knowledge/bridge-01.json",
     "docs/knowledge/bridge-overlay.json",
     "src/bin/reflex-observer.rs",

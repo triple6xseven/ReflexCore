@@ -81,6 +81,8 @@ fn path(value: &str) -> bool {
                     | "browser/chrome/png-watch.js"
                     | "tests/managed_console.py"
                     | "tests/shared_provider.py"
+                    | "games/cs16-practice/reflexcore_lobby_actor.inc"
+                    | "games/cs16-practice/reflexcore_lobby_navigation.inc"
             )
             || value
                 .strip_prefix("ui/")
