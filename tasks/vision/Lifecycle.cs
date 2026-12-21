@@ -265,6 +265,15 @@ public static class Lifecycle
         using (var self = Process.GetCurrentProcess())
         {
             var source = VisionFrameSession.Bind(self.Id, window.Handle, "Test");
+            try
+            {
+                using (new VisionFrameSession(Path.Combine(root, "incomplete"), source, 60))
+                    throw new InvalidDataException("A missing capture helper started a session");
+            }
+            catch (FileNotFoundException ex)
+            {
+                Check(ex.Message.Contains("Restore the complete ReflexCore installation"), "Capture recovery guidance");
+            }
             VisionFrameInfo prior = null;
             foreach (string mode in modes) Wire(root, source, mode, ref prior);
             CheckDispatch(root, source);
