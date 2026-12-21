@@ -2,6 +2,15 @@
 
 The native evaluator scores a bilingual diagnostic proposal. It neither runs a model nor authorizes execution or admission into the runtime. It emits one JSON verdict. **neural-campaign evaluate <freeze> <receipts>** opens the existing private campaign ledger read-only. Missing terminal evidence yields an incomplete verdict.
 
+## Earlier development results
+
+The observer can find both closed studies by ID. They are historical records. A shallow checkout without the evidence commits returns `uncertain`.
+
+- [Export agreement](https://github.com/triple6xseven/ReflexCore/blob/94225f1694c479b52ca1fa1b96bb07d52006df44/docs/NEURAL-REPAIR-2.md) (`neural-intent-export-agreement-02`). Sending exact UTF-8 bytes improved agreement between backends to 5/6. The trained model chose the correct action in 1/6 cases, compared with 2/6 for the untrained model.
+- [Sanity study](https://github.com/triple6xseven/ReflexCore/blob/639b17db33e346fa952865e354333fcc5f9d0920/docs/NEURAL-REPAIR-3.md) (`smollm2-sanity-negative-01`). Loss decreased while correct choices fell from 3/6 to 2/6 on the six training examples. The study stopped before final evaluation.
+
+The reports and training sources remain at the cited revisions. Neither result qualifies a model or opens the sealed evaluation set.
+
 ## Freeze and receipt identity
 
 The manifest schema is reflex.neural.evaluation.v1. It identifies the study, stage, case-set SHA-256, label contract SHA-256, attempt policy, ordered case descriptors and the base and candidate profiles. Each descriptor contains an opaque case ID, language, expected label and SHA-256 of exact input bytes. The ordered typed case list is the case-set identity. A validation freeze also binds the six transfer case IDs and exact live-adapter and merged-HF profile identities. Dataset isolation remains procedural.

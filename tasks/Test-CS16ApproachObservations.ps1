@@ -1,10 +1,12 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$Server,
+    [string]$Server,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [switch]$AllowOwnedFixture,
-    [ValidateRange(1024,65535)][int]$Port=27174
+    [ValidateRange(1024,65535)][int]$Port=27174,
+    [switch]$CompileOnly,
+    [string]$Compiler
 )
 $ErrorActionPreference='Stop'
 if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline server.'}
@@ -12,6 +14,47 @@ $clock=[Diagnostics.Stopwatch]::StartNew()
 $deadline=420
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
+$fixtures=Join-Path $assets 'fixtures'
+$sourceName='observe_approaches.sma'
+function Build-ApproachFixture([string]$CompilerPath,[string]$ModulePath) {
+    $compilerRoot=Split-Path $CompilerPath -Parent
+    $pawn=Join-Path $fixtures $sourceName
+    $arguments=@(('"'+$pawn+'"'),('"-i'+(Join-Path $compilerRoot 'include')+'"'),('"-i'+$assets+'"'),('"-i'+$fixtures+'"'),('"-o'+$ModulePath+'"'))
+    $build=Start-Process -FilePath $CompilerPath -ArgumentList $arguments -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
+    try {
+        if(!$CompileOnly){$null=Record-Resources 'setup-pawn-compile' @($build.Id)}
+        $buildBudget=[int][Math]::Max(0,[Math]::Min(20000,($deadline-$clock.Elapsed.TotalSeconds)*1000))
+        if(!$build.WaitForExit($buildBudget) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $ModulePath -PathType Leaf)){
+            throw 'The practice fixture did not compile.'
+        }
+    } finally {
+        if(!$build.HasExited){$build.Kill();[void]$build.WaitForExit(3000)}
+        $build.Dispose()
+    }
+    (Get-FileHash -LiteralPath $ModulePath).Hash.ToLowerInvariant()
+}
+
+# Compilation neither reserves a campaign nor needs a server, a map or an open port.
+if($CompileOnly){
+    if(!$Compiler){
+        if(!$Server){throw 'Use -Compiler with amxxpc.exe or specify the owned server.'}
+        $Compiler=Join-Path (Split-Path (Resolve-Path -LiteralPath $Server).ProviderPath -Parent) 'cstrike/addons/amxmodx/scripting/amxxpc.exe'
+    }
+    $Compiler=(Resolve-Path -LiteralPath $Compiler).ProviderPath
+    if((Split-Path $Compiler -Leaf) -ine 'amxxpc.exe'){throw 'Choose the AMX Mod X compiler.'}
+    $dir=New-Item -ItemType Directory -Path (Join-Path $EvidenceDirectory ('compile-'+[guid]::NewGuid().ToString('N')))
+    $module=Join-Path $dir.FullName 'reflexcore_lobby.amxx'
+    $receipt=[ordered]@{
+        schema='reflexcore.cs16.practice-build.v1'; state='compiled_only'; source=$sourceName
+        compiler_sha256=(Get-FileHash -LiteralPath $Compiler).Hash
+        fixture_module_sha256=(Build-ApproachFixture $Compiler $module)
+    }
+    $json=$receipt | ConvertTo-Json
+    [IO.File]::WriteAllText((Join-Path $dir.FullName 'build.json'),$json,[Text.UTF8Encoding]::new($false))
+    $json
+    return
+}
+if(!$Server -or $Compiler){throw 'Capture needs -Server. Use -Compiler only with -CompileOnly.'}
 . (Join-Path $PSScriptRoot 'CS16PracticeResources.ps1')
 $serverPath=(Resolve-Path -LiteralPath $Server).ProviderPath
 if((Split-Path $serverPath -Leaf) -ine 'hlds.exe'){throw 'Choose the owned HLDS executable.'}
@@ -108,23 +151,9 @@ try{
     $data.stage=$stage
     $session=[guid]::NewGuid().ToString('N')
     $data.session=$session
-    $fixtures=Join-Path $assets 'fixtures'
-    $pawn=Join-Path $fixtures 'observe_approaches.sma'
     $compiler=Join-Path $newGame 'addons/amxmodx/scripting/amxxpc.exe'
     $module=Join-Path $newGame 'addons/amxmodx/plugins/reflexcore_lobby.amxx'
-    $compilerRoot=Split-Path $compiler -Parent
-    $args=@(('"'+$pawn+'"'),('"-i'+(Join-Path $compilerRoot 'include')+'"'),('"-i'+$assets+'"'),('"-i'+$fixtures+'"'),('"-o'+$module+'"'))
-    $build=Start-Process -FilePath $compiler -ArgumentList $args -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
-    try{
-        $null=Record-Resources 'setup-pawn-compile' @($build.Id)
-        if(!$build.WaitForExit(20000) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $module)){
-            throw 'The campaign fixture did not compile.'
-        }
-    }finally{
-        if(!$build.HasExited){$build.Kill();[void]$build.WaitForExit(3000)}
-        $build.Dispose()
-    }
-    $data.fixture_module_sha256=(Get-FileHash -LiteralPath $module).Hash.ToLowerInvariant()
+    $data.fixture_module_sha256=Build-ApproachFixture $compiler $module
     $sha=[Security.Cryptography.SHA256]::Create()
     try{$routes=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes(($routeHashes -join ':'))))).Replace('-','').ToLowerInvariant()}
     finally{$sha.Dispose()}

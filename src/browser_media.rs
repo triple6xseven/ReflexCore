@@ -25,7 +25,7 @@ const REQUEST_LIMIT: usize = 8192;
 const BYTE_LIMIT: u64 = 8 * 1024 * 1024;
 pub(crate) const PIXEL_LIMIT: u32 = 3840 * 2160;
 const LEGACY_PIXELS: u32 = 8_000_000;
-const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
+use crate::local_files::UNSAFE_ATTRIBUTES;
 const CANCEL: &str = "Download cancelled.";
 const BELOW_MINIMUM: &str = "Below the rule's minimum file size.";
 const ABOVE_MAXIMUM: &str = "Above the rule's maximum file size.";
@@ -401,23 +401,7 @@ impl Witness {
         {
             return Err(WRITE);
         }
-        let mut hash = Sha256::new();
-        let mut buf = [0; 32768];
-        let mut left = self.bytes as usize;
-        while left > 0 {
-            check()?;
-            let count = left.min(buf.len());
-            file.read_exact(&mut buf[..count]).map_err(|_| WRITE)?;
-            hash.update(&buf[..count]);
-            left -= count;
-        }
-        check()?;
-        if file.read(&mut [0]).map_err(|_| WRITE)? != 0
-            || format!("{:x}", hash.finalize()) != self.sha256
-        {
-            return Err(WRITE);
-        }
-        file.rewind().map_err(|_| WRITE)?;
+        scope::verify_sha256(&mut file, self.bytes, &self.sha256, WRITE, check)?;
         Ok(file)
     }
 
