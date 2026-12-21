@@ -1,0 +1,533 @@
+use std::{io::{self, Read},time::Instant};
+// The camera projection has two edge families. Only a measured outer edge
+// can create candidates. No observation turns unknown floor into an entry.
+#[derive(Clone, Copy, Debug)]
+struct Rim { x:usize, y:usize, dir:usize }
+type Site = [usize; 6];
+const DIM:usize=960;
+const END:usize=444;
+const RADIUS:usize=15;
+fn dist(a:usize,b:usize,c:usize,d:usize)->usize{
+    let x=a.abs_diff(c);let y=b.abs_diff(d); ((x*x+y*y*16/9) as f64).sqrt().round() as usize
+}
+fn entries(px:&[u8],map:&mut [u32;16])->(Vec<Site>,Vec<[usize;3]>,usize,usize){
+    if px.len()!=4*960*540{return (vec![],vec![],0,0)}
+    let sample=|x:usize,y:usize| {let a=(x+y*DIM)*4;(px[a+2]as i32,px[a+1]as i32,px[a]as i32)};
+    let cover=|x,y| {let(r,g,b)=sample(x,y);g>57&&g+32>r&&g-r<56&&g>b+12&&r>b+8&&r<209};
+    let mut red=vec![false;DIM*END];
+    for y in 2..END-2{for x in 104..854{
+        let (r,g,b)=sample(x,y);
+        red[x+y*DIM]=r>111&&r>=g+19&&g>=b+11&&g<168&&r<233;
+    }}
+    // A red rim crosses green ground. Reject evergreen treetops and UI fragments.
+    let thin = |cx:usize,cy:usize| {
+        if cy<8 || cy+8>=END || !red[cy*DIM+cx]{return false;}
+        let (r,g,b)=sample(cx,cy);
+        if r<146 || g<62 || r-g<28 || g-b<28 || b>104{return false;}
+        let grass=|y| {let (r,g,b)=sample(cx,y); g>128 && g>r+6 && g>b+47 && r>b+15};
+        grass(cy-6)||grass(cy+6)
+    };
+    let mut outline=vec![false;DIM*END];
+    let mut perimeter=Vec::new();
+    for y in 19..END-3{for x in 132..828{
+        if !thin(x,y){continue;}
+        let hits= |slope:i32| {
+             (-11_i32..=11).filter(|k|{
+              let cy=y as i32+k*slope*3/4;
+              let cx=(x as i32+k) as usize;
+              cy>=2 && cy<END as i32-2 && (-1..=1).any(|dy|thin(cx,(cy+dy)as usize))
+             }).count()
+        };
+        if hits(1).max(hits(-1))>=14{
+          outline[y*DIM+x]=true;
+          if (40..440).contains(&y) && (100..850).contains(&x) {
+             map[(y-40)/25]|=1u32<<((x-100)/25);
+          }
+        }
+    }}
+    let mut outer=Vec::new();
+    let mut edges=0;
+    for y in 27..END-7 {
+        let left=(133..828).find(|x|outline[y*DIM+x]);
+        let right=(133..828).rev().find(|x|outline[y*DIM+x]);
+        if let (Some(a),Some(b))=(left,right){
+            if b-a>80{
+               edges+=1;
+               if y%4==0{perimeter.push([y,a,b]);}
+               outer.push(Rim{x:a,y,dir:0});outer.push(Rim{x:b,y,dir:1});
+            }
+        }
+    }
+    let mut vertical=0;
+    for x in 145..815 {
+        let a=(17..END-2).find(|y|outline[y*DIM+x]);
+        let b=(17..END-2).rev().find(|y|outline[y*DIM+x]);
+        if let (Some(hi),Some(lo))=(a,b){
+            if lo-hi>74{
+               vertical+=1;
+               outer.push(Rim{x,y:hi,dir:2});outer.push(Rim{x,y:lo,dir:3});
+            }
+        }
+    }
+    if edges<116 || vertical<137{return (Vec::new(),perimeter,edges,vertical)}
+    // A clipped edge or a gap in a red line must never expose an inner court.
+    // In this projection the four outward edge normals are (+/-3,+/-4).
+    // Only authorize an entry beyond a support line of the complete silhouette.
+    let project=|x:usize,y:usize| {
+        let a=x as i32*3; let b=y as i32*4; [a+b,a-b,b-a,-a-b]
+    };
+    let mut support=[i32::MIN;4];
+    for y in 19..END-3 {
+        for x in 132..828 {
+            if outline[y*DIM+x] {
+                for (i,v) in project(x,y).into_iter().enumerate(){support[i]=support[i].max(v);}
+            }
+        }
+    }
+    let mut votes=[0usize;4];
+    for x in 132..828 {
+        let mut backed=[false;4];
+        for y in 19..END-3 {
+            if outline[y*DIM+x] {
+                for (i,v) in project(x,y).into_iter().enumerate(){backed[i]|=support[i]-v<=30;}
+            }
+        }
+        for i in 0..4{votes[i]+=backed[i] as usize;}
+    }
+    let mut ranked=Vec::new();
+    for Rim{x,y,dir} in outer{
+        let (dx,dy)=[(-1_i32,0),(1,0),(0,-1),(0,1)][dir];
+        // Red should be a narrow line. A broad band is scenery or an object.
+        if y<9 || y+8>=END{continue;}
+        let broad=(-8_i32..=8).filter(|k|red[(y as i32+dy*k)as usize*DIM+(x as i32+dx*k)as usize]).count();
+        if broad>8{continue;}
+        for advance in [36,42,49]{
+            let u=x as i32+dx*advance;let v=y as i32+dy*advance;
+            if !(195..=765).contains(&u)||!(58..=422).contains(&v){continue;}
+            let (u,v)=(u as usize,v as usize);
+            let edge_pad=project(u,v).into_iter().enumerate()
+                .filter(|(i,_)|votes[*i]>=24)
+                .map(|(i,v)|(v-support[i])/5).max().unwrap_or(-1);
+            if edge_pad<20 {continue;}
+            let mut margin=usize::MAX;
+            let mut good=0;let mut total=0;let mut safe=true;
+            'pad:for j in v-19..=v+19{for i in u-19..=u+19{
+                let d2=i.abs_diff(u).pow(2)+j.abs_diff(v).pow(2);
+                if red[j*DIM+i]{
+                    margin=margin.min(d2);
+                    if d2<=RADIUS*RADIUS{safe=false;break 'pad;}
+                }
+                if d2<=12*12 {good+=cover(i,j)as usize;total+=1;}
+            }}
+            if !safe || good*100<total*95{continue;}
+            // Line-of-sight to the *outer* frame on a 9px ray bundle. Reject
+            // narrow holes, disconnected forbidden islands, and ambiguous sides.
+            if (-4_i32..=4).any(|d| {
+                let mut a=u as i32+d*dy;let mut b=v as i32+d*dx;
+                while (132..828).contains(&a)&&(19..END as i32-2).contains(&b){
+                    if outline[b as usize*DIM+a as usize]{return true;}
+                    a+=dx;b+=dy;
+                }false
+            }){continue;}
+            let score=good*100/total;
+            let clearance=if margin==usize::MAX{20}else{(margin as f64).sqrt() as usize}.min(20);
+            ranked.push((score+clearance-(advance as usize-36)/4,[u,v,x,y,score,clearance.min(edge_pad as usize)]));
+            break;
+        }
+    }
+    ranked.sort_unstable_by(|a,b|b.cmp(a));
+    let mut accepted:Vec<Site>=Vec::new();
+    for (_,p) in ranked {
+        if accepted.iter().any(|q|dist(p[0],p[1],q[0],q[1])<28){continue;}
+        accepted.push(p);
+        if accepted.len()==64{break;}
+    }
+    (accepted,perimeter,edges,vertical)
+}
+
+
+#[derive(Copy, Clone, Debug)]
+struct Frame { x:f64,y:f64, radius:f64 }
+fn measure(lines:&[[usize;3]])->Option<Frame>{
+    if lines.len()<27 {return None;}
+    let mut support=[vec![],vec![],vec![],vec![]];
+    for &[row,left,right] in lines {
+        let y=4*row as i32;
+        let l=3*left as i32;
+        let r=3*right as i32;
+        for (s,k) in support.iter_mut().zip([r+y,r-y,-l+y,-l-y]){ s.push(k) }
+    }
+    let spans=support.map(|mut s|{s.sort_unstable_by(|a,b|b.cmp(a));s[3]});
+    let [a,b,c,d]=spans;
+    let x=(a+b-c-d) as f64/12.0;
+    let y=(a-b+c-d) as f64/16.0;
+    let radius=(a+b+c+d) as f64/12.0;
+    Some(Frame{x,y,radius})
+}
+fn counts(px:&[u8],cx:usize,base:usize)->[u64;15] {
+    let mut out=[0u64;15];
+    for (dy,row) in out.iter_mut().enumerate(){
+       for i in 0..39{
+          let k=((base+dy)*DIM+cx+i-11)*4;
+          if px[k..k+3].iter().all(|&b|b>206){ *row |= 1<<i; }
+       }
+    }
+    out
+}
+fn qdist(a:&[u64;15],b:&[u64;15])->(i32,u32,u32){
+ let mut least=(10000,0,0);
+ for shift in 0..=4 {
+   let mut error=0;let mut both=0;let mut total=0;
+   for (u,v) in a.iter().zip(b.iter()){
+     let (u,v)=(u<<2,v<<shift);
+     error+=(u^v).count_ones();both+=(u&v).count_ones();total+=(u|v).count_ones();
+   }
+   least=least.min((error as i32,both,total));
+ }
+ least
+}
+// A small layout descriptor is computed over gradients, not stored images.
+fn descriptor(px:&[u8],x:usize,y:usize,zoom:f64,flip:bool)->[i16;256]{
+    let mut out=[0i16;256];
+    let offsets:[i32;32]=std::array::from_fn(|p|((p as f64-15.5)*zoom-0.5).round() as i32);
+    let mut i=0;
+    for cy in 0..8{for cx in 0..8{
+        let mut light=0;let mut warm=0;let mut dx=0;let mut dy=0;
+        for v in 0..4{for u in 0..4{
+            let shift=|dx:usize| offsets[dx];
+            let col=x as i32+shift(if flip {31-(cx*4+u)} else {cx*4+u});
+            let row=y as i32+shift(cy*4+v);
+            let k=(row as usize*DIM+col as usize)*4;
+            let (r,g,b)=(px[k+2]as i32,px[k+1]as i32,px[k]as i32);
+            let val=(r+2*g+b)/4;
+            light+=val;
+            warm+=r-b;
+            dx+=if u>=2{val}else{-val};dy+=if v>=2{val}else{-val};
+        }}
+        for n in [light/64,warm/64,dx/40,dy/40]{out[i]=n as i16;i+=1;}
+    }}
+    out
+}
+fn residual(a:&[i16;256],b:&[i16;256])->usize{
+    let mut distance=0;
+    for i in 0..256{distance+=a[i].abs_diff(b[i]).min(if i%4==0{14}else{9})as usize;}
+    distance
+}const ANCHORS:[[i16;256];6]=@@gradients@@;
+const STOCK:[[u64;15];7]=@@quantities@@;
+
+// Estimate the camera from the actual support lines, then search locally.
+// Registration is a search hint. Only a measured visual match is returned.
+fn find_marks(b:&[u8],frame:Frame,ground:bool)->Option<(bool,f64,Vec<[usize;4]>)>{
+    let (cx,cy,radius,sites)=if ground{
+      (481.,248.875,260.333333,[(438.,201.,0),(425.,270.,1),(501.,278.,2)])
+    }else{
+      (478.25,244.0625,357.75,[(487.,192.,3),(410.,250.,4),(530.,257.,5)])
+    };
+    let zoom=frame.radius/radius;
+    if !(0.72..=1.89).contains(&zoom){return None;}
+    let mut ranked=Vec::new();
+    for (reach,step,tick) in [(10,2,4),(40,3,9)]{
+    for flip in [false,true]{
+      let sign=if flip{-1.}else{1.};
+      let mut bests=Vec::new();
+      let mut total=0;
+      for &(rx,ry,slot) in &sites {
+        let qx=(frame.x+sign*zoom*(rx-cx)).round() as i32;
+        let qy=(frame.y+zoom*(ry-cy)).round() as i32;
+        let mut best=(usize::MAX,0,0,0);
+        let refine=|x:i32,y:i32,p:i32,local:usize,prev:(usize,i32,i32,i32)|{
+            let mut metric=prev;
+            let peak=if local>1{reach}else{2};
+            for d in -1..=1{
+              let s=p+d*(if local>1{tick}else{1});
+              let scale=zoom*f64::from(s)/100.0;
+              for iy in (y-peak..=y+peak).step_by(local){
+                for ix in (x-peak..=x+peak).step_by(local){
+                    if !(167..788).contains(&ix)||!(58..404).contains(&iy){continue;}
+                    let desc=descriptor(b,ix as usize,iy as usize,scale,flip);
+                    let cost=residual(&desc,&ANCHORS[slot]);
+                    metric=metric.min((cost,ix,iy,s));
+                }
+              }
+            }
+            metric
+        };
+        best=refine(qx,qy,100,step,best);
+        if best.0==usize::MAX{break}
+        best=refine(best.1,best.2,best.3,1,best);
+        total+=best.0;
+        bests.push([best.1 as usize,best.2 as usize,best.0,if ground{slot+1}else{0}]);
+      }
+      // Three independent matches must agree on one camera and orientation.
+      if bests.len()==3 && total<=1360 && bests.iter().all(|p|p[2]<=590) {
+          let mut scale=Vec::new();
+          for i in 0..3 {
+            for j in 0..i {
+               let base=(sites[i].0-sites[j].0)*sign;
+               let dx=bests[i][0] as f64-bests[j][0] as f64;
+               if base.abs()>=32.0 {scale.push(dx/base);}
+            }
+          }
+          scale.sort_by(f64::total_cmp);
+          let fit=scale[scale.len()/2];
+          if (0.72..=1.89).contains(&fit) && (fit/zoom-1.).abs()<=0.14 &&
+          (0..3).all(|i|(0..i).all(|j|{
+             let dx=bests[i][0] as f64-bests[j][0] as f64-sign*fit*(sites[i].0-sites[j].0);
+             let dy=bests[i][1] as f64-bests[j][1] as f64-fit*(sites[i].1-sites[j].1);
+             dx.abs()+dy.abs()<=8.
+          })){ranked.push((total,flip,bests));}
+      }
+    }
+    if !ranked.is_empty(){ break; }
+    }
+    ranked.sort();
+    let (_,flip,chosen)=ranked.into_iter().next()?;
+    Some((flip,zoom,chosen))
+}
+
+fn main() -> io::Result<()> {
+    examine(io::stdin().lock(), &|arg| std::env::args_os().nth(arg).map(std::path::PathBuf::from))
+}
+fn examine(mut pipe:impl Read, file:&dyn Fn(usize)->Option<std::path::PathBuf>)->io::Result<()> {
+    let mut header=[0u8;20];
+    pipe.read_exact(&mut header)?;
+    let v:Vec<usize>=header.chunks_exact(4).map(|p|u32::from_le_bytes(p.try_into().unwrap()) as usize).collect();
+    let (w,h,left,top,right)=(v[0],v[1],v[2],v[3],v[4]);
+    if !(320..=1920).contains(&w)||!(180..=1080).contains(&h)||left>=right||right>w||top>=h||top<h/2{return Err(io::ErrorKind::InvalidInput.into());}
+    if w!=960||h!=540||!(424..=450).contains(&top){return Err(io::ErrorKind::InvalidInput.into());}
+    let mut data=vec![0u8;4*w*h]; pipe.read_exact(&mut data)?;
+    let start=Instant::now();
+    let blue=|x:usize,y:usize| {let a=(x+y*w)*4;let b=data[a] as i16;let g=data[a+1] as i16;let r=data[a+2] as i16;b>=139 && b-r>=48 && b-g>=13 && g-r>=11};
+    let white=|x:usize,y:usize|{let a=(x+y*w)*4;data[a..a+3].iter().all(|z|*z>206)};
+    // Locate card supports on their vertical bounds, including non-blue slots.
+    let mut rail=Vec::new();
+    for x in 110usize..w-10{
+       let mut n=0;
+       for y in h-69..h-9{
+          let a=4*(y*w+x);
+          let l=4*(y*w+x-1);
+          let r=4*(y*w+x+1);
+          let left=(0..3).map(|k|data[a+k].abs_diff(data[l+k])as i32).sum::<i32>();
+          let right=(0..3).map(|k|data[a+k].abs_diff(data[r+k])as i32).sum::<i32>();
+          if left.max(right)>118{n+=1;}
+       }
+       if n>=45{rail.push([x,n]);}
+    }
+    let anchors:Vec<usize>=rail.iter().map(|v|v[0]).collect();
+    let mut footprints=Vec::new();
+    let mut last=0;
+    for &l in &anchors{
+        if l<last{continue}
+        if let Some(&r)=anchors.iter().find(|&&r|r>=l+53 && r<=l+57){
+            if (l..=r).filter(|x|blue(*x,h-73)||blue(*x,h-69)||data[4*((h-71)*w+*x)]>112).count()<14 {continue;}
+            footprints.push((l+2,r,h-78));last=r+2;
+        }
+    }
+    let pitch=60;
+    let peaks=footprints;
+    let mut items=Vec::new();
+    if (2..=12).contains(&peaks.len()) && pitch>=24 && pitch<=w/5 {
+        for &(l,r,y) in &peaks{
+            // The token is independent of the card portrait and must agree
+            // with both the measured left edge and the visible lineup.
+            let expected: &[usize]=if peaks.len()==3 { &[177,237,298] } else if peaks.len()==4 { &[169,230,298,365] } else {&[]};
+            let measured=l+pitch*44/100;
+            let position=items.len();
+            let index=position+if peaks.len()==3{0}else{3};
+            let cx=expected.get(position).filter(|x|x.abs_diff(measured)<=2).copied().unwrap_or(measured);
+            if cx+pitch/2>=w || y+pitch*9/10>=h||cx<pitch/2||y<8{items.clear();break}
+            let mut color=[0u32;12];let mut sum=0;
+            let mut patch=0u64;let mut white_pixels=0u32;
+            for ty in y+pitch*3/10..y+pitch*9/10{for x in cx-pitch*3/10..cx+pitch*3/10{
+                let a=4*(ty*w+x);
+                let b=data[a] as i32;let g=data[a+1] as i32;let r=data[a+2] as i32;
+                let hi=b.max(g).max(r);let lo=b.min(g).min(r);let d=hi-lo;
+                let cat=if d<27{if hi<85{9}else if hi<174{10}else{11}}else if hi==r{
+                    if b>g+18{0}else if g*100 < r*42{1}else if g*100 < r*65{2}else if b*100>r*42{3}else{4}
+                }else if hi==g{if b>r{5}else{6}}else if r>g{7}else{8};
+                color[cat]+=1;sum+=1;
+            }}
+            for v in &mut color{*v=(*v*1000)/sum.max(1);}
+            for ty in y.saturating_sub(2)..y+pitch/4{for x in cx.saturating_sub(pitch/8)..cx+pitch/2{
+                if white(x,ty){white_pixels+=1;}
+            }}
+            for yi in 0..8{for xi in 0..8{
+                let a=4*((y+(18+yi*4)*pitch/60)*w+(cx-pitch*17/60+xi*pitch*4/60));
+                let b=data[a]as u32;let g=data[a+1]as u32;let r=data[a+2]as u32;
+                if 2*g+r+b>430{patch |= 1u64<<(yi*8+xi);}
+            }}
+            let count=counts(&data,cx,y);
+            let mut slot=0;
+            let mut noise=999;
+            if position<expected.len() && expected[position]==cx{
+               let (dif,_,all)=qdist(&STOCK[index],&count);
+               let gap=STOCK.iter().enumerate().filter(|(i,_)|*i!=index)
+                   .map(|(_,q)|qdist(q,&count).0).min().unwrap_or(0)-dif;
+               noise=dif;
+               if dif<=11 && dif*100 <= 12*all as i32 && gap>=11 {slot=index+1;}
+            }
+            items.push(format!(r#"{{"slot":{slot},"noise":{noise},"x":{cx},"y":{},"top":{y},"header":{},"color":{color:?},"white":{white_pixels},"texture":"{patch:016X}"}}"#,y+pitch*56/100,r-l));
+        }
+    }
+    let rgb=|x:usize,y:usize| {let a=(x+y*w)*4;(data[a+2]as i32,data[a+1]as i32,data[a]as i32)};
+    let mut rim=[0u32;16];let (retained,perimeter,edges,vertical)=entries(&data,&mut rim);
+    let mut summary=Vec::new();
+    for cy in 1..6{for cx in 1..9{
+        let mut feature=0;
+        for dy in 0..4{for dx in 0..4{
+            let (r,g,b)=rgb(cx*w/10+dx*4,cy*h/8+dy*4);
+            feature+=r+g+b;
+        }}
+        summary.push(feature/48);
+    }}
+
+    let ground=items.len()==3;
+    let (flip,zoom,mut spots)=measure(&perimeter).and_then(|frame|find_marks(&data,frame,ground))
+        .unwrap_or_default();
+    let zoom_milli=(zoom*1000.).round() as i32;
+    spots.retain(|p|p[2]<=590);
+
+    let mut compared=0usize;
+    let read=|arg:usize|->io::Result<String>{
+        let path=file(arg).ok_or(io::ErrorKind::InvalidInput)?;
+        if std::fs::symlink_metadata(&path)?.file_type().is_symlink(){return Err(io::ErrorKind::InvalidInput.into());}
+        let mut out=String::new();
+        std::fs::File::open(&path)?.take(16385).read_to_string(&mut out)?;
+        if out.len()>16384{return Err(io::ErrorKind::InvalidData.into());}
+        Ok(out)
+    };
+    let memory=read(1)?;let hint=read(2)?;
+    let bad=io::ErrorKind::InvalidData;
+    let mut fields=memory.lines();
+    if fields.next()!=Some("air-skill-v1"){return Err(bad.into());}
+    let obs:Vec<i32>=fields.next().ok_or(bad)?.split(',').map(str::parse).collect::<Result<_,_>>().map_err(|_|bad)?;
+    let recognized = if obs.len()!=summary.len()||obs.iter().any(|&v|!(0..=255).contains(&v))||obs.iter().zip(summary.iter()).map(|(a,b)|a.abs_diff(*b)).sum::<u32>()>=390{false}else{!ground};
+    let mut visits=[0usize;4];let mut reward=[0usize;4];let mut avoid=vec![];
+    for (q,line) in fields.enumerate(){
+        let rec:Vec<usize>=line.split(',').map(str::parse).collect::<Result<_,_>>().map_err(|_|bad)?;
+        if q>=16||rec.len()!=4||!(1..=3).contains(&rec[0])||rec[1]>100||rec[2]>=w||rec[3]>=h{return Err(bad.into());}
+        if !recognized {continue;} let i=rec[0]; visits[i]+=1;reward[i]+=rec[1];avoid.push((i,rec[1],rec[2],rec[3]));
+    }
+    let raw:Vec<_>=hint.lines().collect();
+    if raw.len()!=7||raw[0]!="oracle-hint-v1"||raw[1]!="scope=air-raid"||raw[2]!="roster=30,25,1,3"||raw[5]!="reserve=flank"||raw[6]!="support=approach"{return Err(bad.into());}
+    let bias=match raw[3]{"entry=lower"=>1,"entry=upper"=>-1,"entry=either"=>0,_=>return Err(bad.into())};
+    let preference=match raw[4]{"fronts=1"=>1usize,"fronts=2"=>2,"fronts=3"=>3,_=>return Err(bad.into())};
+    let distance=|x:usize,y:usize,u:usize,v:usize| ->usize{
+        let dx=x.abs_diff(u);let dy=y.abs_diff(v);((dx*dx+dy*dy*16/9) as f64).sqrt().round() as usize
+    };
+    let mut summaries=Vec::new();
+    spots.retain(|p| {
+        if perimeter.iter().any(|r|p[1].abs_diff(r[0])<=7 && p[0]>=r[1]+13 && p[0]+13<=r[2]){return true;}
+        // A wide view can clip both sides of the red outline.
+        // Interpolate only the *interior* around a matched landmark. Require
+        // actual support above and below, inset by the projection slope.
+        // This never adds a placement or changes the exterior tests.
+        let inside=|r:&&[usize;3]|{
+           let dy=p[1].abs_diff(r[0]);
+           let pad=13+dy*4/3;
+           dy<=174 && p[0]>=r[1]+pad && p[0]+pad<=r[2]
+        };
+        perimeter.iter().filter(inside).filter(|r|r[0]<=p[1]).take(2).count()==2 &&
+        perimeter.iter().filter(inside).filter(|r|r[0]>=p[1]).take(2).count()==2
+    });
+
+    let matched=spots.len()==3 && spots.iter().map(|p|p[2]).sum::<usize>()<=1360
+        && (0..3).all(|i|(0..i).all(|j|dist(spots[i][0],spots[i][1],spots[j][0],spots[j][1])>=38));
+    if matched {
+       let cx=(spots[0][0]+spots[1][0]+spots[2][0])/3;let cy=(spots[0][1]+spots[1][1]+spots[2][1])/3;
+       let mut plans=[None,None,None];
+       let mut rank=|lanes:Vec<Site>|{
+          let groups=lanes.len();
+          let mut reach=vec![]; let mut exposure=0;let mut launch=0;let mut misses=0;
+          let mut effects=vec![];
+          for p in &lanes{
+              let t=spots[0..3].iter().min_by_key(|t|distance(t[0],t[1],p[0],p[1])).unwrap();
+              let dx=t[0] as i32-p[0] as i32;let dy=t[1]as i32-p[1]as i32;
+              reach.push(distance(p[0],p[1],t[0],t[1]));
+              launch+=distance(p[0],p[1],cx,cy);
+              exposure+=(cx as i32-p[0]as i32+cy as i32-p[1]as i32).max(0)as usize;
+              misses+=if recognized && bias*(p[1] as i32-cy as i32)<0{160}else{0};
+              effects.push([p[0]as i32+dx*55/100,p[1]as i32+dy*55/100]);
+          }
+          let most=spots[..3].iter().map(|t|lanes.iter().map(|p|distance(p[0],p[1],t[0],t[1])).min().unwrap()).max().unwrap();
+          let dist=launch/groups;
+          let drift=if ground{0}else{exposure/groups};
+          let mut penalty=if visits[groups]>0{(100-reward[groups]/visits[groups])*3}else{0};
+          for &(g,score,x,y) in &avoid{
+              if g==groups&&lanes.iter().any(|p|distance(p[0],p[1],x,y)<45){penalty+=(100-score)*3;}
+          }
+          let imbalance=reach.iter().max().unwrap()-reach.iter().min().unwrap();
+          let mut approach=misses/groups+if recognized{groups.abs_diff(preference)*72}else{0};
+          if groups==2{
+            let spread=distance(lanes[0][0],lanes[0][1],lanes[1][0],lanes[1][1]);
+            let ideal=(spots[..3].iter().map(|t|t[0]).max().unwrap()-spots[..3].iter().map(|t|t[0]).min().unwrap())*2;
+            approach+=spread.abs_diff(ideal)/2;
+            if !ground {
+                let left=lanes.iter().map(|p|p[0]).min().unwrap();
+                let right=lanes.iter().map(|p|p[0]).max().unwrap();
+                approach+=if left>=cx || right<=cx {170}else{0};
+                approach+=((right+left)/2).abs_diff(cx);
+            }
+          }
+          if groups==1 {effects.push([(lanes[0][0]+cx) as i32/2,(lanes[0][1]+cy)as i32/2]);}
+          if groups<3 {effects.push([cx as i32,cy as i32]);}
+          if effects.iter().any(|e|e[1]<55||e[1]>417||e[0]<195||e[0]>765){return;}
+          let cost=if ground{
+             let mut focus=0;
+             let mut farthest=0;
+             let mut congestion=0;
+             for p in &lanes{
+                let target=spots.iter().map(|t|distance(p[0],p[1],t[0],t[1])+match t[3]{3=>0,2=>8,_=>20}).min().unwrap();
+                focus+=target;
+                for ally in &lanes{
+                    if p!=ally{congestion+=(75usize).saturating_sub(distance(p[0],p[1],ally[0],ally[1]));}
+                }
+             }
+             for t in &spots{
+                farthest=farthest.max(lanes.iter().map(|p|distance(p[0],p[1],t[0],t[1])).min().unwrap());
+             }
+             approach=57*(groups-1)+congestion;
+             focus/groups+farthest/2+dist/3+imbalance/3+approach
+          }else{dist+most/2+imbalance/2+drift+penalty+approach+9*groups};
+          compared+=1;
+          if ground{effects.clear();}
+          let slot=groups-1;
+          let candidate=(cost,groups,dist,drift,penalty,approach,lanes,effects);
+          if plans[slot].as_ref().is_none_or(|x|&candidate<x){plans[slot]=Some(candidate);}
+       };
+       for (i,p) in retained.iter().enumerate(){
+          rank(vec![*p]);
+          for (j,q) in retained.iter().enumerate().skip(i+1) {
+            if distance(p[0],p[1],q[0],q[1])<75{continue;}
+            rank(vec![*p,*q]);
+            for t in retained.iter().skip(j+1){
+              if distance(p[0],p[1],t[0],t[1]).min(distance(q[0],q[1],t[0],t[1]))<75{continue;}
+              rank(vec![*p,*q,*t]);
+            }
+          }
+       }
+
+       for g in 1..=3{
+         if let Some((cost,groups,distance,drift,penalty,approach,lanes,effects))=plans[g-1].as_ref(){
+           summaries.push(format!(r#"{{"cost":{cost},"groups":{groups},"distance":{distance},"drift":{drift},"prior_cost":{penalty},"guide_cost":{approach},"lanes":{lanes:?},"effects":{effects:?}}}"#));
+         }
+       }
+    }
+    let extras=format!(r#","registered":{matched},"flip":{flip},"zoom":{zoom_milli},"spots":{spots:?},"courses":[{}],"previous":{visits:?},"compared":{compared},"seeded":{recognized},"ground":{ground}"#,summaries.join(","));
+
+    println!(r#"{{"items":[{}],"rim":{rim:?},"proposals":{retained:?},"outline":{perimeter:?},"edges":{edges},"vertical":{vertical},"landmarks":{summary:?},"width":{w},"height":{h},"pitch":{pitch},"us":{}{} }}"#,items.join(","),start.elapsed().as_micros(),extras);
+    Ok(())
+}
+#[cfg(test)]
+#[test] fn replay(){
+    use std::{path::PathBuf,env::var_os};
+    let pkg=PathBuf::from(var_os("RC_CALIBRATION").unwrap());
+    for name in std::env::split_paths(&var_os("RC_FRAMES").unwrap()){
+        let mut bytes=[960u32,540,95,439,890].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+        let mut frame=std::fs::read(&name).unwrap();
+        assert_eq!(frame.len(),960*540*4);
+        bytes.append(&mut frame);
+        println!("FILE {}",name.file_stem().unwrap().to_string_lossy());
+        examine(bytes.as_slice(),&|n|Some(pkg.join(["","Experience.txt","Hint.txt"][n]))).unwrap();
+    }
+}

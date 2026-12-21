@@ -34,7 +34,9 @@ A drag ends on button release, even when a non-activating overlay misses the rel
 
 Cloud lobes render in the avatar's 3D scene, so the skirt and legs can cover the platform from the front. Turning off magic clears its support immediately.
 
-Motion uses the original body footprint while the transparent viewport adds margins around it. Tilt pivots around the torso and the seated hip contact is aligned to the actual support in screen space. A fresh press replaces an older capture without waiting for the release watcher. Test with check_overlay.gd, using a scratch bridge directory containing the private avatar.
+Motion uses the original body footprint while the transparent viewport adds margins around it. Tilt pivots around the torso and the seated hip contact is aligned to the actual support in screen space. Pointer hit testing samples the rendered alpha, so transparent margins pass input to the desktop. Left-click through applies across the overlay when its menu is closed. Middle-button dragging keeps ownership until release, even when the pointer leaves the rendered model or stops moving. Test with check_overlay.gd, using a scratch bridge directory containing the private avatar.
+
+On Windows the tray applies native layered-window passthrough to the owned Companion window, including over the taskbar. The context menu receives input inside its bounds and stays open near its edge. It closes after the pointer leaves the surrounding margin and the dismissal delay expires. A routed middle-button gesture finishes on the physical mouse-up from the tray hook.
 
 The right-click menu is rendered inside the companion viewport. Moving away dismisses it. The Windows input region follows the projected body and visible panels so the transparent area can pass clicks to the desktop. A Windows test opened and dismissed the menu with the mouse, clicked a second application's window through the transparent area, and closed the companion through the menu. The pose check measures each seated thigh and shin in body space rather than assuming the default model's orientation.
 
@@ -257,3 +259,11 @@ On GTX 1650 Ti in the same ZXC cloud preview capped at 60 FPS, scale 100% held 6
 ## Window magnet and monitor contact
 
 Companion & Widgets / Movement / Window magnet enables attraction to exposed window edges, controls the reach from 50% to 200%, and restores the standard 100% with Reset window magnet. Gentle mouse releases near an eligible ledge blend into the seat. Throws keep their physical trajectory. Ledge clearance is based on the seated body above and below the support. Monitor collisions use the visible-body bounds, while the transparent render margin remains available for animation and effects.
+
+## Overlay controls and Windows sign-in
+
+With **Left-click through** enabled, left clicks reach the application underneath. Right-click either overlay to open its settings. Hold the middle mouse button to drag, with the Classic position unlocked. The 3D drag follows the initiating button until release. The 3D menu opens inside the pointer monitor's usable work area, scrolls when space is limited, and offers **Reset position**.
+
+For the Windows installer, select **Start with Windows** to restore the saved overlay visibility at sign-in. This option starts off on a new install. [The installer](../packaging/ReflexCore-ShellRegistration.cs) manages the entry for that installation and invokes the [hidden tray launcher](../tools/Start-ReflexCore-TrayHidden.vbs). Adding a second startup shortcut can leave an older installation competing for the tray. The renderer and user models remain private local files.
+
+The drag bridge records the gesture token and physical button together. Tray release checks use the recorded button even when the click-through setting differs. Numeric records from earlier renderers retain their original interpretation.

@@ -1,0 +1,1336 @@
+{
+  "schema": "reflexcore.file_intelligence.fidx_one_file_refresh_public.v1",
+  "source_commit": "83456dd1170871aa3c161f6c8601c1d351127532",
+  "artifact_source_commit": "9a86c334ef8618755209927feef02dca8a8c2d7f",
+  "executable_sha256": "587dfbcb1ec8e7c5437bacdc5f490bb860cda6a78f169484bccdffee835d2000",
+  "corpus_revision": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+  "harness_sha256": "1e1d5528e5c255852ee4013f020005bafa8d4bfa31a3c96e5819953c0f83a64d",
+  "shared_harness_sha256": "b5f7e99a0f3156f94ecb19bca8f4f83c8f601eb649f3dbd570ad453911a0a733",
+  "corpus_helper_sha256": "71054b8d97cc5341cf2489a89aadcb623c0b97f137a4f676e3c7a0e78d9d75ab",
+  "hardware": {
+    "windows": "Microsoft Windows 11 Pro",
+    "windows_build": "26300",
+    "cpu": "AMD Ryzen 5 4600H with Radeon Graphics",
+    "cores": 6,
+    "logical_processors": 12,
+    "visible_ram_bytes": 7915913216,
+    "installed_ram_bytes": 8589934592.0,
+    "filesystem": "NTFS",
+    "allocation_unit_bytes": 4096,
+    "python": "Python 3.13.0",
+    "disk_bus": "NVMe"
+  },
+  "protocol": {
+    "edit_path": "README.md",
+    "added_content_bytes": 48,
+    "warmup_groups": 2,
+    "measured_groups_per_profile": 12,
+    "edit": "Append fixture marker in place after both predecessors, confirm native event, then refresh both stores in alternating order.",
+    "worker_cache": "Fresh workers; filesystem cache not flushed after materialization or between groups.",
+    "disk_boundary": "Prior committed generation plus current stage at owner permit barrier; excludes control files and other stores.",
+    "negative_attempts": []
+  },
+  "profiles": {
+    "project": {
+      "corpus": {
+        "profile": "project",
+        "revision": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+        "git_tree": "4fe249f035ac8ffc9cda03bc41230e28aef63b70",
+        "project": {
+          "files": 670,
+          "directories": 64,
+          "logical_bytes": 52953266
+        },
+        "files": 670,
+        "directories": 64,
+        "logical_bytes": 52953266
+      },
+      "indexed_files": 670,
+      "directories_including_root": 64,
+      "expected_excluded_roots": [],
+      "materialization_ms": 2645.389,
+      "source_unchanged_by_fidx": true,
+      "summary": {
+        "enumeration_ms": {
+          "metadata_median": 10.0,
+          "link_witness_median": 46.5,
+          "paired_delta_median": 36.5,
+          "paired_delta_minimum": 34,
+          "paired_delta_maximum": 47
+        },
+        "enumerated_files": {
+          "metadata_median": 670.0,
+          "link_witness_median": 670.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0
+        },
+        "enumerated_directories": {
+          "metadata_median": 64.0,
+          "link_witness_median": 64.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0
+        },
+        "process_ms": {
+          "metadata_median": 64.197,
+          "link_witness_median": 105.981,
+          "paired_delta_median": 40.73,
+          "paired_delta_minimum": -282.839,
+          "paired_delta_maximum": 95.655
+        },
+        "start_to_publish_permit_ms": {
+          "metadata_median": 58.06,
+          "link_witness_median": 100.53,
+          "paired_delta_median": 41.362,
+          "paired_delta_minimum": -278.983,
+          "paired_delta_maximum": 94.211
+        },
+        "publication_and_exit_ms": {
+          "metadata_median": 5.522,
+          "link_witness_median": 5.142,
+          "paired_delta_median": -0.025,
+          "paired_delta_minimum": -3.856,
+          "paired_delta_maximum": 1.442
+        },
+        "cpu_ms": {
+          "metadata_median": 31.25,
+          "link_witness_median": 78.125,
+          "paired_delta_median": 46.875,
+          "paired_delta_minimum": 0.0,
+          "paired_delta_maximum": 78.125
+        },
+        "peak_working_set_bytes": {
+          "metadata_median": 6729728.0,
+          "link_witness_median": 6735872.0,
+          "paired_delta_median": 6144.0,
+          "paired_delta_minimum": -4096,
+          "paired_delta_maximum": 36864
+        },
+        "private_commit_at_barrier_bytes": {
+          "metadata_median": 2699264.0,
+          "link_witness_median": 2703360.0,
+          "paired_delta_median": 10240.0,
+          "paired_delta_minimum": -8192,
+          "paired_delta_maximum": 282624
+        },
+        "stage_allocation_bytes": {
+          "metadata_median": 131072.0,
+          "link_witness_median": 131072.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 20480
+        },
+        "scope_snapshot_allocation_at_barrier_bytes": {
+          "metadata_median": 241664.0,
+          "link_witness_median": 241664.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 20480
+        },
+        "verification_ms": {
+          "metadata_median": 55.529,
+          "link_witness_median": 54.877,
+          "paired_delta_median": -0.197,
+          "paired_delta_minimum": -47.994,
+          "paired_delta_maximum": 3.756
+        },
+        "logical_bytes": {
+          "metadata_median": 107053.0,
+          "link_witness_median": 107053.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0
+        },
+        "allocated_bytes": {
+          "metadata_median": 110592.0,
+          "link_witness_median": 110592.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0
+        },
+        "witnessed_singletons": {
+          "metadata_median": 0.0,
+          "link_witness_median": 670.0,
+          "paired_delta_median": 670.0,
+          "paired_delta_minimum": 670,
+          "paired_delta_maximum": 670
+        }
+      },
+      "samples": [
+        {
+          "group": 0,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 10,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 60.244,
+              "start_to_publish_permit_ms": 55.328,
+              "publication_and_exit_ms": 4.916,
+              "cpu_ms": 15.625,
+              "peak_working_set_bytes": 6729728,
+              "private_commit_at_barrier_bytes": 2703360,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 53.733,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 57,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 113.555,
+              "start_to_publish_permit_ms": 108.938,
+              "publication_and_exit_ms": 4.617,
+              "cpu_ms": 93.75,
+              "peak_working_set_bytes": 6725632,
+              "private_commit_at_barrier_bytes": 2703360,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 52.85,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 1,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 48,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 99.314,
+              "start_to_publish_permit_ms": 92.964,
+              "publication_and_exit_ms": 6.35,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6729728,
+              "private_commit_at_barrier_bytes": 2691072,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 57.365,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            },
+            "metadata": {
+              "enumeration_ms": 9,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 62.971,
+              "start_to_publish_permit_ms": 57.017,
+              "publication_and_exit_ms": 5.954,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6725632,
+              "private_commit_at_barrier_bytes": 2678784,
+              "stage_allocation_bytes": 110592,
+              "scope_snapshot_allocation_at_barrier_bytes": 221184,
+              "verification_ms": 63.586,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 2,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 11,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 63.941,
+              "start_to_publish_permit_ms": 57.106,
+              "publication_and_exit_ms": 6.835,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6750208,
+              "private_commit_at_barrier_bytes": 2711552,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 57.859,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 46,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 123.225,
+              "start_to_publish_permit_ms": 117.352,
+              "publication_and_exit_ms": 5.873,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6754304,
+              "private_commit_at_barrier_bytes": 2703360,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 55.619,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 3,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 49,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 107.12,
+              "start_to_publish_permit_ms": 102.256,
+              "publication_and_exit_ms": 4.863,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6725632,
+              "private_commit_at_barrier_bytes": 2699264,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 58.907,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            },
+            "metadata": {
+              "enumeration_ms": 10,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 67.851,
+              "start_to_publish_permit_ms": 61.368,
+              "publication_and_exit_ms": 6.483,
+              "cpu_ms": 15.625,
+              "peak_working_set_bytes": 6729728,
+              "private_commit_at_barrier_bytes": 2707456,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 55.151,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 4,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 10,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 194.111,
+              "start_to_publish_permit_ms": 188.884,
+              "publication_and_exit_ms": 5.226,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6725632,
+              "private_commit_at_barrier_bytes": 2695168,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 101.208,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 44,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 105.619,
+              "start_to_publish_permit_ms": 100.647,
+              "publication_and_exit_ms": 4.972,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6750208,
+              "private_commit_at_barrier_bytes": 2711552,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 53.214,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 5,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 46,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 101.458,
+              "start_to_publish_permit_ms": 96.531,
+              "publication_and_exit_ms": 4.927,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6750208,
+              "private_commit_at_barrier_bytes": 2707456,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 57.268,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            },
+            "metadata": {
+              "enumeration_ms": 10,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 64.453,
+              "start_to_publish_permit_ms": 58.794,
+              "publication_and_exit_ms": 5.659,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6725632,
+              "private_commit_at_barrier_bytes": 2699264,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 55.654,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 6,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 252.775,
+              "start_to_publish_permit_ms": 248.038,
+              "publication_and_exit_ms": 4.737,
+              "cpu_ms": 15.625,
+              "peak_working_set_bytes": 6717440,
+              "private_commit_at_barrier_bytes": 2420736,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 51.889,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 44,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 312.301,
+              "start_to_publish_permit_ms": 307.328,
+              "publication_and_exit_ms": 4.973,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6733824,
+              "private_commit_at_barrier_bytes": 2703360,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 51.999,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 7,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 50,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 230.551,
+              "start_to_publish_permit_ms": 223.694,
+              "publication_and_exit_ms": 6.856,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6737920,
+              "private_commit_at_barrier_bytes": 2723840,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 58.828,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            },
+            "metadata": {
+              "enumeration_ms": 10,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 134.896,
+              "start_to_publish_permit_ms": 129.483,
+              "publication_and_exit_ms": 5.414,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6729728,
+              "private_commit_at_barrier_bytes": 2691072,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 57.561,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 8,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 9,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 62.223,
+              "start_to_publish_permit_ms": 57.327,
+              "publication_and_exit_ms": 4.896,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6737920,
+              "private_commit_at_barrier_bytes": 2678784,
+              "stage_allocation_bytes": 110592,
+              "scope_snapshot_allocation_at_barrier_bytes": 221184,
+              "verification_ms": 52.894,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 46,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 97.944,
+              "start_to_publish_permit_ms": 92.845,
+              "publication_and_exit_ms": 5.099,
+              "cpu_ms": 62.5,
+              "peak_working_set_bytes": 6733824,
+              "private_commit_at_barrier_bytes": 2703360,
+              "stage_allocation_bytes": 110592,
+              "scope_snapshot_allocation_at_barrier_bytes": 221184,
+              "verification_ms": 54.854,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 9,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 47,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 106.343,
+              "start_to_publish_permit_ms": 100.412,
+              "publication_and_exit_ms": 5.93,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6725632,
+              "private_commit_at_barrier_bytes": 2699264,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 54.9,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            },
+            "metadata": {
+              "enumeration_ms": 11,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 61.373,
+              "start_to_publish_permit_ms": 55.742,
+              "publication_and_exit_ms": 5.631,
+              "cpu_ms": 31.25,
+              "peak_working_set_bytes": 6725632,
+              "private_commit_at_barrier_bytes": 2699264,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 55.404,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 10,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 10,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 60.376,
+              "start_to_publish_permit_ms": 55.116,
+              "publication_and_exit_ms": 5.26,
+              "cpu_ms": 15.625,
+              "peak_working_set_bytes": 6729728,
+              "private_commit_at_barrier_bytes": 2699264,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 50.028,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 47,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 102.566,
+              "start_to_publish_permit_ms": 96.952,
+              "publication_and_exit_ms": 5.613,
+              "cpu_ms": 78.125,
+              "peak_working_set_bytes": 6762496,
+              "private_commit_at_barrier_bytes": 2719744,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 53.54,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            }
+          }
+        },
+        {
+          "group": 11,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 44,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 98.708,
+              "start_to_publish_permit_ms": 93.524,
+              "publication_and_exit_ms": 5.184,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6770688,
+              "private_commit_at_barrier_bytes": 2715648,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 54.141,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 670
+            },
+            "metadata": {
+              "enumeration_ms": 9,
+              "enumerated_files": 670,
+              "enumerated_directories": 64,
+              "process_ms": 381.547,
+              "start_to_publish_permit_ms": 372.507,
+              "publication_and_exit_ms": 9.04,
+              "cpu_ms": 46.875,
+              "peak_working_set_bytes": 6733824,
+              "private_commit_at_barrier_bytes": 2707456,
+              "stage_allocation_bytes": 131072,
+              "scope_snapshot_allocation_at_barrier_bytes": 241664,
+              "verification_ms": 74.766,
+              "logical_bytes": 107053,
+              "allocated_bytes": 110592,
+              "witnessed_singletons": 0
+            }
+          }
+        }
+      ]
+    },
+    "project-deps": {
+      "corpus": {
+        "profile": "project-deps",
+        "revision": "3545340d9b416f9e8f47b6d34e90dbf7882ef6d8",
+        "git_tree": "4fe249f035ac8ffc9cda03bc41230e28aef63b70",
+        "project": {
+          "files": 670,
+          "directories": 64,
+          "logical_bytes": 52953266
+        },
+        "cargo_registry": {
+          "lock_sha256": "0234c13b4f9650e66a095d860143f5966357261494c1fad3d4691bc38fb80d21",
+          "package_count": 125,
+          "files": 8362,
+          "directories": 1985,
+          "logical_bytes": 225679932
+        },
+        "files": 9032,
+        "directories": 2049,
+        "logical_bytes": 278633198
+      },
+      "indexed_files": 9028,
+      "directories_including_root": 2045,
+      "expected_excluded_roots": [
+        "cargo-registry/windows-0.62.2/src/Windows/Security/Credentials",
+        "cargo-registry/windows-0.62.2/src/Windows/Win32/Security/Credentials",
+        "cargo-registry/windows-sys-0.61.2/src/Windows/Win32/Security/Credentials"
+      ],
+      "materialization_ms": 34841.131,
+      "source_unchanged_by_fidx": true,
+      "summary": {
+        "enumeration_ms": {
+          "metadata_median": 246.5,
+          "link_witness_median": 751.5,
+          "paired_delta_median": 500.5,
+          "paired_delta_minimum": 453,
+          "paired_delta_maximum": 1118
+        },
+        "enumerated_files": {
+          "metadata_median": 9028.0,
+          "link_witness_median": 9028.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0
+        },
+        "enumerated_directories": {
+          "metadata_median": 2045.0,
+          "link_witness_median": 2045.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0
+        },
+        "process_ms": {
+          "metadata_median": 314.816,
+          "link_witness_median": 819.962,
+          "paired_delta_median": 496.544,
+          "paired_delta_minimum": 419.447,
+          "paired_delta_maximum": 1131.096
+        },
+        "start_to_publish_permit_ms": {
+          "metadata_median": 308.673,
+          "link_witness_median": 813.418,
+          "paired_delta_median": 497.564,
+          "paired_delta_minimum": 421.071,
+          "paired_delta_maximum": 1130.615
+        },
+        "publication_and_exit_ms": {
+          "metadata_median": 6.431,
+          "link_witness_median": 6.191,
+          "paired_delta_median": -0.307,
+          "paired_delta_minimum": -3.878,
+          "paired_delta_maximum": 0.683
+        },
+        "cpu_ms": {
+          "metadata_median": 281.25,
+          "link_witness_median": 789.062,
+          "paired_delta_median": 515.625,
+          "paired_delta_minimum": 406.25,
+          "paired_delta_maximum": 1109.375
+        },
+        "peak_working_set_bytes": {
+          "metadata_median": 10866688.0,
+          "link_witness_median": 10878976.0,
+          "paired_delta_median": 2048.0,
+          "paired_delta_minimum": -217088,
+          "paired_delta_maximum": 102400
+        },
+        "private_commit_at_barrier_bytes": {
+          "metadata_median": 5949440.0,
+          "link_witness_median": 5953536.0,
+          "paired_delta_median": -2048.0,
+          "paired_delta_minimum": -20480,
+          "paired_delta_maximum": 159744
+        },
+        "stage_allocation_bytes": {
+          "metadata_median": 2473984.0,
+          "link_witness_median": 2473984.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 589824
+        },
+        "scope_snapshot_allocation_at_barrier_bytes": {
+          "metadata_median": 4321280.0,
+          "link_witness_median": 4321280.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 589824
+        },
+        "verification_ms": {
+          "metadata_median": 271.442,
+          "link_witness_median": 283.588,
+          "paired_delta_median": 11.89,
+          "paired_delta_minimum": -10.497,
+          "paired_delta_maximum": 35.119
+        },
+        "logical_bytes": {
+          "metadata_median": 1847223.0,
+          "link_witness_median": 1847223.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0
+        },
+        "allocated_bytes": {
+          "metadata_median": 1847296.0,
+          "link_witness_median": 1847296.0,
+          "paired_delta_median": 0.0,
+          "paired_delta_minimum": 0,
+          "paired_delta_maximum": 0
+        },
+        "witnessed_singletons": {
+          "metadata_median": 0.0,
+          "link_witness_median": 9028.0,
+          "paired_delta_median": 9028.0,
+          "paired_delta_minimum": 9028,
+          "paired_delta_maximum": 9028
+        }
+      },
+      "samples": [
+        {
+          "group": 0,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 278,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 352.649,
+              "start_to_publish_permit_ms": 345.651,
+              "publication_and_exit_ms": 6.999,
+              "cpu_ms": 312.5,
+              "peak_working_set_bytes": 10846208,
+              "private_commit_at_barrier_bytes": 5951488,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 288.864,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 1100,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 1173.478,
+              "start_to_publish_permit_ms": 1167.343,
+              "publication_and_exit_ms": 6.135,
+              "cpu_ms": 1171.875,
+              "peak_working_set_bytes": 10887168,
+              "private_commit_at_barrier_bytes": 5939200,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 311.033,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 1,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 855,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 937.499,
+              "start_to_publish_permit_ms": 931.202,
+              "publication_and_exit_ms": 6.298,
+              "cpu_ms": 906.25,
+              "peak_working_set_bytes": 10870784,
+              "private_commit_at_barrier_bytes": 5939200,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 299.247,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            },
+            "metadata": {
+              "enumeration_ms": 244,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 312.167,
+              "start_to_publish_permit_ms": 306.179,
+              "publication_and_exit_ms": 5.988,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 10858496,
+              "private_commit_at_barrier_bytes": 5939200,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 264.128,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 2,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 268,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 333.203,
+              "start_to_publish_permit_ms": 326.894,
+              "publication_and_exit_ms": 6.309,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10825728,
+              "private_commit_at_barrier_bytes": 5935104,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 269.029,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 747,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 815.088,
+              "start_to_publish_permit_ms": 808.096,
+              "publication_and_exit_ms": 6.992,
+              "cpu_ms": 796.875,
+              "peak_working_set_bytes": 10928128,
+              "private_commit_at_barrier_bytes": 5967872,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 281.2,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 3,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 740,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 808.815,
+              "start_to_publish_permit_ms": 801.72,
+              "publication_and_exit_ms": 7.095,
+              "cpu_ms": 765.625,
+              "peak_working_set_bytes": 10854400,
+              "private_commit_at_barrier_bytes": 5967872,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 311.159,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            },
+            "metadata": {
+              "enumeration_ms": 287,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 389.368,
+              "start_to_publish_permit_ms": 380.649,
+              "publication_and_exit_ms": 8.719,
+              "cpu_ms": 359.375,
+              "peak_working_set_bytes": 10866688,
+              "private_commit_at_barrier_bytes": 5935104,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 279.785,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 4,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 242,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 311.973,
+              "start_to_publish_permit_ms": 306.181,
+              "publication_and_exit_ms": 5.792,
+              "cpu_ms": 265.625,
+              "peak_working_set_bytes": 10874880,
+              "private_commit_at_barrier_bytes": 5963776,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 270.218,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 840,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 912.773,
+              "start_to_publish_permit_ms": 906.525,
+              "publication_and_exit_ms": 6.248,
+              "cpu_ms": 875.0,
+              "peak_working_set_bytes": 10850304,
+              "private_commit_at_barrier_bytes": 5959680,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 284.594,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 5,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 722,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 786.354,
+              "start_to_publish_permit_ms": 781.191,
+              "publication_and_exit_ms": 5.164,
+              "cpu_ms": 765.625,
+              "peak_working_set_bytes": 10870784,
+              "private_commit_at_barrier_bytes": 5939200,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 275.584,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            },
+            "metadata": {
+              "enumeration_ms": 245,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 313.302,
+              "start_to_publish_permit_ms": 307.031,
+              "publication_and_exit_ms": 6.271,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 10883072,
+              "private_commit_at_barrier_bytes": 5947392,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 267.337,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 6,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 253,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 328.45,
+              "start_to_publish_permit_ms": 320.681,
+              "publication_and_exit_ms": 7.768,
+              "cpu_ms": 250.0,
+              "peak_working_set_bytes": 10878976,
+              "private_commit_at_barrier_bytes": 5955584,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 275.517,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 756,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 824.835,
+              "start_to_publish_permit_ms": 818.74,
+              "publication_and_exit_ms": 6.094,
+              "cpu_ms": 781.25,
+              "peak_working_set_bytes": 10948608,
+              "private_commit_at_barrier_bytes": 5943296,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 265.02,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 7,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 1370,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 1461.255,
+              "start_to_publish_permit_ms": 1453.536,
+              "publication_and_exit_ms": 7.719,
+              "cpu_ms": 1390.625,
+              "peak_working_set_bytes": 10883072,
+              "private_commit_at_barrier_bytes": 5947392,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 300.877,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            },
+            "metadata": {
+              "enumeration_ms": 252,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 330.159,
+              "start_to_publish_permit_ms": 322.921,
+              "publication_and_exit_ms": 7.238,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 10866688,
+              "private_commit_at_barrier_bytes": 5787648,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 274.11,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 8,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 230,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 302.967,
+              "start_to_publish_permit_ms": 293.853,
+              "publication_and_exit_ms": 9.114,
+              "cpu_ms": 265.625,
+              "peak_working_set_bytes": 10866688,
+              "private_commit_at_barrier_bytes": 5947392,
+              "stage_allocation_bytes": 1884160,
+              "scope_snapshot_allocation_at_barrier_bytes": 3731456,
+              "verification_ms": 264.831,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 706,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 770.407,
+              "start_to_publish_permit_ms": 765.171,
+              "publication_and_exit_ms": 5.236,
+              "cpu_ms": 750.0,
+              "peak_working_set_bytes": 10838016,
+              "private_commit_at_barrier_bytes": 5959680,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 276.441,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 9,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 730,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 797.421,
+              "start_to_publish_permit_ms": 791.524,
+              "publication_and_exit_ms": 5.897,
+              "cpu_ms": 796.875,
+              "peak_working_set_bytes": 10907648,
+              "private_commit_at_barrier_bytes": 6000640,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 275.053,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            },
+            "metadata": {
+              "enumeration_ms": 232,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 300.718,
+              "start_to_publish_permit_ms": 294.455,
+              "publication_and_exit_ms": 6.263,
+              "cpu_ms": 265.625,
+              "peak_working_set_bytes": 10850304,
+              "private_commit_at_barrier_bytes": 5951488,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 266.352,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            }
+          }
+        },
+        {
+          "group": 10,
+          "order": [
+            "metadata",
+            "link_witness"
+          ],
+          "arms": {
+            "metadata": {
+              "enumeration_ms": 237,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 309.194,
+              "start_to_publish_permit_ms": 302.641,
+              "publication_and_exit_ms": 6.553,
+              "cpu_ms": 296.875,
+              "peak_working_set_bytes": 10899456,
+              "private_commit_at_barrier_bytes": 5963776,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 272.665,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            },
+            "link_witness": {
+              "enumeration_ms": 726,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 796.985,
+              "start_to_publish_permit_ms": 790.19,
+              "publication_and_exit_ms": 6.795,
+              "cpu_ms": 750.0,
+              "peak_working_set_bytes": 10891264,
+              "private_commit_at_barrier_bytes": 5959680,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 282.582,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            }
+          }
+        },
+        {
+          "group": 11,
+          "order": [
+            "link_witness",
+            "metadata"
+          ],
+          "arms": {
+            "link_witness": {
+              "enumeration_ms": 780,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 849.91,
+              "start_to_publish_permit_ms": 844.144,
+              "publication_and_exit_ms": 5.766,
+              "cpu_ms": 765.625,
+              "peak_working_set_bytes": 10874880,
+              "private_commit_at_barrier_bytes": 5947392,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 292.837,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 9028
+            },
+            "metadata": {
+              "enumeration_ms": 248,
+              "enumerated_files": 9028,
+              "enumerated_directories": 2045,
+              "process_ms": 316.329,
+              "start_to_publish_permit_ms": 310.315,
+              "publication_and_exit_ms": 6.015,
+              "cpu_ms": 281.25,
+              "peak_working_set_bytes": 11091968,
+              "private_commit_at_barrier_bytes": 5967872,
+              "stage_allocation_bytes": 2473984,
+              "scope_snapshot_allocation_at_barrier_bytes": 4321280,
+              "verification_ms": 290.462,
+              "logical_bytes": 1847223,
+              "allocated_bytes": 1847296,
+              "witnessed_singletons": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -9,11 +9,14 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
-    io::Read,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+mod input;
+pub(crate) use input::{read_manifest, Inputs};
+use input::Prepared;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const REPORT: &str = "data/flow_last_run.json";
@@ -54,6 +57,8 @@ struct Step {
 
 #[derive(Debug, Serialize)]
 struct StepReport {
+    phases: Vec<serde_json::Value>,
+    adapter_us: u128,
     index: usize,
     action: String,
     attempts: usize,
@@ -64,6 +69,12 @@ struct StepReport {
 
 #[derive(Debug, Serialize)]
 struct FlowReport {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    execution_run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_close_us: Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fixture_ready_us: Option<u128>,
     schema: &'static str,
     started_ms: u128,
     duration_ms: u128,
@@ -101,6 +112,9 @@ fn validate(flow: &Flow) -> Result<()> {
     if flow.steps.is_empty() {
         return Err("Flow has no steps".into());
     }
+    if flow.steps.len() > input::MAX_STEPS {
+        return Err("Flow exceeds 32768 steps".into());
+    }
     for (idx, step) in flow.steps.iter().enumerate() {
         if !matches!(step.action.as_str(),
             "inspect" | "focus" | "invoke" | "toggle" | "select" |
@@ -114,8 +128,7 @@ fn validate(flow: &Flow) -> Result<()> {
             return Err(format!("Step {}: empty window override", idx + 1).into());
         }
         if let Some(path) = &step.path {
-            let mut parts = path.split('/');
-            if parts.next() != Some("0") || !parts.all(|s| !s.is_empty() && s.parse::<usize>().is_ok()) {
+            if !crate::uia_actions::valid_path(path) {
                 return Err(format!("Step {}: invalid UIA path", idx + 1).into());
             }
         }
@@ -200,10 +213,20 @@ impl PendingEffect {
     }
 }
 
-fn save_report(report: &FlowReport) -> Result<()> {
+fn save_report(report: &FlowReport, owned_fixture: bool) -> Result<()> {
     fs::create_dir_all("data")?;
     fs::write(REPORT, serde_json::to_vec_pretty(report)?)?;
+    if owned_fixture {
+        if let Ok(run) = std::env::var("REFLEXCORE_BENCHMARK_RUN_ID") {
+            save_benchmark_report(Path::new("data/benchmark-runs"), report, &run)?;
+        }
+    }
     Ok(())
+}
+
+fn finish_report(failure: Option<Fault>, saved: Result<()>) -> Result<()> {
+    let result = failure.map_or(Ok(()), |fault| Err(fault.into()));
+    task_integrity::with_evidence(result, saved, "Flow report")
 }
 
 fn save_benchmark_report(dir: &Path, report: &FlowReport, run: &str) -> Result<()> {
@@ -223,22 +246,19 @@ fn save_benchmark_report(dir: &Path, report: &FlowReport, run: &str) -> Result<(
     Ok(())
 }
 
-pub(super) fn has_terminal_assertion(bytes: &[u8]) -> bool {
-    std::str::from_utf8(bytes).ok()
-        .and_then(|source| parse_flow(source).ok())
-        .and_then(|flow| flow.steps.last().map(|step| is_assertion(&step.action)))
-        .unwrap_or(false)
-}
-
-fn execute_flow(flow: &Flow, fixture: Option<(&str, u32)>) -> Result<()> {
+fn execute_flow(flow: &Flow, fixture: Option<(&str, u32)>, fixture_ready_us: Option<u128>) -> Result<()> {
     let _lock = FlowLock::acquire()?;
-    execute_scoped_flow(flow, fixture, fixture.is_some())
+    execute_scoped_flow(flow, fixture, fixture.is_some(), fixture_ready_us)
 }
 
-fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture: bool) -> Result<()> {
+fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture: bool, fixture_ready_us: Option<u128>) -> Result<()> {
     validate(flow)?;
     let started = Instant::now();
+    let run_id = task_integrity::run_id();
     let mut final_report = FlowReport {
+        execution_run_id: Some(run_id.clone()),
+        session_close_us: None,
+        fixture_ready_us,
         schema: "reflexcore.flow.execution.v1",
         started_ms: now_ms(),
         duration_ms: 0,
@@ -247,12 +267,17 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
         total_steps: flow.steps.len(),
         steps: Vec::new(),
     };
-    let run_id = task_integrity::run_id();
     let mut action_id = 0;
+    let mut session = if trusted_fixture && std::env::var("REFLEXCORE_UIA_WORKER").as_deref() == Ok("session") {
+        let (hwnd, pid) = target.ok_or("Session requires an owned fixture")?;
+        Some(crate::uia_actions::session::Session::start(&run_id, usize::from_str_radix(hwnd.trim_start_matches("0x"), 16)?, pid)?)
+    } else { None };
     let mut pending = PendingEffect::None;
     let mut has_evidence = false;
     for (index, step) in flow.steps.iter().enumerate() {
         let per_step = Instant::now();
+        let mut adapter_us = 0;
+        let mut phases = Vec::new();
         let mut last_status = "worker_error".to_owned();
         let mut last_verification = "not_applicable".to_owned();
         let attempts_allowed = if retry_safe(&step.action) {
@@ -271,9 +296,13 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
         for attempt in 1..=attempts_allowed {
             attempt_count = attempt;
             action_id += 1;
-            match crate::uia_actions::execute_scoped(&args[1..], &run_id, action_id,
-                target.map(|(_, pid)| pid), target.is_some() && !trusted_fixture) {
+            let dispatch = Instant::now();
+            let response = crate::uia_actions::dispatch(&args[1..], &run_id, action_id,
+                target.map(|(_, pid)| pid), target.is_some() && !trusted_fixture, session.as_mut());
+            adapter_us += dispatch.elapsed().as_micros();
+            match response {
                 Ok(response) => {
+                    if let Some(sample) = response.get("phases") { phases.push(sample.clone()); }
                     last_status = response["status"].as_str().unwrap_or("invalid_report").to_owned();
                     last_verification = response["verification"].as_str().unwrap_or("not_applicable").to_owned();
                     if last_status == "action_error" { action_fault = Some(Fault::EffectUnknown); }
@@ -310,6 +339,8 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
             has_evidence |= last_verification == "verified";
         }
         final_report.steps.push(StepReport {
+            phases,
+            adapter_us,
             index: index + 1,
             action: step.action.clone(),
             attempts: attempt_count,
@@ -320,6 +351,7 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
         println!("[{:02}/{}] {:<13} status={} verification={} tries={}",
             index + 1, flow.steps.len(), step.action, last_status, last_verification, attempt_count);
         if !succeeded {
+            final_report.session_close_us = session.take().map(|worker| worker.close());
             final_report.duration_ms = started.elapsed().as_millis();
             let fault = action_fault.unwrap_or(match (last_status.as_str(), &pending) {
                 ("assertion_failed", PendingEffect::FixtureOutput) if index == 3 => Fault::VerificationFailed,
@@ -332,58 +364,100 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
                 Fault::EffectUnknown => "completed_unverified",
                 _ => "failed",
             };
-            save_report(&final_report)?;
-            return Err(fault.into());
+            return finish_report(Some(fault), save_report(&final_report, trusted_fixture));
         }
         final_report.completed_steps += 1;
     }
+    final_report.session_close_us = session.take().map(|worker| worker.close());
     final_report.duration_ms = started.elapsed().as_millis();
+    if task_integrity::cancelled() {
+        final_report.outcome = "cancelled";
+        let fault = pending.preserve_uncertainty(Fault::Cancelled);
+        return finish_report(Some(fault), save_report(&final_report, trusted_fixture));
+    }
     if pending != PendingEffect::None || !has_evidence {
         final_report.outcome = "completed_unverified";
-        save_report(&final_report)?;
-        return Err(Fault::EffectUnknown.into());
+        return finish_report(Some(Fault::EffectUnknown), save_report(&final_report, trusted_fixture));
     }
     final_report.outcome = "passed";
-    save_report(&final_report)?;
-    if trusted_fixture {
-        if let Ok(benchmark_run) = std::env::var("REFLEXCORE_BENCHMARK_RUN_ID") {
-            save_benchmark_report(Path::new("data/benchmark-runs"), &final_report, &benchmark_run)?;
-        }
-    }
+    finish_report(None, save_report(&final_report, trusted_fixture))?;
     println!("[ReflexCore] FLOW PASSED: {} steps, {} ms", flow.steps.len(), final_report.duration_ms);
     println!("[Privacy] Redacted execution report: {REPORT}");
     Ok(())
 }
 
 fn fixture_window(pid: Option<u32>) -> Option<String> {
-    let value = crate::observer::capture_value().ok()?;
-    value["windows"].as_array()?.iter().find(|window| {
-        window["title"] == "ReflexCore Test Window" && pid.is_none_or(|pid| window["pid"] == pid)
-    })?["hwnd"].as_str().map(str::to_owned)
+    crate::observer::find_window_handle("ReflexCore Test Window", pid)
 }
 
-struct FixtureProcess(Child);
+struct FixtureProcess { child: Child, _job: std::os::windows::io::OwnedHandle }
 impl Drop for FixtureProcess {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
-fn demo(execute: bool) -> Result<()> {
-    let flow = parse_flow(include_str!("../examples/smoke_flow.json"))?;
+fn demo(execute: bool, count: usize) -> Result<()> {
+    let mut flow = parse_flow(include_str!("../examples/smoke_flow.json"))?;
+    match count {
+        1 => {
+            let mut check = flow.steps[1].clone();
+            check.value = Some(String::new());
+            flow.steps = vec![check];
+        }
+        4 | 20 | 100 => flow.steps.resize(count, flow.steps[3].clone()),
+        _ => return Err("Fixture length must be 1, 4, 20 or 100".into()),
+    }
     if !execute {
         println!("[ReflexCore] Demo has {} steps; no changes made.", flow.steps.len());
         println!("[ReflexCore] To run against a temporary test window: flow demo --execute");
         return Ok(());
     }
+    execute_demo(&flow)
+}
+
+fn execute_demo(flow: &Flow) -> Result<()> {
+    let started = Instant::now();
     let (fixture, hwnd) = start_fixture(None, false)?;
-    execute_flow(&flow, Some((&hwnd, fixture.0.id())))
+    execute_flow(flow, Some((&hwnd, fixture.child.id())), Some(started.elapsed().as_micros()))
 }
 
 fn start_fixture(save_to: Option<&Path>, background: bool) -> Result<(FixtureProcess, String)> {
+    start_fixture_profile(save_to, background, false)
+}
+
+const DISCOVERY_TITLE: &str = "ReflexCore Document Preview Fixture";
+
+pub(crate) fn observe_discovery_fixture() -> Result<serde_json::Value> {
+    let _lock = FlowLock::acquire()?;
+    let (fixture, hwnd) = start_fixture_profile(None, true, true)?;
+    let args = [
+        format!("--hwnd={hwnd}"),
+        "--name=ReflexCore Output".into(),
+        "--action=assert-value".into(),
+        "--value=ReflexCore discovery fixture v1".into(),
+        "--timeout-ms=1500".into(),
+    ];
+    let pid = fixture.child.id();
+    crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+    let run = task_integrity::run_id();
+    let reply = crate::uia_actions::dispatch(&args, &run, 1, Some(pid), false, None)?;
+    let metrics = serde_json::json!({
+        "uia_cpu_us": reply["phases"]["child_cpu_us"],
+        "uia_and_parent_sampled_private_bytes": reply["phases"]["concurrent_private_bytes"],
+    });
+    if !fixture_value_matches(reply)? {
+        return Err(Fault::VerificationFailed.into());
+    }
+    crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+    Ok(metrics)
+}
+
+fn start_fixture_profile(save_to: Option<&Path>, background: bool, discovery: bool) -> Result<(FixtureProcess, String)> {
     task_integrity::check_cancel()?;
-    if fixture_window(None).is_some() {
+    let title = if discovery { DISCOVERY_TITLE } else { "ReflexCore Test Window" };
+    if crate::observer::find_window_handle(title, None).is_some() {
         return Err("A ReflexCore Test Window already exists; close it before demo".into());
     }
     let path = Path::new("tools/ReflexCore-Fixture.ps1");
@@ -397,7 +471,11 @@ fn start_fixture(save_to: Option<&Path>, background: bool) -> Result<(FixturePro
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .env_remove("REFLEXCORE_FIXTURE_SAVE_PATH")
-        .env_remove("REFLEXCORE_FIXTURE_BACKGROUND");
+        .env_remove("REFLEXCORE_FIXTURE_BACKGROUND")
+        .env_remove("REFLEXCORE_FIXTURE_DISCOVERY");
+    if discovery {
+        command.env("REFLEXCORE_FIXTURE_DISCOVERY", "1");
+    }
     if background {
         use std::os::windows::process::CommandExt;
         use windows::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -407,13 +485,21 @@ fn start_fixture(save_to: Option<&Path>, background: bool) -> Result<(FixturePro
     if let Some(path) = save_to {
         command.env("REFLEXCORE_FIXTURE_SAVE_PATH", path);
     }
-    let child = command.spawn()?;
-    let mut fixture = FixtureProcess(child);
+    let mut child = command.spawn()?;
+    let job = match crate::uia_actions::session::contain(&child) {
+        Ok(job) => job,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
+    let mut fixture = FixtureProcess { child, _job: job };
     let started = Instant::now();
     let hwnd = loop {
         task_integrity::check_cancel()?;
-        if let Some(hwnd) = fixture_window(Some(fixture.0.id())) { break hwnd; }
-        if fixture.0.try_wait()?.is_some() {
+        if let Some(hwnd) = crate::observer::find_window_handle(title, Some(fixture.child.id())) { break hwnd; }
+        if fixture.child.try_wait()?.is_some() {
             return Err("Windows Forms test fixture exited before opening".into());
         }
         if started.elapsed() > Duration::from_secs(10) {
@@ -424,13 +510,101 @@ fn start_fixture(save_to: Option<&Path>, background: bool) -> Result<(FixturePro
     Ok((fixture, hwnd))
 }
 
-struct FixtureArtifact(PathBuf);
+const QUALIFICATION_TEXT: &str = "ReflexCore qualification fixture v1";
+
+pub(crate) fn qualify_discovery_fixture<'a>(
+    binding: &crate::skill_registry::saved_text::Binding,
+    run: &'a str,
+    matching_run: &str,
+    mismatching_run: &str,
+) -> Result<(crate::skill_registry::saved_text::Evidence<'a>, crate::skill_registry::saved_text::Evidence<'a>)> {
+    let _lock = FlowLock::acquire()?;
+    let control = "ReflexCore negative control v1";
+    Ok((discovery_trial(binding, run, matching_run, QUALIFICATION_TEXT, None)?,
+        discovery_trial(binding, run, mismatching_run, control, Some(control))?))
+}
+
+pub(crate) fn verify_admitted_fixture<'a>(
+    binding: &crate::skill_registry::saved_text::Binding,
+    run: &'a str,
+) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+    let _lock = FlowLock::acquire()?;
+    discovery_trial(binding, run, run, QUALIFICATION_TEXT, None)
+}
+
+fn discovery_trial<'a>(
+    binding: &crate::skill_registry::saved_text::Binding,
+    run: &'a str,
+    artifact_run: &str,
+    actual: &str,
+    negative_control: Option<&str>,
+) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+    task_integrity::check_cancel()?;
+    let artifact = FixtureArtifact::new(artifact_run)?;
+    let path = artifact.path();
+    let (fixture, hwnd) = start_fixture_profile(Some(&path), true, true)?;
+    let pid = fixture.child.id();
+    let mut session = crate::uia_actions::session::Session::start(
+        artifact_run, usize::from_str_radix(hwnd.trim_start_matches("0x"), 16)?, pid)?;
+    for (index, (selector, verb)) in [("ReflexCore Input", "set-value"), ("Apply", "invoke")]
+        .into_iter().enumerate()
+    {
+        task_integrity::check_cancel()?;
+        crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+        let mut args = vec![format!("--hwnd={hwnd}"), format!("--name={selector}"),
+            format!("--action={verb}"), "--execute".into(), "--timeout-ms=1500".into()];
+        if index == 0 { args.push(format!("--value={actual}")); }
+        let reply = crate::uia_actions::dispatch(&args, artifact_run, index + 1, Some(pid), false, Some(&mut session))?;
+        match reply["status"].as_str() {
+            Some("issued") => (),
+            Some("cancelled") => return Err(Fault::Cancelled.into()),
+            _ => return Err(Fault::EffectUnknown.into()),
+        }
+    }
+    crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+    Ok(binding.qualification_readback(run, artifact_run, QUALIFICATION_TEXT, negative_control)?)
+}
+
+enum FixtureCleanup {
+    ByPath,
+    Preserve,
+    Witnessed {
+        directory: crate::local_files::Directory,
+        source: Option<crate::local_files::FileIdentity>,
+    },
+}
+
+struct FixtureArtifact(PathBuf, FixtureCleanup);
 
 impl FixtureArtifact {
-    fn new() -> Result<Self> {
-        let dir = std::env::temp_dir().join(format!("ReflexCore-save-{}", task_integrity::run_id()));
+    fn new(run: &str) -> Result<Self> {
+        let dir = crate::skill_registry::saved_text::winforms_folder(run)?;
         fs::create_dir(&dir)?;
-        Ok(Self(dir))
+        Ok(Self(dir, FixtureCleanup::ByPath))
+    }
+
+    fn new_witnessed(run: &str, parent: crate::local_files::Directory) -> Result<Self> {
+        let path = crate::skill_registry::saved_text::winforms_folder(run)?;
+        let name = path.file_name().and_then(std::ffi::OsStr::to_str)
+            .ok_or("Owned fixture directory name is invalid")?;
+        let directory = parent.create_child(name)?;
+        Ok(Self(directory.path.clone(), FixtureCleanup::Witnessed { directory, source: None }))
+    }
+
+    fn finish_setup(&mut self) -> Result<()> {
+        let FixtureCleanup::Witnessed { directory, .. } = &mut self.1 else {
+            return Err("Missing witnessed fixture directory".into());
+        };
+        directory.finish_child_setup()?;
+        Ok(())
+    }
+
+    fn record_source(&mut self, file: &std::fs::File) -> Result<()> {
+        let FixtureCleanup::Witnessed { source, .. } = &mut self.1 else {
+            return Err("Missing witnessed fixture directory".into());
+        };
+        *source = Some(crate::local_files::file_identity(file)?);
+        Ok(())
     }
 
     fn path(&self) -> PathBuf {
@@ -440,8 +614,22 @@ impl FixtureArtifact {
 
 impl Drop for FixtureArtifact {
     fn drop(&mut self) {
-        let _ = fs::remove_file(self.path());
-        let _ = fs::remove_dir(&self.0);
+        let path = self.path();
+        match &mut self.1 {
+            FixtureCleanup::ByPath => {
+                let _ = fs::remove_file(path);
+                let _ = fs::remove_dir(&self.0);
+            }
+            FixtureCleanup::Preserve => {}
+            FixtureCleanup::Witnessed { directory, source } => {
+                if source.is_some_and(|identity| {
+                    crate::local_files::remove_witnessed_file(&path, identity).is_err()
+                }) {
+                    return;
+                }
+                let _ = directory.remove_created_child();
+            }
+        }
     }
 }
 
@@ -481,27 +669,45 @@ fn verify_transition<T>(
     match observe(ctx, to) {
         Ok(true) => Ok(()),
         Ok(false) => Err(Fault::VerificationFailed.into()),
+        Err(error) if matches!(error.downcast_ref::<Fault>(), Some(Fault::Cancelled | Fault::CancelledUnknown)) =>
+            Err(Fault::CancelledUnknown.into()),
         Err(_) => Err(Fault::EffectUnknown.into()),
     }
 }
 
-pub(crate) fn verified_demo(background: bool) -> Result<()> {
+pub(crate) fn verified_demo<'a>(background: bool, run: &'a str, composition: Option<&crate::skill_registry::composition::Plan>) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+    use crate::skill_registry::saved_text::{self, Adapter};
+    let start = Instant::now();
+    let binding = saved_text::bind(saved_text::ID, 1, Adapter::Winforms, background)?;
+    let bind_ns = start.elapsed().as_nanos();
+    let measure = std::env::var("REFLEXCORE_SKILL_TIMINGS").as_deref() == Ok("1");
+    task_integrity::check_cancel()?;
     let skills = [
         ("prepare-editor", FixtureState::Empty, FixtureState::Prepared, 0),
         ("save-document", FixtureState::Prepared, FixtureState::Saved, 2),
     ];
     let edges = skills.map(|(id, from, to, _)| (id, from.id(), to.id(), 1));
+    let planning = Instant::now();
     let plan = crate::agent::plan_edges(FixtureState::Empty.id(), FixtureState::Saved.id(), &edges)?;
+    let plan_us = planning.elapsed().as_micros();
     let _lock = FlowLock::acquire()?;
-    let artifact = FixtureArtifact::new()?;
+    if let Some(plan)=composition {plan.check_editor()?;}
+    let mut artifact = FixtureArtifact::new(run)?;
+    if composition.is_some() {
+        artifact.1 = FixtureCleanup::Preserve;
+    }
     let path = artifact.path();
     let (fixture, hwnd) = start_fixture(Some(&path), background)?;
-    let owned = (&*hwnd, fixture.0.id());
+    let owned = (&*hwnd, fixture.child.id());
     let flow = parse_flow(include_str!("../examples/smoke_flow.json"))?;
     let expected = flow.steps[0].value.as_deref().ok_or("Missing fixture text")?;
-    let run = task_integrity::run_id();
+    let mut session = if std::env::var("REFLEXCORE_UIA_WORKER").as_deref() == Ok("session") {
+        Some(crate::uia_actions::session::Session::start(run, usize::from_str_radix(hwnd.trim_start_matches("0x"), 16)?, owned.1)?)
+    } else { None };
     let mut next = 0;
+    let mut timings = Vec::new();
     let mut action = |step: &Step| -> Result<serde_json::Value> {
+        if let Some(plan)=composition {plan.check_editor()?;}
         if background && !matches!(step.action.as_str(), "set-value" | "invoke" | "assert-value") {
             return Err(Fault::PreconditionFailed.into());
         }
@@ -511,12 +717,25 @@ pub(crate) fn verified_demo(background: bool) -> Result<()> {
         let mut args = build_action_args(&flow, step);
         args[1] = format!("--hwnd={hwnd}");
         next += 1;
-        crate::uia_actions::execute(&args[1..], &run, next, Some(owned.1))
+        let started = Instant::now();
+        let reply = crate::uia_actions::dispatch(&args[1..], run, next, Some(owned.1), false, session.as_mut())?;
+        if measure {
+            let phases = &reply["phases"];
+            timings.push(serde_json::json!({
+                "action": next, "elapsed_us": started.elapsed().as_micros(),
+                "spawn_us": phases["spawn_us"], "com_us": phases["com_us"], "uia_us": phases["uia_us"],
+                "concurrent_private_bytes": phases["concurrent_private_bytes"], "child_cpu_us": phases["child_cpu_us"],
+                "root_cpu_us": phases["root_cpu_us"]
+            }));
+        }
+        Ok(reply)
     };
     let read_saved = || -> Result<bool> {
-        let mut bytes = Vec::new();
-        fs::File::open(&path)?.take(4097).read_to_end(&mut bytes)?;
-        Ok(bytes == expected.as_bytes())
+        match binding.verify_winforms(run, expected) {
+            Ok(_) => Ok(true),
+            Err(Fault::VerificationFailed) => Ok(false),
+            Err(fault) => Err(fault.into()),
+        }
     };
     // Both skills use the same owned window. The final effect is checked on disk.
     for index in plan {
@@ -543,11 +762,15 @@ pub(crate) fn verified_demo(background: bool) -> Result<()> {
             }
         })?;
     }
-    if !read_saved().map_err(|_| Fault::EffectUnknown)? {
-        return Err(Fault::VerificationFailed.into());
+    let evidence = if let Some(plan)=composition {plan.finish(run, expected)?} else if saved_text::transfer_check_enabled() {
+        binding.verify_transfer(run, expected)?
+    } else { binding.verify_winforms(run, expected)? };
+    if measure {
+        println!("{}", serde_json::json!({"schema":"reflexcore.skill.timing.v1", "run_id":run,
+            "bind_ns":bind_ns, "plan_us":plan_us, "actions":timings}));
     }
     println!("[ReflexCore] GOAL VERIFIED: two guarded skills and independent file readback");
-    Ok(())
+    Ok(evidence)
 }
 
 fn fixture_value_matches(reply: serde_json::Value) -> Result<bool> {
@@ -608,15 +831,10 @@ impl GoalWindow {
         fixture_value_matches(reply)
     }
 
-    pub(crate) fn run_flow(&self, path: &str) -> Result<()> {
-        let mut text = String::new();
-        fs::File::open(path)?.take(2 * 1024 * 1024 + 1).read_to_string(&mut text)?;
-        if text.len() > 2 * 1024 * 1024 { return Err("Flow exceeds 2 MiB".into()); }
-        let flow = parse_flow(&text)?;
-        if flow.window != self.title || flow.steps.iter().any(|step| step.window.is_some() || step.path.is_some()) {
-            return Err("Guarded flows require one window and named selectors".into());
-        }
-        execute_scoped_flow(&flow, Some((&self.hwnd, self.pid)), false)
+    pub(crate) fn run_flow(&self, input: &Prepared) -> Result<()> {
+        let flow = &input.flow;
+        input.check_window(&self.title)?;
+        execute_scoped_flow(flow, Some((&self.hwnd, self.pid)), false, None)
     }
 }
 
@@ -630,8 +848,9 @@ pub fn run(args: &[String]) -> Result<()> {
             if args.len() > (if execute { 2 } else { 1 }) {
                 return Err("Usage: flow demo [--execute]".into());
             }
-            demo(execute)
+            demo(execute, 4)
         }
+        "measure-fixture" if args.len() == 3 && args[1] == "--execute" => demo(true, args[2].parse()?),
         "validate" | "run" => {
             let path = args.get(1).ok_or("Expected a JSON flow path")?;
             let execute = args.get(2).is_some_and(|s| s == "--execute");
@@ -641,13 +860,13 @@ pub fn run(args: &[String]) -> Result<()> {
             if command == "validate" && execute {
                 return Err("Validation is read-only; omit --execute".into());
             }
-            let flow = parse_flow(&fs::read_to_string(path)?)?;
+            let flow = parse_flow(&read_manifest(Path::new(path))?)?;
             println!("[ReflexCore] Valid flow: {} steps", flow.steps.len());
             if command == "validate" || !execute {
                 println!("[ReflexCore] Preview only. To perform actions: flow run <file> --execute");
                 return Ok(());
             }
-            execute_flow(&flow, None)
+            execute_flow(&flow, None, None)
         }
         _ => Err("Unknown flow command".into()),
     }
@@ -667,6 +886,25 @@ mod tests {
     }
 
     #[test]
+    fn report_failure_does_not_change_action_outcome() {
+        let unavailable = || -> Result<()> {
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into())
+        };
+        for fault in [
+            Fault::EffectUnknown, Fault::CancelledUnknown, Fault::Cancelled,
+            Fault::PreconditionFailed, Fault::VerificationFailed, Fault::FocusLost, Fault::Infrastructure,
+        ] {
+            for saved in [Ok(()), unavailable()] {
+                let error = finish_report(Some(fault), saved).unwrap_err();
+                assert_eq!(error.downcast_ref::<Fault>().map(|f| f.code()), Some(fault.code()));
+            }
+        }
+        let failure = finish_report(None, unavailable()).unwrap_err();
+        assert!(failure.is::<std::io::Error>());
+        assert!(finish_report(None, Ok(())).is_ok());
+    }
+
+    #[test]
     fn lost_effect_evidence_does_not_repeat_dispatch() {
         let mut dispatches = 0;
         let error = verify_transition(&mut dispatches, FixtureState::Prepared, FixtureState::Saved,
@@ -680,8 +918,11 @@ mod tests {
 
     #[test]
     fn overlapping_benchmark_reports_keep_their_run_identity() {
-        let artifact = FixtureArtifact::new().unwrap();
+        let artifact = FixtureArtifact::new(&task_integrity::run_id()).unwrap();
         let report = FlowReport {
+            execution_run_id: None,
+            session_close_us: None,
+            fixture_ready_us: None,
             schema: "reflexcore.flow.execution.v1", started_ms: 0, duration_ms: 1,
             outcome: "passed", completed_steps: 0, total_steps: 0, steps: vec![],
         };
@@ -720,6 +961,47 @@ mod tests {
         let mut confirmed = PendingEffect::None;
         confirmed.observe(0, "set-value", "verified", false);
         assert_eq!(confirmed, PendingEffect::None);
+    }
+
+    #[test]
+    fn witnessed_fixture_owns_directory_at_creation_and_cleans_only_witnessed_contents() {
+        let run = task_integrity::run_id();
+        let temp = std::env::temp_dir();
+        let artifact = FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).unwrap();
+        let original = artifact.0.clone();
+        let moved = original.with_extension("moved");
+        assert!(fs::rename(&original, &moved).is_err());
+        assert!(!moved.exists());
+        assert!(FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).is_err());
+        drop(artifact);
+        assert!(!original.exists());
+        assert!(!moved.exists());
+
+        let mut artifact = FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).unwrap();
+        let mut source = fs::OpenOptions::new().write(true).create_new(true)
+            .open(artifact.path()).unwrap();
+        artifact.record_source(&source).unwrap();
+        std::io::Write::write_all(&mut source, b"owned marker").unwrap();
+        drop(source);
+        artifact.finish_setup().unwrap();
+        assert!(fs::rename(&original, &moved).is_err());
+        assert_eq!(fs::read(artifact.path()).unwrap(), b"owned marker");
+        let other = original.join("independent.txt");
+        fs::write(&other, b"independent marker").unwrap();
+        drop(artifact);
+        assert!(!original.join("saved.txt").exists());
+        assert_eq!(fs::read(&other).unwrap(), b"independent marker");
+        fs::remove_file(other).unwrap();
+        fs::remove_dir(original).unwrap();
     }
 
     fn fixture() -> Flow { parse_flow(include_str!("../examples/smoke_flow.json")).unwrap() }
@@ -769,11 +1051,14 @@ mod tests {
     #[test]
     fn no_sensitive_selectors_in_execution_record() {
         let report = FlowReport {
+            execution_run_id: None,
+            session_close_us: None,
+            fixture_ready_us: None,
             schema: "test", started_ms: 1, duration_ms: 2,
             outcome: "passed", completed_steps: 1, total_steps: 1,
             steps: vec![StepReport {
                 index: 1, action: "set-value".into(), attempts: 1,
-                status: "issued".into(), verification: "verified".into(), duration_ms: 1,
+                status: "issued".into(), verification: "verified".into(), duration_ms: 1, adapter_us: 1000, phases: Vec::new(),
             }],
         };
         let data = serde_json::to_string(&report).unwrap();
@@ -782,3 +1067,6 @@ mod tests {
         assert!(data.contains("set-value"));
     }
 }
+
+#[path = "world.rs"]
+pub(crate) mod world;

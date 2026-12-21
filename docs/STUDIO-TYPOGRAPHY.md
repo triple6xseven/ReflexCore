@@ -1,0 +1,15 @@
+# Studio typography
+
+Open **Appearance → Typography Studio**. Font selections apply across Studio immediately. Size scales the workspace typography while keeping the relative hierarchy. The specimen reflects the custom text. The adjacent panel shows the same font at several workspace sizes. Use **Toggle favorite** to collect fonts in the Favorites category.
+
+Six whole-interface presets are supplied, using Manrope, Inter, Exo 2, Onest, Outfit, and IBM Plex Sans. The former Interface font is used when opening a profile saved by the role-based version. Theme defaults choose a preset and can be restored at any time. One personal configuration can be saved and recalled independently from the active configuration. Body weight includes WPF simulated emphasis where a family provides only the bundled regular face.
+
+The [font catalogue](../ui/Fonts/catalog.json) records the upstream source, original and bundled SHA-256 hashes, font license and exact notice URL per family. Unmodified upstream notice texts are in [Fonts/Licenses](../ui/Fonts/Licenses). The static derivatives have project-specific internal family names to respect reserved names. The gallery shows the upstream family names for identification. Fifty families come from the pinned official Google Fonts repository. Fira Mono uses the unmodified upstream Regular face and appears in the Terminal category. Iosevka comes from its official v34.9.2 release. The maintenance script requires fontTools, while Studio and packaging run offline with the committed assets.
+
+Importing the maintenance module or requesting its help does not fetch or write font assets. For an explicit refresh, run `python tools/Import-StudioFontCollection.py` from the repository root, or add `--output-dir <directory>` to stage the generated files separately.
+
+Coverage was checked against the binary character maps for English, Russian (including Ё), Ukrainian (including Ґ, Є, І and Ї) and Polish (including Ł, Ź and Ż), in both cases. Native coverage counts are 51, 28, 27 and 49 respectively. The card labels show native coverage. Segoe UI and the Windows WPF fallback cover missing glyphs.
+
+The Studio build copies 19,197,384 bytes of static fonts beside its assembly. The notice texts total 225,124 bytes. The Windows release builder stages the fonts once alongside the assembly and retains the catalogue and the full notices in the common payload used by Setup and Portable. No new installer was built during Studio verification.
+
+The Windows UI smoke opens native workspaces and validates that WPF resolves the matching internal face for all 51 families. The gallery builds on first expansion and only realized cards construct specimen text. An earlier isolated Windows launch and navigation to the expanded gallery took 4.17 seconds including the PowerShell host, automation and screenshot. The process sampled 158.7 MiB of private memory with the gallery open. This single observation does not isolate typography overhead. Arbitrary local font import, per-monitor DPI qualification and role-aware typography in legacy hosted WinForms dialogs remain outside the current implementation.

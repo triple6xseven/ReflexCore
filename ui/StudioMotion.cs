@@ -34,12 +34,12 @@ static class Ticker {
         long n = Stopwatch.GetTimestamp();
         double dt = Math.Min(0.05, (n - last) / (double)Stopwatch.Frequency); last = n;
         try {
-            var frame = Items.ToArray();
-            foreach (var callback in frame) {
+            for(int i=Items.Count-1;i>=0;i--) {
+                var callback=Items[i];
                 bool keep = false;
                 try { keep = callback(dt); }
                 catch (InvalidOperationException) { /* Detached visual. */ }
-                if (!keep) Items.Remove(callback);
+                if (!keep) Items.RemoveAt(i);
             }
         } finally {
             ticking = false;
@@ -55,7 +55,7 @@ static class Bounds {
     internal static int Clamp(int value,int min,int max) => Math.Max(min,Math.Min(max,value));
 }
 static class Fx {
-    internal static bool Fun, Click = true, Spring = true;
+    internal static bool Fun, Click = true, Spring = true, MotionEnabled = true;
     public static void Pop(FrameworkElement e) {
         if (!Fun || !Click) return;
         var st=new ScaleTransform(1,1); e.RenderTransformOrigin=new Point(.5,.5);e.RenderTransform=st;

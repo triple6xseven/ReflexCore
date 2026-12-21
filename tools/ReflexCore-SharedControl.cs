@@ -1,6 +1,6 @@
 // ReflexCore 0.4.3 — Shared Control, CS 1.6 private/offline training lab.
 // No injection into the game process. Only normal Win32 SendInput.
-// No system-wide key logs: recording is limited to gameplay keys while hl.exe/cstrike.exe is foreground.
+// No system-wide key logs: recording is limited to gameplay keys in the bound private practice window only.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -27,7 +27,6 @@ namespace ReflexCore.SharedControl
         [DllImport("user32.dll")] internal static extern bool GetClientRect(IntPtr hwnd,out RECT rect);
         [DllImport("user32.dll")] internal static extern bool ClientToScreen(IntPtr hwnd,ref POINT point);
         [StructLayout(LayoutKind.Sequential)] internal struct RECT {public int left,top,right,bottom;}
-        [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
         [DllImport("user32.dll",SetLastError=true)] internal static extern uint SendInput(uint count,INPUT[] inputs,int size);
         [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] internal static extern IntPtr GetModuleHandle(string module);
@@ -70,12 +69,12 @@ namespace ReflexCore.SharedControl
     internal static class SceneProbe
     {
         internal const int Width=40,Height=24;
-        internal static byte[] Capture()
+        internal static byte[] Capture(PracticeTarget target)
         {
             try
             {
                 IntPtr hwnd=Native.GetForegroundWindow();
-                if(hwnd==IntPtr.Zero)return null;
+                if(!target.Allows(hwnd))return null;
                 Native.RECT r;Native.POINT topLeft=new Native.POINT();
                 if(!Native.GetClientRect(hwnd,out r)||!Native.ClientToScreen(hwnd,ref topLeft))return null;
                 int w=r.right-r.left,h=r.bottom-r.top;
@@ -84,6 +83,7 @@ namespace ReflexCore.SharedControl
                 {
                     using(Graphics g=Graphics.FromImage(frame))
                         g.CopyFromScreen(topLeft.x,topLeft.y,0,0,new Size(w,h),CopyPixelOperation.SourceCopy);
+                    if(!target.Allows(hwnd))return null;
                     using(Bitmap small=new Bitmap(Width,Height))
                     {
                         using(Graphics g=Graphics.FromImage(small))
@@ -143,7 +143,7 @@ namespace ReflexCore.SharedControl
         }
     }
     // Navigation observation uses ONE capture for feedback and the next model input.
-    // All images stay in memory. Only the foreground hl.exe / cstrike.exe may be captured.
+    // All images stay in memory. Only the bound foreground practice window may be captured.
     internal sealed class NavFrame
     {
         internal byte[] fingerprint;
@@ -152,20 +152,13 @@ namespace ReflexCore.SharedControl
     }
     internal static class GameVisionFrame
     {
-        internal static NavFrame Capture()
+        internal static NavFrame Capture(PracticeTarget target)
         {
             var watch=Stopwatch.StartNew();
             try
             {
                 IntPtr hwnd=Native.GetForegroundWindow();
-                if(hwnd==IntPtr.Zero)return null;
-                uint pid;Native.GetWindowThreadProcessId(hwnd,out pid);
-                if(pid==0)return null;
-                using(Process p=Process.GetProcessById((int)pid))
-                {
-                    string name=p.ProcessName.ToLowerInvariant();
-                    if(name!="hl"&&name!="cstrike")return null;
-                }
+                if(!target.Allows(hwnd))return null;
                 Native.RECT r;Native.POINT origin=new Native.POINT();
                 if(!Native.GetClientRect(hwnd,out r)||!Native.ClientToScreen(hwnd,ref origin))return null;
                 int w=r.right-r.left,h=r.bottom-r.top;
@@ -174,7 +167,7 @@ namespace ReflexCore.SharedControl
                 {
                     using(Graphics g=Graphics.FromImage(original))
                         g.CopyFromScreen(origin.x,origin.y,0,0,new Size(w,h),CopyPixelOperation.SourceCopy);
-                    if(Native.GetForegroundWindow()!=hwnd)return null;
+                    if(!target.Allows(hwnd))return null;
                     using(Bitmap small=new Bitmap(SceneProbe.Width,SceneProbe.Height))
                     using(Bitmap resized=new Bitmap(Math.Min(384,w),Math.Max(1,(int)Math.Round((double)h*Math.Min(384,w)/w))))
                     {
@@ -278,14 +271,7 @@ namespace ReflexCore.SharedControl
     // Persistent local Ollama client. The sole output is validated enums.
     internal static class LocalNav
     {
-        static readonly HttpClient client=CreateClient();
-        static HttpClient CreateClient()
-        {
-            var handler=new HttpClientHandler{UseProxy=false};
-            var http=new HttpClient(handler);
-            http.Timeout=TimeSpan.FromSeconds(125);
-            return http;
-        }
+        static readonly Uri GenerateEndpoint = new Uri("http://127.0.0.1:11434/api/generate");
         internal static string Prompt=@"Observe this SINGLE Counter-Strike 1.6 screenshot from an offline practice map.
 Choose one safe short action. Do not assume invisible world coordinates.
 FORWARD if there is a clear path. TURN_LEFT / TURN_RIGHT to explore a blocked path.
@@ -313,14 +299,14 @@ Return only action and at_bombsite as strict JSON.";
             if(!Guard.ApprovedNav(plan,id))throw new InvalidOperationException("Navigation enum rejected");
             return plan;
         }
-        internal static NavInferenceResult Infer(string id,byte[] reusedJpeg,CancellationToken stop,string mode,string root)
+        internal static NavInferenceResult Infer(string id,byte[] reusedJpeg,CancellationToken stop,string mode,string root,PracticeTarget target)
         {
             stop.ThrowIfCancellationRequested();
             long captureMs=0;
             byte[] image=reusedJpeg;
             if(image==null)
             {
-                NavFrame frame=GameVisionFrame.Capture();
+                NavFrame frame=GameVisionFrame.Capture(target);
                 if(frame==null)throw new InvalidOperationException("Game capture failed");
                 image=frame.jpeg;captureMs=frame.capture_ms;
             }
@@ -350,35 +336,27 @@ Return only action and at_bombsite as strict JSON.";
                 format=schema,stream=false,keep_alive=tuned.keep_alive_minutes.ToString()+"m",options=options
             };
             image=null; // Do not retain images after encoding.
-            string body=new JavaScriptSerializer().Serialize(payload);
+            string body=new JavaScriptSerializer {MaxJsonLength=3*1024*1024}.Serialize(payload);
             var watch=Stopwatch.StartNew();
-            using(var content=new StringContent(body,Encoding.UTF8,"application/json"))
-            using(HttpResponseMessage response=client.PostAsync("http://127.0.0.1:11434/api/generate",content,stop).GetAwaiter().GetResult())
-            {
-                stop.ThrowIfCancellationRequested();
-                if(!response.IsSuccessStatusCode)throw new InvalidOperationException("Local Ollama returned HTTP "+(int)response.StatusCode);
-                string result=response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                watch.Stop();
-                if(String.IsNullOrEmpty(result)||result.Length>100000)
-                    throw new InvalidOperationException("Local Ollama response size rejected");
-                var parseWatch=Stopwatch.StartNew();
-                var outer=new JavaScriptSerializer().DeserializeObject(result) as Dictionary<string,object>;
-                if(outer==null||!outer.ContainsKey("response")||!(outer["response"] is string))
-                    throw new InvalidOperationException("Local Ollama result missing response");
-                var plan=Parse((string)outer["response"],id);
-                stop.ThrowIfCancellationRequested();
-                parseWatch.Stop();
-                return new NavInferenceResult{plan=plan,capture_ms=captureMs,
-                    infer_ms=watch.ElapsedMilliseconds,parse_ms=parseWatch.ElapsedMilliseconds,
-                    image_reused=reusedJpeg!=null,
-                    load_ms=Metric(outer,"load_duration",1000000),
-                    prompt_ms=Metric(outer,"prompt_eval_duration",1000000),
-                    eval_ms=Metric(outer,"eval_duration",1000000),
-                    prompt_tokens=Metric(outer,"prompt_eval_count"),
-                    output_tokens=Metric(outer,"eval_count"),
-                    model_id=tuned.model,ctx=tuned.num_ctx,predict=tuned.num_predict,
-                    temperature=tuned.temperature,top_p=tuned.top_p};
-            }
+            var outer=SharedProvider.Generate(root,tuned.model,body,GenerateEndpoint,TimeSpan.FromSeconds(125),stop);
+            watch.Stop();
+            stop.ThrowIfCancellationRequested();
+            var parseWatch=Stopwatch.StartNew();
+            if(!outer.ContainsKey("response")||!(outer["response"] is string))
+                throw new InvalidOperationException("Local Ollama result missing response");
+            var plan=Parse((string)outer["response"],id);
+            stop.ThrowIfCancellationRequested();
+            parseWatch.Stop();
+            return new NavInferenceResult{plan=plan,capture_ms=captureMs,
+                infer_ms=watch.ElapsedMilliseconds,parse_ms=parseWatch.ElapsedMilliseconds,
+                image_reused=reusedJpeg!=null,
+                load_ms=Metric(outer,"load_duration",1000000),
+                prompt_ms=Metric(outer,"prompt_eval_duration",1000000),
+                eval_ms=Metric(outer,"eval_duration",1000000),
+                prompt_tokens=Metric(outer,"prompt_eval_count"),
+                output_tokens=Metric(outer,"eval_count"),
+                model_id=tuned.model,ctx=tuned.num_ctx,predict=tuned.num_predict,
+                temperature=tuned.temperature,top_p=tuned.top_p};
         }
     }
     public sealed class Frame
@@ -519,14 +497,15 @@ Return only action and at_bombsite as strict JSON.";
             Console.WriteLine("[ReflexCore] Shared Control: safety, scan codes, Qwen JSON, timing, scene and stop freshness tests passed.");
         }
         [STAThread]
-        public static void Run(string root)
+        public static void Run(string root,string binding)
         {
             bool first;
             using(System.Threading.Mutex m=new System.Threading.Mutex(true,@"Local\ReflexCoreCS16SharedControl",out first))
             {
                 if(!first)throw new Exception("CS16 Shared Control is already running.");
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new LabWindow(root));
+                using(var target=PracticeTarget.Bind(binding))
+                    Application.Run(new LabWindow(root,target));
             }
         }
     }
@@ -540,7 +519,14 @@ Return only action and at_bombsite as strict JSON.";
             FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;Width=570;Height=66;
             BackColor=Color.FromArgb(8,22,20);Opacity=.87;
             text=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.FromArgb(162,255,116),Font=new Font("Consolas",12,FontStyle.Bold)};
-            Controls.Add(text);Location=new Point(Screen.PrimaryScreen.WorkingArea.Right-Width-25,25);
+            Controls.Add(text);
+        }
+        public void Place(Form owner)
+        {
+            Rectangle area=Screen.FromControl(owner).WorkingArea;
+            Width=Math.Min(570,area.Width);
+            Height=Math.Min(66,area.Height);
+            Location=new Point(Math.Max(area.Left,area.Right-Width-25),Math.Min(area.Bottom-Height,area.Top+25));
         }
         public void Set(string value){text.Text=value;}
     }
@@ -574,9 +560,8 @@ Return only action and at_bombsite as strict JSON.";
         string lastModelId="";int lastNumCtx=0,lastNumPredict=0;double lastTemperature=0,lastTopP=0;
         int lastFlowDx=0,lastFlowDy=0,lastFlowGain=0;
         bool lastFrameReused;
-        IntPtr cachedForeground=IntPtr.Zero;
-        bool cachedGameResult=false;
-        long cachedForegroundChecked=0;
+        readonly PracticeTarget target;
+        long lastTargetCheck;
         bool visibleTestPending=false;byte[] visibleTestBefore=null;long visibleTestDeadline=0;
         readonly Queue<string> navHistory=new Queue<string>();
         string navStage="WAITING FOR CS";
@@ -593,30 +578,33 @@ Return only action and at_bombsite as strict JSON.";
         string activeNavMode="auto";
         readonly Button recordButton,replayButton,plantButton,stopButton,visionButton,approveButton,navButton,visibleTestButton;
         readonly Hud hud=new Hud();
-        readonly Color dark=Color.FromArgb(12,22,24),green=Color.FromArgb(172,255,111);
+        readonly ReflexCore.Control.ReflexImportedTheme palette=ReflexCore.Control.ReflexThemeCatalog.Load();
+        Color dark {get{return palette.Bg;}}
+        Color green {get{return palette.Accent;}}
         // Operator Console 0.4.9: task-first UI; fixed navigation and input invariants are unchanged.
-        public LabWindow(string project)
+        public LabWindow(string project,PracticeTarget target)
         {
+            this.target=target;
             root=project;privateFile=Path.Combine(root,"data","private","cs16-local-demo.json");
             Text="ReflexCore  |  Shared Control";
             Width=920;Height=740;MinimumSize=new Size(720,610);StartPosition=FormStartPosition.CenterScreen;
             AutoScaleMode=AutoScaleMode.Dpi;
-            BackColor=dark;ForeColor=Color.FromArgb(221,238,229);Font=new Font("Segoe UI",10);
+            BackColor=dark;ForeColor=palette.Text;Font=new Font("Segoe UI",10);
 
             TableLayoutPanel shell=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=dark,Margin=new Padding(0),Padding=new Padding(0)};
             shell.RowStyles.Add(new RowStyle(SizeType.Absolute,93));
             shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             shell.RowStyles.Add(new RowStyle(SizeType.Absolute,173));
             Controls.Add(shell);
-            Panel header=new Panel{Dock=DockStyle.Fill,Height=93,BackColor=Color.FromArgb(17,30,33),Padding=new Padding(22,14,22,10)};
+            Panel header=new Panel{Dock=DockStyle.Fill,Height=93,BackColor=palette.Card,Padding=new Padding(22,14,22,10)};
             var brand=new Label{Text="REFLEXCORE    /    OPERATOR",Dock=DockStyle.Top,Height=35,
                 ForeColor=green,Font=new Font("Consolas",17,FontStyle.Bold)};
             var description=new Label{Text="Shared Control · CS 1.6  |  Physical mouse or keyboard input pauses the agent for 3 seconds",
-                Dock=DockStyle.Fill,Font=new Font("Segoe UI",9.5f),ForeColor=Color.FromArgb(168,192,182)};
+                Dock=DockStyle.Fill,Font=new Font("Segoe UI",9.5f),ForeColor=palette.Sub};
             header.Controls.Add(description);header.Controls.Add(brand);
 
             // Status and STOP remain visible on every tab, including when detailed logs are hidden.
-            Panel statusPanel=new Panel{Dock=DockStyle.Fill,Height=173,BackColor=Color.FromArgb(20,34,35),Padding=new Padding(22,10,22,10)};
+            Panel statusPanel=new Panel{Dock=DockStyle.Fill,Height=173,BackColor=palette.Card,Padding=new Padding(22,10,22,10)};
             stopButton=MakeButton("■  STOP / SAVE RECORDING",delegate{StopCurrent(true);},false);
             stopButton.BackColor=Color.FromArgb(93,37,44);
             stopButton.FlatAppearance.BorderColor=Color.FromArgb(156,77,79);
@@ -625,17 +613,17 @@ Return only action and at_bombsite as strict JSON.";
                 Font=new Font("Consolas",15,FontStyle.Bold),AutoEllipsis=true};
             details=new Label{Dock=DockStyle.Fill,
                 Text="Choose a mode and switch to CS 1.6 when prompted. Press F12 or Ctrl+Alt+P to stop.",
-                ForeColor=Color.FromArgb(191,211,199),Font=new Font("Segoe UI",9.5f),AutoEllipsis=true};
+                ForeColor=palette.Sub,Font=new Font("Segoe UI",9.5f),AutoEllipsis=true};
             statusPanel.Controls.Add(details);statusPanel.Controls.Add(summary);statusPanel.Controls.Add(stopButton);
             
             TabControl tabs=new TabControl{Dock=DockStyle.Fill,Font=new Font("Segoe UI",10,FontStyle.Bold),
                 Padding=new Point(14,8),DrawMode=TabDrawMode.OwnerDrawFixed,SizeMode=TabSizeMode.Fixed,ItemSize=new Size(135,35)};
             tabs.DrawItem+=delegate(object sender,DrawItemEventArgs e){
                 bool selected=e.Index==tabs.SelectedIndex;
-                using(Brush background=new SolidBrush(selected?Color.FromArgb(34,73,54):Color.FromArgb(17,29,30)))
+                using(Brush background=new SolidBrush(selected?palette.Accent:palette.Card))
                     e.Graphics.FillRectangle(background,e.Bounds);
                 TextRenderer.DrawText(e.Graphics,tabs.TabPages[e.Index].Text,tabs.Font,e.Bounds,
-                    selected?green:Color.FromArgb(170,195,179),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                    selected?palette.OnAccent:palette.Text,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
             };
             shell.Controls.Add(header,0,0);
             shell.Controls.Add(tabs,0,1);
@@ -664,18 +652,30 @@ Return only action and at_bombsite as strict JSON.";
             var modeLabel=new Label{Text="THINKING MODE",Dock=DockStyle.Left,Width=180,TextAlign=ContentAlignment.MiddleLeft,ForeColor=green,
                 Font=new Font("Consolas",11,FontStyle.Bold)};
             navMode=new ComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,
-                BackColor=Color.FromArgb(29,48,45),ForeColor=Color.White,Font=new Font("Segoe UI",10)};
+                BackColor=palette.Card,ForeColor=Color.White,Font=new Font("Segoe UI",10)};
             navMode.Items.AddRange(new object[]{"Auto","Reflex","Focused","Deep"});navMode.SelectedIndex=0;
             modePanel.Controls.Add(navMode);modePanel.Controls.Add(modeLabel);
             pilotGrid.Controls.Add(modePanel,0,4);
             pilotGrid.Controls.Add(PageNote("Start navigation, then switch to CS 1.6 to observe.\nPhysical input pauses the agent for three seconds. Press F12 or Ctrl+Alt+P to stop."),0,5);
+            string overlaySetting=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ReflexCore","runtime","cs16-shared-overlay.txt");
+            bool overlayEnabled=false;
+            try{if(File.Exists(overlaySetting) && new FileInfo(overlaySetting).Length<=8)
+                overlayEnabled=File.ReadAllText(overlaySetting)=="on";}
+            catch(IOException){}
+            catch(UnauthorizedAccessException){}
             CheckBox hudToggle=new CheckBox{Text="Show a compact status overlay in the game",Dock=DockStyle.Top,Height=30,
-                ForeColor=Color.FromArgb(192,217,198),Checked=true,Margin=new Padding(4,12,4,4)};
+                ForeColor=Color.FromArgb(192,217,198),Checked=overlayEnabled,Margin=new Padding(4,12,4,4)};
             hudToggle.CheckedChanged+=delegate{
-                if(hudToggle.Checked){hud.Show(TopLevelControl as Form);hud.Set("REFLEXCORE | "+summary.Text);}else hud.Hide();
+                try{
+                    Directory.CreateDirectory(Path.GetDirectoryName(overlaySetting));
+                    File.WriteAllText(overlaySetting,hudToggle.Checked?"on":"off");
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+                if(hudToggle.Checked){hud.Place(this);hud.Show(this);hud.Set("REFLEXCORE | "+summary.Text);}else hud.Hide();
             };
+            LocationChanged+=delegate{if(hud.Visible)hud.Place(this);};
             pilotGrid.Controls.Add(hudToggle,0,6);pilot.Controls.Add(pilotGrid);
-            Shown+=delegate{if(hudToggle.Checked){hud.Show(TopLevelControl as Form);hud.Set("REFLEXCORE | IDLE - NO INPUT");}};
+            Shown+=delegate{if(hudToggle.Checked){hud.Place(this);hud.Show(this);hud.Set("REFLEXCORE | IDLE - NO INPUT");}};
 
             TableLayoutPanel plantGrid=PageGrid(7);
             plantGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,52));
@@ -721,7 +721,11 @@ Return only action and at_bombsite as strict JSON.";
                 BackColor=Color.FromArgb(6,17,20),ForeColor=green,Font=new Font("Consolas",9),WordWrap=false,TabStop=false};
             journalPanel.Controls.Add(activity);journalPanel.Controls.Add(journalTitle);journal.Controls.Add(journalPanel);
 
+            navMode.BackColor=palette.Card;navMode.ForeColor=palette.Text;navMode.FlatStyle=FlatStyle.Flat;
+            activity.BackColor=palette.Bg;activity.ForeColor=palette.Text;
+            Shown+=delegate{ReflexCore.Control.ReflexThemeCatalog.ApplyCaption(Handle,palette.Dark);};
             FormClosing+=delegate{timer.Stop();StopCurrent(false);UninstallHooks();try{hud.Close();}catch{}};
+            Disposed+=delegate{timer.Dispose();};
             keyboardCallback=Keyboard;mouseCallback=Mouse;
             IntPtr module=Native.GetModuleHandle(null);
             kHook=Native.SetWindowsHookEx(13,keyboardCallback,module,0);
@@ -750,15 +754,15 @@ Return only action and at_bombsite as strict JSON.";
         Label PageNote(string note)
         {
             return new Label{Dock=DockStyle.Fill,Text=note.Replace("\\n",Environment.NewLine),
-                ForeColor=Color.FromArgb(186,206,192),Font=new Font("Segoe UI",9.5f),
+                ForeColor=palette.Sub,Font=new Font("Segoe UI",9.5f),
                 Margin=new Padding(3,7,5,3),AutoEllipsis=true};
         }
         Button MakeButton(string label,Action action,bool primary)
         {
-            var b=new Button{Dock=DockStyle.Fill,Text=label,BackColor=primary?Color.FromArgb(39,83,60):Color.FromArgb(28,45,43),
-                ForeColor=primary?green:Color.FromArgb(213,236,214),FlatStyle=FlatStyle.Flat,
+            var b=new Button{Dock=DockStyle.Fill,Text=label,BackColor=primary?palette.Accent:palette.Card,
+                ForeColor=primary?palette.OnAccent:palette.Text,FlatStyle=FlatStyle.Flat,
                 Font=new Font("Segoe UI",10,FontStyle.Bold),Margin=new Padding(2,5,4,7)};
-            b.FlatAppearance.BorderColor=primary?Color.FromArgb(93,149,103):Color.FromArgb(59,95,77);
+            b.FlatAppearance.BorderColor=primary?palette.Accent:palette.Track;
             b.Click+=delegate{try{action();}catch(Exception ex){StopCurrent(false);MessageBox.Show(ex.Message,"ReflexCore Shared Control",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
             return b;
         }
@@ -767,23 +771,9 @@ Return only action and at_bombsite as strict JSON.";
             if(kHook!=IntPtr.Zero){Native.UnhookWindowsHookEx(kHook);kHook=IntPtr.Zero;}
             if(mHook!=IntPtr.Zero){Native.UnhookWindowsHookEx(mHook);mHook=IntPtr.Zero;}
         }
-        bool GameForeground(bool force=false)
+        bool GameForeground()
         {
-            try
-            {
-                IntPtr hwnd=Native.GetForegroundWindow();
-                if(hwnd==IntPtr.Zero)return false;
-                if(!force && hwnd==cachedForeground && Now-cachedForegroundChecked<250)return cachedGameResult;
-                cachedForeground=hwnd;cachedForegroundChecked=Now;cachedGameResult=false;
-                uint pid;Native.GetWindowThreadProcessId(hwnd,out pid);
-                if(pid==0)return false;
-                using(Process p=Process.GetProcessById((int)pid))
-                {
-                    string name=p.ProcessName.ToLowerInvariant();
-                    cachedGameResult=name=="hl"||name=="cstrike";
-                    return cachedGameResult;
-                }
-            }catch{return false;}
+            return target.Allows(Native.GetForegroundWindow());
         }
         long Now {get{return clock.ElapsedMilliseconds;}}
         void Trace(string message)
@@ -933,7 +923,7 @@ Return only action and at_bombsite as strict JSON.";
             visionId=Guid.NewGuid().ToString("N");
             visionFile=Path.Combine(folder,"plan-"+visionId+".json");
             string exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe");
-            string args="-NoProfile -ExecutionPolicy Bypass -File \""+script+"\" -Action Plan -ImageWidth 512 -TimeoutSec 150 -RequestId "+visionId+" -DecisionFile \""+visionFile+"\"";
+            string args="-NoProfile -ExecutionPolicy Bypass -File \""+script+"\" -Action Plan -PracticeBinding "+target.Binding+" -ImageWidth 512 -TimeoutSec 150 -RequestId "+visionId+" -DecisionFile \""+visionFile+"\"";
             var psi=new ProcessStartInfo{FileName=exe,Arguments=args,WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true};
             visionProcess=Process.Start(psi);
             if(visionProcess==null)throw new Exception("Failed to start local Qwen observer.");
@@ -1114,7 +1104,7 @@ Return only action and at_bombsite as strict JSON.";
             state="NAV_PLAN";visionStarted=Now;
             lastFrameReused=imageFromVerification!=null;
             lastStepStarted=Now;
-            navVisionTask=Task.Run(()=>LocalNav.Infer(id,imageFromVerification,stop,activeNavMode,root),stop);
+            navVisionTask=Task.Run(()=>LocalNav.Infer(id,imageFromVerification,stop,activeNavMode,root,target),stop);
             ShowState("NAV · "+navStage,"Local Ollama inference runs off the UI thread. No screenshot, prompt or response is written to disk.");
         }
         List<Frame> NavFrames(string move)
@@ -1177,7 +1167,7 @@ Return only action and at_bombsite as strict JSON.";
                 ShowState("NAV · HUMAN OVERRIDE","User input took priority; discard the old vision decision and re-observe.");
                 return;
             }
-            if(!GameForeground(true)){StopCurrent(false);ShowState("NAV STOP · GAME UNFOCUSED","Switch back to CS and restart navigation. No input was sent.");return;}
+            if(!GameForeground()){StopCurrent(false);ShowState("NAV STOP · GAME UNFOCUSED","Switch back to CS and restart navigation. No input was sent.");return;}
             Stopwatch rustWatch=Stopwatch.StartNew();
             string grant=Brain("decide",unifiedSession,(navSteps+1).ToString(System.Globalization.CultureInfo.InvariantCulture),plan.move,plan.at_bombsite);
             rustWatch.Stop();lastRustMs=rustWatch.ElapsedMilliseconds;
@@ -1210,13 +1200,13 @@ Return only action and at_bombsite as strict JSON.";
                 }
             }
             unifiedPending=true;
-            if(!GameForeground(true))
+            if(!GameForeground())
             {
                 StopCurrent(false);
                 ShowState("NAV STOP · FOCUS CHANGED","Foreground window changed during Rust planning; no screenshot or input.");
                 return;
             }
-            navBeforeFrame=SceneProbe.Capture();
+            navBeforeFrame=SceneProbe.Capture(target);
             if(navBeforeFrame==null)
             {
                 StopCurrent(false);
@@ -1236,7 +1226,7 @@ Return only action and at_bombsite as strict JSON.";
         void StartReflexRecovery()
         {
             if(navSteps>=NavMaxSteps){StopCurrent(false);ShowState("NAV LIMIT","8 bounded steps reached");return;}
-            if(navUserIntervened || Guard.IsPaused(Now,pauseUntil) || !GameForeground(true))
+            if(navUserIntervened || Guard.IsPaused(Now,pauseUntil) || !GameForeground())
             {
                 StopCurrent(false);ShowState("NAV STOP · RECOVERY CANCELLED","Focus or human input changed; no recovery input sent.");return;
             }
@@ -1301,7 +1291,7 @@ Return only action and at_bombsite as strict JSON.";
         {
             CancelVision();
             CloseRustRuntime();
-            if(state=="RECORD"&&save&&!recordPending&&frames.Count>0){try{SaveDemo();}catch(Exception ex){MessageBox.Show(ex.Message,"Demo save error");}}
+            if(state=="RECORD"&&save&&!recordPending&&frames.Count>0&&target.Current()){try{SaveDemo();}catch(Exception ex){MessageBox.Show(ex.Message,"Demo save error");}}
             state="IDLE";recordPending=false;navActive=false;navSteps=0;
             visibleTestPending=false;visibleTestBefore=null;visibleTestDeadline=0;
             unifiedSession="";unifiedPending=false; // invalidates future use of this session in the GUI
@@ -1354,7 +1344,7 @@ Return only action and at_bombsite as strict JSON.";
                             if(down&&(key==0x7B || (key==0x50 && (Native.GetAsyncKeyState(0x11)&0x8000)!=0 && (Native.GetAsyncKeyState(0x12)&0x8000)!=0)))
                                 StopCurrent(state=="RECORD");
                             else if(state=="PLAY"||navActive)HumanOverride();
-                            else if(state=="RECORD"&&!recordPending&&GameForeground()&&Guard.Allowed(key))
+                            else if(state=="RECORD"&&!recordPending&&target.Focused()&&Guard.Allowed(key))
                             {
                                 if(down&&recordedDown.Add(key))AddFrame("kd",key,0,0);
                                 if(up&&recordedDown.Remove(key))AddFrame("ku",key,0,0);
@@ -1378,7 +1368,7 @@ Return only action and at_bombsite as strict JSON.";
                         {
                             if(msg!=0x200||!mouseWasKnown||e.point.x!=mouseX||e.point.y!=mouseY)HumanOverride();
                         }
-                        else if(state=="RECORD"&&!recordPending&&GameForeground())
+                        else if(state=="RECORD"&&!recordPending&&target.Focused())
                         {
                             if(msg==0x201)AddFrame("ld",0,0,0);
                             if(msg==0x202)AddFrame("lu",0,0,0);
@@ -1405,7 +1395,7 @@ Return only action and at_bombsite as strict JSON.";
         }
         void Inject(Frame f)
         {
-            if(!GameForeground(true))throw new InvalidOperationException("Focus changed before input: blocked");
+            if(!GameForeground())throw new InvalidOperationException("Focus changed before input: blocked");
             if(f.kind=="kd")
             {
                 logicalDown.Add(f.value);
@@ -1438,14 +1428,30 @@ Return only action and at_bombsite as strict JSON.";
         }
         void RestoreHeld()
         {
-            if(!GameForeground(true))throw new InvalidOperationException("Focus changed before restoring input");
-            foreach(int key in logicalDown)if(injectedDown.Add(key))Native.Key(key,true);
-            if(logicalLeft&&!injectedLeft){Native.Mouse("ld",0,0);injectedLeft=true;}
-            if(logicalRight&&!injectedRight){Native.Mouse("rd",0,0);injectedRight=true;}
+            if(!GameForeground())throw new InvalidOperationException("Focus changed before restoring input");
+            foreach(int key in logicalDown)
+            {
+                if(!GameForeground())throw new InvalidOperationException("The selected practice window changed.");
+                if(injectedDown.Add(key))Native.Key(key,true);
+            }
+            if(logicalLeft&&!injectedLeft)Inject(new Frame{kind="ld"});
+            if(logicalRight&&!injectedRight)Inject(new Frame{kind="rd"});
+        }
+        bool RefreshTarget(long now)
+        {
+            lastTargetCheck=now;
+            return target.Current();
         }
         void Tick(object sender,EventArgs unused)
         {
             long now=Now;long dt=Math.Max(0,Math.Min(100,now-lastTick));lastTick=now;
+            if(target.Revoked || (now-lastTargetCheck>=250 && !RefreshTarget(now)))
+            {
+                timer.Stop();StopCurrent(false);UninstallHooks();
+                ShowState("SESSION ENDED","Close this tool and reopen it from Studio for your current private player. Input is disabled.");
+                foreach(System.Windows.Forms.Control control in Controls)control.Enabled=false;
+                return;
+            }
             UpdateTrayActivity();
             // Central STOP ALL from Control Center: cancel Qwen, close Rust IPC and release every injected key.
             // Poll at most 4 Hz, no agent-controlled paths or commands are executed.
@@ -1476,7 +1482,7 @@ Return only action and at_bombsite as strict JSON.";
                         }
                         else
                         {
-                            int changed=SceneProbe.ChangePercent(visibleTestBefore,SceneProbe.Capture());
+                            int changed=SceneProbe.ChangePercent(visibleTestBefore,SceneProbe.Capture(target));
                             SaveInputDiagnostic("VISIBLE_W_TEST",changed<0?"CAPTURE_FAILED":changed<4?"NO_SCENE_CHANGE":"SCENE_CHANGED_UNVERIFIED",changed);
                             StopCurrent(false);
                             if(changed<0)ShowState("TEST · CAPTURE FAILED","Input was dispatched; could not compare game frames.");
@@ -1512,7 +1518,7 @@ Return only action and at_bombsite as strict JSON.";
                         {
                             // Capturing and JPEG encoding run away from the Windows message pump.
                             state="NAV_VERIFY";
-                            navVerifyTask=Task.Run(()=>GameVisionFrame.Capture());
+                            navVerifyTask=Task.Run(()=>GameVisionFrame.Capture(target));
                             navStage="VERIFYING";
                             ShowState("NAV · VERIFYING","One frame will serve as both movement feedback and the next Qwen image.");
                         }
@@ -1634,6 +1640,12 @@ Return only action and at_bombsite as strict JSON.";
                     if(now<playAt){summary.Text="START IN "+((playAt-now+999)/1000)+"s | "+activeScript;hud.Set("REFLEXCORE | "+summary.Text);return;}
                     if(!GameForeground())
                     {
+                        if(next>0 || navActive || visibleTestBefore!=null)
+                        {
+                            StopCurrent(false);
+                            ShowState("FOCUS CHANGED","The original practice window lost focus. Start a new action when ready.");
+                            return;
+                        }
                         if(injectedDown.Count>0||injectedLeft||injectedRight)ReleaseInjected();
                         summary.Text="WAITING · CS 1.6 MUST BE ACTIVE";hud.Set("REFLEXCORE | "+summary.Text);return;
                     }
@@ -1651,7 +1663,7 @@ Return only action and at_bombsite as strict JSON.";
                     }
                     if(visibleTestPending && next==0 && visibleTestBefore==null)
                     {
-                        visibleTestBefore=SceneProbe.Capture();
+                        visibleTestBefore=SceneProbe.Capture(target);
                         if(visibleTestBefore==null)
                         {
                             StopCurrent(false);

@@ -1,5 +1,131 @@
 # Cognitive runtime
 
+The motion policy and the [isolated counter study](BENCHMARKS.md#can-an-isolated-reader-recover-missed-counters) share the fixed-size calculation in `src/neural_runtime/dense.rs`. Each caller owns its dimensions and parameters. The motion checkpoint layout is unchanged. The counter model runs only inside an explicitly selected test on generated glyphs. It cannot consume a live frame, publish weights or select a game action.
+
+## Desktop agent qualification
+
+The delivered Studio Agent accepts natural-language text and previews supported
+workflows through deterministic matching. Its verified execution comes from the
+existing supervised queue. The separate Focused diagnostics exercise local
+model proposals under restricted authority. The read-only folder workflow below
+uses local model proposals to order compatible registered skills.
+
+In development after Preview 6, [selected object preview](UNIVERSAL-SKILL-RUNTIME.md#selected-object-preview)
+applies deterministic English and Russian vocabulary to a Shelf image.
+Only the selected item and Batch controls bind the image and output. A
+proposal, a validated destination and a verified conversion are separate
+results. No inference or policy training is involved.
+
+The next acceptance case uses an owned desktop task with previously unseen
+inputs, a bounded catalog of tools, and independent effect readback. Record
+which observations changed the model-selected action and how the controller
+reconciles changed conditions. Reuse typed permissions and existing stop
+boundaries. Retain decision-time context and witnessed outcomes for a later,
+separately approved candidate fit. Memory records and inference have their own
+evidence. A completed fit requires evidence of weight changes. Promotion also requires measured held-out improvement.
+
+The GoldSrc integration remains a maintained environment adapter. Its
+deterministic controller and game results qualify game behavior. Verify claimed
+local model involvement with a model request, selected action and independently
+observed effect.
+## Read-only model-selected folder skills
+
+Studio Agent exposes an experimental folder inspection with a bounded
+natural-language grammar. The typed goal defines legal actions. The local
+model proposes a registered skill. Native code verifies the selected folder
+and the exact file identities before reporting results. A conditional
+follow-up uses the verified count from the prior operation. The receipt
+records the selected skill and result counts for the current inventory
+generation. The folder evidence is scoped to this adapter. General-purpose
+model-driven task execution and cross-adapter experience reuse require
+further qualification. [Supported requests and workflow](HANDOFF-FOLDER.md#experimental-local-folder-inspection)
+
+## Persistent filesystem observations
+
+The native File Intelligence adapter separates a saved directory inventory from
+fresh metadata for an exact indexed object. Studio reads bounded pages from the
+same SQLite snapshot that backs storage analysis. Cache generation, root
+identity, coverage and checked file identity are distinct from an outcome or
+learned preference. Use the [File Intelligence contract](FILE-INTELLIGENCE.md)
+when adding another consumer. The Agent's deterministic indexed-file workflow
+uses the native search and inspection operations after the operator chooses
+one saved scope. A verified path is a fresh read-only observation. Broader
+queries require refinement before verification, and file replacement or a
+changed snapshot prevents stale acceptance.
+
+## 0.8.3 universal skill foundation
+
+The existing Rust skill registry binds the versioned saved-text verifier to two
+editor workflows. The frontend asks for a specific editor and execution mode.
+The runtime checks declared capabilities, preserves the editor's ownership and
+input rules, and reopens the task-owned output through the shared local file
+primitive. A fresh successful observation supplies the queue receipt. Studio
+and MCP read that receipt and catalog. See the [protocol and transfer experiments](UNIVERSAL-SKILL-RUNTIME.md)
+and the [engineering roadmap](ROADMAP.md).
+
+For queued editor saves, the supervisor assigns the attempt ID before dispatch.
+Its terminal decision consumes evidence from that exact attempt and editor. The
+same per-task lock orders an accepted stop and publication of the terminal state.
+
+## 0.8 measurement milestone
+
+### Native execution sessions
+
+The owned interactive Windows Flow fixture and the owned WinForms save workflow
+can opt into one isolated worker per execution with `REFLEXCORE_UIA_WORKER=session`.
+Standard CLI actions and guarded user flows retain their existing
+execution policy. Studio Diagnostics reads the selected run's existing
+benchmark record and shows discovery, initialization and readback costs.
+
+The Flow owns the supervisor. It starts one worker, binds its session and
+run IDs to the fixture HWND and PID, and permits one outstanding request.
+Inside the worker, a single COM apartment and UI Automation instance live for
+the session. Each action resolves the window and discovers its element again.
+Only named set-value, assert-value and invoke fixture operations are eligible.
+The existing action implementation checks mutation permission and ownership;
+the existing Flow verifier binds Apply to a later Output readback.
+
+Protocol v1 uses a four-byte little-endian length and a JSON frame, limited
+to 256 KiB, over inherited stdin/stdout. A reply echoes the entire request
+header, including capability, absolute QPC deadline and action sequence. It
+carries a typed worker error or a sanitized action result and numeric phases.
+An eight-byte monotonic publication timestamp follows the reply for timing.
+It has no authority to verify the action. A bounded I/O thread lets the parent
+observe cancellation and deadlines even if the child blocks on a provider or
+pipe. Failure ends the Flow, kills its own worker and joins the I/O thread.
+A non-inherited kill-on-close Windows job handle terminates the session worker
+if the supervisor exits abruptly. Assignment is required before dispatch.
+A later Flow creates a fresh session. There is no cross-run cache or automatic
+mutation replay. No service, GPU, model or network listener is involved.
+
+The deterministic Windows adapter emits an additive numeric field on each step of
+`reflexcore.flow.execution.v1`. `adapter_us` sums monotonic time inside
+`execute_scoped` across all attempts, including unsuccessful calls. It includes
+window resolution, request preparation, worker startup, execution and reply
+handling. Retry delays and orchestration outside the adapter are excluded.
+The existing benchmark carries this field into the run-specific Studio evidence
+view. Older records have no value. Task success still requires correlated effect
+verification. The telemetry adds no process, model request or background timer.
+
+### Development roadmap
+
+The UIA parent now waits on its own Windows child process handle between
+cancellation checks. Worker exit wakes the parent immediately. The same
+run/action identifiers and independent readback still gate verification.
+Studio's per-step adapter timing includes this wait. The adapter keeps a
+fresh COM process for each action, including when a previous action timed out.
+
+The benchmark now reports `fixture_ready_us` from the start of fixture
+setup until the PID-owned window is found. The value includes process launch
+and polling. Studio displays it for the correlated run. Typed window lookup
+avoids converting a desktop observation to JSON on each readiness probe.
+
+Next, evaluate a second owned workflow with independent disk evidence and
+measure cancellation tails before extending session eligibility. Keep
+Focused and Deep routing and learned cost estimates experimental
+until held-out comparisons justify them. The present UIA workflow uses the
+native Reflex path with zero model calls.
+
 ## Routing and verification
 
 `reflexcore.goal.v2` accepts a `guard` with an exact window title and a value predicate for each graph state. The runtime binds one foreground HWND and process, uses its AutomationId selectors, and checks each source and destination state plus the final Goal. It refuses ambiguous windows and Flow-level window or ordinal path overrides. See [the two-skill manifest](../examples/guarded_goal.json). Use `agent plan examples/guarded_goal.json` for read-only planning and `agent run examples/guarded_goal.json --execute` with the test fixture in the foreground. File-based Save verification is demonstrated by the separate owned fixture adapter.
@@ -8,7 +134,19 @@ The simulator lives in `legacy_demo`. Use `legacy-demo status` or the existing `
 
 `reflexcore agent verified-demo --execute` plans two skills against an owned WinForms window. It verifies the editor value before and after preparation, checks that value again before Save, and reopens the exclusively created fixture file to verify the effect and the final goal. A changed precondition stops the next skill. An unresolved effect is never replayed. This is the first guarded Goal adapter. Existing v1 manifests still use their Flow contract.
 
-The Rust Goal Agent validates a v1 manifest, builds a map of outgoing edges and runs deterministic shortest-path search. Edges with equal cost retain their stable skill-name order. The existing Flow executor checks UIA assertions and bounds retries. An ambiguous or unverified mutation cannot produce a verified outcome. Flow receives a private UIA response matched by schema, run ID and action ID. Direct UIA commands still publish their diagnostic snapshot. Set-value verifies through same-element readback. The owned WinForms fixture binds Apply to its independent Output check and pins UIA to the child HWND and PID. The built-in WinForms fixture exercises set-value, readback, invoke and a final independent output assertion.
+### What the Goal Agent runs
+
+The Rust Goal Agent uses deterministic shortest-path search with a stable skill-name tie break. Each invocation pins the Flow documents it consults for historical costs and prepares every selected step before touching a window. A guarded v2 goal also checks each Flow's window and selectors before dispatch. A preview in another process does not authorize or freeze a later invocation.
+
+The planner and executor share one parsed object for each manifest path. A file replaced after selection affects a later invocation. The original effect-proof v2 hash covers the exact input bytes, including whitespace. Only a terminal assertion can qualify an outcome for reliability history. This does not reverify old observations. The independent skill experience ledger still requires its own compatible binding, verifier and effect.
+
+Flow and Goal preserve the original failure when a diagnostic, event or queue receipt cannot be saved. The [Windows attribution check](../tasks/Test-FlowAttribution.ps1) blocks a Flow report after an inspect step. The event records zero completed skills and the receipt marks the effect as unknown. Blocking the receipt as well leaves the command unsuccessful with the same cause. A missing receipt never authorizes a retry. Success still requires the applicable records.
+
+- A Goal or Flow file can contain up to 2 MiB of UTF-8. Size and bytes come from the same handle. On Windows the handle allows other readers and closes before execution.
+- A Goal can read 16 MiB of distinct Flow inputs, including paths consulted for cost adaptation. Repeated uses of the same path count once for bytes and separately toward the 32,768-step execution limit. Each Flow has the same step limit. Split larger plans into smaller goals.
+- UI Automation counts the root, pending children and skipped siblings against an explicit node limit. When no budget remains to prove uniqueness, the scan stops without acting. A zero limit retains deadline-only traversal. For a direct path the last requested node can use the last slot. The report distinguishes elements returned by the tree walker, including the root (`nodes_enumerated`), from those checked against the selector (`nodes_scanned`).
+
+A private UIA response must match schema, run ID and action ID. Direct UIA commands still publish a diagnostic snapshot. Set-value checks the same element. The owned WinForms demo also checks Apply through its independent Output field and pins the child window and PID. An ambiguous mutation cannot establish success.
 
 The Rust Goal Agent and the PowerShell Notepad supervisor share the Studio task queue. The tray launches one worker at a time. Each Notepad Auto run resolves the foreground notepad.exe window using a freshly created filename, checks editor ownership and selects a supported editor method. The Visual route additionally sends an image to local Ollama and applies its evidence gate. A known cold model loads before opening the new editor. Headless mode supports synthetic vision tests. Input requires an interactive desktop. See [queue and recovery](QUEUE.md).
 
@@ -62,3 +200,66 @@ Studio **Agent** has a **Background: On / Off** toggle above the task buttons, i
 The background fixture uses the current unlocked Windows session. It does not add background support to arbitrary applications or create an isolated desktop. Applications with a reliable native API or an explicitly tested UIA adapter are candidates for future background routes. Shared Control and user-defined UIA flows keep their existing foreground checks.
 
 Run `tasks/Test-Queue.ps1 -UiaFixture` after building the release executable. The test compares the foreground window at each poll and requires a verified receipt from the background fixture.
+
+The direct compose-text Goal passes a private verified source through a fixed four-step plan. Publication uses a newly created staging file and a no-replace rename by handle. See the [composition checkpoint](UNIVERSAL-SKILL-RUNTIME.md).
+
+Verified derived UTF-8 snapshots can feed a further transform in the same process. Each move consumes its predecessor; a historical receipt cannot replace that input.
+
+## Phase C approved composition checkpoint
+
+Queued four- and six-step compositions use the existing sequential executor. A task-bound immutable request, a single-use attempt claim and an independently checked terminal receipt connect execution to Studio and MCP. The owned WinForms fixture belongs to a kill-on-close Windows job. An abrupt exit may leave private staging files.
+
+
+## World State planner input
+
+The read-only World State planner constructs a narrow Goal input from
+the current tracked fixture and reconciled expected-value predicate. It uses
+the existing deterministic edge planner and the registered owned WinForms
+copy composition. It returns typed reasons for unsupported, stale, conflicting
+or insufficient evidence. Its proposal expires with the required properties
+and is superseded by a new frame or generation.
+
+Execution continues through the separate queue, immutable request approval,
+capability and live target checks, and independent terminal verification.
+A planning report supplies no request, consent or executable authority.
+See the [World State contract](WORLD-STATE.md#state-aware-planning).
+
+## Qualified World State boundary
+
+[World State qualification](WORLD-STATE-QUALIFICATION.md) covers the owned
+WinForms observation-to-proposal pipeline and a separately authorized
+composition with independent terminal verification. The preview and the
+executor own different fixtures. Checkpoint E leaves the existing execution
+and verification contracts in place.
+
+## Cognitive routing
+
+[Routing Foundation](COGNITIVE-ROUTER.md) consumes the existing read-only
+World State Goal evaluation. Its diagnostic outcomes carry no queue or executor
+authority. A bounded refresh reuses the owned fixture and invalidates the
+previous observation sequence. Opt-in [Focused Reasoning](COGNITIVE-ROUTER.md#b-focused-reasoning)
+maps a bounded synthetic preference to supported native Goal slots using one
+installed local-model call. It rechecks live evidence before building a
+diagnostic plan. The fixed semantic fixture passed on the explicitly selected local Qwen 4B. Deep Reasoning remains a separate checkpoint.
+
+## Native Ollama pilot
+
+Set REFLEXCORE_FOCUSED_TRANSPORT=native for the bounded Rust Focused transport. REFLEXCORE_NATIVE_OLLAMA_PORT selects an explicit loopback development port. The policy validates a unique local GGUF inventory entry and preserves the existing planner, one generation, typed decoder and revision checks. The async HTTP client disables redirects, proxies and retry and checks response size and UTF-8. A single deadline includes inventory, generation and response reads. Client cancellation drops the request. Server termination is unknown. A Windows share-deny handle per user and port coordinates cooperating Focused and Vision clients. External clients retain access to their own server. Vision relies on expiry by default and explicit unload only for a model observed absent at startup. The established Focused transport remains the default pending the full pinned 4B comparison.
+
+### Provider submission evidence
+
+Focused reports expose generation_submission and prompt_eval_ns. The former distinguishes a request that never reached the send operation, unknown state after an interrupted legacy child, a send attempt without a response, response headers from the generation endpoint and a completion reported for the selected model. A completion may still contain an invalid semantic proposal. The existing generation_requested field and model-call budget keep their published meanings. Client cancellation cannot confirm server-side termination. The optional prefill duration is supplied by Ollama in nanoseconds.
+
+## Neural Engine managed execution checkpoint
+
+The private [Strategy Games study](PROJECT-ORACLE.md#strategy-games) uses the existing local shared provider with one constrained decision per plan. Its [Studio session](../ui/GameXProfile.cs) owns the profile process. A plan selects a small set of options for a fresh observation. The private adapter controls the execution boundary. Its [result records](../ui/PracticeRecord.cs) grant no authority for model training or policy promotion.
+
+The private village controller uses [one local Rust observation](../games/strategy/lab/vanguard.rs) for the hero card and the approach. The [live protocol](../ui/VillageContract.cs) separates the decision from later health and movement. A health bar supports deployment. It cannot verify an ability, identify a pet or assign damage. The viewer has no role in dispatch. The last pair also uses this observation. A recent advance can break a tie between active approaches. A retreat excludes the same area, and a missing health confirmation blocks both orders. Each new order requires a fresh card and matching field observations.
+
+Interactive [Oracle field review](COGNITIVE-ROUTER.md#reviewed-visual-fields) and owned-folder inference use the same [native session](../src/neural_runtime/ollama/managed.rs). A session holds a local port lease. Each submission separately admits a named recipe and model through the existing campaign guard. A folder replan can retain the lease without granting another submission automatically.
+
+The [Studio transport](../ui/NativeRequest.cs) launches only fixed routes. It reads both pipes with bounded buffers and holds stdin open after a single line. EOF or further input withdraws interest. Before sending, the runtime rechecks eligibility after provider discovery. After a possible send it waits within the original deadline, even when the owner cancels. Unknown settlement leaves the shared admission unresolved. A late reply cannot restore a cancelled review. No automatic retries or new background service.
+
+Focused model requests use [managed execution](NEURAL-MANAGED-EXECUTION.md) alongside their existing semantic validator and separate authorization boundary.
+
+The [frozen neural evaluator](NEURAL-EVALUATION.md) checks terminal qualification evidence and final-case prerequisites in the native diagnostic CLI. It has no model-execution, queue, promotion or operator-approval authority.

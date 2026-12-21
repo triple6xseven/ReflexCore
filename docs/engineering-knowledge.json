@@ -1,0 +1,967 @@
+{
+  "schema": 2,
+  "routes": [
+    {
+      "component": "universal",
+      "topic": "visible-limit-note",
+      "shard": "universal-01",
+      "keys": [
+        "ui/CodexLimitSkill.cs",
+        "ui/CodexResetReader.cs",
+        "ui/CodexNote.cs",
+        "ui/CodexUsage.cs",
+        "ui/CodexScreen.cs",
+        "tasks/Test-CodexLimitNote.ps1"
+      ],
+      "record_ids": [
+        "visible-limit-note-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "semantic-shelf-preview",
+      "shard": "universal-01",
+      "keys": [
+        "src/skill_registry/semantic.rs",
+        "ui/AgentFolderCheck.cs",
+        "ui/ReflexBatch.cs"
+      ],
+      "record_ids": [
+        "semantic-shelf-preview-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "subject-match-cancellation",
+      "shard": "universal-01",
+      "keys": [
+        "ui/BrowserMediaSubjects.cs",
+        "ui/StudioWindow.cs",
+        "src/browser_media/journal.rs"
+      ],
+      "record_ids": [
+        "subject-match-cancellation-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "vision-frame-lifecycle",
+      "shard": "universal-01",
+      "keys": [
+        "src/bin/reflex-vision-capture/wgc.rs",
+        "tools/ReflexVision-WindowSession.cs",
+        "tools/ReflexVision-PersonSession.cs",
+        "RC-AUD-043",
+        "visual_gate_rejects_replayed_stale_and_replaced_frames",
+        "ui/ObservationWindows.cs",
+        "ui/OracleView.cs",
+        "tasks/Test-OracleObservation.ps1",
+        "oracle-observation",
+        "src/world/visual/labels.rs",
+        "ui/WindowTextReader.cs",
+        "ui/OracleText.cs",
+        "oracle-text",
+        "src/world/visual/spatial.rs",
+        "ui/OracleLayout.cs",
+        "oracle-layout",
+        "src/world/visual/counters.rs",
+        "oracle-counters",
+        "reviewed fields",
+        "field-review",
+        "oracle-focus"
+      ],
+      "record_ids": [
+        "vision-frame-lifecycle-01",
+        "vision-repaint-watermark-01",
+        "oracle-selected-observation-01",
+        "oracle-local-ocr-01",
+        "oracle-layout-01",
+        "oracle-counters-01",
+        "oracle-focus-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "scout-meter-timing",
+      "shard": "universal-01",
+      "keys": [
+        "scout",
+        "meter timing",
+        "src/world/visual/field_slots.rs",
+        "src/world/visual/field_progress.rs",
+        "src/world/visual/field_context.rs"
+      ],
+      "record_ids": [
+        "scout-meter-timing-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "strategy-observation",
+      "shard": "universal-01",
+      "keys": [
+        "strategy games",
+        "ui/GameXView.cs",
+        "ui/GameXProfile.cs",
+        "ui/PracticeRecord.cs",
+        "tasks/Test-StrategyGames.ps1",
+        "games/strategy/lab/vanguard.rs",
+        "games/strategy/lab/controller.ps1.in",
+        "hero decision",
+        "Get-VanguardWindow",
+        "hero redirect",
+        "archers",
+        "hero follow-up",
+        "GX-05",
+        "Read-PushWindow",
+        "Read-VillageTotal",
+        "FinalPercent",
+        "Confirm-ReturnButton",
+        "GX-30",
+        "games/strategy/silhouette.rs",
+        "games/strategy/lab/wing.rs",
+        "ui/VillageContract.cs"
+      ],
+      "record_ids": [
+        "strategy-games-results-01",
+        "village-hero-decision-01",
+        "village-cleanup-01",
+        "village-boundary-01",
+        "village-reserve-clock-01",
+        "village-final-total-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "webp-profile-previews",
+      "shard": "universal-01",
+      "keys": [
+        "src/batch.rs",
+        "tasks/MediaUhdFixture.mjs",
+        "src/batch/shelf/inventory/thumbnail.rs"
+      ],
+      "record_ids": [
+        "webp-profile-previews-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "semantic-folder-discovery",
+      "shard": "universal-01",
+      "keys": [
+        "src/skill_registry/semantic.rs",
+        "src/handoff/owned_agent/inspection.rs",
+        "ui/AgentFolderCheck.cs"
+      ],
+      "record_ids": [
+        "semantic-folder-discovery-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "media-pixel-approval",
+      "shard": "universal-01",
+      "keys": [
+        "Media Hunter",
+        "4K UHD",
+        "src/browser_media/queue/automatic.rs"
+      ],
+      "record_ids": [
+        "media-pixel-approval-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-account-protection",
+      "shard": "bridge-01",
+      "keys": ["Steam account protection", "owned GoldSrc fixture", "client compatibility", "server authority"],
+      "record_ids": ["cs16-account-protection-01"]
+    },
+    {
+      "component": "universal",
+      "topic": "focused-terminal-and-usefulness-evidence",
+      "shard": "universal-01",
+      "keys": ["RC-AUD-006", "RC-AUD-026", "RC-AUD-027", "RC-AUD-032", "Focused completion", "desktop witness selection", "console completion", "recover-provider", "tools/Benchmark-ReflexQwen.ps1"],
+      "record_ids": ["console-end-witness-01", "focused-terminal-02", "desktop-witness-selection-01"]
+    },
+    {
+      "component": "universal",
+      "topic": "engineering-evidence",
+      "shard": "universal-01",
+      "keys": [
+        "engineering hypotheses",
+        "risk-proportional review",
+        "RC-AUD-041"
+      ],
+      "record_ids": [
+        "engineering-hypotheses-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "windows-single-active-installation",
+      "shard": "bridge-01",
+      "keys": ["canonical Windows deployment", "desktop launchers", "private rollback", "protected-main delivery", "explicit public release"],
+      "record_ids": ["windows-single-active-installation-01", "windows-single-active-installation-02"]
+    },
+    {
+      "component": "bridge",
+      "topic": "mcp-exact-task-identity",
+      "shard": "bridge-01",
+      "keys": ["RC-AUD-021", "get_task_result", "exact queue cancellation", "CompareMcpReaders"],
+      "record_ids": ["mcp-exact-task-identity-01", "mcp-exact-reader-drift-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "usage-limit-recovery-observation",
+      "shard": "bridge-01",
+      "keys": ["PR 72 recovery", "reported usage limit", "explicit native observer"],
+      "record_ids": ["bridge-usage-limit-recovery-01"]
+    },
+    {
+      "component": "universal",
+      "topic": "focused-transport-reliability",
+      "shard": "universal-01",
+      "keys": ["RC-AUD-035", "47182069194", "Focused Windows timeout", "focused_fixture.rs"],
+      "record_ids": ["focused-transport-timeout-01", "focused-transport-phases-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-supervisor-identity",
+      "shard": "bridge-01",
+      "keys": ["RC-AUD-019", "tools/ReflexCore-Supervisor.cs", "Studio tray ownership"],
+      "record_ids": ["studio-supervisor-identity-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "handoff-publication",
+      "shard": "bridge-01",
+      "keys": ["RC-AUD-018", "RC-AUD-020", "RC-AUD-022", "RC-AUD-023", "RC-AUD-025", "src/handoff.rs", "src/local_files.rs", "tools/ReflexCore-Queue.cs", "tasks/Test-Queue.ps1", "witnessed file publication", "long report paths"],
+      "record_ids": ["handoff-publication-identity-01", "handoff-reviewed-input-01", "handoff-long-report-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "bridge-usage-attribution",
+      "shard": "bridge-01",
+      "keys": ["ui/CodexUsagePreference.cs", "tools/ReflexCore-DevUsage.ps1", "RC-AUD-034", "tools/Read-DevUsage.ps1", "account allowance telemetry"],
+      "record_ids": ["bridge-usage-attribution-audit-01", "bridge-usage-consent-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-first-play-camera",
+      "shard": "bridge-01",
+      "keys": [
+        "site A camera",
+        "normal aim comparison",
+        "round-start inactivity"
+      ],
+      "record_ids": [
+        "cs16-first-play-camera-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-adaptive-v2-headroom",
+      "shard": "bridge-01",
+      "keys": [
+        "cs16-adaptive-v2-pass-02",
+        "isolated practice",
+        "fit distance collisions"
+      ],
+      "record_ids": [
+        "cs16-adaptive-v2-headroom-04"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-adaptive-v2-acquisition",
+      "shard": "bridge-01",
+      "keys": [
+        "cs16-adaptive-v2-pass-01",
+        "repaired-controller approach v2",
+        "distinct eligible approach"
+      ],
+      "record_ids": [
+        "cs16-adaptive-v2-acquisition-03"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-approach-acquisition",
+      "shard": "bridge-01",
+      "keys": [
+        "cs16-approach-v2",
+        "24 seeded starts",
+        "independent damage witness"
+      ],
+      "record_ids": [
+        "cs16-approach-acquisition-02"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "reflexvision-detached-capture",
+      "shard": "bridge-01",
+      "keys": [
+        "detached preview",
+        "minimized Studio",
+        "detector fps"
+      ],
+      "record_ids": [
+        "reflexvision-detached-capture-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "game-ai-engine-sources",
+      "shard": "bridge-01",
+      "keys": [
+        "gameplay",
+        "yapb",
+        "amx mod x",
+        "typed delegation"
+      ],
+      "record_ids": [
+        "game-ai-engine-sources-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "game-ai-learning-sources",
+      "shard": "bridge-01",
+      "keys": [
+        "game-autoresearch",
+        "frozen evaluation",
+        "approach scorer"
+      ],
+      "record_ids": [
+        "game-ai-learning-sources-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "game-ai-vision-sources",
+      "shard": "bridge-01",
+      "keys": [
+        "firefly",
+        "vision recency",
+        "capture generations"
+      ],
+      "record_ids": [
+        "game-ai-vision-sources-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "observer-alternatives",
+      "shard": "bridge-01",
+      "keys": [
+        "docs/CODEX-INTEGRATION.md",
+        "rollback",
+        "tools/Invoke-DevObserver.ps1"
+      ],
+      "record_ids": [
+        "build-from-target-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "observer-pin",
+      "shard": "bridge-01",
+      "keys": [
+        "docs/CODEX-INTEGRATION.md",
+        "observer",
+        "provenance",
+        "src/bin/reflex-observer.rs",
+        "tools/Invoke-DevObserver.ps1"
+      ],
+      "record_ids": [
+        "observer-pin-01",
+        "observer-pin-02"
+      ]
+    },
+    {
+      "component": "mcp",
+      "topic": "revision-guard",
+      "shard": "mcp-01",
+      "keys": [
+        "docs/CODEX-INTEGRATION.md",
+        "tools/ReflexCore-DevGuard.ps1",
+        "tools/ReflexCore-Mcp.ps1",
+        "worktree"
+      ],
+      "record_ids": [
+        "scope-fix-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "composition-timing",
+      "shard": "universal-01",
+      "keys": [
+        "docs/BENCHMARKS.md",
+        "latency",
+        "src/skill_registry/composition.rs"
+      ],
+      "record_ids": [
+        "composition-files-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "phase-c-qualification",
+      "shard": "universal-01",
+      "keys": [
+        "composition",
+        "continuation",
+        "docs/UNIVERSAL-SKILL-RUNTIME.md",
+        "milestone",
+        "src/skill_registry/composition.rs",
+        "tasks/Test-Handoff.ps1"
+      ],
+      "record_ids": [
+        "phase-c-close"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "phase-c-queue",
+      "shard": "universal-01",
+      "keys": [
+        "approval",
+        "RC-AUD-024",
+        "docs/QUEUE.md",
+        "docs/UNIVERSAL-SKILL-RUNTIME.md",
+        "src/skill_registry/composition.rs",
+        "tasks/Test-Handoff.ps1",
+        "tools/ReflexCore-ExtensionRename.cs",
+        "tools/ReflexCore-Queue.cs"
+      ],
+      "record_ids": [
+        "phase-c-queue-01",
+        "phase-c-copy-check-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "verified-artifact",
+      "shard": "universal-01",
+      "keys": [
+        "artifact.verify_saved_text",
+        "docs/COGNITIVE-RUNTIME.md",
+        "readback",
+        "src/skill_registry/composition.rs",
+        "src/skill_registry/saved_text.rs"
+      ],
+      "record_ids": [
+        "verified-copy-contract-01",
+        "verified-copy-contract-02"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "integration-checkpoint",
+      "shard": "bridge-01",
+      "keys": [
+        "continuation",
+        "docs/INTEGRATION.md",
+        "docs/ROADMAP.md",
+        "milestone",
+        "queue",
+        "tools/ReflexCore-Mcp.cs"
+      ],
+      "record_ids": [
+        "integration-policy-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "overlay-startup",
+      "shard": "bridge-01",
+      "keys": [
+        "startup",
+        "fix/overlay-input-startup",
+        "819ac84",
+        "tools/Start-ReflexCore-TrayHidden.vbs",
+        "companion3d/companion.gd"
+      ],
+      "record_ids": [
+        "overlay-port-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "build-provenance",
+      "shard": "bridge-01",
+      "keys": [
+        "provenance",
+        "tools/Measure-DevBuild.ps1"
+      ],
+      "record_ids": [
+        "provenance-collation-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "discovery-encoding",
+      "shard": "universal-01",
+      "keys": [
+        "descriptor",
+        "src/skill_registry/discovery.rs",
+        "tasks/Test-SkillDiscovery.ps1"
+      ],
+      "record_ids": [
+        "discovery-utf8-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "notepad-foreground",
+      "shard": "universal-01",
+      "keys": [
+        "foreground",
+        "notepad",
+        "tools/ReflexCore-VisionHost.cs"
+      ],
+      "record_ids": [
+        "notepad-grant-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "companion-gesture",
+      "shard": "bridge-01",
+      "keys": [
+        "companion",
+        "overlay",
+        "tools/ReflexCore-CompanionHost.cs",
+        "companion3d/companion.gd"
+      ],
+      "record_ids": [
+        "companion-gesture-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "shared-control-teardown",
+      "shard": "bridge-01",
+      "keys": [
+        "shared-control",
+        "RC-AUD-033",
+        "tools/ReflexCore-PracticeTarget.cs",
+        "tools/ReflexCore-SharedControl.cs",
+        "studio"
+      ],
+      "record_ids": [
+        "shared-control-teardown-01",
+        "shared-control-selection-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "notepad-cancel-wait",
+      "shard": "bridge-01",
+      "keys": [
+        "foreground",
+        "tools/ReflexCore-VisionHost.cs",
+        "cancellation"
+      ],
+      "record_ids": [
+        "notepad-cancel-wait-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "reflexvision-scoring",
+      "shard": "bridge-01",
+      "keys": [
+        "reflexvision",
+        "tools/score-reflexvision.mjs",
+        "tools/evaluate-reflexvision.py",
+        "benchmark"
+      ],
+      "record_ids": [
+        "reflexvision-scoring-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-playable-teammate",
+      "shard": "bridge-01",
+      "keys": ["teammate", "spectator", "Sandboxie", "combat"],
+      "record_ids": ["cs16-playable-teammate-probes-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "cs16-approach-learning",
+      "shard": "bridge-01",
+      "keys": ["cs16-approach-v1", "approach scorer", "policy gate"],
+      "record_ids": ["cs16-approach-candidate-01"]
+    },
+    {
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "shard": "bridge-01",
+      "keys": [
+        "window capture",
+        "tools/ReflexCore-ReflexVision.ps1",
+        "src/world/visual.rs",
+        "src/world/visual/evidence.rs",
+        "RVF1",
+        "occlusion",
+        "rendered-state discrepancy",
+        "Dev test preview readiness"
+      ],
+      "record_ids": [
+        "reflexvision-wgc-fixture-01",
+        "reflexvision-rendered-discrepancy-01",
+        "reflexvision-frame-evidence-01",
+        "reflexvision-dev-preview-readback-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "owned-lobby-policy",
+      "shard": "bridge-01",
+      "keys": [
+        "offline-game",
+        "cs16",
+        "feat/local-teammate-lobby",
+        "d4b46ef",
+        "games/cs16-practice/reflexcore_lobby_actor.inc"
+      ],
+      "record_ids": [
+        "owned-lobby-policy-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "composition-encoding",
+      "shard": "universal-01",
+      "keys": [
+        "notepad",
+        "unicode",
+        "src/skill_registry/composition.rs"
+      ],
+      "record_ids": [
+        "notepad-composition-unicode-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "protected-main",
+      "shard": "bridge-01",
+      "keys": [
+        "main",
+        "github",
+        "ruleset",
+        "docs/REPOSITORY-SECURITY.md"
+      ],
+      "record_ids": [
+        "protected-main-gates-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "lobby-actor-lifecycle",
+      "shard": "bridge-01",
+      "keys": [
+        "cs16.advance",
+        "games/cs16-practice/reflexcore_lobby_actor.inc",
+        "local teammate",
+        "actor ownership"
+      ],
+      "record_ids": [
+        "lobby-actor-lifecycle-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "windows-preview-qualification",
+      "shard": "bridge-01",
+      "keys": [
+        "docs/WINDOWS-DOWNLOADS.md",
+        "packaging/Build-WindowsRelease.ps1",
+        "release",
+        "companion qualification",
+        "RC-AUD-013",
+        "tools/ReflexCore-ReleaseInputs.ps1"
+      ],
+      "record_ids": [
+        "windows-preview-qualification-01",
+        "windows-preview-asset-pins-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "windows-preview-2",
+      "shard": "bridge-01",
+      "keys": [
+        "docs/WINDOWS-DOWNLOADS.md",
+        "packaging/Build-WindowsRelease.ps1",
+        "release",
+        "installer"
+      ],
+      "record_ids": [
+        "windows-preview-2-release-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "controlled-admission",
+      "shard": "universal-01",
+      "keys": [
+        "admission",
+        "explicit operator approval",
+        "src/skill_registry/admission.rs",
+        "docs/UNIVERSAL-SKILL-RUNTIME.md"
+      ],
+      "record_ids": [
+        "phase-d-controlled-admission-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "skill-experience",
+      "shard": "universal-01",
+      "keys": [
+        "skill memory",
+        "compatibility",
+        "src/flow/input.rs",
+        "src/agent_memory.rs",
+        "RC-AUD-028",
+        "src/skill_registry/experience.rs",
+        "docs/UNIVERSAL-SKILL-RUNTIME.md"
+      ],
+      "record_ids": [
+        "goal-flow-input-binding-01",
+        "phase-e-compatible-experience-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "skill-sdk",
+      "shard": "universal-01",
+      "keys": [
+        "skill sdk",
+        "package validation",
+        "docs/SKILL-SDK.md",
+        "src/skill_registry/sdk.rs",
+        "examples/skill-sdk.json"
+      ],
+      "record_ids": [
+        "phase-f-declarative-sdk-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-observation",
+      "shard": "universal-01",
+      "keys": [
+        "world state",
+        "observation foundation",
+        "docs/WORLD-STATE.md",
+        "src/world.rs"
+      ],
+      "record_ids": [
+        "world-observation-foundation-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-entity-tracking",
+      "shard": "universal-01",
+      "keys": [
+        "entity tracking",
+        "fixture generation",
+        "src/world/tracking.rs",
+        "docs/WORLD-STATE.md"
+      ],
+      "record_ids": [
+        "world-entity-tracking-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-reconciliation",
+      "shard": "universal-01",
+      "keys": [
+        "state reconciliation",
+        "predicate evidence",
+        "src/world/tracking/reconcile.rs",
+        "docs/WORLD-STATE.md"
+      ],
+      "record_ids": [
+        "world-state-reconciliation-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-planning",
+      "shard": "universal-01",
+      "keys": [
+        "state aware planning",
+        "goal preview",
+        "src/world/tracking/reconcile/planning.rs",
+        "docs/WORLD-STATE.md"
+      ],
+      "record_ids": [
+        "world-state-aware-planning-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "world-qualification",
+      "shard": "universal-01",
+      "keys": [
+        "world state qualification",
+        "authorization boundary",
+        "adaptive router checkpoint",
+        "docs/WORLD-STATE-QUALIFICATION.md"
+      ],
+      "record_ids": [
+        "world-state-qualification-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "cognitive-routing",
+      "shard": "universal-01",
+      "keys": [
+        "docs/COGNITIVE-ROUTER.md",
+        "src/world/tracking/reconcile/planning/router.rs",
+        "reflex-first"
+      ],
+      "record_ids": [
+        "cognitive-routing-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "focused-reasoning",
+      "shard": "universal-01",
+      "keys": [
+        "docs/FOCUSED-CASES.md",
+        "focused semantic qualification",
+        "semantic-qualification",
+        "54/54",
+        "Qwen 4B Boolean verdict"
+      ],
+      "record_ids": [
+        "focused-reasoning-gate-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "native-focused-transport",
+      "shard": "universal-01",
+      "keys": [
+        "native Ollama transport",
+        "Focus transport",
+        "src/neural_runtime/ollama.rs"
+      ],
+      "record_ids": [
+        "native-focused-transport-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "managed-neural-execution",
+      "shard": "universal-01",
+      "keys": [
+        "shared generation reservation",
+        "campaign accounting",
+        "docs/NEURAL-MANAGED-EXECUTION.md",
+        "src/neural_runtime/campaign.rs"
+      ],
+      "record_ids": [
+        "managed-neural-execution-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "task-recovery",
+      "shard": "bridge-01",
+      "keys": [
+        "RC-AUD-011",
+        "RC-AUD-012",
+        "tools/DevContinuation.ps1",
+        "SessionStart",
+        "compaction recovery",
+        "task checkpoint",
+        "src/dev_task.rs",
+        "snapshot-bound evidence"
+      ],
+      "record_ids": [
+        "cross-session-recovery-01",
+        "recovery-snapshot-pages-01",
+        "continuation-readiness-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "frozen-neural-evaluation",
+      "shard": "universal-01",
+      "keys": [
+        "frozen validation",
+        "evaluation receipt",
+        "src/neural_runtime/evaluation.rs"
+      ],
+      "record_ids": [
+        "frozen-neural-evaluation-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "model-console-lifecycle",
+      "shard": "universal-01",
+      "keys": [
+        "model lease ownership",
+        "load watch stop",
+        "tools/ReflexCore-Models.ps1"
+      ],
+      "record_ids": [
+        "model-console-ownership-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-native-queue",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "queue",
+        "ui/LivingQueue.cs"
+      ],
+      "record_ids": [
+        "studio-native-queue-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-shared-motion",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "ambient",
+        "ui/LivingMotion.cs"
+      ],
+      "record_ids": [
+        "studio-shared-motion-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-typed-skill-flow",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "composition",
+        "ui/LivingSkills.cs"
+      ],
+      "record_ids": [
+        "studio-typed-skill-flow-01"
+      ]
+    }
+  ]
+}

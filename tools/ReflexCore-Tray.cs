@@ -14,6 +14,10 @@ namespace ReflexCore.Bridge
 {
     public static class TrayHost
     {
+        public static void RecoverQueue(QueueStore queue)
+        {
+            queue.Recover(ReflexCore.Control.ExtensionRename.InspectPublishedText);
+        }
         public static void SelfTest(string root)
         {
             if(CompanionStateMachine.Resolve("Vision thinking")!=CompanionMood.Thinking ||
@@ -21,6 +25,13 @@ namespace ReflexCore.Bridge
                CompanionStateMachine.Resolve("Error")!=CompanionMood.Warning)
                 throw new InvalidOperationException("Companion state mapping failed.");
             WindowSurfaces.SelfTest();
+            int gesture;
+            bool middle;
+            if(!CompanionHost.ParseDragMarker("17:m",false,out gesture,out middle) || gesture!=17 || !middle ||
+                !CompanionHost.ParseDragMarker("18:p",true,out gesture,out middle) || gesture!=18 || middle ||
+                !CompanionHost.ParseDragMarker("19",true,out gesture,out middle) || gesture!=19 || !middle ||
+                CompanionHost.ParseDragMarker("7:x",false,out gesture,out middle))
+                throw new InvalidOperationException("Invalid companion drag marker contract.");
             if (!File.Exists(Path.Combine(root, "Cargo.toml")))
                 throw new Exception("Cargo.toml missing");
             if (!File.Exists(Path.Combine(root, "tools", "ReflexCore-Tray.cs")))
@@ -142,307 +153,6 @@ namespace ReflexCore.Bridge
                 if (hideTimer != null) hideTimer.Dispose();
             }
             base.Dispose(disposing);
-        }
-    }
-
-    // Host counters use the same Windows APIs as the diagnostics panel and zxcLagLab.
-    // NVIDIA sampling loads only the library supplied by the installed driver.
-    public sealed class ResourceCounters : IDisposable
-    {
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MemoryStatus
-        {
-            public uint Length, Load;
-            public ulong Total, Available, PageTotal, PageFree, VirtualTotal, VirtualFree, ExtendedFree;
-        }
-
-        public sealed class MemoryReading
-        {
-            public ulong UsedBytes { get; internal set; }
-            public ulong TotalBytes { get; internal set; }
-        }
-
-        public sealed class GpuReading
-        {
-            public string Name { get; internal set; }
-            public uint? UtilizationPercent { get; internal set; }
-            public ulong? UsedBytes { get; internal set; }
-            public ulong? TotalBytes { get; internal set; }
-            public ulong? SharedBytes { get; internal set; }
-        }
-
-        [DllImport("kernel32.dll")]
-        private static extern bool GetSystemTimes(out ulong idle, out ulong kernel, out ulong user);
-        [DllImport("kernel32.dll")]
-        private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
-        [DllImport("kernel32.dll")]
-        private static extern ushort GetActiveProcessorGroupCount();
-
-        private ulong previousIdle, previousTotal;
-        private NvmlReader gpu;
-        private WindowsGpuReader adapters;
-        public bool CpuIsProcessorGroup { get; private set; }
-
-        public ResourceCounters()
-        {
-            CpuIsProcessorGroup = GetActiveProcessorGroupCount() > 1;
-        }
-
-        public double? ReadCpuPercent()
-        {
-            ulong idle, kernel, user;
-            if (!GetSystemTimes(out idle, out kernel, out user)) return null;
-            ulong total = kernel + user;
-            double? cpu = null;
-            if (previousTotal != 0 && total > previousTotal && idle >= previousIdle)
-            {
-                double busy = 1.0 - (double)(idle - previousIdle) / (total - previousTotal);
-                cpu = 100 * Math.Min(1, Math.Max(0, busy));
-            }
-            previousIdle = idle;
-            previousTotal = total;
-            return cpu;
-        }
-
-        public MemoryReading ReadMemory()
-        {
-            var status = new MemoryStatus { Length = (uint)Marshal.SizeOf(typeof(MemoryStatus)) };
-            if (!GlobalMemoryStatusEx(ref status) || status.Total == 0 || status.Available > status.Total) return null;
-            return new MemoryReading { UsedBytes = status.Total - status.Available, TotalBytes = status.Total };
-        }
-
-        // Call ReadGpu and Dispose serially on a worker thread. GPU values refer to adapter 0.
-        public GpuReading ReadGpu()
-        {
-            if (gpu == null) gpu = new NvmlReader();
-            return gpu.Read();
-        }
-
-        public GpuReading[] ReadAdapters()
-        {
-            if (adapters == null) adapters = new WindowsGpuReader();
-            var readings = adapters.Read();
-            if (readings.Length != 0) return readings;
-            var fallback = ReadGpu();
-            if (fallback == null || (!fallback.UtilizationPercent.HasValue && !fallback.TotalBytes.HasValue))
-                return readings;
-            fallback.Name = "NVIDIA";
-            return new[] {fallback};
-        }
-
-        private sealed class WindowsGpuReader
-        {
-            [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
-            private struct AdapterDescription
-            {
-                [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string Name;
-                public uint Vendor, Device, Subsystem, Revision;
-                public UIntPtr DedicatedVideo, DedicatedSystem, SharedSystem;
-                public uint LuidLow, LuidHigh, Flags;
-            }
-            [DllImport("dxgi.dll")]
-            private static extern int CreateDXGIFactory1(ref Guid iid, out IntPtr factory);
-            [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-            private delegate int EnumAdapter(IntPtr factory, uint index, out IntPtr adapter);
-            [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-            private delegate int DescribeAdapter(IntPtr adapter, out AdapterDescription description);
-
-            private readonly Dictionary<string,AdapterDescription> devices =
-                new Dictionary<string,AdapterDescription>(StringComparer.OrdinalIgnoreCase);
-            private static readonly Regex Instance = new Regex(
-                @"(luid_0x[0-9a-f]{8}_0x[0-9a-f]{8})_phys_[0-9]+(?:_eng_[0-9]+)?",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-            private static T Method<T>(IntPtr instance, int slot) where T : class
-            {
-                IntPtr pointer = Marshal.ReadIntPtr(Marshal.ReadIntPtr(instance),slot * IntPtr.Size);
-                return Marshal.GetDelegateForFunctionPointer(pointer,typeof(T)) as T;
-            }
-
-            internal WindowsGpuReader()
-            {
-                var iid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
-                IntPtr factory;
-                if (CreateDXGIFactory1(ref iid,out factory) < 0) return;
-                try
-                {
-                    var enumerate = Method<EnumAdapter>(factory,12);
-                    for (uint index=0; index<32; index++)
-                    {
-                        IntPtr adapter;
-                        if (enumerate(factory,index,out adapter)<0) break;
-                        try
-                        {
-                            AdapterDescription value;
-                            if (Method<DescribeAdapter>(adapter,10)(adapter,out value)<0 || (value.Flags&2)!=0) continue;
-                            string key=String.Format(CultureInfo.InvariantCulture,"luid_0x{0:X8}_0x{1:X8}",value.LuidHigh,value.LuidLow);
-                            devices[key]=value;
-                        }
-                        finally { Marshal.Release(adapter); }
-                    }
-                }
-                finally { Marshal.Release(factory); }
-            }
-
-            internal GpuReading[] Read()
-            {
-                var result = new Dictionary<string,GpuReading>(StringComparer.OrdinalIgnoreCase);
-                foreach (var device in devices)
-                {
-                    var info=device.Value;
-                    string name=info.Name.Replace("GeForce ","").Replace("(TM)","").Replace(" Graphics","").Replace("  "," ").Trim();
-                    if (name.Length>23) name=name.Substring(0,23);
-                    result.Add(device.Key,new GpuReading {Name=name,TotalBytes=info.DedicatedVideo.ToUInt64()});
-                }
-                if (result.Count==0) return new GpuReading[0];
-                Query("GPUAdapterMemory","Name,DedicatedUsage,SharedUsage",row =>
-                {
-                    Match match=Instance.Match((string)row["Name"]);
-                    GpuReading adapter;
-                    if (!match.Success || !result.TryGetValue(match.Groups[1].Value,out adapter)) return;
-                    adapter.UsedBytes=(adapter.UsedBytes??0)+Convert.ToUInt64(row["DedicatedUsage"]);
-                    adapter.SharedBytes=(adapter.SharedBytes??0)+Convert.ToUInt64(row["SharedUsage"]);
-                });
-                // The busiest physical engine represents adapter utilization. Processes on
-                // the same engine contribute to that engine's utilization, not other engines.
-                var engines=new Dictionary<string,ulong>(StringComparer.OrdinalIgnoreCase);
-                Query("GPUEngine","Name,UtilizationPercentage",row =>
-                {
-                    Match match=Instance.Match((string)row["Name"]);
-                    if (!match.Success || !result.ContainsKey(match.Groups[1].Value)) return;
-                    ulong busy;
-                    engines.TryGetValue(match.Value,out busy);
-                    engines[match.Value]=Math.Min(100UL,busy+Convert.ToUInt64(row["UtilizationPercentage"]));
-                });
-                foreach (var engine in engines)
-                {
-                    var adapter=result[Instance.Match(engine.Key).Groups[1].Value];
-                    adapter.UtilizationPercent=Math.Max(adapter.UtilizationPercent??0,(uint)engine.Value);
-                }
-                var readings=new GpuReading[result.Count];
-                result.Values.CopyTo(readings,0);
-                Array.Sort(readings,(a,b)=>Nullable.Compare(b.TotalBytes,a.TotalBytes));
-                return readings;
-            }
-
-            private static void Query(string counter,string columns,Action<ManagementBaseObject> handle)
-            {
-                try
-                {
-                    using (var query=new ManagementObjectSearcher("SELECT "+columns+
-                        " FROM Win32_PerfFormattedData_GPUPerformanceCounters_"+counter))
-                    using (var rows=query.Get())
-                    {
-                        foreach (ManagementBaseObject row in rows)
-                            using (row) { handle(row); }
-                    }
-                }
-                catch (ManagementException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-        }
-
-        public void Dispose()
-        {
-            if (gpu != null) gpu.Dispose();
-        }
-
-        private sealed class NvmlReader : IDisposable
-        {
-            [StructLayout(LayoutKind.Sequential)]
-            private struct Utilization
-            {
-                public uint Gpu, Memory;
-            }
-            [StructLayout(LayoutKind.Sequential)]
-            private struct Memory
-            {
-                public ulong Total, Free, Used;
-            }
-            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-            private delegate int Simple();
-            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-            private delegate int GetDevice(uint index, out IntPtr device);
-            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-            private delegate int GetUtilization(IntPtr device, out Utilization value);
-            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-            private delegate int GetMemory(IntPtr device, out Memory value);
-            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-            private static extern IntPtr LoadLibraryExW(string path, IntPtr reserved, uint flags);
-            [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
-            private static extern IntPtr GetProcAddress(IntPtr module, string name);
-            [DllImport("kernel32.dll")]
-            private static extern bool FreeLibrary(IntPtr module);
-
-            private const uint SearchDllDirectory = 0x100;
-            private const uint SearchSystem32 = 0x800;
-            private IntPtr module, device;
-            private Simple shutdown;
-            private GetUtilization utilization;
-            private GetMemory memory;
-            private bool initialized;
-
-            internal NvmlReader()
-            {
-                try
-                {
-                    var paths = new[] {
-                        Path.Combine(Environment.SystemDirectory, "nvml.dll"),
-                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NVIDIA Corporation", "NVSMI", "nvml.dll")
-                    };
-                    foreach (string path in paths)
-                    {
-                        if (!Path.IsPathRooted(path) || !File.Exists(path)) continue;
-                        module = LoadLibraryExW(path, IntPtr.Zero, SearchDllDirectory | SearchSystem32);
-                        if (module != IntPtr.Zero) break;
-                    }
-                    if (module == IntPtr.Zero) return;
-
-                    var init = Export<Simple>("nvmlInit_v2");
-                    shutdown = Export<Simple>("nvmlShutdown");
-                    var handle = Export<GetDevice>("nvmlDeviceGetHandleByIndex_v2");
-                    utilization = Export<GetUtilization>("nvmlDeviceGetUtilizationRates");
-                    memory = Export<GetMemory>("nvmlDeviceGetMemoryInfo");
-                    if (init == null || shutdown == null || handle == null || (utilization == null && memory == null)) return;
-                    initialized = init() == 0;
-                    if (initialized && handle(0, out device) != 0) device = IntPtr.Zero;
-                }
-                finally
-                {
-                    if (device == IntPtr.Zero) Dispose();
-                }
-            }
-
-            private T Export<T>(string name) where T : class
-            {
-                IntPtr address = GetProcAddress(module, name);
-                return address == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer(address, typeof(T)) as T;
-            }
-
-            internal GpuReading Read()
-            {
-                var reading = new GpuReading();
-                if (device == IntPtr.Zero) return reading;
-                Utilization busy;
-                if (utilization != null && utilization(device, out busy) == 0 && busy.Gpu <= 100)
-                    reading.UtilizationPercent = busy.Gpu;
-                Memory ram;
-                if (memory != null && memory(device, out ram) == 0 && ram.Total > 0 && ram.Used <= ram.Total)
-                {
-                    reading.TotalBytes = ram.Total;
-                    reading.UsedBytes = ram.Used;
-                }
-                return reading;
-            }
-
-            public void Dispose()
-            {
-                if (initialized) shutdown();
-                if (module != IntPtr.Zero) FreeLibrary(module);
-                initialized = false;
-                module = IntPtr.Zero;
-                device = IntPtr.Zero;
-            }
         }
     }
 
@@ -658,7 +368,7 @@ namespace ReflexCore.Bridge
         private readonly string pending;
         private readonly string running;
         private readonly string statusPath;
-        private readonly string controlPath;
+        private readonly SupervisorEndpoint supervisor;
         private readonly NotifyIcon icon;
         private readonly SilentToast toast;
         private readonly ActivityHud hud;
@@ -679,6 +389,7 @@ namespace ReflexCore.Bridge
         private readonly System.Windows.Forms.Timer tick;
         private Process active;
         private string activeJob;
+        private EditorAttempt activeEditor;
         private readonly QueueStore queue;
         private bool cooperativeOnly;
         private bool cancelled, forceStopStarted, stopTimedOut;
@@ -687,16 +398,23 @@ namespace ReflexCore.Bridge
         private bool hotkeyRegistered, emergencyHotkeyRegistered;
         private bool exiting, exitAfterWorker;
         private DateTime shutdownUntil, lastEmergencyStopUtc;
+        private SupervisorEndpoint.Target closingStudio;
         private bool shutdownRestart;
         internal bool RestartRequested {get;private set;}
         private string currentState;
         private int lastPending = -1;
+        private int currentCode = -1;
+        private bool statusDirty = true;
+        private string pollIssue = "none", lastIssue = "none", lastIssueAt = "", statusDelayAt = "";
+        private int publishFailures, retryTicks;
         private readonly DateTime sessionStartedUtc;
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
         [DllImport("user32.dll")]
         private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+        [DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(int processId);
 
         private readonly bool isolated;
         public TrayWindow(string rootPath,bool isolated=false)
@@ -707,10 +425,9 @@ namespace ReflexCore.Bridge
             pending = Path.Combine(bridge, "pending");
             running = Path.Combine(bridge, "running");
             statusPath = Path.Combine(bridge, "status.json");
-            controlPath = Path.Combine(bridge, "control.txt");
             Directory.CreateDirectory(pending);
             Directory.CreateDirectory(running);
-            queue=new QueueStore(root);queue.Recover();
+            queue=new QueueStore(root);TrayHost.RecoverQueue(queue);
             sessionStartedUtc = DateTime.UtcNow;
             activityPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ReflexCore", "runtime", "activity.json");
@@ -734,10 +451,18 @@ namespace ReflexCore.Bridge
             hudMenu.Click += delegate { ToggleHud(); };
             menu.Items.Add(hudMenu);
             menu.Items.Add("Open Studio", null, delegate(object s, EventArgs e) {
+                string native = Path.Combine(root, "ui", "bin", "Release", "net48", "ReflexCore.StudioHost.exe");
+                if (File.Exists(native))
+                {
+                    using (Process.Start(new ProcessStartInfo(native, "\"" + root.TrimEnd(Path.DirectorySeparatorChar) + "\"")
+                        { WorkingDirectory=root, UseShellExecute=false })) { }
+                    return;
+                }
                 string center = Path.Combine(root, "tools", "ReflexCore-ControlCenter.ps1");
                 string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
                 Process.Start(new ProcessStartInfo { FileName=ps, Arguments="-NoProfile -ExecutionPolicy Bypass -File \"" + center + "\"",WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true });
             });
+            menu.Items.Add("Open Shelf", null, delegate { OpenShelf(); });
             if(!isolated)
             {
                 hud.ConfigureClassicWidget();
@@ -795,7 +520,7 @@ namespace ReflexCore.Bridge
             menu.Items.Add("Stop task · Ctrl+Alt+P", null, delegate(object s, EventArgs e) { StopJob(); });
             var toolsMenu=new ToolStripMenuItem("More");
             toolsMenu.DropDown.Renderer=menuRenderer;
-            toolsMenu.DropDownItems.Add("Run next pending job", null, delegate(object s, EventArgs e) { StartPending(true); });
+            toolsMenu.DropDownItems.Add("Run next eligible job", null, delegate(object s, EventArgs e) { StartPending(true); });
             toolsMenu.DropDownItems.Add("Stop all · Reflex + Ollama", null, delegate(object s, EventArgs e) {
                 // Immediate local signal for Shared Control, then async unload local Ollama models.
                 try{
@@ -852,17 +577,39 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             hotkeyRegistered = !isolated && RegisterHotKey(hwnd, HotkeyId, 0x4003u, 0x50u); // ALT+CTRL+NOREPEAT, P
             if(!isolated)RegisterHotKey(hwnd,7814,0x4003u,0x48u); // Ctrl+Alt+H
             emergencyHotkeyRegistered = !isolated && RegisterHotKey(hwnd, 7815, 0x4003u, 0x79u);
-            WriteStatus(-1);
+            supervisor = new SupervisorEndpoint(root, SupervisorRole.Tray);
+            PublishStatus();
             if(!isolated)SetHudVisible(companionHost.ClassicPreferred);
 
             tick = new System.Windows.Forms.Timer();
             tick.Interval = 450;
-            tick.Tick += delegate(object sender, EventArgs args) {
-                try { if(!CheckShutdown()){Pump(); if(!exiting)PollActivity();} }
-                catch (Exception) { SetState("error", -1, "Bridge error; check local files"); }
-            };
+            tick.Tick += delegate { PollBridge(); };
             if(!isolated)tick.Start();
-            if (!isolated && !hotkeyRegistered) toast.Display("Ctrl+Alt+P unavailable; use tray Stop");
+            if (!hotkeyRegistered) Notify("Ctrl+Alt+P unavailable; use tray Stop");
+        }
+
+        private void OpenShelf()
+        {
+            try
+            {
+                var owner = SupervisorEndpoint.Resolve(root, SupervisorRole.Studio);
+                if (owner != null)
+                {
+                    if (!owner.Request(SupervisorCommand.Shelf)) Notify("Reopen Studio to use Shelf");
+                    return;
+                }
+                string native = Path.Combine(root, "ui", "bin", "Release", "net48", "ReflexCore.StudioHost.exe");
+                if (!isolated && File.Exists(native))
+                {
+                    using (Process.Start(new ProcessStartInfo(native, "\"" + root.TrimEnd(Path.DirectorySeparatorChar) + "\" Shelf")
+                        { WorkingDirectory=root, UseShellExecute=false })) { }
+                    return;
+                }
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Notify("Shelf needs the installed Studio host");
         }
 
         protected override void SetVisibleCore(bool value)
@@ -905,29 +652,91 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             return Directory.GetFiles(pending, "*.job").Length;
         }
 
-        private void WriteStatus(int code)
+        private void PollBridge()
         {
-            // Privacy: status has no names, selectors, command lines or UI values.
-            string json = "{\"schema\":\"reflexcore.bridge.v1\",\"state\":\"" + currentState +
-                "\",\"at_utc\":\"" + TimeUtc() + "\",\"exit_code\":" + code.ToString() +
-                ",\"pending\":" + PendingCount().ToString() +
-                ",\"hotkey_registered\":" + (hotkeyRegistered ? "true" : "false") + "}";
-            File.WriteAllText(statusPath, json);
+            string phase = "shutdown";
+            try
+            {
+                if (CheckShutdown()) return;
+                phase = "queue";
+                Pump();
+                if (exiting) return;
+                phase = "activity";
+                PollActivity();
+                SetIssue("none");
+            }
+            catch (Exception) { SetIssue(phase); }
+            finally { if (!exiting) PublishStatus(); }
+        }
+
+        private void SetIssue(string issue)
+        {
+            if (pollIssue == issue) return;
+            pollIssue = issue;
+            statusDirty = true;
+            if (issue == "none") return;
+            lastIssue = issue;
+            lastIssueAt = TimeUtc();
+            if (issue == "queue") Notify("Queue check failed. Retrying automatically.");
+            else if (issue == "shutdown") Notify("Could not confirm Studio shutdown");
+        }
+
+        // Status is an observation. A busy reader must never abort a launched worker,
+        // change its result, or cause another write inside an exception handler.
+        private void PublishStatus()
+        {
+            if (!statusDirty) return;
+            if (retryTicks > 0) { retryTicks--; return; }
+            try
+            {
+                string count;
+                try { count = PendingCount().ToString(CultureInfo.InvariantCulture); }
+                catch (IOException) { count = "null"; SetIssue("queue"); }
+                catch (UnauthorizedAccessException) { count = "null"; SetIssue("queue"); }
+                string json = "{\"schema\":\"reflexcore.bridge.v1\",\"state\":\"" + currentState +
+                    "\",\"at_utc\":\"" + TimeUtc() + "\",\"exit_code\":" + currentCode.ToString(CultureInfo.InvariantCulture) +
+                    ",\"pending\":" + count + ",\"owner\":\"" + supervisor.Generation.ToString("N") +
+                    "\",\"issue\":\"" + pollIssue + "\",\"last_issue\":\"" + lastIssue +
+                    "\",\"last_issue_at\":\"" + lastIssueAt + "\",\"status_delay_at\":\"" + statusDelayAt +
+                    "\",\"hotkey_registered\":" + (hotkeyRegistered ? "true" : "false") + "}";
+                SupervisorEndpoint.Publish(statusPath, json);
+                statusDirty = false;
+                publishFailures = 0;
+            }
+            catch (Exception)
+            {
+                if (publishFailures == 0) statusDelayAt = TimeUtc();
+                if (publishFailures == 2) Notify("Tray status delayed. Check the queue in Studio.");
+                publishFailures = Math.Min(3, publishFailures + 1);
+                retryTicks = publishFailures == 1 ? 0 : publishFailures == 2 ? 2 : 10;
+            }
+        }
+
+        private void Notify(string message)
+        {
+            if (isolated || String.IsNullOrEmpty(message)) return;
+            try { toast.Display(message); }
+            catch (Exception) { if (pollIssue == "none") SetIssue("activity"); }
         }
 
         private void SetState(string state, int code, string notification)
         {
             currentState = state;
-            icon.Text = "ReflexCore | " + state;
-            statusMenu.Text = "Status: " + state;
-            if (state == "running") icon.Icon = SystemIcons.Application;
-            else if (state == "failed" || state == "error") icon.Icon = SystemIcons.Error;
-            else if (state == "stopped") icon.Icon = SystemIcons.Warning;
-            else icon.Icon = SystemIcons.Information;
-            WriteStatus(code);
-            string dragon = Path.Combine(root,"assets","reflexcore.ico");
-            if(File.Exists(dragon)) { try { icon.Icon = new Icon(dragon); } catch(Exception) {} }
-            if (!isolated && notification != null && notification.Length > 0) toast.Display(notification);
+            currentCode = code;
+            statusDirty = true;
+            try
+            {
+                icon.Text = "ReflexCore | " + state;
+                statusMenu.Text = "Status: " + state;
+                if (state == "running") icon.Icon = SystemIcons.Application;
+                else if (state == "failed" || state == "error") icon.Icon = SystemIcons.Error;
+                else if (state == "stopped") icon.Icon = SystemIcons.Warning;
+                else icon.Icon = SystemIcons.Information;
+                string dragon = Path.Combine(root,"assets","reflexcore.ico");
+                if (File.Exists(dragon)) icon.Icon = new Icon(dragon);
+            }
+            catch (Exception) { if (pollIssue == "none") SetIssue("activity"); }
+            Notify(notification);
         }
 
         // Never render raw strings from another process into the UI.
@@ -1082,7 +891,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             return jobs;
         }
 
-        private void StartPending(bool approvedByUser)
+        private void StartPending(bool manualRun)
         {
             if (active != null) return;
             foreach (string path in Jobs())
@@ -1097,8 +906,15 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     if (lines.Length != 2) throw new Exception("Invalid job manifest");
                     bool auto = lines[0] == "RUN";
                     if(!auto && lines[0]!="REVIEW")throw new InvalidDataException("Invalid queue mode");
-                    if (!approvedByUser && !queue.Requested(path,"approve") && (!auto || File.GetCreationTimeUtc(path) < sessionStartedUtc)) continue;
                     string name = lines[1];
+                    bool reviewed=queue.Requested(path,"approve");
+                    // Run next may resume an older RUN job. It never grants a missing review.
+                    if(!auto && !reviewed)continue;
+                    if(auto && !manualRun && !reviewed && File.GetCreationTimeUtc(path)<sessionStartedUtc)continue;
+                    if(String.Equals(name,"compose-text.ps1",StringComparison.OrdinalIgnoreCase) &&
+                        (name!="compose-text.ps1" || auto || !reviewed))continue;
+                    if(String.Equals(name,"verify-handoff.ps1",StringComparison.OrdinalIgnoreCase) &&
+                        (name!="verify-handoff.ps1" || !reviewed))continue;
                     if (!Regex.IsMatch(name, @"^[a-zA-Z0-9_-]{1,70}\.ps1$"))
                         throw new Exception("Invalid task name");
                     string tasks = Path.Combine(root, "tasks");
@@ -1122,7 +938,10 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     if(!Regex.IsMatch(file,@"\A[a-zA-Z0-9_-]{1,100}\.job\z"))throw new InvalidDataException("Invalid job filename");
                     psi.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""
                         +Path.Combine(root,"tools","ReflexCore-QueuedWorker.ps1")+"\" -Manifest "+file;
+                    psi.EnvironmentVariables["REFLEXCORE_CLAIM_SCRIPT"]=name;
+                    psi.EnvironmentVariables.Remove("REFLEXCORE_HANDOFF_APPROVAL");
                     if(name=="verify-handoff.ps1"){
+                        psi.EnvironmentVariables["REFLEXCORE_HANDOFF_APPROVAL"]=queue.ClaimHandoff(moved);
                         var epoch=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
                         var submitted=DateTime.ParseExact(file.Substring(0,17),"yyyyMMddHHmmssfff",
                             System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal|System.Globalization.DateTimeStyles.AdjustToUniversal);
@@ -1130,6 +949,9 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                         psi.EnvironmentVariables["REFLEX_HANDOFF_LAUNCH_US"]=((DateTime.UtcNow-epoch).Ticks/10).ToString();
                     }
                     psi.WorkingDirectory = root;
+                    activeEditor=name=="compose-text.ps1"?queue.ClaimComposition(moved):EditorAttempt.ForScript(name);
+                    psi.EnvironmentVariables.Remove("REFLEXCORE_EDITOR_RUN");
+                    if(activeEditor!=null)psi.EnvironmentVariables["REFLEXCORE_EDITOR_RUN"]=activeEditor.RunId;
                     psi.UseShellExecute = false;
                     psi.CreateNoWindow = true;
                     psi.WindowStyle = ProcessWindowStyle.Hidden;
@@ -1140,6 +962,9 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     active.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { /* Discard private output. */ };
                     active.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { /* Discard private output. */ };
                     if (!active.Start()) throw new Exception("Task process could not start");
+                    // Windows can transfer the caller's foreground permission to this worker only.
+                    // The editor still has to observe its exact document in the foreground.
+                    if(name=="notepad-save.ps1" || name=="notepad-visual.ps1" || (activeEditor!=null && activeEditor.Composition!=null && activeEditor.Composition.editor=="notepad"))AllowSetForegroundWindow(active.Id);
                     active.BeginOutputReadLine();
                     active.BeginErrorReadLine();
                     SetState("running", -1, "Agent started (Ctrl+Alt+P stops)");
@@ -1149,6 +974,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                 {
                     if(activeJob!=null)queue.Finish(activeJob,"failed");
                     activeJob = null;
+                    activeEditor = null;
                     if (active != null)
                     {
                         try
@@ -1170,12 +996,15 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
         {
             if (active == null)
             {
-                toast.Display("No supervised job running");
+                Notify("No supervised job running");
                 return;
             }
-            if(active.HasExited)return;
             if(cancelled)return;
-            queue.Request(QueueStore.IdOf(activeJob),"cancel");
+            if(!queue.Request(QueueStore.IdOf(activeJob),"cancel"))
+            {
+                Notify("Cancellation was not recorded");
+                return;
+            }
             cancelled = true;
             // Notepad can share a Windows process with private tabs. Its worker stops cooperatively.
             stopDeadline = DateTime.UtcNow.AddMilliseconds(cooperativeOnly ? 30000 : 900);
@@ -1231,50 +1060,31 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                 lastEmergencyStopUtc = stopAt;
                 StopAllJobs();
             }
-            queue.CancelPending();
-            if (File.Exists(controlPath))
+            if (supervisor.Consume(SupervisorCommand.Stop)) StopJob();
+            if (supervisor.Consume(SupervisorCommand.Exit))
             {
-                string claimed=controlPath+"."+Guid.NewGuid().ToString("N")+".claimed";
-                try { File.Move(controlPath,claimed); }
-                catch(IOException) { return; }
-                string action;
-                try { action=File.ReadAllText(claimed).Trim().ToLowerInvariant(); }
-                finally { File.Delete(claimed); }
-                if (action == "stop") StopJob();
-                if (action == "stop-all") StopAllJobs();
-                if (action == "exit") { RequestShutdown(false); return; }
-                if (action == "restart") { RequestShutdown(true); return; }
+                RequestShutdown(false);
+                return;
             }
+            queue.CancelPending();
             if (active != null)
             {
                 if(!active.HasExited && !cancelled && queue.Requested(activeJob,"cancel"))StopJob();
+                if(cancelled && !active.HasExited && !queue.Requested(activeJob,"cancel"))
+                    queue.Request(QueueStore.IdOf(activeJob),"cancel");
                 PollStop();
                 if (active.HasExited)
                 {
                     int code = active.ExitCode;
                     if(stopHelper!=null){stopHelper.Dispose();stopHelper=null;}
-                    active.Dispose();
-                    active = null;
                     bool verified=false;
                     string terminal=code==0?"completed":"failed";
-                    if(activeJob!=null){
-                        TaskReceipt receipt=queue.ReadWorkerReceipt(activeJob);
-                        verified=code==0 && receipt!=null && receipt.outcome=="verified" && receipt.verification=="verified";
-                        cancelled=cancelled || (code!=0 && queue.Requested(activeJob,"cancel"));
-                        terminal=verified?"completed":cancelled?"cancelled":code==0?"completed":"failed";
-                        if(!verified && cancelled && (receipt==null || receipt.outcome!="cancelled")){
-                            string id=QueueStore.IdOf(activeJob);
-                            receipt=new TaskReceipt {
-                                schema="reflexcore.task.receipt.v1",task_id=id,run_id=id,stage="queue",outcome="cancelled",
-                                verification=code==2&&!forceStopStarted?"not_confirmed":"unknown",
-                                reason=forceStopStarted||stopTimedOut?"cleanup_unconfirmed":code==2?"operator_cancelled":"cancelled_effect_unknown"
-                            };
-                        } else if(!verified && !cancelled && receipt!=null) {
-                            if(receipt.outcome=="unverified" || receipt.outcome=="partial")terminal="completed";
-                            else if(receipt.outcome=="verified" || receipt.outcome=="cancelled")receipt=null;
-                        }
-                        queue.Finish(activeJob,terminal,receipt);
-                    }
+                    if(activeJob!=null)
+                        terminal=queue.FinishWorker(activeJob,activeEditor,code,cancelled,forceStopStarted||stopTimedOut,out verified);
+                    if(terminal==null)return; // A concurrent queue decision owns the lock. Retry on the next tick.
+                    active.Dispose();
+                    active=null;
+                    activeEditor=null;
                     activeJob = null;
                     if (terminal=="cancelled") SetState("stopped", -1, "Agent stopped; see the task receipt");
                     else if (terminal=="completed") SetState("completed", code, verified?"Agent result verified":"Agent finished without verification");
@@ -1287,49 +1097,48 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             if (count != lastPending)
             {
                 if (!isolated && count > lastPending && count > 0 && lastPending >= 0)
-                    toast.Display("New local task queued");
+                    Notify("New local task queued");
                 lastPending = count;
-                WriteStatus(currentState == "completed" ? 0 : -1);
+                statusDirty = true;
             }
             StartPending(false);
         }
 
-        private static bool StudioRunning()
-        {
-            try
-            {
-                using(var mutex=Mutex.OpenExisting(@"Local\ReflexCoreControlCenter"))return true;
-            }
-            catch(WaitHandleCannotBeOpenedException){return false;}
-        }
         private void RequestShutdown(bool restartApplication)
         {
             if(exiting || shutdownUntil!=default(DateTime))return;
             shutdownRestart=restartApplication;
-            if(!StudioRunning())
+            closingStudio=SupervisorEndpoint.Resolve(root,SupervisorRole.Studio);
+            if(closingStudio==null)
             {
                 RestartRequested=shutdownRestart;
                 ExitTray();
                 return;
             }
-            File.WriteAllText(Path.Combine(bridge,"ui-lifecycle.txt"),"exit");
+            if(!closingStudio.Request(SupervisorCommand.Exit))
+            {
+                closingStudio=null;
+                Notify("Studio ownership changed. Try again.");
+                return;
+            }
             shutdownUntil=DateTime.UtcNow.AddSeconds(6);
         }
         private bool CheckShutdown()
         {
             if(shutdownUntil==default(DateTime))return false;
-            if(!StudioRunning())
+            if(!closingStudio.IsLive())
             {
                 RestartRequested=shutdownRestart;
                 shutdownUntil=default(DateTime);
+                closingStudio=null;
                 ExitTray();
             }
             else if(DateTime.UtcNow>=shutdownUntil)
             {
-                string request=Path.Combine(bridge,"ui-lifecycle.txt");
-                if(File.Exists(request))File.Delete(request);
+                closingStudio.WithdrawExit();
                 shutdownUntil=default(DateTime);
-                toast.Display("Studio did not close. Try again after closing its dialog.");
+                closingStudio=null;
+                Notify("Studio did not close. Try again after closing its dialog.");
             }
             return true;
         }
@@ -1363,6 +1172,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             if (disposing)
             {
                 if (tick != null) tick.Dispose();
+                if (supervisor != null) supervisor.Dispose();
             }
             base.Dispose(disposing);
         }

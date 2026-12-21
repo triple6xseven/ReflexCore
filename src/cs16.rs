@@ -8,8 +8,12 @@ use crate::{
 use serde_json::json;
 use std::path::Path;
 
+#[path = "cs16_learning.rs"]
+mod learning;
+
 pub(crate) fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
+        Some("learning") => learning::run(&args[1..]),
         Some("benchmark") => cs16_benchmark::run(args),
         Some("probe") => cs16_probe::run(args),
         Some("vision") => crate::vision::run(args),

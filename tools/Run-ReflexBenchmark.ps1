@@ -6,7 +6,10 @@ param(
     [ValidateRange(1,50)][int]$Runs=5,
     [ValidateRange(0,5)][int]$Warmups=1,
     [ValidateRange(15,180)][int]$TimeoutSeconds=90,
+    [ValidateSet(1,4,20,100)][int]$Actions=4,
+    [ValidateSet('disposable','session')][string]$Worker='disposable',
     [switch]$AllowVisibleUI,
+    [switch]$PassThru,
     [switch]$SelfTest
 )
 $ErrorActionPreference='Stop'
@@ -79,6 +82,10 @@ if($null -eq $flow -or $flow.schema -ne 'reflexcore.flow.v1' -or $flow.steps.Cou
 }
 $fixtureKey=('{0}:{1}:{2}' -f (Get-Hash $fixture),(Get-Hash $flowFixture),(Get-Hash $goalFixture))
 $fixtureHashBytes=[Text.Encoding]::UTF8.GetBytes($fixtureKey)
+if($Actions -ne 4){
+    $task="windows-uia-fixture-$Actions-actions-v1"
+    $fixtureHashBytes=[Text.Encoding]::UTF8.GetBytes("$fixtureKey/$Actions")
+}
 $sha=[Security.Cryptography.SHA256]::Create()
 try {$fixtureHash=([BitConverter]::ToString($sha.ComputeHash($fixtureHashBytes))).Replace('-','')}
 finally {$sha.Dispose()}
@@ -114,8 +121,10 @@ function Execute-One([int]$iteration,[bool]$warmup){
     $info=New-Object Diagnostics.ProcessStartInfo
     $info.FileName=$binary
     $info.Arguments='agent demo --execute'
+    if($Actions -ne 4){$info.Arguments="flow measure-fixture --execute $Actions"}
     $info.WorkingDirectory=$root
     $info.EnvironmentVariables["REFLEXCORE_BENCHMARK_RUN_ID"]=$runId
+    $info.EnvironmentVariables["REFLEXCORE_UIA_WORKER"]=$Worker
     $info.UseShellExecute=$false
     $info.CreateNoWindow=$true
     $info.RedirectStandardInput=$false
@@ -168,8 +177,8 @@ function Execute-One([int]$iteration,[bool]$warmup){
         $flowData=Read-RunReport $flowReport $runId
         $matched=$null -ne $flowData
         $verified=(-not $stopped -and -not $timedOut -and $matched -and $null -ne $exitCode -and $exitCode -eq 0 -and
-            $flowData.outcome -eq 'passed' -and [int]$flowData.completed_steps -eq 4 -and
-            [int]$flowData.total_steps -eq 4 -and $flowData.steps.Count -eq 4)
+            $flowData.outcome -eq 'passed' -and [int]$flowData.completed_steps -eq $Actions -and
+            [int]$flowData.total_steps -eq $Actions -and $flowData.steps.Count -eq $Actions)
         $reason=if($stopped){'USER_STOP'}elseif($timedOut){'TIMEOUT'}elseif($null -eq $exitCode){'PROCESS_NO_EXIT'}elseif($exitCode -ne 0){'AGENT_PROCESS_FAILED'}elseif(-not $matched){'FLOW_REPORT_MISSING_OR_UNMATCHED'}elseif(-not $verified){'FLOW_GOAL_UNVERIFIED'}else{'UIA_GOAL_VERIFIED'}
     }catch{
         $reason='BENCHMARK_PROCESS_ERROR'
@@ -179,12 +188,25 @@ function Execute-One([int]$iteration,[bool]$warmup){
     $details=@()
     if($null -ne $flowData){
         foreach($step in @($flowData.steps)){
+            $phases=@()
+            if($step.PSObject.Properties['phases']){
+                foreach($sample in @($step.phases)){
+                    $safe=[ordered]@{}
+                    foreach($key in @('action_id','spawn_us','startup_from_spawn_us','com_us','uia_us','discovery_us','operation_us','verification_us','request_us','resolve_us','response_write_us','ack_us','validate_us','cleanup_us','exit_us','concurrent_private_bytes','child_private_bytes','root_private_bytes','child_cpu_us','root_cpu_us')){
+                        $field=$sample.PSObject.Properties[$key]
+                        if($null -ne $field -and ($field.Value -is [long] -or $field.Value -is [int]) -and $field.Value -ge 0){$safe[$key]=[long]$field.Value}
+                    }
+                    $phases+=,$safe
+                }
+            }
             $act=[string]$step.action
             if($act -notin @('set-value','assert-value','invoke','inspect','assert-name','focus','toggle','select')){$act='unknown'}
             $ver=[string]$step.verification
             if($ver -notin @('verified','not_applicable','unknown','unverified')){$ver='other'}
             $details+=,[ordered]@{
                 index=[int]$step.index;action=$act;attempts=[int]$step.attempts
+                adapter_us=if($step.PSObject.Properties['adapter_us']){[long]$step.adapter_us}else{$null}
+                phases=$phases
                 duration_ms=[double]$step.duration_ms;status=([string]$step.status -replace '[^a-z_]','')
                 verification=$ver
                 evidence=if($act -like 'assert-*' -and $ver -eq 'verified'){'ASSERTION_READBACK_VERIFIED'}
@@ -198,11 +220,14 @@ function Execute-One([int]$iteration,[bool]$warmup){
     $flowMs=if($null -ne $flowData -and $verified){[double]$flowData.duration_ms}else{$null}
     $overhead=if($null -ne $flowMs){[Math]::Max(0,[Math]::Round($duration-$flowMs,2))}else{$null}
     $record=[ordered]@{
-        schema=$schema;task=$task;session=$script:session;run_id=$runId;iteration=$iteration;warmup=$warmup
+        schema=$schema;task=$task;session=$script:session;run_id=$runId;iteration=$iteration;warmup=$warmup;worker=$Worker
         started_utc=$startUtc.ToString('o');success=[bool]$verified;reason_code=$reason
         total_ms=$duration;flow_ms=$flowMs;non_flow_ms=$overhead
+        fixture_ready_us=if($null -ne $flowData -and $flowData.PSObject.Properties['fixture_ready_us']){[long]$flowData.fixture_ready_us}else{$null}
         process_cpu_ms=[Math]::Round($cpuMs,2);peak_private_mb=$peakPrivate;peak_working_mb=$peakWorking
         exit_code=$exitCode;fixture_sha256=$fixtureHash;rust_sha256=$binaryHash
+        execution_run_id=if($flowData -and $flowData.PSObject.Properties['execution_run_id'] -and $flowData.execution_run_id -cmatch '^[a-f0-9]{56}$'){[string]$flowData.execution_run_id}else{$null}
+        session_close_us=if($flowData -and $flowData.PSObject.Properties['session_close_us']){[long]$flowData.session_close_us}else{$null}
         steps=$details;resource_samples=@($samples.ToArray())
         limits=@{cpu_ram_scope='root_rust_process_only';qwen_measured=$false;ui_automation=$true;mouse_control=$false}
     }
@@ -231,7 +256,7 @@ $owns=$false
 try{
     $owns=$mutex.WaitOne(0)
     if(-not $owns){throw 'Another Measurement Lab benchmark is running.'}
-    Write-Host '[ReflexCore] BENCHMARK TASK: Goal Agent -> WinForms fixture -> 4 real UIA operations -> verified output.'
+    Write-Host "[ReflexCore] WinForms fixture: $Actions UIA operations with independent readback."
     Write-Host ('[ReflexCore] Warmups='+$Warmups+'; measured runs='+$Runs+'; per-run timeout='+$TimeoutSeconds+' sec; no Qwen requests.')
     for($w=1;$w -le $Warmups;$w++){
         if(New-GlobalStop){throw 'Benchmark cancelled by global stop'}
@@ -259,6 +284,7 @@ try{
     Write-Host ('[ReflexCore] BENCHMARK: verified='+$ok+'/'+$Runs+', p50='+$median+' ms, p95='+$p95+' ms, mean='+$mean+' ms')
     Write-Host ('[ReflexCore] Local results: '+$base)
     # The command deliberately fails when any measured run did not verify the goal.
+    if($PassThru){Write-Output $script:session}
     if($failed -gt 0){exit 2}
 }catch{
     try{Write-Stage 'failed' 0 $false 0}catch{}
