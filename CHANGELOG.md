@@ -1,5 +1,7 @@
 ## Unreleased
 
+- The repository observer can retrieve earlier intent and Companion studies by ID. Missing evidence remains uncertain.
+
 - The Ultra title ribbon uses a hardware shader when supported. Other rendering modes keep the existing fallback. The capture picker respects Stop before accepting a source.
 
 - Shared Control explicitly reports unresolved requests when stopping. The live strategy reader keeps its 12 ms frame budget.

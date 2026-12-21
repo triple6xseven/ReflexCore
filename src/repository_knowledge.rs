@@ -74,6 +74,10 @@ fn path(value: &str) -> bool {
             || matches!(
                 value,
                 "packaging/Build-WindowsRelease.ps1"
+                    | "packaging/ReflexCore-InstallWizard.cs"
+                    | "packaging/ReflexCore-ShellRegistration.cs"
+                    | "companion3d/companion.gd"
+                    | "companion3d/check_overlay.gd"
                     | "browser/chrome/png-watch.js"
                     | "tests/managed_console.py"
                     | "tests/shared_provider.py"
@@ -81,6 +85,15 @@ fn path(value: &str) -> bool {
             || value
                 .strip_prefix("ui/")
                 .is_some_and(|file| file.ends_with(".cs") && !file.contains('/')))
+}
+
+#[test]
+fn overlay_dependencies_are_limited_to_the_reviewed_sources() {
+    assert!(path("companion3d/check_overlay.gd"));
+    assert!(path("packaging/ReflexCore-ShellRegistration.cs"));
+    assert!(!path("companion3d/other.gd"));
+    assert!(!path("packaging/other.cs"));
+    assert!(!path("companion3d/../companion3d/companion.gd"));
 }
 
 impl Record {
