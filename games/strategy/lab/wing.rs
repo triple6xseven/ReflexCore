@@ -5,6 +5,8 @@ use super::{
     distance, field_portrait, json_frame, locate, pixel, selection, strategy, Card, Entry, Thumb, W,
 };
 
+#[path = "ability.rs"]
+mod ability;
 #[path = "cast.rs"]
 mod cast;
 #[path = "vanguard.rs"]
@@ -310,6 +312,11 @@ fn status_start(px: &[u8], c: Card) -> usize {
     }
 }
 
+fn bar_green(px: &[u8], x: usize, y: usize) -> bool {
+    let [b, g, r] = pixel(px, x, y);
+    g > 128 && g.saturating_sub(b) > 46 && g.saturating_sub(r) > 22
+}
+
 // Count long horizontal strips above the portrait only. Green equipment,
 // hotkeys, a white selection outline and a dispatch are not health evidence.
 fn health_strip(px: &[u8], c: Card) -> bool {
@@ -320,8 +327,7 @@ fn health_strip(px: &[u8], c: Card) -> bool {
         let mut run = 0;
         let mut found = false;
         for x in c.x - half..=c.x + half {
-            let [b, g, r] = pixel(px, x, y);
-            if g > 128 && g.saturating_sub(b) > 46 && g.saturating_sub(r) > 22 {
+            if bar_green(px, x, y) {
                 run += 1;
                 found |= run >= c.width / 2;
             } else {
@@ -824,6 +830,7 @@ pub(super) struct Advance {
     cover: [Option<(usize, u16)>; 3],
     tracks: [cast::Track; 3],
     casts: [[u16; 6]; 3],
+    bar: ability::Guard,
     healing: u16,
     radius: u16,
     last: u64,
@@ -844,6 +851,7 @@ impl Advance {
             cover: [None; 3],
             tracks: [cast::Track::default(); 3],
             casts: [[0; 6]; 3],
+            bar: ability::Guard::default(),
             healing: 0,
             last: 0,
         }

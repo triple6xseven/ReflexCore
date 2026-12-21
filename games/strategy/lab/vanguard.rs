@@ -90,7 +90,9 @@ fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card), Hold> {
         } else {
             return Err(Hold::Outline);
         };
-        (state, live)
+        // Track the original HUD bounds after deployment. A portrait highlight
+        // can shift the best visual match by several pixels.
+        (state, if health { c } else { live })
     };
     for (index, neighbor) in group.iter().enumerate() {
         if index == hero {
@@ -240,7 +242,7 @@ impl Advance {
 }
 
 impl Deck {
-    pub(in super::super) fn vanguard(&self, seq: u64, px: &[u8], advance: &Advance) -> String {
+    pub(in super::super) fn vanguard(&self, seq: u64, px: &[u8], advance: &mut Advance) -> String {
         let (state, c, issue) = match self
             .heroes
             .as_ref()
@@ -250,11 +252,14 @@ impl Deck {
             Ok((state, c)) => (state, c, 0),
             Err(issue) => (Stance::Unclear, Card::default(), issue as u8),
         };
+        let health = advance
+            .bar
+            .observe(px, (state == Stance::Health).then_some(c), advance.last);
         let routes = advance.approaches(matches!(state, Stance::Ready | Stance::Selected));
         let corridors = advance.corridors(&routes);
         let alternate = relief(&routes, advance.radius != 0);
         format!(
-            r#"{{"seq":{seq},"stance":{},"issue":{issue},"x":{},"y":{},"alternate":{alternate},"corridors":{corridors:?}}}"#,
+            r#"{{"seq":{seq},"stance":{},"issue":{issue},"x":{},"y":{},"alternate":{alternate},"health":{health:?},"corridors":{corridors:?}}}"#,
             state as u8,
             c.x,
             c.bottom.saturating_sub(c.width / 2),
