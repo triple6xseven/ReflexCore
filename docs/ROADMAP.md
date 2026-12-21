@@ -4,11 +4,15 @@
 
 ## Product maturity
 
-The current downloadable Windows build is [Beta 1](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1), an unsigned prerelease at `c58e56b`. It includes three direct folder checks, File Intelligence, Reflex Delta, Chrome image collection, Shelf and Batch. [Setup verification](WINDOWS-DOWNLOADS.md#windows-beta-1) records what was exercised. The separate [Preview 4 CS 1.6 Add-on](CS16-QUICK-START.md) remains available for owned practice environments. [Intelligence Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate development plugin. Use the [capability catalogue](FEATURES.md) to distinguish downloadable features, source implementations, experimental work and qualification.
+The current downloadable Windows build is [Beta 1](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1), an unsigned prerelease at `c58e56b`. It includes three direct folder checks, File Intelligence, Reflex Delta, [Media Hunter automatic image collection](CHROME-LOCAL-PAGE.md#start-auto-collection), Shelf and Batch. [Setup verification](WINDOWS-DOWNLOADS.md#windows-beta-1) records what was exercised. The separate [Preview 4 CS 1.6 Add-on](CS16-QUICK-START.md) remains available for owned practice environments. [Intelligence Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate development plugin. Use the [capability catalogue](FEATURES.md) to distinguish downloadable features, source implementations, experimental work and qualification.
 
 The [Browser Intelligence program](CHROME-LOCAL-PAGE.md) starts with a paired, operator-approved Chrome window observation (RBI-01) and optional document media counts. Manual direct PNG review starts verified media collection (RBI-02). Explicit background saves, interrupted publication checks and an optional queue widget are initial RBI-02/03 slices. An approved one-document PNG watch is the first automatic rule. Further work covers multiple rules and persistent, explicitly scoped authorization (RBI-03), workspaces (RBI-04), local semantics (RBI-05), monitored changes (RBI-06), unified search and preferences (RBI-07), and product qualification (RBI-08). These milestones require separate acceptance.
 
 Main has delivered later changes to the task queue and evidence rules, bounded model experiments, visual state refresh, and private GoldSrc matches. Their integration and test records scope each claim. Read the [release qualification history](WINDOWS-DOWNLOADS.md#release-qualification) before attributing a source feature to an installer.
+
+## Media Hunter
+
+The long-term goal is one configurable media collector that discovers, filters, verifies and organizes media as you browse. Beta 1 automates collection for supported images on one approved Chrome page. Broader media support and automatic organization into task collections are future work. Today you can review verified files and [add them to Shelf](STUDIO.md#collect-files-on-reflex-shelf).
 
 ## Perception and semantic skills
 

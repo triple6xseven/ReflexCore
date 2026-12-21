@@ -2,7 +2,26 @@
 
 **[Download Windows Setup with Media Hunter](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [Check SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
-**Already have Beta 1 or Preview 6?** Skip the download. Media Hunter is inside **ReflexCore Local Page 0.7.1**, the Chrome extension included with Studio. No separate ZIP, PowerShell or model is required to save images.
+**Media Hunter is an automatic image collector for Chrome.** Give it a rule and a destination. It watches the page as you browse, picks up matching images as they load, queues the downloads and verifies the files on your PC. Once you start the watch, collection is fully automatic within the rule. You can close the extension popup and Studio.
+
+**Already have Beta 1 or Preview 6?** Skip the download. Chrome lists the included extension as **ReflexCore Local Page 0.7.1**. You can collect images without a model. [Connect Chrome](#check-a-chrome-window-from-studio) · [Start auto collection](#start-auto-collection) · [Save one image](#save-one-image-from-chrome)
+
+## Start auto collection
+
+For example, collect landscape wallpapers as you scroll through a gallery you can use.
+
+1. **Pick a starting image.** In paired Studio, choose **Media Hunter → Review Chrome image**. On the gallery page open **ReflexCore Local Page → Media Hunter → Scan page**, select an image and click **Send selection to Studio**.
+2. **Set your rule.** In Studio, choose **Set up auto collection… → 4K UHD wallpaper**. Adjust the image count and file size. Turn on **Skip identical copies in this watch** if you want one file per distinct set of bytes. Choose **Choose folder and review…** and approve the site, folder and rule.
+3. **Start the watch.** In Chrome, click **Watch this page**. Keep the tab active and scroll as usual. In **Agent → Media Hunter queue**, choose **Show widget** for progress or **Edit filters** to recheck waiting items. **Verified** means the file passed the local checks.
+
+| You control | What happens automatically |
+|---|---|
+| Minimum dimensions, orientation, pixel budget and formats | The extension checks images already on the page and new ones as they load. |
+| File size and duplicate handling | The native worker checks each download and can skip byte-identical copies within this watch. |
+| Queue priority and live filters | Waiting items follow your updated limits. The current transfer finishes under its original rule. |
+| When to stop | **Stop watching** ends discovery. **Disable auto** also cancels pending automatic work. |
+
+**Beta 1 scope.** One visible page, up to 16 distinct direct image links from the same origin in 30 minutes. Supported formats are PNG, JPEG and static WebP, up to 4K UHD and 8 MiB per file. A skipped or failed download can use a slot. Navigation, pause or a browser restart calls for a new watch. [Limits and permissions](#automatically-collect-images-from-one-page) · [Queue and recovery](#media-hunter-queue-and-recovery) · [Search saved images by subject](#find-saved-images-by-subject)
 
 ## Check a Chrome window from Studio
 
@@ -12,7 +31,7 @@
 2. **Load the extension.** In your chosen Chrome profile, enter `chrome://extensions` in the address bar. Turn on **Developer mode**, click **Load unpacked**, paste the path and select the folder. Pin **ReflexCore Local Page**.
 3. **Pair once.** In Studio click **Connect Chrome → Copy pairing code**. Within 60 seconds, open **Extensions → ReflexCore Local Page** on a regular web page in Chrome. Paste into **Check this window → Studio pairing key** and click **Send window summary**. Leave media counts off unless you want to share them.
 
-**Connected?** Studio shows the tab count and observation time. For your first save, choose **Review Chrome image** in Studio. In Chrome, open **Media Hunter → Scan page**, select an image and click **Send selection to Studio**. Review the address and choose **Save image…** in Studio.
+**Connected?** Studio shows the tab count and observation time. [Start an automatic collection](#start-auto-collection) or [save a single image](#save-one-image-from-chrome).
 
 In Beta 1, **Show pairing code** returns you to an active request. Switching Studio pages keeps the original timer running. **Cancel check**, **Stop task**, closing Studio or collapsing the check cancels it. Studio clears only its own temporary copy when the request ends. A saved pairing changes the shortcut to **Media Hunter**. A new review still requires your permission in Chrome.
 

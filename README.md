@@ -4,7 +4,7 @@
 
 **Windows 11 x64 · 0.7.1 Beta 1**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
 
-Find files, save images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
+Find files, automatically collect images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
 
 [Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Beta](CHANGELOG.md#071-beta-1)
 
@@ -12,11 +12,11 @@ Find files, save images from Chrome and run supervised desktop tasks on your PC.
 
 | I want to… | Download | Get started |
 |---|---|---|
-| Save images with **Media Hunter** | [Included in Windows Setup][setup] | [Connect Chrome in 3 steps](docs/CHROME-LOCAL-PAGE.md) |
+| Auto-collect images with **Media Hunter** | [Included in Windows Setup][setup] | [Connect Chrome](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Start auto collection](docs/CHROME-LOCAL-PAGE.md#start-auto-collection) |
 | Resume work in **Codex** | [Intelligence Bridge 0.4.2 ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
 | Try the **CS 1.6** sandbox | [Practice add-on EXE][addon] | [Use the matching Preview 4 build][cs16] |
 
-**Setting up Media Hunter?** Choose **Agent → Set up extension… → Copy extension path**. Load that folder in Chrome as **ReflexCore Local Page**. Then choose **Connect Chrome** on Overview. [Three steps with pairing instructions](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
+**Media Hunter is an automatic image collector for Chrome.** Set your filters, approve a folder and choose **Watch this page**. As you scroll, it finds matching images, queues downloads and verifies the files without asking about each one. Try the **4K UHD wallpaper** preset or set your own dimensions, shape and file size. [Set up the included extension](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
 
 ## Your first task
 
@@ -31,7 +31,7 @@ Find files, save images from Chrome and run supervised desktop tasks on your PC.
 ## What you can do with the Windows preview
 
 - **Inspect a folder** for empty files or exact duplicates. For an example that runs through the queue, try **Overview → Quick tasks → Run Agent Demo**, then look in **Queue & History**. [Studio guide](docs/STUDIO.md)
-- **Collect images from Chrome** with the included unpacked extension. Review one image or approve a limited page watch. Set priorities, see progress in the widget and check interrupted downloads. [Connect Chrome and use Media Hunter](docs/CHROME-LOCAL-PAGE.md)
+- **[Media Hunter](docs/CHROME-LOCAL-PAGE.md#start-auto-collection)** watches one visible Chrome page for PNG, JPEG and static WebP images. Edit live filters, skip identical copies, set queue priorities and track progress in the widget. Each approval covers up to 16 distinct same-origin links for 30 minutes.
 - **Group files on [Shelf](docs/STUDIO.md#collect-files-on-reflex-shelf)** without moving the originals. Preview a set of names, then [convert eligible WebP images to PNG](docs/STUDIO.md#convert-webp-images) in Batch.
 - **Create a text file in an owned Notepad window** and verify the saved content by reading it back. The workflow requires an interactive foreground editor. [Windows setup and workflow requirements](docs/WINDOWS-DOWNLOADS.md)
 - **Search an indexed folder**, check today's largest log, or save a [Delta checkpoint](docs/FILE-INTELLIGENCE.md#what-changed) to compare file metadata after your next refresh.
