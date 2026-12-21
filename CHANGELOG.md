@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Practice controls** share visible contact checks and view projection. The selector checks the selected identity again before publishing a position. Stale cached attacks are revoked.
+
 - **Owner console** supports duel and 2v2 presets in source. Single and grouped admissions recheck human capacity after engine callbacks. The ten-seat test build stays separate from the four-seat package.
 
 - **Chrome extension** can open and verify a section by label on a trusted local page. Choose a nested path for up to three sections. Ambiguous labels stop the action. Disabled sections stay closed.
