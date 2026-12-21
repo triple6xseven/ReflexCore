@@ -1,5 +1,7 @@
 ## Unreleased
 
+- In the private Game X lab, a raised portrait can stay selected without its painted corner looking like a health bar. Spells can follow short, consistent movement even when the tile scale is unclear.
+
 - The private Game X view keeps confirmed troop shortcuts visible through the end of the attempt. The result reader can recognize a percent sign with doubled edges on a narrow display.
 
 - In the private Game X lab, Live view separates a single ability press from the following card observation. The updated signed profile checks for a sustained health drop and keeps the moving group in range when comparing shared spell targets.
