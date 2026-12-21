@@ -1,10 +1,10 @@
 [package]
 name = "reflexcore"
 default-run = "reflexcore"
-version = "0.7.1-alpha.2"
+version = "0.7.1-beta.1"
 edition = "2021"
 license = "MIT"
-description = "Experimental native cognitive runtime"
+description = "Local-first Windows runtime for supervised tasks and verified observations"
 
 [features]
 composition-benchmark = []
@@ -21,8 +21,9 @@ features = [
     "Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant",
     "Win32_UI_Accessibility", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus",
     "Win32_System_Performance", "Win32_System_JobObjects", "Win32_Security",
-    "Win32_System_Threading", "Win32_System_Console", "Win32_UI_Shell",
-    "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D11",
+    "Win32_System_Threading", "Win32_Security_Cryptography", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+    "Media_Ocr", "Globalization", "Graphics_Imaging", "Storage_Streams",
+    "Foundation", "AI_MachineLearning", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Direct3D", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
     "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging",
@@ -30,8 +31,13 @@ features = [
 ]
 
 [target.'cfg(windows)'.dependencies]
-rusqlite = { version = "0.43", features = ["bundled"] }
+base64 = "0.22.1"
+rusqlite = { version = "0.43", features = ["bundled", "hooks"] }
 sha2 = "0.10"
+png = "0.18"
+image-webp = "0.2.5"
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
 
 [profile.release]
 opt-level = 3

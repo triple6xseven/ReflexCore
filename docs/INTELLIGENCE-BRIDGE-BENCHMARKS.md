@@ -1,6 +1,12 @@
 # Intelligence Bridge benchmarks
 
-**Functional qualification is available. Controlled productivity measurements are in progress.** The current evidence shows that Tip-Top can recover and continue a verified task across fresh Codex sessions. It establishes no measured productivity, token, or quality advantage over ordinary Codex.
+See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
+
+## Field report
+
+On 12 December 2026, the ReflexCore operator reported more than two weeks of Tip-Top use in ongoing development. Compared with asking Codex to reread the previous discussion, the operator noticed faster useful responses, less repeated context, apparent token savings and closer adherence to the original task. The workflow also continued to recover the intended task across different Codex accounts on the same PC. This account-switching observation comes from one operator using an existing local setup. Cross-device recovery and the behavior of other setups remain untested.
+
+The [source-built recovery fixture](#source-built-fast-resume) measures two specific costs. Batching reduced the median local read time across three pairs from 7.54 to 4.51 seconds. Compact discovery saved 1,036 UTF-8 bytes per response in a separate check with identical prompt text and fingerprint. The published 0.4.2 functional check used two fresh sessions. Neither test timed a model response or counted billed tokens. A controlled comparison of end-to-end speed, cost and task quality remains open.
 
 ## What has been measured
 
@@ -10,6 +16,27 @@
 | Earlier structured observer fixture | Five native reads in 720–770 ms, median 732 ms, returning 1,540 UTF-8 bytes. One separate cold legacy-compatible MCP read took 2,687 ms and returned 1,546 bytes. | Historical local process-to-packet tests documented in [Codex integration](CODEX-INTEGRATION.md#cross-session-task-recovery). Different transports and samples. No inference and no productivity inference. |
 
 Preserve functional qualification, recovery reliability, development productivity, result quality, and context/token efficiency as separate result categories. Recheck workflow compatibility when the client, plugin, task schema or worktree bindings change. See the [Tip-Top usage and qualification guide](TIP-TOP.md) and [runtime benchmark history](BENCHMARKS.md).
+
+## Source-built fast resume
+
+A Windows fixture used the same pinned Observer and the same task with two
+evidence records in both arms. Reading the summary, details and final summary
+required five native launches with paging and three with batching. The paired
+samples were 7,621.03/4,505.79 ms, 7,424.15/4,413.05 ms and
+7,540.46/4,544.69 ms. The batch and individual pages returned identical task
+detail and evidence. A superseded cursor was refused. These measurements
+exclude GitHub requests, client startup, inference and engineering execution.
+
+On a separate verified state of the same fixture, compact Discover reduced
+the JSON output from 1,573 to 537 UTF-8 bytes with identical prompt text and
+fingerprint. Pending or invalid states preserved their diagnostics without
+returning a prompt. The source change does not change the published 0.4.2
+package. These are local response size and process timing results. They do
+not measure model tokens or code-writing productivity.
+
+## Reproduce the functional recovery scenario
+
+Use an enrolled disposable ReflexCore checkout and Bridge 0.4.2. Create one scoped task with two distinct, authorized writes to fixture files. After the first write, check the exact file bytes, record the terminal outcome and save a verified continuation for the second write. Start a fresh Codex App Server session in the same checkout and use plain-text Tip-Top. Independently read the resulting files and check that the second write happened once, the first remained intact, and the saved continuation identifies the same task and revision. Record refusals and missing outcomes. This exercises the functional recovery contract. The original fixture data is private. [Install and start](TIP-TOP.md#install-and-start) · [Recovery and evidence contract](CODEX-INTEGRATION.md#cross-session-task-recovery)
 
 ## Observed recovery after a reported usage limit
 
@@ -31,16 +58,21 @@ The Windows Codex CLI `0.173.0-alpha.4.1` generated local JSON schemas with `cod
 
 Cached input is included in input tokens. Reasoning output is included in output tokens. Keep reported totals intact and count a cumulative snapshot once. Upstream App Server can replay the last persisted token snapshot to an attaching client. Treat that replay as historical. An independently started stdio server has no qualified visibility into unrelated Desktop sessions. The schema also supports per-connection suppression through `initialize.params.capabilities.optOutNotificationMethods`. Suppression at connection start still requires local checks before processing and writing measurements. [App Server documentation](https://learn.chatgpt.com/docs/app-server), [thread usage projection](https://github.com/openai/codex/blob/dfb47a5a3652e2ecfdd818178c4d9ddeec7caefa/codex-rs/app-server-protocol/src/protocol/v2/thread.rs#L2076-L2127), [account usage contract](https://github.com/openai/codex/blob/dfb47a5a3652e2ecfdd818178c4d9ddeec7caefa/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L446-L466), [replay implementation](https://github.com/openai/codex/blob/dfb47a5a3652e2ecfdd818178c4d9ddeec7caefa/codex-rs/app-server/src/request_processors/token_usage_replay.rs#L24-L54)
 
-The audited implementation reads account limits before dispatching `Resume` or `Develop`. A timeout or unsupported optional read can therefore prevent either operation. The post-turn read is conditional on a rate-limit notification. If none arrives, the record assigns a completion-time timestamp to the earlier snapshot. The current reader also stores matching token snapshots in the managed receipt, and MCP explicit refresh has no persistent usage tracking gate. Cached MCP reads take the local read path. [Usage read and refresh](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/Read-DevUsage.ps1#L93-L162), [managed event handler](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/ReflexCore-ManagedEvents.ps1#L15-L26), [MCP usage dispatch](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/ReflexCore-Mcp.ps1#L21-L26)
+In the audited revision, account inspection could block `Resume` and `Develop`. A missing notification could cause an earlier snapshot to receive the task completion timestamp. The original managed reader lacked a shared opt-in. [Usage read and refresh](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/Read-DevUsage.ps1#L93-L162), [managed event handler](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/ReflexCore-ManagedEvents.ps1#L15-L26), [MCP usage dispatch](https://github.com/triple6xseven/ReflexCore/blob/ff0af3ee346ed9a3147719f046581f6dfb1bf3f0/tools/ReflexCore-Mcp.ps1#L21-L26)
 
-## Prospective tracking acceptance
+## Managed usage checks
 
-1. Establish a single persisted opt-in shared by Studio, CLI and MCP. Missing, invalid and unreadable settings resolve to OFF. With tracking OFF, count zero optional process launches, wire requests, subscriptions, scheduled collection and new measurement records. Confirm cached history remains readable and Tip-Top recovery, cancellation and essential completion receipts still work.
-2. With tracking ON, use a synthetic server to return typed snapshots before and after a matched owned turn. Persist their actual receive times. Exercise a turn with no quota notifications and one with a failed post-turn read. The first still attempts a bounded read. The second keeps the terminal receipt and leaves the post-turn snapshot unknown.
-3. Disable tracking during a pending read, also with a collector in a second worktree. Verify cancellation of the optional read, rejection of late responses before persistence, and normal completion of essential work. Re-enable and verify an observation from the previous collection epoch still cannot commit. Check restart persistence and duplicate-collector rejection.
-4. Replay duplicate, delayed, foreign and regressing events. Check source-scoped records, unknown values, reset behavior and sanitized exports. Measure optional process launches, network requests, CPU time, memory and disk activity in both enabled and disabled runs. Use no model generation for instrumentation qualification.
+The [Windows fixture](../tasks/Test-BridgeUsage.ps1) exercises the CLI and the MCP tool over stdio with a synthetic App Server in two disposable repositories. It uses the same [preference](../ui/CodexUsagePreference.cs) as Studio. No live account, model inference or personal history participates.
 
-The tracking gate and the tests above are pending.
+| Scenario | Observed result |
+|---|---|
+| Missing or malformed opt-in | No optional process started. A managed turn and a resume completed without an allowance read. |
+| Explicit refresh followed by an enabled turn | The reader saved separate receive times. A terminal receipt preceded a bounded post-turn sample without a notification. |
+| Failed optional read | The terminal receipt survived. The prior cache kept its original timestamp. |
+| Concurrent read in another project | The second reader declined collection before starting a process. |
+| Disable and re-enable during a delayed response | The revoked response could not update the cache. Reading previous history still worked. |
+
+The [managed event checks](../tasks/Test-ManagedEvents.ps1) also reject foreign, regressing and late token events. The observation window belongs to the account. Token reports belong to a matched thread and turn. Neither result measures Desktop-wide savings. Runtime overhead and a controlled productivity comparison remain open.
 
 ### Observational reporting
 

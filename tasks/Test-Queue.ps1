@@ -40,7 +40,7 @@ function Wait-Verified($id){
     } 'Queued fixture did not complete'
 }
 try {
-    Add-Type -Path @((Join-Path $root 'tools/ReflexCore-Queue.cs'),(Join-Path $root 'tools/ReflexCore-Supervisor.cs'),(Join-Path $root 'tools/ReflexCore-Tray.cs'),(Join-Path $root 'tools/ReflexCore-ResourceCounters.cs'),(Join-Path $root 'tools/ReflexCore-Companion.cs'),(Join-Path $root 'tools/ReflexCore-CompanionHost.cs'),(Join-Path $root 'tools/ReflexCore-MenuStyle.cs')) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
+    Add-Type -Path @((Join-Path $root 'tools/ReflexCore-Queue.cs'),(Join-Path $root 'tools/ReflexCore-Supervisor.cs'),(Join-Path $root 'tools/ReflexCore-Tray.cs'),(Join-Path $root 'tools/ReflexCore-ExtensionRename.cs'),(Join-Path $root 'tools/ReflexCore-ResourceCounters.cs'),(Join-Path $root 'tools/ReflexCore-Companion.cs'),(Join-Path $root 'tools/ReflexCore-CompanionHost.cs'),(Join-Path $root 'tools/ReflexCore-MenuStyle.cs')) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
     Copy-Item -LiteralPath (Join-Path $root 'tools/ReflexCore-QueuedWorker.ps1') -Destination (Join-Path $fixture 'tools')
     Put-Task 'short' '[IO.File]::AppendAllText((Join-Path (Split-Path $PSScriptRoot -Parent) "trace"),"s")'
     Put-Task 'bad' 'exit 7'
@@ -67,9 +67,24 @@ exit 9
     $constructor=$type.GetConstructor([type[]]@([string],[bool]))
     $tray=$constructor.Invoke([object[]]@([string]$fixture,$true))
     $pump=$type.GetMethod('Pump',[Reflection.BindingFlags]'Instance,NonPublic')
+    $binding=[Reflection.BindingFlags]'Instance,NonPublic'
+    $type.GetField('hudEnabled',$binding).SetValue($tray,$false)
+    $type.GetField('activityPath',$binding).SetValue($tray,(Join-Path $fixture 'activity.json'))
+    $type.GetField('captureSignalPath',$binding).SetValue($tray,(Join-Path $fixture 'capture.signal'))
+    $timer=$type.GetField('tick',$binding).GetValue($tray)
+    $tickMethod=$timer.GetType().GetMethod('OnTick',$binding)
+    $statusPath=Join-Path $bridge 'status.json'
+    function Invoke-TrayTick {[void]$tickMethod.Invoke($timer,@([EventArgs]::Empty))}
+    function Read-TrayStatus {[IO.File]::ReadAllText($statusPath)|ConvertFrom-Json}
+    $initial=Read-TrayStatus
+    Assert-Queue ($initial.owner -ceq [ReflexCore.Bridge.SupervisorEndpoint]::Resolve($fixture,'Tray').Generation.ToString('N')) 'Wrong status generation'
     $peerStudio=[ReflexCore.Bridge.SupervisorEndpoint]::new($fixture,'Studio')
     try {
-        $binding=[Reflection.BindingFlags]'Instance,NonPublic'
+        $menu=$type.GetField('menu',$binding).GetValue($tray)
+        $shelf=@($menu.Items|Where-Object Text -ceq 'Open Shelf')
+        Assert-Queue ($shelf.Count -eq 1) 'Shelf menu missing or duplicated'
+        $shelf[0].PerformClick()
+        Assert-Queue ($peerStudio.Consume('Shelf') -and !$peerStudio.Consume('Shelf') -and !$peerStudio.Consume('Agent')) 'Shelf did not reach just the matching Studio'
         $request=$type.GetMethod('RequestShutdown',$binding)
         $poll=$type.GetMethod('CheckShutdown',$binding)
         [void]$request.Invoke($tray,@($false))
@@ -81,11 +96,28 @@ exit 9
         [void]$poll.Invoke($tray,@())
         Assert-Queue (!$peerStudio.Consume('Exit')) 'Tray close timeout left a late Studio Exit pending'
     } finally {$peerStudio.Dispose()}
-    Tick-Queue
+    $lock=[IO.File]::Open($statusPath,'Open','Read','Read')
+    try {
+        Invoke-TrayTick
+        Assert-Queue ($type.GetField('currentState',$binding).GetValue($tray) -ceq 'ready') 'Busy status reader changed the queue to error'
+    } finally { $lock.Dispose() }
+    Invoke-TrayTick
+    $retried=Read-TrayStatus
+    Assert-Queue ($retried.state -ceq 'ready' -and $retried.status_delay_at -and $retried.pending -eq 1) 'Status did not recover promptly'
     Assert-Queue (Is-State $old 'pending') 'Old RUN started without fresh approval'
     Assert-Queue (Is-State $orphan 'interrupted') 'Lost claim was replayed or forgotten'
     Assert-Queue ($store.Request($old,'approve')) 'Approval rejected'
+    $lock=[IO.File]::Open($statusPath,'Open','Read','Read')
+    try {
+        Invoke-TrayTick
+        Assert-Queue (Is-State $old 'running') 'Reporting a busy status file lost the worker'
+        Assert-Queue ((Read-TrayStatus).state -ceq 'ready') 'Busy reader saw a partial report'
+    } finally { $lock.Dispose() }
     Wait-Queue {Is-State $old 'completed'} 'Approved job did not finish'
+    Invoke-TrayTick
+    $done=Read-TrayStatus
+    Assert-Queue ($done.state -ceq 'completed' -and $done.exit_code -eq 0 -and $done.pending -eq 0) 'Wrong recovered result'
+    Assert-Queue (!(Get-ChildItem -LiteralPath $bridge -Filter 'status.json.*.tmp')) 'Tray left a temporary report'
     Assert-Queue (($store.Snapshot()|Where-Object Id -ceq $old).Verification -ceq 'not_confirmed') 'Exit code zero became verified'
     $active=$store.Submit('notepad-save',$true)
     Wait-Queue {Test-Path -LiteralPath (Join-Path $fixture 'entered')} 'Worker did not enter task'
@@ -94,7 +126,11 @@ exit 9
     $otherClaim=Join-Path $bridge ('running/'+$other+'.job')
     [IO.File]::Move((Join-Path $bridge ('pending/'+$other+'.job')),$otherClaim)
     $worker=Join-Path $fixture 'tools/ReflexCore-QueuedWorker.ps1'
-    $competing=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$worker+'" -Manifest '+$other+'.job') -WindowStyle Hidden -PassThru
+    $oldScript=$env:REFLEXCORE_CLAIM_SCRIPT
+    try {
+        $env:REFLEXCORE_CLAIM_SCRIPT='other.ps1'
+        $competing=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$worker+'" -Manifest '+$other+'.job') -WindowStyle Hidden -PassThru
+    }finally{$env:REFLEXCORE_CLAIM_SCRIPT=$oldScript}
     Start-Sleep -Milliseconds 1300
     Assert-Queue (!$competing.HasExited -and !(Test-Path -LiteralPath (Join-Path $fixture 'other-entered'))) 'Second process entered an occupied desktop'
     $waiting=$store.Submit('short',$true)
@@ -111,6 +147,22 @@ exit 9
     Wait-Queue {Is-State $waiting 'completed'} 'Next job did not run after cancellation'
     $failed=$store.Submit('bad',$true)
     Wait-Queue {Is-State $failed 'failed'} 'Nonzero exit was treated as success'
+    Invoke-TrayTick
+    $beforeGap=Read-TrayStatus
+    $pendingDir=Join-Path $bridge 'pending'
+    $heldDir=Join-Path $bridge 'held'
+    [IO.Directory]::Move($pendingDir,$heldDir)
+    try {
+        Invoke-TrayTick
+        $gap=Read-TrayStatus
+        Assert-Queue ($gap.issue -ceq 'queue' -and $null -eq $gap.pending -and $gap.state -ceq 'failed') 'A missing queue was reported as empty or replaced a failed result'
+        Invoke-TrayTick
+        Assert-Queue ((Read-TrayStatus).last_issue_at -ceq $gap.last_issue_at) 'Each tick created a new error'
+    } finally { [IO.Directory]::Move($heldDir,$pendingDir) }
+    Invoke-TrayTick
+    $afterGap=Read-TrayStatus
+    Assert-Queue ($afterGap.issue -ceq 'none' -and $afterGap.last_issue -ceq 'queue' -and $afterGap.pending -eq 0 -and $afterGap.state -ceq 'failed' -and $afterGap.exit_code -eq $beforeGap.exit_code) 'Recovery incorrectly cleared the real worker failure'
+    Write-Output 'Verified Shelf routing, busy status before and after worker launch, and queue recovery without overwriting a real failure.'
     Assert-Queue ([IO.File]::ReadAllText((Join-Path $fixture 'trace')) -ceq 'ss') 'Unexpected task replay'
     Assert-Queue (!$store.Request($waiting,'cancel')) 'Terminal job accepted cancellation'
     $modelStop=$store.Submit('short',$false)
@@ -139,10 +191,21 @@ Start-Sleep -Seconds 30
     Assert-Queue (!(Test-Path -LiteralPath (Join-Path $fixture 'unresponsive-late-effect'))) 'Worker acted after forced stop'
     $sentinel=Join-Path $bridge 'queue-history/leave-me.txt'
     [IO.File]::WriteAllText($sentinel,'fixture')
+    $delayed=$store.Submit('short',$false)
+    $delayedPath=Join-Path $bridge "pending/$delayed.job"
+    [IO.File]::SetLastWriteTimeUtc($delayedPath,[DateTime]::UtcNow.AddDays(-1))
+    Start-Sleep -Milliseconds 20
     for($i=0;$i -lt 104;$i++){
         $id=$store.Submit('short',$false)
         $store.Finish((Join-Path $bridge ('pending/'+$id+'.job')),'cancelled')
     }
+    # This task was requested before every retained cancellation, but finishes last.
+    Start-Sleep -Milliseconds 20
+    Assert-Queue ($store.Request($delayed,'approve')) 'Late review failed'
+    $store.Finish($delayedPath,'completed')
+    $recent=@($store.Snapshot())
+    Assert-Queue ($recent.Count -eq 100 -and $recent[0].Id -ceq $delayed -and
+        $recent[0].State -ceq 'completed' -and (Test-Path -LiteralPath (Join-Path $bridge "queue-history/$delayed.completed"))) 'Late review vanished at terminal publication'
     Assert-Queue ((Get-ChildItem -LiteralPath (Join-Path $bridge 'queue-history') -File).Count -eq 101) 'History retention exceeded bound or touched unrelated file'
     Assert-Queue (Test-Path -LiteralPath $sentinel) 'Non-receipt removed'
     Assert-Queue (@($store.Snapshot() | Where-Object State -eq 'cancelled').Count -le 100) 'History exceeded display limit'
@@ -245,7 +308,10 @@ if($case -eq 'partial'){exit 1}
     foreach($case in 'handoff','rename','partial','inconsistent','missing-summary','failed-result'){
         [IO.File]::WriteAllText((Join-Path $fixture 'folder-case'),$case)
         $task=if($case -in 'handoff','missing-summary','failed-result'){'verify-handoff'}else{'rename-extensions'}
-        $id=$store.Submit($task,$true)
+        if($task -eq 'verify-handoff'){
+            $caseFile=Join-Path $fixture 'folder-case'
+            $id=$store.SubmitHandoff($fixture,$caseFile,(Join-Path $fixture 'unused.json'))
+        }else{$id=$store.Submit($task,$true)}
         Wait-Queue {Test-Path -LiteralPath (Join-Path $bridge "running/$id.job")} 'Folder worker did not start'
         $process=$activeField.GetValue($tray)
         $code=if($case -eq 'partial'){1}else{0}
