@@ -118,15 +118,6 @@ internal static class CodexScreen
         finally { if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
     }
 
-    static bool SameRegions(byte[] a, byte[] b)
-    {
-        var first = CodexUsage.Tile(a, 0);
-        var last = CodexUsage.Tile(b, 0);
-        for (int i = 0; i < first.Length; i += 4)
-            if (Math.Abs(first[i] - last[i]) > 12) return false;
-        return true;
-    }
-
     internal static int SelectedOwner(IntPtr window)
     {
         if (App(window) is not ("codex" or "chatgpt") || GetWindowThreadProcessId(window, out int pid) == 0 ||
@@ -148,7 +139,7 @@ internal static class CodexScreen
             if (pair.Length != 2 || pair[0].Profile == null ||
                 !string.Equals(pair[0].Profile, pair[1].Profile, StringComparison.OrdinalIgnoreCase)) return null;
             var last = Capture(window, pid, out var checkedArea, true);
-            return checkedArea == area && SameRegions(first, last) ? pair[0].Profile : null;
+            return checkedArea == area && CodexUsage.SameRegions(first, last) ? pair[0].Profile : null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or InvalidDataException or
             IOException or ExternalException) { return null; }
@@ -199,7 +190,7 @@ internal static class CodexScreen
                 token.ThrowIfCancellationRequested();
                 if (!current()) throw new OperationCanceledException();
                 frame = observe();
-                if (frame.Stamp <= first.Stamp || !SameRegions(first.Pixels, frame.Pixels))
+                if (frame.Stamp <= first.Stamp || !CodexUsage.SameRegions(first.Pixels, frame.Pixels))
                     throw new OperationCanceledException();
                 continue;
             }
@@ -208,7 +199,8 @@ internal static class CodexScreen
             if (result == null) return null;
             token.ThrowIfCancellationRequested();
             var latest = observe();
-            if (!SameRegions(first.Pixels, latest.Pixels) || !SameRegions(frame.Pixels, latest.Pixels) ||
+            if (!CodexUsage.SameRegions(first.Pixels, latest.Pixels) ||
+                (attempt != 0 && !CodexUsage.SameRegions(frame.Pixels, latest.Pixels)) ||
                 VisionFrameInfo.Now100ns() - frame.Stamp > 10000000 || !current()) throw new OperationCanceledException();
             return result;
         }

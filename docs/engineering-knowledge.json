@@ -526,14 +526,17 @@
     {
       "component": "bridge",
       "topic": "overlay-startup",
-      "shard": "bridge-01",
+      "shard": "bridge-overlay",
       "keys": [
         "startup",
+        "fix/overlay-input-startup",
+        "819ac84",
         "tools/Start-ReflexCore-TrayHidden.vbs",
         "companion3d/companion.gd"
       ],
       "record_ids": [
-        "overlay-port-01"
+        "overlay-port-01",
+        "overlay-port-02"
       ]
     },
     {
@@ -577,7 +580,7 @@
     {
       "component": "bridge",
       "topic": "companion-gesture",
-      "shard": "bridge-01",
+      "shard": "bridge-overlay",
       "keys": [
         "companion",
         "overlay",
@@ -585,7 +588,8 @@
         "companion3d/companion.gd"
       ],
       "record_ids": [
-        "companion-gesture-01"
+        "companion-gesture-01",
+        "companion-gesture-02"
       ]
     },
     {
@@ -673,6 +677,8 @@
       "keys": [
         "offline-game",
         "cs16",
+        "feat/local-teammate-lobby",
+        "d4b46ef",
         "games/cs16-practice/reflexcore_lobby_actor.inc"
       ],
       "record_ids": [
@@ -1006,6 +1012,32 @@
       ],
       "record_ids": [
         "studio-typed-skill-flow-01"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "smollm2-training-export",
+      "shard": "universal-01",
+      "keys": [
+        "SmolLM2 export agreement",
+        "SmolLM2 adapter training",
+        "docs/NEURAL-REPAIR-2.md"
+      ],
+      "record_ids": [
+        "neural-intent-export-agreement-02"
+      ]
+    },
+    {
+      "component": "universal",
+      "topic": "smollm2-followup-sanity",
+      "shard": "universal-01",
+      "keys": [
+        "SmolLM2 sanity fit",
+        "intent-repair-v3",
+        "docs/NEURAL-REPAIR-3.md"
+      ],
+      "record_ids": [
+        "smollm2-sanity-negative-01"
       ]
     }
   ]

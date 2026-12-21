@@ -31,30 +31,61 @@ internal static class CodexUsage
         internal string Alert;
     }
 
-    internal static byte[] Tile(byte[] corner, int filter, bool footerOnly = false)
+    // The change check and both OCR views must cover the same approved source strips.
+    const int Footer = 4, Usage = 60, Alert = 182;
+    static readonly (int Left, int Bottom, int Width, int Height, int Target)[] Regions =
     {
-        if (corner.Length != Width * Height * 4) throw new ArgumentException();
-        var tile = new byte[TileWidth * TileHeight * 4];
-        bool dark = corner[4 * ((Height - 4) * Width + 35) + 1] < 128;
-        void Strip(int left, int bottom, int width, int height, int target)
+        (33, 43, 170, 42, Footer), (96, 209, 482, 107, Usage), (96, 390, 265, 80, Alert)
+    };
+
+    static bool Dark(byte[] corner) => corner.Length == Width * Height * 4
+        ? corner[4 * ((Height - 4) * Width + 35) + 1] < 128 : throw new ArgumentException();
+
+    static int Gray(byte[] corner, int s, bool dark)
+    {
+        int x = (29 * corner[s] + 150 * corner[s + 1] + 77 * corner[s + 2] + 128) >> 8;
+        return dark ? x : 255 - x;
+    }
+
+    internal static bool SameRegions(byte[] first, byte[] last)
+    {
+        bool a = Dark(first), b = Dark(last);
+        foreach (var r in Regions)
+        for (int j = 0; j < r.Height; j++)
         {
-            for (int j = 0; j < height; j++)
-            for (int i = 0; i < width; i++)
+            int s = ((Height - r.Bottom + j) * Width + r.Left) * 4;
+            for (int end = s + r.Width * 4; s < end; s += 4)
+                if (Math.Abs(Gray(first, s, a) - Gray(last, s, b)) > 12) return false;
+        }
+        return true;
+    }
+
+    internal static byte[] Pair(byte[] corner, bool highContrast, bool footerOnly)
+    {
+        bool dark = Dark(corner);
+        static int Contrast(int x, int floor) => Math.Max(0, Math.Min(255, (x - floor) * 2));
+        var pair = new byte[TileWidth * TileHeight * 2 * 4];
+        foreach (var r in Regions)
+        {
+            bool footer = r.Target == Footer;
+            if ((footerOnly && !footer) || (highContrast && r.Target == Alert)) continue;
+            for (int j = 0; j < r.Height; j++)
+            for (int i = 0; i < r.Width; i++)
             {
-                int s = ((Height - bottom + j) * Width + left + i) * 4;
-                int t = ((target + j) * TileWidth + 10 + i) * 4;
-                int x = (29 * corner[s] + 150 * corner[s + 1] + 77 * corner[s + 2] + 128) >> 8;
-                if (!dark) x = 255 - x;
-                if (filter is 1 or 2) x = target == 4 ? 0 : Math.Max(0, Math.Min(255, (x - (filter == 1 ? 60 : 64)) * 2));
-                else if (filter == 3) x = Math.Min(255, Math.Max(0, (x - 18) * 2));
-                tile[t] = tile[t + 1] = tile[t + 2] = (byte)x;
-                tile[t + 3] = 255;
+                int s = ((Height - r.Bottom + j) * Width + r.Left + i) * 4;
+                int t = ((r.Target + j) * TileWidth + 10 + i) * 4;
+                int x = Gray(corner, s, dark);
+                int upper = !highContrast ? x : footer ? 0 : Contrast(x, 60);
+                pair[t] = pair[t + 1] = pair[t + 2] = (byte)upper;
+                pair[t + 3] = 255;
+                if (!highContrast && !footer) continue;
+                t += pair.Length / 2;
+                int lower = !highContrast ? Contrast(x, 18) : footer ? 0 : Contrast(x, 64);
+                pair[t] = pair[t + 1] = pair[t + 2] = (byte)lower;
+                pair[t + 3] = 255;
             }
         }
-        Strip(33, 43, 170, 42, 4);
-        if (!footerOnly && filter != 3) Strip(96, 209, 482, 107, 60);
-        if (!footerOnly && filter == 0) Strip(96, 390, 265, 80, 182);
-        return tile;
+        return pair;
     }
 
     static int Middle(Word w) => (w.top + w.bottom) / 2;
@@ -156,14 +187,7 @@ internal static class CodexUsage
         var frame = new VisionFrameInfo(TileWidth, TileHeight * 2, 1, 1, timestamp);
         if (!frame.IsFresh(650)) throw new ExpiredFrameException();
         using var reader = new WindowTextReader(root, Guid.NewGuid(), highContrast);
-        var pair = new byte[frame.Stride * frame.Height];
-        Tile(corner, highContrast ? 1 : 0, footerOnly).CopyTo(pair, 0);
-        Tile(corner, highContrast ? 2 : 3, footerOnly).CopyTo(pair, pair.Length / 2);
-        reader.Update(frame, pair, false);
-        while (!reader.HasCompletion && !reader.Failed && frame.IsFresh(650))
-            await Task.Delay(12, token).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        reader.Update(frame, Array.Empty<byte>(), false);
+        await reader.ReadOnceAsync(frame, Pair(corner, highContrast, footerOnly), token).ConfigureAwait(false);
         if (reader.Failed) return Array.Empty<Pass>();
         if (!frame.IsFresh(650)) throw new ExpiredFrameException();
         if (reader.Result is not { clipped: false } r) return Array.Empty<Pass>();
