@@ -200,7 +200,7 @@ mod tests {
             let result = root.join(RESULT);
             if mode == "linked" {
                 assert_eq!(fs::read(&result)?, DATA);
-                assert!(crate::file_intelligence::batch_file(&File::open(&result)?)?);
+                assert!(crate::local_files::ordinary_single_link(&File::open(&result)?)?);
                 fs::remove_file(result)?;
             } else {
                 assert!(!result.try_exists()?);

@@ -20,6 +20,7 @@
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <Resource Include="Art/*.png" />
+    <EmbeddedResource Include="Shaders/Silk.ps" LogicalName="Studio.Silk.ps" />
     <Content Include="Fonts/*.ttf;Fonts/catalog.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

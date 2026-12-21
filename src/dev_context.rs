@@ -32,6 +32,7 @@ const BRIDGE: &[&str] = &[
     "src/repository_knowledge.rs",
     "docs/knowledge/bridge-retake.json",
     "docs/knowledge/bridge-01.json",
+    "docs/knowledge/bridge-overlay.json",
     "src/bin/reflex-observer.rs",
     "src/hook_arrival.rs",
     "tools/Invoke-DevObserver.ps1",
@@ -52,6 +53,9 @@ const MCP: &[&str] = &[
 const UNIVERSAL: &[&str] = &[
     "docs/knowledge/universal-01.json",
     "src/agent.rs",
+    "src/agent/planner.rs",
+    "src/agent/runtime.rs",
+    "src/task_integrity.rs",
     "src/flow.rs",
     "src/world.rs",
     "src/neural_runtime.rs",

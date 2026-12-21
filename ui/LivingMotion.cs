@@ -93,6 +93,10 @@ sealed class LivingMotion
     readonly List<System.Windows.Controls.Panel> surfaces = new();
     double elapsed, nextRoomFrame;
     bool ultra;
+    Grid captionLayer, captionCurves;
+    SilkSurface silk;
+    Color captionAccent, captionReflection;
+    internal bool UsingSilk => captionLayer?.Effect is SilkSurface;
     internal int TickCount { get; private set; }
     internal bool Running => timer.IsEnabled;
 
@@ -187,6 +191,12 @@ sealed class LivingMotion
             }
         }
         surface.Children.Add(group);
+        if (crest)
+        {
+            captionLayer = surface;
+            captionCurves = group;
+            captionLayer.Background = Brushes.Transparent;
+        }
         return surface;
     }
 
@@ -259,6 +269,9 @@ sealed class LivingMotion
 
     internal void Palette(Color accent, Color cyan, Color purple)
     {
+        captionAccent = accent;
+        captionReflection = cyan;
+        if (silk != null) SetSilkColors();
         var hues = new[] {accent, cyan, purple};
         foreach(var face in orbitFaces)
             face.Image.Source=OrbitalRibbon.Draw(hues[face.Plane], face.Plane==2 ? cyan : Colors.LightCyan, face.Front);
@@ -278,9 +291,29 @@ sealed class LivingMotion
         }
     }
 
+    void SetSilkColors()
+    {
+        silk.SetValue(SilkSurface.Accent, captionAccent);
+        silk.SetValue(SilkSurface.Reflection, captionReflection);
+    }
+
+    void UseSilk(bool requested)
+    {
+        bool active = requested && SilkSurface.Supported;
+        if (captionLayer == null || active == UsingSilk) return;
+        if (active && silk == null)
+        {
+            silk = new SilkSurface();
+            SetSilkColors();
+        }
+        captionLayer.Effect = active ? silk : null;
+        captionCurves.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     internal void Set(bool enabled, bool upper, bool hidden, bool staticOnly)
     {
         ultra = upper;
+        UseSilk(upper && enabled && !hidden && !staticOnly);
         if(staticOnly)verifiedAt=double.NegativeInfinity;
         foreach (var surface in surfaces)
             surface.Visibility = staticOnly ? Visibility.Hidden : Visibility.Visible;
@@ -319,6 +352,8 @@ sealed class LivingMotion
         double angle=activeTime*(ultra?1:.65);
         double completion=Math.Max(0,1-(activeTime-verifiedAt)/1.45);
         double breathing=Math.Sin(angle*.41);
+        if (UsingSilk && captionLayer.IsVisible)
+            silk.SetValue(SilkSurface.Phase, activeTime);
         if(activeTime>=nextRoomFrame)
         {
             nextRoomFrame=activeTime+.12;

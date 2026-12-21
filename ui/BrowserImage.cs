@@ -89,6 +89,19 @@ public sealed partial class StudioWindow
         internal MediaExitUnconfirmed(Exception cause = null) : base("Could not confirm media worker exit.", cause) { }
     }
 
+    static async Task ConfirmMediaExit(Process worker)
+    {
+        if (!worker.HasExited && !await Task.Run(() => worker.WaitForExit(2500)))
+        {
+            try { worker.Kill(); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                if (!worker.HasExited) throw new MediaExitUnconfirmed(error);
+            }
+            if (!await Task.Run(() => worker.WaitForExit(2000))) throw new MediaExitUnconfirmed();
+        }
+    }
+
     static async Task<string> MediaReply(string root, string operation, byte[] request,
         int limit, int timeout, CancellationToken token)
     {
@@ -137,15 +150,7 @@ public sealed partial class StudioWindow
         finally
         {
             input.Dispose();
-            if (!worker.HasExited && !await Task.Run(() => worker.WaitForExit(2500)))
-            {
-                try { worker.Kill(); }
-                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
-                {
-                    if (!worker.HasExited) throw new MediaExitUnconfirmed(error);
-                }
-                if (!await Task.Run(() => worker.WaitForExit(2000))) throw new MediaExitUnconfirmed();
-            }
+            await ConfirmMediaExit(worker);
         }
 
         static async Task<string> ReadText(StreamReader stream, int max)
