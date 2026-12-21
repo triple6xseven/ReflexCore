@@ -5,6 +5,8 @@ param(
     [Parameter(Mandatory,ParameterSetName='Remote')]
     [ValidatePattern('\A[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z')]
     [string]$Remote,
+    [Parameter(ParameterSetName='Remote')]
+    [switch]$Stacks,
     [Parameter(ParameterSetName='Named')]
     [string[]]$Branches=@(
         'origin/feat/local-teammate-lobby',
@@ -25,6 +27,38 @@ function Resolve-Revision([string]$Name) {
     if($LASTEXITCODE -or $value -cnotmatch '\A[0-9a-f]{40}\z'){throw "Local revision unavailable: $Name"}
     $value
 }
+# Walk only commits outside the base, children before parents. Propagate every
+# descendant head so a shared dependency appears under both independent tips.
+function Get-ReviewStacks($Pending, [string]$BaseId) {
+    if(!$Pending.Count){return}
+    $names=@{}
+    foreach($row in $Pending){$names[$row.revision]+= @($row.branch)}
+    $groups=@{}
+    $visiting=@{}
+    $roots=@($names.Keys)+"^$BaseId"
+    $roots | git rev-list --topo-order --parents --stdin | ForEach-Object {
+        $id,$parents=$_ -split ' '
+        $heads=$visiting[$id]
+        $visiting.Remove($id)
+        if(!$heads){
+            if(!$names.ContainsKey($id)){throw 'Unexpected branch tip.'}
+            $heads=@{$id=$true}
+            $groups[$id]=[pscustomobject]@{
+                branch=$names[$id][0]; revision=$id
+                aliases=@($names[$id] | Select-Object -Skip 1); contains=@()
+            }
+        }elseif($names.ContainsKey($id)){
+            foreach($tip in $heads.Keys){$groups[$tip].contains+=$names[$id]}
+        }
+        foreach($parent in $parents){
+            if(!$visiting.ContainsKey($parent)){$visiting[$parent]=@{}}
+            foreach($tip in $heads.Keys){$visiting[$parent][$tip]=$true}
+        }
+    }
+    if($LASTEXITCODE -or !$groups.Count){throw 'Cannot determine branch ancestry.'}
+    $groups.Values | Sort-Object branch
+}
+
 # Capture the names and hashes once. Only immutable IDs enter the history walk.
 function Get-RemoteReview([string]$Name, [string]$Reference) {
     $shallow=git rev-parse --is-shallow-repository
@@ -60,8 +94,16 @@ try {
     if($PSCmdlet.ParameterSetName -eq 'Remote'){
         $reference=if($PSBoundParameters.ContainsKey('Base')){$Base}else{$null}
         $inventory=Get-RemoteReview $Remote $reference
+        if($Stacks){
+            $groups=@(Get-ReviewStacks $inventory.branches $inventory.revision)
+            $inventory=$inventory | Select-Object * -ExcludeProperty branches
+            $inventory | Add-Member -NotePropertyName stacks -NotePropertyValue $groups
+        }
         if($Json){$inventory | ConvertTo-Json -Depth 4}
-        else{
+        elseif($Stacks){
+            $inventory | Select-Object base,revision,shallow,total,included,outside,@{n='independent';e={$groups.Count}} | Format-List
+            $groups | Format-Table branch,aliases,contains -AutoSize -Wrap
+        }else{
             $inventory | Select-Object base,revision,shallow,total,included,outside | Format-List
             $inventory.branches | Format-Table branch,revision -AutoSize
         }

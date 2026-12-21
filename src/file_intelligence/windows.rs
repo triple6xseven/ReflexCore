@@ -15,7 +15,7 @@ use windows::Win32::{
 };
 
 const FILETIME_UNIX_MS: i64 = 11_644_473_600_000;
-pub(super) const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
+pub(super) use crate::local_files::UNSAFE_ATTRIBUTES;
 const DIRECTORY_ATTRIBUTE: u32 = 0x10;
 
 #[derive(Debug, PartialEq, Eq)]

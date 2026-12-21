@@ -17,17 +17,27 @@ remote and record the current main SHA and candidate head before comparing.
 
 ### Check the current branches
 
-After refreshing the remote, run the [branch comparison](../tools/Compare-IntegrationBranches.ps1) from the repository root.
+Fetch the branches once. Review each independent tip with its dependencies.
+Use the [local comparison](../tools/Compare-IntegrationBranches.ps1) for
+ancestry and the [GitHub summary](../tools/github-attention.mjs) for PR status.
 
 ```powershell
-$review = ./tools/Compare-IntegrationBranches.ps1 -Remote origin -Json | ConvertFrom-Json
-$review | Select-Object base,revision,shallow,total,included,outside
-$review.branches | Format-Table branch,revision
+git fetch --no-prune origin
+./tools/Compare-IntegrationBranches.ps1 -Remote origin -Stacks
+node tools/github-attention.mjs --next
 ```
 
-This reads local remote-tracking refs once and walks the base history once. The default base is the selected remote's `main`. Use `-Base` to compare another revision. Each branch name counts separately, even when two names point to the same commit. Symbolic aliases such as `origin/HEAD` are excluded. A shallow clone can hide ancestors. Refresh the full history before deciding how to integrate a branch.
+- **Stacks** groups equal tips under `aliases`. A parent in two stacks appears
+  under both in `contains`. Check shared changes once, then review each tip.
+  Omit `-Stacks` for every outstanding name and exact revision. Both views
+  support `-Json`, default to the remote's `main` and exclude symbolic refs.
+  Use `-Base` for a different revision. A shallow clone can hide ancestors.
+- **Next** checks six recent open PRs and returns up to three suggestions.
+  Use `--pr NUMBER --json` for one head. A passing run alone cannot authorize
+  a merge. The [read-only skill](../.agents/skills/reflexcore-github-attention/SKILL.md)
+  explains incomplete samples and optional local history.
 
-For a closer look, pass up to 32 names with `-Branches` and use the recorded base SHA with `-Base`. The `included` field reports ancestry. A zero `patch_differences` count can still hide merge commits. The `outside_patch_comparison` count shows how many commits ahead of the base were absent from `git cherry`. Neither mode changes refs, contacts a remote, or decides whether a merge is safe.
+For a closer look, pass up to 32 names with `-Branches` and use the recorded base SHA with `-Base`. The `included` field reports ancestry. A zero `patch_differences` count can still hide merge commits. The `outside_patch_comparison` count shows how many commits ahead of the base were absent from `git cherry`. The PowerShell comparison works locally and leaves refs unchanged. The GitHub summary reads the API.
 
 ## Overlay and local teammate history
 
@@ -81,6 +91,19 @@ For the first six rows, stable patch IDs match and each final file version is pr
 | `c9bfff0` | Local join patches match `e5ebd58` and `8bc7297`. The original restart trial matched the replacement process to the joined player's UDP port. The F8 trial lacked focus and sent no key. |
 
 An empty final diff alone cannot establish that the commits inside an archive were reviewed. The multi-parent archive, active work, draft PRs and experiments with unresolved ownership or behavior stay separate. No reference was deleted.
+
+## December 21 review of the two Dot branches
+
+The [v225 review](https://github.com/triple6xseven/ReflexCore/tree/7e8e96e3c208d352b5163542e21de5f48a3c1ed6/review/v225) remains available at its original revision. The following comparisons use the existing production entry points from [#268](https://github.com/triple6xseven/ReflexCore/pull/268) and the shared Windows file checks at `ad64754`.
+
+| Candidate | Integrated decision and check |
+| --- | --- |
+| `43528bc` | `f8ac006` and `0871c9d` route Flow and Goal reporting through the shared fault owner. A failed write blocks success and preserves all seven typed failures. |
+| `7f93759` | `5fafec6` distinguishes a verified live save after Stop from uncertain recovery. The native late Stop and owner loss cases passed. |
+| `71cbd35` | `33b17bf` owns read admission for both search transports. The Windows session fixture left absent and empty stores unchanged. A reader under output pressure saw 45 items in generation 1 while the next query saw 46 in generation 2. |
+| `37a253f` | `973b8de` keeps the output writer in Batch. Shared file identity and link checks now live in `local_files`. All 14 standalone FIDX tests and 33 selected runtime tests passed without an installed index. |
+
+The historical patch files and the narrower standalone wrapper stay at the review revision. Replay the integrated cases through [the search fixture](../tasks/Test-FileIntelligence-SearchSession.py), [the runtime tests](../src/browser_media/queue/tests.rs) and [the independent FIDX manifest](../experiments/file-intelligence-native/Cargo.toml). The WAL test covers a cooperating writer, with no power-loss claim.
 
 ## December 20 integration review
 

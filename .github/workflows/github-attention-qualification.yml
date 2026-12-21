@@ -1,0 +1,61 @@
+name: GitHub attention qualification
+
+on:
+  push:
+    paths:
+      - '.github/workflows/github-attention-qualification.yml'
+      - '.agents/skills/reflexcore-github-attention/**'
+      - 'tools/github-attention*.mjs'
+      - 'tools/Compare-IntegrationBranches.ps1'
+      - 'tasks/Test-IntegrationBranches.ps1'
+      - 'tasks/Test-GitHubAttention*.mjs'
+      - 'tasks/fixtures/github-attention-*.mjs'
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  qualify:
+    if: github.repository == 'triple6xseven/ReflexCore'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.24.0'
+      - name: Check branch stacks on an isolated history
+        shell: pwsh
+        run: ./tasks/Test-IntegrationBranches.ps1
+      - name: Verify the offline attention contract
+        run: node --test tasks/Test-GitHubAttention*.mjs
+      - name: Verify a bounded current sample and reuse its snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/reflexcore-attention-XXXXXX")
+          node tools/github-attention.mjs --limit 1 --changes "$scratch/state.json" --json > "$scratch/first.json"
+          node tools/github-attention.mjs --limit 1 --brief "$scratch/state.json" --json > "$scratch/brief.json"
+          node --input-type=module - "$scratch" <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const read = name => JSON.parse(readFileSync(process.argv[2] + "/" + name + ".json", "utf8"));
+          const first = read("first"), brief = read("brief"), state = read("state");
+          assert.equal(first.delta.status, "baseline");
+          assert.equal(brief.repo, "triple6xseven/ReflexCore");
+          assert.equal(brief.scope.limit, 1);
+          assert.deepEqual(brief.next.scope, brief.scope);
+          assert.equal(brief.next.sourceState, "ok");
+          assert.equal(brief.delta.previousAsOf, first.delta.asOf);
+          assert.ok(["changed", "unchanged"].includes(brief.delta.status));
+          assert.equal(brief.state.status, "updated");
+          assert.equal(state.asOf, brief.delta.asOf);
+          assert.ok(state.pulls.length <= 1);
+          for (const row of state.pulls) assert.match(row.headSha, /^[0-9a-f]{40}$/);
+          console.log("Verified a sample of " + state.pulls.length + " open PRs.");
+          JS
