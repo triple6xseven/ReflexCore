@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Oracle and ReflexVision share a Rust observation library. Expired frames skip OCR buffer growth. The reset note prepares both views in one buffer.
+
 - Dev preview and Stop require the same live spectator and an unambiguous game session.
 
 - The lab route selector remembers several blocked turns per actor and rejects movement from a stale command.
