@@ -62,6 +62,19 @@ function Confirm-Expiry([bool]$changed,[bool]$focused,[int]$expected,[string]$re
 Confirm-Expiry $false $true 2 'ExpiredFrameException'
 Confirm-Expiry $true $true 2 'OperationCanceledException'
 Confirm-Expiry $false $false 1 'OperationCanceledException'
+
+# Pair two views without exposing extra rows to the footer-only reader.
+$corner=[byte[]]::new(580*398*4)
+$inputAt=(189*580+96)*4
+$corner[$inputAt]=$corner[$inputAt+1]=$corner[$inputAt+2]=128
+$prepare=$usage.GetMethod('Pair',$static)
+$offset=(60*500+10)*4
+$half=268*500*4
+$p=$prepare.Invoke($null,@($corner,$true,$false))
+Confirm-Case ($p.Length -eq 2*$half -and $p[$offset] -eq 136 -and $p[$offset+$half] -eq 128) 'Both contrast thresholds'
+$p=$prepare.Invoke($null,@($corner,$false,$true))
+Confirm-Case ($p[$offset+3] -eq 0 -and $p[$offset+$half+3] -eq 0) 'No usage rows in footer mode'
+$p=$null
 $keys = [Activator]::CreateInstance($chord,$true)
 function Poll-Key([long]$now,[bool]$down,[bool]$other=$false,[int]$window=1) {
     $chord.GetMethod('Poll',$instance).Invoke($keys,@([IntPtr]$window,$down,$down,$other,$now))

@@ -1,7 +1,7 @@
 //! Local CLIP with an immutable model package and thread-bound CPU encoders.
 //! Callers supply admitted pixels and text. This module cannot select media,
 //! open a browser, write a cache or authorize an effect.
-use crate::local_files as scope;
+use crate::local_files::{self as scope, UNSAFE_ATTRIBUTES};
 use std::{
     collections::HashMap, fs::File, io::Read, os::windows::fs::MetadataExt, path::Path, rc::Rc,
 };
@@ -17,7 +17,6 @@ use windows::{
 mod pixels;
 pub(crate) use pixels::Pixels;
 type Checked<T> = Result<T, &'static str>;
-const UNSAFE_ATTRIBUTES: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
 pub(crate) const VERSION: &str = "clip-b32-6b7c523-multilingual-58edf8c-center-rgb-v1-f32";
 const MISSING: &str =
     "Subject matching unavailable. Install or repair the verified local image model.";

@@ -9,8 +9,7 @@ use crate::skill_registry::semantic::{
 };
 use std::{io::BufRead, time::Duration};
 
-// Reparse point, offline, recall on open or recall on data access.
-const NON_LOCAL: u32 = 0x400 | 0x1000 | 0x40000 | 0x400000;
+use crate::local_files::UNSAFE_ATTRIBUTES as NON_LOCAL;
 type AgentResult<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,11 +75,6 @@ fn open_owned_input(boundary: &Path, path: &Path) -> AgentResult<File> {
 
 fn pin_input(boundary: &Path, path: &Path) -> AgentResult<File> {
     use std::os::windows::fs::MetadataExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows::Win32::{
-        Foundation::HANDLE,
-        Storage::FileSystem::{FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO},
-    };
 
     let file = scope::open(path, false, 1)?;
     if file.metadata()?.file_attributes() & NON_LOCAL != 0 {
@@ -89,16 +83,7 @@ fn pin_input(boundary: &Path, path: &Path) -> AgentResult<File> {
     if !scope::physical(&file)?.starts_with(boundary) {
         return Err("handoff input escaped its owned directory".into());
     }
-    let mut info = FILE_STANDARD_INFO::default();
-    unsafe {
-        GetFileInformationByHandleEx(
-            HANDLE(file.as_raw_handle()),
-            FileStandardInfo,
-            std::ptr::from_mut(&mut info).cast(),
-            std::mem::size_of_val(&info) as u32,
-        )
-    }?;
-    if info.NumberOfLinks != 1 {
+    if !scope::unique_link(&file)? {
         return Err("owned handoff input has multiple hard links".into());
     }
     Ok(file)

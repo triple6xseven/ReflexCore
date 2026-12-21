@@ -205,6 +205,12 @@ The direct compose-text Goal passes a private verified source through a fixed fo
 
 Verified derived UTF-8 snapshots can feed a further transform in the same process. Each move consumes its predecessor; a historical receipt cannot replace that input.
 
+### Goal planning and cancellation
+
+[One planner](../src/agent/planner.rs) chooses skill slots for Goal, Flow, the registry and World State. A lower total cost wins, then fewer steps. State names and skill IDs break the remaining ties. The planner borrows the graph and has no execution authority.
+
+[Goal execution](../src/agent/runtime.rs) pins every selected Flow before the first action. It publishes only complete, synced event records by handle without replacing a previous result. `agent status` ignores pending records. After a crash the latest event can still say `running`. Check the [queue receipt](QUEUE.md#ownership-and-recovery) before resubmitting. Loss of a claim or an unreadable cancellation marker stops later actions. An in-flight effect can remain unknown.
+
 ## Phase C approved composition checkpoint
 
 Queued four- and six-step compositions use the existing sequential executor. A task-bound immutable request, a single-use attempt claim and an independently checked terminal receipt connect execution to Studio and MCP. The owned WinForms fixture belongs to a kill-on-close Windows job. An abrupt exit may leave private staging files.

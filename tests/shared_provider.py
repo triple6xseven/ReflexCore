@@ -171,9 +171,51 @@ def check_case(case):
         else:
             assert ledger(env)[1] == "unknown", (case, ledger(env))
         if case in {"stalled", "cancel"}:
-            assert server.post_seen.is_set() and "request stopped" in result, (case, result)
+            assert server.post_seen.is_set() and result == "refused:Local Ollama request stopped", (case, result)
         if case == "oversize":
             assert "response size rejected" in result, result
+
+
+def held_writer_case():
+    # Keep a second copy of this fixture's own writer open past finalization.
+    # An unconfirmed request must reach the ledger without waiting for EOF.
+    script = r"""
+$ErrorActionPreference='Stop'
+Add-Type -Path './tools/ReflexCore-SharedProvider.cs' -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Web.Extensions.dll
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class FixturePipe {
+    [DllImport("kernel32.dll", SetLastError=true)]
+    public static extern bool DuplicateHandle(IntPtr source, SafeFileHandle input,
+        IntPtr target, out SafeFileHandle copy, uint access, bool inherit, uint options);
+}
+'@
+$provider=[ReflexCore.SharedControl.SharedProvider]
+$flags=[Reflection.BindingFlags]'NonPublic,Static'
+$worker=$provider.GetMethod('Reserve',$flags).Invoke($null,@(
+    (Get-Location).Path, 'fixture:local', 'shared-control', [Threading.CancellationToken]::None))
+$held=$null
+try {
+    $self=[IntPtr](-1)
+    if(![FixturePipe]::DuplicateHandle($self,$worker.StandardInput.BaseStream.SafeFileHandle,
+        $self,[ref]$held,0,$false,2)){throw 'Failed to hold fixture writer'}
+    $provider.GetMethod('CloseReservation',$flags).Invoke($null,@($worker,$false))
+} finally {
+    if($held){$held.Dispose()}
+    $worker.Dispose()
+}
+"""
+    with tempfile.TemporaryDirectory(prefix="ReflexSharedWriter-") as directory:
+        env = dict(os.environ, LOCALAPPDATA=directory)
+        encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+        test = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=16,
+        )
+        assert test.returncode == 0, test.stderr
+        assert ledger(env)[1] == "unknown"
 
 
 def benchmark_case():
@@ -265,6 +307,8 @@ def benchmark_case():
 
 
 if __name__ == "__main__":
+    held_writer_case()
+    print("PASS: held writer cannot postpone unknown settlement")
     benchmark_case()
     print("PASS: fixed text benchmark under shared admission and Stop")
     for fixture in ("complete", "redirect", "oversize", "stalled", "cancel", "wrong-model", "remote", "non-numeric", "contention"):

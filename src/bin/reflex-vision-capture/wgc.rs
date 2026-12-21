@@ -1,3 +1,4 @@
+use reflexcore::rvf1::{Header, Signal, Wire, MAX_HEIGHT, MAX_WIDTH};
 use std::io::{self, Write};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::sync::{
@@ -42,15 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 const MAX_WINDOW_WIDTH: i32 = 4096;
-const MAX_WINDOW_HEIGHT: i32 = 2160;
-const FRAME: u32 = 0;
-const NO_NEW_FRAME: u32 = 1;
-const MINIMIZED: u32 = 2;
-const SOURCE_LOST: u32 = 3;
-const UNSUPPORTED: u32 = 4;
-const ACCESS_DENIED: u32 = 5;
-const GEOMETRY_UNAVAILABLE: u32 = 6;
-const DEVICE_RESET: u32 = 7;
+const MAX_WINDOW_HEIGHT: i32 = MAX_HEIGHT as i32;
 
 struct Source {
     hwnd: HWND,
@@ -69,7 +62,7 @@ impl Source {
         let fps = args.next()?.parse().ok()?;
         let width = args.next()?.parse().ok()?;
         if args.next().is_some() || hwnd == 0 || pid == 0 || created == 0
-            || !(1..=60).contains(&fps) || !(160..=1280).contains(&width)
+            || !(1..=60).contains(&fps) || !(160..=MAX_WIDTH).contains(&width)
         {
             return None;
         }
@@ -310,28 +303,26 @@ fn scale_pixels(source: &[u8], stride: usize, sw: usize, sh: usize,
     }
 }
 
-fn packet(out: &mut impl Write, code: u32, width: u32, height: u32,
-          generation: u64, sequence: u64, captured: i64, data: &[u8]) -> io::Result<()> {
-    let mut header = [0; 40];
-    header[..4].copy_from_slice(b"RVF1");
-    header[4..8].copy_from_slice(&code.to_le_bytes());
-    header[8..12].copy_from_slice(&width.to_le_bytes());
-    header[12..16].copy_from_slice(&height.to_le_bytes());
-    header[16..24].copy_from_slice(&generation.to_le_bytes());
-    header[24..32].copy_from_slice(&sequence.to_le_bytes());
-    header[32..40].copy_from_slice(&captured.to_le_bytes());
-    out.write_all(&header)?;
+fn report(out: &mut impl Write, status: Signal, generation: u64, sequence: u64) -> io::Result<()> {
+    packet(out, Header { status, generation, sequence, width: 0, height: 0, captured: 0 }, &[])
+}
+
+fn packet(out: &mut impl Write, header: Header, data: &[u8]) -> io::Result<()> {
+    if header.payload_len()? != data.len() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    out.write_all(&Wire::from(header))?;
     out.write_all(data)?;
     out.flush()
 }
 
-fn error_code(error: &Error) -> u32 {
+fn error_code(error: &Error) -> Signal {
     if error.code() == E_ACCESSDENIED {
-        ACCESS_DENIED
+        Signal::AccessDenied
     } else if [DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET].contains(&error.code()) {
-        DEVICE_RESET
+        Signal::DeviceReset
     } else {
-        UNSUPPORTED
+        Signal::Unsupported
     }
 }
 
@@ -354,19 +345,19 @@ fn defer_by(captured: i64, now: i64) -> Option<Duration> {
 pub(super) fn run() -> io::Result<()> {
     let out = &mut io::stdout().lock();
     let mut generation = 1;
-    let Some(source) = Source::parse() else { return packet(out, SOURCE_LOST, 0, 0, generation, 0, 0, &[]) };
+    let Some(source) = Source::parse() else { return report(out, Signal::SourceLost, generation, 0) };
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
-    let Ok(_runtime) = Runtime::start() else { return packet(out, UNSUPPORTED, 0, 0, generation, 0, 0, &[]) };
+    let Ok(_runtime) = Runtime::start() else { return report(out, Signal::Unsupported, generation, 0) };
     let _identity = match source.pin_process() {
         Ok(identity) => identity,
         Err(error) => {
-            let code = if error.code() == E_ACCESSDENIED { ACCESS_DENIED } else { SOURCE_LOST };
-            return packet(out, code, 0, 0, generation, 0, 0, &[]);
+            let code = if error.code() == E_ACCESSDENIED { Signal::AccessDenied } else { Signal::SourceLost };
+            return report(out, code, generation, 0);
         }
     };
     let mut capture = match Capture::start(&source) {
         Ok(capture) => capture,
-        Err(error) => return packet(out, error_code(&error), 0, 0, generation, 0, 0, &[]),
+        Err(error) => return report(out, error_code(&error), generation, 0),
     };
     let interval = Duration::from_secs_f64(1.0 / f64::from(source.fps));
     let mut sequence = 0;
@@ -379,25 +370,25 @@ pub(super) fn run() -> io::Result<()> {
     let mut resume_time = 0;
     let mut frequency = 0;
     if unsafe { QueryPerformanceFrequency(&mut frequency).is_err() } || frequency <= 0 {
-        return packet(out, UNSUPPORTED, 0, 0, generation, 0, 0, &[]);
+        return report(out, Signal::Unsupported, generation, 0);
     }
 
     loop {
         let tick = Instant::now();
         if !source.owns_window() || capture.closed.load(Ordering::Acquire) {
-            return packet(out, SOURCE_LOST, 0, 0, generation + 1, sequence, 0, &[]);
+            return report(out, Signal::SourceLost, generation + 1, sequence);
         }
         if unsafe { IsIconic(source.hwnd).as_bool() } {
             if !paused || last_status.elapsed() >= Duration::from_millis(250) {
                 if !paused { generation += 1; }
-                packet(out, MINIMIZED, 0, 0, generation, sequence, 0, &[])?;
+                report(out, Signal::Minimized, generation, sequence)?;
                 last_status = Instant::now();
             }
             paused = true;
         } else {
             if paused {
                 let Some(now) = qpc_100ns(frequency) else {
-                    return packet(out, UNSUPPORTED, 0, 0, generation + 1, sequence, 0, &[]);
+                    return report(out, Signal::Unsupported, generation + 1, sequence);
                 };
                 resume_time = now;
                 generation += 1;
@@ -414,11 +405,11 @@ pub(super) fn run() -> io::Result<()> {
                     if size != capture.size {
                         let _ = frame.Close();
                         if capture.resize(size).is_err() {
-                            return packet(out, GEOMETRY_UNAVAILABLE, 0, 0, generation + 1, sequence, 0, &[]);
+                            return report(out, Signal::GeometryUnavailable, generation + 1, sequence);
                         }
                         generation += 1;
                         last_crop = None;
-                        packet(out, GEOMETRY_UNAVAILABLE, 0, 0, generation, sequence, 0, &[])?;
+                        report(out, Signal::GeometryUnavailable, generation, sequence)?;
                     } else if captured > last_capture && captured >= resume_time {
                         if let Some(crop) = source.crop(size) {
                             if last_crop != Some(crop) { generation += 1; last_crop = Some(crop); }
@@ -441,11 +432,12 @@ pub(super) fn run() -> io::Result<()> {
                                         }
                                     };
                                     if !source.owns_window() || capture.closed.load(Ordering::Acquire) {
-                                        return packet(out, SOURCE_LOST, 0, 0, generation + 1, sequence, 0, &[]);
+                                        return report(out, Signal::SourceLost, generation + 1, sequence);
                                     }
                                     if due && !unsafe { IsIconic(source.hwnd).as_bool() } {
                                         sequence += 1;
-                                        packet(out, FRAME, width, height, generation, sequence, captured, &capture.pixels)?;
+                                        let header = Header { status: Signal::Live, width, height, generation, sequence, captured };
+                                        packet(out, header, &capture.pixels)?;
                                         last_capture = captured;
                                         last_frame_at = tick;
                                     }
@@ -453,13 +445,13 @@ pub(super) fn run() -> io::Result<()> {
                                 Err(error) => {
                                     let code = error_code(&error);
                                     generation += 1;
-                                    packet(out, code, 0, 0, generation, sequence, 0, &[])?;
-                                    if code != DEVICE_RESET || reset_attempted { return Ok(()); }
+                                    report(out, code, generation, sequence)?;
+                                    if code != Signal::DeviceReset || reset_attempted { return Ok(()); }
                                     reset_attempted = true;
                                     drop(capture);
                                     capture = match Capture::start(&source) {
                                         Ok(capture) => capture,
-                                        Err(error) => return packet(out, error_code(&error), 0, 0, generation, sequence, 0, &[]),
+                                        Err(error) => return report(out, error_code(&error), generation, sequence),
                                     };
                                 }
                             }
@@ -467,7 +459,7 @@ pub(super) fn run() -> io::Result<()> {
                             let _ = frame.Close();
                             if last_crop.take().is_some() { generation += 1; }
                             if last_status.elapsed() >= Duration::from_millis(250) {
-                                packet(out, GEOMETRY_UNAVAILABLE, 0, 0, generation, sequence, 0, &[])?;
+                                report(out, Signal::GeometryUnavailable, generation, sequence)?;
                                 last_status = tick;
                             }
                         }
@@ -479,7 +471,7 @@ pub(super) fn run() -> io::Result<()> {
                 }
             }
             if last_frame_at.elapsed() >= Duration::from_millis(500) && last_status.elapsed() >= Duration::from_millis(250) {
-                packet(out, NO_NEW_FRAME, 0, 0, generation, sequence, 0, &[])?;
+                report(out, Signal::Heartbeat, generation, sequence)?;
                 last_status = tick;
             }
         }
@@ -502,9 +494,38 @@ mod tests {
     }
 
     #[test]
+    fn refuses_inconsistent_packets_before_writing_any_header() {
+        for (code, size, generation, sequence, stamp, len) in [
+            (Signal::Live, 1, 1, 1, 1, 3), (Signal::Live, 1, 1, 1, 1, 5),
+            (Signal::Live, 1, 1, 0, 1, 4), (Signal::Live, 1, 1, 1, 0, 4),
+            (Signal::Live, 1, 1 << 63, 1, 1, 4), (Signal::Live, 1, 1, 1 << 63, 1, 4),
+            (Signal::Live, 1, 0, 1, 1, 4), (Signal::Live, 0, 1, 1, 1, 0),
+            (Signal::Heartbeat, 0, 1, 1, 0, 4), (Signal::Minimized, 1, 1, 1, 0, 4),
+            (Signal::SourceLost, 0, 1, 1, 1, 0),
+        ] {
+            let mut output = Vec::new();
+            let header = Header { status: code, width: size, height: size, generation, sequence, captured: stamp };
+            assert!(packet(&mut output, header, &[0; 5][..len]).is_err());
+            assert!(output.is_empty());
+        }
+    }
+
+    #[test]
     fn header_is_little_endian_and_bounded() {
         let mut bytes = Vec::new();
-        packet(&mut bytes, FRAME, 1, 1, 2, 3, 5, &[1,2,3,4]).unwrap();
+        use Signal::*;
+        for (code, state) in [Heartbeat, Minimized, SourceLost, Unsupported, AccessDenied, GeometryUnavailable, DeviceReset]
+            .into_iter().enumerate()
+        {
+            report(&mut bytes, state, 2, 3).unwrap();
+            assert_eq!(bytes.len(), 40);
+            assert_eq!(&bytes[4..8], &((code + 1) as u32).to_le_bytes());
+            assert_eq!(Header::try_from(Wire::try_from(bytes.as_slice()).unwrap()).unwrap().status, state);
+            bytes.clear();
+        }
+        let header = Header { status: Live, width: 1, height: 1, generation: 2, sequence: 3, captured: 5 };
+        packet(&mut bytes, header, &[1,2,3,4]).unwrap();
+        assert_eq!(&bytes[4..8], &[0; 4]);
         assert_eq!(&bytes[..4], b"RVF1");
         assert_eq!(u64::from_le_bytes(bytes[16..24].try_into().unwrap()), 2);
         assert_eq!(u64::from_le_bytes(bytes[24..32].try_into().unwrap()), 3);
