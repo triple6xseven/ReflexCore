@@ -1,4 +1,4 @@
-use super::rvf1::{Header, Signal, Wire, MAX_HEIGHT, MAX_WIDTH};
+use reflexcore::rvf1::{Header, Signal, Wire, MAX_HEIGHT, MAX_WIDTH};
 use std::io::{self, Write};
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::sync::{

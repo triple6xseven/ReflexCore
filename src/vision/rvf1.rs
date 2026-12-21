@@ -2,15 +2,15 @@
 //! Only the frame envelope lives here. Source ownership and time are session-local.
 use std::io;
 
-pub(crate) const MAX_WIDTH: u32 = 1280;
-pub(crate) const MAX_HEIGHT: u32 = 2160;
+pub const MAX_WIDTH: u32 = 1280;
+pub const MAX_HEIGHT: u32 = 2160;
 const MAGIC: &[u8; 4] = b"RVF1";
-pub(crate) const HEADER_LEN: usize = 40;
-pub(crate) type Wire = [u8; HEADER_LEN];
+pub const HEADER_LEN: usize = 40;
+pub type Wire = [u8; HEADER_LEN];
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Signal {
+pub enum Signal {
     Live,
     Heartbeat,
     Minimized,
@@ -21,8 +21,17 @@ pub(crate) enum Signal {
     DeviceReset,
 }
 
+impl Signal {
+    pub fn terminal(self) -> bool {
+        matches!(
+            self,
+            Self::SourceLost | Self::Unsupported | Self::AccessDenied
+        )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Header {
+pub struct Header {
     pub status: Signal,
     pub width: u32,
     pub height: u32,

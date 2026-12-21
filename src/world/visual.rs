@@ -8,7 +8,7 @@ use super::{
     elapsed_us, observer, task_integrity, Entity, Fact, FlowLock, Freshness, OwnedFixture,
     Presence, Result, Setup, Stream,
 };
-use crate::vision::rvf1::{Header, Signal, HEADER_LEN};
+use reflexcore::rvf1::{Header, Signal, HEADER_LEN};
 use serde::Serialize;
 use std::{
     io::{self, Read},
@@ -34,15 +34,6 @@ use super::FixtureProcess;
 
 const WAIT: Duration = Duration::from_secs(4);
 const MAX_AGE_100NS: i64 = 6_500_000;
-
-impl Signal {
-    fn terminal(self) -> bool {
-        matches!(
-            self,
-            Self::SourceLost | Self::Unsupported | Self::AccessDenied
-        )
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 struct Geometry {

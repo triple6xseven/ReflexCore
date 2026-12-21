@@ -1,7 +1,4 @@
 #[cfg(windows)]
-#[path = "../vision/rvf1.rs"]
-mod rvf1;
-#[cfg(windows)]
 #[path = "reflex-vision-capture/wgc.rs"]
 mod wgc;
 
