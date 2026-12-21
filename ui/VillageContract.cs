@@ -118,6 +118,7 @@ internal sealed class VillageContract
             });
         }
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
+        if (watching && kind is not ("meter" or "pulse" or "villageScore" or "done")) throw new InvalidDataException();
         if (checkingAbility && kind is not ("guard" or "meter")) throw new InvalidDataException();
         if (followLane != 0 && kind is not ("meter" or "follow")) throw new InvalidDataException();
         if (heroFirst && kind is not ("meter" or "vanguard") &&
@@ -414,6 +415,11 @@ internal sealed class VillageContract
             case "reinforced" when air == 0 && spent > 0 && !watching && Args(24) && v[0] > support:
                 support = v[0];
                 return Event($"Support cards changed  ·  {support}");
+            case "monitor" when request != null && ready && !watching && revised && spent == stock &&
+                    !assessed && changes == 0 && damage >= 0 && (air & 7) == 7 &&
+                    Args(34) && v[0] == 34:
+                watching = true;
+                return Event("GX-34 · Field changed after the reserve. Input off · Watching for the result");
             case "monitor" when spent > 0 && !watching && Args():
                 watching = true;
                 return Event("Control released  ·  Watching for the result");

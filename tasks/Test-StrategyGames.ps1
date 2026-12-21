@@ -568,6 +568,28 @@ try{
     # Reuse a timing only after both the cast and the independent final are present.
     $learn=$vm.GetMethod('CompletedAirRuns',$static)
     if($learn.Invoke($null,@($vp,('F'*24)))){throw 'History without a cast was admitted.'}
+    # After the camera no longer registers, the final panel is still
+    # useful. This partial support sequence cannot inform future timings.
+    $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
+    $session=New-Request Random
+    $contract.GetProperty('NativeOnly',$instance).SetValue($session,$true)
+    $events=$dialog[0..22]+@('flight 31 0 0 0','deployed 5 12','aid 1 0','aid 3 1','deployed 13 4',
+        'meter 33','response 1 4 33','deployed 17 0','meter 40','monitor 34','meter 93','villageScore 3 100')
+    foreach($part in $events) {
+        if($part -eq 'deployed 17 0'){Assert-Rejection {Send-Receipt $session 'monitor 34'}}
+        $change=Send-Receipt $session $part
+        if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
+        if($part -eq 'monitor 34'){
+            foreach($bad in 'monitor 34','aid 2 1','push 1 1 3','shortcut 5 83','tracking 4'){
+                Assert-Rejection {Send-Receipt $session $bad}
+            }
+        }
+    }
+    $vm.GetMethod('Save',$instance).Invoke($row,@($vp,0))
+    if($vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Support incomplete*3/3 stars*100%*' -or
+        $learn.Invoke($null,@($vp,('F'*24))) -or [IO.File]::ReadAllText($vp).Contains(':monitor,')){
+        throw 'Lost the observed score, changed RV1 or reused incomplete tactics.'
+    }
     foreach($case in @('no-cast','no-result','stopped','complete')){
         $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
         $session=New-Request Random
