@@ -44,14 +44,13 @@ impl Track {
     }
 
     fn project(&self, radius: u16, heal: bool) -> Point {
-        let [(a, t0), (b, _), (c, t2)] = self.samples;
+        let [(a, t0), (b, t1), (c, t2)] = self.samples;
         // A wall can turn a group away from the core. Lead a boost more
         // than a heal. No heading is better than a guessed inward heading.
         let first = delta(b, a);
         let last = delta(c, b);
         let dir = delta(c, a);
-        if radius == 0
-            || t0 == 0
+        if t0 == 0
             || t2 - t0 < 750_000
             || dot(first, last) <= 0
             || dot(dir, dir) < 18 * 18
@@ -59,10 +58,31 @@ impl Track {
         {
             return bounded(c);
         }
-        let max_lead = if heal { 0.18 } else { 0.40 };
-        let horizon = if heal { 1_800_000.0 } else { 3_600_000.0 };
-        let fraction = (horizon / (t2 - t0) as f32)
-            .min(max_lead * 3.0 * f32::from(radius) / (dot(dir, dir) as f32).sqrt());
+        let (horizon, limit) = if radius == 0 {
+            // Unknown tile pitch prevents a coverage claim. A short lead in
+            // screen space still fits inside the observed motion patch. Limit
+            // it to the last step and reject flicker, speed jumps and turns.
+            let dt = [(t1 - t0) as f32, (t2 - t1) as f32];
+            let u = (dot(first, first) as f32).sqrt();
+            let v = (dot(last, last) as f32).sqrt();
+            if dt.iter().any(|t| !(400_000.0..=3_500_000.0).contains(t))
+                || u.min(v) < 9.0
+                || (dot(first, last) as f32) < 0.9 * u * v
+                || !(0.5..=2.0).contains(&(u * dt[1] / (v * dt[0])))
+            {
+                return bounded(c);
+            }
+            if heal {
+                (650_000.0, v.min(15.0))
+            } else {
+                (1_200_000.0, v.min(30.0))
+            }
+        } else if heal {
+            (1_800_000.0, 0.18 * 3.0 * f32::from(radius))
+        } else {
+            (3_600_000.0, 0.40 * 3.0 * f32::from(radius))
+        };
+        let fraction = (horizon / (t2 - t0) as f32).min(limit / (dot(dir, dir) as f32).sqrt());
         let at = |i: usize| {
             (f32::from(c[i]) + fraction * (f32::from(c[i]) - f32::from(a[i]))).round() as u16
         };
@@ -149,7 +169,7 @@ mod tests {
         for (i, p) in [[604, 160], [613, 160], [622, 160]].into_iter().enumerate() {
             track.observe(Some(p), 1_500_000 * (i + 1) as u64);
         }
-        assert_eq!(track.project(0, false), [622, 160]);
+        assert_eq!(track.project(0, false), [629, 160]);
         assert_eq!(track.project(50, false), [642, 160]);
         assert_eq!(track.project(50, true), [631, 160]);
         track.observe(Some([609, 160]), 6_000_000);
@@ -159,6 +179,32 @@ mod tests {
         track.observe(None, 13_500_000);
         track.observe(Some([590, 160]), 15_000_000);
         assert_eq!(track.project(50, true), [590, 160]);
+    }
+
+    #[test]
+    fn unknown_zoom_uses_only_consistent_screen_motion() {
+        let aim = |p: [Point; 3], dt: u64| {
+            let mut t = Track::default();
+            for (i, q) in p.into_iter().enumerate() {
+                t.observe(Some(q), 1 + i as u64 * dt);
+            }
+            [t.project(0, false), t.project(0, true)]
+        };
+        let straight = [[460, 163], [475, 163], [490, 163]];
+        assert_eq!(aim(straight, 1_000_000), [[500, 163], [495, 163]]);
+        assert_eq!(aim(straight, 100_000), [[490, 163]; 2]);
+        assert_eq!(
+            aim([[460, 163], [463, 163], [490, 163]], 1_000_000),
+            [[490, 163]; 2]
+        );
+        assert_eq!(
+            aim([[460, 163], [475, 163], [490, 171]], 1_000_000),
+            [[490, 171]; 2]
+        );
+        assert_eq!(
+            aim([[460, 163], [448, 163], [436, 163]], 2_000_000),
+            [[429, 163], [432, 163]]
+        );
     }
 
     #[test]

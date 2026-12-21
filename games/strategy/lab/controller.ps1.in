@@ -281,7 +281,20 @@ public sealed class PracticeHud {
  }
  // A final result has centered green ink. Require a complete suffix and
  // compare the entire number without consulting the live meter.
- public static int FinalPercent(byte[] px) {
+ public static int FinalPercent(byte[] px) {return FinalPercent(px,960);}
+ // A 12-column sign can grow at both ends when Nearest maps two
+ // adjacent columns onto one source pixel. Require the exact mapping
+ // and identical source bytes on the full band before collapsing either.
+ static bool DoubledColumn(byte[] px,int x,int sourceWidth){
+    if(sourceWidth<768 || sourceWidth>=960 ||
+       (2*x+1)*sourceWidth/1920!=(2*x+3)*sourceWidth/1920)return false;
+    for(int y=74;y<=101;y++){
+       int i=4*(960*y+x);
+       for(int k=0;k<4;k++)if(px[i+k]!=px[i+k+4])return false;
+    }
+    return true;
+ }
+ public static int FinalPercent(byte[] px,int sourceWidth) {
     if(px==null || px.Length!=960*540*4)return -1;
     int seen=0,value=-1;
     foreach(int cut in new[]{-144,-152,-160,-168,-176,-184}){
@@ -294,10 +307,13 @@ public sealed class PracticeHud {
           }
        }
        if(top<76 || top>84 || bottom<90 || bottom>96 || bottom-top<11 || bottom-top>14 ||
-          Math.Abs(left+right+1-960)>5 || right-suffix<10 || right-suffix>12 || suffix-left<4)continue;
+          Math.Abs(left+right+1-960)>5 || right-suffix<10 || right-suffix>13 || suffix-left<4)continue;
        // Align the 13-row font to the bottom of the green text.
        int row=bottom-12;
-       if(Glyph(px,suffix,row,right-suffix+1,13,cut,10)>18){
+       if(right-suffix==13){
+          if(!DoubledColumn(px,suffix,sourceWidth) || !DoubledColumn(px,right-1,sourceWidth) ||
+             Glyph(px,suffix+1,row,12,13,cut,10)>13)continue;
+       }else if(Glyph(px,suffix,row,right-suffix+1,13,cut,10)>18){
           // A narrow source can lose the left stroke and duplicate a faint
           // column on the right. Only re-register the sign, never the number.
           int edge=0;
@@ -3538,7 +3554,7 @@ function Read-VillageTotal([byte[]]$pixels){
  # The green glyph mask can lose the percent sign over a dark backdrop.
  # Try the compact score crop as well as the larger panel. If the green
  # mask fails, require agreement across distinct luminance scales.
- $glyph=[PracticeHud]::FinalPercent($pixels)
+ $glyph=[PracticeHud]::FinalPercent($pixels,$report.SourceWidth)
  $value=-1;$scale=0
  $boxes=@(@(425,74,105,27,4,0),@(409,72,153,52,4,0),@(431,73,97,32,4,0),
           @(431,73,97,32,3,95),@(411,75,134,25,4,105),

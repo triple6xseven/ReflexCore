@@ -73,11 +73,15 @@ fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card), Hold> {
             return Err(Hold::ShortHealth);
         }
         let colors = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
-        if !hero_face(1, colors) || !crest(&face) {
+        if !hero_face(1, colors) {
             return Err(Hold::Portrait);
         }
         let live = locate(px, &slot.face, c.width, Some(c));
-        if !live.valid() || live.x.abs_diff(c.x) > 5 || live.error >= 95 {
+        if !live.valid()
+            || live.x.abs_diff(c.x) > 5
+            || live.error >= 95
+            || !same_crest(px, slot, &face, live.x)
+        {
             return Err(Hold::Portrait);
         }
         let stroke = selection(px, c).max(selection(px, live));
@@ -112,6 +116,56 @@ fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card), Hold> {
     Ok(result)
 }
 
+// Re-sample the original card at the offset that best preserves its
+// interior. The measured frame bounds the search. Never pick an offset
+// because it happens to contain more red pixels.
+fn same_crest(px: &[u8], slot: &Slot, face: &Thumb, found: usize) -> bool {
+    if crest(face) {
+        return true;
+    }
+    let c = slot.origin;
+    let top = c.bottom - c.width * 5 / 4;
+    let Some(rim) = raised_rim(px, c, super::status_start(px, c), top) else {
+        return false;
+    };
+    // The independently located center can round to the adjacent column.
+    if found.abs_diff(c.x) > 1 {
+        return false;
+    }
+    [c.x, found]
+        .into_iter()
+        .flat_map(|x| {
+            (0..=top - rim).map(move |rise| Card {
+                x,
+                bottom: c.bottom - rise,
+                ..c
+            })
+        })
+        .map(|card| field_portrait(px, card))
+        .min_by_key(|sample| distance(&slot.face, sample))
+        .is_some_and(|best| distance(&slot.face, &best) < 59 && crest(&best))
+}
+
+// Selecting a skinned portrait raises its painted top inside a white frame.
+// Exclude only the red corner below a unique raised rim and a long side rail.
+// A real strip above the frame or any green run still vetoes placement.
+fn raised_rim(px: &[u8], c: Card, first: usize, top: usize) -> Option<usize> {
+    if first <= top.saturating_sub(9) || c.width < 32 || c.width > 52 {
+        return None;
+    }
+    let white = |x, y| pixel(px, x, y).into_iter().all(|v| v > 198);
+    let half = c.width * 3 / 8;
+    let mut rows = (first + 1..top).filter(|&y| (c.x - half..=c.x + half).all(|x| white(x, y)));
+    let rim = rows.next()?;
+    if rows.next().is_some() || !(3..=5).contains(&(top - rim)) {
+        return None;
+    }
+    let right = c.x + c.width / 2;
+    (right - 2..=right + 2)
+        .any(|x| (rim + 3..=rim + 17).filter(|&y| white(x, y)).count() >= 12)
+        .then_some(rim)
+}
+
 // A translucent divider can carry a one-row red trace of the scenery.
 // Discard only the right-hand continuation of that same ink across a
 // measured divider. No exception for green, the fill origin or a second row.
@@ -119,6 +173,7 @@ fn partial_strip(px: &[u8], c: Card) -> bool {
     let top = c.bottom - c.width * 5 / 4;
     let first = super::status_start(px, c);
     let half = c.width * 3 / 8;
+    let rim = raised_rim(px, c, first, top);
     let ink = |x, y| {
         let [b, g, r] = pixel(px, x, y);
         let vivid = g.max(r) > 130 && g.max(r).saturating_sub(b) > 64;
@@ -128,11 +183,21 @@ fn partial_strip(px: &[u8], c: Card) -> bool {
             0
         }
     };
+    let corner = rim.filter(|&y| {
+        let left = c.x - half;
+        (left..left + 5).all(|x| ink(x, y + 4) > 0 && ink(x, y + 5) > 0)
+    });
     (first..=top + 2).any(|y| {
         let mut run = 0;
         (c.x - half..=c.x + half).any(|x| {
             run = if ink(x, y) != 0 { run + 1 } else { 0 };
             if run < 5 {
+                return false;
+            }
+            if corner.is_some_and(|r| y >= r + 4)
+                && x < c.x - c.width / 8
+                && (x - 4..=x).all(|u| ink(u, y) > 0)
+            {
                 return false;
             }
             if y != first || first <= top.saturating_sub(9) || x - 4 <= c.x {
@@ -576,6 +641,50 @@ mod tests {
         assert!(health_strip(&px, c));
         paint(&mut px, 480, 0, W, [155; 3]);
         assert_eq!(super::super::status_start(&px, c), 475);
+    }
+
+    #[test]
+    fn only_a_framed_painted_corner_moves_with_the_selected_card() {
+        let c = super::super::cell(414, 44);
+        let mut px = vec![0; super::super::super::BYTES];
+        let paint = |p: &mut [u8], y: usize, left: usize, n: usize, color: [u8; 3]| {
+            for x in left..left + n {
+                let i = (y * W + x) * 4;
+                p[i..i + 3].copy_from_slice(&color);
+            }
+        };
+        let red = [24, 55, 199];
+        let green = [24, 205, 56];
+        paint(&mut px, 477, 0, W, [158; 3]);
+        paint(&mut px, 480, 398, 33, [228; 3]);
+        paint(&mut px, 484, 399, 7, red);
+        paint(&mut px, 485, 399, 7, red);
+        paint(&mut px, 486, 398, 6, red);
+        assert!(partial_strip(&px, c));
+        for y in 481..501 {
+            paint(&mut px, y, 434, 1, [245; 3]);
+        }
+        assert_eq!(selection(&px, c), 100);
+        assert!(!partial_strip(&px, c));
+        for (row, x, n, color) in [
+            (477, 0, W, [0; 3]),
+            (478, 399, 5, red),
+            (479, 399, 5, green),
+            (480, 409, 1, [0; 3]),
+            (481, 398, 33, [225; 3]),
+            (482, 399, 5, red),
+            (484, 399, 7, green),
+            (484, 408, 6, red),
+            (485, 399, 7, [0; 3]),
+        ] {
+            let mut changed = px.clone();
+            paint(&mut changed, row, x, n, color);
+            assert!(partial_strip(&changed, c), "{row} {x}");
+        }
+        for y in 482..484 {
+            paint(&mut px, y, 398, 32, green);
+        }
+        assert!(health_strip(&px, c));
     }
 
     #[test]

@@ -54,6 +54,10 @@ On [fa28402](https://github.com/triple6xseven/ReflexCore/commit/fa2840257b490a31
 
 The [reader change](https://github.com/triple6xseven/ReflexCore/commit/c0cb02e8e152abf2421264480fa6a77e9637c50b) was checked on five later JPEG observations of that same 882 × 496 panel in memory. The old reader accepted 0/5. Reading the button at source resolution recovered both words on 5/5, but the first percentage check passed only 3/5 with no three consecutive matches. Checking the faint edge of the percent sign across additional green thresholds recovered 5/5. A separate 50% one-star example stayed unchanged. A higher prior meter or lost test connection blocked confirmation. This replay used simulated ownership and issued no commands. Live capture under the revised reader and performance across different fields remain open.
 
+A separate private run on [23ce248](https://github.com/triple6xseven/ReflexCore/commit/23ce248b93180b1ec2131a152105e63b2fe2a70f) exposed a different failure at the same resolution. **Random village** stopped before the first drop. **Fight here** used the untouched field and confirmed 17 units, one boost and one heal. The final screen showed zero stars and 18%. Studio kept the last meter reading but missed the final score.
+
+The digits were readable. Mapping 882 columns to 960 duplicated both outer columns of the percent sign. On four fresh views of that same panel, the original glyph check accepted **0/4** and the source-aware check read **18% on 4/4**. This is one panel observed four times. No score was added to the earlier run.
+
 #### When the total disappears from text recognition
 
 In one supervised run on [f47bcd2](https://github.com/triple6xseven/ReflexCore/commit/f47bcd2442e7a3ecf5eefc8bde9c1059a10198e2), the Rust planner ranked 494 candidate approaches in 61.265 ms. The controller used 17 primary units, two balloons, two archers, one boost and one heal. It held the hero because readiness was uncertain. The visible loss was 16% with zero stars. Studio tracked the live meter to 16% but missed the final score. This attempt remains ineligible for timing comparisons.
