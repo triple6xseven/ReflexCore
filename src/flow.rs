@@ -224,15 +224,9 @@ fn save_report(report: &FlowReport, owned_fixture: bool) -> Result<()> {
     Ok(())
 }
 
-// A failed diagnostic write must not erase a known cancellation or make
-// an uncertain effect look like a retryable infrastructure failure.
 fn finish_report(failure: Option<Fault>, saved: Result<()>) -> Result<()> {
-    let Some(fault) = failure else { return saved };
-    if saved.is_err() {
-        use std::io::Write;
-        let _ = writeln!(std::io::stderr(), "[ReflexCore] Flow report unavailable.");
-    }
-    Err(fault.into())
+    let result = failure.map_or(Ok(()), |fault| Err(fault.into()));
+    task_integrity::with_evidence(result, saved, "Flow report")
 }
 
 fn save_benchmark_report(dir: &Path, report: &FlowReport, run: &str) -> Result<()> {

@@ -169,6 +169,27 @@ clock samples and refusal of stale updates. The lobby schedules a single
 Reflex teammate. Live multi-actor scheduling and isolation of the remaining
 feedback, combat, movement and learning state require further qualification.
 
+## Shared contact and view checks in source
+
+The teammate and the opted-in F9 player share a visible-contact selector.
+Each uses its own eye, yaw, team and engine trace. After evaluating the
+candidates, the selector checks the winning slot, userid, life and team again
+before publishing its position. Only the teammate can retain a previous
+contact. F9 picks the nearest eligible visible opponent on each refresh.
+
+Both callers clamp pitch to ±67 degrees. Within eight horizontal units the
+teammate keeps its prior view. F9 also projects nearby targets. Before
+reusing a combat command, F9 rechecks the contact age, identity, line of
+sight, weapon and clip. Invalidating a command clears the attack flag until
+a new observation. Reload and manual override keep their existing behavior.
+
+The offline Pawn [view fixture](../games/cs16-practice/fixtures/test_lobby_view.sma)
+compares both projections at eight positions. The [contact fixture](../games/cs16-practice/fixtures/test_lobby_contact.sma)
+covers independent traces, replacement during the scan, occlusion, range,
+expiry and the production [cached command guard](../games/cs16-practice/reflexcore_lobby_pilot_guard.inc).
+Live command delivery, manual takeover and movement parity require separate
+qualification on an opted-in practice client.
+
 ## Historical teammate hotkey check
 
 In a Windows loopback check with the normal launcher and an ordinary game

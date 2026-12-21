@@ -97,7 +97,7 @@ In **Agent → Reflex Batch**, choose or drop up to 16 static WebP files. Select
 
 Each verified row means the PNG pixels matched the decoded image and the published file passed identity, length and digest checks. An interrupted or unconfirmed row needs inspection. **Stop batch** stops further work. Completed files stay in place. A collision stops conversion without replacing the existing file. Resolve the cause and preview the remaining files again.
 
-On NTFS, Windows removes the converter's temporary name when its handle closes, even after forced process exit. The [publisher](../src/local_files/output.rs) adds the final name only after the PNG passes its checks. Both names briefly identify the same bytes. An interruption after publication can leave a complete file without a receipt. Inspect it before retrying. Other filesystems retain the previous rename path and may keep a partial file after forced exit. There is no folder sweep or power-loss guarantee.
+On NTFS, Windows removes the converter's temporary name when its handle closes, even after forced process exit. The [publisher](../src/batch/output.rs) adds the final name only after the PNG passes its checks. Both names briefly identify the same bytes. An interruption after publication can leave a complete file without a receipt. Inspect it before retrying. Other filesystems retain the previous rename path and may keep a partial file after forced exit. There is no folder sweep or power-loss guarantee.
 
 Use ordinary local inputs up to 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per side. Animation, ICC profiles, EXIF, XMP, links and cloud placeholders are unsupported. The original files stay in place. Use **Logs → Batch** for progress events.
 

@@ -1,6 +1,7 @@
 //! One explicitly selected WebP per child. A preview binds the source and
 //! destination. Only an exact conversion request may publish a new file.
 mod naming;
+mod output;
 pub(crate) mod shelf;
 use crate::{
     browser_media as media, file_intelligence as files, local_files as local, task_integrity,
@@ -281,7 +282,7 @@ impl Image {
 }
 
 fn ordinary(file: &File) -> Checked<local::FileIdentity> {
-    if !files::batch_file(file).map_err(|_| REFUSED)? {
+    if !local::ordinary_single_link(file).map_err(|_| REFUSED)? {
         return Err(REFUSED);
     }
     local::file_identity(file).map_err(|_| REFUSED)
@@ -474,7 +475,7 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         return Ok(reply);
     }
     let scratch = format!(".reflex-batch-{}.partial", task_integrity::run_id());
-    let stage = local::OutputStage::create(&folder, &scratch).map_err(|_| WRITE)?;
+    let stage = output::OutputStage::create(&folder, &scratch).map_err(|_| WRITE)?;
     let writer = stage.writer();
     let stage_id = ordinary(writer)?;
     image.encode(writer, level, stop)?;

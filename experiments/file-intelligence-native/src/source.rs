@@ -1,3 +1,4 @@
+use crate::local_files::{self, UNSAFE_ATTRIBUTES};
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -8,17 +9,9 @@ use std::os::windows::{
 };
 use std::path::{Component, Components, Path, PathBuf, Prefix};
 use windows_sys::Win32::Storage::FileSystem::{
-    FileIdInfo, FileStandardInfo, GetDriveTypeW, GetFileInformationByHandleEx,
-    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    FILE_STANDARD_INFO,
+    GetDriveTypeW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+    FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
-
-const UNSAFE_ATTRIBUTES: u32 = FILE_ATTRIBUTE_REPARSE_POINT
-    | FILE_ATTRIBUTE_OFFLINE
-    | FILE_ATTRIBUTE_RECALL_ON_OPEN
-    | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
 
 fn invalid_path() -> io::Error {
     io::Error::new(
@@ -101,19 +94,7 @@ pub(crate) fn pin(path: &Path, volume: u64, file_id: [u8; 16]) -> io::Result<Vec
 }
 
 pub(crate) fn identity(file: &File) -> io::Result<(u64, [u8; 16])> {
-    let mut actual = FILE_ID_INFO::default();
-    let result = unsafe {
-        GetFileInformationByHandleEx(
-            file.as_raw_handle(),
-            FileIdInfo,
-            std::ptr::from_mut(&mut actual).cast(),
-            std::mem::size_of_val(&actual) as u32,
-        )
-    };
-    if result == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok((actual.VolumeSerialNumber, actual.FileId.Identifier))
+    Ok(local_files::object_identity(file)?.parts())
 }
 
 fn content_name(part: Component<'_>) -> io::Result<&OsStr> {
@@ -193,18 +174,7 @@ pub(crate) fn single_link(
     if identity(&file)? != expected {
         return Err(invalid_path());
     }
-    let mut info = FILE_STANDARD_INFO::default();
-    let result = unsafe {
-        GetFileInformationByHandleEx(
-            file.as_raw_handle(),
-            FileStandardInfo,
-            std::ptr::from_mut(&mut info).cast(),
-            std::mem::size_of_val(&info) as u32,
-        )
-    };
-    if result == 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let info = local_files::standard_info(&file)?;
     Ok(info.NumberOfLinks == 1 && !info.DeletePending && !info.Directory)
 }
 
