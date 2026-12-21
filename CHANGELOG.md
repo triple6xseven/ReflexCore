@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Owner console** supports duel and 2v2 presets in source. Single and grouped admissions recheck human capacity after engine callbacks. The ten-seat test build stays separate from the four-seat package.
+
 - **Chrome extension** can open and verify a section by label on a trusted local page. Choose a nested path for up to three sections. Ambiguous labels stop the action. Disabled sections stay closed.
 
 - **Branch review** lists every remote-tracking branch outside the selected history with `Compare-IntegrationBranches.ps1 -Remote origin`. The detailed comparison distinguishes ancestry from equivalent patches and flags commits omitted by `git cherry`.
