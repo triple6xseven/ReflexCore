@@ -1,19 +1,36 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([switch]$UiSmoke,[switch]$Probe,[switch]$ProbeRound,[switch]$ProbeNormalRound,[switch]$ProbeClient,[switch]$ProbeVision,[switch]$InstallKeys,[string]$Client,
-    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan)
+    [string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[switch]$DevTest,[switch]$IsolateServer,
+    [Alias('OwnerMatchPerTeam')][ValidateSet(0,1,2)][int]$OwnerMatchT,
+    [ValidateSet(0,1,2)][int]$OwnerMatchCT=$OwnerMatchT)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
 $private=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $port=27164
+if($IsolateServer -and !$ServiceRoot){
+    throw 'Server isolation requires an owned Studio session.'
+}
 if ($ProbeVision) { $ProbeClient = $true }
+if(($OwnerMatchT -eq 0) -ne ($OwnerMatchCT -eq 0)){throw 'Choose at least one Reflex on each team.'}
+if($OwnerMatchT){
+    # This worker deliberately detaches from its console to submit fixed HLDS
+    # commands. CIM progress rendering needs a console buffer on PowerShell 5.1.
+    $ProgressPreference='SilentlyContinue'
+    if(!$ServiceRoot -or $ShowLan -or $DevTest -or $Client -or $UiSmoke -or $Probe -or
+       $ProbeRound -or $ProbeNormalRound -or $ProbeClient -or $InstallKeys){
+        throw 'Reflex match presets require a private Studio session.'
+    }
+    . (Join-Path $PSScriptRoot 'ReflexCore-CS16OwnerMatch.ps1')
+}
 if ($ProbeNormalRound -and ($ProbeRound -or $ProbeClient -or $Probe -or $UiSmoke -or $InstallKeys -or $ServiceRoot)) {
     throw 'Choose the normal round probe by itself.'
 }
-. (Join-Path $PSScriptRoot 'CS16ClientBindings.ps1')
+. (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
 . (Join-Path $PSScriptRoot 'CS16ProcessModules.ps1')
+if($IsolateServer){. (Join-Path $PSScriptRoot 'CS16LobbySandbox.ps1')}
 if($InstallKeys){
     Set-LobbyKeys $Client $assets
     [void][IO.Directory]::CreateDirectory($private)
@@ -43,12 +60,206 @@ function Get-LobbyLanAddress {
     }
     return [string]$addresses[0].IPAddress
 }
+function Read-LobbyStartupLog([string]$Path,[long]$Offset){
+    if(![IO.File]::Exists($Path)){return ''}
+    try{
+        $stream=[IO.File]::Open($Path,'Open','Read','ReadWrite,Delete')
+        try{
+            $stream.Position=[Math]::Max([long]$Offset,$stream.Length-65536)
+            ([IO.StreamReader]::new($stream)).ReadToEnd()
+        }finally{$stream.Dispose()}
+    }catch [IO.IOException]{return ''}
+}
+
+function Get-LobbySteamFailure([string]$Kind){
+    $reason=switch($Kind){
+        'steam' {'Unable to initialize Steam.'}
+        'authentication' {'Failed to initialize authentication interface.'}
+        default {return}
+    }
+    "HLDS: $reason"
+}
+
+function Get-LobbySteamRegistrationHint([string]$ClientPath){
+    $retry='Open the official Steam desktop app and retry.'
+    try {
+        $library=Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Valve\Steam\ActiveProcess' -Name SteamClientDll -ErrorAction Stop
+        if($library -isnot [string] -or $library -notmatch '^[A-Za-z]:[\\/]'){
+            return "Windows reports no usable Steam library path. $retry"
+        }
+        $library=[IO.Path]::GetFullPath($library)
+        $steam=Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -Name InstallPath -ErrorAction SilentlyContinue
+        if(!$steam){
+            $steam=Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Valve\Steam' -Name InstallPath -ErrorAction SilentlyContinue
+        }
+        if($steam -is [string] -and $steam -match '^[A-Za-z]:[\\/]' -and
+            $library -ieq [IO.Path]::GetFullPath([IO.Path]::Combine($steam,'steamclient.dll'))){
+            return 'Windows points to the installed Steam desktop library. Review the server log.'
+        }
+        if($ClientPath -match '^[A-Za-z]:[\\/]'){
+            $client=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ClientPath))
+            if($client -and $library.StartsWith($client.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){
+                return 'Windows points to the selected CS folder for its Steam provider. Check the official Steam installation before retrying.'
+            }
+        }
+        return $retry
+    }catch{
+        return "Steam registration could not be read. $retry"
+    }
+}
+
+function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
+    $steamFailure=if($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Unable to initialize Steam\b'){
+        'steam'
+    }elseif($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Failed to initialize authentication interface\b'){
+        'authentication'
+    }
+    $failure=if($steamFailure){
+        Get-LobbySteamFailure $steamFailure
+    }elseif($Recent -match 'FATAL ERROR|!m_bMounted|Assertion failed'){
+        'HLDS reported a fatal engine error. Review the server log or repair CS 1.6 Integration before retrying.'
+    }
+    $marker="REFLEX_LOBBY_CONFIG_$SessionId"
+    $configured=$Recent.Contains($marker)
+    $afterConfig=if($configured){$Recent.Substring($Recent.LastIndexOf($marker,[StringComparison]::Ordinal))}
+    [pscustomobject]@{
+        failure=$failure
+        steamFailure=[bool]$steamFailure
+        configured=$configured
+        yapb=$Recent -match 'YaPB\s+RUN'
+        actor=$Recent -match 'ReflexCore Local Lobby[^\r\n]*running'
+        engine=$afterConfig -match 'VAC secure mode disabled'
+        round=$afterConfig -match 'World triggered "Round_Start"'
+    }
+}
+
+function Get-LobbyFailureDialog([int]$ProcessId){
+    if($ProcessId -le 0){return}
+    if(!('ReflexCore.LobbyStartupWindows' -as [type])){
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace ReflexCore {
+    public static class LobbyStartupWindows {
+        private delegate bool Visitor(IntPtr window, IntPtr state);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visitor, IntPtr state);
+        [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, Visitor visitor, IntPtr state);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr capacity,
+            StringBuilder text, uint flags, uint timeout, out UIntPtr result);
+
+        private static bool IsOwnedClass(IntPtr window, uint process, string expected) {
+            uint owner;
+            if (GetWindowThreadProcessId(window, out owner) == 0 || owner != process) return false;
+            var name = new StringBuilder(32);
+            return GetClassName(window, name, name.Capacity) != 0 && name.ToString() == expected;
+        }
+
+        private static string ReadText(IntPtr window) {
+            var text = new StringBuilder(512);
+            UIntPtr size;
+            const uint GetText = 0x000D, AbortIfHungOrExiting = 0x22;
+            return SendMessageTimeout(window, GetText, (UIntPtr)text.Capacity, text, AbortIfHungOrExiting, 25, out size)
+                != IntPtr.Zero ? text.ToString() : String.Empty;
+        }
+
+        public static string ReadDialog(uint process) {
+            string kind = null;
+            int remaining = 8;
+            EnumWindows(delegate(IntPtr window, IntPtr state) {
+                if (!IsOwnedClass(window, process, "#32770") || !IsWindowVisible(window)) return true;
+                kind = "unknown";
+                var title = ReadText(window);
+                EnumChildWindows(window, delegate(IntPtr child, IntPtr childState) {
+                    if (!IsOwnedClass(child, process, "Static")) return true;
+                    --remaining;
+                    var message = ReadText(child);
+                    if (message.IndexOf("Unable to initialize Steam", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "steam";
+                    else if (message.IndexOf("Failed to initialize authentication interface", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "authentication";
+                    else if (title == "Microsoft Visual C++ Runtime Library" &&
+                             message.IndexOf("Assertion failed!", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                             message.IndexOf("filesystem_stdio.dll", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                             message.IndexOf("!m_bMounted", StringComparison.Ordinal) >= 0 &&
+                             message.IndexOf("Line: 84", StringComparison.OrdinalIgnoreCase) >= 0)
+                        kind = "filesystem_mount_assertion";
+                    return remaining > 0 && kind == "unknown";
+                }, IntPtr.Zero);
+                return remaining > 0 && kind == "unknown";
+            }, IntPtr.Zero);
+            return kind;
+        }
+    }
+}
+'@
+    }
+    [ReflexCore.LobbyStartupWindows]::ReadDialog([uint32]$ProcessId)
+}
+
+function Assert-LobbyServerHealthy($Server,$Evidence,[switch]$Starting,[string]$ClientPath){
+    $dialog=$null
+    if(!$Server.WaitForExit(0)){
+        $dialog=Get-LobbyFailureDialog $Server.Id
+    }
+    $mount='HLDS stopped during startup on a filesystem_stdio.dll assertion (line 84, !m_bMounted).'
+    if($Evidence.failure){
+        $failure=$Evidence.failure
+        $checkSteam=$Evidence.steamFailure
+        if($dialog -ceq 'filesystem_mount_assertion'){$failure+=' '+$mount}
+    }elseif($Server.WaitForExit(0)){
+        $code=$Server.ExitCode
+        $failure="HLDS exited (code $code)."
+        $checkSteam=$Starting -and $code -eq -1
+        if(!$checkSteam){$failure+=' Review its server log and repair the integration if the error recurs.'}
+    }else{
+        if(!$dialog){return}
+        $failure=Get-LobbySteamFailure $dialog
+        $checkSteam=[bool]$failure
+        if($dialog -ceq 'filesystem_mount_assertion'){
+            $failure=$mount
+            # This shutdown assertion is distinct from a confirmed Steam error.
+            # Report the current registration as supporting evidence only.
+            if($Starting){$failure+=' '+(Get-LobbySteamRegistrationHint $ClientPath)}
+        }elseif(!$failure){
+            $failure='HLDS opened an error dialog. Studio will stop the failed server. Review the server log or repair CS 1.6 Integration.'
+        }
+    }
+    if($checkSteam){
+        $failure+=' '+$(if($Starting){Get-LobbySteamRegistrationHint $ClientPath}else{'Open the official Steam desktop app and retry.'})
+    }
+    $errorRecord=[InvalidOperationException]::new($failure)
+    if($dialog -ceq 'filesystem_mount_assertion'){$errorRecord.Data['LobbyDiagnosticId']=$dialog}
+    throw $errorRecord
+}
+
+function Stop-LobbyServer([Diagnostics.Process]$Server,[int]$Port){
+    $serverId=$Server.Id
+    if(!$Server.WaitForExit(0)){
+        try{$Server.Kill()}catch{if(!$Server.WaitForExit(0)){throw}}
+    }
+    if(!$Server.WaitForExit(3000)){throw 'Owned HLDS process exit is unconfirmed.'}
+    # Check the prior owner as well as the process handle. Never close or kill
+    # another process which happens to bind the same port.
+    if(Get-NetUDPEndpoint -ErrorAction Stop | Where-Object {
+        $_.LocalPort -eq $Port -and $_.OwningProcess -eq $serverId
+    } | Select-Object -First 1){
+        throw 'The owned HLDS UDP endpoint is still present.'
+    }
+}
+
 function Start-Lobby {
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
     $bind=if($lanAddress){$lanAddress}else{"127.0.0.1"}
     $ErrorActionPreference='Stop'
     $env:SteamAppId="10";$env:SteamGameId="10"
-    $settings=Get-Content (Join-Path $root 'data/settings/cs16-practice.json') -Raw | ConvertFrom-Json
+    $profile=Get-LobbyConfiguration $root -Verify
+    $settings=$profile.Settings
     $server=(Resolve-Path -LiteralPath $settings.server_exe).ProviderPath
     $lab=Split-Path $server -Parent
     $game=Join-Path $lab 'cstrike'
@@ -56,11 +267,7 @@ function Start-Lobby {
     if((Get-Process hlds -ErrorAction SilentlyContinue | Where-Object Path -eq $server) -or (Get-NetUDPEndpoint -LocalPort $port -ErrorAction SilentlyContinue)){throw 'The lab server or lobby port is busy.'}
     $addons=Join-Path $game 'addons'
     $bot=Join-Path $addons 'yapb'
-    $buildManifest=Join-Path $root 'data/settings/cs16-lobby-build.json'
-    $prepared=if(Test-Path -LiteralPath $buildManifest -PathType Leaf){
-        if((Get-Item -LiteralPath $buildManifest).Length -gt 8192){throw 'The local lobby build manifest is too large.'}
-        Get-Content -LiteralPath $buildManifest -Raw | ConvertFrom-Json
-    }else{$null}
+    $prepared=$profile.Build
     if(!(Test-Path $bot)){
         if($prepared -or $ServiceRoot){throw 'Prepare the qualified local YaPB files before starting the lobby.'}
         $stage=Join-Path $private ('staging/lobby-'+[guid]::NewGuid())
@@ -75,12 +282,13 @@ function Start-Lobby {
         Move-Item -LiteralPath $package -Destination $bot
         Remove-Item -LiteralPath $archive
     }
-    if(!(Test-Path (Join-Path $bot 'data/graph/de_dust2.graph'))){throw 'Missing YaPB Dust II navigation graph.'}
+    $mapName=if($profile.Manifest){$settings.map}else{'de_dust2'}
+    if(!(Test-Path (Join-Path $bot "data/graph/$mapName.graph"))){throw 'Missing YaPB Dust II navigation graph.'}
     if((Get-FileHash (Join-Path $bot 'bin/yapb.dll')).Hash -ne '7F4C2F661E8F177FB3AA14B54FE370482C74A00AF432C884CB928B76CDDF4504'){throw 'The installed YaPB version differs from the supported 4.4.957 build.'}
     $lobby=Join-Path $addons 'reflex-lobby'
     [void][IO.Directory]::CreateDirectory($lobby)
     $planner=Join-Path $root 'examples/plan_cs16_bsp_route.py'
-    $map=Join-Path $game 'maps/de_dust2.bsp'
+    $map=Join-Path $game "maps/$mapName.bsp"
     $mapSha=(Get-FileHash -LiteralPath $map).Hash
     if($prepared -and ($prepared.schema -cne 'reflexcore.cs16.lobby-build.v1' -or
         $prepared.server_sha256 -ine (Get-FileHash -LiteralPath $server).Hash -or $prepared.map_sha256 -ine $mapSha -or
@@ -145,15 +353,19 @@ function Start-Lobby {
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-session.txt'),$learningSession,[Text.Encoding]::ASCII)
     if($ServiceRoot){Write-InlineLobbyFile (Join-Path $lobby 'pilot-link.txt') "$learningSession disconnected"}
     [IO.File]::WriteAllText((Join-Path $lobby 'learning-behavior.txt'),$pluginSha.ToLowerInvariant(),[Text.Encoding]::ASCII)
-    foreach($name in 'order.txt','status.txt','learning-hotkey.request','learning-hotkey.pending'){[IO.File]::Delete((Join-Path $lobby $name))}
-    $metamodPlugins=@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll')
-    if($movement){$metamodPlugins+='win32 addons/reflex-lobby/reflexcore_pilot_mm.dll'}
-    [IO.File]::WriteAllLines((Join-Path $lobby 'meta.ini'),[string[]]$metamodPlugins)
-    [IO.File]::WriteAllText((Join-Path $lobby 'core.ini'),"amxx_plugins addons/reflex-lobby/plugins.ini`r`n")
-    [IO.File]::WriteAllText((Join-Path $lobby 'plugins.ini'),"reflexcore_lobby.amxx`r`n")
+    foreach($name in 'order.txt','status.txt','learning-hotkey.request','learning-hotkey.pending','dev-spectator.txt'){[IO.File]::Delete((Join-Path $lobby $name))}
+    $loaderArgs=''
+    if(!$profile.Manifest){
+        $metamodPlugins=@('win32 addons/amxmodx/dlls/amxmodx_mm.dll','win32 addons/yapb/bin/yapb.dll')
+        if($movement){$metamodPlugins+='win32 addons/reflex-lobby/reflexcore_pilot_mm.dll'}
+        [IO.File]::WriteAllLines((Join-Path $lobby 'meta.ini'),[string[]]$metamodPlugins)
+        [IO.File]::WriteAllText((Join-Path $lobby 'core.ini'),"amxx_plugins addons/reflex-lobby/plugins.ini`r`n")
+        [IO.File]::WriteAllText((Join-Path $lobby 'plugins.ini'),"reflexcore_lobby.amxx`r`n")
+        $loaderArgs=' +localinfo mm_pluginsfile addons/reflex-lobby/meta.ini +localinfo amxx_cfg addons/reflex-lobby/core.ini +localinfo amxx_plugins addons/reflex-lobby/plugins.ini'
+    }
     $commands=@('hostname "ReflexCore | Local team play"','sv_lan 1','rc_practice_enabled 0','mp_autoteambalance 0','mp_limitteams 0','mp_freezetime 1','mp_startmoney 16000','mp_logdetail 3','yb_quota 0','log on','meta list','amxx plugins')
     if($ServiceRoot){
-        $commands+=@('rc_lobby_studio 1','mp_autokick 0','mp_buytime 99','mp_roundtime 9')
+        $commands+=@('rc_lobby_studio 1','rc_lobby_supplies 1','mp_autokick 0','mp_buytime 99','mp_roundtime 9')
     }
     if($lanAddress){$commands+="rc_lobby_host $lanAddress"}
     if($ProbeRound){$commands+='mp_roundtime 1';$commands+='mp_c4timer 15'}
@@ -165,32 +377,36 @@ function Start-Lobby {
     $configName=if($Probe -or $ProbeClient -or $ProbeRound -or $ProbeNormalRound){'rc_lobby_probe.cfg'}else{'rc_lobby.cfg'}
     $commands+="echo REFLEX_LOBBY_CONFIG_$learningSession"
     [IO.File]::WriteAllLines((Join-Path $game $configName),[string[]]$commands)
-    $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll +localinfo mm_pluginsfile addons/reflex-lobby/meta.ini +localinfo amxx_cfg addons/reflex-lobby/core.ini +localinfo amxx_plugins addons/reflex-lobby/plugins.ini +ip $bind +sv_lan 1 -port $port +maxplayers 32 +servercfgfile $configName +map de_dust2"
+    $argsLine="-console -game cstrike -nomaster -insecure -condebug -dll addons/metamod/dlls/metamod.dll$loaderArgs +ip $bind +sv_lan 1 -port $port +maxplayers 32 +servercfgfile $configName +map $mapName"
     $script:logPath=Join-Path $lab 'qconsole.log'
     $script:offset=if(Test-Path $logPath){(Get-Item $logPath).Length}else{0}
     if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
-    $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
+    $proc=$null
     try{
+        if($IsolateServer){
+            if(!$profile.Manifest){throw 'The isolated server profile requires the managed CS 1.6 Integration.'}
+            $pins=Read-Cs16IntegrationJson (Join-Path $root 'packaging/cs16/upstream.json')
+            $proc=Start-Cs16SandboxServer $server $argsLine $game $settings.client_exe $ServiceRoot $pins.valve.'steamclient.dll' $port $isolationLease
+        }else{
+            $proc=Start-Process -FilePath $server -ArgumentList $argsLine -WorkingDirectory $lab -WindowStyle Hidden -PassThru
+        }
+        [void]$proc.Handle
         $startup=[Diagnostics.Stopwatch]::StartNew()
         $endpointSeen=$false
-        $configSeen=$false
-        $yapbSeen=$false
-        $actorSeen=$false
-        while($startup.Elapsed.TotalSeconds -lt 25){
+        $readySince=$null
+        while($startup.Elapsed.TotalSeconds -lt 40){
             if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
-            if($proc.HasExited){throw 'Lobby server exited during startup.'}
-            if((Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue) -and (Test-Path $logPath)){
+            $evidence=Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession
+            Assert-LobbyServerHealthy $proc $evidence -Starting -ClientPath $settings.client_exe
+            if($IsolateServer){
+                $endpointSeen=Test-Cs16SandboxEndpoint $proc $port $bind
+            }elseif(!$endpointSeen -and (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                 $endpointSeen=$true
-                $stream=[IO.File]::Open($logPath,'Open','Read','ReadWrite')
-                try{
-                    $stream.Position=[Math]::Max([long]$offset,$stream.Length-65536)
-                    $reader=New-Object IO.StreamReader($stream)
-                    $recent=$reader.ReadToEnd()
-                }finally{$stream.Dispose()}
-                $configSeen=$recent.Contains("REFLEX_LOBBY_CONFIG_$learningSession")
-                $yapbSeen=$recent -match 'YaPB\s+RUN'
-                $actorSeen=$recent -match 'ReflexCore Local Lobby[^\r\n]*running'
-                if($configSeen -and $yapbSeen -and $actorSeen){
+            }
+            if($endpointSeen -and $evidence.configured -and $evidence.yapb -and $evidence.actor -and $evidence.engine -and $evidence.round){
+                if($null -eq $readySince){$readySince=$startup.Elapsed.TotalSeconds}
+                if($startup.Elapsed.TotalSeconds-$readySince -ge 1 -and
+                    (Get-NetUDPEndpoint -LocalPort $port -LocalAddress $bind -OwningProcess $proc.Id -ErrorAction SilentlyContinue)){
                     if((Get-FileHash -LiteralPath $binary).Hash -cne $pluginSha){throw 'Lobby plugin changed during startup.'}
                     if($movement){
                         $proc.Refresh()
@@ -199,40 +415,82 @@ function Start-Lobby {
                             throw 'The server did not load the matching host movement adapter.'
                         }
                     }
+                    Assert-LobbyServerHealthy $proc (Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession) `
+                        -Starting -ClientPath $settings.client_exe
+                    if($IsolateServer){Assert-Cs16SandboxProvider $proc $script:lobbyIsolation.provider}
                     $script:lobbyWitness=@{plugin_sha256=$pluginSha.ToLowerInvariant();server_pid=$proc.Id;endpoint="${bind}:$port";
-                        server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant()}
+                        server_created=$proc.StartTime.ToUniversalTime().ToFileTimeUtc();map_sha256=$mapSha.ToLowerInvariant();
+                        startup_stage='ready'}
                     if($movement){$script:lobbyWitness.pilot_movement_sha256=$movement.Digest}
                     $script:lobbyAddonRoot=$lobby
                     return $proc
                 }
-            }
+            }else{$readySince=$null}
             Start-Sleep -Milliseconds 200
         }
-        if(!$endpointSeen){throw "The game server did not confirm its listener at ${bind}:$port within 25 seconds."}
-        if(!$configSeen){throw 'The game server opened its port, but its local match configuration did not finish within 25 seconds.'}
-        if(!$yapbSeen){throw 'The local match configuration ran, but YaPB did not report RUN.'}
-        throw 'The local match configuration ran, but the ReflexCore lobby module did not report running.'
+        if(!$endpointSeen){throw "HLDS did not confirm its listener at ${bind}:$port within 40 seconds."}
+        if(!$evidence.configured){throw 'HLDS opened its port but the local match configuration did not finish. Check the server log.'}
+        if(!$evidence.yapb -or !$evidence.actor){throw 'HLDS opened its port but the required game modules did not report running. Repair CS 1.6 Integration.'}
+        throw 'The server modules loaded but GoldSrc did not confirm engine initialization and round start. Check the server log before retrying.'
     }catch{
+        $startupError=$_
         try{
-            if(!$proc.HasExited){$proc.Kill();if(!$proc.WaitForExit(3000)){throw 'Startup failed and the owned server exit is unconfirmed.'}}
-        }finally{$proc.Dispose()}
-        throw
+            if($proc){Stop-LobbyServer $proc $port}
+        }catch{
+            $failure=[InvalidOperationException]::new(
+                "$($startupError.Exception.Message) Owned HLDS cleanup is unconfirmed.",$_.Exception)
+            $failure.Data['LobbyCleanupUnconfirmed']=$true
+            throw $failure
+        }finally{if($proc){$proc.Dispose()}}
+        throw $startupError
     }
 }
 
 function Get-LobbyClientPath([switch]$OwnedProbe) {
     $configured=$null
-    $settingsFile=Join-Path $root 'data/settings/cs16-practice.json'
-    if(!$OwnedProbe -and (Test-Path -LiteralPath $settingsFile -PathType Leaf)){
-        $configured=(Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json).client_exe
+    if(!$OwnedProbe){
+        $profile=Get-Cs16IntegrationProfile $root
+        if($profile){$configured=$profile.Settings.client_exe}
+        else {
+            $settingsFile=Join-Path $root 'data/settings/cs16-practice.json'
+            if([IO.File]::Exists($settingsFile)){$configured=(Read-Cs16IntegrationJson $settingsFile).client_exe}
+        }
     }
     Resolve-LobbyClient $private $configured -OwnedProbe:$OwnedProbe
 }
-function Start-PrimaryLobbyClient([string]$Image,[string]$Address,[int]$Port) {
-    $argsLine="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $($Port+1) +exec reflexcore_lobby.cfg +setinfo _rcspec 0 +connect " + $Address + ':' + $Port
+function Test-LobbySteamLibraryClient([string]$Image) {
+    $Image -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'
+}
+
+function Start-PrimaryLobbyClient([string]$Image,[string]$Address,[int]$Port,[switch]$PreserveBindings) {
+    if(Test-LobbySteamLibraryClient $Image){
+        throw 'Open Counter-Strike yourself, then use Copy join command to join this server.'
+    }
+    if($ServiceRoot -and !$PreserveBindings){[void](Publish-StudioQuickJoin $Image)}
+    $keys=if(!$PreserveBindings){' +exec reflexcore_lobby.cfg'}
+    $argsLine="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $($Port+1)$keys +setinfo _rcspec 0 +connect ${Address}:$Port"
     Start-Process -FilePath $Image -WorkingDirectory (Split-Path $Image) -ArgumentList $argsLine -PassThru
 }
-function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][string]$Kind='auto',[switch]$OwnedProbe) {
+function Publish-StudioQuickJoin([string]$Image,[switch]$AlreadyConfigured) {
+    if(!$script:lobbyWitness.endpoint -or (Test-LobbySteamLibraryClient $Image) -or (Test-InlineLobbyCancelled)){return $false}
+    try {
+        if($AlreadyConfigured){
+            $binding=Join-Path (Split-Path $Image -Parent) 'cstrike/reflexcore-lobby.cfg'
+            Assert-LobbyClientPath $binding
+            if(![IO.File]::Exists($binding) -or (Get-Item -LiteralPath $binding).Length -gt 16384 -or
+                (Get-FileHash -LiteralPath $binding).Hash -cne (Get-FileHash -LiteralPath (Join-Path $assets 'reflexcore-lobby.cfg')).Hash){
+                return $false
+            }
+        }
+        $target=Set-LobbyQuickJoinTarget $Image $script:lobbyWitness.endpoint
+        $script:quickJoinTargets[$target.path]=$target
+        return $true
+    }catch{
+        # A read-only or user-modified cfg must not prevent ordinary Join.
+        return $false
+    }
+}
+function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm','devtest')][string]$Kind='auto',[switch]$OwnedProbe) {
     if($OwnedProbe -and $Kind -ne 'primary'){throw 'A client probe requires a direct launch.'}
     $clients=@(Get-Process hl,cstrike -ErrorAction SilentlyContinue)
     $address=if($lanAddress){$lanAddress}else{'127.0.0.1'}
@@ -249,8 +507,13 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
         if($client.ProcessName -ne 'hl' -or !(Test-Path -LiteralPath (Join-Path (Split-Path $client.Path) 'cstrike/liblist.gam'))){
             throw 'The open client is not a supported Counter-Strike 1.6 installation.'
         }
-        $game=Join-Path (Split-Path $client.Path) 'cstrike'
         $player=if($ServiceRoot){Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot (Split-Path $ServiceRoot -Leaf)}
+        if(Test-LobbySteamLibraryClient $client.Path){
+            $script:joinOffer=$null
+            if($player){return "Connected to player #$player at ${address}:$port. Choose T or CT."}
+            if($ServiceRoot){Watch-InlineLobbyJoin $client}
+            return "In your open CS window, paste the command from Copy join command to join ${address}:$port."
+        }
         if($Kind -eq 'confirm'){
             $offer=$script:joinOffer
             $script:joinOffer=$null
@@ -260,24 +523,20 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
             }
         }else{$script:joinOffer=$null}
         $restartKeys=Set-LobbyKeysForRunningClient $client.Path $client.StartTime.ToUniversalTime() $assets
+        $quickJoin=if($ServiceRoot){Publish-StudioQuickJoin $client.Path}else{$false}
         if($player){
             if($restartKeys){return "Connected to player #$player. New F9 keys are saved. Restart the client once and reconnect to load them."}
             return "Connected to player #$player at ${address}:$port. Join T or CT, then press F9."
         }
-        Write-LobbyConfig (Join-Path $game 'reflexcore-join.cfg') ([Text.Encoding]::ASCII.GetBytes("exec reflexcore-lobby.cfg`r`nsetinfo _rcspec 0`r`nconnect ${address}:$port`r`n"))
         if($ServiceRoot){Watch-InlineLobbyJoin $client}
-        $steam=$client.Path -match '[\\/]steamapps[\\/]common[\\/]Half-Life[\\/]hl\.exe$'
         if($Kind -ne 'confirm'){
             $script:joinOffer=@{pid=$client.Id;created=$client.StartTime.ToUniversalTime().ToFileTimeUtc()
-                path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45);action=$(if($steam){'steam'}else{'restart'})}
-            if($steam){return "Open Steam client found. Choose Leave current match and join to play on ${address}:$port."}
+                path=$client.Path;until=[DateTime]::UtcNow.AddSeconds(45);action='restart'}
             if($restartKeys){return "Keys saved. Choose Restart CS and join to load them and join ${address}:$port. Your current match stays open until you confirm."}
-            return "Press F8 in the game to join ${address}:$port now, or choose Restart CS and join. Your current match stays open until you choose."
-        }
-        if($steam){
-            Start-Process "steam://connect/${address}:$port" -ErrorAction Stop
-            if($restartKeys){return 'Join requested through Steam. Restart the client once to load the new F9 key.'}
-            return 'Join requested through Steam. The player status confirms the connection.'
+            if($quickJoin){
+                return "F8 connects to ${address}:$port when the game accepts the bind. If the main menu ignores F8, choose Restart CS and join."
+            }
+            return "Quick join is unavailable. Choose Restart CS and join to use the verified server address."
         }
         if(!$ServiceRoot -or !(Get-OrdinaryPlayerImage $client) -or !$client.CloseMainWindow()){
             throw 'The selected client could not accept a normal close request. Close it yourself, then choose Join Studio server.'
@@ -286,22 +545,58 @@ function Open-LobbyClient([ValidateSet('auto','primary','spectator','confirm')][
         return 'Confirm Quit in the selected game if prompted. Studio will reopen that client and join this server after it exits.'
     }
     $second=Get-LobbyClientPath -OwnedProbe:$OwnedProbe
-    $sandbox=($Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
+    $devTest=$Kind -ceq 'devtest'
+    if(Test-LobbySteamLibraryClient $second){
+        if($OwnedProbe){throw 'The automated game probe requires an independently qualified local client.'}
+        if($devTest){throw 'Automatic Dev test needs an independently qualified local spectator. Use your open CS client and Copy join command for ordinary play.'}
+        if($Kind -ceq 'spectator'){throw 'Automatic spectator launch needs an independently qualified local client.'}
+        return "Open Counter-Strike yourself, then use Copy join command to join ${address}:$port."
+    }
+    if($devTest -and $script:devSpectator){return 'Waiting for the existing Dev test spectator.'}
+    $sandbox=($devTest -or $Kind -eq 'spectator' -or ($Kind -eq 'auto' -and $clients.Count -gt 0))
     if($sandbox -and $clients.Count -gt $primary.Count){throw 'The Sandboxie game is already open.'}
-    Set-LobbyKeys $second $assets
+    if(!$devTest){Set-LobbyKeys $second $assets}
     if(!$sandbox -and !$OwnedProbe){
         $started=Start-PrimaryLobbyClient $second $address $port
         try{if($ServiceRoot){Watch-InlineLobbyJoin $started}}finally{$started.Dispose()}
         return
     }
     $clientPort=[int]$port+$(if($sandbox){2}else{1})
-    $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort +exec reflexcore_lobby.cfg +connect ${address}:$port"
-    $roleArgs=if($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
+    $keys=if(!$devTest){' +exec reflexcore_lobby.cfg'}
+    $gameArgs="-game cstrike -windowed -w 800 -h 600 -steam -novid -condebug +clientport $clientPort$keys +connect ${address}:$port"
+    $roleArgs=if($devTest){'+setinfo _rcspec 1'}elseif($sandbox){'+setinfo _rcspec 1 +unbind F8'}else{'+setinfo _rcspec 0'}
     $gameArgs=$gameArgs.Replace('+connect ',"$roleArgs +connect ")
     if($sandbox){
         $launcher=Join-Path $env:ProgramFiles 'Sandboxie-Plus/Start.exe'
+        if($devTest){
+            if(!$ServiceRoot -or $address -cne '127.0.0.1' -or (Test-InlineLobbyCancelled)){
+                throw 'Start Dev test requires a private Studio server.'
+            }
+            $script:devRunning=$true
+            if($primary.Count -eq 0){
+                if(Get-NetUDPEndpoint -LocalPort ($port+1) -ErrorAction SilentlyContinue){throw 'The primary client UDP port is busy.'}
+                $ordinary=Start-PrimaryLobbyClient $second $address $port -PreserveBindings
+                try {
+                    $script:devPrimary=@{pid=$ordinary.Id;created=$ordinary.StartTime.ToUniversalTime().ToFileTimeUtc();image=$second}
+                    Watch-InlineLobbyJoin $ordinary
+                }finally{$ordinary.Dispose()}
+            }
+        }
         if(!(Test-Path -LiteralPath $launcher)){throw 'This game build needs Sandboxie Plus to run a second copy.'}
-        Start-Process $launcher -WorkingDirectory (Split-Path $second) -ArgumentList ('/box:DefaultBox "'+$second+'" '+$gameArgs)
+        if($devTest){
+            if(Get-NetUDPEndpoint -LocalPort $clientPort -ErrorAction SilentlyContinue){throw 'The spectator UDP port is busy.'}
+            $ticket=Join-Path $script:lobbyAddonRoot 'dev-spectator.txt'
+            $script:devSpectator=@{image=$second;port=$clientPort;ticket=$ticket;
+                started=[DateTime]::UtcNow;until=[DateTime]::UtcNow.AddSeconds(50);nextTicket=[DateTime]::MinValue}
+        }
+        try {
+            $launch=Start-Process $launcher -WorkingDirectory (Split-Path $second) -ArgumentList ('/box:DefaultBox "'+$second+'" '+$gameArgs) -PassThru
+            $launch.Dispose()
+        }catch{
+            if($devTest){[IO.File]::Delete($ticket);$script:devSpectator=$null}
+            throw
+        }
+        if($devTest){return 'Sandboxie launched. Waiting for the ReflexCore spectator camera.'}
     }else{
         Start-OwnedLobbyProbeProcess $second $gameArgs -Visible
     }

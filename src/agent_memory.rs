@@ -1,38 +1,12 @@
 //! Bounded online reliability estimates for existing, independently checked Flow skills.
-use crate::agent::Goal;
+use crate::{agent::Goal, flow::Inputs};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use sha2::{Digest, Sha256};
-use std::{fs, io::Read, path::Path, time::Duration};
+use std::{fs, path::Path, time::Duration};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(crate) const DB: &str = "data/private/goal-memory-v1.sqlite3";
 const LIMIT: i64 = 256;
-
-fn flow_digest(flow: &str) -> Option<Vec<u8>> {
-    let bytes = if flow == "demo" {
-        include_bytes!("../examples/smoke_flow.json").to_vec()
-    } else {
-        let file = fs::File::open(flow).ok()?;
-        let limit = 2 * 1024 * 1024;
-        if file.metadata().ok()?.len() > limit {
-            return None;
-        }
-        let mut data = Vec::new();
-        file.take(limit + 1).read_to_end(&mut data).ok()?;
-        if data.len() > limit as usize {
-            return None;
-        }
-        data
-    };
-    if !crate::flow::has_terminal_assertion(&bytes) {
-        return None;
-    }
-    // Outcomes produced before effect binding must not influence the new verifier.
-    let mut digest = Sha256::new();
-    digest.update(b"reflexcore.flow.effect-proof.v2\0");
-    digest.update(&bytes);
-    Some(digest.finalize().to_vec())
-}
 
 pub(super) struct Memory {
     db: Connection,
@@ -76,7 +50,7 @@ impl Memory {
         Ok(digest.finalize().to_vec())
     }
 
-    pub(super) fn apply(&self, goal: &mut Goal) -> Result<()> {
+    pub(super) fn apply(&self, goal: &mut Goal, inputs: &mut Inputs) -> Result<()> {
         let mut query = self.db.prepare(
             "SELECT flow,passes,misses FROM routes WHERE goal=?1 AND slot=?2"
         )?;
@@ -93,7 +67,7 @@ impl Memory {
             };
             let Some((saved, passes, misses)) = history else { continue };
             let skill = &mut goal.skills[slot];
-            if misses == 0 || flow_digest(&skill.flow).as_ref() != Some(&saved) {
+            if misses == 0 || !inputs.pin(&skill.flow).is_ok_and(|input| input.fingerprint() == Some(&saved)) {
                 continue;
             }
             let penalty = skill.cost * misses.min(64) / (1 + passes.min(64));
@@ -102,9 +76,6 @@ impl Memory {
         Ok(())
     }
 
-    pub(super) fn fingerprint(flow: &str) -> Option<Vec<u8>> {
-        flow_digest(flow)
-    }
     pub(super) fn record(&mut self, goal: &Goal, slot: usize, flow: &[u8], passed: bool) -> Result<()> {
         let key = Self::skill_key(goal, slot)?;
         let tx = self.db.transaction()?;
@@ -241,23 +212,25 @@ mod tests {
             goal_key: vec![1],
         };
         db.db.execute_batch("CREATE TABLE routes(goal BLOB,slot INTEGER,flow BLOB,passes INTEGER,misses INTEGER,touched INTEGER,PRIMARY KEY(goal,slot))").unwrap();
-        let digest = flow_digest("demo").unwrap();
-        db.record(&goal, 0, &digest, false).unwrap();
-        db.record(&goal, 0, &digest, false).unwrap();
+        let mut inputs = Inputs::default();
+        let demo = inputs.pin("demo").unwrap();
+        let digest = demo.fingerprint().unwrap();
+        db.record(&goal, 0, digest, false).unwrap();
+        db.record(&goal, 0, digest, false).unwrap();
         let mut adapted = goal.clone();
-        db.apply(&mut adapted).unwrap();
+        db.apply(&mut adapted, &mut inputs).unwrap();
         assert_eq!(crate::agent::plan(&adapted).unwrap(), vec![1]);
         let mut reordered = goal.clone();
         reordered.skills.swap(0, 1);
         reordered.skills[1].cost = 3;
-        db.apply(&mut reordered).unwrap();
+        db.apply(&mut reordered, &mut inputs).unwrap();
         assert_eq!(reordered.skills[1].cost, 9);
         db.record(&goal, 0, &[42], true).unwrap();
-        db.apply(&mut goal).unwrap();
+        db.apply(&mut goal, &mut inputs).unwrap();
         assert_eq!(goal.skills[0].cost, 1);
         for slot in 0..300 {
             goal.skills[0].id = format!("skill-{slot}");
-            db.record(&goal, 0, &digest, true).unwrap();
+            db.record(&goal, 0, digest, true).unwrap();
         }
         assert_eq!(
             db.db

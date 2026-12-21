@@ -14,7 +14,7 @@ bool:practice_round() {
 
 bool:lobby_operator(id) {
     if (!local_player(id) || spectator_client(id)) return false;
-    if (g_leader_userid && get_user_userid(id)!=g_leader_userid) {
+    if (g_leader_userid[g_reflex] && get_user_userid(id)!=g_leader_userid[g_reflex]) {
         client_print(id,print_chat,"[ReflexCore] This action belongs to the player who owns the teammate.");
         return false;
     }
@@ -93,17 +93,29 @@ bool:practice_position(const Float:center[3],index,Float:position[3],trace) {
     return !get_tr2(trace,TR_StartSolid) && !get_tr2(trace,TR_AllSolid) && fraction>=1.0;
 }
 
-refill_practice_grenades(id) {
-    if (!is_user_alive(id)) return;
+bool:studio_practice_supplies() {
+    return get_cvar_num("rc_lobby_studio") != 0 && get_cvar_num("rc_lobby_supplies") != 0;
+}
+
+fill_lobby_grenades(id) {
     for (new k=0;k<sizeof(PRACTICE_WEAPONS);k++) {
         new weapon=PRACTICE_WEAPONS[k];
-        if (g_practice_inventory_life!=g_player_life[id])
-            g_practice_inventory[k]=user_has_weapon(id,weapon) ? cs_get_user_bpammo(id,weapon) : 0;
         if (!user_has_weapon(id,weapon) && give_item(id,PRACTICE_NAMES[k])<=0) continue;
         new limit=weapon==CSW_FLASHBANG ? 2 : 1;
         if (cs_get_user_bpammo(id,weapon)<limit) cs_set_user_bpammo(id,weapon,limit);
     }
+}
+
+refill_practice_grenades(id) {
+    if (!is_user_alive(id) || studio_practice_supplies()) return;
+    if (g_practice_inventory_life!=g_player_life[id]) {
+        for (new k=0;k<sizeof(PRACTICE_WEAPONS);k++) {
+            new weapon=PRACTICE_WEAPONS[k];
+            g_practice_inventory[k]=user_has_weapon(id,weapon) ? cs_get_user_bpammo(id,weapon) : 0;
+        }
+    }
     g_practice_inventory_life=g_player_life[id];
+    fill_lobby_grenades(id);
 }
 
 restore_practice_inventory(id,userid) {
@@ -200,7 +212,7 @@ set_aim_practice(id,bool:enable) {
     }
     if (g_practice_owner) return show_lobby(id);
     if (!get_cvar_num("rc_lobby_studio") || !owned_reflex() ||
-        get_user_userid(id)!=g_leader_userid || get_playersnum(1)>=get_maxplayers()) {
+        get_user_userid(id)!=g_leader_userid[g_reflex] || get_playersnum(1)>=get_maxplayers()) {
         client_print(id,print_chat,"[ReflexCore] Practice needs your Studio teammate and at least one free slot.");
         return PLUGIN_HANDLED;
     }

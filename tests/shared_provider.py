@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -46,9 +47,16 @@ class FixtureHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.server.requests.append(self.path)
-        self.rfile.read(int(self.headers["Content-Length"]))
+        packet = self.rfile.read(int(self.headers["Content-Length"]))
         try:
-            if self.server.case == "redirect":
+            if self.server.case in ("benchmark", "array-answer"):
+                self.server.packets.append(json.loads(packet))
+                answer = {"action": "WAIT", "at_bombsite": "unknown"}
+                if self.server.case == "array-answer":
+                    answer = [answer]
+                self.reply(json.dumps({"done": True, "model": MODEL, "eval_duration": 2000000,
+                                      "response": json.dumps(answer)}).encode())
+            elif self.server.case == "redirect":
                 self.send_response(307)
                 self.send_header("Location", "/unexpected")
                 self.send_header("Content-Length", "0")
@@ -168,7 +176,97 @@ def check_case(case):
             assert "response size rejected" in result, result
 
 
+def benchmark_case():
+    # Use the actual panel script and its C# transport with only the endpoint
+    # replaced. No screenshot, user configuration or external model is read.
+    with tempfile.TemporaryDirectory(prefix="ReflexTextTest-") as directory, endpoint("benchmark") as server:
+        root = Path(directory)
+        tools = root / "tools"
+        tools.mkdir()
+        script = tools / "Benchmark-ReflexQwen.ps1"
+        source = (ROOT / "tools" / script.name).read_text(encoding="utf-8-sig")
+        address = "http://127.0.0.1:11434/api/generate"
+        assert source.count(address) == 1
+        script.write_text(source.replace(address, f"http://127.0.0.1:{server.server_port}/api/generate"),
+                          encoding="utf-8-sig")
+        shutil.copyfile(ROOT / "tools/ReflexCore-SharedProvider.cs", tools / "ReflexCore-SharedProvider.cs")
+        native = root / "target/release/reflexcore.exe"
+        native.parent.mkdir(parents=True)
+        shutil.copyfile(RUNTIME, native)
+        settings = root / "data/settings/ollama-local.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"schema":"reflexcore.ollama.settings.v1", "model":MODEL}))
+        env = dict(os.environ, LOCALAPPDATA=str(root / "local"))
+        command = ["powershell.exe","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass",
+                   "-File",str(script),"-Runs","1","-Warmups","1"]
+        server.packets = []
+
+        def run():
+            probe = subprocess.run(command, env=env, cwd=root, capture_output=True, timeout=25)
+            assert probe.stdout.strip(), probe.stderr
+            result = json.loads(probe.stdout)
+            assert result["transport"] == "managed-local-v1" and result["model"] == MODEL
+            return probe.returncode, result
+
+        with subprocess.Popen([native,"neural-campaign","shared-pipe","vision",MODEL],env=env,
+                              stdin=subprocess.PIPE,stdout=subprocess.PIPE) as held:
+            try:
+                assert held.stdout.readline().strip() == b"reserved"
+                code, result = run()
+                assert code == 2 and result["blocked"] == "admission", result
+                assert not server.requests and result["unscored"] == 1
+            finally:
+                held.communicate(b"1",timeout=8)
+        code, result = run()
+        assert code == 0 and result["success"] == 1 and not result["blocked"], result
+        assert result["warmups"] == 1 and result["unscored"] == 0
+        assert result["p95_ms"] and result["eval_p50_ms"] == 2
+        assert result["prompt_p50_ms"] is None
+        assert server.requests == ["/api/tags","/api/generate"] * 2 and ledger(env) is None
+        assert len(server.packets) == 2 and server.packets[0] == server.packets[1]
+        assert "images" not in server.packets[0] and server.packets[0]["stream"] is False
+        assert server.packets[0]["model"] == MODEL
+        history = root / "local/ReflexCore/diagnostics/model-bench/history.jsonl"
+        assert server.packets[0]["prompt"] not in history.read_text()
+        assert "at_bombsite" not in history.read_text()
+
+        server.case = "array-answer"
+        code, result = run()
+        assert code == 2 and result["failed"] == 1 and result["p95_ms"] is None, (code, result)
+        assert not result["blocked"] and ledger(env) is None
+
+        server.case = "remote"
+        server.requests.clear()
+        code, result = run()
+        assert code == 2 and result["blocked"] == "not-local" and result["success"] == 0
+        assert server.requests == ["/api/tags"] and ledger(env) is None
+
+        # Stop after the held response headers. A cancellation is not a
+        # terminal provider witness and therefore must keep a shared hold.
+        server.case = "stalled"
+        server.requests.clear()
+        signal = root / "data/bridge/global-stop.signal"
+        signal.parent.mkdir(parents=True)
+        with subprocess.Popen(command, env=env, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as test:
+            try:
+                assert server.post_seen.wait(18)
+                identity = json.loads(subprocess.check_output([native,"neural-campaign","status"],env=env,timeout=8))
+                assert identity["provider"]["client"] == "benchmark"
+                signal.write_text("stop")
+                out, err = test.communicate(timeout=10)
+                assert test.returncode == 2 and json.loads(out)["cancelled"], (out,err)
+            finally:
+                server.shutdown_body.set()
+                if test.poll() is None:
+                    test.kill()
+                    test.communicate(timeout=8)
+        assert ledger(env)[1] == "unknown"
+        assert server.requests == ["/api/tags","/api/generate"]
+
+
 if __name__ == "__main__":
+    benchmark_case()
+    print("PASS: fixed text benchmark under shared admission and Stop")
     for fixture in ("complete", "redirect", "oversize", "stalled", "cancel", "wrong-model", "remote", "non-numeric", "contention"):
         check_case(fixture)
         print(f"PASS: {fixture}")

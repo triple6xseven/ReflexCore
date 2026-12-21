@@ -51,14 +51,51 @@ try{
             [IO.File]::WriteAllText($status,($packet|ConvertTo-Json -Compress))
             $type.GetField('lastRead',$flags).SetValue($control,[DateTime]::MinValue)
             [void]$type.GetMethod('Refresh',$flags).Invoke($control,$null)
-            $actual=$type.GetProperty('JoinCommand',$flags).GetValue($control)
             $address=$type.GetProperty('JoinAddress',$flags).GetValue($control)
             $expectedAddress=if($case.valid){$case.endpoint}else{''}
             if($address -cne $expectedAddress){throw "Incorrect Favorites address for $($case.state) $($case.endpoint)"}
-            $expected=if($case.valid){'exec reflexcore-lobby.cfg; connect '+$case.endpoint}else{''}
-            if($actual -cne $expected){throw "Incorrect join command for $($case.state) $($case.endpoint)"}
             $hasLan=$type.GetProperty('HasLanEndpoint',$flags).GetValue($control)
             if($hasLan -ne [bool]$case.lan){throw "Incorrect LAN status for $($case.state) $($case.endpoint)"}
+        }
+        $copyAddress=$type.GetMethod('ConfiguredCopyAddress',$flags)
+        if($copyAddress.Invoke($control,@($true)) -ne '' -or
+           $copyAddress.Invoke($control,@($false)) -cne '127.0.0.1:27164'){throw 'Copy endpoint leaked the unrelated witness.'}
+        $type.GetField('lanRequested',$flags).SetValue($control,$true)
+        foreach($state in 'starting','running','failed','stopped','unresponsive'){
+            $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=$id;state=$state;port=27018;configured_endpoint='192.168.3.4:27018'}
+            [IO.File]::WriteAllText($status,($packet|ConvertTo-Json -Compress))
+            $type.GetField('lastRead',$flags).SetValue($control,[DateTime]::MinValue)
+            [void]$type.GetMethod('Refresh',$flags).Invoke($control,$null)
+            if($copyAddress.Invoke($control,@($true)) -cne '192.168.3.4:27018' -or
+               $copyAddress.Invoke($control,@($false)) -cne '127.0.0.1:27164' -or
+               $type.GetProperty('JoinAddress',$flags).GetValue($control) -ne ''){
+                throw "Configured copy address was mixed with live readiness during $state."
+            }
+        }
+        foreach($case in @(
+            @{endpoint='127.0.0.1:27018';port=27018},
+            @{endpoint='192.168.3.4:27018;quit';port=27018},
+            @{endpoint='192.168.3.4:27018';port=27017},
+            @{endpoint='192.168.3.4:27018';port=27018;foreign=$true})){
+            $type.GetField('configuredLanAddress',$flags).SetValue($control,'')
+            $identity=if($case.foreign){[Guid]::NewGuid().ToString('N')}else{$id}
+            $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=$identity;state='starting';port=$case.port;configured_endpoint=$case.endpoint}
+            [IO.File]::WriteAllText($status,($packet|ConvertTo-Json -Compress))
+            $type.GetField('lastRead',$flags).SetValue($control,[DateTime]::MinValue)
+            [void]$type.GetMethod('Refresh',$flags).Invoke($control,$null)
+            if($copyAddress.Invoke($control,@($true)) -ne ''){throw 'Wrong or foreign address entered the copy cache.'}
+        }
+        $settings=Join-Path $directory 'data/settings'
+        [void][IO.Directory]::CreateDirectory($settings)
+        $legacy=Join-Path $settings 'cs16-practice.json'
+        foreach($case in @(
+            @{json='{"lobby_port":27166}';address='127.0.0.1:27166'},
+            @{json='{"lobby_port":"27166"}';address=''},
+            @{json='{"lobby_port":65534}';address=''},
+            @{json='{}';address='127.0.0.1:27164'})){
+            [IO.File]::WriteAllText($legacy,$case.json)
+            [void]$type.GetMethod('ReadPrivateCopyProfile',$flags).Invoke($control,@([IO.Path]::GetFullPath($directory)))
+            if($copyAddress.Invoke($control,@($false)) -cne $case.address){throw 'Wrong legacy private copy port.'}
         }
         foreach($failure in 'lan_unavailable','lan_ports_busy','lan_ports_unknown',''){
             $packet=@{schema='reflexcore.cs16.lobby-status.v1';session=$id;state='failed';failure=$failure}
@@ -91,7 +128,7 @@ try{
         $control.Dispose()
         $worker=$null
     }
-    'Lobby controls passed: primary and fixture client selection, missing client refusal, final receipt and foreign-session rejection.'
+    'Lobby controls passed: primary and fixture client selection, missing client refusal, final receipt, configured copy address and foreign-session rejection.'
 }finally{
     if($worker){$worker.Dispose()}
     $owned=[IO.Path]::GetFullPath($directory)

@@ -3,27 +3,18 @@
 new g_pilot_id, g_pilot_userid, g_pilot_life;
 new CsTeams:g_pilot_team;
 new Float:g_pilot_angles[3], Float:g_pilot_speed, Float:g_pilot_refresh;
+new g_pilot_contact, g_pilot_contact_userid, g_pilot_contact_life;
+new Float:g_pilot_contact_at;
 new Float:g_pilot_waypoint[3];
 new bool:g_pilot_waypoint_valid;
-new g_pilot_buttons, g_pilot_site=NAV_NONE;
+new g_pilot_buttons, g_pilot_command_weapon, g_pilot_site=NAV_NONE;
 new g_pilot_reason[32]="manual", g_pilot_lease[33];
 new g_listen_root[100], g_listen_map[32];
 new g_pilot_commands, g_pilot_motor_commands, g_pilot_post_commands, g_pilot_stage[16];
 new Float:g_pilot_requested_forward, Float:g_pilot_actual_speed;
 new g_pilot_stamp, g_pilot_serial, g_pilot_api, g_pilot_ack, g_pilot_expected, g_pilot_applied;
-new g_pilot_contact, g_pilot_contact_userid, g_pilot_contact_life;
-new g_pilot_attack_requests, g_pilot_attack_delivered, g_pilot_discharges, g_pilot_reloads;
-new g_pilot_command_item, g_pilot_command_weapon, g_pilot_command_clip, g_pilot_command_buttons;
-new bool:g_pilot_trigger_held;
-new Float:g_pilot_weapon_retry;
 
-const PILOT_PISTOLS=(1<<CSW_P228)|(1<<CSW_ELITE)|(1<<CSW_FIVESEVEN)|(1<<CSW_USP)|
-    (1<<CSW_GLOCK18)|(1<<CSW_DEAGLE);
-const PILOT_FIREARMS=PILOT_PISTOLS|(1<<CSW_SCOUT)|(1<<CSW_XM1014)|(1<<CSW_MAC10)|
-    (1<<CSW_AUG)|(1<<CSW_UMP45)|(1<<CSW_SG550)|(1<<CSW_GALIL)|(1<<CSW_FAMAS)|
-    (1<<CSW_AWP)|(1<<CSW_MP5NAVY)|(1<<CSW_M249)|(1<<CSW_M3)|(1<<CSW_M4A1)|
-    (1<<CSW_TMP)|(1<<CSW_G3SG1)|(1<<CSW_SG552)|(1<<CSW_AK47)|(1<<CSW_P90);
-
+#if !defined REFLEXCORE_OWNER_BOTS_BUILD
 configure_listen_pilot()
 {
     if(is_dedicated_server()) return;
@@ -40,11 +31,12 @@ configure_listen_pilot()
     }
     set_cvar_num("rc_lobby_listen",1);
 }
+#endif
 
 bool:pilot_map_ready()
 {
     new map[32];get_mapname(map,charsmax(map));
-    if(is_dedicated_server()) return bool:equal(map,"de_dust2");
+    if(is_dedicated_server()) return bool:(equal(map,"de_dust2") || equal(map,"de_reflex_dust2"));
     return bool:(g_listen_root[0] && equal(map,g_listen_map));
 }
 
@@ -71,6 +63,9 @@ bool:read_listen_lease(session[33])
 
 bool:pilot_host(id)
 {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(!lobby_is_local()) return false;
+#endif
     if(id<1 || id>get_maxplayers() || !get_cvar_num("sv_lan") ||
        !is_user_connected(id) || is_user_bot(id) || is_user_hltv(id) || spectator_client(id)) return false;
     if(is_dedicated_server())
@@ -100,7 +95,7 @@ release_pilot(const reason[], bool:notify=true)
     g_pilot_expected=0;
     set_pcvar_num(g_pilot_stamp,0);
     g_pilot_speed=g_pilot_refresh=0.0;
-    g_pilot_buttons=0;
+    g_pilot_buttons=g_pilot_contact=g_pilot_command_weapon=0;
     g_pilot_site=NAV_NONE;
     g_pilot_waypoint_valid=false;
     g_pilot_lease[0]=0;
@@ -169,8 +164,6 @@ write_pilot_fields(file)
             g_pilot_stage,g_pilot_commands,g_pilot_motor_commands,g_pilot_post_commands);
         fprintf(file,"pilot_forward=%.2f^npilot_actual_speed=%.2f^n",g_pilot_requested_forward,g_pilot_actual_speed);
         fprintf(file,"pilot_applied=%d^n",g_pilot_applied);
-        fprintf(file,"pilot_attack_requests=%d^npilot_attack_delivered=%d^npilot_discharges=%d^npilot_reloads=%d^n",
-            g_pilot_attack_requests,g_pilot_attack_delivered,g_pilot_discharges,g_pilot_reloads);
     }
     if(owned_reflex() && is_user_alive(g_reflex)){
         new Float:point[3];pev(g_reflex,pev_origin,point);
@@ -234,10 +227,6 @@ public toggle_pilot(id)
     g_pilot_team=team;
     g_pilot_refresh=0.0;
     g_pilot_commands=g_pilot_motor_commands=g_pilot_post_commands=g_pilot_expected=g_pilot_applied=0;
-    g_pilot_attack_requests=g_pilot_attack_delivered=g_pilot_discharges=g_pilot_reloads=0;
-    g_pilot_contact=g_pilot_contact_userid=g_pilot_contact_life=0;
-    g_pilot_weapon_retry=0.0;
-    g_pilot_trigger_held=false;
     g_pilot_requested_forward=g_pilot_actual_speed=0.0;
     copy(g_pilot_stage,charsmax(g_pilot_stage),"waiting_cmd");
     copy(g_pilot_reason,charsmax(g_pilot_reason),"f9");
@@ -283,72 +272,24 @@ bool:pilot_waypoint(id,const Float:origin[3],Float:point[3],trace)
     return true;
 }
 
-bool:pilot_firearm(weapon)
+pilot_intent(id,Float:now)
 {
-    return weapon>0 && weapon<=CSW_P90 && bool:(PILOT_FIREARMS&(1<<weapon));
-}
-
-pilot_active_item(id,&weapon,&clip)
-{
-    new item=get_ent_data_entity(id,"CBasePlayer","m_pActiveItem");
-    weapon=clip=0;
-    if(pev_valid(item)!=2 || pev(item,pev_owner)!=id) return 0;
-    weapon=cs_get_weapon_id(item);
-    if(pilot_firearm(weapon)) clip=cs_get_weapon_ammo(item);
-    return item;
-}
-
-pilot_select_firearm(id,previous,Float:now)
-{
-    if(now<g_pilot_weapon_retry) return;
-    g_pilot_weapon_retry=now+0.6;
-    for(new slot=1;slot<=2;slot++){
-        new item=get_ent_data_entity(id,"CBasePlayer","m_rgpPlayerItems",slot);
-        // The inventory lists are normally one item per slot.
-        for(new n=0;n<4 && pev_valid(item)==2;n++){
-            if(pev(item,pev_owner)!=id) break;
-            new weapon=cs_get_weapon_id(item);
-            if(weapon!=previous && pilot_firearm(weapon) &&
-                (cs_get_weapon_ammo(item)>0 || cs_get_user_bpammo(id,weapon)>0)){
-                new name[24];
-                if(get_weaponname(weapon,name,charsmax(name))) engclient_cmd(id,name);
-                return;
-            }
-            item=get_ent_data_entity(item,"CBasePlayerItem","m_pNext");
-        }
-    }
-}
-
-pilot_intent(id)
-{
-    new Float:origin[3],Float:eye[3],Float:point[3],Float:target[3],Float:best=2048.0;
-    new trace=create_tr2(), contact;
+    new Float:origin[3],Float:eye[3],Float:point[3],Float:target[3];
+    new trace=create_tr2(),bool:retained;
     pev(id,pev_origin,origin);
     eye_position(id,eye);
-    for(new other=1;other<=get_maxplayers();other++){
-        if(!known_enemy(other,g_pilot_team,id)) continue;
-        pev(other,pev_origin,point);
-        new Float:distance=get_distance_f(eye,point);
-        if(distance>=best || floatabs(angle_delta(floatatan2(point[1]-eye[1],point[0]-eye[0],degrees),
-            g_pilot_angles[1]))>80.0 || !visible_body(other,eye,point,trace,id)) continue;
-        best=distance;contact=other;
-        copy_point(target,point);
-    }
-    g_pilot_buttons=0;g_pilot_speed=0.0;
+    new contact=select_visible_contact(id,g_pilot_team,eye,g_pilot_angles[1],trace,target,retained,false);
     g_pilot_contact=contact;
-    new clip,weapon;
-    pilot_active_item(id,weapon,clip);
+    g_pilot_buttons=0;g_pilot_speed=0.0;
+    new clip,reserve,weapon=get_user_weapon(id,clip,reserve);
     if(contact){
-        copy(g_pilot_stage,charsmax(g_pilot_stage),"contact");
         g_pilot_contact_userid=get_user_userid(contact);
         g_pilot_contact_life=g_player_life[contact];
-        new Float:dx=target[0]-eye[0],Float:dy=target[1]-eye[1];
-        new Float:punch[3];pev(id,pev_punchangle,punch);
-        g_pilot_angles[0]=floatclamp(-floatatan2(target[2]-eye[2],floatsqroot(dx*dx+dy*dy),degrees)-punch[0],-67.0,67.0);
-        g_pilot_angles[1]=angle_delta(floatatan2(dy,dx,degrees)-punch[1],0.0);
-        if(!pilot_firearm(weapon) || (clip<=0 && cs_get_user_bpammo(id,weapon)<=0))
-            pilot_select_firearm(id,weapon,get_gametime());
-    }else if(g_pilot_team==CS_TEAM_T && user_has_weapon(id,CSW_C4) && (cs_get_user_mapzones(id)&CS_MAPZONE_BOMBTARGET)){
+        g_pilot_contact_at=now;
+        copy(g_pilot_stage,charsmax(g_pilot_stage),"contact");
+        lobby_target_view(eye,target,g_pilot_angles[0],g_pilot_angles[1],false);
+        g_pilot_buttons=pilot_contact_button(weapon,clip,reserve);
+    }else if(user_has_weapon(id,CSW_C4) && pilot_plant_zone(id)){
         copy(g_pilot_stage,charsmax(g_pilot_stage),"plant");
         if(weapon==CSW_C4) g_pilot_buttons=IN_ATTACK;
         else engclient_cmd(id,"weapon_c4");
@@ -359,31 +300,11 @@ pilot_intent(id)
         g_pilot_speed=180.0;
     }else copy(g_pilot_stage,charsmax(g_pilot_stage),g_pilot_site!=NAV_NONE &&
         nav_at(origin,g_nav_node[g_pilot_site],22.0) ? "at_site" : "no_route");
+    g_pilot_command_weapon=(g_pilot_buttons&(IN_ATTACK|IN_RELOAD)) ? weapon : 0;
     free_tr2(trace);
 }
 
-pilot_combat_buttons(id,weapon,clip)
-{
-    if(!g_pilot_contact) return g_pilot_buttons;
-    new contact=g_pilot_contact;
-    if(!known_enemy(contact,g_pilot_team,id) || get_user_userid(contact)!=g_pilot_contact_userid ||
-        g_player_life[contact]!=g_pilot_contact_life || !pilot_firearm(weapon)) return 0;
-    if(clip<=0) return cs_get_user_bpammo(id,weapon)>0 ? IN_RELOAD : 0;
-    // Stock pistols require a released trigger between attempts. Preserve
-    // continuous automatic fire for firearms that accept a held trigger.
-    if(g_pilot_trigger_held && (PILOT_PISTOLS&(1<<weapon))) return 0;
-    new Float:eye[3],Float:punch[3],Float:angle[3],Float:direction[3],Float:end[3],trace=create_tr2();
-    eye_position(id,eye);
-    pev(id,pev_punchangle,punch);
-    angle[0]=g_pilot_angles[0]+punch[0];
-    angle[1]=g_pilot_angles[1]+punch[1];
-    engfunc(EngFunc_MakeVectors,angle);
-    global_get(glb_v_forward,direction);
-    for(new axis=0;axis<3;axis++) end[axis]=eye[axis]+direction[axis]*2300.0;
-    new bool:clear=visible_hit(contact,eye,end,trace,false,id);
-    free_tr2(trace);
-    return clear ? IN_ATTACK : 0;
-}
+#include "reflexcore_lobby_pilot_guard.inc"
 
 public pilot_command(id,cmd,seed)
 {
@@ -410,20 +331,17 @@ public pilot_command(id,cmd,seed)
         return FMRES_IGNORED;
     }
     new Float:now=get_gametime();
+    new buttons;
     if(now>=g_pilot_refresh){
-        pilot_intent(id);
-        g_pilot_refresh=now+(g_pilot_contact ? 0.045 : 0.15);
-    }
+        pilot_intent(id,now);
+        g_pilot_refresh=now+PILOT_REFRESH_SECONDS;
+        buttons=g_pilot_buttons;
+    }else buttons=pilot_cached_buttons(id,now);
     set_uc(cmd,UC_ViewAngles,g_pilot_angles);
     set_uc(cmd,UC_ForwardMove,g_pilot_speed);
     get_uc(cmd,UC_ForwardMove,g_pilot_requested_forward);
     if(g_pilot_requested_forward>0.0 && g_pilot_motor_commands<1000000) g_pilot_motor_commands++;
-    g_pilot_command_item=pilot_active_item(id,g_pilot_command_weapon,g_pilot_command_clip);
-    g_pilot_command_buttons=pilot_combat_buttons(id,g_pilot_command_weapon,g_pilot_command_clip);
-    g_pilot_trigger_held=bool:(g_pilot_command_buttons&IN_ATTACK);
-    if(g_pilot_trigger_held && pilot_firearm(g_pilot_command_weapon) &&
-        g_pilot_attack_requests<1000000) g_pilot_attack_requests++;
-    set_uc(cmd,UC_Buttons,get_uc(cmd,UC_Buttons)|g_pilot_command_buttons);
+    set_uc(cmd,UC_Buttons,get_uc(cmd,UC_Buttons)|buttons);
     set_pev(id,pev_angles,g_pilot_angles);
     set_pev(id,pev_fixangle,1);
     // One exactly representable stamp binds the PM_Move handoff to this
@@ -441,17 +359,6 @@ public pilot_command_end(id)
         if(g_pilot_expected && get_pcvar_num(g_pilot_ack)==g_pilot_expected){
             if(!g_pilot_applied) client_print(id,print_center,"Autopilot active");
             if(g_pilot_applied<1000000) g_pilot_applied++;
-        }
-        if(g_pilot_expected && pilot_firearm(g_pilot_command_weapon)){
-            new buttons=pev(id,pev_button);
-            if((g_pilot_command_buttons&buttons&IN_ATTACK) && g_pilot_attack_delivered<1000000)
-                g_pilot_attack_delivered++;
-            new weapon,clip,item=pilot_active_item(id,weapon,clip);
-            if(item && item==g_pilot_command_item && weapon==g_pilot_command_weapon){
-                if((g_pilot_command_buttons&IN_ATTACK) && clip<g_pilot_command_clip && g_pilot_discharges<1000000)
-                    g_pilot_discharges+=g_pilot_command_clip-clip;
-                if(clip>g_pilot_command_clip && g_pilot_reloads<1000000) g_pilot_reloads++;
-            }
         }
         g_pilot_expected=0;
         new Float:velocity[3];

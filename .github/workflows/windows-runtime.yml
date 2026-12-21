@@ -10,8 +10,61 @@ jobs:
       - name: Check repository consistency
         shell: powershell
         run: ./tasks/Test-RepositoryConsistency.ps1
+      - name: Reject missing and mismatched Windows package inputs
+        shell: powershell
+        run: ./tasks/Test-ReleaseInputs.ps1
+      - name: Validate public Wiki sources and capability labels
+        shell: powershell
+        run: ./tools/Build-PublicWiki.ps1 -Action DryRun -Revision (git rev-parse HEAD)
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Verify PNG recovery and persisted queue on owned loopback fixtures
+        run: python -B tasks/Test-BrowserMediaRecovery.py --exe target/release/reflexcore.exe
+      - name: Check preview and WebP to PNG conversion with an independent pixel decoder
+        run: python -B tasks/Test-ReflexBatch.py target/release/reflexcore.exe
+      - name: Check task isolation and revalidate Shelf references on owned files
+        run: python -B tasks/Test-ShelfInventory.py target/release/reflexcore.exe
+      - name: Check registered folder discovery, selection and independent outcomes
+        run: python -B tasks/Test-FolderDiscovery.py target/release/reflexcore.exe
+      - name: Verify reusable File Intelligence search on owned Windows fixtures
+        run: |
+          python -B tasks/Test-FileIntelligence-Preview.py target/release/reflexcore.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tasks/Test-FileIntelligence-SearchSession.py target/release/reflexcore.exe
+      - name: Verify atomic File Intelligence scope maintenance
+        run: python -B tasks/Test-FileIntelligence-Scope.py target/release/reflexcore.exe
+      - name: Verify Delta checkpoints, scope identity and owned NTFS changes
+        run: python -B tasks/Test-FileIntelligence-Delta.py target/release/reflexcore.exe
+      - name: Verify Agent indexed search and fresh file identity
+        run: python -B tasks/Test-AgentIndexedSearch.py target/release/reflexcore.exe
+      - name: Verify scoped File Intelligence content search
+        run: python -B tasks/Test-FileIntelligence-Content.py target/release/reflexcore.exe
+      - name: Qualify native File Intelligence and shared read-only scan
+        run: |
+          $manifest = 'experiments/file-intelligence-native/Cargo.toml'
+          $target = 'target/fidx-qualification'
+          cargo test --locked --manifest-path $manifest --target-dir $target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --manifest-path $manifest --target-dir $target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $candidate = Join-Path $target 'release/reflex-file-index-native.exe'
+          $runtime = 'target/release/reflexcore.exe'
+          $digest = (Get-FileHash -LiteralPath $candidate).Hash
+          python -B tasks/Test-FileIntelligence-Live.py $runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runtimeDigest = (Get-FileHash -LiteralPath $runtime).Hash
+          python -B tasks/Test-FidxDirectScan.py $candidate $runtime --sha256 $digest --baseline-sha256 $runtimeDigest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tasks/Test-FidxContent.py $candidate $runtime --sha256 $digest --baseline-sha256 $runtimeDigest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($case in 'ActiveGeneration', 'Freshness', 'Lifecycle', 'Changes', 'DirectoryRefresh') {
+            python -B "tasks/Test-Fidx$case.py" $candidate --sha256 $digest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $digest --repository . --revision (git rev-parse HEAD) --profile project --pairs 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tasks/Measure-FidxSparseNtfs.py $candidate --sha256 $digest --repository . --revision (git rev-parse HEAD) --profile project --pairs 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify managed Model Console lifecycle against an isolated endpoint
         run: python tests/managed_console.py target/release/reflexcore.exe
       - name: Verify Shared Control provider bounds and common admission
@@ -44,7 +97,9 @@ jobs:
         shell: powershell
         run: |
           ./tasks/Test-CS16ClientKeys.ps1
+          ./tasks/Test-CS16LobbyJoin.ps1
           ./tasks/Test-CS16LobbyService.ps1
+          ./tasks/Test-CS16ServerPlan.ps1
 
       - name: Check owned lobby Learning acknowledgements
         shell: powershell
@@ -122,13 +177,26 @@ jobs:
       - name: Verify the ReflexVision preview and capture guards
         shell: powershell
         run: ./tools/ReflexCore-ReflexVision.ps1 -Action SelfTest
+      - name: Verify capture ownership, frame freshness and reader recovery
+        shell: powershell
+        run: ./tasks/Test-ReflexVisionLifecycle.ps1
       - name: Compile and check Studio
         # The visible fixture and its in-flight fault tests need an unlocked desktop.
         shell: powershell
         run: |
           dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
+          ./tasks/Test-StrategyGames.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-" + [guid]::NewGuid().ToString('N')))
+          ./tasks/Test-PracticeBridge.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-bridge-" + [guid]::NewGuid().ToString('N')))
+          python -B tasks/Test-ShelfInterruption.py .
+          if ($LASTEXITCODE -ne 0) { throw 'Interrupted Shelf publication failed' }
           ./tasks/Test-CS16LobbyControls.ps1
+          ./tasks/Test-CS16LobbyStartup.ps1
+          ./tasks/Test-CS16OwnerMatch.ps1 -StudioAssembly ./ui/bin/Release/net48/ReflexCore.Studio.dll
+          ./tasks/Test-CS16OwnerConsole.ps1
+          ./tasks/Test-CS16LobbySandbox.ps1
+          ./tasks/Test-CS16LobbyHealth.ps1
+          ./tasks/Test-CS16IntegrationStatus.ps1
           ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
           ./tasks/Test-CS16ModuleInventory.ps1
       # Each fixture compiles the supervisor into its own PowerShell process.

@@ -131,14 +131,14 @@ fn parse(args: &[String]) -> Result<Request> {
     Ok(req)
 }
 
-fn valid_path(path: &str) -> bool {
+pub(crate) fn valid_path(path: &str) -> bool {
     if path.len() > 192 { return false; }
     let mut segments = path.split('/');
     if segments.next() != Some("0") { return false; }
     let mut depth=0usize;
     for segment in segments {
         depth+=1;
-        if depth>32 || segment.is_empty() || (segment.len()>1 && segment.starts_with('0')) ||
+        if depth>32 || segment.is_empty() || !segment.bytes().all(|b| b.is_ascii_digit()) || (segment.len()>1 && segment.starts_with('0')) ||
            !segment.parse::<usize>().is_ok_and(|index|index<=1024) {return false;}
     }
     true
@@ -514,24 +514,32 @@ fn perform(automation: &IUIAutomation, hwnd: usize, req: &Value, entry: u64, com
     let root = unsafe { automation.ElementFromHandle(HWND(hwnd as *mut c_void))? };
     let walker: IUIAutomationTreeWalker = unsafe { automation.RawViewWalker()? };
 
+    // The root is already enumerated. Reserve capacity before requesting
+    // another child or sibling, including siblings skipped by a direct path.
+    let mut enumerated = 1usize;
+    let budget_used = |n: usize| (max_nodes != 0 && n >= max_nodes)
+        || started.elapsed() >= Duration::from_millis(timeout_ms);
+    let mut interrupted = false;
+
     // Addressed path only: walk that path directly, no full-tree scan.
     let direct = req["path"].as_str().map(|path| {
         let mut current=root.clone();
         for ordinal in path.split('/').skip(1) {
             let index:usize=ordinal.parse().map_err(|_| "Bad path index")?;
-            if index>1024 || started.elapsed()>=Duration::from_millis(timeout_ms) {
-                return Err("UIA path bounds or deadline exceeded".into());
-            }
-            let mut child=unsafe {walker.GetFirstChildElement(&current)}
-                .map_err(|_| "Path child not found")?;
-            for _ in 0..index {
-                if started.elapsed()>=Duration::from_millis(timeout_ms) {
-                    return Err("UIA path deadline exceeded".into());
+            if index > 1024 { return Err("Bad path index".into()); }
+            for hop in 0..=index {
+                if budget_used(enumerated) {
+                    interrupted = true;
+                    break;
                 }
-                child=unsafe {walker.GetNextSiblingElement(&child)}
-                    .map_err(|_| "Path sibling not found")?;
+                current = if hop == 0 {
+                    unsafe { walker.GetFirstChildElement(&current) }.map_err(|_| "Path child not found")?
+                } else {
+                    unsafe { walker.GetNextSiblingElement(&current) }.map_err(|_| "Path sibling not found")?
+                };
+                enumerated += 1;
             }
-            current=child;
+            if interrupted { break; }
         }
         Ok::<IUIAutomationElement,Box<dyn Error>>(current)
     }).transpose()?;
@@ -541,10 +549,8 @@ fn perform(automation: &IUIAutomation, hwnd: usize, req: &Value, entry: u64, com
     let mut found: usize = 0;
     let mut samples: Vec<Value> = Vec::new();
     let mut target: Option<IUIAutomationElement> = None;
-    let mut interrupted = false;
-
     while let Some(frame) = stack.pop() {
-        if started.elapsed() >= Duration::from_millis(timeout_ms) {
+        if interrupted || started.elapsed() >= Duration::from_millis(timeout_ms) {
             interrupted = true; break;
         }
         if max_nodes != 0 && scanned >= max_nodes {
@@ -559,25 +565,34 @@ fn perform(automation: &IUIAutomation, hwnd: usize, req: &Value, entry: u64, com
         if found > 1 { break; } // never act on ambiguous selection
         if path_only { break; } // O(depth), not O(total UIA nodes)
 
-        let mut children: Vec<(IUIAutomationElement, usize)> = Vec::new();
-        if let Ok(mut child) = unsafe { walker.GetFirstChildElement(&frame.element) } {
-            loop {
-                if started.elapsed() >= Duration::from_millis(timeout_ms) {
-                    interrupted = true; break;
+        let siblings = stack.len();
+        loop {
+            if budget_used(enumerated) {
+                interrupted = true;
+                break;
+            }
+            let ordinal = stack.len() - siblings;
+            let next = if ordinal == 0 {
+                unsafe { walker.GetFirstChildElement(&frame.element) }
+            } else {
+                unsafe { walker.GetNextSiblingElement(&stack[stack.len() - 1].element) }
+            };
+            match next {
+                Ok(element) => {
+                    enumerated += 1;
+                    stack.push(Frame { element, path: format!("{}/{}", frame.path, ordinal) });
                 }
-                let next = unsafe { walker.GetNextSiblingElement(&child) };
-                let ordinal = children.len();
-                children.push((child, ordinal));
-                match next { Ok(s) => child = s, Err(_) => break }
+                // windows-rs represents a successful null interface as an
+                // empty error. A failing provider cannot prove uniqueness.
+                Err(e) if e.code().is_ok() => break,
+                Err(_) => {
+                    interrupted = true;
+                    break;
+                }
             }
         }
         if interrupted { break; }
-        for (child, ordinal) in children.into_iter().rev() {
-            stack.push(Frame {
-                element: child,
-                path: format!("{}/{}", frame.path, ordinal),
-            });
-        }
+        stack[siblings..].reverse();
     }
 
     let discovered = clock_us();
@@ -586,6 +601,7 @@ fn perform(automation: &IUIAutomation, hwnd: usize, req: &Value, entry: u64, com
         "schema": "reflexcore.uia.action.v1",
         "timestamp_ms": now_ms()?,
         "nodes_scanned": scanned,
+        "nodes_enumerated": enumerated,
         "match_count": found,
         "matches": samples,
         "status": "not_executed",
@@ -698,6 +714,7 @@ mod tests {
         assert!(valid_path("0/1/2"));
         assert!(valid_path("0/0/2"));
         assert!(!valid_path("0/1025"));
+        assert!(!valid_path("0/+1"));
         assert!(!valid_path("../2"));
     }
     #[test]
