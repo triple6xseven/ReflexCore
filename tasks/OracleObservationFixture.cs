@@ -22,6 +22,37 @@ using Forms = System.Windows.Forms;
 // are used to stimulate the test. Its only control pipe is inherited stdin.
 static partial class OracleObservationFixture
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern int GetWindowLong(IntPtr window, int index);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct Bounds { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr window, out Bounds edges);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr WindowFromPoint(System.Drawing.Point pixel);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetAncestor(IntPtr window, int flags);
+    static int exposedEdges;
+    static int LightCount(IntPtr source = default)
+    {
+        const int flags = 0x08000000 | 0x80000 | 0x80 | 0x20; // non-activating, layered, tool, transparent
+        var lights = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
+            .Where(s => s.RootVisual is DrawingVisual).ToArray();
+        foreach (var light in lights)
+        {
+            Require((GetWindowLong(light.Handle, -20) & flags) == flags, "Capture light intercepts input");
+            if (source == IntPtr.Zero) continue;
+            Require(GetWindowRect(light.Handle, out var edges), "Lost light");
+            // Check the center of each strip without moving the pointer.
+            var pixel = new System.Drawing.Point((edges.Left + edges.Right) / 2, (edges.Top + edges.Bottom) / 2);
+            var hit = GetAncestor(WindowFromPoint(pixel), 2);
+            Require(lights.All(s => s.Handle != hit), "Capture light was a hit target");
+            if (hit == source) ++exposedEdges;
+        }
+        return lights.Length;
+    }
+
     sealed class Surface : Forms.Form
     {
         // Publish each test frame atomically. Capturing a background erase
@@ -277,7 +308,8 @@ static partial class OracleObservationFixture
             return Math.Abs(pixel[0] - b) <= 3 && Math.Abs(pixel[1] - g) <= 3 && Math.Abs(pixel[2] - r) <= 3;
         }
         bool Red() => Match(218, 91, 56);
-        void Stopped() => Require(!stop.IsEnabled && list.IsEnabled && image.Source == null, "Stale image or controls");
+        void Stopped() => Require(!stop.IsEnabled && list.IsEnabled && image.Source == null && LightCount() == 0,
+            "Stale image, light or controls");
         var read = Named<CheckBox>("Read text");
         bool recognize = Environment.GetEnvironmentVariable("RC_ORACLE_FIXTURE_OCR") == "1";
         Require(read.IsChecked != true, "Text reading was not opt-in");
@@ -285,6 +317,9 @@ static partial class OracleObservationFixture
         Click("Start observation");
         await Until(() => Match(33, 166, 119), "No initial WPF pixel");
         var firstMs = clock.ElapsedMilliseconds;
+        bool lights = !SystemParameters.HighContrast;
+        void CheckLight() => Require(lights ? LightCount(Owned().Window) is 4 or 5 : LightCount() == 0, "Incorrect capture light count");
+        CheckLight();
         if (FieldTrial)
         {
             await CheckFields(window, child, read, Click, firstMs);
@@ -556,8 +591,10 @@ static partial class OracleObservationFixture
         child.StandardInput.WriteLine("minimize");
         await Until(() => image.Source == null && stop.IsEnabled, "Minimized surface retained");
         if (recognize) Require(outlines.Children.Count == 0 && words.Text == "" && locations.Text == "", "Hidden label retained");
+        Require(LightCount() == 0, "Minimized surface retained glow");
         child.StandardInput.WriteLine("restore");
         await Until(Red, "No restore after minimize");
+        CheckLight();
         if (recognize) await Until(() => Reading("PAUSED", "938", 98, 174), "No text after restore");
         Click("Stop observation");
         Stopped();
@@ -800,20 +837,34 @@ static partial class OracleObservationFixture
             "A restarted session retained the previous decisions");
         Click("Overview");
         Stopped();
+        Click("Appearance");
+        var captureStyle = Named<System.Windows.Controls.Primitives.ToggleButton>("Sunset glow for window capture");
+        Require(captureStyle.IsChecked == true, "Missing default glow");
+        captureStyle.IsChecked = false;
+        string preferences = Path.Combine(Environment.GetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY"),
+            "studio-appearance.json");
+        Require(new JavaScriptSerializer().Deserialize<Dictionary<string, bool>>(
+            File.ReadAllText(preferences))["oracle_glow"] == false, "Classic style was not saved");
         Click("Project Oracle");
         Click("Start observation");
         await Until(Red, "No restart after navigation");
+        Require(LightCount() == 0, "Classic capture added a glow");
         Click("■  Stop task");
         Stopped();
         Require(headerStopped(), "Global Stop not forwarded");
+        Click("Appearance");
+        captureStyle.IsChecked = true;
+        Click("Project Oracle");
         Click("Start observation");
         await Until(Red, "No restart after header Stop");
+        CheckLight();
         child.StandardInput.WriteLine("exit");
         await Until(() => child.HasExited && !stop.IsEnabled, "Lost source not retired");
         Stopped();
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
+            sunsetGlow = lights, classic = true, exposedEdges,
             timingChecked, priorWait, laterWait, earlyWait,
             navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, responseChecked, reopenedLimit, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));

@@ -58,6 +58,41 @@ public sealed partial class StudioWindow
         typographySection=typography;
         var fontSection=new Expander{Header="Typography Studio",Content=typography,Margin=new Thickness(0,0,0,12)};
         page.Children.Insert(1,fontSection);
+        var capture = new DockPanel { LastChildFill = true, Margin = new Thickness(10,7,14,7) };
+        var swatch = new Image { Width = 86, Height = 50, Margin = new Thickness(0,0,9,0), IsHitTestVisible = false };
+        capture.Children.Add(swatch);
+        glowSwitch.Content = "Sunset glow";
+        glowSwitch.Padding = new Thickness(7,5,7,5);
+        glowSwitch.VerticalAlignment = VerticalAlignment.Center;
+        System.Windows.Automation.AutomationProperties.SetName(glowSwitch,"Sunset glow for window capture");
+        DockPanel.SetDock(glowSwitch, Dock.Right);
+        capture.Children.Add(glowSwitch);
+        var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,8,0) };
+        var style = Label("",14);
+        style.FontWeight = FontWeights.SemiBold;
+        copy.Children.Add(style);
+        var help = Label("Oracle and Strategy Games keep the Windows capture indicator.",12,"Sub");
+        help.TextWrapping = TextWrapping.Wrap;
+        copy.Children.Add(help);
+        capture.Children.Add(copy);
+        var tile = new Border { Child = capture, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+            Margin = new Thickness(0,0,0,12) };
+        tile.SetResourceReference(Border.BackgroundProperty,"SurfaceFill");
+        tile.SetResourceReference(Border.BorderBrushProperty,"PanelOutline");
+        page.Children.Insert(2, tile);
+        void Preview(bool enabled)
+        {
+            style.Text = enabled ? "Window capture  ·  Vaporwave" : "Window capture  ·  Classic";
+            swatch.Source = OracleGlow.Preview(enabled);
+        }
+        Preview(glowSwitch.On);
+        glowSwitch.Changed += enabled =>
+        {
+            Preview(enabled);
+            SaveAppearance("oracle_glow",enabled);
+            help.Text = appearanceFeedback.Text.Length == 0 ?
+                "Oracle and Strategy Games keep the Windows capture indicator." : appearanceFeedback.Text;
+        };
         fontSection.Expanded+=(_,_)=>{if(typography.Children.Count==0)TypographySettings(typography);};
         FillGallery();
     }
