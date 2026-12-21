@@ -1,3 +1,5 @@
+pub(crate) mod clip;
+
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::{
