@@ -282,7 +282,7 @@ impl Image {
 }
 
 fn ordinary(file: &File) -> Checked<local::FileIdentity> {
-    if !files::batch_file(file).map_err(|_| REFUSED)? {
+    if !local::ordinary_single_link(file).map_err(|_| REFUSED)? {
         return Err(REFUSED);
     }
     local::file_identity(file).map_err(|_| REFUSED)

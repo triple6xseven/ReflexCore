@@ -266,7 +266,10 @@ public sealed partial class StudioWindow
         if(control.On || notifications!=1)throw new InvalidOperationException("Switch automation did not apply the setting once");
         if(!LivingMotion.OrbitFits())throw new InvalidOperationException("An orbit exceeds the emblem canvas");
         int before= living.TickCount;
+        living.Set(true,true,false,false);
+        if (living.UsingSilk != SilkSurface.Supported) throw new InvalidOperationException("Ultra caption renderer unavailable");
         living.Set(true,false,false,false);
+        if (living.UsingSilk) throw new InvalidOperationException("Balanced caption kept the shader");
         PumpMotion();
         if(living.TickCount<=before)throw new InvalidOperationException("Decorative clock did not advance");
         WindowState=WindowState.Minimized;

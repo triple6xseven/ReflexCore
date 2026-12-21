@@ -8,14 +8,15 @@
 #[path = "agent_memory.rs"]
 pub(crate) mod memory;
 
-use crate::task_integrity::{self, Fault};
+mod planner;
+mod runtime;
+use planner::plan;
+pub(crate) use planner::plan_edges;
+use crate::task_integrity;
 use serde::{Deserialize, Serialize};
 use std::{
-    cmp::Reverse,
-    collections::{BinaryHeap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     error::Error,
-    fs::{self, OpenOptions},
-    io::Write,
     path::{Component, Path},
     time::Instant,
 };
@@ -53,7 +54,6 @@ pub(crate) fn citadel_skill_score(kind: &str, s: &CitadelSignals, previous_failu
 
 const SCHEMA: &str = "reflexcore.goal.v1";
 const GUARDED_SCHEMA: &str = "reflexcore.goal.v2";
-const EVENT_DIR: &str = "data/agent/events";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -180,194 +180,6 @@ fn read_goal(path: &Path) -> Result<Goal> {
     parse(&crate::flow::read_manifest(path)?)
 }
 
-// Dijkstra with positive skill costs. The sequence number and skill names are
-// stable tie-breakers so identical inputs yield identical plans.
-fn plan(goal: &Goal) -> Result<Vec<usize>> {
-    validate(goal)?;
-    let edges: Vec<_> = goal.skills.iter().map(|s| (s.id.as_str(), s.from.as_str(), s.to.as_str(), s.cost)).collect();
-    plan_edges(&goal.initial_state, &goal.goal_state, &edges)
-}
-
-pub(crate) fn plan_edges(initial: &str, target: &str, skills: &[(&str, &str, &str, u32)]) -> Result<Vec<usize>> {
-    if initial == target {
-        return Ok(Vec::new());
-    }
-    let mut best: HashMap<String, (u64, usize)> = HashMap::new();
-    let mut predecessor: HashMap<String, (String, usize)> = HashMap::new();
-    let mut queue: BinaryHeap<Reverse<(u64, usize, String)>> = BinaryHeap::new();
-    best.insert(initial.to_owned(), (0, 0));
-    queue.push(Reverse((0, 0, initial.to_owned())));
-
-    let mut indexes: Vec<usize> = (0..skills.len()).collect();
-    indexes.sort_by(|&left, &right| skills[left].0.cmp(skills[right].0));
-
-    let mut outgoing: HashMap<&str, Vec<usize>> = HashMap::new();
-    for index in indexes {
-        outgoing.entry(skills[index].1).or_default().push(index);
-    }
-    while let Some(Reverse((cost, hops, state))) = queue.pop() {
-        if best.get(&state) != Some(&(cost, hops)) {
-            continue;
-        }
-        if state == target {
-            break;
-        }
-        let Some(edges) = outgoing.get(state.as_str()) else { continue };
-        for &index in edges {
-            let (_, _, to, edge_cost) = skills[index];
-            let next_cost = cost + u64::from(edge_cost);
-            let next_hops = hops + 1;
-            let candidate = (next_cost, next_hops);
-            if best.get(to).is_none_or(|old| candidate < *old) {
-                best.insert(to.to_owned(), candidate);
-                predecessor.insert(to.to_owned(), (state.clone(), index));
-                queue.push(Reverse((next_cost, next_hops, to.to_owned())));
-            }
-        }
-    }
-    if !best.contains_key(target) {
-        return Err("No verified skill path reaches the requested goal".into());
-    }
-    let mut path = Vec::new();
-    let mut cursor = target;
-    while cursor != initial {
-        let (previous, index) = predecessor
-            .get(cursor)
-            .ok_or("Planner predecessor chain is incomplete")?;
-        path.push(*index);
-        cursor = previous;
-    }
-    path.reverse();
-    Ok(path)
-}
-
-#[derive(Serialize)]
-struct Event {
-    schema: &'static str,
-    run_id: String,
-    phase: &'static str,
-    completed_skills: usize,
-    total_skills: usize,
-    elapsed_ms: u128,
-}
-
-fn log_event(run_id: &str, event: &Event, number: usize) -> Result<()> {
-    fs::create_dir_all(EVENT_DIR)?;
-    let filename = format!("{run_id}-{number:05}.json");
-    let path = Path::new(EVENT_DIR).join(filename);
-    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    file.write_all(&serde_json::to_vec_pretty(event)?)?;
-    file.sync_all()?;
-    Ok(())
-}
-
-fn print_status() -> Result<()> {
-    let directory = Path::new(EVENT_DIR);
-    if !directory.exists() {
-        println!("[ReflexCore] No previous Goal Agent runs.");
-        return Ok(());
-    }
-    let last = fs::read_dir(directory)?
-        .filter_map(|item| item.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|s| s == "json"))
-        .max_by_key(|entry| (entry.metadata().and_then(|metadata| metadata.modified()).ok(), entry.file_name()));
-    if let Some(last) = last {
-        println!("{}", fs::read_to_string(last.path())?);
-    } else {
-        println!("[ReflexCore] No previous Goal Agent runs.");
-    }
-    Ok(())
-}
-
-fn execute(goal: &Goal, planned: &[usize], inputs: &mut crate::flow::Inputs,
-           mut memory: Option<&mut memory::Memory>, run_id: &str) -> Result<()> {
-    let started = Instant::now();
-    // Resolve every selected input before the first effect. A late refusal cannot
-    // leave the first half of a plan applied.
-    let flows = inputs.prepare(planned.iter().map(|&i| goal.skills[i].flow.as_str()))?;
-    if let Some(guard) = &goal.guard {
-        for input in &flows {
-            input.check_window(&guard.window)?;
-        }
-    }
-    let total = planned.len();
-    let mut event = Event {
-        schema: "reflexcore.agent.event.v1",
-        run_id: run_id.to_owned(),
-        phase: if total == 0 { "unverified" } else { "running" },
-        completed_skills: 0,
-        total_skills: total,
-        elapsed_ms: 0,
-    };
-    log_event(run_id, &event, 0)?;
-    let mut record = |number, completed, outcome: Result<()>| {
-        event.phase = match task_integrity::fault_of(&outcome) {
-            Some(fault) => fault.outcome(),
-            None if completed == total => "verified",
-            None => "running",
-        };
-        event.completed_skills = completed;
-        event.elapsed_ms = started.elapsed().as_millis();
-        task_integrity::with_evidence(outcome, log_event(run_id, &event, number), "Goal event")
-    };
-    let target = match goal.guard.as_ref().map(|g| crate::flow::GoalWindow::bind(&g.window)).transpose() {
-        Ok(target) => target,
-        Err(error) => return record(1, 0, Err(error)),
-    };
-    let guarded = target.as_ref().zip(goal.guard.as_ref());
-
-    for (step, &index) in planned.iter().enumerate() {
-        let skill = &goal.skills[index];
-        println!("[Agent {:02}/{}] skill={} (running verified Flow Engine)", step + 1, total, skill.id);
-        let input = &flows[step];
-        let outcome = if let Some((target, guard)) = guarded {
-            (|| -> Result<()> {
-                task_integrity::check_cancel()?;
-                if !target.observe(&guard.states[&skill.from])? {
-                    return Err(Fault::PreconditionFailed.into());
-                }
-                target.run_flow(input)?;
-                task_integrity::check_cancel().map_err(|_| Fault::CancelledUnknown)?;
-                let verify = |state: &str| -> Result<()> {
-                    match target.observe(&guard.states[state]) {
-                        Ok(true) => Ok(()),
-                        Ok(false) => Err(Fault::VerificationFailed.into()),
-                        Err(error) if matches!(error.downcast_ref::<Fault>(), Some(Fault::Cancelled)) =>
-                            Err(Fault::CancelledUnknown.into()),
-                        Err(_) => Err(Fault::EffectUnknown.into()),
-                    }
-                };
-                verify(&skill.to)?;
-                if step + 1 == total {
-                    verify(&goal.goal_state)?;
-                }
-                Ok(())
-            })()
-        } else {
-            input.execute()
-        };
-        let fault = task_integrity::fault_of(&outcome);
-        if let (Some(db), Some(digest)) = (memory.as_deref_mut(), input.fingerprint()) {
-            if matches!(fault, None | Some(Fault::VerificationFailed))
-                && db.record(goal, index, digest, outcome.is_ok()).is_err() {
-                eprintln!("[ReflexCore] Could not persist skill outcome.");
-            }
-        }
-        record(step + 1, step + usize::from(outcome.is_ok()), outcome)?;
-    }
-
-    if total == 0 {
-        let Some((target, guard)) = guarded else { return Err(Fault::EffectUnknown.into()) };
-        let observed = match target.observe(&guard.states[&goal.goal_state]) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(Fault::PreconditionFailed.into()),
-            Err(error) => Err(error),
-        };
-        return record(1, 0, observed);
-    }
-    Ok(())
-}
-
 fn print_plan(goal: &Goal, planned: &[usize]) {
     let total_cost: u64 = planned.iter().map(|&i| u64::from(goal.skills[i].cost)).sum();
     println!("[ReflexCore] Goal plan: {} skills, total cost {}", planned.len(), total_cost);
@@ -385,7 +197,7 @@ pub fn run(args: &[String]) -> Result<()> {
         if args.len() != 1 {
             return Err("Usage: agent status".into());
         }
-        return print_status();
+        return runtime::print_status();
     }
     if command=="compose-claimed" && args.len()==1 {return crate::skill_registry::composition::claimed();}
     if command == "compose-text" { return crate::skill_registry::composition::run(&args[1..]); }
@@ -429,23 +241,23 @@ pub fn run(args: &[String]) -> Result<()> {
         eprintln!("[ReflexCore] Skill memory unavailable. Using manifest costs.");
         None
     });
-    let mut adjusted = goal.clone();
     let mut inputs = crate::flow::Inputs::default();
-    if let Some(db) = memory.as_ref().filter(|_| mode.adapts()) {
-        if db.apply(&mut adjusted, &mut inputs).is_err() {
-            adjusted = goal.clone();
+    let adjusted = memory.as_ref().filter(|_| mode.adapts()).and_then(|db| {
+        let mut candidate = goal.clone();
+        db.apply(&mut candidate, &mut inputs).map_err(|_| {
             eprintln!("[ReflexCore] Could not read skill history. Using manifest costs.");
-        }
-    }
-    let planned = plan(&adjusted)?;
-    print_plan(&adjusted, &planned);
+        }).ok().map(|_| candidate)
+    });
+    let planning_goal = adjusted.as_ref().unwrap_or(&goal);
+    let planned = plan(planning_goal)?;
+    print_plan(planning_goal, &planned);
     if !execute_flag {
         println!("[ReflexCore] Preview only. Append --execute to run the verified skills.");
         return Ok(());
     }
     let run_id = crate::task_integrity::run_id();
     let started = Instant::now();
-    let result = execute(&goal, &planned, &mut inputs, memory.as_mut(), &run_id);
+    let result = runtime::execute(&goal, &planned, &mut inputs, memory.as_mut(), &run_id);
     let elapsed = started.elapsed().as_millis();
     let receipt = task_integrity::write_goal_receipt(&run_id, &result, None);
     task_integrity::with_evidence(result, receipt, "Goal receipt")?;
@@ -603,22 +415,6 @@ mod tests {
     fn unknown_manifest_properties_rejected() {
         let src = r#"{"schema":"reflexcore.goal.v1","name":"x","initial_state":"a","goal_state":"b","skills":[],"command":"powershell"}"#;
         assert!(parse(src).is_err());
-    }
-
-    #[test]
-    fn event_records_no_skill_names_or_values() {
-        let event = Event {
-            schema: "reflexcore.agent.event.v1",
-            run_id: "test".into(),
-            phase: "verified",
-            completed_skills: 1,
-            total_skills: 1,
-            elapsed_ms: 100,
-        };
-        let text = serde_json::to_string(&event).unwrap();
-        assert!(!text.contains("private@example.com"));
-        assert!(!text.contains("secret"));
-        assert!(!text.contains("fixture-verify"));
     }
 
     #[test]
