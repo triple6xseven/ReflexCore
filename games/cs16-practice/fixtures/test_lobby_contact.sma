@@ -1,6 +1,7 @@
 #include <float>
 
-enum CsTeams { CS_TEAM_T=1, CS_TEAM_CT=2 };
+#include <cstrike_const>
+#include <hlsdk_const>
 #define pev_origin 1
 #define PLAYER_COUNT 6
 new g_userid[PLAYER_COUNT+1],g_player_life[PLAYER_COUNT+1];
@@ -64,21 +65,17 @@ bool:validate_for(observer,Float:target[3],userid,life,Float:seen,Float:now) {
 
 // Exercise the actual command guard without creating a game client.
 #include "reflexcore_lobby_view.inc"
-#define IN_ATTACK 1
-#define IN_RELOAD 8192
-#define CSW_C4 6
-#define CSW_AK47 28
-#define CSW_M4A1 22
-new g_pilot_contact,g_pilot_contact_userid,g_pilot_contact_life,g_pilot_buttons,g_pilot_attack_weapon;
+new g_pilot_contact,g_pilot_contact_userid,g_pilot_contact_life,g_pilot_buttons,g_pilot_command_weapon;
 new Float:g_pilot_contact_at,Float:g_pilot_angles[3];
 new CsTeams:g_pilot_team=CS_TEAM_T;
-new g_allocated,g_released,g_weapon,g_clip;
+new g_allocated,g_released,g_weapon,g_clip,g_reserve=1,g_zone=CS_MAPZONE_BOMBTARGET;
+cs_get_user_mapzones(id){return id==2 ? g_zone : 0;}
 create_tr2(){g_allocated++;return 12;}
 free_tr2(trace){if(trace==12) g_released++;}
 eye_position(id,Float:eye[3]){copy_point(eye,g_origin[id]);}
 get_user_weapon(id,&clip,&reserve){
     if(id!=2) return 0;
-    clip=g_clip;reserve=1;
+    clip=g_clip;reserve=g_reserve;
     return g_weapon;
 }
 #include "reflexcore_lobby_pilot_guard.inc"
@@ -90,7 +87,7 @@ cached_command_cases()
     g_pilot_contact_life=g_player_life[3]=2;
     g_pilot_contact_at=10.0;
     g_pilot_buttons=IN_ATTACK;
-    g_pilot_attack_weapon=g_weapon=CSW_AK47;
+    g_pilot_command_weapon=g_weapon=CSW_AK47;
     g_clip=3;
     g_displace_candidate=0;
     g_visible[2][3]=true;
@@ -112,17 +109,44 @@ cached_command_cases()
     g_clip=0;
     g_pilot_buttons=IN_ATTACK;
     if(pilot_cached_buttons(2,10.10) || g_pilot_angles[1]!=yaw) return __LINE__;
-    g_clip=1;
     g_pilot_buttons=IN_ATTACK|IN_RELOAD;
     g_visible[2][3]=false;
     if(pilot_cached_buttons(2,10.10)!=IN_RELOAD || g_allocated!=6 || g_released!=6) return __LINE__;
     g_pilot_contact=0;
     g_pilot_buttons=IN_ATTACK;
-    g_pilot_attack_weapon=g_weapon=CSW_C4;
+    g_pilot_command_weapon=g_weapon=CSW_C4;
     g_clip=-1;
     if(pilot_cached_buttons(2,10.11)!=IN_ATTACK || g_pilot_angles[1]!=yaw) return __LINE__;
     g_weapon=CSW_AK47;
-    return pilot_cached_buttons(2,10.12) || g_allocated!=6 || g_invalid_trace ? __LINE__ : 0;
+    if(pilot_cached_buttons(2,10.12) || g_allocated!=6 || g_invalid_trace) return __LINE__;
+    // A cached reload is still bound to the item that produced the command.
+    g_pilot_contact=3;
+    g_pilot_command_weapon=CSW_AK47;
+    g_pilot_buttons=IN_RELOAD;
+    g_weapon=CSW_M4A1;
+    g_clip=0;
+    if(pilot_cached_buttons(2,10.13)) return __LINE__;
+    g_weapon=CSW_AK47;
+    if(pilot_cached_buttons(2,10.13)) return __LINE__;
+    g_pilot_buttons=IN_RELOAD;
+    if(pilot_cached_buttons(2,10.13)!=IN_RELOAD) return __LINE__;
+    g_reserve=0;
+    if(pilot_cached_buttons(2,10.13)) return __LINE__;
+    g_reserve=1;g_clip=2;g_pilot_buttons=IN_RELOAD;
+    if(pilot_cached_buttons(2,10.13)) return __LINE__;
+    if(pilot_contact_button(CSW_HEGRENADE,1,1) || pilot_contact_button(CSW_C4,1,1) ||
+        pilot_contact_button(CSW_KNIFE,0,1) || pilot_contact_button(CSW_AK47,-1,1) ||
+        pilot_contact_button(0,1,1) || pilot_contact_button(32+CSW_AK47,1,1) ||
+        pilot_contact_button(CSW_P90,1,0)!=IN_ATTACK) return __LINE__;
+    g_pilot_command_weapon=g_weapon=CSW_C4;
+    g_pilot_contact=0;g_zone=0;g_pilot_buttons=IN_ATTACK|IN_DUCK;
+    if(pilot_cached_buttons(2,10.14)!=IN_DUCK || g_allocated!=6 || g_released!=6) return __LINE__;
+    // Losing contact suppresses an otherwise valid shot without discarding movement.
+    g_pilot_contact=3;
+    g_pilot_command_weapon=g_weapon=CSW_AK47;
+    g_pilot_buttons=IN_ATTACK|IN_DUCK;
+    if(pilot_cached_buttons(2,10.14)!=IN_DUCK || g_allocated!=7 || g_released!=7) return __LINE__;
+    return 0;
 }
 
 main()

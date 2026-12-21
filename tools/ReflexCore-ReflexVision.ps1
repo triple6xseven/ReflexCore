@@ -34,6 +34,44 @@ if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     throw 'Start ReflexVision from Windows PowerShell with -STA.'
 }
 
+function Get-PickerTheme {
+    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+    if(!('ReflexCore.Control.ReflexThemeCatalog' -as [type])){
+        Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-ThemePalettes.cs') -ReferencedAssemblies System.Drawing.dll
+    }
+    [ReflexCore.Control.ReflexThemeCatalog]::Load()
+}
+
+function Select-PreviewSource([string]$Title, [string[]]$Labels) {
+    $theme=Get-PickerTheme
+    $picker=New-Object Windows.Forms.Form
+    $watch=$stopPicker=$null
+    try {
+        $picker.Text=$Title; $picker.StartPosition='CenterScreen'; $picker.TopMost=$true
+        $picker.ClientSize=New-Object Drawing.Size(430,156)
+        $picker.BackColor=$theme.Bg; $picker.ForeColor=$theme.Text
+        $list=New-Object Windows.Forms.ListBox
+        $list.AccessibleName='Capture sources'; $list.Dock='Fill'; $list.BackColor=$theme.Card; $list.ForeColor=$theme.Text
+        $list.Items.AddRange($Labels)
+        $list.SelectedIndex=0
+        $open=New-Object Windows.Forms.Button
+        $open.Text='Open preview'; $open.Dock='Bottom'; $open.Height=36; $open.FlatStyle='Flat'
+        $open.BackColor=$theme.Card; $open.ForeColor=$theme.Text; $open.FlatAppearance.BorderColor=$theme.Accent
+        $open.DialogResult='OK'
+        $picker.Add_Shown({[ReflexCore.Control.ReflexThemeCatalog]::ApplyCaption($picker.Handle,$theme.Dark);$picker.Activate(); $list.Focus() | Out-Null})
+        $picker.Controls.Add($list); $picker.Controls.Add($open); $picker.AcceptButton=$open
+        $stopPicker=[Threading.EventWaitHandle]::new($false,'ManualReset','Local\ReflexVisionSourceStop')
+        $watch=New-Object Windows.Forms.Timer
+        $watch.Interval=200; $watch.Add_Tick({if($stopPicker.WaitOne(0)){$picker.Close()}}); $watch.Start()
+        if ($picker.ShowDialog() -eq 'OK' -and !$stopPicker.WaitOne(0)) { return $list.SelectedIndex }
+        return -1
+    } finally {
+        if ($watch) { $watch.Dispose() }
+        if ($stopPicker) { $stopPicker.Dispose() }
+        $picker.Dispose()
+    }
+}
+
 $fixture = $Action -eq 'BenchmarkFixture'
 $window = 0L
 $lobbyLease = $null
@@ -44,37 +82,18 @@ if ($Action -eq 'Preview' -and !$GamePid) {
     $first=$false
     $instance=[Threading.Mutex]::new($true,'Local\ReflexVisionSourceWindow',[ref]$first)
     if(!$first){return}
-    Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-    Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-ThemePalettes.cs') -ReferencedAssemblies System.Drawing.dll
-    $theme=[ReflexCore.Control.ReflexThemeCatalog]::Load()
-    $picker=New-Object Windows.Forms.Form
-    $picker.Text='ReflexVision - Choose capture source'; $picker.StartPosition='CenterScreen'; $picker.TopMost=$true
-    $picker.ClientSize=New-Object Drawing.Size(430,156)
-    $picker.BackColor=$theme.Bg; $picker.ForeColor=$theme.Text
-    $list=New-Object Windows.Forms.ListBox
-    $list.AccessibleName='Capture sources'; $list.Dock='Fill'; $list.BackColor=$theme.Card; $list.ForeColor=$theme.Text
     $sources=@(Get-Process -Name hl,cstrike -ErrorAction SilentlyContinue | Where-Object MainWindowHandle)
-    foreach ($source in $sources){[void]$list.Items.Add("CS 1.6 - $($source.ProcessName) - PID $($source.Id)")}
-    [void]$list.Items.Add('ReflexVision sandbox - local test scene')
-    $list.SelectedIndex=0
-    $open=New-Object Windows.Forms.Button
-    $open.Text='Open preview'; $open.Dock='Bottom'; $open.Height=36; $open.FlatStyle='Flat'
-    $open.BackColor=$theme.Card; $open.ForeColor=$theme.Text; $open.FlatAppearance.BorderColor=$theme.Accent
-    $open.DialogResult='OK'
-    $picker.Add_Shown({[ReflexCore.Control.ReflexThemeCatalog]::ApplyCaption($picker.Handle,$theme.Dark);$picker.Activate(); $list.Focus() | Out-Null})
-    $picker.Controls.Add($list); $picker.Controls.Add($open); $picker.AcceptButton=$open
-    $stopPicker=[Threading.EventWaitHandle]::new($false,'ManualReset','Local\ReflexVisionSourceStop')
-    $watch=New-Object Windows.Forms.Timer
-    $watch.Interval=200; $watch.Add_Tick({if($stopPicker.WaitOne(0)){$picker.Close()}}); $watch.Start()
     try {
-        if($picker.ShowDialog() -ne 'OK'){return}
-        if($list.SelectedIndex -eq $sources.Count){$fixture=$true}
+        $labels=@(foreach ($source in $sources) { "CS 1.6 - $($source.ProcessName) - PID $($source.Id)" })
+        $index=Select-PreviewSource 'ReflexVision - Choose capture source' ($labels + 'ReflexVision sandbox - local test scene')
+        if ($index -lt 0) { return }
+        if ($index -eq $sources.Count) { $fixture=$true }
         else {
-            $chosen=$sources[$list.SelectedIndex]
+            $chosen=$sources[$index]
             $GamePid=$chosen.Id
             $selectedIdentity=[pscustomobject]@{window=$chosen.MainWindowHandle;created=$chosen.StartTime.ToUniversalTime().ToFileTimeUtc()}
         }
-    } finally {$watch.Dispose(); $stopPicker.Dispose(); $picker.Dispose(); foreach($source in $sources){$source.Dispose()}}
+    } finally {foreach($source in $sources){$source.Dispose()}}
 }
 if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
     $games = @(Get-Process -Name hl,cstrike -ErrorAction SilentlyContinue | Where-Object {
@@ -103,18 +122,10 @@ if (!$fixture -and $Action -in 'Preview','BenchmarkGame') {
     if ($eligible.Count) {
         $selected = $eligible[0]
         if ($eligible.Count -gt 1) {
-            Add-Type -AssemblyName System.Windows.Forms
-            $picker = New-Object Windows.Forms.Form
-            $picker.Text='Choose the lobby window to preview'
-            $list=New-Object Windows.Forms.ListBox
-            $list.Dock='Fill'
-            foreach ($entry in $eligible) { [void]$list.Items.Add(('{0} (PID {1})' -f $entry.Game.MainWindowTitle,$entry.Game.Id)) }
-            $list.SelectedIndex=0
-            $open=New-Object Windows.Forms.Button
-            $open.Text='Show preview'; $open.Dock='Bottom'; $open.DialogResult='OK'
-            $picker.Add_Shown({[ReflexCore.Control.ReflexThemeCatalog]::ApplyCaption($picker.Handle,$theme.Dark);$picker.Activate(); $list.Focus() | Out-Null})
-    $picker.Controls.Add($list); $picker.Controls.Add($open); $picker.AcceptButton=$open
-            try { if ($picker.ShowDialog() -ne 'OK') { return }; $selected=$eligible[$list.SelectedIndex] } finally { $picker.Dispose() }
+            $labels=@(foreach ($entry in $eligible) { '{0} (PID {1})' -f $entry.Game.MainWindowTitle,$entry.Game.Id })
+            $index=Select-PreviewSource 'Choose the lobby window to preview' $labels
+            if ($index -lt 0) { return }
+            $selected=$eligible[$index]
         }
         $games=@($selected.Game)
         $lobbyLease=$selected.Lease

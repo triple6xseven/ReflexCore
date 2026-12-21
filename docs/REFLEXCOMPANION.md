@@ -264,6 +264,6 @@ Companion & Widgets / Movement / Window magnet enables attraction to exposed win
 
 With **Left-click through** enabled, left clicks reach the application underneath. Right-click either overlay to open its settings. Hold the middle mouse button to drag, with the Classic position unlocked. The 3D drag follows the initiating button until release. The 3D menu opens inside the pointer monitor's usable work area, scrolls when space is limited, and offers **Reset position**.
 
-For Windows sign-in, point the existing tray startup entry at `tools/Start-ReflexCore-TrayHidden.vbs` using Windows Script Host. The tray restores the saved overlay visibility. The renderer and user models remain private local files.
+For the Windows installer, select **Start with Windows** to restore the saved overlay visibility at sign-in. This option starts off on a new install. [The installer](../packaging/ReflexCore-ShellRegistration.cs) manages the entry for that installation and invokes the [hidden tray launcher](../tools/Start-ReflexCore-TrayHidden.vbs). Adding a second startup shortcut can leave an older installation competing for the tray. The renderer and user models remain private local files.
 
 The drag bridge records the gesture token and physical button together. Tray release checks use the recorded button even when the click-through setting differs. Numeric records from earlier renderers retain their original interpretation.

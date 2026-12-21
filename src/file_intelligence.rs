@@ -818,18 +818,10 @@ fn write_search_message(bytes: Vec<u8>, cancel: &AtomicBool, deadline: Instant) 
     }
 }
 
-// Reuse the same local-folder and ordinary-file checks for explicitly
+// Reuse the same local-folder checks for explicitly
 // selected Batch inputs and outputs, without opening the metadata index.
 pub(crate) fn batch_folder(path: &Path) -> io::Result<local_files::Directory> {
     windows::scope(path)
-}
-
-pub(crate) fn batch_file(file: &std::fs::File) -> io::Result<bool> {
-    use std::os::windows::fs::MetadataExt;
-    let info = file.metadata()?;
-    Ok(info.is_file()
-        && info.file_attributes() & windows::UNSAFE_ATTRIBUTES == 0
-        && store::unique_link(file)?)
 }
 
 fn live_scope(scope: &Scope) -> Result<local_files::Directory> {
@@ -923,7 +915,7 @@ impl ShelfSelection {
             || row.created_utc_ms != Some(self.created_utc_ms)
             || row.modified_utc_ms != Some(self.modified_utc_ms)
             || row.attributes != self.attributes
-            || !batch_file(&selected.file)?
+            || !local_files::ordinary_single_link(&selected.file)?
         {
             return Err(STALE.into());
         }

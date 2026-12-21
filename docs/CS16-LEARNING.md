@@ -20,6 +20,14 @@ The row records interruption reason, elapsed time, progress toward the selected 
 
 A repeated engine terminal marker disqualifies damage corroboration and practice eligibility for its exact attempt, even if the outcome fields agree. A replay for an earlier userid leaves a later actor's independent attempt intact. The existing practice producer emits serial approaches. Simultaneous actor episodes require separate acquisition and qualification evidence.
 
+To check that the observation fixture builds, use the AMX Mod X compiler alone. This writes one compiled module and its build receipt in a new subdirectory. It skips the server copy, port check and acquisition reservation.
+
+~~~powershell
+.\tasks\Test-CS16ApproachObservations.ps1 -AllowOwnedFixture -CompileOnly -Compiler <amxxpc.exe> -EvidenceDirectory <private-directory>
+~~~
+
+A successful build gives no evidence about game behavior. The full acquisition below stages a disposable server copy.
+
 Run the bounded acquisition-only practice driver with a prepared, inactive loopback server and a new private evidence directory:
 
 ~~~powershell

@@ -205,25 +205,58 @@ function Write-InlineLobbyState([string]$State,[string]$Detail,$Actor,$Witness){
     Write-InlineLobbyFile (Join-Path $inlineSession 'status.json') ($packet | ConvertTo-Json -Compress -Depth 4)
 }
 
+function Get-InlineDevSpectator($Launch){
+    if(!$Launch){return}
+    $ids=@(Get-NetUDPEndpoint -LocalPort $Launch.port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+    if($ids.Count -ne 1 -or ($Launch.pid -and $ids[0] -ne $Launch.pid)){return}
+    $client=Get-Process -Id $ids[0] -ErrorAction SilentlyContinue
+    if(!$client){return}
+    $verified=$false
+    try{
+        $created=$client.StartTime.ToUniversalTime()
+        if($client.Path -ine $Launch.image -or $created -lt $Launch.started -or $client.MainWindowHandle -eq 0 -or
+           ($Launch.created -and $Launch.created -ne $created.ToFileTimeUtc()) -or
+           !@(Get-LobbyModulePaths $client | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){return}
+        $live=Get-Item -LiteralPath (Join-Path $script:lobbyAddonRoot "client-$($Launch.port).live") -ErrorAction SilentlyContinue
+        $now=[DateTime]::UtcNow
+        if($live -isnot [IO.FileInfo] -or ($live.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+           $live.LastWriteTimeUtc -lt $created -or $live.LastWriteTimeUtc -lt $now.AddSeconds(-4) -or
+           $live.LastWriteTimeUtc -gt $now){return}
+        # The local lobby writes this fixed marker for the owning UDP endpoint.
+        if($live.Length -ne 12){return}
+        $stream=[IO.File]::OpenRead($live.FullName)
+        try{
+            $bytes=[byte[]]::new(12)
+            if($stream.Length -ne $bytes.Length -or $stream.Read($bytes,0,$bytes.Length) -ne $bytes.Length -or
+               [Text.Encoding]::ASCII.GetString($bytes) -cne 'local-client'){return}
+        }finally{$stream.Dispose()}
+        $Launch.pid=$client.Id
+        $Launch.created=$created.ToFileTimeUtc()
+        $verified=$true
+        return $client
+    }catch [IO.IOException]{}catch [UnauthorizedAccessException]{}catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
+    finally{if(!$verified){$client.Dispose()}}
+}
+
 function Request-InlineDevClose([string]$SessionId){
     $script:devRunning=$false
     $waiting=0
+    $unverifiedSpectator=$false
     if($script:devSpectator){
         $launch=$script:devSpectator
-        [IO.File]::Delete($launch.ticket)
-        $ids=@(Get-NetUDPEndpoint -LocalPort $launch.port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
-        if($ids.Count -eq 1){
-            $client=Get-Process -Id $ids[0] -ErrorAction SilentlyContinue
-            if($client){
-                try {
-                    if($client.Path -ieq $launch.image -and $client.StartTime.ToUniversalTime() -ge $launch.started -and
-                        @(Get-LobbyModulePaths $client | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){
-                        [void]$client.CloseMainWindow()
-                        $waiting++
-                    }
-                }finally{$client.Dispose()}
-            }
-        }
+        try{[IO.File]::Delete($launch.ticket)}catch [IO.IOException]{}catch [UnauthorizedAccessException]{}
+        # Stop may recheck a known client, but cannot claim one for the first time.
+        $client=if($launch.pid -and $launch.created){Get-InlineDevSpectator $launch}
+        if($client){
+            try {
+                $actor=Read-InlineActor $script:lobbyAddonRoot $SessionId
+                if(($actor.actor_session -ceq $SessionId -or $actor.learning_session -ceq $SessionId) -and
+                   $actor.dev_spectator_port -ceq [string]$launch.port){
+                    if($client.CloseMainWindow()){$waiting++}
+                }else{$unverifiedSpectator=$true}
+            }finally{$client.Dispose()}
+        }else{$unverifiedSpectator=$true}
+        $script:devSpectator=$null
     }
     if($script:devPrimary){
         $identity=$script:devPrimary
@@ -233,14 +266,13 @@ function Request-InlineDevClose([string]$SessionId){
                 if($client.StartTime.ToUniversalTime().ToFileTimeUtc() -eq $identity.created -and
                     (Get-OrdinaryPlayerImage $client) -ieq $identity.image -and
                     (Get-ConnectedLobbyPlayer $client $script:lobbyAddonRoot $SessionId)){
-                    [void]$client.CloseMainWindow()
-                    $waiting++
+                    if($client.CloseMainWindow()){$waiting++}
                 }
             }finally{$client.Dispose()}
         }
     }
     $script:devPrimary=$null
-    $script:devSpectator=$null
+    if($unverifiedSpectator){return 'Capture stopped. Check the Sandboxie window and close it yourself if it is still open.'}
     if($waiting){return 'Close requested for the owned game windows. Confirm Quit if the game asks.'}
     'No owned game window could be verified for closing.'
 }
@@ -267,29 +299,20 @@ function Read-InlineDevState($Actor,[string]$SessionId){
 
     $launch=$script:devSpectator
     if(!$launch){return $result}
-    $ids=@(Get-NetUDPEndpoint -LocalPort $launch.port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
-    if($ids.Count -ne 1){return $result}
-    $spectator=Get-Process -Id $ids[0] -ErrorAction SilentlyContinue
+    $spectator=Get-InlineDevSpectator $launch
     if(!$spectator){return $result}
     try {
-        $created=$spectator.StartTime.ToUniversalTime()
-        if($spectator.Path -ine $launch.image -or $created -lt $launch.started -or $spectator.MainWindowHandle -eq 0 -or
-           !@(Get-LobbyModulePaths $spectator | Where-Object { [IO.Path]::GetFileName($_) -ieq 'SbieDll.dll' }).Count){return $result}
         if([string]$launch.port -ceq $Actor.dev_spectator_port){
             $result.pid=[string]$spectator.Id
-            $result.created=[string]$created.ToFileTimeUtc()
+            $result.created=[string]$launch.created
         }else{
             $now=[DateTime]::UtcNow
             if($now -le $launch.until -and $now -ge $launch.nextTicket){
-                $live=Get-Item -LiteralPath (Join-Path $script:lobbyAddonRoot "client-$($launch.port).live") -ErrorAction SilentlyContinue
-                if($live -and !($live.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
-                    $live.LastWriteTimeUtc -ge $created -and $live.LastWriteTimeUtc -ge $now.AddSeconds(-4)){
-                    Write-InlineLobbyFile $launch.ticket "$SessionId 127.0.0.1:$($launch.port)"
-                    $launch.nextTicket=$now.AddSeconds(3)
-                }
+                Write-InlineLobbyFile $launch.ticket "$SessionId 127.0.0.1:$($launch.port)"
+                $launch.nextTicket=$now.AddSeconds(3)
             }
         }
-    }catch [IO.IOException]{}catch [System.InvalidOperationException]{}catch [System.ComponentModel.Win32Exception]{}
+    }catch [IO.IOException]{}catch [UnauthorizedAccessException]{}
     finally{$spectator.Dispose()}
     return $result
 }

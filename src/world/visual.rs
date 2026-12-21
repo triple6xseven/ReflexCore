@@ -8,6 +8,7 @@ use super::{
     elapsed_us, observer, task_integrity, Entity, Fact, FlowLock, Freshness, OwnedFixture,
     Presence, Result, Setup, Stream,
 };
+use reflexcore::rvf1::{Header, Signal, HEADER_LEN};
 use serde::Serialize;
 use std::{
     io::{self, Read},
@@ -33,43 +34,6 @@ use super::FixtureProcess;
 
 const WAIT: Duration = Duration::from_secs(4);
 const MAX_AGE_100NS: i64 = 6_500_000;
-
-// RVF1 signal codes match the capture helper and the Studio reader. These
-// are process-local observations, never a request to operate on a window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Signal {
-    Live,
-    Heartbeat,
-    Minimized,
-    SourceLost,
-    Unsupported,
-    AccessDenied,
-    GeometryUnavailable,
-    DeviceReset,
-}
-
-impl Signal {
-    fn decode(code: u32) -> io::Result<Self> {
-        Ok(match code {
-            0 => Self::Live,
-            1 => Self::Heartbeat,
-            2 => Self::Minimized,
-            3 => Self::SourceLost,
-            4 => Self::Unsupported,
-            5 => Self::AccessDenied,
-            6 => Self::GeometryUnavailable,
-            7 => Self::DeviceReset,
-            _ => return Err(io::ErrorKind::InvalidData.into()),
-        })
-    }
-
-    fn terminal(self) -> bool {
-        matches!(
-            self,
-            Self::SourceLost | Self::Unsupported | Self::AccessDenied
-        )
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 struct Geometry {
@@ -149,46 +113,37 @@ fn packet_into(
     receive_time: impl FnOnce() -> io::Result<i64>,
     destination: Option<&mut Vec<u8>>,
 ) -> io::Result<Packet> {
-    let bad = || io::Error::from(io::ErrorKind::InvalidData);
-    let mut header = [0; 40];
-    reader.read_exact(&mut header)?;
-    if &header[..4] != b"RVF1" {
-        return Err(bad());
-    }
-    // Sample before draining any pixels. A stalled body or a queued read
-    // must not make a timestamp from the future appear valid.
+    let mut wire = [0; HEADER_LEN];
+    reader.read_exact(&mut wire)?;
+    // Sample at the header. Waiting for the body cannot repair a future stamp.
     let received = receive_time()?;
-    let status = Signal::decode(u32::from_le_bytes(header[4..8].try_into().unwrap()))?;
-    let width = u32::from_le_bytes(header[8..12].try_into().unwrap());
-    let height = u32::from_le_bytes(header[12..16].try_into().unwrap());
-    let generation = u64::from_le_bytes(header[16..24].try_into().unwrap());
-    let sequence = u64::from_le_bytes(header[24..32].try_into().unwrap());
-    let captured = i64::from_le_bytes(header[32..40].try_into().unwrap());
-    if generation == 0 || generation > i64::MAX as u64 || sequence > i64::MAX as u64 {
-        return Err(bad());
-    }
+    let header = Header::try_from(wire)?;
+    let bytes = header.payload_len()?;
+    let Header {
+        status,
+        width,
+        height,
+        generation,
+        sequence,
+        captured,
+    } = header;
     let mut marker = None;
     if status == Signal::Live {
-        if width == 0
-            || width > 1280
-            || height == 0
-            || height > 2160
-            || sequence == 0
-            || captured <= 0
-        {
-            return Err(bad());
-        }
-        let bytes = u64::from(width) * u64::from(height) * 4;
         if let Some(pixels) = destination {
-            pixels.resize(bytes as usize, 0);
-            reader.read_exact(pixels)?;
+            if captured > received || received - captured > MAX_AGE_100NS {
+                // Leave the stream aligned. The same gate below still classifies
+                // the observation and advances the watermark for stale frames.
+                pixels.clear();
+                drain(reader, bytes as u64)?;
+            } else {
+                pixels.resize(bytes, 0);
+                reader.read_exact(pixels)?;
+            }
         } else if sample_status && width >= 8 && height >= 8 {
-            marker = read_marker(reader, width, height, bytes)?;
+            marker = read_marker(reader, width, height, bytes as u64)?;
         } else {
-            drain(reader, bytes)?;
+            drain(reader, bytes as u64)?;
         }
-    } else if width != 0 || height != 0 || captured != 0 {
-        return Err(bad());
     }
     Ok(Packet {
         status,

@@ -40,6 +40,44 @@ fn started() -> Gate {
 }
 
 #[test]
+fn doomed_ocr_frames_do_not_grow_the_pixel_buffer_or_shift_the_next_packet() {
+    for arrival in [9, 11 + MAX_AGE_100NS] {
+        let next = arrival + 2;
+        let mut bytes = wire(0, 1, 1, 1280, 10);
+        let boundary = bytes.len();
+        bytes.extend(wire(0, 2, 2, 8, next));
+        let mut input = std::io::Cursor::new(bytes);
+        let mut pixels = vec![0x42; 4];
+        let capacity = pixels.capacity();
+        let first = packet_into(&mut input, false, || Ok(arrival), Some(&mut pixels)).unwrap();
+        assert_eq!(input.position() as usize, boundary);
+        assert!(pixels.is_empty());
+        assert_eq!(pixels.capacity(), capacity);
+        let mut gate = Gate::new(source());
+        let expected = if arrival < 10 {
+            FrameState::Invalid
+        } else {
+            FrameState::Stale
+        };
+        assert_eq!(gate.observe(&source(), true, first, arrival + 1), expected);
+        let second = packet_into(&mut input, false, || Ok(next), Some(&mut pixels)).unwrap();
+        assert_eq!(
+            gate.observe(&source(), true, second, next),
+            FrameState::Known(second.size)
+        );
+        assert_eq!(pixels.len(), 8 * 8 * 4);
+    }
+    let truncated = wire(0, 1, 1, 8, 10);
+    assert!(packet_into(
+        &mut &truncated[..41],
+        false,
+        || Ok(9),
+        Some(&mut Vec::new())
+    )
+    .is_err());
+}
+
+#[test]
 fn signed_wire_range_matches_studio() {
     for (generation, sequence) in [(1 << 63, 1), (1, 1 << 63)] {
         let input = wire(0, generation, sequence, 8, 10);
