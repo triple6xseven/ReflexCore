@@ -1,5 +1,9 @@
 # Deterministic obstruction probe
 
+For source qualification, run `Test-CS16ApproachObservations.ps1 -AllowOwnedFixture -RecoveryObstruction -CompileOnly -Compiler <amxxpc.exe> -EvidenceDirectory <private-directory>`. The compiler uses a dedicated test entry point and the ordinary actor sources. This mode needs no server, copy or match.
+
+Studio accepts a selected local receipt. The stage must be a direct `rc-ap-xxxxxxxx` acquisition under the Windows temporary directory. The receipt and reservation must identify the same session. Historical empty reservations remain diagnostic only. The reader accepts a brake readiness reading at 240 ms and rejects 241 ms.
+
 Run the existing owned Test-CS16ApproachObservations.ps1 runner with
 -RecoveryObstruction -AllowOwnedFixture. This stages four A/B/B/A trials
 on one frozen Dust II pose and a three-node graph. Protocol 3 uses 175

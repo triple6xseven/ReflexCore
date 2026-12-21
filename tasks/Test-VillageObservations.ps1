@@ -1,0 +1,500 @@
+# Exercise the private reader without enrollment, a live screen or any input.
+$ErrorActionPreference = 'Stop'
+$source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../games/strategy/lab/controller.ps1.in'))
+function Section([string]$from, [string]$until) {
+    $a = $source.IndexOf($from, [StringComparison]::Ordinal)
+    $b = $source.IndexOf($until, [StringComparison]::Ordinal)
+    if ($a -lt 0 -or $b -le $a) { throw "Missing reader boundary $from" }
+    $source.Substring($a, $b - $a)
+}
+
+# A sparse field can still have a proven route. The camera must not
+# discard its third observation or change while a plan is available.
+. ([scriptblock]::Create((Section 'function Test-WiderField' 'function Read-NewVillage')))
+$view = @{pitch=44;edge=120;points=1;card=$true;plan=$null;compared=0}
+if ((Test-WiderField $view 2) -or (Test-WiderField $view 3) -or !(Test-WiderField $view 4)) {
+    throw 'Sparse survey must have a bounded opportunity to converge'
+}
+$view.plan = ,@(220,250,10)
+$view.compared = 3
+if (Test-WiderField $view 5) { throw 'Moved away from a complete single-entry plan' }
+$view.points = 0
+if (!(Test-WiderField $view 2)) { throw 'Lost recovery on an empty field' }
+$view.pitch = 0
+if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
+
+# A stale focus in the last unresponsive-app report must never identify the live app.
+. ([scriptblock]::Create((Section 'function Test-CurrentDisplay' 'function Confirm-Private')))
+$heading = 'WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)'
+$display = '  Display: mDisplayId=0'
+$focus = '  mCurrentFocus=Window{f042 u0 lab.sample/.View}'
+$expected = 'lab\.sample/\.View'
+$valid = @($heading, $display, $focus)
+if (!(Test-CurrentDisplay $valid $expected)) { throw 'Refused a current foreground window' }
+foreach ($bad in @(
+    @('WINDOW MANAGER LAST ANR (dumpsys window lastanr)', $heading, $display, $focus, $heading, $display, $focus),
+    @($heading, $display, $focus, 'WINDOW MANAGER WINDOWS (dumpsys window windows)'),
+    @($heading, $display, $focus, $focus),
+    @($heading, $display, $focus, '  mCurrentFocus=null'),
+    @($heading, $display, $focus, $focus.Replace('lab.sample','other.app')),
+    @($heading, $display, $focus, '  Display: mDisplayId=1'),
+    @($heading, '  Display: mDisplayId=1', $focus),
+    @($heading, $display, $focus.Replace('u0','u1')),
+    @($heading, $display, $focus.Replace('View','ViewExtra')),
+    @($heading, $focus, $display),
+    @($heading, $display)
+)) {
+    if (Test-CurrentDisplay $bad $expected) { throw 'Ambiguous, missing or historical focus admitted' }
+}
+
+$hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
+$field = Section 'public static int[] Stationary(' 'public int[] Outcome('
+$gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
+Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray }"
+
+# Generate small labels on a blank surface. No game images or private bindings.
+$px = New-Object byte[] (960*540*4)
+# Compare a projected crop with the same pattern at source resolution.
+& {
+    $original=New-Object byte[] $px.Length
+    for ($y=396; $y -lt 412; $y++) {
+        for ($x=377; $x -lt 409; $x++) {
+            $p=4*(960*$y+$x)
+            $original[$p]=$original[$p+1]=$original[$p+2]=[byte](255*(($x+$y)%2))
+        }
+    }
+    for ($y=430; $y -lt 451; $y++) {
+        for ($x=409; $x -lt 446; $x++) {
+            $i=960*[Math]::Floor(($y+0.5)*496/540)+[Math]::Floor(($x+0.5)*882/960)
+            [Array]::Copy($original,[int](4*$i),$px,(960*$y+$x)*4,4)
+        }
+    }
+    $expected=[ReadOnlyCapture]::Gray($original,377,396,32,16,4,198,960,540)
+    $actual=[ReadOnlyCapture]::Gray($px,377,396,32,16,4,198,882,496)
+    if (![Linq.Enumerable]::SequenceEqual($expected,$actual)) { throw 'Repeated rows in original grid' }
+    [Array]::Clear($px,0,$px.Length)
+}
+function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
+    foreach ($column in $columns) {
+        for ($row=0; $row -lt 16; $row++) {
+            if ($column -band (1 -shl $row)) {
+                $p = 4 * (960 * ($y + $row) + $x)
+                $px[$p] = $px[$p+1] = $px[$p+2] = 245
+            }
+        }
+        $x++
+    }
+}
+foreach ($amount in 1,2) {
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 232 484 @(108,56,56,108,76)
+    if ($amount -eq 1) { Draw-Ink 239 484 @(127,127) }
+    else { Draw-Ink 238 484 @(115,115,91,91,79) }
+    if ([PracticeHud]::CardStock($px,226,534,40) -ne $amount) { throw "Compact count $amount" }
+    for ($y=484; $y -le 490; $y++) { [Array]::Clear($px,4*(960*$y+232),20) }
+    if ([PracticeHud]::CardStock($px,226,534,40) -ne -1) { throw 'Count without multiplier' }
+}
+# A rounded corner and a bright side rail beside x2 must never read as 21.
+[Array]::Clear($px,0,$px.Length)
+Draw-Ink 162 480 ([int[]](@(1)*34))
+Draw-Ink 161 481 @(8191)
+Draw-Ink 202 482 @(4095,4095)
+Draw-Ink 188 481 @(196,252,120,120,252,132)
+Draw-Ink 195 481 @(227,251,159,159,134)
+foreach ($offset in -5,0,5) {
+    if ([PracticeHud]::CardStock($px,(182+$offset),534,47) -ne 2) { throw 'Side rail read as a digit' }
+}
+# Project a regular percentage at the lower HUD position. Require the
+# suffix and keep the training counter and live reading independent.
+$glyphs = @{}
+foreach ($key in [PracticeHud].GetField('digits','NonPublic,Static').GetValue($null)) {
+    if (!$glyphs.ContainsKey($key[0])) { $glyphs[$key[0]] = $key[1..($key.Length-1)] }
+}
+foreach ($value in 0,7,19,50,78,99) {
+    [Array]::Clear($px,0,$px.Length)
+    $x=932
+    $label=[char[]][string]$value
+    [array]::Reverse($label)
+    foreach ($ch in $label) {
+        $columns=$glyphs[[int]::Parse($ch)]
+        $x-=$columns.Count
+        Draw-Ink $x 442 $columns
+        $x-=2
+    }
+    if ([PracticeHud]::LivePercent($px) -ne -1) { throw 'Unmarked number accepted' }
+    Draw-Ink 934 442 $glyphs[10]
+    if ([PracticeHud]::LivePercent($px) -ne $value) { throw "Live damage $value" }
+}
+
+# A tiny green total can be unreadable by the OS text reader. Check
+# centered digits and the percent sign independently of the live meter.
+function Draw-Total([int]$value, [int]$offset=0, [int]$suffix=10, [int]$green=205) {
+    $digits = @()
+    foreach ($ch in [char[]][string]$value) { $digits += $glyphs[[int]::Parse($ch)] + 0 }
+    $digits += $glyphs[$suffix]
+    [Array]::Clear($px,0,$px.Length)
+    $x=480-[int]($digits.Length/2)+$offset
+    foreach ($column in $digits) {
+        for ($row=0; $row -lt 15; $row++) {
+            if ($column -band (1 -shl $row)) {
+                $p=4*(960*(79+$row)+$x)
+                $px[$p]=55; $px[$p+1]=$green; $px[$p+2]=122
+            }
+        }
+        $x++
+    }
+}
+foreach ($n in 0,1,7,10,16,18,29,30,46,50,78,99) {
+    Draw-Total $n
+    if ([PracticeHud]::FinalPercent($px) -ne $n) { throw "Centered score $n" }
+}
+# A faint extra column can shift the sign. Never discard a dense stroke.
+$glyphs[11]=@(0)+$glyphs[10][1..11]+12288
+Draw-Total 18 0 11 162
+if ([PracticeHud]::FinalPercent($px) -ne 18) { throw 'Lost a narrow score after projection' }
+$glyphs[11][-1]=32764
+Draw-Total 18 0 11 162
+if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Discarded a dense trailing stroke' }
+Draw-Total 100
+if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Clipped a three-digit score' }
+Draw-Total 16 6
+if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Shifted total' }
+Draw-Total 16 0 8
+if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without a percent sign' }
+[Array]::Clear($px,0,$px.Length)
+
+# A dark end panel can lose the percentage under the usual crop. A
+# second read at the same scale cannot corroborate a luminance fallback.
+& {
+    . ([scriptblock]::Create((Section 'function Read-VillageTotal(' 'function Wait-PrivateOutcome')))
+    $battle=@{damage=29}
+    $report=[pscustomobject]@{snapshot=$px;stars=@(0,4,0);SourceWidth=882;SourceHeight=496}
+    $report|Add-Member ScriptMethod Outcome { @(4498,12331,317,643,779)+$this.stars }
+    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gridW,$gridH) {
+        if ($y -eq 334) {
+            if ($hasHome) { [pscustomobject]@{label='home'} }
+            [pscustomobject]@{label='return'}
+        } elseif ($y -eq 431) {
+            if ($gridW -eq 882 -and $gridH -eq 496 -and $cut -eq 198) { return $originalButton }
+            if ($button) { $button }
+        } elseif ($scaleFixtures.ContainsKey($cut)) {
+            [pscustomobject]@{label=$scaleFixtures[$cut];x=463;y=79;width=37;height=15}
+        }
+    }
+    $hasHome=$true
+    $scaleFixtures=@{85='29%';80='29%'}
+    $final=Read-PrivateResult
+    if (!$final -or $final.value -ne 29 -or $final.stars -ne 0) { throw 'Zero-star result lost' }
+    $scaleFixtures=@{95='29%';85='29%'}
+    if (Read-PrivateResult) { throw 'Single scale accepted' }
+    $scaleFixtures=@{85='28%';80='29%'}
+    if (Read-PrivateResult) { throw 'Conflicting scales accepted' }
+    $scaleFixtures=@{0='28%'}
+    if (Read-PrivateResult) { throw 'Decreasing final accepted' }
+    $scaleFixtures=@{0='50%'}
+    if (Read-PrivateResult) { throw 'Zero stars at 50 percent' }
+    $report.stars=@(82,5,0)
+    if ((Read-PrivateResult).stars -ne 1) { throw 'One-star result lost' }
+    $hasHome=$false
+    if (Read-PrivateResult) { throw 'Incomplete return control accepted' }
+    $hasHome=$true
+    $report.stars=@(0,4,0)
+    $scaleFixtures=@{}
+    Draw-Total 16
+    if (Read-PrivateResult) { throw 'Final reading decreased' }
+    $battle.damage=7
+    if ((Read-PrivateResult).value -ne 16) { throw 'Final reading copied the earlier meter' }
+    $scaleFixtures=@{0='18%'}
+    if (Read-PrivateResult) { throw 'Conflicting text and glyphs' }
+    $scaleFixtures=@{85='15%'}
+    if (Read-PrivateResult) { throw 'Conflicting partial reading' }
+    $scaleFixtures=@{}
+    $hasHome=$false
+    if (Read-PrivateResult) { throw 'Unbound green percentage' }
+    $button=@([pscustomobject]@{label='home';x=459;y=465;width=44;height=11})
+    if (Read-PrivateResult) { throw 'Joined two incomplete button reads' }
+    $button=@([pscustomobject]@{label='return';x=450;y=450;width=61;height=10})+$button
+    if ((Read-PrivateResult).value -ne 16) { throw 'Lost a complete button' }
+    $button[1].x=433
+    if (Read-PrivateResult) { throw 'Misaligned button label' }
+    $originalButton=@([pscustomobject]@{label='return';x=450;y=450;width=61;height=10})
+    if (Read-PrivateResult) { throw 'Joined different source grids' }
+    $originalButton+=[pscustomobject]@{label='home';x=460;y=464;width=42;height=11}
+    if ((Read-PrivateResult).value -ne 16) { throw 'Rejected a complete source grid button' }
+    $originalButton[1].y=454
+    if (Read-PrivateResult) { throw 'Overlapping words accepted' }
+    [Array]::Clear($px,0,$px.Length)
+}
+
+# No real capture, profile or pointer adapter is loaded in this test.
+& {
+    . ([scriptblock]::Create((Section 'function Wait-ArmyFrame(' 'function Enter-PrivateArmy')))
+    function Check-Stop {}
+    $report=[pscustomobject]@{generation=3;seq=20;width=960;height=540;polls=0}
+    $report|Add-Member ScriptMethod Next {
+        param($id,$timeout)
+        if ($id -ne 3 -or $timeout -ne 800) {throw 'Capture ownership changed'}
+        $this.polls++
+        if ($this.polls -eq 1) {return $false}
+        $this.seq++
+        return $true
+    }
+    Wait-ArmyFrame ([Diagnostics.Stopwatch]::StartNew()) 3
+    if ($report.polls -ne 2 -or $report.seq -ne 21) {throw 'No fresh menu after transition'}
+    try {Wait-ArmyFrame ([Diagnostics.Stopwatch]::StartNew()) 4; throw 'New stream accepted'}
+    catch {if ($_.Exception.Message -cne 'Menu stream changed') {throw}}
+}
+. ([scriptblock]::Create((Section 'function Check-PrivateField(' 'function Send-PrivateChoice')))
+. ([scriptblock]::Create((Section 'function Read-SupportCard(' 'function Use-Support')))
+$anchor=New-Object byte[] $px.Length
+[Random]::new(29).NextBytes($anchor)
+$battle=@{sealed=$true;generation=3;anchor=$anchor;plan=@{plan=@(1,2)};clock=[Diagnostics.Stopwatch]::StartNew()}
+$report=@{generation=3;seq=1;snapshot=$px}
+$phase=@{state=0}
+$cancel=[Threading.ManualResetEvent]::new($false)
+function Check-Stop { if ($cancel.WaitOne(0)) {throw 'Cancelled'} }
+function Confirm-FieldHud { return $true }
+function New-Observation {
+    $report.seq++
+    $report.snapshot=if ($report.seq -ge $recoverAt) {,$anchor} else {,$px}
+}
+function Read-Survey([int]$step) {
+    if ($step -eq 3 -and $case -eq 'alternating') {
+        $a=@(1,21,280,150,320,165)
+        $b=@(2,27,630,260,614,239)
+        if ($report.seq -eq 2) {return @{lanes=@($a,$b);front=$a}}
+        return @{lanes=@($a,$b);front=$b}
+    }
+    if ($step -eq 11) {
+        $count = if ($report.sent -and $case -eq 'drop') { 1 } else { 2 }
+        return @{aligned=$true;card=$true;x=595;y=514;stroke=100*[int]$report.selected;stock=$count}
+    }
+    $front = if ($report.selected -and $case -eq 'lost') { @(0,0,0,0,0,0) }
+             elseif ($report.seq -eq 2) { @(1,20,280,150,320,165) }
+             else { @(2,25,630,260,614,239) }
+    return @{front=$front}
+}
+function Read-Stack($card) { return $card.stock }
+function Confirm-Private {}
+function Check-Peer {}
+function Observe-VillageDamage {}
+function Emit([string]$message) {
+    if ($message -cne 'reinforced 1') { throw 'Unexpected legacy confirmation' }
+}
+function Send-PrivateChoice($x,$y,$card) {
+    if ($card) { $report.selected++; return }
+    if ($x -ne 614 -or $y -ne 239) { throw 'Stale spell location' }
+    $report.sent++
+}
+function Assert-ViewStop([switch]$Dispatch) {
+    try { Check-PrivateField -Dispatch:$Dispatch }
+    catch { if ($phase.state -eq 34 -and $_.Exception.Message -ceq 'View changed') { return }; throw }
+    throw 'Changed field accepted'
+}
+try {
+    $recoverAt=3
+    Assert-ViewStop -Dispatch
+    if ($report.seq -ne 1) { throw 'Dispatch changed the approved frame' }
+    Check-PrivateField
+    if ($report.seq -ne 4 -or ![Object]::ReferenceEquals($battle.anchor,$anchor)) { throw 'Camera recovery lost its anchor' }
+    $report.generation++
+    Assert-ViewStop
+    if ($report.seq -ne 4) { throw 'Crossed capture generation' }
+    $report.generation=3
+    $report.seq=1
+    $recoverAt=1
+    $spot=Read-Front 11 -AfterSelection
+    if ($report.seq -ne 4 -or $spot.lane -ne 2 -or $spot.x -ne 614 -or $spot.y -ne 239) {
+        throw 'Support did not wait for two fresh observations on one lane'
+    }
+    $case='alternating'
+    $report.seq=1
+    $spot=Read-Front 11 -AfterSelection
+    if ($report.seq -ne 3 -or $spot.lane -ne 2 -or $spot.x -ne 614) {throw 'Lost simultaneous moving groups'}
+    $battle.plan.deck=31
+    $battle.plan.radius=55
+    $battle.confirmed=$battle.left=0
+    $battle.stock=17
+    foreach ($case in 'lost','unclear','drop') {
+        $battle.closed=@{}
+        $battle.support=$report.sent=$report.selected=0
+        $battle.zone=$null
+        $report.seq=1
+        $reason=Send-Support 11 $null 1 4
+        if ($report.selected -ne 1 -or $report.sent -ne [int]($case -ne 'lost')) { throw 'Duplicate or missing order' }
+        if (($case -eq 'lost' -and $reason -ne 5) -or ($case -eq 'unclear' -and $reason -ne 6) -or
+            ($case -eq 'drop' -and $reason -ne 0) -or $battle.support -ne [int]($case -eq 'drop') -or
+            [bool]$battle.zone -ne ($case -eq 'drop')) { throw "Wrong outcome for $case" }
+        if ((Send-Support 11 $null 1 4) -ne 1 -or $report.selected -ne 1) { throw 'Role reopened' }
+    }
+    & {
+        . ([scriptblock]::Create((Section 'function Read-PushWindow' 'function Send-AirColumn')))
+        $battle.plan.heroes=$true
+        $battle.plan.plan=@(@(639,283,12),@(241,151,3))
+        $battle.damage=5
+        function Observe-VillageDamage {
+            if ($case -ne 'old-meter' -or $report.seq -eq 1) {$battle.meterFrame=$report.seq}
+            $battle.sameMeter=$case -ne 'no-meter'
+            if ($report.seq -gt 1) {$battle.damage=9}
+            if ($report.sent) {$battle.damage=25} # Even an unconfirmed dispatch can coincide with damage.
+        }
+        function Read-Survey([int]$step) {
+            if ($step -eq 3) {return @{front=@(2,24,336,173,345,179);alternate=1}}
+            if ($step -ne 12) {throw 'Unexpected hero'}
+            $battle.clock.ElapsedMilliseconds+=120
+            $pose=1;$advice=4;$depth=34;$side=1;$issue=0;$alt=0
+            if ($case -eq 'pressure' -or
+                ($case -in 'old-meter','repeated-edge','shallow','new-lane','edge' -and $report.seq -eq 1) -or
+                ($case -eq 'repeated-edge' -and $report.seq -eq 3)) {$advice=1}
+            if ($case -eq 'shallow' -and $report.seq -gt 1) {$depth=12}
+            if ($case -eq 'new-lane' -and $report.seq -gt 1) {$advice=1;$alt=1}
+            if ($case -eq 'active') {$pose=3}
+            if ($case -eq 'unclear') {$pose=0;$issue=5}
+            if ($case -eq 'blocked' -or ($case -eq 'blink' -and $report.seq -eq 1)) {$pose=0;$issue=1}
+            if ($case -eq 'short' -and $report.seq -eq 1) {$pose=0;$issue=3}
+            if ($case -in 'changed','flicker') {
+                $advice=1
+                if ($case -eq 'changed' -or $report.seq%2) {$alt=1}
+            }
+            if ($report.selected) {
+                $pose=2
+                if ($case -eq 'lost') {$advice=0;$depth=0}
+                if ($case -eq 'retreat') {$depth=12}
+                if ($case -eq 'cross') {$side=2}
+                if ($case -eq 'not-selected') {$pose=1}
+                if ($case -eq 'late-blink' -and $report.seq -eq 3) {$pose=0;$issue=1}
+                if ($case -eq 'late-switch') {$advice=1;$alt=1}
+            }
+            if ($report.sent) {
+                $pose=3
+                if ($case -eq 'advance') {$depth=56}
+                if ($case -eq 'mute') {$pose=4;$depth=12}
+                if ($case -eq 'other-group') {$depth=56;$side=0}
+                if ($case -eq 'no-health') {$pose=2}
+                if ($case -eq 'no-motion') {$advice=0;$depth=0}
+            }
+            return @{seq=$report.seq;x=414;y=515;stance=$pose;issue=$issue;alternate=$alt;corridors=@(@(4,34,1),@($advice,$depth,$side))}
+        }
+        function Send-PrivateChoice($x,$y,$card) {
+            if ($card) {
+                if ($x -ne 414 -or $y -ne 515) {throw 'Unbound hero card'}
+                if ($case -in 'blink','changed' -and $report.seq -ne 3) {throw 'Premature card choice'}
+                if ($case -in 'edge','new-lane' -and $report.seq -ne 4) {throw 'Expected three new readings after exposure'}
+                $report.selected++;return
+            }
+            if ($case -eq 'new-lane') {
+                if ($x -ne 639 -or $y -ne 283 -or $report.seq -ne 6) {throw 'Lost the new post-burst route'}
+            } elseif ($case -eq 'changed') {
+                if ($x -ne 639 -or $y -ne 283 -or $report.seq -ne 5) {throw 'Wrong new route'}
+            } elseif ($x -ne 241 -or $y -ne 151) {throw 'Unbound hero placement'}
+            $report.sent++
+        }
+        # Run the real stop guard inside the reserve decision. A stub missed
+        # PowerShell resolving a damage counter as the global stop time.
+        $push = & {
+            . ([scriptblock]::Create((Section '$ErrorActionPreference=' '$first=[Console]::ReadLine()')))
+            . ([scriptblock]::Create((Section 'function Check-Stop {' 'function Check-Peer')))
+            $inputGranted=$false
+            $pausePath=$null
+            $stop=$PSCommandPath
+            $report.sent=$report.seq=0
+            $battle.damage=8
+            $choice=Read-PushWindow
+            if ($choice.kind -ne 1 -or $choice.lane -ne 2) {throw 'Missed reserve response'}
+            # Use this fixture's timestamp as a stop signal after an earlier
+            # start. No write to the real stop file or desktop input.
+            $script:stopBaselineUtc=[IO.File]::GetLastWriteTimeUtc($stop).AddTicks(-1)
+            $phase.state=0
+            $report.seq=0
+            $battle.damage=8
+            try {Read-PushWindow; throw 'Missed a new stop during the reserve decision'}
+            catch {if ($phase.state -ne 5 -or $_.Exception.Message -cne 'Control stopped') {throw}}
+            $choice
+        }
+        $battle.clock=@{ElapsedMilliseconds=0}
+        $cancel=[pscustomobject]@{}
+        $cancel|Add-Member ScriptMethod WaitOne {param($delay) return $false}
+        function Emit([string]$message) {$report.receipts+=$message}
+        foreach ($sample in @(
+            @('unclear',0,0,'16 2'), @('blocked',0,0,'12 2'), @('short',0,0,'14 2'),
+            @('blink',1,1,'0|follow 2 3 0'), @('late-blink',1,0,'12 2'),
+            @('changed',1,1,'0 2|follow 1 3 0'), @('flicker',0,0,'4'), @('late-switch',1,0,'4'),
+            @('active',0,0,'2'), @('pressure',0,0,'4'), @('no-meter',0,0,'11'),
+            @('edge',1,1,'0|follow 2 3 0'), @('new-lane',1,1,'0 2|follow 1 3 0'),
+            @('repeated-edge',0,0,'4'), @('shallow',0,0,'4'), @('old-meter',0,0,'11'),
+            @('lost',1,0,'3'), @('retreat',1,0,'7'), @('not-selected',1,0,'8'),
+            @('cross',1,0,'7'), @('other-group',1,1,'0|follow 2 1 0'),
+            @('no-health',1,1,'0|follow 2 0 0'), @('no-motion',1,1,'0|follow 2 1 0'),
+            @('advance',1,1,'0|follow 2 2 0'), @('flat',1,1,'0|follow 2 3 0'), @('mute',1,1,'0|follow 2 4 1')
+        )) {
+            $case=$sample[0]
+            $battle.closed=@{}
+            $report.sent=$report.selected=$report.seq=0
+            $report.receipts=@()
+            Send-Vanguard $push 6
+            $lane=if($case -in 'changed','new-lane'){1}else{2}
+            if ($report.sent -ne $sample[2] -or $report.selected -ne $sample[1] -or
+                ($report.receipts -join '|') -cne ("vanguard $lane "+$sample[3])) {throw "Wrong decision for $case ($($report.receipts))"}
+            $mode = switch ($case) {'advance'{2} 'mute'{5} 'no-health'{7} default{0}}
+            if ([int]$battle.finishMode -ne $mode) {throw "Wrong follow-up context for $case"}
+            $battle.finishMode=0
+            try {Send-Vanguard $push 6;throw 'Repeated hero'}
+            catch {if ($_.Exception.Message -cne 'Unbound hero') {throw}}
+        }
+        # Replace only the host's tap budget. Selection, preflight, readback
+        # and wire receipts come from the same functions as the live owner.
+        $text=(Section 'function Use-Support(' 'function Send-Lead(').Replace('[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','5')
+        . ([scriptblock]::Create($text))
+        function Observe-VillageDamage { $battle.sameMeter=$case -ne 'no-meter' }
+        function Read-Survey([int]$step) {
+            $battle.clock.ElapsedMilliseconds+=98
+            $stock=2-$report.sent
+            if ($case -eq 'no-drop') {$stock=2}
+            $reading=@{seq=$report.seq;x=271;y=515;aligned=$true;card=$true;dim=(!$stock)
+              stock=$stock;stroke=100*[int]$report.selected}
+            if ($step -eq 9) {return $reading}
+            if ($step -ne (13+$battle.finishMode)) {throw 'Wrong motion request'}
+            $lane=if($report.sent -and $case -eq 'switch'){2}else{1}
+            if ($report.sent -and $case -eq 'unstable') {$lane=1+$report.seq%2}
+            $reading.finish=@($lane,34,1)
+            if ($case -eq 'quiet') {$reading.finish=@(0,0,0)}
+            if ($case -eq 'lost' -and $report.selected) {$reading.finish=@(0,0,0)}
+            return $reading
+        }
+        function Send-PrivateChoice($x,$y,$card) {
+            if ($card) {
+                if ($x -ne 271 -or $y -ne 515) {throw 'Wrong selection'}
+                $report.selected++;return
+            }
+            $lane=if($report.sent -and $case -eq 'switch'){1}else{0}
+            $p=$battle.plan.plan[$lane]
+            if ($x -ne $p[0] -or $y -ne $p[1]) {throw 'Wrong follow-up entry'}
+            $report.sent++
+        }
+        $flags=@('REFLEX_GAME_X_FLIGHT','REFLEX_GAME_X_TACTICS','REFLEX_GAME_X_FINISH')
+        $original=@{}
+        try {
+            foreach($key in $flags){$original[$key]=[Environment]::GetEnvironmentVariable($key);[Environment]::SetEnvironmentVariable($key,'1')}
+            foreach($t in @(
+                @('freeze',7,0,0,'0 0 0 7 7'), @('quiet',0,0,0,'0 0 0 0 2'),
+                @('no-meter',0,0,0,'0 0 0 0 2'), @('lost',0,1,0,'0 0 0 0 5'),
+                @('avoid',5,1,2,'2 1 1 5 0'), @('switch',1,1,2,'2 1 2 1 0'),
+                @('unstable',0,1,1,'1 1 0 0 5'), @('no-drop',0,1,1,'0 0 0 0 6')
+            )){
+                $case=$t[0]
+                $battle.finishMode=$t[1]
+                $battle.finishLanes=@(0,0)
+                $battle.closed=@{}
+                $battle.support=$report.selected=$report.sent=0
+                $report.receipts=@()
+                Use-Support 9 $null 2
+                if ($report.selected -ne $t[2] -or $report.sent -ne $t[3] -or
+                    ($report.receipts -join '|') -cne ('aid 2 '+$t[4])) {throw "Wrong pair for $case ($($report.receipts))"}
+                if ((Send-Support 9 $null 2 5) -notin 1,7) {throw 'Reopened the pair'}
+            }
+        }finally{
+            foreach($key in $original.Keys){[Environment]::SetEnvironmentVariable($key,$original[$key])}
+        }
+    }
+} finally { $cancel.Dispose() }
+'PASS: compact counts, live damage, terminal totals, camera recovery, target tracking, charges, hero feedback and adaptive follow-up.'

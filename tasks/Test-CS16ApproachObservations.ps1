@@ -1,7 +1,8 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$Server,
+    [string]$Server,
+    [string]$Compiler,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [switch]$AllowOwnedFixture,
     [switch]$RecoveryObstruction,
@@ -13,9 +14,49 @@ if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline 
 $clock=[Diagnostics.Stopwatch]::StartNew()
 $planned=if($RecoveryObstruction){4}else{24}
 $deadline=if($RecoveryObstruction){175}else{420}
-if($CompileOnly -and !$RecoveryObstruction){throw 'CompileOnly requires RecoveryObstruction'}
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
+$fixtures=Join-Path $assets 'fixtures'
+$sourceName=if($RecoveryObstruction){'recovery_obstruction.sma'}else{'observe_approaches.sma'}
+function Build-ApproachFixture([string]$CompilerPath,[string]$ModulePath) {
+    $compilerRoot=Split-Path $CompilerPath -Parent
+    $pawn=Join-Path $fixtures $sourceName
+    $arguments=@(('"'+$pawn+'"'),('"-i'+(Join-Path $compilerRoot 'include')+'"'),('"-i'+$assets+'"'),('"-i'+$fixtures+'"'),('"-o'+$ModulePath+'"'))
+    $build=Start-Process -FilePath $CompilerPath -ArgumentList $arguments -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
+    try {
+        if(!$CompileOnly){$null=Record-Resources 'setup-pawn-compile' @($build.Id)}
+        $buildBudget=[int][Math]::Max(0,[Math]::Min(20000,($deadline-$clock.Elapsed.TotalSeconds)*1000))
+        if(!$build.WaitForExit($buildBudget) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $ModulePath -PathType Leaf)){
+            throw 'The practice fixture did not compile.'
+        }
+    } finally {
+        if(!$build.HasExited){$build.Kill();[void]$build.WaitForExit(3000)}
+        $build.Dispose()
+    }
+    (Get-FileHash -LiteralPath $ModulePath).Hash.ToLowerInvariant()
+}
+
+# Compilation neither reserves a campaign nor needs a server, a map or an open port.
+if($CompileOnly){
+    if(!$Compiler){
+        if(!$Server){throw 'Use -Compiler with amxxpc.exe or specify the owned server.'}
+        $Compiler=Join-Path (Split-Path (Resolve-Path -LiteralPath $Server).ProviderPath -Parent) 'cstrike/addons/amxmodx/scripting/amxxpc.exe'
+    }
+    $Compiler=(Resolve-Path -LiteralPath $Compiler).ProviderPath
+    if((Split-Path $Compiler -Leaf) -ine 'amxxpc.exe'){throw 'Choose the AMX Mod X compiler.'}
+    $dir=New-Item -ItemType Directory -Path (Join-Path $EvidenceDirectory ('compile-'+[guid]::NewGuid().ToString('N')))
+    $module=Join-Path $dir.FullName 'reflexcore_lobby.amxx'
+    $receipt=[ordered]@{
+        schema='reflexcore.cs16.practice-build.v1'; state='compiled_only'; source=$sourceName
+        compiler_sha256=(Get-FileHash -LiteralPath $Compiler).Hash
+        fixture_module_sha256=(Build-ApproachFixture $Compiler $module)
+    }
+    $json=$receipt | ConvertTo-Json
+    [IO.File]::WriteAllText((Join-Path $dir.FullName 'build.json'),$json,[Text.UTF8Encoding]::new($false))
+    $json
+    return
+}
+if(!$Server -or $Compiler){throw 'Capture needs -Server. Use -Compiler only with -CompileOnly.'}
 . (Join-Path $PSScriptRoot 'CS16PracticeResources.ps1')
 $serverPath=(Resolve-Path -LiteralPath $Server).ProviderPath
 if((Split-Path $serverPath -Leaf) -ine 'hlds.exe'){throw 'Choose the owned HLDS executable.'}
@@ -48,7 +89,14 @@ for($i=0;$i -lt 5;$i++){
 # A crash leaves the reservation in place for reconciliation.
 $reservation=Join-Path (Split-Path $report) 'acquisition.owner'
 $charged=[IO.File]::Open($reservation,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
-$charged.Dispose()
+try {
+    $session=[guid]::NewGuid().ToString('N')
+    if($RecoveryObstruction){
+        $bytes=[Text.Encoding]::ASCII.GetBytes($session)
+        $charged.Write($bytes,0,$bytes.Length)
+        $charged.Flush($true)
+    }
+} finally { $charged.Dispose() }
 if(Test-Path -LiteralPath $report){throw 'Choose a new evidence directory.'}
 $data=[ordered]@{
     schema='reflexcore.cs16.practice-collection.v1'; state='preparing'; acquisition_only=!$RecoveryObstruction; planned=$planned
@@ -110,15 +158,7 @@ try{
     $data.starts_sha256=(Get-FileHash (Join-Path $lobby 'practice-starts.txt')).Hash
     $data.withheld_starts_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'withheld-starts.txt')).Hash
     $data.stage=$stage
-    $session=[guid]::NewGuid().ToString('N')
     $data.session=$session
-    $stageSources=[IO.Directory]::CreateDirectory((Join-Path $stage 'src')).FullName
-    foreach($part in 'actor','learning','navigation'){Copy-Item -LiteralPath (Join-Path $assets ("reflexcore_lobby_$part.inc")) -Destination $stageSources}
-    $source=[IO.File]::ReadAllText((Join-Path $assets 'reflexcore_lobby.sma'))
-    $hook='register_srvcmd("rc_lobby_probe","probe_lobby");'
-    if(!$source.Contains($hook)){throw 'Missing fixture registration point.'}
-    $registration=if($RecoveryObstruction){'register_srvcmd("rc_approach_practice","recovery_obstruction");'}else{'register_srvcmd("rc_approach_practice","approach_practice");'}
-    $fixture=if($RecoveryObstruction){'recovery_obstruction.inc'}else{'observe_approaches.inc'}
     if($RecoveryObstruction){
         Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-RECOVERY-OBSTRUCTION.md') -Destination (Join-Path (Split-Path $report) 'protocol.md')
         $data.protocol_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'protocol.md')).Hash
@@ -128,40 +168,10 @@ try{
         $data.engine_library_sha256=(Get-FileHash (Join-Path $serverStage "swds.dll")).Hash
         $data.engine_game_sha256=(Get-FileHash (Join-Path $newGame "dlls/mp.dll")).Hash
         $data.map_sha256=(Get-FileHash $map).Hash
-        foreach($pair in @(
-            @{part='actor'; old='        tactical_goal(team,origin,eye,now);'; new='        if(!recovery_probe_route(origin,now)) tactical_goal(team,origin,eye,now);'},
-            @{part='actor'; old='    new Float:delta=angle_delta(motor_heading,g_yaw);'; new=('    recovery_probe_adjust(origin,now,speed,motor_heading);'+[Environment]::NewLine+'    new Float:delta=angle_delta(motor_heading,g_yaw);')},
-            @{part='actor'; old='    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,'; new=('    recovery_probe_motor(origin,speed,motor_heading);'+[Environment]::NewLine+'    recovery_probe_before(origin,floatcos(delta,degrees)*speed,-floatsin(delta,degrees)*speed,now);'+[Environment]::NewLine+'    engfunc(EngFunc_RunPlayerMove,g_reflex,angles,floatcos(delta,degrees)*speed,')},
-            @{part='actor'; old='    if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){'; new=('    recovery_probe_after();'+[Environment]::NewLine+'    if((buttons&IN_ATTACK) && active_item && weapon!=CSW_C4){')},
-            @{part='navigation'; old='        if(successor!=NAV_NONE'; new='        if(recovery_probe_allow_repair() && successor!=NAV_NONE'}
-        )){
-            $target=Join-Path $stageSources ('reflexcore_lobby_'+$pair.part+'.inc')
-            $body=[IO.File]::ReadAllText($target)
-            if(([regex]::Matches($body,[regex]::Escape($pair.old))).Count -ne 1){throw 'Changed obstruction fixture hook'}
-            [IO.File]::WriteAllText($target,$body.Replace($pair.old,$pair.new))
-        }
     }
-    $source=$source.Replace($hook,$hook+$registration)+
-        [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $assets ('fixtures/'+$fixture)))
-    $pawn=Join-Path $stageSources 'reflexcore_lobby.sma'
-    [IO.File]::WriteAllText($pawn,$source,[Text.UTF8Encoding]::new($false))
     $compiler=Join-Path $newGame 'addons/amxmodx/scripting/amxxpc.exe'
     $module=Join-Path $newGame 'addons/amxmodx/plugins/reflexcore_lobby.amxx'
-    $compilerRoot=Split-Path $compiler -Parent
-    $args=@(('"'+$pawn+'"'),('"-i'+(Join-Path $compilerRoot 'include')+'"'),('"-i'+$stageSources+'"'),('"-o'+$module+'"'))
-    $build=Start-Process -FilePath $compiler -ArgumentList $args -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
-    try{
-        $null=Record-Resources 'setup-pawn-compile' @($build.Id)
-        $buildBudget=[int][Math]::Max(0,[Math]::Min(20000,($deadline-$clock.Elapsed.TotalSeconds)*1000))
-        if(!$build.WaitForExit($buildBudget) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $module)){
-            throw 'The campaign fixture did not compile.'
-        }
-    }finally{
-        if(!$build.HasExited){$build.Kill();[void]$build.WaitForExit(3000)}
-        $build.Dispose()
-    }
-    $data.fixture_module_sha256=(Get-FileHash -LiteralPath $module).Hash.ToLowerInvariant()
-    if($CompileOnly){$data.state='compiled_only';Save-Report;Get-Content -LiteralPath $report;return}
+    $data.fixture_module_sha256=Build-ApproachFixture $compiler $module
     $sha=[Security.Cryptography.SHA256]::Create()
     try{$routes=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes(($routeHashes -join ':'))))).Replace('-','').ToLowerInvariant()}
     finally{$sha.Dispose()}

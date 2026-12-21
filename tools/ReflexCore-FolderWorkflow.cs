@@ -65,7 +65,12 @@ namespace ReflexCore.Control
                 var info=new FileInfo(file);
                 if(!info.Exists || (info.Attributes&FileAttributes.ReparsePoint)!=0)return false;
                 using(var input=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
-                    if(input.Length>4*1024*1024)return false;
+                    if(input.Length>4*1024*1024 || receipt.handoff.report_sha256==null)return false;
+                    using(var hash=System.Security.Cryptography.SHA256.Create()){
+                        var digest=BitConverter.ToString(hash.ComputeHash(input)).Replace("-","").ToLowerInvariant();
+                        if(digest!=receipt.handoff.report_sha256)return false;
+                    }
+                    input.Position=0;
                     using(var reader=new StreamReader(input)){
                         var report=new JavaScriptSerializer{MaxJsonLength=4*1024*1024,RecursionLimit=12}
                             .Deserialize<ReportDocument>(reader.ReadToEnd());

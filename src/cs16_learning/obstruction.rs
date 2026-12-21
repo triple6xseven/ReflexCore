@@ -1,8 +1,8 @@
 //! Read-only verification of the frozen, owned reversible obstruction probe.
 use super::{digest, observation, store, Path, Result};
+use crate::local_files::{self, Directory};
 use crate::recovery_outcome::{classify, Outcome};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Read};
 
 const ARMS: [u8; 4] = [0, 1, 1, 0];
@@ -12,6 +12,7 @@ type Actor = [u32; 3];
 
 #[derive(Deserialize)]
 struct Receipt {
+    schema: String,
     state: String,
     listener_verified: bool,
     planned: usize,
@@ -190,30 +191,67 @@ fn read(reader: impl BufRead, session: &str) -> Result<Vec<Trial>> {
     }
     Ok(trials)
 }
-fn check(path: &Path, max: u64, hash: &str) -> Result<()> {
-    let file = store::safe_file(path, max)?.ok_or("missing obstruction artifact")?;
-    let mut sha = Sha256::new();
-    let n = std::io::copy(&mut file.take(max + 1), &mut sha)?;
-    if n > max || format!("{:x}", sha.finalize()) != hash.to_ascii_lowercase() {
-        return Err("obstruction artifact digest mismatch".into());
+fn artifact(path: &Path, max: u64) -> Result<std::fs::File> {
+    let file = local_files::open_for_readback(path)?;
+    if file.metadata()?.len() > max || !local_files::ordinary_single_link(&file)? {
+        return Err("invalid obstruction artifact".into());
     }
+    Ok(file)
+}
+
+fn check(path: &Path, max: u64, hash: &str) -> Result<()> {
+    let mut file = artifact(path, max)?;
+    let len = file.metadata()?.len();
+    local_files::verify_sha256(
+        &mut file,
+        len,
+        &hash.to_ascii_lowercase(),
+        "obstruction artifact digest mismatch",
+        || {
+            if crate::task_integrity::cancelled() {
+                Err("inspection cancelled")
+            } else {
+                Ok(())
+            }
+        },
+    )?;
     Ok(())
 }
+
+fn stage_in(root: &Path, stage: &Path) -> bool {
+    stage.parent() == Some(root)
+        && stage
+            .file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_prefix("rc-ap-"))
+            .is_some_and(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 pub(super) fn inspect(path: &Path) -> Result<()> {
-    let r: Receipt = store::json_file(&path.join("recovery-obstruction.json"), 8192)?;
+    let _evidence = Directory::owned_parent(path)?;
+    let receipt = artifact(&path.join("recovery-obstruction.json"), 8192)?;
+    let r: Receipt = serde_json::from_reader(receipt)?;
     let refused =
         matches!(r.obstruction_protocol, 2 | 3) && r.state == "obstruction_diagnostic_refused";
     if !(refused || r.state == "obstruction_captured" && r.terminal == 4)
+        || r.schema != "reflexcore.cs16.practice-collection.v1"
+        || !stage_in(&std::env::temp_dir(), &r.stage)
         || !r.listener_verified
         || r.planned != 4
         || !digest(&r.session, 32)
-        || store::safe_file(&path.join("acquisition.owner"), 128)?.is_none()
     {
         return Err("no complete owned obstruction capture".into());
+    }
+    let mut owner = String::new();
+    artifact(&path.join("acquisition.owner"), 128)?.read_to_string(&mut owner)?;
+    // Older empty reservations can be inspected but cannot qualify a new trial.
+    if !owner.is_empty() && owner != r.session {
+        return Err("obstruction owner differs from receipt".into());
     }
     check(&path.join("protocol.md"), 32768, &r.protocol_sha256)?;
     let server = r.stage.join("s");
     let game = server.join("cstrike");
+    let _scope = Directory::owned_parent(&game.join("addons/reflex-lobby"))?;
     let learning = store::root(&game.join("addons/reflex-lobby/learning"))?;
     let (map, session) = store::scope(&learning)?.ok_or("missing obstruction scope")?;
     if r.session != session
@@ -228,8 +266,7 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
         2 << 20,
         &r.fixture_module_sha256,
     )?;
-    let file = store::safe_file(&server.join("qconsole.log"), 4 << 20)?
-        .ok_or("missing obstruction log")?;
+    let file = artifact(&server.join("qconsole.log"), 4 << 20)?;
     let mut log = Vec::new();
     file.take((4 << 20) + 1).read_to_end(&mut log)?;
     if log.len() > (4 << 20) {
@@ -271,6 +308,7 @@ pub(super) fn inspect(path: &Path) -> Result<()> {
             rows.iter().all(|trial| trial.pairs > 0) && rows[1].ready && rows[2].ready
         });
     let passed = !refused
+        && owner == r.session
         && face_verified
         && diagnostic
             .as_ref()
@@ -333,7 +371,7 @@ fn read_face(log: &[u8], session: &str, trials: &[Trial]) -> Result<[FaceTrial; 
                 row.readiness_seen = true;
                 let ready = bool_marker(clear)?;
                 row.ready = ready
-                    && (0.0..=0.25).contains(&seconds.parse::<f64>()?)
+                    && (0.0..=0.240).contains(&seconds.parse::<f64>()?)
                     && (0.0..=35.0).contains(&speed.parse::<f64>()?);
             }
             ("RC_RF_PRE", [n, node, brake, x, y, vx, vy, forward, side, legal])
@@ -625,6 +663,40 @@ fn read_diagnostic(
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn receipt_stage_must_be_one_direct_campaign_in_the_local_temp_root() {
+        let root = Path::new(r"C:\lab");
+        assert!(stage_in(root, &root.join("rc-ap-00881afa")));
+        for other in [
+            r"D:\lab\rc-ap-00881afa",
+            r"C:\lab\..\rc-ap-00881afa",
+            r"C:\lab\rc-ap-00",
+            r"C:\lab\rc-ap-0000000g",
+            r"\\server\lab\rc-ap-00881afa",
+        ] {
+            assert!(!stage_in(root, Path::new(other)));
+        }
+    }
+    #[test]
+    fn brake_readiness_uses_the_same_240_ms_limit_as_the_motor() {
+        let trial = Trial {
+            actor: Some([1, 2, 3]),
+            block_origin: None,
+            arm: 1,
+            selected_node: Some(1),
+            progress_units: 0.0,
+            reach_ms: None,
+            outcome: Outcome::Unobserved,
+        };
+        let observed = |time| {
+            let log =
+                format!("L t: RC_RF_BRAKE s 1 1 2 3\nL t: RC_RF_READY s 1 1 2 3 {time} 35 1\n");
+            read_face(log.as_bytes(), "s", std::slice::from_ref(&trial)).unwrap()[0].ready
+        };
+        assert!(observed("0.240"));
+        assert!(!observed("0.241"));
+    }
     #[test]
     fn diagnostic_requires_ordered_reversal_and_the_exact_hull_hit() {
         let header = "L t: RC_ROD_TRACE s 1 1 1 1";

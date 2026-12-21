@@ -23,6 +23,14 @@ pub(crate) enum Fault {
     Infrastructure,
 }
 impl Fault {
+    pub(crate) fn outcome(self) -> &'static str {
+        match self {
+            Self::Cancelled | Self::CancelledUnknown => "cancelled",
+            Self::EffectUnknown => "unverified",
+            _ => "failed",
+        }
+    }
+
     pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Cancelled => "operator_cancelled",
@@ -88,26 +96,27 @@ fn job_id(manifest: &str) -> Option<&str> {
 }
 
 pub(crate) fn cancelled() -> bool {
-    if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_none() {
-        return false;
-    }
-    let Some(id) = task_id() else { return true };
-    claim_cancelled(std::path::Path::new("data/bridge"), &id)
-}
-
-fn claim_cancelled(bridge: &std::path::Path, id: &str) -> bool {
-    !bridge.join("running").join(format!("{id}.job")).is_file()
-        || bridge
-            .join("queue-requests")
-            .join(format!("{id}.cancel"))
-            .is_file()
+    scope_cancelled(std::env::var("REFLEXCORE_QUEUE_MANIFEST"))
 }
 
 pub(crate) fn guard_cancelled() -> bool {
-    let Ok(manifest) = std::env::var("REFLEXCORE_GUARD_MANIFEST") else {
-        return false;
-    };
-    job_id(&manifest).is_none_or(|id| claim_cancelled(std::path::Path::new("data/bridge"), id))
+    scope_cancelled(std::env::var("REFLEXCORE_GUARD_MANIFEST"))
+}
+
+fn scope_cancelled(manifest: std::result::Result<String, std::env::VarError>) -> bool {
+    match manifest {
+        Err(std::env::VarError::NotPresent) => false,
+        Err(std::env::VarError::NotUnicode(_)) => true,
+        Ok(name) => job_id(&name).is_none_or(|id| claim_cancelled(std::path::Path::new("data/bridge"), id)),
+    }
+}
+
+fn claim_cancelled(bridge: &std::path::Path, id: &str) -> bool {
+    let claim = bridge.join("running").join(format!("{id}.job"));
+    let request = bridge.join("queue-requests").join(format!("{id}.cancel"));
+    // Only a regular claim and a definitely absent marker allow another action.
+    !matches!(fs::symlink_metadata(claim), Ok(meta) if meta.is_file())
+        || !matches!(fs::symlink_metadata(request), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
 pub(crate) fn check_cancel() -> Result<()> {
@@ -117,35 +126,46 @@ pub(crate) fn check_cancel() -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn write_receipt(run: &str, fault: Option<Fault>, verified: bool) -> Result<()> {
-    write_goal_receipt(run, fault, verified, None)
+pub(crate) fn fault_of<T>(result: &Result<T>) -> Option<Fault> {
+    result.as_ref().err().map(|error| {
+        error.downcast_ref::<Fault>().copied().unwrap_or(Fault::Infrastructure)
+    })
 }
 
-pub(crate) fn write_goal_receipt(run: &str, fault: Option<Fault>, verified: bool,
-    evidence: Option<&crate::skill_registry::saved_text::Evidence<'_>>) -> Result<()> {
-    let Some(id) = task_id() else { return Ok(()) };
-    let outcome = match fault {
-        Some(Fault::Cancelled | Fault::CancelledUnknown) => "cancelled",
-        Some(Fault::EffectUnknown) => "unverified",
-        Some(_) => "failed",
-        None => {
-            if verified {
-                "verified"
-            } else {
-                "unverified"
-            }
+// A storage failure blocks success. It must not turn a known cancellation
+// or uncertain effect into an unrelated error that invites a new attempt.
+pub(crate) fn with_evidence<T>(
+    result: Result<T>,
+    recorded: Result<()>,
+    label: &'static str,
+) -> Result<T> {
+    if let Err(error) = recorded {
+        if result.is_ok() {
+            return Err(error);
         }
-    };
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "[ReflexCore] {label} unavailable.");
+    }
+    result
+}
+
+pub(crate) fn write_goal_receipt<T>(
+    run: &str,
+    result: &Result<T>,
+    evidence: Option<&crate::skill_registry::saved_text::Evidence<'_>>,
+) -> Result<()> {
+    let Some(id) = task_id() else { return Ok(()) };
+    let fault = fault_of(result);
     let verification = match fault {
         Some(Fault::VerificationFailed) => "failed",
         Some(Fault::EffectUnknown | Fault::CancelledUnknown) => "unknown",
-        None if verified => "verified",
+        None => "verified",
         _ => "not_confirmed",
     };
     let mut document = serde_json::json!({
         "schema": "reflexcore.task.receipt.v1", "task_id": id, "run_id": run,
-        "stage": "goal", "outcome": outcome, "verification": verification,
-        "reason": fault.map(Fault::code).unwrap_or(if verified { "verified_goal" } else { "no_effect_evidence" })
+        "stage": "goal", "outcome": fault.map_or("verified", Fault::outcome),
+        "verification": verification, "reason": fault.map_or("verified_goal", Fault::code)
     });
     if let Some(evidence) = evidence {
         document["skill"] = serde_json::to_value(evidence)?;
@@ -300,6 +320,15 @@ mod tests {
     }
 
     #[test]
+    fn malformed_scopes_cannot_run_as_unscoped() {
+        use std::env::VarError;
+        assert!(!scope_cancelled(Err(VarError::NotPresent)));
+        assert!(scope_cancelled(Err(VarError::NotUnicode("invalid".into()))));
+        assert!(scope_cancelled(Ok(String::new())));
+        assert!(scope_cancelled(Ok("../other.job".into())));
+    }
+
+    #[test]
     fn cancelled_claim_cannot_start_a_later_action() {
         let scratch = ActionExchange::new(&run_id(), 1).unwrap();
         let bridge = scratch.dir.join("bridge");
@@ -312,7 +341,11 @@ mod tests {
         assert!(!claim_cancelled(&bridge, "test"));
         fs::write(&cancel, "").unwrap();
         assert!(claim_cancelled(&bridge, "test"));
-        fs::remove_file(cancel).unwrap();
+        fs::remove_file(&cancel).unwrap();
+        fs::create_dir(&cancel).unwrap();
+        assert!(claim_cancelled(&bridge, "test"));
+        fs::remove_dir(cancel).unwrap();
+        assert!(!claim_cancelled(&bridge, "test"));
         fs::remove_file(job).unwrap();
         assert!(claim_cancelled(&bridge, "test"));
         fs::remove_dir(bridge.join("running")).unwrap();

@@ -1,0 +1,1799 @@
+{
+  "schema": "reflexcore.technical-audit.findings.v1",
+  "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff",
+  "findings": [
+    {
+      "id": "RC-AUD-001",
+      "severity": "High",
+      "component": "Verified batch rename",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed by source; live interleaving untested",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tasks/rename-extensions.ps1",
+          "start": 16,
+          "end": 46
+        },
+        {
+          "file": "tools/ReflexCore-ExtensionRename.cs",
+          "start": 248,
+          "end": 300
+        }
+      ],
+      "observed_behavior": "Approval and batch preflight compare metadata. Each later move checks only file attributes and the readback checks names and attributes.",
+      "expected_behavior": "Each mutation and its independent verification are tied to the same approved file object.",
+      "evidence": "Directory pins protect the parent. No stable leaf identity is rechecked at each move or readback.",
+      "user_consequence": "A concurrently replaced file can be moved and the result reported as verified.",
+      "reproduction": "In an owned fixture, pause a multi-file batch at its second move and replace that input using the fixture.",
+      "smallest_repair": "Pin the expected leaf identity at review and check the same identity at the move and readback. Preserve partial-effect receipts.",
+      "required_regression_test": "Assert the replacement is untouched and the terminal result records an unverified or partial effect.",
+      "dependencies": [
+        "Queue",
+        "Windows file handles"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "Windows Test-ExtensionRename.ps1 retained the approved earlier effect and refused a replacement with matching metadata and a concurrent destination. Test-Handoff.ps1 independently checked the queued rename and its receipt.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-002",
+      "severity": "High",
+      "component": "Queue terminal state",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed by source interleaving; live interleaving untested",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 313,
+          "end": 340
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 398,
+          "end": 425
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 972,
+          "end": 993
+        }
+      ],
+      "observed_behavior": "Stop may be accepted while a job is still running in the queue, after worker exit and before terminal publication. Non-editor success can ignore that accepted cancellation marker.",
+      "expected_behavior": "An accepted stop and confirmed external effect are recorded independently under one terminal-state policy.",
+      "evidence": "The worker poll stops checking cancellation once the worker exits. The finish policy takes a different path for attempts without an editor witness.",
+      "user_consequence": "A successful badge can hide an accepted stop for handoff and rename jobs.",
+      "reproduction": "Use an owned worker and synchronize Stop between child exit and queue finalization.",
+      "smallest_repair": "Arbitrate Stop and terminal publication in the same store boundary while preserving effect evidence.",
+      "required_regression_test": "Exercise both handoff and rename in the same post-exit race already covered for editor jobs.",
+      "dependencies": [
+        "Queue worker",
+        "Execution and effect receipts"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "Windows Test-Queue.ps1 covered accepted Stop at the worker-exit boundary. Test-Handoff.ps1 repeated it with the real handoff and rename workers, reloaded terminal cancellation, and independently checked both effects on disk.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-003",
+      "severity": "High",
+      "component": "Public Windows payload / ReflexVision",
+      "classification": "Confirmed defect",
+      "verification_status": "Resolved for the current Windows Setup. Checked the extracted Preview 6 binary and independent public download readback.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "packaging/Build-WindowsRelease.ps1",
+          "start": 34,
+          "end": 66
+        },
+        {
+          "file": "tools/ReflexVision-WindowSession.cs",
+          "start": 155,
+          "end": 173
+        },
+        {
+          "file": ".github/workflows/windows-runtime.yml",
+          "start": 87,
+          "end": 96
+        }
+      ],
+      "observed_behavior": "The historical Preview 3 payload omitted the capture helper. Preview 6 Setup includes it.",
+      "expected_behavior": "A payload advertising selected-window capture includes the matching helper.",
+      "evidence": "At 8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa, the extracted target/release/reflex-vision-capture.exe had SHA-256 fe1899b95a2f5fde013eaa69f2c974438de5f0ec123778c946f1b9bb2fc8bfef. Public Setup matched the tested installer. This checks inclusion, not live capture on an arbitrary PC. No replacement portable build is claimed.",
+      "user_consequence": "The omitted helper applied to the old Preview 3 packages.",
+      "reproduction": "Inspect an unchanged Preview 3 payload on an isolated local Windows installation.",
+      "smallest_repair": "Keep the capture helper in the payload and check it in the extracted build.",
+      "required_regression_test": "Extract the real Setup and Portable assets, then start native capture against an owned moving window from both payloads.",
+      "dependencies": [
+        "Windows release",
+        "WPF Studio",
+        "WGC helper"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-004",
+      "severity": "High",
+      "component": "Gameplay route graph",
+      "classification": "Confirmed defect",
+      "verification_status": "current main and installed source agree on the forward edge; live map coverage untested",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_navigation.inc",
+          "start": 125,
+          "end": 126
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_navigation.inc",
+          "start": 153,
+          "end": 169
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_navigation.inc",
+          "start": 195,
+          "end": 204
+        }
+      ],
+      "observed_behavior": "Reverse relaxation checks best-to-n before recording a route executed from n to best.",
+      "expected_behavior": "Backward search validates the edge in its forward execution direction.",
+      "evidence": "Each geometry direction is calculated independently. Draft Adapt 3daa6c1 already checks the correct direction.",
+      "user_consequence": "A usable one-way link may be dropped or an unusable one may enter the route.",
+      "reproduction": "Compare forward and reverse edges in a frozen asymmetric graph fixture.",
+      "smallest_repair": "Review and qualify the existing candidate change in isolation.",
+      "required_regression_test": "Verify reachable and unreachable directed routes, and check every executed edge against a live hull witness.",
+      "dependencies": [
+        "Directed route graph",
+        "Adapt draft #60"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "b96d05a changed the navigation path. At 1461e3b the installed and repository navigation sources matched. Lines 135–136 build independent directions, 286 checks n to best, 289 records best as the parent of n and 331 follows that direction. This resolves the original reversed lookup. It proves no live terrain coverage.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-005",
+      "severity": "High",
+      "component": "Post-plant cover and observation",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed by source; live tactical impact hypothesis",
+      "confidence": "medium",
+      "source": [
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 256,
+          "end": 267
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 403,
+          "end": 415
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 464,
+          "end": 469
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 615,
+          "end": 636
+        }
+      ],
+      "observed_behavior": "Cover selection prefers a point occluded from the supplied threat; the post-plant branch passes the bomb as threat and points the camera toward it.",
+      "expected_behavior": "A defensive position preserves a useful observation lane and a coherent camera goal.",
+      "evidence": "A valid cover action can hide the bomb and orient the actor away from opponent approaches. Target acquisition remains view and trace gated.",
+      "user_consequence": "The teammate can hold an ostensibly valid position while missing observable events.",
+      "reproduction": "Compare verified lines of sight from the actual selected cover on both sites in an owned fixture.",
+      "smallest_repair": "Give post-plant cover its own observable visibility criterion and keep one stable camera intent.",
+      "required_regression_test": "Test both sites against moving opponents, independent visibility, aim stability and preserved objective behavior.",
+      "dependencies": [
+        "Tactical goals",
+        "Camera ownership",
+        "Visibility"
+      ],
+      "repair_status": "tracked",
+      "current_scope": "Optional practice behavior. Keep the original design limitation visible. Revisit only with separately authorized gameplay evidence. Ordinary direct admission is unaffected.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-006",
+      "severity": "High",
+      "component": "Managed inference lifecycle",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows process interruption and bounded loopback fixture passed. Seven targeted native tests include missing, conflicting and stale evidence.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 141,
+          "end": 170
+        },
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 174,
+          "end": 210
+        },
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 315,
+          "end": 334
+        },
+        {
+          "file": "docs/NEURAL-MANAGED-EXECUTION.md",
+          "start": 7,
+          "end": 36
+        }
+      ],
+      "observed_behavior": "A Model Console client can disappear after the local provider finishes the POST but before the final acknowledgement. The original child now binds a matching terminal reply to that exact hold. A later client can settle it without replay.",
+      "expected_behavior": "An uncertain provider effect stays blocked until supported evidence resolves that specific provider attempt.",
+      "evidence": "tests/managed_console.py interrupts two real PowerShell clients during residency readback. A second root settled the first ticket once. A second attempt rejected the old ticket and recovered on admission. The endpoint received two POSTs in total. src/neural_runtime/campaign/console.rs tests the atomic state transitions.",
+      "user_consequence": "A witnessed interrupted readback no longer blocks later requests. Unobserved provider endings and older holds remain blocked. Recovery does not confirm residency or publish a lease.",
+      "reproduction": "Use a disposable local provider that acknowledges receipt and drops the result.",
+      "smallest_repair": "Keep the terminal frame on the original pipe. Reconcile only an exact witnessed console row with zero debits and retain all campaign charges.",
+      "required_regression_test": "Assert unknown holds the slot, then verified reconciliation frees it without replay or debit reset.",
+      "dependencies": [
+        "Managed execution ledger",
+        "Local provider clients"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-007",
+      "severity": "Medium",
+      "component": "Gameplay route diversity and observation",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed selection rules; ordinary-match repetition and missed contact are hypotheses",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 115,
+          "end": 135
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 418,
+          "end": 429
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 504,
+          "end": 535
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 615,
+          "end": 636
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_actor.inc",
+          "start": 712,
+          "end": 722
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_navigation.inc",
+          "start": 172,
+          "end": 193
+        }
+      ],
+      "observed_behavior": "A new life chooses the geometrically closest site, with a stable tie toward A. Routes primarily use traveled distance. Idle holds heading unless an independent event changes intent.",
+      "expected_behavior": "Ordinary openings expose useful route alternatives and timely observations without camera churn.",
+      "evidence": "A 30-unit first-node separation does not prove a distinct corridor. The policy has no site-opponent diversity input; damage is a separate scan trigger.",
+      "user_consequence": "Similar spawns may repeat routes and retain blind sectors.",
+      "reproduction": "Record untouched openings, route overlap and observable opponent approaches over matched short local scenarios.",
+      "smallest_repair": "Verify the gameplay gap prospectively before changing selection. Keep stabilization and contact gates.",
+      "required_regression_test": "Assert verified distinct route prefixes when legal, observed threat-lane coverage, no camera oscillation and no objective regression.",
+      "dependencies": [
+        "Goal selection",
+        "Navigation policy",
+        "Opening fixture"
+      ],
+      "repair_status": "tracked",
+      "current_scope": "Optional gameplay behavior. A frequency or quality claim needs representative matches.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-008",
+      "severity": "Medium",
+      "component": "CS 1.6 Learning UI and session semantics",
+      "classification": "Confirmed design limitation",
+      "verification_status": "The Controller label and per-session acknowledgements shipped in #75. Mode persistence remains a separate choice.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-CS16Lobby.ps1",
+          "start": 124,
+          "end": 129
+        },
+        {
+          "file": "games/cs16-practice/reflexcore_lobby_learning.inc",
+          "start": 42,
+          "end": 75
+        },
+        {
+          "file": "src/cs16_learning/store.rs",
+          "start": 402,
+          "end": 416
+        },
+        {
+          "file": "ui/LocalPlayTools.cs",
+          "start": 182,
+          "end": 207
+        }
+      ],
+      "observed_behavior": "The actor reads mode.txt on a new session. It checks the current session and request ID independently for acknowledgement. The page labels the running hash Controller.",
+      "expected_behavior": "Mode persistence is an explicit product decision. Behavior identity and active learned weights have distinct labels.",
+      "evidence": "Mode data persists across session rotation; the actor rejects the legacy active-experience marker. Prior learning data does not attest activation.",
+      "user_consequence": "A user may assume an old collection mode ends when the server stops.",
+      "reproduction": "Inspect the mode after stopping and restarting a disposable lobby with a rotated session ID.",
+      "smallest_repair": "Make the retained collection mode clear on first entry and after a restart. Keep controller identity separate from learned weights.",
+      "required_regression_test": "Test stale requests, stop/restart, explicit collection, and a negative active-policy witness.",
+      "dependencies": [
+        "Learning store",
+        "Studio",
+        "Owned lobby binding"
+      ],
+      "repair_status": "tracked",
+      "current_scope": "Optional learning interface. Verify retained collection intent and controller identity separately before a learning claim.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-009",
+      "severity": "Medium",
+      "component": "ReflexVision worker lifetime and error classification",
+      "classification": "Confirmed defect",
+      "verification_status": "reproduced on Windows with held and malformed workers, then checked against the corrected sessions",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexVision-PersonSession.cs",
+          "start": 137,
+          "end": 248
+        },
+        {
+          "file": "tools/ReflexVision-WindowSession.cs",
+          "start": 197,
+          "end": 254
+        }
+      ],
+      "observed_behavior": "A stalled detector request never clears without external stop. InvalidDataException from a malformed capture header bypasses the IOException handler.",
+      "expected_behavior": "An owned provider deadline or protocol error produces a typed terminal result while capture and other workers remain independent.",
+      "evidence": "The pending-task guard blocks later submissions and the native capture reader can fault before updating protocol state.",
+      "user_consequence": "Live capture can continue with no fresh detections, or the UI can report a generic stall.",
+      "reproduction": "Substitute owned fixtures that hang on ready/result or emit invalid packet headers.",
+      "smallest_repair": "Bound the exact owned request and handle invalid packets explicitly. Avoid hidden retries.",
+      "required_regression_test": "Verify terminal status, no stale boxes, cleanup of owned workers and unaffected independent capture.",
+      "dependencies": [
+        "WGC capture protocol",
+        "Detector protocol",
+        "Owned job"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "Test-ReflexVisionLifecycle.ps1 -IncludeDetector checks owned timeout without UI polling, fresh retry, retry exhaustion, invalid responses and concurrent independent capture. Invalid RVF1 packets retire prior pixels. See docs/REFLEXVISION.md and docs/BENCHMARKS.md for real WGC and simulated reset boundaries.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-010",
+      "severity": "Medium",
+      "component": "Studio Learning status polling",
+      "classification": "Maintainability concern",
+      "verification_status": "Source rechecked at f880163. The two-second process launch pattern was removed. No CPU or memory improvement is inferred.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "ui/LocalPlayTools.cs",
+          "start": 121,
+          "end": 157
+        },
+        {
+          "file": "ui/LocalPlayTools.cs",
+          "start": 303,
+          "end": 310
+        },
+        {
+          "file": "src/cs16_learning/store.rs",
+          "start": 330,
+          "end": 393
+        }
+      ],
+      "observed_behavior": "The old panel started a history reader on every two-second refresh. The updated view consumes live feedback independently from the bounded history read.",
+      "expected_behavior": "Fast actor feedback uses the existing packet. Disk inspection refreshes only when needed.",
+      "evidence": "In ui/LocalPlayTools.cs, ReadStatus calls ReadLive first. During one stable identity the history deadline is 12 seconds. A read in progress blocks overlap. An invisible or minimized view disables the timer. PR #75 also verified actor acknowledgements in the installed environment.",
+      "user_consequence": "The previous recurring launch overhead was a concern for lower-memory systems.",
+      "reproduction": "Count status subprocesses while idle and during actor acknowledgements in a disposable UI session.",
+      "smallest_repair": "Keep live feedback in the session packet and throttle disk history independently.",
+      "required_regression_test": "Verify correct mode feedback and fewer idle process starts, and measure private memory and CPU.",
+      "dependencies": [
+        "Lobby status",
+        "SQLite",
+        "UI dispatcher"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-011",
+      "severity": "Medium",
+      "component": "Bridge enrollment trust",
+      "classification": "Confirmed design limitation",
+      "verification_status": "original source interpretation corrected by a guarded Windows MCP exchange",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-DevGuard.ps1",
+          "start": 25,
+          "end": 63
+        },
+        {
+          "file": "tools/ReflexCore-Mcp.ps1",
+          "start": 85,
+          "end": 115
+        }
+      ],
+      "observed_behavior": "The guard authenticates worktree and branch metadata. The MCP path then loads the observer wrapper from that mutable checkout.",
+      "expected_behavior": "Operator guidance and privileges clearly describe enrollment as a source-trust decision.",
+      "evidence": "Reparse, repository and worktree checks protect routing. They do not authenticate the bytes of a checkout-owned script.",
+      "user_consequence": "Enrolled checkouts should be treated as trusted; branch identity alone does not establish trusted code.",
+      "reproduction": "Review the load path with a harmless sentinel in a separately authorized disposable test.",
+      "smallest_repair": "Prefer the trusted launcher wrapper for reads and document enrollment trust. Keep the existing registration and identity fence.",
+      "required_regression_test": "Verify a guarded recovery uses the approved wrapper, and retain wrong-worktree and wrong-branch refusal.",
+      "dependencies": [
+        "MCP launcher",
+        "Worktree enrollment",
+        "Native observer"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "ReflexCore-Mcp.ps1 resolves the wrapper under the launcher root, then passes the selected checkout as data. Test-DevGuard.ps1 retrieved the enrolled branch, head and Git directory identity from a target without a tools folder. It refused a wrong branch and an unrelated repository. Enrollment and installed executable integrity remain separate requirements.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-012",
+      "severity": "Medium",
+      "component": "Tip-Top freshness status",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows fixtures with an isolated checkpoint and the exact caller arguments",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/DevContinuation.ps1",
+          "start": 230,
+          "end": 239
+        },
+        {
+          "file": "tools/DevContinuation.ps1",
+          "start": 265,
+          "end": 289
+        }
+      ],
+      "observed_behavior": "Check can report verified for an unchanged snapshot whose inputs were absent at generation; the additional evidence checks live only in Discover.",
+      "expected_behavior": "Freshness, presence of required evidence and authority communicate distinct outcomes consistently.",
+      "evidence": "The saved hash remains useful for diagnostics, while verified alone is easy to misread as available evidence.",
+      "user_consequence": "A handoff can look ready when a required receipt was missing all along.",
+      "reproduction": "Use existing disposable prompt fixtures with intentionally unavailable required evidence.",
+      "smallest_repair": "Expose readiness separately or apply the same refusal for missing evidence in Check and Discover.",
+      "required_regression_test": "Verify stale, tampered, missing and pending cases stay distinct and no case creates authority.",
+      "dependencies": [
+        "Continuation manifest",
+        "Operation receipts"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "DevContinuation.ps1 uses one readiness check for Save, Check and Discover. Missing evidence, unreconciled operations and completed tasks remain ineligible. Only a verified discovery returns prompt bytes. The continuation and discovery tests cover changed arguments, invalid and older manifests, tampering, wrong branches and a valid reconciled checkpoint.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-013",
+      "severity": "Medium",
+      "component": "Release asset provenance",
+      "classification": "Insufficient evidence",
+      "verification_status": "The eight Windows input checks passed against the retained binaries and local notices. Release attribution remains incomplete for two ZXC variants.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "packaging/Build-WindowsRelease.ps1",
+          "start": 4,
+          "end": 8
+        },
+        {
+          "file": "packaging/Build-WindowsRelease.ps1",
+          "start": 63,
+          "end": 76
+        },
+        {
+          "file": "docs/COMPANION-ASSET-LICENSE.md",
+          "start": 1,
+          "end": 14
+        }
+      ],
+      "observed_behavior": "The release script accepts a renderer and avatar inputs by path; the reviewed attribution only pins Lumen assets.",
+      "expected_behavior": "Every redistributed resource has bytes, version, terms and notices pinned before release.",
+      "evidence": "The .NET input has Authenticode validation, but the reviewed renderer/avatar staging lacks equivalent identity checks.",
+      "user_consequence": "A rebuild may silently ship different or underdocumented content. No infringement was established.",
+      "reproduction": "Compare an isolated payload inventory to an approved asset manifest.",
+      "smallest_repair": "Before publishing another package, record the origin and distribution grant for the separate ZXC illustrations and Lunar contribution. Preserve the existing renderer and model notices.",
+      "required_regression_test": "Reject missing notices and mismatched input assets in the package check.",
+      "dependencies": [
+        "Windows packaging",
+        "Godot",
+        "Companion assets"
+      ],
+      "repair_status": "tracked",
+      "repair_evidence": "Packaging validates sizes and SHA-256 digests before compilation and checks the staged set. The .NET installer still requires its Microsoft signature. Windows fixtures rejected missing files, truncated files and equal-length changes. No new installer was built.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-014",
+      "severity": "Medium",
+      "component": "Gameplay qualification coverage",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed by source and historical reports",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "games/cs16-practice/fixtures/observe_approaches.inc",
+          "start": 42,
+          "end": 56
+        },
+        {
+          "file": "tasks/Test-CS16LobbyService.ps1",
+          "start": 18,
+          "end": 37
+        },
+        {
+          "file": "docs/CS16-PLAYABLE-TEAMMATE.md",
+          "start": 79,
+          "end": 90
+        }
+      ],
+      "observed_behavior": "A route fixture relocates the actor and sets the site; a service fixture uses stubs. Some route panels use passive opponents.",
+      "expected_behavior": "Claims about autonomous tactics and normal controls require unforced starts, observed inputs and independent effects.",
+      "evidence": "Fixtures can qualify a bounded route or service protocol while bypassing the very selection the operator reported.",
+      "user_consequence": "CI and successful local objective fixtures can miss the normal gameplay regression.",
+      "reproduction": "Review recorded initial conditions beside the proposed qualification claim.",
+      "smallest_repair": "Add a short, prospective ordinary-spawn and normal Studio panel before a gameplay release.",
+      "required_regression_test": "Separate route completion, objective, recovery, ordinary gameplay and product acceptance verdicts.",
+      "dependencies": [
+        "Pawn fixtures",
+        "Launcher",
+        "Product acceptance"
+      ],
+      "repair_status": "tracked",
+      "current_scope": "Gameplay evaluation requirement for a future practice change. Fixtures do not qualify ordinary match quality.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-015",
+      "severity": "High",
+      "component": "Local client probe ownership",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed by source; no termination test on a real client",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-CS16Lobby.ps1",
+          "start": 192,
+          "end": 214
+        },
+        {
+          "file": "tools/ReflexCore-CS16Lobby.ps1",
+          "start": 221,
+          "end": 244
+        },
+        {
+          "file": "tools/ReflexCore-CS16Lobby.ps1",
+          "start": 256,
+          "end": 263
+        }
+      ],
+      "observed_behavior": "Cleanup searches all processes matching the client image and a time window instead of holding a witness for the child it launched.",
+      "expected_behavior": "Close only the owned child with verified process identity.",
+      "evidence": "The launch drops the process handle and cleanup applies to every match.",
+      "user_consequence": "A developer probe can close an unrelated game client started during the test.",
+      "reproduction": "Use two harmless same-image children in a disposable ownership fixture.",
+      "smallest_repair": "Keep the normal launch handle; verify Sandboxie child provenance before cleanup.",
+      "required_regression_test": "Prove the owned child exits and the unowned same-image sentinel survives.",
+      "dependencies": [
+        "CS16 fixture launcher",
+        "Sandboxie"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "Windows PowerShell used two same-image disposable processes and independently confirmed the later one remained alive after owned cleanup. The probe now requires a direct launch; the normal Sandboxie path was outside the fixture.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-016",
+      "severity": "High",
+      "component": "Legacy Shared Control provider boundary",
+      "classification": "Confirmed defect",
+      "verification_status": "confirmed by source and Windows framework defaults; no screenshot sent",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "ui/LocalPlay.cs",
+          "start": 155,
+          "end": 160
+        },
+        {
+          "file": "tools/ReflexCore-SharedControl.cs",
+          "start": 281,
+          "end": 287
+        },
+        {
+          "file": "tools/ReflexCore-SharedControl.cs",
+          "start": 341,
+          "end": 363
+        },
+        {
+          "file": "tools/ReflexCore-SharedControl.cs",
+          "start": 1092,
+          "end": 1143
+        }
+      ],
+      "observed_behavior": "The legacy screenshot client uses framework redirect defaults and checks result size only after buffering; it does not share the managed provider slot.",
+      "expected_behavior": "Local perception keeps requests on the selected loopback endpoint, bounds response allocation and shares provider admission.",
+      "evidence": "Framework reflection confirmed redirects enabled and a default buffer maximum of 2,147,483,647 bytes. No traffic or operator screen was sent in the audit.",
+      "user_consequence": "An invalid provider can violate local-only routing or memory expectations.",
+      "reproduction": "Keep verification in a disposable loopback fixture with synthetic bytes and no personal content.",
+      "smallest_repair": "Use explicit endpoint confinement, disable redirects, stream with a byte cap and reuse compatible managed admission.",
+      "required_regression_test": "Assert endpoint confinement, bounded responses, cancellation and competing resource reservation.",
+      "dependencies": [
+        "Shared Control",
+        "Managed inference",
+        "Provider HTTP client"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "Both Shared Control paths use the shared bounded loopback transport. Nine synthetic Windows cases checked endpoint admission, redirects, provider identity, response size, cancellation, retained unknown work, and conflicting reservations. No game capture or model execution was used.",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-017",
+      "severity": "Medium",
+      "component": "Studio lobby freshness",
+      "classification": "Confirmed defect",
+      "verification_status": "Installed Studio f880163 passed a controlled status-packet test with an inert process and a disposable session. No server launch.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "ui/Cs16LobbySession.cs",
+          "start": 18,
+          "end": 30
+        },
+        {
+          "file": "ui/Cs16LobbySession.cs",
+          "start": 80,
+          "end": 108
+        },
+        {
+          "file": "tools/ReflexCore-CS16LobbyService.ps1",
+          "start": 37,
+          "end": 48
+        },
+        {
+          "file": "tools/ReflexCore-CS16LobbyService.ps1",
+          "start": 146,
+          "end": 181
+        }
+      ],
+      "observed_behavior": "The previous UI could keep a running indication after the status writer stalled. Refresh now expires running status after six seconds.",
+      "expected_behavior": "A bounded heartbeat determines readiness and command availability independently of the Stop action.",
+      "evidence": "Eight observations covered idle, fresh running, expired, refreshed, expired again, stopping, a late running packet while stopping and terminal failure. A seven-second-old packet suppressed Ready and FreshLearningPacket. Stop wrote the expected signal to the owned fixture while the worker was still present.",
+      "user_consequence": "A stale observation no longer grants command readiness at refresh.",
+      "reproduction": "Pause a disposable broker heartbeat while keeping the worker process alive.",
+      "smallest_repair": "Retain the six-second expiry, independent actor freshness checks and Stop path.",
+      "required_regression_test": "Test cold start, expiry, recovery with a new compatible packet, stopping and terminal failure.",
+      "dependencies": [
+        "Studio",
+        "Lobby service packet"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "80d2ab77297877d77334451a4af8baccea9b7eff"
+    },
+    {
+      "id": "RC-AUD-018",
+      "severity": "High",
+      "component": "Handoff publication",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows fixture-qualified; product installations are versioned separately",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/handoff.rs",
+          "start": 261,
+          "end": 280
+        },
+        {
+          "file": "src/handoff.rs",
+          "start": 333,
+          "end": 365
+        },
+        {
+          "file": "src/local_files.rs",
+          "start": 179,
+          "end": 184
+        }
+      ],
+      "observed_behavior": "The verified staging file is closed before a path-based publication. Cleanup also operates by name.",
+      "expected_behavior": "Keep the approved handle through publication, readback and owned cleanup. Distinguish an observed publication from verification.",
+      "evidence": "Repair 66fff2ad650d30f04692784c828dab0d1540308e passed cargo test --locked, the locked release build, Test-Handoff.ps1 and Test-Queue.ps1 on Windows. The fixtures checked handle pinning, independent identity and byte readback, occupied destinations, abandoned stages, and unknown outcomes after publication.",
+      "user_consequence": "Concurrent file replacement can publish or remove a different object before readback detects the mismatch.",
+      "reproduction": "Use a disposable file and a synchronized pre-publication boundary. Check the original, output and terminal effect independently.",
+      "smallest_repair": "Keep the approved handle through publication, readback and owned cleanup. Distinguish an observed publication from verification.",
+      "required_regression_test": "Use a disposable file and a synchronized pre-publication boundary. Check the original, output and terminal effect independently.",
+      "dependencies": [
+        "Handoff publication"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-019",
+      "severity": "High",
+      "component": "Studio/tray runtime identity",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows fixture-qualified; product installations are versioned separately",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-StudioHost.cs",
+          "start": 33,
+          "end": 64
+        },
+        {
+          "file": "tools/Ensure-ReflexCore-Tray.ps1",
+          "start": 9,
+          "end": 21
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 72,
+          "end": 84
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 411,
+          "end": 423
+        }
+      ],
+      "observed_behavior": "Studio accepts the global tray mutex as readiness, although the tray polls only its own root.",
+      "expected_behavior": "Use a root and owner-generation handshake before declaring the supervisor ready.",
+      "evidence": "Repair 0c3ea7baa59dfd5f17fc682717c5f5f2ce7fed35 passed Test-SupervisorIdentity.ps1, Test-Queue.ps1, Studio UI smoke and the isolated Model Console Stop All test. A copied marker, dead process, wrong process lifetime, same-path root replacement and retired generation refused commands. Cross-process Stop reached only the expected endpoint.",
+      "user_consequence": "A newer or portable Studio can show pending work or Stop that the running worker never sees.",
+      "reproduction": "Run two disposable roots with one worker and check queue reachability and stop ownership.",
+      "smallest_repair": "Use a root and owner-generation handshake before declaring the supervisor ready.",
+      "required_regression_test": "Run two disposable roots with one worker and check queue reachability and stop ownership.",
+      "dependencies": [
+        "Studio/tray runtime identity"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-020",
+      "severity": "High",
+      "component": "Handoff approval contract",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows MCP and tray fixture with generated folders and a native release worker",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Mcp.cs",
+          "start": 337,
+          "end": 349
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 514,
+          "end": 514
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 801,
+          "end": 828
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 194,
+          "end": 225
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 329,
+          "end": 341
+        },
+        {
+          "file": "tools/ReflexCore-ControlCenter.cs",
+          "start": 678,
+          "end": 692
+        },
+        {
+          "file": "tools/ReflexCore-ControlCenter.cs",
+          "start": 1146,
+          "end": 1153
+        }
+      ],
+      "observed_behavior": "The tray skips unapproved REVIEW jobs, including on Run next eligible job. Folder checks bind the task ID, mode, exact request and checklist digest. Studio reviews the actual paths. The tray and native worker check the binding before execution.",
+      "expected_behavior": "Define the manual run and reviewed handoff contracts, and bind review to the actual selected payload.",
+      "evidence": "The manual pump did not claim a pending MCP check. Generic approval failed. Mismatching link and request bytes, changing the destination before confirmation, restoring an old proposal after confirmation and changing the checklist all failed without publishing either destination. A fresh approved check produced a verified report. Rust tests check request bytes, mode, ID and missing or wrong approval.",
+      "user_consequence": "The operator can see which folder, checklist and report are being approved. A changed proposal requires another review.",
+      "reproduction": "Use inert requests to test implicit generic execution, changed proposals and parity across entry points.",
+      "smallest_repair": "Keep the per-task approval specific to the folder request. A manual tray action cannot substitute for review.",
+      "required_regression_test": "Use inert requests to test implicit generic execution, changed proposals and parity across entry points.",
+      "dependencies": [
+        "Handoff approval contract"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-021",
+      "severity": "Medium",
+      "component": "MCP task lookup",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows fixture-qualified through MCP stdio; product installations are versioned separately",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Mcp.cs",
+          "start": 259,
+          "end": 269
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 256,
+          "end": 282
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 534,
+          "end": 575
+        }
+      ],
+      "observed_behavior": "Exact-ID lookup and cancellation filter the 100-row UI snapshot.",
+      "expected_behavior": "Use a bounded exact-ID lookup with expected task kind and existing lock.",
+      "evidence": "The original Windows store test reproduced a 100-row view over 101 manifests. At 9cfb7d1d397b72b334970a95cd557b2511880443, real MCP stdio addressed the excluded ID, refused contention, wrong scope and ambiguous names, then followed the same task through stopping and on-disk terminal receipt. No worker ran for that panel.",
+      "user_consequence": "Newer pending IDs can become invisible and uncancellable through their submitting client.",
+      "reproduction": "Submit 101 inert reviewed rows and address only the last ID.",
+      "smallest_repair": "Use a bounded exact-ID lookup with expected task kind and existing lock.",
+      "required_regression_test": "Submit 101 inert reviewed rows and address only the last ID.",
+      "dependencies": [
+        "MCP task lookup"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-022",
+      "severity": "Medium",
+      "component": "Composition approval publication",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows publication barrier in the actual queued composition fixture",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 206,
+          "end": 225
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 808,
+          "end": 828
+        },
+        {
+          "file": "tools/ReflexCore-Tray.cs",
+          "start": 850,
+          "end": 888
+        }
+      ],
+      "observed_behavior": "Composition and handoff approval is written and flushed to an exclusively created sibling, closed, then moved without replacement. The tray rechecks the digest on claim.",
+      "expected_behavior": "Publish the completed marker atomically and recheck approval at claim.",
+      "evidence": "The test paused inside the open approval file, verified that the final name was absent and ran the manual pump. The job remained pending. The published digest was complete, cancellation prevented output, and a separate approved background composition ran and verified its effects.",
+      "user_consequence": "The tray cannot mistake an approval still being written for permission to start.",
+      "reproduction": "Use an owned blocked marker publication and assert the worker waits or refuses without effect.",
+      "smallest_repair": "Keep unpublished markers outside the final name and recheck reviewed bytes at claim.",
+      "required_regression_test": "Use an owned blocked marker publication and assert the worker waits or refuses without effect.",
+      "dependencies": [
+        "Composition approval publication"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-023",
+      "severity": "Medium",
+      "component": "Handoff evidence projection",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows handoff report substitution and readback fixture",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-FolderWorkflow.cs",
+          "start": 61,
+          "end": 90
+        },
+        {
+          "file": "tools/ReflexCore-ControlCenter.cs",
+          "start": 666,
+          "end": 669
+        },
+        {
+          "file": "tools/ReflexCore-ControlCenter.cs",
+          "start": 693,
+          "end": 703
+        }
+      ],
+      "observed_behavior": "The native receipt stores the SHA-256 of the independently verified report bytes. Studio hashes the same open stream it parses before accepting the report. Previous receipts without a digest do not establish current byte identity.",
+      "expected_behavior": "Bind the report bytes or a canonical result digest to terminal readback.",
+      "evidence": "A generated report matched its independently calculated SHA-256. Changing README.md to another same-length name preserved aggregate counts but invalidated the report in Studio. Restoring the original bytes restored the match. The MCP projection omitted the private digest value.",
+      "user_consequence": "A report with edited rows can no longer pass as the verified file based on matching totals.",
+      "reproduction": "Modify one result while preserving buckets on a disposable report and check refusal to display it as verified.",
+      "smallest_repair": "Retain byte and category checks. A historical receipt alone cannot certify the current report.",
+      "required_regression_test": "Modify one result while preserving buckets on a disposable report and check refusal to display it as verified.",
+      "dependencies": [
+        "Handoff evidence projection"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-024",
+      "severity": "Medium",
+      "component": "Queue terminal recovery",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows crash fixtures for one and two derived text files. Recovery compared the private preparation records with independent file handles and SHA-256.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 457,
+          "end": 507
+        },
+        {
+          "file": "tasks/Test-Handoff.ps1",
+          "start": 190,
+          "end": 205
+        }
+      ],
+      "observed_behavior": "Restart recovery retains the verified worker history and records each independently checked copy separately from the interrupted task. A busy claim requests scoped Stop and remains for a later recovery pass.",
+      "expected_behavior": "Preserve interruption and track independently recoverable effect evidence separately.",
+      "evidence": "The original staged receipt could be lost. Tests exercise interruption after publication and before terminal history, worker-only and staged receipts, a removed receipt, a torn second line, a second interruption during recovery, legacy data, unavailable files, changed bytes, a same-bytes replacement and exchanged copy proofs. The first restart observation stays immutable. No case authorizes replay.",
+      "user_consequence": "Select an interrupted Compose text task to review the last restart observation. Missing seals or unfinished work still require manual inspection.",
+      "reproduction": "Run tasks/Test-Handoff.ps1 with -CrashComposition or -CrashDuringTerminalMove and a controlled -CrashEffect.",
+      "smallest_repair": "Preserve historical completion, check each supported output from its original identity and bytes, and never replay on restart.",
+      "required_regression_test": "Test interruptions before and after the durable terminal boundary with controlled readback and no replay.",
+      "dependencies": [
+        "Queue terminal recovery"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-025",
+      "severity": "Medium",
+      "component": "Queue history retention",
+      "classification": "Confirmed defect",
+      "verification_status": "Reproduced before repair on Windows and passed the same delayed review case afterwards",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 494,
+          "end": 496
+        },
+        {
+          "file": "tools/ReflexCore-Queue.cs",
+          "start": 534,
+          "end": 555
+        }
+      ],
+      "observed_behavior": "Terminal history is ordered by the terminal manifest write time. Publication preserves the new entry even if timestamps tie. The request ID is a deterministic tie breaker for earlier records.",
+      "expected_behavior": "Order retention by terminal publication, preserving compatibility with historical history.",
+      "evidence": "The fixture held an early review through 104 later cancellations. Previously its completed entry vanished immediately. It now appears first among 100 results and the unrelated sentinel file survives. Tied legacy write times do not establish exact historical order.",
+      "user_consequence": "A long wait for approval no longer removes a job's result immediately when it finishes.",
+      "reproduction": "Delay an inert reviewed task until more recent ones finish and verify its receipt survives.",
+      "smallest_repair": "Retain the latest terminal records independently of the request timestamp.",
+      "required_regression_test": "Delay an inert reviewed task until more recent ones finish and verify its receipt survives.",
+      "dependencies": [
+        "Queue history retention"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-026",
+      "severity": "Medium",
+      "component": "Focused and deterministic execution locks",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Paired live Windows fixture with a controlled loopback response barrier.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world/tracking/reconcile/planning/focused.rs",
+          "start": 595,
+          "end": 620
+        },
+        {
+          "file": "src/world/tracking/reconcile/planning/focused.rs",
+          "start": 671,
+          "end": 683
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 171,
+          "end": 187
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 245,
+          "end": 249
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 428,
+          "end": 436
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 515,
+          "end": 527
+        }
+      ],
+      "observed_behavior": "A diagnostic Focused call holds the global Flow lock during model latency.",
+      "expected_behavior": "Measure contention and narrow the lock only where fixture identity and freshness remain valid.",
+      "evidence": "Three Windows baseline attempts refused independent WinForms composition while read-only Focused waited on one admitted provider request. Three candidate attempts independently verified the separate output before releasing the same response barrier. A caller selecting the same discovery window was refused in all six trials. The lock still spans the entire authorized effect path.",
+      "user_consequence": "Even unrelated deterministic owned work can be refused for the duration of a model query.",
+      "reproduction": "Hold an isolated provider response at a barrier and test a separate deterministic fixture.",
+      "smallest_repair": "Measure contention and narrow the lock only where fixture identity and freshness remain valid.",
+      "required_regression_test": "tests/focused_flow_isolation.py with the Windows runtime and owned WinForms fixtures.",
+      "dependencies": [
+        "Focused and deterministic execution locks"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-027",
+      "severity": "Medium",
+      "component": "Model Console ownership across runtime roots",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows two-root ownership and Stop test passed in one profile and logon session.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-Models.ps1",
+          "start": 244,
+          "end": 249
+        },
+        {
+          "file": "tools/ReflexCore-Models.ps1",
+          "start": 328,
+          "end": 347
+        },
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 118,
+          "end": 139
+        },
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 217,
+          "end": 246
+        }
+      ],
+      "observed_behavior": "Both installations resolve the cooperating Model Console owner and Stop state from the same user profile. The previously suspected cross-root split does not occur in the supported configuration.",
+      "expected_behavior": "Unify provider mutation ownership scope without requiring Stop to take the heavy inference slot.",
+      "evidence": "tests/managed_console.py starts two distinct script and runtime roots. The second Watch cannot unload during Load, the second Load cannot submit, and Stop from the other root records intent without waiting for admission.",
+      "user_consequence": "One user can update Studio while an older lease exists. This check covers cooperating clients sharing local state, not redirected profiles or other Windows sessions.",
+      "reproduction": "Use two synthetic roots sharing one fixture endpoint. Verify Stop, Load and terminal evidence are bound to the same owner.",
+      "smallest_repair": "Keep one owner for a shared profile and test it across distinct installation roots. Preserve the independent Stop path.",
+      "required_regression_test": "Use two synthetic roots sharing one fixture endpoint. Verify Stop, Load and terminal evidence are bound to the same owner.",
+      "dependencies": [
+        "Model Console ownership across runtime roots"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-028",
+      "severity": "Medium",
+      "component": "Flow experience provenance",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/agent.rs",
+          "start": 305,
+          "end": 342
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 781,
+          "end": 789
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 815,
+          "end": 815
+        }
+      ],
+      "observed_behavior": "Fingerprint collection, execution and post-check independently reopen the flow manifest.",
+      "expected_behavior": "Parse one bounded witnessed snapshot and carry its digest into execution and experience.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "An observed execution outcome can be recorded under the wrong compatible flow identity.",
+      "reproduction": "Use two harmless manifests and a synchronized change. Independently check the executed artifact and recorded digest.",
+      "smallest_repair": "Parse one bounded witnessed snapshot and carry its digest into execution and experience.",
+      "required_regression_test": "Use two harmless manifests and a synchronized change. Independently check the executed artifact and recorded digest.",
+      "dependencies": [
+        "Flow experience provenance"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "A Goal pins each parsed Flow and its effect-proof digest together. Replacing the next manifest and restoring its bytes during dispatch did not change the selected text. An independent reader matched both executed definitions in the private route memory.",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-029",
+      "severity": "Medium",
+      "component": "UI Automation traversal budget",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/uia_actions.rs",
+          "start": 545,
+          "end": 579
+        }
+      ],
+      "observed_behavior": "The node cap counts popped items, while the enumerator can queue every immediate child first.",
+      "expected_behavior": "Count visited and scheduled/enumerated nodes and return incomplete when the bound is reached.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "A wide window can perform more COM calls and retain more nodes than its requested budget implies.",
+      "reproduction": "Use a wide owned UI fixture and a small limit. Incomplete evidence must not establish a unique target.",
+      "smallest_repair": "Count visited and scheduled/enumerated nodes and return incomplete when the bound is reached.",
+      "required_regression_test": "Use a wide owned UI fixture and a small limit. Incomplete evidence must not establish a unique target.",
+      "dependencies": [
+        "UI Automation traversal budget"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "The tree walker checks its allowance before fetching another element. A three-node tree scan and direct path both stopped at three returned nodes without taking action. The one-node root control and full enumeration succeeded.",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-030",
+      "severity": "Medium",
+      "component": "Neural training to evaluation integration",
+      "classification": "Confirmed design limitation",
+      "verification_status": "confirmed from execution path; prospective Windows regression pending",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 337,
+          "end": 365
+        },
+        {
+          "file": "src/neural_runtime/campaign.rs",
+          "start": 391,
+          "end": 407
+        },
+        {
+          "file": "src/neural_runtime/evaluation.rs",
+          "start": 633,
+          "end": 647
+        },
+        {
+          "file": "src/neural_runtime/evaluation.rs",
+          "start": 802,
+          "end": 826
+        },
+        {
+          "file": "docs/NEURAL-EVALUATION.md",
+          "start": 11,
+          "end": 11
+        },
+        {
+          "file": "docs/NEURAL-EVALUATION.md",
+          "start": 19,
+          "end": 21
+        }
+      ],
+      "observed_behavior": "Main evaluates receipts but the production ledger finish path supplies no evaluation receipt. The test manufactures the separate producer witness.",
+      "expected_behavior": "Keep the experimental boundary explicit. Qualify an actual trusted producer only in a separately authorized study.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Passing evaluator tests do not establish an integrated learning/evaluation product route.",
+      "reproduction": "A complete synthetic study uses the authorized producer and verifies exact receipt linkage without injecting test-only ledger rows.",
+      "smallest_repair": "Keep the experimental boundary explicit. Qualify an actual trusted producer only in a separately authorized study.",
+      "required_regression_test": "A complete synthetic study uses the authorized producer and verifies exact receipt linkage without injecting test-only ledger rows.",
+      "dependencies": [
+        "Neural training to evaluation integration"
+      ],
+      "repair_status": "tracked",
+      "current_scope": "Training and promotion are closed. A trusted evaluation producer requires its own authorized study.",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-031",
+      "severity": "Medium",
+      "component": "Flow and Goal input budgets",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows exercise with an owned form in tasks/Test-FlowAttribution.ps1",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/agent.rs",
+          "start": 179,
+          "end": 184
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 102,
+          "end": 140
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 781,
+          "end": 823
+        }
+      ],
+      "observed_behavior": "Guarded Flow reads are bounded. The general CLI uses an unbounded load; Goal checks length before a separate read.",
+      "expected_behavior": "Use bounded single-handle reads and document an aggregate policy for valid runs.",
+      "evidence": "Source trace at the frozen follow-up revision. See the architecture audit for the connected execution path.",
+      "user_consequence": "Ordinary command sizing and retry limits differ from guarded execution, including a possible check/read drift.",
+      "reproduction": "Exercise oversized owned manifests and normal backward-compatible bounded inputs without dispatch on refusal.",
+      "smallest_repair": "Use bounded single-handle reads and document an aggregate policy for valid runs.",
+      "required_regression_test": "Exercise oversized owned manifests and normal backward-compatible bounded inputs without dispatch on refusal.",
+      "dependencies": [
+        "Flow and Goal input budgets"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "Size checks and bounded reads use one handle. Individual Goal and Flow files are limited to 2 MiB. A Goal budgets 16 MiB across distinct Flow paths and 32,768 planned steps. Oversized files and a later invalid selector were refused before any earlier effect.",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-032",
+      "severity": "Medium",
+      "component": "Model Console benchmark provider",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Windows script and C# integration passed against a generated loopback endpoint. No model was loaded.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-ModelPanel.cs",
+          "start": 197,
+          "end": 226
+        },
+        {
+          "file": "tools/Benchmark-ReflexQwen.ps1",
+          "start": 46,
+          "end": 75
+        }
+      ],
+      "observed_behavior": "The legacy Model Console text test now uses shared admission and the same bounded loopback transport as Shared Control. Studio's normal model operations do not run this test.",
+      "expected_behavior": "Reuse bounded local provider admission and document the genuine benchmark workload.",
+      "evidence": "tests/shared_provider.py runs tools/Benchmark-ReflexQwen.ps1 under contention, completion, model refusal and Stop. A held slot produced no HTTP requests. An interrupted provider response kept the unresolved hold.",
+      "user_consequence": "The panel distinguishes a busy provider, unsuccessful replies and unscored work. The managed timing boundary differs from the direct HTTP benchmark.",
+      "reproduction": "Run exclusively against a synthetic endpoint and prove a competing slot refuses before submission.",
+      "smallest_repair": "Compare only matching task, transport and configuration. Keep unfinished provider submissions blocked until their own completion is established.",
+      "required_regression_test": "Run exclusively against a synthetic endpoint and prove a competing slot refuses before submission.",
+      "dependencies": [
+        "Model Console benchmark provider"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-033",
+      "severity": "High",
+      "component": "Legacy Shared Control action identity",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows fixture with two real, hidden windows on one thread and an inert sink. No game, model or input dispatch.",
+      "confidence": "high",
+      "source": [
+        {"file": "tools/ReflexCore-SharedControl.cs", "start": 795, "end": 812},
+        {"file": "tools/ReflexCore-SharedControl.cs", "start": 968, "end": 1005},
+        {"file": "tools/ReflexCore-SharedControl.cs", "start": 1205, "end": 1238},
+        {"file": "tools/ReflexCore-SharedControl.cs", "start": 1660, "end": 1694}
+      ],
+      "observed_behavior": "The former name-only check has been replaced by a private selection carried from Studio through capture and dispatch. A stale selection revokes access.",
+      "expected_behavior": "Dispatch requires the same eligible local window and session as the applicable observation and authorization.",
+      "evidence": "The worker published a selection for an owned loopback socket. Two stable checks reached the inert sink. Thirty invalid cases were refused, including switching windows during validation. Wrong thread and PID, stale owner lifetime, expired status, pending requests and Stop were refused separately. LAN preserved ordinary linking without input authority.",
+      "user_consequence": "The selected practice client must remain eligible. Changing the session requires reopening the tool.",
+      "reproduction": "Run tasks/Test-PracticeTarget.ps1 in Windows PowerShell. No game client is needed.",
+      "smallest_repair": "Keep one bound target through review, observation and dispatch. Never infer ownership from an executable name.",
+      "required_regression_test": "Assert zero input dispatch after a window or session replacement and allow the unchanged fixture.",
+      "dependencies": ["Legacy game capture", "Foreground input guard"],
+      "repair_status": "fixed",
+      "audited_revision": "26164b105e67cdb84f730685e95a4d6ec75c6221"
+    },
+    {
+      "id": "RC-AUD-034",
+      "severity": "Medium",
+      "component": "Bridge usage measurement",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows offline App Server fixture and managed event tests",
+      "confidence": "high",
+      "source": [
+        {"file": "tools/Read-DevUsage.ps1", "start": 93, "end": 105},
+        {"file": "tools/Read-DevUsage.ps1", "start": 143, "end": 166},
+        {"file": "tools/ReflexCore-Mcp.ps1", "start": 23, "end": 25}
+      ],
+      "observed_behavior": "Managed session setup reads account limits before running the requested work. At completion, the script can label that earlier snapshot with a new observation time when the optional limit notification never arrives.",
+      "expected_behavior": "Usage-only requests respect one default-off authority. Managed task completion is independent of optional measurements. Observation timestamps reflect actual reads.",
+      "evidence": "Bounded source trace and generated protocol schema from Codex CLI 0.173.0-alpha.4.1. See the Intelligence Bridge benchmarks and attribution notes.",
+      "user_consequence": "A usage endpoint failure can impede a managed operation. The dashboard can present stale allowance as newly measured.",
+      "reproduction": "Exercise a synthetic managed connection with no limit notification or a failed optional read. Compare received snapshots, timestamps and terminal receipts.",
+      "smallest_repair": "Separate optional measurement from essential receipts. Refresh only through the opt-in boundary and persist exact sample time and scope.",
+      "required_regression_test": "Count process starts, requests and writes with default OFF, ON, and disable during a delayed response. Verify managed receipts survive unavailable usage.",
+      "dependencies": ["Managed App Server lifecycle", "Shared usage enablement"],
+      "repair_status": "fixed",
+      "repair_evidence": "Cached reads stay local. The default-off preference gates explicit refresh, matched turn token totals and a bounded sample after the terminal receipt. Two test worktrees verified disabled and malformed preferences, sample times, missing notifications, a failed read, duplicate collector refusal and revocation across disable and re-enable. No live account or savings comparison was used.",
+      "audited_revision": "ff0af3ee346ed9a3147719f046581f6dfb1bf3f0"
+    },
+    {
+      "id": "RC-AUD-035",
+      "severity": "Medium",
+      "component": "Legacy Focused loopback fixture reliability",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows tests recorded process startup, catalog and generation receipt, cancellation, exit and readback. The original hosted timeout has no per-phase timestamps.",
+      "confidence": "high",
+      "source": [
+        {"file": "src/world/tracking/reconcile/planning/focused.rs", "start": 340, "end": 450},
+        {"file": "src/world/tracking/reconcile/planning/focused.rs", "start": 983, "end": 1100},
+        {"file": "src/world/tracking/reconcile/planning/focused_transport.ps1", "start": 1, "end": 76}
+      ],
+      "observed_behavior": "Three legacy Focused fixtures reached their eight-second test deadlines in one Windows push run. Two could not inspect the wire result. The cancellation case returned timeout before its deliberately stalled second case.",
+      "expected_behavior": "The controlled fixture reports startup, mock exchange, cancel observation and teardown separately and checks the intended terminal outcome.",
+      "evidence": "Windows run 47182069194 attempt 1 failed the Rust step at ad8b2cc. Its same-SHA retry and PR run 47182080372 passed the Rust step. The unchanged target tests passed on main at 5ef7b84. See docs/COGNITIVE-ROUTER.md.",
+      "user_consequence": "A legacy transport fixture can block an unrelated merge. These test failures leave product transport reliability unresolved.",
+      "reproduction": "Run the legacy Focused loopback fixtures together under Windows CI with bounded phase timestamps. Compare ordinary and controlled contention runs.",
+      "smallest_repair": "Add test-only phase evidence and bounded mock shutdown. Replace timing assumptions with witnessed fixture boundaries where practical while preserving production limits and cancellation.",
+      "required_regression_test": "Distinguish known child startup delay, stalled response and cancellation after the mock observes request receipt. Verify output and redirect bounds remain exercised.",
+      "dependencies": ["Windows PowerShell transport fixture", "Focused reliability qualification"],
+      "repair_status": "fixed",
+      "repair_evidence": "Normal and contended test schedules distinguished a child delayed before HTTP from a witnessed response stall and cancellation after receipt. The controlled mock observed client closure and bounded its own lifetime. Production deadlines and retry policy are unchanged.",
+      "audited_revision": "ad8b2ccd06919286afdc084e6178d57b6f6d4044"
+    },
+    {
+      "id": "RC-AUD-036",
+      "severity": "High",
+      "component": "CS 1.6 clean-machine add-on qualification",
+      "classification": "Qualification gap",
+      "verification_status": "The Preview 4 add-on and dependency inventory are public. A new-machine end-to-end installation remains unverified.",
+      "confidence": "high",
+      "source": [
+        {"file": "packaging/Build-WindowsRelease.ps1", "start": 29, "end": 64},
+        {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 92}
+      ],
+      "observed_behavior": "Preview 3 lacked a standalone package. The Preview 4 release supplies ReflexCore-CS16-Integration-Setup-win-x64.exe and CS16-INTEGRATION-INVENTORY.json.",
+      "expected_behavior": "A new user can prepare a supported owned local match with the public installers and legitimate Valve files.",
+      "evidence": "Release v0.7.1-alpha.2-windows.4 lists the add-on with SHA-256 45bb43ba03c26f58b5164bcd269598462854d1f55d8326c6574ab89a43a1e6e7. The operator's existing sandbox accepts a direct join. Clean installation on another PC has a different acceptance boundary.",
+      "user_consequence": "Setup on a fresh machine may still encounter dependency or compatibility issues.",
+      "reproduction": "Use the matching published Windows and add-on packages on a clean supported test machine.",
+      "smallest_repair": "Verify the published pair on a fresh profile before widening compatibility claims.",
+      "required_regression_test": "Use the published installers in a clean Windows environment. Verify loading, supported normal admission, repair, rollback and uninstall without accessing personal accounts.",
+      "dependencies": ["Valve app 90", "Licensed client app 10", "AMX Mod X", "Metamod", "YaPB"],
+      "repair_status": "tracked",
+      "current_scope": "Distribution qualification. Use a clean Windows profile for the published integration before widening compatibility claims.",
+      "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
+    },
+    {
+      "id": "RC-AUD-037",
+      "severity": "Medium",
+      "component": "Optional F8 quick join in client menus",
+      "classification": "Client-specific compatibility",
+      "verification_status": "The supported path is Join Studio server or Copy join command. Confirm physical F8 in each supported client separately.",
+      "confidence": "high",
+      "source": [{"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 231, "end": 300}],
+      "observed_behavior": "Some clients ignore gameplay bindings while the main menu is open. The Studio direct join path is independent of F8.",
+      "expected_behavior": "An action available before a match joins the current verified Studio server and shows the confirmed result.",
+      "evidence": "Operator report and independent local Join fixture. The fixture establishes the offer, ordinary restart and exact endpoint ownership workflow only.",
+      "user_consequence": "The first connection can require switching back to Studio even when the game bind has been saved.",
+      "reproduction": "Launch the selected client at its main menu, start an owned Studio server and press physical F8 in the game.",
+      "smallest_repair": "Keep the direct connection path available in Studio. Treat the optional key as client-specific.",
+      "required_regression_test": "Record physical input, matching client identity and actual destination before and after the Join action.",
+      "dependencies": ["Selected client", "Quick-join endpoint", "Studio server"],
+      "repair_status": "tracked",
+      "current_scope": "Client-specific shortcut. Direct join is available even when a menu ignores the optional key.",
+      "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
+    },
+    {
+      "id": "RC-AUD-039",
+      "severity": "Critical",
+      "component": "Private practice startup and direct join",
+      "classification": "Confirmed defect",
+      "verification_status": "Resolved for the installed local sandbox. The operator confirmed startup and direct client admission.",
+      "confidence": "high",
+      "source": [
+        {"file": "tools/ReflexCore-CS16Lobby.ps1", "start": 46, "end": 236},
+        {"file": "tools/ReflexCore-CS16LobbyService.ps1", "start": 369, "end": 479},
+        {"file": "packaging/cs16/Install-CS16Integration.ps1", "start": 358, "end": 430}
+      ],
+      "observed_behavior": "The installed private profile starts a playable server and the operator can join it.",
+      "expected_behavior": "Allow ordinary play through a direct connection after owned server readiness.",
+      "evidence": "PR #122 delivered the isolated profile. At 1913841 the ten controlled starts yielded eight ready states, two deliberate cancellations and ten verified cleanups. The #129 candidate reached a round with a client already open. The operator independently confirmed direct join. Browser discovery has its own scope in RC-AUD-046.",
+      "user_consequence": "Use Join Studio server or the displayed connection command. Optional discovery and Dev test features are independent.",
+      "reproduction": "Only reopen for a newly reported failure on an identified supported configuration.",
+      "smallest_repair": "Preserve isolation, readiness checks and owned cleanup.",
+      "required_regression_test": "For a changed launch path, check readiness, admission and owned cleanup independently.",
+      "dependencies": ["Valve app 90", "Steam runtime", "Studio local lobby worker"],
+      "repair_status": "fixed",
+      "audited_revision": "bacd0a0e87ca6ab52f55a70a53bb19a98980ecb0"
+    },
+    {
+      "id": "RC-AUD-038",
+      "severity": "Medium",
+      "component": "F9 control lifetime",
+      "classification": "Confirmed design limitation",
+      "verification_status": "Source verified. Reported firing sound and recoil remain independent runtime questions.",
+      "confidence": "high",
+      "source": [{"file": "games/cs16-practice/reflexcore_lobby_pilot.inc", "start": 84, "end": 125}],
+      "observed_behavior": "Death clears the player identity and releases control. The runtime has no distinct carried session intent to rearm the same owner after respawn.",
+      "expected_behavior": "Release the old actuator on death and rearm only a fresh life of the same authorized player. Disabling or manual input clears the intent.",
+      "evidence": "pilot_killed calls release_pilot, which zeros the player, userid and life.",
+      "user_consequence": "The operator has to enable F9 again after respawn.",
+      "reproduction": "Enable F9 in the owned match, die and respawn without disconnecting.",
+      "smallest_repair": "Keep session-bound intent separately from the active life, with explicit disable and independent scope checks.",
+      "required_regression_test": "Verify real F9, death, respawn, manual override and disconnect against the same and changed userid.",
+      "dependencies": ["Studio player consent", "GoldSrc CmdStart/CmdEnd", "Movement adapter"],
+      "repair_status": "tracked",
+      "current_scope": "Manual reset is the conservative control policy. No automatic reactivation after a life change.",
+      "audited_revision": "5b1d7686cfc74b8136866060ad5649db838b06a4"
+    },
+    {
+      "id": "RC-AUD-040",
+      "severity": "Medium",
+      "component": "Focused local model availability",
+      "classification": "Confirmed limitation",
+      "verification_status": "Reproduced with the installed Qwen3-VL 4B model on Windows.",
+      "confidence": "high",
+      "source": [
+        {"file": "src/world/tracking/reconcile/planning/focused.rs", "start": 10, "end": 18},
+        {"file": "src/neural_runtime/campaign.rs", "start": 123, "end": 168}
+      ],
+      "observed_behavior": "Cold loading and warm inference both exceeded the 45-second Focused request budget on this host. The unacknowledged client completions retained unknown terminal status.",
+      "expected_behavior": "The controller remains responsive and exposes the bounded provider failure. Later work proceeds only after trustworthy terminal evidence.",
+      "evidence": "Native loopback retained 1605 independent verified reads and reported a 45013 ms provider timeout. The owned provider logged HTTP 499 and aborted load. A separate admitted preload confirmed exact 4B model residency in 57478 ms. The warm request still timed out after 1593 controller readbacks. The installed 2B model completed one independent inspection after preload.",
+      "user_consequence": "A cold local model can exceed the response budget. If the provider cannot acknowledge completion, later cooperating model requests remain blocked.",
+      "reproduction": "Start the pinned local Ollama model from an empty residency set and run the native asynchronous Focused inspect case on the same host.",
+      "smallest_repair": "Measure separate load and inference phases on the chosen installed model. Retain the deadline and require trustworthy provider termination evidence before releasing an unresolved reservation.",
+      "required_regression_test": "Compare bounded cold and warm attempts across supported hardware. Verify foreground ownership, terminal completion, and reservation refusal after an unacknowledged client disconnect.",
+      "dependencies": ["Installed Ollama", "Focused native loopback transport", "Shared model reservation"],
+      "repair_status": "tracked",
+      "current_scope": "Local hardware and provider limit. Preserve the observed timeout and uncertain completion. The witnessed console recovery path does not prove a separate Focused request completed.",
+      "audited_revision": "58d03af329b3fd482b5bcd98c7460a45b29eaafd"
+    },
+    {
+      "id": "RC-AUD-041",
+      "severity": "High",
+      "component": "World State owned fixture artifact identity",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows scoped regression for evidence, publication and teardown.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world.rs",
+          "start": 385,
+          "end": 403
+        },
+        {
+          "file": "src/world.rs",
+          "start": 605,
+          "end": 673
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 563,
+          "end": 600
+        },
+        {
+          "file": "src/skill_registry/composition.rs",
+          "start": 418,
+          "end": 478
+        }
+      ],
+      "observed_behavior": "The disposable source was accepted by path and contents. An equal-byte replacement could satisfy the old disk predicate. Fixture teardown removed the current leaf by path.",
+      "expected_behavior": "Bind the owned source to the file identity witnessed at creation. Recheck it using a pinned handle and leave any replacement untouched.",
+      "evidence": "At eed945f, the verifier pinned whichever leaf the pathname resolved to and never compared its identity with the original. The focused Windows regression replaces the leaf with separately created equal bytes. It checks refusal, zero publication, and survival of the replacement after teardown.",
+      "user_consequence": "A proof could describe a different file than the one the attempt created. Cleanup could delete a foreign replacement in the temporary fixture.",
+      "reproduction": "Capture the owned fixture, rename the original out of the way, and create equal bytes at saved.txt. Check file applicability, publication count and the original and replacement independently after teardown.",
+      "smallest_repair": "Keep the creation-time identity in the existing fixture, match it on independent reads and composition admission, and remove only the witnessed leaf by handle.",
+      "required_regression_test": "live_focused_refuses_byte_identical_replacement_and_preserves_it",
+      "dependencies": [
+        "World State fixture",
+        "NTFS file identity and local file staging",
+        "Registered saved-text verifier"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "eed945f4a2984e00e515853153697799be775404"
+    },
+    {
+      "id": "RC-AUD-042",
+      "severity": "Medium",
+      "component": "World State synthetic fixture directory lifetime",
+      "classification": "Confirmed defect",
+      "verification_status": "Windows scoped directory ownership and live artifact regression.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world.rs",
+          "start": 379,
+          "end": 409
+        },
+        {
+          "file": "src/flow.rs",
+          "start": 563,
+          "end": 607
+        }
+      ],
+      "observed_behavior": "The scratch directory was created by path. Retaining a metadata handle to its parent did not retain the identity or location of the child before first write.",
+      "expected_behavior": "Keep the creation handle for the owned directory and witness the first source file before writing. Teardown must preserve independently owned objects.",
+      "evidence": "An ordinary empty directory under an owned test parent could be renamed before its first write. The initial candidate also allowed a rename with a metadata-only child handle. The final candidate refuses the rename and a directory collision, preserves an independent file, passes the RC-AUD-041 live equal-byte replacement test, and publishes one independently reopened copy through the normal Focused path.",
+      "user_consequence": "The synthetic setup could lose the directory to which its first write and later readback were attributed.",
+      "reproduction": "Check rename permission on an empty owned temporary child while holding only parent metadata. Use the same Windows fixture with a creation handle that requests list access and denies delete sharing.",
+      "smallest_repair": "Create the owned child with exclusive creation, retain ancestor and child handles, deny writes to the child during bootstrap, and relax ordinary sibling writes once the creation source is witnessed. Match directory and file identities at teardown.",
+      "required_regression_test": "witnessed_fixture_owns_directory_at_creation_and_cleans_only_witnessed_contents; live_focused_refuses_byte_identical_replacement_and_preserves_it; verify the ordinary owned copy.",
+      "dependencies": [
+        "Win32 local NTFS fixture",
+        "World State owned artifact",
+        "Existing saved-text verifier"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "2c8c82a6f694beca2565fa407b3983a7dbcd62f5"
+    },
+    {
+      "id": "RC-AUD-043",
+      "severity": "Low",
+      "component": "ReflexVision desktop refresh fixture availability",
+      "classification": "Confirmed intermittent fixture failure",
+      "verification_status": "The installed Windows visual fixture at de87115 confirmed the new geometry, one World State refresh, foreground preservation and retirement. The Rust regression rejected future timestamps and accepted a valid successor.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world/visual.rs",
+          "start": 148,
+          "end": 198
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 306,
+          "end": 337
+        }
+      ],
+      "observed_behavior": "A released-profile isolated fixture stopped at the capture ordering or timestamp refusal during the combined acceptance run.",
+      "expected_behavior": "A future, malformed, replayed or foreign observation never refreshes World State. A valid fresh successor can still be considered inside the original deadline.",
+      "evidence": "The combined build passed its decoder and existing artifact tests and then returned the visual frame refusal on a live run. Five instrumented release runs passed. Five runs of the corrected release also passed, including two that refused one sample before accepting fresh corroborated geometry. The first refusal did not retain individual packet counters. An earlier diagnostic recorded two frame timestamps ahead of consumer QPC by 7.648 ms and 2.986 ms. A separate producer diagnostic on the owned release fixture verified 12 of 12 resize trials and logged 24 frames at 10 MHz. Four resized timestamps led same-thread QPC immediately after metadata retrieval by 1.6699, 1.8000, 0.2677 and 0.4006 ms. These leads were present before the pixel copy. All timestamps were at or before QPC at publication. No consumer refused a frame in this series. The upstream reason for the WGC timestamps remains unresolved.",
+      "user_consequence": "The explicit desktop visual diagnostic may refuse a sample and fail the trial. Its strict Rust gate has no Studio preview caller. Studio preview still shares the WGC timestamp producer and reads it through a separate consumer.",
+      "reproduction": "Retain failed live command output while repeatedly running the owned Windows release fixture. A deterministic negative control supplies a timestamp from the future and then a fresh observation in the current generation. For source attribution, compare WGC time with producer QPC immediately after reading the metadata and again before publishing the frame.",
+      "smallest_repair": "Keep invalid frames outside the generation watermark and permit one fixture repaint inside the existing deadline. Retain the timing and generation gate and refuse repeated invalid packets.",
+      "required_regression_test": "visual_gate_rejects_replayed_stale_and_replaced_frames and the real release world visual-fixture entry point.",
+      "dependencies": [
+        "Windows Graphics Capture timestamp and generation",
+        "Owned desktop fixture",
+        "World State freshness"
+      ],
+      "repair_status": "fixed",
+      "repair_evidence": "The existing freshness gate refuses a bad sample without advancing the accepted generation. A fixture can repaint once after an ordering or timestamp refusal inside its original deadline. Retain the earlier refusals and unresolved WGC timestamp origin separately.",
+      "audited_revision": "e7496b7a7a24a0e05eef89e86ebf10bf928dcc39"
+    },
+    {
+      "id": "RC-AUD-044",
+      "severity": "Low",
+      "component": "Studio Dev test detached preview readiness",
+      "classification": "Confirmed presentation discrepancy",
+      "verification_status": "Reproduced on the installed baseline and checked with a real detached preview, separate capture witness and scoped Windows source.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "ui/LocalPlay.cs",
+          "start": 374,
+          "end": 418
+        },
+        {
+          "file": "ui/LocalPlayVision.cs",
+          "start": 431,
+          "end": 474
+        }
+      ],
+      "observed_behavior": "Attachment used a telemetry count as a readiness signal. A historical attachment could continue to report watching after the detached preview became blank or closed.",
+      "expected_behavior": "An exact current source and fresh frame on the detached surface are required for current preview readiness. Preserve the separately verified player control state.",
+      "evidence": "At the frozen installed baseline, independent WGC showed a document through a telemetry reset and a blank renderer under scoped image disconnection while native UIA still found the stream control. Actual Stop Capture closed the detached source while historical readiness remained true.",
+      "user_consequence": "Start Dev test can report a working preview when no current source image is being presented.",
+      "reproduction": "Use the owned Windows Studio detached preview and a bound non-game document window. Compare native UI Automation and actual window pixels during presentation, the statistics reset, scoped bitmap disconnection, and Stop Capture or source closure.",
+      "smallest_repair": "Separate the opening lifecycle from current read-only presentation evidence. Reuse the status poll, exact camera binding and existing frame lifetime.",
+      "required_regression_test": "Owned detached Studio preview with independent WGC for positive, unchanged, conflicting and unavailable presentation states.",
+      "dependencies": [
+        "Studio Dev test poll",
+        "Detached WPF surface",
+        "Selected-window identity and WGC freshness"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "1a914160abfc70f411267e662fe71b7697184f3e"
+    },
+    {
+      "id": "RC-AUD-045",
+      "severity": "Medium",
+      "component": "Studio Dev test spectator admission",
+      "classification": "Confirmed defect",
+      "verification_status": "Reproduced in the installed session before the detached preview callback. Candidate coordination requires real client acceptance. A close request may leave a running spectator after the service discards its ownership record.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-CS16Lobby.ps1",
+          "start": 444,
+          "end": 476
+        },
+        {
+          "file": "tools/ReflexCore-CS16LobbyService.ps1",
+          "start": 420,
+          "end": 493
+        }
+      ],
+      "observed_behavior": "The Sandboxie client joined Spectator before the ordinary player entered the owned match. The engine had no ReflexCore teammate to observe and the service published no camera identity. A recently consumed Join request could also suppress a Dev test request.",
+      "expected_behavior": "Wait for an independently identified ordinary player on a playing team before launching the spectator. Open capture only after the same owned match confirms the ReflexCore spectator camera.",
+      "evidence": "The installed session recorded a private round and a client on spectator port 27166 with no ordinary player on port 27165, no ReflexCore actor, and a null Dev camera. A previously completed session showed both roles, an active team and the detached preview.",
+      "user_consequence": "Start Dev test can time out before opening ReflexVision and leave the user without instructions for joining the match.",
+      "reproduction": "Start Dev test with ordinary CS open outside the Studio match, then with the ordinary client already on T or CT. Observe primary, spectator, camera and preview readiness independently.",
+      "smallest_repair": "Stage spectator launch after the ordinary player is independently verified. Provide a Join and team prompt while waiting, and keep the Dev request separate from the ordinary Join cooldown.",
+      "required_regression_test": "Exercise unjoined, no-team and replaced ordinary identities, immediate Dev test after Join, successful native Sandboxie and camera admission, fresh detached frames and scoped stop.",
+      "dependencies": [
+        "Studio local lobby worker",
+        "AMXX actor and spectator status",
+        "Sandboxie window identity"
+      ],
+      "repair_status": "tracked",
+      "current_scope": "Optional Dev test defect. Ordinary play remains available. The admission candidate still requires installed graphical qualification.",
+      "audited_revision": "b383fd52204208cf31d6500876cd018990a87f27"
+    },
+    {
+      "id": "RC-AUD-046",
+      "severity": "Medium",
+      "component": "Optional Favorites and LAN discovery",
+      "classification": "Confirmed query failure",
+      "verification_status": "Direct play works. Native server browser visibility has separate acceptance. The observed LAN list was empty and Favorites remains unverified.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/ReflexCore-CS16Lobby.ps1",
+          "start": 267,
+          "end": 310
+        }
+      ],
+      "observed_behavior": "A saved endpoint and a playable server did not establish browser visibility. The tested local engine did not answer either information query.",
+      "expected_behavior": "Keep the private endpoint stable and verify the persisted entry, native browser display and actual connection independently.",
+      "evidence": "Installed Studio reported a live round at 127.0.0.1:27164 with official Steam running. Windows confirmed ownership of the UDP listener. Both information queries timed out. The older ReHLDS build 4419 answered A2S, while managed Valve build 10210 repeatedly timed out. Both used the same private address, port, sv_lan and -nomaster. The engine differs, and the original root cause of the missing response remains unverified. The next installed test host had only a Public Wi-Fi profile. Trusted LAN advertising and in-game LAN acceptance remain pending. On installed 1913841 the engine owned 127.0.0.1:27164 during the ordinary and 1v1 tests. Native A2S_INFO timed out from two loopback source addresses in the ordinary lobby and at both ends of the 1v1 soak. In a separate ordinary lobby, the same UDP socket received all three native GoldSrc ping acknowledgements from the owned endpoint. All three interleaved A2S_INFO requests timed out. This establishes bidirectional loopback traffic for the engine ping and leaves the information-query failure unresolved. Studio refused LAN startup on a Windows Public network before binding a server. In the later trusted LAN trial for PR #129, the isolated HLDS reached a round and returned an engine ping from the selected private interface. A2S_INFO timed out and the real client LAN list stayed empty after Refresh. The startup correction was deployed independently of discovery. See https://github.com/triple6xseven/ReflexCore/pull/129.",
+      "user_consequence": "A saved local server may be unavailable from Favorites even when Studio reports a live lobby.",
+      "reproduction": "Start the private lobby with official desktop Steam, read the matching Favorites entry, send standard information queries to the bound port, and check the native client Favorites list separately.",
+      "smallest_repair": "Establish which difference suppresses query replies on the managed build before changing addressing or launch configuration.",
+      "required_regression_test": "Verify real Favorites visibility, matching endpoint and direct admission on a supported ordinary client. Preserve the private bind and unrelated Favorites entries.",
+      "dependencies": [
+        "Valve HLDS information queries",
+        "GoldSrc server browser"
+      ],
+      "repair_status": "tracked",
+      "current_scope": "Optional server discovery defect. Direct join works independently. A real Favorites and LAN browser check remains outstanding.",
+      "audited_revision": "b383fd52204208cf31d6500876cd018990a87f27"
+    },
+    {
+      "id": "RC-AUD-047",
+      "severity": "Medium",
+      "component": "Owner-managed CS server installation rollback",
+      "classification": "Confirmed candidate defect",
+      "verification_status": "Reproduced at the file-removal boundary and corrected in the Windows PowerShell transaction fixture. The successful normal GoldSrc install and uninstall used the prior candidate before this recovery-only correction.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "tools/Set-CS16OwnerBots.ps1",
+          "start": 153,
+          "end": 169
+        },
+        {
+          "file": "tools/Set-CS16OwnerBots.ps1",
+          "start": 266,
+          "end": 285
+        }
+      ],
+      "observed_behavior": "After moving the owned original aside, a new file at the target blocked restoration. The failed removal was absent from the applied list, so the transaction reported that its prior state was restored.",
+      "expected_behavior": "Keep the new target and original recovery file intact. Require independent readback of all prior target states before confirming rollback. Report incomplete recovery with the retained original path.",
+      "evidence": "The original Windows function and transaction catch reported successful restoration with the original retained in the journal and another file at the destination. The corrected test exercised both different and identical replacement bytes at this boundary.",
+      "user_consequence": "An administrator can believe rollback succeeded while the selected server uses a different set of files.",
+      "reproduction": "Use the owned disposable fixture in Test-CS16ServerPlan to replace the target after its original moves into the journal and before the removed file is verified.",
+      "smallest_repair": "Retain the original when restoration fails and verify the full preoperation snapshot before claiming recovery.",
+      "required_regression_test": "Run the actual transaction recovery through Windows PowerShell with a concurrent target and independently read back the retained and replacement contents. Preserve the normal locked-file reversal test.",
+      "dependencies": [
+        "Owner transaction receipt",
+        "Windows atomic file move",
+        "Independent prior-state readback"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "b49bd7a2b6748d6ae6540d401f0eabe625d00277"
+    },
+    {
+      "id": "RC-AUD-048",
+      "severity": "Medium",
+      "component": "Studio image matching cancellation and vector retention",
+      "classification": "Confirmed defect",
+      "verification_status": "Reproduced with a registered Studio assembly, owned receipts and the pinned local pair. A deterministic journal test covers cancellation during serialization. A full WinML hang is not required for either reproduction.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "ui/StudioWindow.cs",
+          "start": 220,
+          "end": 221
+        },
+        {
+          "file": "ui/BrowserMediaSubjects.cs",
+          "start": 194,
+          "end": 295
+        },
+        {
+          "file": "src/browser_media/journal.rs",
+          "start": 91,
+          "end": 101
+        }
+      ],
+      "observed_behavior": "The header Stop callback ran during a local comparison but the result was presented and the opt-in vector cache changed. The cancellation check before saving also preceded serialization, encryption and sync.",
+      "expected_behavior": "Route Stop to the active comparison and suppress late results. Order a recognized cancellation against the atomic cache commit. Report uncertain worker exit separately.",
+      "evidence": "On Windows with an isolated profile, Stop was clicked at 152 ms while the exact owned rank process was live. A match appeared and the cache changed. The original 13 inputs and queue were unchanged. A serializer that signalled owner loss also published a new cache on the original journal path.",
+      "user_consequence": "A stopped task could continue work and retain vectors despite the stop request.",
+      "reproduction": "Run the header Stop test in Test-MediaSubjects with a separately provisioned model and the journal regression against the former save path.",
+      "smallest_repair": "Propagate header Stop, guard the commit boundary, check cancellation during file verification and confirm the exact worker exit.",
+      "required_regression_test": "Compare header Stop with local cancellation, selection invalidation and owner loss. Require no late rows, unchanged pre-existing cache, no new cache and a successful subsequent request.",
+      "dependencies": [
+        "Supervisor stop",
+        "Queue identities",
+        "Protected local cache",
+        "One-shot Windows ML worker"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "be1d6710eb5d237edee473a4268dbc435a2f3de0"
+    },
+    {
+      "id": "RC-AUD-049",
+      "severity": "Medium",
+      "component": "World State RVF1 frame acceptance",
+      "classification": "Confirmed defect",
+      "verification_status": "Five input-validation failures reproduced with independent packet bytes and controlled time on Windows.",
+      "confidence": "high",
+      "source": [
+        {
+          "file": "src/world/visual.rs",
+          "start": 93,
+          "end": 135
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 148,
+          "end": 196
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 260,
+          "end": 271
+        },
+        {
+          "file": "src/world/visual.rs",
+          "start": 306,
+          "end": 338
+        }
+      ],
+      "observed_behavior": "The Rust consumer could accept a change of size in one generation, out-of-range identifiers, a heartbeat that invented a frame sequence and a frame after an unsupported source. Checking time only after payload processing missed a future timestamp at the header.",
+      "expected_behavior": "Reject inconsistent RVF1 transitions, retain terminal state, enforce original capture time and recheck the selected sample when independent verification finishes.",
+      "evidence": "Five of ten tests failed on the audited reader with new synthetic inputs. Those sequences were deliberately constructed. Real producer faults are unestablished.",
+      "user_consequence": "An owned diagnostic could treat invalid pixels as a current signal to refresh World State. This consumer cannot authorize an action.",
+      "reproduction": "Exercise rvf1_tests against the audited reader. Include an 8 to 9 pixel width change after a heartbeat, a header observed at 14 for capture 15 before a read completed at 17, and a frame after status 4.",
+      "smallest_repair": "Keep RVF1. Validate signed bounds, header time, geometry and signal progression in the existing reader. Bind the independent observation to the original source, World State session and deadline.",
+      "required_regression_test": "Run the visual and World State tests plus owned resize, marker and discrepancy diagnostics. Preserve RC-AUD-043 separately.",
+      "dependencies": [
+        "RVF1",
+        "Windows Graphics Capture",
+        "Owned World State observation"
+      ],
+      "repair_status": "fixed",
+      "audited_revision": "a2705bff42b6d16bbc24ac861e29c60689c88b01"
+    }
+  ]
+}

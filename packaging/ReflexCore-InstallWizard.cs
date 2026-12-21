@@ -7,36 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-internal static class InstallerStyle
-{
-    internal static readonly Color Ink = Color.FromArgb(22, 34, 27);
-    internal static readonly Color Green = Color.FromArgb(45, 106, 73);
-
-    internal static void Configure(Form form, string title)
-    {
-        form.Text = title;
-        form.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        form.Font = new Font("Segoe UI", 10);
-        form.BackColor = Color.White;
-        form.ForeColor = Ink;
-        form.StartPosition = FormStartPosition.CenterScreen;
-        form.FormBorderStyle = FormBorderStyle.FixedDialog;
-        form.MinimizeBox = false;
-        form.MaximizeBox = false;
-        form.AutoScaleMode = AutoScaleMode.Font;
-    }
-
-    internal static Label Heading(string text, int left, int top)
-    {
-        return new Label { Text = text, Left = left, Top = top, AutoSize = true, Font = new Font("Segoe UI", 16, FontStyle.Bold) };
-    }
-
-    internal static Label Copy(string text, int top, int height)
-    {
-        return new Label { Text = text, Left = 28, Top = top, Width = 526, Height = height };
-    }
-}
-
 #if !UNINSTALLER
 internal sealed class SetupWizard : Form
 {
@@ -71,7 +41,7 @@ internal sealed class SetupWizard : Form
         var brand = InstallerStyle.Heading("ReflexCore", 75, 14);
         brand.ForeColor = Color.White;
         banner.Controls.Add(brand);
-        banner.Controls.Add(new Label { Text = "Windows preview  " + Setup.Version, ForeColor = Color.FromArgb(183, 226, 201), Left = 77, Top = 49, AutoSize = true });
+        banner.Controls.Add(new Label { Text = "Windows x64  " + Setup.Version, ForeColor = Color.FromArgb(183, 226, 201), Left = 77, Top = 49, AutoSize = true });
         Controls.AddRange(new Control[] { banner, content, back, next, cancel });
         AcceptButton = next;
         CancelButton = cancel;

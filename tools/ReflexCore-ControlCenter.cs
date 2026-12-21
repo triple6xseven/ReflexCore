@@ -2,15 +2,19 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Windows.Forms;
 using System.Text;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using System.Net;
 using System.Threading;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using ReflexCore.Bridge;
 
 namespace ReflexCore.Control
 {
@@ -20,6 +24,9 @@ namespace ReflexCore.Control
         {
             if(!File.Exists(Path.Combine(root,"Cargo.toml")))throw new Exception("Cargo.toml missing");
             if(!File.Exists(Path.Combine(root,"tools","ReflexGame-Server.ps1")))throw new Exception("Game server missing");
+            if(Dashboard.IsFileIndexEnabled(false,"1") || Dashboard.IsFileIndexEnabled(true,null) ||
+                !Dashboard.IsFileIndexEnabled(false,null) || !Dashboard.IsFileIndexEnabled(false,"0"))
+                throw new Exception("Studio File Intelligence startup override is invalid");
             Console.WriteLine("[ReflexCore] Control Center C# compiled and self-test passed.");
         }
         public static void Smoke(string root,bool fixtureAdmission=false,bool skillSdk=false)
@@ -34,7 +41,7 @@ namespace ReflexCore.Control
             }finally{Directory.Delete(fixture,true);}
             if(skillSdk)Console.WriteLine("[ReflexCore] Studio displayed both SDK package decisions and qualification evidence.");
             else if(fixtureAdmission)Console.WriteLine("[ReflexCore] Studio loaded the persisted fixture admission and both trial outcomes.");
-            else Console.WriteLine("[ReflexCore] Studio passed: queue submission, approval and cancellation, six live pages, 47 themes, native task workspaces and compact navigation.");
+            else Console.WriteLine("[ReflexCore] Studio passed: queue flows, theme and navigation, native workspaces, compact hosted page layout and section switching.");
         }
         [STAThread]
         public static void Run(string root,string initialTab)
@@ -44,15 +51,25 @@ namespace ReflexCore.Control
             {
                 if(!first)
                 {
-
-                    // Request a tab switch in the existing Control Center.
-                    string request=Path.Combine(root,"data","bridge","ui-request.txt");
-                    Directory.CreateDirectory(Path.GetDirectoryName(request));
-                    File.WriteAllText(request,initialTab=="Models"?"Models":initialTab=="Diagnostics"?"Diagnostics":initialTab=="Overview"?"Overview":"Agent");
+                    var target=SupervisorEndpoint.Resolve(root,SupervisorRole.Studio);
+                    if(initialTab=="LocalMatchPreview")
+                    {
+                        MessageBox.Show(target==null ? "Close the other Studio window when ready, then open the local preview again."
+                            : "The local preview is already open. Select its Studio window.", "ReflexCore local practice");
+                        return;
+                    }
+                    var page=initialTab=="Models"?SupervisorCommand.Models:
+                        initialTab=="Shelf"?SupervisorCommand.Shelf:
+                        initialTab=="Diagnostics"?SupervisorCommand.Diagnostics:
+                        initialTab=="Overview"?SupervisorCommand.Overview:SupervisorCommand.Agent;
+                    if(target==null || !target.Request(page))
+                        MessageBox.Show("The open Studio does not own this installation.", "ReflexCore Studio");
                     return;
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))controller.ShowStudio(false);
+                using(var endpoint=new SupervisorEndpoint(root,SupervisorRole.Studio))
+                using(var controller=new Dashboard(Path.GetFullPath(root),initialTab))
+                    controller.ShowStudio(false,endpoint:endpoint);
             }
         }
     }
@@ -135,6 +152,9 @@ namespace ReflexCore.Control
         ReflexCore.Studio.StudioWindow studio;
         readonly string studioInitialTab;
         readonly ReflexCore.Studio.StudioActions studioActions;
+        SupervisorEndpoint studioEndpoint;
+        bool supervisorReady;
+        readonly bool fixtureQueue;
         sealed class StudioOwner : IWin32Window
         {
             public IntPtr Handle { get; private set; }
@@ -147,24 +167,85 @@ namespace ReflexCore.Control
                 return owner==IntPtr.Zero ? (IWin32Window)this : new StudioOwner(owner);
             }
         }
-        internal void ShowStudio(bool test,bool fixtureAdmission=false,bool skillSdk=false)
+        internal void ShowStudio(bool test,bool fixtureAdmission=false,bool skillSdk=false,SupervisorEndpoint endpoint=null)
         {
+            studioEndpoint=endpoint;
             pages.Parent=null;
             studio=new ReflexCore.Studio.StudioWindow(pages,ReflexThemeCatalog.Load().Name,
                 delegate(string name){ReflexThemeCatalog.Save(ReflexThemeCatalog.Find(name));},
-                delegate{WriteControl("stop");},ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
+                StopOwnedTask,ShellModernizer.CurrentStage,root,studioActions,studioInitialTab=="Overview",test);
             Exception failure=null;
+            if(!test && studioInitialTab=="Shelf"){
+                EventHandler openShelf=null;
+                openShelf=delegate{
+                    studio.ContentRendered-=openShelf;
+                    studio.ShowShelfWidget();
+                };
+                studio.ContentRendered+=openShelf;
+            }
             if(test)studio.ContentRendered+=delegate{
                 try{
                     if(skillSdk)studio.VerifySkillSdkCatalog();
                     else if(fixtureAdmission)studio.VerifyAdmittedFixtureCatalog();
-                    else{studio.SelectHostedAgentForTest();VerifyQueueControls();VerifyInlineHandoff();studio.VerifyView();studio.VerifyNativeWorkspaces();}
+                    else{studio.SelectHostedAgentForTest();VerifyQueueControls();VerifyInlineHandoff();studio.VerifyView();studio.VerifyNativeWorkspaces();VerifyHostedPages();}
                 }
                 catch(Exception ex){failure=ex;}
                 finally{studio.Close();}
             };
-            try{studio.ShowDialog();}finally{studio=null;pages.Dispose();}
+            try{studio.ShowDialog();}
+            finally{
+                try{CloseFileSearch();}
+                finally{studio=null;pages.Dispose();}
+            }
             if(failure!=null)throw new InvalidOperationException("Studio acceptance failed",failure);
+        }
+        void VerifyHostedPages()
+        {
+            studio.Width=Math.Max(studio.MinWidth,900);
+            studio.Height=Math.Max(studio.MinHeight,680);
+            VerifyHostedPage(1,new[]{"Load model","Unload model","Save settings"},"Basic","Advanced");
+            VerifyHostedPage(4,new[]{"Open arena in Chrome","Open game source","Start server","Stop server"});
+            VerifyHostedPage(5,new[]{"Save API key","Delete key","Save model","Test API connection"});
+            VerifyHostedPage(2,new[]{"Run verified benchmark","Open reports","Live resources","Qwen / bottlenecks"},
+                "Benchmark / history","Evidence / decisions");
+        }
+        void VerifyHostedPage(int index,string[] captions,string firstSection=null,string secondSection=null)
+        {
+            studio.SelectPage(index);
+            studio.UpdateLayout();
+            Application.DoEvents();
+            var page=pages.SelectedTab;
+            if(pages.SelectedIndex!=index || page==null || !page.Visible)
+                throw new InvalidOperationException("Hosted Studio page did not open: "+index);
+            var buttons=FindHostedControls<ReflexCore.Diagnostics.HostedAction>(page).Where(button=>button.Visible).ToArray();
+            foreach(var caption in captions.Concat(firstSection==null?new string[0]:new[]{firstSection,secondSection})){
+                var button=buttons.Single(item=>item.Text==caption);
+                var bounds=page.RectangleToClient(button.RectangleToScreen(button.ClientRectangle));
+                if(!page.ClientRectangle.Contains(bounds) || button.Height<30)
+                    throw new InvalidOperationException("Hosted Studio action is clipped: "+caption+" ("+bounds+")");
+                if(buttons.Any(other=>other!=button && bounds.IntersectsWith(
+                    page.RectangleToClient(other.RectangleToScreen(other.ClientRectangle)))))
+                    throw new InvalidOperationException("Hosted Studio actions overlap: "+caption);
+            }
+            if(index==1){
+                buttons.OfType<ThemedModelPicker>().Single().VerifyMenu();
+                FindHostedControls<ReflexCore.Diagnostics.HostedScrollPanel>(page).Single(panel=>panel.Visible).VerifyScroll();
+            }
+            if(firstSection==null)return;
+            var first=buttons.Single(button=>button.Text==firstSection);
+            var second=buttons.Single(button=>button.Text==secondSection);
+            second.PerformClick();
+            if(second.AccessibleDescription!="Current section" || first.AccessibleDescription!=null)
+                throw new InvalidOperationException("Hosted Studio section selection did not update: "+secondSection);
+            first.PerformClick();
+        }
+        static IEnumerable<T> FindHostedControls<T>(System.Windows.Forms.Control root) where T:System.Windows.Forms.Control
+        {
+            foreach(System.Windows.Forms.Control child in root.Controls){
+                var action=child as T;
+                if(action!=null)yield return action;
+                foreach(var descendant in FindHostedControls<T>(child))yield return descendant;
+            }
         }
         int apiTestBusy=0;
         readonly TextBox keyInput, modelInput;
@@ -174,6 +255,7 @@ namespace ReflexCore.Control
         public Dashboard(string project,string initialTab):this(project,initialTab,null){}
         public Dashboard(string project,string initialTab,ReflexCore.Bridge.QueueStore testQueue)
         {
+            fixtureQueue=testQueue!=null;
             studioInitialTab=initialTab;
             queue=testQueue ?? new ReflexCore.Bridge.QueueStore(project);
             root=project;Text="REFLEXCORE // CONTROL CENTER";Width=1210;Height=825;MinimumSize=new Size(900,680);StartPosition=FormStartPosition.CenterScreen;
@@ -199,6 +281,7 @@ namespace ReflexCore.Control
             diagnosticsTab.Enter+=(sender,args)=>{if(!diagnosticView.Visible)diagnosticView.Show();};
             if(initialTab=="Models")tabs.SelectedTab=modelsTab;
             else if(initialTab=="Diagnostics")tabs.SelectedTab=diagnosticsTab;
+            else if(initialTab=="LocalMatchPreview")tabs.SelectedTab=shared;
             else tabs.SelectedTab=agent;
             if(tabs.SelectedTab==diagnosticsTab)diagnosticView.Show();
             agent.Controls.Add(Header("Ask Reflex",18,14));
@@ -272,7 +355,10 @@ namespace ReflexCore.Control
             };
             studioActions=new ReflexCore.Studio.StudioActions{
                 Snapshot=ReadStudioQueue, Preview=PreviewFolderRequest, QueueCommand=StudioQueueCommand,
-                GameTool=OpenGameTool, Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff,
+                SupervisorReady=()=>supervisorReady,
+                GameTool=OpenGameTool, Skills=ReadStudioSkillCatalog, Handoff=SubmitStudioHandoff, InspectFolder=InspectFolder,
+                FileIndex=IsFileIndexEnabled(fixtureQueue,Environment.GetEnvironmentVariable("REFLEXCORE_FILE_INTELLIGENCE_DISABLED"))
+                    ? (Func<string,string,CancellationToken,IProgress<string>,string>)RunFileIndex : null,
                 Inspect=InspectStudioQueue, Background=()=>executionMode.Checked, SetBackground=value=>executionMode.Checked=value,
                 Workflow=action=>{
                     switch(action){
@@ -445,11 +531,12 @@ namespace ReflexCore.Control
                             string task=row.Task=="composition"?"Compose text":row.Task=="uia-background"?"UI Automation (background)":row.Task=="uia"?"UI Automation":row.Task=="notepad"?"Notepad":row.Task=="visual"?"Notepad + model":row.Task=="handoff"?"Verify a handoff folder":row.Task=="rename"?"Change file extensions":"Local task";
                             string state=row.State=="pending"?(row.Task=="composition"?"Pending approval":"Pending"):row.State=="running"?"Running":
                                 row.State=="stopping"?"Stopping":row.State=="completed"?(row.Verification=="verified"?"Verified":"Finished without verification"):
-                                row.State=="cancelled"?(row.Verification=="unknown"?"Cancelled · effect unknown":"Cancelled"):
+                                row.State=="cancelled"?(row.Verification=="unknown"?"Cancelled · effect unknown":
+                                    row.Reason=="cancelled_effect_verified"?"Cancelled · effect verified":"Cancelled"):
                                 row.State=="interrupted"?"Interrupted":row.Reason=="focus_lost"?"Failed · focus lost":"Failed";
                             if(row.Task=="rename" && row.Receipt!=null && row.Receipt.renamed.HasValue){
                                 var receipt=row.Receipt;
-                                if(receipt.outcome=="partial" || (receipt.outcome=="cancelled" && receipt.renamed.Value>0))state="Partial";
+                                if(receipt.outcome=="partial")state="Partial";
                                 else if(receipt.outcome=="verified")state="Completed";
                                 state+=" · "+receipt.renamed.Value+" renamed";
                             }
@@ -470,86 +557,101 @@ namespace ReflexCore.Control
             jobs.VisibleChanged+=delegate{taskTimer.Enabled=jobs.Visible;};
             Disposed+=delegate{taskTimer.Dispose();};
 
-            game.Controls.Add(Header("REFLEX CITADEL // AKVARIUM 3D ARENA",18,22));
-            serverText=Info("SERVER: checking",18,63,725);game.Controls.Add(serverText);
-            AddButton(game,"▶ OPEN AI ARENA IN CHROME",18,125,420,53,()=>OpenGame(),true);
-            AddButton(game,"START SERVER",462,125,305,53,()=>StartServer(),false);
-            AddButton(game,"STOP SERVER",18,199,420,47,()=>StopServer(),false);
-            AddButton(game,"OPEN GAME SOURCE",462,199,305,47,()=>Process.Start("explorer.exe",Path.Combine(root,"sandbox","citadel-zero")),false);
-            game.Controls.Add(Info("Akvarium 3D offers three missions. Run the agent in Chrome or as a headless Node.js process.",18,285,755));
-            game.Controls.Add(Info("Choose an agent mode and the 3D or 2D camera in the game, then start the agent. API calls require a separate action.",18,360,755));
+            var arena=HostedSection(game,"Arena");
+            HostedLabel(arena,"Open Akvarium 3D in Chrome to choose a mission, agent mode and camera.");
+            var arenaActions=HostedActions(arena);
+            AddHostedAction(arenaActions,"Open arena in Chrome",OpenGame,true);
+            AddHostedAction(arenaActions,"Open game source",()=>Process.Start("explorer.exe",Path.Combine(root,"sandbox","citadel-zero")));
+            var server=HostedSection(game,"Local server");
+            serverText=HostedLabel(server,"Citadel server: checking");
+            var serverActions=HostedActions(server);
+            AddHostedAction(serverActions,"Start server",StartServer,true);
+            AddHostedAction(serverActions,"Stop server",StopServer,false,true);
 
-            // DPI-aware API tab. Controls flow vertically and scroll; no absolute Y positions.
-            var apiFlow=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,FlowDirection=FlowDirection.TopDown,
-                WrapContents=false,BackColor=bg,Padding=new Padding(18,18,18,20)};
-            ai.Controls.Add(apiFlow);
-            apiFlow.Controls.Add(ApiLabel("OPENAI RESPONSES API",34,true));
-            modelText=ApiLabel("API KEY: checking...",36,false);apiFlow.Controls.Add(modelText);
-            apiFlow.Controls.Add(ApiLabel("API key (hidden input, protected by Windows DPAPI)",29,false));
-            keyInput=new TextBox{Height=29,Width=710,PasswordChar='●',BackColor=Color.FromArgb(24,40,42),
-                ForeColor=text,BorderStyle=BorderStyle.FixedSingle,Margin=new Padding(0,0,0,15)};
-            apiFlow.Controls.Add(keyInput);
-            var keyButtons=new FlowLayoutPanel{Height=55,Width=740,FlowDirection=FlowDirection.LeftToRight,WrapContents=false,Margin=new Padding(0,0,0,16)};
-            apiFlow.Controls.Add(keyButtons);
-            AddButton(keyButtons,"SAVE API KEY",0,0,350,44,SaveKey,true);
-            AddButton(keyButtons,"DELETE KEY",362,0,335,44,DeleteKey,false);
-            apiFlow.Controls.Add(ApiLabel("Model ID (for example, gpt-4.1-mini)",29,false));
-            var modelRow=new FlowLayoutPanel{Height=55,Width=740,FlowDirection=FlowDirection.LeftToRight,WrapContents=false,Margin=new Padding(0,0,0,15)};
-            apiFlow.Controls.Add(modelRow);
-            modelInput=new TextBox{Width=465,Height=31,Text=LoadModel(),BackColor=Color.FromArgb(24,40,42),
-                ForeColor=text,BorderStyle=BorderStyle.FixedSingle,Margin=new Padding(0,7,10,0)};
-            modelRow.Controls.Add(modelInput);
-            AddButton(modelRow,"SAVE MODEL",0,0,225,43,SaveModel,false);
-            apiFlow.Controls.Add(ApiLabel("The test makes one OpenAI API request and may incur a separate charge.",43,false));
-            var testRow=new FlowLayoutPanel{Height=52,Width=740,Margin=new Padding(0,0,0,4)};
-            apiFlow.Controls.Add(testRow);
-            AddButton(testRow,"TEST API CONNECTION",0,0,350,44,TestApiConnection,true);
-            apiTestText=ApiLabel("API connection untested.",57,false);
-            apiFlow.Controls.Add(apiTestText);
-            apiFlow.Controls.Add(ApiLabel("The key is stored locally in data/secrets/*.dpapi. The server sends it directly to OpenAI over HTTPS.",70,false));
-            apiFlow.Controls.Add(ApiLabel("For autonomous arena matches in Chrome, choose Visible, then OpenAI. The arena shows when it switches to the local fallback.",64,false));
-            // Keep scroll area flexible on compact / high-DPI Windows screens.
-            apiFlow.Resize+=(sender,args)=>{
-                int w=Math.Max(300,apiFlow.ClientSize.Width-48);
-                foreach(System.Windows.Forms.Control child in apiFlow.Controls){
-                    if(child==keyButtons||child==modelRow||child==testRow)child.Width=Math.Min(740,w);
-                    else child.Width=Math.Min(710,w);
-                }
-                keyInput.Width=Math.Min(710,w);
-            };
+            var credentials=HostedSection(ai,"Credentials");
+            modelText=HostedLabel(credentials,"API key: checking…");
+            HostedLabel(credentials,"API key");
+            keyInput=new TextBox{PasswordChar='●',BorderStyle=BorderStyle.None,Dock=DockStyle.Fill,
+                AccessibleName="API key",Margin=new Padding(0,0,0,10)};
+            var keyField=ReflexCore.Diagnostics.HostedChrome.Field(keyInput);
+            keyField.Dock=DockStyle.Top;
+            credentials.Controls.Add(keyField);
+            var keyButtons=HostedActions(credentials);
+            AddHostedAction(keyButtons,"Save API key",SaveKey,true);
+            AddHostedAction(keyButtons,"Delete key",DeleteKey,false,true);
+            HostedLabel(credentials,"Windows DPAPI protects the locally stored key. Requests go to OpenAI over HTTPS.");
+            var model=HostedSection(ai,"Model");
+            HostedLabel(model,"Model ID (for example, gpt-4.1-mini)");
+            modelInput=new TextBox{Text=LoadModel(),BorderStyle=BorderStyle.None,Dock=DockStyle.Fill,
+                AccessibleName="Model ID",Margin=new Padding(0,0,0,10)};
+            var modelField=ReflexCore.Diagnostics.HostedChrome.Field(modelInput);
+            modelField.Dock=DockStyle.Top;
+            model.Controls.Add(modelField);
+            AddHostedAction(HostedActions(model),"Save model",SaveModel);
+            var connection=HostedSection(ai,"Connection");
+            HostedLabel(connection,"The test makes one OpenAI API request and may incur a charge.");
+            AddHostedAction(HostedActions(connection),"Test API connection",TestApiConnection,true);
+            apiTestText=HostedLabel(connection,"Connection untested.");
+            WrapHostedSections(game);
+            WrapHostedSections(ai);
             timer=new System.Windows.Forms.Timer();timer.Interval=950;
             timer.Tick+=(sender,args)=>{
-                string lifecycle=Path.Combine(root,"data","bridge","ui-lifecycle.txt");
-                if(studio!=null && testQueue==null && File.Exists(lifecycle))
-                {
-                    try{
-                        bool close=DateTime.UtcNow-File.GetLastWriteTimeUtc(lifecycle)<TimeSpan.FromSeconds(6) &&
-                            File.ReadAllText(lifecycle).Trim()=="exit";
-                        File.Delete(lifecycle);
-                        if(close){studio.Close();return;}
-                    }catch(IOException){} catch(UnauthorizedAccessException){}
+                if(studioEndpoint!=null && studio!=null && studioEndpoint.Consume(SupervisorCommand.Exit)){
+                    studio.Close();return;
                 }
                 UpdateStatus();
-                // Strict enum request, no command execution. Brings existing UI forward on repeated launch.
-                string request=Path.Combine(root,"data","bridge","ui-request.txt");
-                if(File.Exists(request)){
-                    try{
-                        string target=File.ReadAllText(request).Trim();File.Delete(request);
-                        if(target=="Models")tabs.SelectedTab=modelsTab;
-                        else if(target=="Diagnostics")tabs.SelectedTab=diagnosticsTab;
-                        else if(target=="Agent")tabs.SelectedTab=agent;
-                        if(tabs.SelectedTab==diagnosticsTab && !diagnosticView.Visible)diagnosticView.Show();
-                        if(studio!=null && (target=="Overview" || target=="Agent" || target=="Models" || target=="Diagnostics"))studio.RestorePage(target=="Overview"?8:tabs.SelectedIndex);
-                    }catch{}
+                if(studioEndpoint!=null && studio!=null){
+                    if(studioEndpoint.Consume(SupervisorCommand.Models))studio.RestorePage(tabs.TabPages.IndexOf(modelsTab));
+                    if(studioEndpoint.Consume(SupervisorCommand.Diagnostics))studio.RestorePage(tabs.TabPages.IndexOf(diagnosticsTab));
+                    if(studioEndpoint.Consume(SupervisorCommand.Agent))studio.RestorePage(tabs.TabPages.IndexOf(agent));
+                    if(studioEndpoint.Consume(SupervisorCommand.Overview))studio.RestorePage(8);
+                    if(studioEndpoint.Consume(SupervisorCommand.Shelf))studio.ShowShelfWidget();
                 }
             };timer.Start();Disposed+=delegate{timer.Dispose();};UpdateStatus();
         }
-        Label ApiLabel(string value,int height,bool heading)
+        static void WrapHostedSections(TabPage page)
         {
-            return new Label{Text=value,Height=height,Width=710,AutoSize=false,
-                ForeColor=heading?accent:muted,
-                Font=new Font(heading?"Consolas":"Segoe UI",heading?16:10,heading?FontStyle.Bold:FontStyle.Regular),
-                Margin=new Padding(0,0,0,9)};
+            var stack=page.Controls[0];
+            page.Controls.Remove(stack);
+            page.AutoScroll=false;
+            page.Controls.Add(new ReflexCore.Diagnostics.HostedScrollPanel(stack));
+        }
+        TableLayoutPanel HostedSection(TabPage page,string title)
+        {
+            if(page.Controls.Count==0){
+                page.Padding=new Padding(16,12,16,12);
+                var sections=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,RowCount=0};
+                sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                page.Controls.Add(sections);
+            }
+            var stack=(TableLayoutPanel)page.Controls[0];
+            var card=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=1,RowCount=0,
+                Padding=new Padding(14,11,14,9),Margin=new Padding(0,0,0,10),BackColor=surface};
+            card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            card.Tag=new Action<Color,Color,Color>((fill,ink,outline)=>{card.BackColor=fill;card.ForeColor=ink;});
+            stack.Controls.Add(card);
+            var heading=HostedLabel(card,title);
+            heading.Font=new Font(Font.FontFamily,12,FontStyle.Bold);
+            return card;
+        }
+        Label HostedLabel(TableLayoutPanel section,string value)
+        {
+            var label=new Label{Text=value,AutoSize=true,Dock=DockStyle.Fill,Margin=new Padding(0,0,0,8),BackColor=Color.Transparent};
+            section.Controls.Add(label);
+            return label;
+        }
+        static FlowLayoutPanel HostedActions(TableLayoutPanel section)
+        {
+            var row=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,
+                WrapContents=false,Margin=new Padding(0),BackColor=Color.Transparent};
+            section.Controls.Add(row);
+            return row;
+        }
+        void AddHostedAction(FlowLayoutPanel row,string caption,Action action,bool primary=false,bool danger=false)
+        {
+            var button=new ReflexCore.Diagnostics.HostedAction(caption,primary,danger){AutoSize=true};
+            button.Click+=delegate{try{action();}catch(Exception error){MessageBox.Show(error.Message,"ReflexCore",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
+            row.Controls.Add(button);
         }
         void TestApiConnection()
         {
@@ -625,23 +727,26 @@ namespace ReflexCore.Control
         static ReflexCore.Studio.StudioQueueRow MapStudioRow(ReflexCore.Bridge.QueueEntry row)
         {
             var receipt=row.Receipt;
-            bool pending=row.State=="pending", verified=row.Verification=="verified" && receipt!=null && receipt.outcome=="verified";
+            bool pending=row.State=="pending",
+                verified=row.State=="completed" && row.Verification=="verified" && receipt!=null && receipt.outcome=="verified";
+            bool cancelledEffectVerified=row.State=="cancelled" && row.Reason=="cancelled_effect_verified";
             bool approved=pending && row.ApprovalRecorded;
             string task=row.Task=="composition"?"Compose text":row.Task=="uia-background"?"UI Automation (background)":
                 row.Task=="uia"?"UI Automation":row.Task=="notepad"?"Notepad":row.Task=="visual"?"Notepad + model":
                 row.Task=="handoff"?"Verify a Handoff Folder":row.Task=="rename"?"Rename Extensions":"Local task";
-            string status=pending?(approved || row.SubmissionMode=="RUN"?"Queued":"Awaiting approval"):
+            string status=pending?(approved || (row.SubmissionMode=="RUN" && row.Task!="handoff" && row.Task!="composition")?"Queued":"Awaiting approval"):
                 row.State=="running"?(row.Progress!=null && (row.Progress.Contains("artifact.verify_saved_text") ||
                     row.Progress.Contains("artifact.verify_derived"))?"Verifying":"Executing"):
                 row.State=="stopping"?"Stopping":row.State=="completed"?(verified?"Verified":"Completed without verification"):
                 row.State=="cancelled"?"Cancelled":row.State=="interrupted"?"Interrupted":"Failed";
             if(receipt!=null && receipt.outcome=="partial")status="Partial";
             if(row.Verification=="unknown")status+=" · effect unknown";
+            if(cancelledEffectVerified)status+=" · effect verified";
             DateTime submitted;
             string time=DateTime.TryParseExact(row.Id.Substring(0,17),"yyyyMMddHHmmssfff",
                 System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal |
                 System.Globalization.DateTimeStyles.AdjustToUniversal,out submitted)?submitted.ToLocalTime().ToString("dd MMM HH:mm"):"";
-            string evidence=verified?"Independent verification recorded.":pending?"Awaiting execution. No result yet.":
+            string evidence=verified || cancelledEffectVerified?"Independent verification recorded.":pending?"Awaiting execution. No result yet.":
                 row.State=="running" || row.State=="stopping"?"No terminal result yet.":"No independent result available.";
             if(receipt!=null && receipt.handoff!=null){
                 var result=receipt.handoff;
@@ -664,6 +769,11 @@ namespace ReflexCore.Control
                 item.Report=link!=null && FolderWorkflow.MatchesReport(link.report,row.Receipt);
                 item.Continue=FolderWorkflow.CanContinue(row.Receipt,link,item.Report);
             }
+            if(row.Task=="composition" && row.State=="interrupted"){
+                string summary=queue.InterruptedOutputSummary(id);
+                item.Evidence=summary??"No verified file check at restart. Check the destination before starting again.";
+                if(summary!=null)item.Status="Interrupted · review files";
+            }
             if(row.Task=="rename" && row.State=="interrupted"){
                 int? confirmed=ExtensionRename.ConfirmedCount(id);
                 item.Evidence=confirmed.HasValue?confirmed.Value+" changes confirmed by the rename journal.":"Completion count unavailable.";
@@ -674,16 +784,29 @@ namespace ReflexCore.Control
         string StudioQueueCommand(string id,string command)
         {
             if(command=="approve"){
+                if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
                 try {
+                    var check=queue.ReviewHandoff(id);
+                    if(check!=null){
+                        string review="Check this folder and create a new report?"+Environment.NewLine+Environment.NewLine+
+                            "Folder: "+check.Folder+Environment.NewLine+"Checklist: "+check.Checklist+Environment.NewLine+
+                            "Report: "+check.Report+Environment.NewLine+"Checklist SHA-256: "+check.ChecklistSha256;
+                        if(MessageBox.Show(DialogOwner,review,"Approve folder check",MessageBoxButtons.OKCancel,
+                            MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return "Approval cancelled.";
+                        if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
+                        return queue.ApproveHandoff(id,check)?"Approved this folder check.":"The check changed. Review it again.";
+                    }
                     var reviewed=queue.ReviewComposition(id);
                     if(reviewed!=null){
                         if(MessageBox.Show(DialogOwner,CompositionReview(reviewed),"Approve composition",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)
                             return "Approval cancelled.";
+                        if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
                         return queue.ApproveComposition(id,reviewed)?"Approved this composition.":"Request changed. Review it again.";
                     }
+                    return queue.Request(id,command)?"Request sent to the task supervisor.":
+                        "This request is unavailable or changed. Cancel an outdated request and submit it again.";
                 }catch(IOException){return "Request unavailable or already approved.";}
                  catch(UnauthorizedAccessException){return "Request unavailable or already approved.";}
-                return queue.Request(id,command)?"Request sent to the task supervisor.":"The task status has changed.";
             }
             if(command=="cancel")return queue.Request(id,command)?"Cancellation requested.":"The task status has changed.";
             if(command=="report" || command=="continue"){
@@ -703,16 +826,44 @@ namespace ReflexCore.Control
             return "Unsupported queue command.";
         }
 
+        sealed class TrayReport
+        {
+            public string schema {get;set;}
+            public string owner {get;set;}
+            public string state {get;set;}
+            public int? pending {get;set;}
+            public string issue {get;set;}
+            public string last_issue {get;set;}
+            public string last_issue_at {get;set;}
+            public string status_delay_at {get;set;}
+        }
+
         void UpdateStatus()
         {
+            var tray=fixtureQueue?null:SupervisorEndpoint.Resolve(root,SupervisorRole.Tray);
+            supervisorReady=fixtureQueue || tray!=null;
             try
             {
-                var path=Path.Combine(root,"data","bridge","status.json");string state="offline",jobs="?";
-                if(File.Exists(path)){string s=File.ReadAllText(path);var m=Regex.Match(s,"\\\"state\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");if(m.Success)state=m.Groups[1].Value;var p=Regex.Match(s,"\\\"pending\\\"\\s*:\\s*(\\d+)");if(p.Success)jobs=p.Groups[1].Value;}
-                bridgeText.Text="BRIDGE: "+state.ToUpperInvariant()+"       PENDING: "+jobs+"       STOP: Ctrl+Alt+P";
+                var path=Path.Combine(root,"data","bridge","status.json");string state="waiting for status",jobs="?";
+                if(tray!=null && File.Exists(path)){
+                    try{
+                        TrayReport report=null;
+                        using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))
+                        using(var reader=new StreamReader(file)){
+                            if(file.Length<=2048)report=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=2048,RecursionLimit=4}.Deserialize<TrayReport>(reader.ReadToEnd());
+                        }
+                        if(report!=null && report.schema=="reflexcore.bridge.v1" && report.owner==tray.Generation.ToString("N")){
+                            if(Regex.IsMatch(report.state??"",@"\A(ready|running|stopping|stopped|completed|failed|error)\z"))state=report.state;
+                            if(report.pending>=0)jobs=report.pending.ToString();
+                            if(studio!=null)studio.ObserveTrayReport(report.owner,report.issue,report.last_issue,report.last_issue_at,report.status_delay_at);
+                        }
+                    }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}catch(InvalidOperationException){}
+                }
+                bridgeText.Text=supervisorReady?"BRIDGE: "+state.ToUpperInvariant()+"       PENDING: "+jobs:
+                    "TASK SUPERVISOR UNAVAILABLE FOR THIS INSTALLATION";
                 serverStatus=File.Exists(Path.Combine(root,"data","bridge","citadel-server.json"))?File.ReadAllText(Path.Combine(root,"data","bridge","citadel-server.json")):"";
-                serverText.Text="CITADEL SERVER: "+(serverStatus.Contains("\"running\"")?"RUNNING  127.0.0.1:39771":"STOPPED");
-                modelText.Text="API KEY: "+(File.Exists(Path.Combine(root,"data","secrets","openai_key.dpapi"))?"CONFIGURED / DPAPI":"NOT CONFIGURED / LOCAL MODE");
+                serverText.Text=serverStatus.Contains("\"running\"")?"Running on 127.0.0.1:39771":"Server stopped";
+                modelText.Text=File.Exists(Path.Combine(root,"data","secrets","openai_key.dpapi"))?"API key configured":"API key not configured";
             }catch{}
         }
         string PowerShellExe(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe");}
@@ -960,7 +1111,7 @@ namespace ReflexCore.Control
         {
             string path=Path.Combine(root,"tools",file);
             if(!File.Exists(path))throw new IOException("The selected offline tool is unavailable.");
-            bool unique=arguments=="" && (file=="ReflexCore-ReflexVision.ps1" || file=="ReflexCore-CS16Lobby.ps1" || file=="ReflexCore-SharedControl.ps1");
+            bool unique=file=="ReflexCore-SharedControl.ps1" || (arguments=="" && (file=="ReflexCore-ReflexVision.ps1" || file=="ReflexCore-CS16Lobby.ps1"));
             if(unique){lock(openingWindows){if(!openingWindows.Add(file))return;}}
             var settings=new ProcessStartInfo {
                 FileName=PowerShellExe(),
@@ -1010,10 +1161,15 @@ namespace ReflexCore.Control
         }
         void OpenGameTool(string operation)
         {
+            if(operation!=null && System.Text.RegularExpressions.Regex.IsMatch(operation,
+                @"\Alab:[a-f0-9]{32}\.[a-f0-9]{32}\.[a-f0-9]{64}\z"))
+            {
+                OpenOfflineTool("ReflexCore-SharedControl.ps1","-PracticeBinding "+operation.Substring(4));
+                return;
+            }
             switch(operation)
             {
                 case "lobby": OpenOfflineTool("ReflexCore-CS16Lobby.ps1",""); break;
-                case "lab": OpenOfflineTool("ReflexCore-SharedControl.ps1",""); break;
                 case "vision": OpenOfflineTool("ReflexCore-ReflexVision.ps1",""); break;
                 case "close-vision": OpenOfflineTool("ReflexCore-ReflexVision.ps1","-Action Stop"); break;
                 case "practice": OpenOfflineTool("ReflexCore-CS16Practice.ps1",""); break;
@@ -1033,14 +1189,16 @@ namespace ReflexCore.Control
             if(chrome.Length>0)Process.Start(chrome,"http://127.0.0.1:39771/");
             else Process.Start("http://127.0.0.1:39771/");
         }
-        void WriteControl(string code)
+        bool HasSupervisor()
         {
-            if(code=="stop"){
-                string runtimeDir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ReflexCore","runtime");
-                Directory.CreateDirectory(runtimeDir);
-                File.WriteAllText(Path.Combine(runtimeDir,"vision-stop.signal"),DateTime.UtcNow.ToString("o"));
-            }
-            var dir=Path.Combine(root,"data","bridge");Directory.CreateDirectory(dir);File.WriteAllText(Path.Combine(dir,"control.txt"),code);
+            return fixtureQueue || SupervisorEndpoint.Resolve(root,SupervisorRole.Tray)!=null;
+        }
+        void StopOwnedTask()
+        {
+            if(fixtureQueue)return;
+            var owner=SupervisorEndpoint.Resolve(root,SupervisorRole.Tray);
+            if(owner==null || !owner.Request(SupervisorCommand.Stop))
+                MessageBox.Show(DialogOwner,"This installation's task supervisor is unavailable.", "ReflexCore Studio");
         }
         void PreviewFolderRequest(string request)
         {
@@ -1159,6 +1317,7 @@ namespace ReflexCore.Control
                 try{
                     if(folder.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                     string checklist;
+                    string modelChecklistDigest=null;
                     if(draft!=null){
                         using(var saveList=new System.Windows.Forms.SaveFileDialog { Title="Save the checklist draft",
                             Filter="JSON checklist|*.json",FileName="handoff-checklist.json",OverwritePrompt=false }){
@@ -1166,15 +1325,15 @@ namespace ReflexCore.Control
                             checklist=saveList.FileName;
                             if(File.Exists(checklist)){MessageBox.Show(DialogOwner,"Choose a new checklist filename.");return;}
                         }
-                        if(!CreateHandoffChecklist(checklist,draft))return;
+                        if(!CreateHandoffChecklist(checklist,draft,destination==null?folder.SelectedPath:null,out modelChecklistDigest))return;
                     }else{
                         if(list.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                         checklist=list.FileName;
-                        if(!File.Exists(checklist) && !CreateHandoffChecklist(checklist,null))return;
+                        if(!File.Exists(checklist) && !CreateHandoffChecklist(checklist,null,folder.SelectedPath,out modelChecklistDigest))return;
                     }
                     if(output.ShowDialog(DialogOwner)!=DialogResult.OK)return;
                     if(File.Exists(output.FileName)){MessageBox.Show(DialogOwner,"Choose a new report filename. This file already exists.");return;}
-                    string digest=null;
+                    string digest=modelChecklistDigest;
                     if(destination!=null){
                         using(var input=File.Open(checklist,FileMode.Open,FileAccess.Read,FileShare.Read))
                         using(var sha=SHA256.Create()){
@@ -1185,14 +1344,16 @@ namespace ReflexCore.Control
                     queue.SubmitFolderCheck(new ReflexCore.Bridge.FolderResultLink {
                         folder=folder.SelectedPath,checklist=checklist,report=output.FileName,
                         checklist_sha256=digest,old_extension=source,new_extension=destination
-                    });
+                    },modelChecklistDigest==null);
                     refreshQueue();
                 }catch(IOException){MessageBox.Show(DialogOwner,"Could not save the checklist or submit the task.");}
                  catch(UnauthorizedAccessException){MessageBox.Show(DialogOwner,"Access was denied. Choose a writable location.");}
             }
         }
-        bool CreateHandoffChecklist(string path,string[] initialEntries)
+        bool CreateHandoffChecklist(string path,string[] initialEntries,string selectedFolder,out string modelChecklistDigest)
         {
+            modelChecklistDigest=null;
+            bool suggested=false;
             using(var form=new Form{Text="Create handoff checklist",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(560,460),
                 BackColor=BackColor,ForeColor=ForeColor,MinimizeBox=false,MaximizeBox=false}){
                 var hint=new Label{Dock=DockStyle.Top,Height=46,Text="Enter one relative file path per line. For a checksum, append | followed by the SHA-256 value."};
@@ -1223,7 +1384,52 @@ namespace ReflexCore.Control
                     entries.Focus();
                 };
                 form.Controls.Add(entries); form.Controls.Add(save); form.Controls.Add(hint);
-                form.Controls.Add(status); form.Controls.Add(draftButton); form.Controls.Add(description); form.Controls.Add(prompt);
+                form.Controls.Add(status); form.Controls.Add(draftButton);
+                if(selectedFolder!=null) {
+                    var suggest=new Button{Dock=DockStyle.Top,Height=32,Text="Suggest files with local model"};
+                    CancellationTokenSource pending=null;
+                    suggest.Click+=async delegate {
+                        if(pending!=null){pending.Cancel();return;}
+                        string request=description.Text.Trim();
+                        if(request.Length==0 || Encoding.UTF8.GetByteCount(request)>768) {
+                            status.Text="Describe the files you need in a short request.";
+                            return;
+                        }
+                        if(!String.IsNullOrWhiteSpace(entries.Text) &&
+                            MessageBox.Show(form,"Replace the draft entries if the model returns a suggestion?",
+                                "Suggest handoff files",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+                        var source=new CancellationTokenSource();
+                        pending=source;
+                        description.ReadOnly=entries.ReadOnly=true;
+                        save.Enabled=draftButton.Enabled=false;
+                        suggest.Text="Cancel suggestion";
+                        status.Text="Asking Ollama on this PC. Only your request and the filenames are sent.";
+                        try {
+                            var result=await Task.Run(()=>SuggestHandoffFiles(selectedFolder,request,source.Token));
+                            if(form.IsDisposed)return;
+                            if(source.IsCancellationRequested)status.Text="Suggestion cancelled.";
+                            else if(result==null)status.Text="No suggestion. Check Ollama and choose a folder with up to 16 files, or enter filenames.";
+                            else if(result.Failure!=null)status.Text=result.Failure;
+                            else {
+                                entries.Lines=result.files;
+                                suggested=true;
+                                status.Text="Review these choices against your request before saving. Model: "+result.model+".";
+                                entries.Focus();
+                            }
+                        } finally {
+                            pending=null;
+                            source.Dispose();
+                            if(!form.IsDisposed) {
+                                description.ReadOnly=entries.ReadOnly=false;
+                                save.Enabled=draftButton.Enabled=true;
+                                suggest.Text="Suggest files with local model";
+                            }
+                        }
+                    };
+                    form.FormClosing+=delegate { if(pending!=null)pending.Cancel(); };
+                    form.Controls.Add(suggest);
+                }
+                form.Controls.Add(description); form.Controls.Add(prompt);
                 if(form.ShowDialog(DialogOwner)!=DialogResult.OK)return false;
                 var files=new System.Collections.Generic.List<object>();
                 foreach(var line in entries.Lines.Where(l=>!String.IsNullOrWhiteSpace(l))){
@@ -1235,9 +1441,403 @@ namespace ReflexCore.Control
                 if(files.Count==0 || files.Count>1024){MessageBox.Show(DialogOwner,"Enter between 1 and 1,024 files.");return false;}
                 var json=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(
                     new {schema="reflexcore.handoff.checklist.v1",name=Path.GetFileNameWithoutExtension(path),files});
-                using(var writer=new StreamWriter(new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))){writer.Write(json);}
+                byte[] saved=new UTF8Encoding(false).GetBytes(json);
+                using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                    stream.Write(saved,0,saved.Length);
+                    stream.Flush();
+                }
+                if(suggested) {
+                    using(var sha=SHA256.Create())modelChecklistDigest=BitConverter.ToString(sha.ComputeHash(saved)).Replace("-","");
+                }
                 return true;
             }
+        }
+        sealed class HandoffSuggestion
+        {
+            public string schema { get; set; }
+            public string model { get; set; }
+            public string[] files { get; set; }
+            public string Failure { get; set; }
+        }
+
+        internal static bool IsFileIndexEnabled(bool fixture, string disabled)
+        {
+            return !fixture && disabled != "1";
+        }
+
+        const int FileIndexResponseLimit = 8 * 1024 * 1024;
+        const int FileIndexDiagnosticLimit = 1024;
+        const int FileIndexRequestLimit = 64 * 1024;
+        static readonly Encoding FileSearchUtf8 = new UTF8Encoding(false, true);
+        readonly object fileSearchOwner = new object();
+        readonly Stopwatch fileSearchIdle = new Stopwatch();
+        Process fileSearchWorker;
+        Task<string> fileSearchDiagnostics;
+        bool fileSearchClosed, fileSearchRetiring;
+
+        ProcessStartInfo FileIndexStart(string command)
+        {
+            return new ProcessStartInfo(Path.Combine(root,"target","release","reflexcore.exe"),"files "+command)
+            {
+                WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
+                RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8,
+                StandardErrorEncoding=Encoding.UTF8
+            };
+        }
+
+        static void ObserveFileSearchFault(Task work)
+        {
+            // After a timeout, retirement may close a pipe before its reader returns.
+            work.ContinueWith(fault=>GC.KeepAlive(fault.Exception), CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        string RunFileSearch(byte[] input, CancellationToken cancel, IProgress<string> progress)
+        {
+            Process worker;
+            Task<string> diagnostics;
+            lock(fileSearchOwner)
+            {
+                if(fileSearchClosed)throw new IOException("The file search worker is closed.");
+                cancel.ThrowIfCancellationRequested();
+                // Replace a worker near its own idle deadline before starting a request.
+                if(fileSearchWorker!=null && (fileSearchRetiring || fileSearchWorker.HasExited || fileSearchIdle.Elapsed.TotalSeconds>=25))
+                    RetireFileSearchWorker(fileSearchWorker);
+                if(fileSearchWorker==null)
+                {
+                    fileSearchWorker=Process.Start(FileIndexStart("search-session"));
+                    if(fileSearchWorker==null)throw new InvalidOperationException("The file search worker could not start.");
+                    try
+                    {
+                        fileSearchDiagnostics=ReadIndexProgress(fileSearchWorker.StandardError,null);
+                        ObserveFileSearchFault(fileSearchDiagnostics);
+                    }
+                    catch{RetireFileSearchWorker(fileSearchWorker);throw;}
+                }
+                worker=fileSearchWorker;
+                diagnostics=fileSearchDiagnostics;
+            }
+
+            bool reusable=false;
+            using(var request=CancellationTokenSource.CreateLinkedTokenSource(cancel))
+            {
+                try
+                {
+                    var token=request.Token;
+                    var exchange=Task.Run(()=>ExchangeFileSearch(worker,input,token,progress),token);
+                    ObserveFileSearchFault(exchange);
+                    if(Task.WaitAny(new Task[]{exchange},20000,cancel)<0)
+                        throw new IOException("The file search worker exceeded its time limit.");
+                    var reply=exchange.GetAwaiter().GetResult();
+                    cancel.ThrowIfCancellationRequested();
+                    lock(fileSearchOwner)
+                    {
+                        if(fileSearchClosed || fileSearchWorker!=worker)
+                            throw new IOException("The file search worker closed during a request.");
+                        fileSearchIdle.Restart();
+                        reusable=true;
+                    }
+                    if(reply.Item1==(byte)'E')throw new IOException(reply.Item2);
+                    return reply.Item2;
+                }
+                catch(EndOfStreamException closed)
+                {
+                    // A fatal native timeout can interrupt a frame. Retain the
+                    // terminating child's bounded diagnosis, when available.
+                    cancel.ThrowIfCancellationRequested();
+                    if(Task.WaitAny(new Task[]{diagnostics},250,cancel)>=0 &&
+                        diagnostics.Status==TaskStatus.RanToCompletion && !String.IsNullOrWhiteSpace(diagnostics.Result))
+                        throw new IOException(diagnostics.Result,closed);
+                    throw;
+                }
+                finally
+                {
+                    if(!reusable)
+                    {
+                        request.Cancel();
+                        lock(fileSearchOwner)RetireFileSearchWorker(worker);
+                    }
+                }
+            }
+        }
+
+        static Tuple<byte,string> ExchangeFileSearch(Process worker, byte[] input, CancellationToken cancel, IProgress<string> progress)
+        {
+            // The workspace's query slot admits one request at a time.
+            cancel.ThrowIfCancellationRequested();
+            using(var writer=new BinaryWriter(worker.StandardInput.BaseStream,FileSearchUtf8,true))
+            {
+                writer.Write((uint)input.Length);
+                writer.Write(input);
+                writer.Flush();
+            }
+            using(var reader=new BinaryReader(worker.StandardOutput.BaseStream,FileSearchUtf8,true))
+            {
+                bool sawPreview=false;
+                while(true)
+                {
+                    byte tag=reader.ReadByte();
+                    uint length=reader.ReadUInt32();
+                    if(tag!=(byte)'P' && tag!=(byte)'F' && tag!=(byte)'E' ||
+                        tag==(byte)'P' && sawPreview || length==0 ||
+                        length>(tag==(byte)'E' ? FileIndexDiagnosticLimit : FileIndexResponseLimit))
+                        throw new InvalidDataException("The file search worker returned an invalid frame.");
+                    byte[] data=reader.ReadBytes((int)length);
+                    if(data.Length!=length)throw new EndOfStreamException("The file search worker closed its response.");
+                    string message=FileSearchUtf8.GetString(data);
+                    cancel.ThrowIfCancellationRequested();
+                    if(tag!=(byte)'P')return Tuple.Create(tag,message);
+                    sawPreview=true;
+                    if(progress!=null)progress.Report(message);
+                }
+            }
+        }
+
+        void RetireFileSearchWorker(Process worker)
+        {
+            if(worker==null || worker!=fileSearchWorker)return;
+            fileSearchRetiring=true;
+            if(!worker.HasExited)
+            {
+                try{worker.Kill();}
+                catch(InvalidOperationException){if(!worker.HasExited)throw;}
+                catch(System.ComponentModel.Win32Exception){if(!worker.HasExited)throw;}
+                if(!worker.WaitForExit(2000))throw new IOException("The file search worker did not stop.");
+            }
+            fileSearchWorker=null;
+            fileSearchDiagnostics=null;
+            fileSearchRetiring=false;
+            fileSearchIdle.Reset();
+            using(worker)
+            {
+                worker.StandardInput.BaseStream.Dispose();
+                worker.StandardOutput.BaseStream.Dispose();
+                worker.StandardError.BaseStream.Dispose();
+            }
+        }
+
+        void CloseFileSearch()
+        {
+            lock(fileSearchOwner)
+            {
+                fileSearchClosed=true;
+                RetireFileSearchWorker(fileSearchWorker);
+            }
+        }
+
+        static async Task<string> ReadIndexResponse(StreamReader stream)
+        {
+            var result = new StringBuilder();
+            var buffer = new char[4096];
+            int count;
+            while((count=await stream.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0)
+            {
+                if(result.Length > FileIndexResponseLimit-count)
+                    throw new InvalidDataException("The file index response exceeded the size limit.");
+                result.Append(buffer,0,count);
+            }
+            return result.ToString();
+        }
+
+        static async Task<string> ReadIndexProgress(StreamReader stream, IProgress<string> progress)
+        {
+            var line = new StringBuilder();
+            var buffer = new char[4096];
+            bool discarded = false;
+            string message = null;
+            int count;
+            while((count=await stream.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0)
+            {
+                for(int start=0; start<count; )
+                {
+                    int end = Array.IndexOf(buffer,'\n',start,count-start);
+                    int length = (end<0 ? count : end)-start;
+                    if(!discarded && line.Length > FileIndexDiagnosticLimit-length)
+                    {
+                        line.Clear();
+                        discarded = true;
+                    }
+                    if(!discarded)line.Append(buffer,start,length);
+                    if(end<0)break;
+                    if(!discarded)AcceptIndexProgress(line,progress,ref message);
+                    line.Clear();
+                    discarded = false;
+                    start = end+1;
+                }
+            }
+            if(!discarded)AcceptIndexProgress(line,progress,ref message);
+            return message;
+        }
+
+        static void AcceptIndexProgress(StringBuilder line, IProgress<string> progress, ref string message)
+        {
+            if(line.Length>0 && line[line.Length-1]=='\r')line.Length--;
+            if(line.Length==0)return;
+            if(line[0]=='{')
+            {
+                if(progress!=null)progress.Report(line.ToString());
+            }
+            else if(line.Length<=FileIndexDiagnosticLimit)
+            {
+                string text = line.ToString();
+                if(!String.IsNullOrWhiteSpace(text))message = text;
+            }
+        }
+
+        string RunFileIndex(string command, string request, CancellationToken cancel, IProgress<string> progress)
+        {
+            switch(command)
+            {
+                case "scan": case "search": case "search-preview": case "scopes": case "storage": case "remove": case "inspect":
+                case "agent-scopes": case "agent-search": case "agent-largest-log": case "agent-reveal":
+                case "content": case "delta":
+                case "monitor": case "watch": break;
+                default: throw new ArgumentException("Unsupported file index command.");
+            }
+            bool watching = command=="watch";
+            cancel.ThrowIfCancellationRequested();
+            if(command=="search-preview")
+            {
+                byte[] query=FileSearchUtf8.GetBytes(request);
+                if(query.Length>FileIndexRequestLimit)throw new ArgumentException("The file index request exceeded the size limit.");
+                return RunFileSearch(query,cancel,progress);
+            }
+            byte[] input = Encoding.UTF8.GetBytes(request+"\n");
+            if(input.Length>FileIndexRequestLimit)throw new ArgumentException("The file index request exceeded the size limit.");
+            using(var child=Process.Start(FileIndexStart(command)))
+            {
+                if(child==null)throw new InvalidOperationException("The file index worker could not start.");
+                var output=ReadIndexResponse(child.StandardOutput);
+                var errors=ReadIndexProgress(child.StandardError,progress);
+                var pipe=child.StandardInput.BaseStream;
+                using(cancel.Register(() => { try { pipe.Close(); } catch(IOException){} catch(ObjectDisposedException){} }))
+                {
+                    try { pipe.Write(input,0,input.Length); pipe.Flush(); }
+                    catch(IOException) { if(!cancel.IsCancellationRequested)throw; }
+                    catch(ObjectDisposedException) { if(!cancel.IsCancellationRequested)throw; }
+                    var timeout=Stopwatch.StartNew();
+                    long sampleAt=0, lastSampleMs=0, lastCpuMs=0;
+                    bool complete=false;
+                    while(!(complete=child.WaitForExit(watching ? 1000 : 100)))
+                    {
+                        if(cancel.IsCancellationRequested || !watching && timeout.Elapsed.TotalSeconds >= (command=="scan" ? 1800 : 20))
+                            break;
+                        long now=timeout.ElapsedMilliseconds;
+                        if(watching && progress!=null && now>=sampleAt)
+                        {
+                            sampleAt=now+10000;
+                            try
+                            {
+                                child.Refresh();
+                                long cpu=(long)child.TotalProcessorTime.TotalMilliseconds;
+                                string percent=lastSampleMs==0 ? "null" :
+                                    (100d*(cpu-lastCpuMs)/(now-lastSampleMs)).ToString("F4",CultureInfo.InvariantCulture);
+                                progress.Report(String.Format(CultureInfo.InvariantCulture,
+                                    "{{\"phase\":\"worker_metrics\",\"worker_cpu_ms\":{0},\"worker_cpu_percent\":{1},\"worker_ram_bytes\":{2}}}",
+                                    cpu,percent,child.WorkingSet64));
+                                lastSampleMs=now;
+                                lastCpuMs=cpu;
+                            }
+                            catch(InvalidOperationException) { }
+                            catch(System.ComponentModel.Win32Exception) { }
+                        }
+                    }
+                    if(!complete)
+                    {
+                        try { pipe.Close(); } catch(IOException) { } catch(ObjectDisposedException) { }
+                        if(!child.WaitForExit(3000))
+                        {
+                            try { child.Kill(); } catch(InvalidOperationException) { if(!child.HasExited)throw; }
+                            if(!child.WaitForExit(2000))
+                                throw new IOException("The file index worker did not stop.");
+                        }
+                        cancel.ThrowIfCancellationRequested();
+                        throw new IOException("The file index worker exceeded its time limit.");
+                    }
+                }
+                cancel.ThrowIfCancellationRequested();
+                if(!Task.WaitAll(new Task[]{output,errors},2000))
+                    throw new IOException("The file index worker did not close its response.");
+                if(child.ExitCode!=0)
+                    throw new IOException(errors.Result ?? "The file index worker returned an error.");
+                return output.Result;
+            }
+        }
+
+        T RunFolderModel<T>(string command,string folder,string brief,CancellationToken cancel,
+            Func<JavaScriptSerializer,string,string,T> read,Func<string,T> failure,
+            IProgress<ReflexCore.Studio.FolderInspectionStage> progress=null) where T:class
+        {
+            try {
+                string model="qwen3-vl:2b-instruct";
+                string settings=Path.Combine(root,"data","settings","ollama-local.json");
+                var json=new JavaScriptSerializer {MaxJsonLength=16384,RecursionLimit=12};
+                if(File.Exists(settings) && new FileInfo(settings).Length<=16384) {
+                    var config=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(File.ReadAllText(settings));
+                    object value;
+                    if(config!=null && config.TryGetValue("model",out value) && value is string &&
+                        Regex.IsMatch((string)value,@"\A[A-Za-z0-9_.:/-]{1,128}\z"))model=(string)value;
+                }
+                string error;
+                string result = ReflexCore.Studio.FolderWorker.Request(root, command,
+                    json.Serialize(new {folder,brief,model}), cancel, progress, out error);
+                if (cancel.IsCancellationRequested) return null;
+                if (error != null) return failure(error);
+                return result == null ? null : read(json, model, result);
+            } catch(IOException) { return null; }
+              catch(UnauthorizedAccessException) { return null; }
+              catch(System.ComponentModel.Win32Exception) { return null; }
+              catch(InvalidOperationException) { return null; }
+              catch(ArgumentException) { return null; }
+              catch(AggregateException) { return null; }
+        }
+        HandoffSuggestion SuggestHandoffFiles(string folder,string brief,CancellationToken cancel)
+        {
+            return RunFolderModel("handoff --suggest-checklist",folder,brief,cancel,(json,model,output)=>{
+                var proposal=json.Deserialize<HandoffSuggestion>(output);
+                if(proposal==null || proposal.schema!="reflexcore.handoff.suggestion.v1" || proposal.model!=model ||
+                    proposal.files==null || proposal.files.Length==0 || proposal.files.Length>16 ||
+                    proposal.files.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=proposal.files.Length ||
+                    proposal.files.Any(name=>String.IsNullOrWhiteSpace(name) || name.Length>80 ||
+                        name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || name=="." || name==".."))return null;
+                return proposal;
+            },error=>error=="Error: \"provider admission deferred under measured host pressure\"" ?
+                new HandoffSuggestion {Failure="Available memory is too low for the model. Enter filenames or retry after freeing memory."} : null);
+        }
+
+        string InspectFolder(string folder,string brief,CancellationToken cancel,
+            IProgress<ReflexCore.Studio.FolderInspectionStage> progress)
+        {
+            return RunFolderModel("handoff --inspect-folder",folder,brief,cancel,
+                (json,model,output)=>ReflexCore.Studio.FolderInspectionResult.Display(output,model) ??
+                    "Inspection failed. The runtime returned an invalid verification receipt.",
+                error=>{
+                    if(error.Contains("unsupported folder inspection") || error.Contains("unsupported or ambiguous folder inspection"))
+                        return "Unsupported or ambiguous request. Describe an inspection for empty files, exact duplicates or the largest files.";
+                    if(error.Contains("inapplicable folder skill") || error.Contains("invalid folder tool plan"))
+                        return "Inspection incomplete. The model chose a skill outside the interpreted objective.";
+                    if(error.Contains("one MiB"))
+                        return "Inspection incomplete. Files of the same size exceed the 1 MiB content comparison limit.";
+                    if(error.Contains("deferred under measured host pressure"))
+                        return "Local model unavailable because the available memory is too low.";
+                    if(error.Contains("smaller handoff folder") || error.Contains("sixteen files"))
+                        return "Inspection incomplete. Choose a folder with at most 16 regular files and 128 direct entries.";
+                    if(error.Contains("no files to suggest"))
+                        return "Inspection incomplete. The selected folder has no regular files to inspect.";
+                    if(error.Contains("multiple hard links"))
+                        return "Inspection incomplete. Files with multiple hard links are outside this inspection.";
+                    if(error.Contains("folder changed") || error.Contains("file changed") || error.Contains("inventory changed"))
+                        return "Inspection incomplete. The folder changed before verification finished.";
+                    if(error.Contains("inspection stopped") || error.Contains("local model request stopped"))
+                        return "Inspection cancelled.";
+                    if(error.Contains("local model request timed out") || error.Contains("local model completion unconfirmed"))
+                        return "Inspection incomplete. The local model did not return a confirmed result. Check Models.";
+                    if(error.Contains("local model identity unavailable") || error.Contains("local model reply unavailable"))
+                        return "Local model unavailable. Check Ollama and the selected model in Models.";
+                    if(error.Contains("incomplete folder inspection"))
+                        return "Inspection incomplete. A required result could not be verified.";
+                    return "Inspection failed. Check the local model in Models and verify access to the selected folder.";
+                },progress);
         }
         void RunTask(string task)
         {
@@ -1337,5 +1937,10 @@ namespace ReflexCore.Control
             keyInput.Clear();UpdateStatus();MessageBox.Show("Local API key file deleted.","ReflexCore");
         }
         protected override void OnFormClosed(FormClosedEventArgs e){timer.Stop();timer.Dispose();base.OnFormClosed(e);}
+        protected override void Dispose(bool disposing)
+        {
+            try{if(disposing)CloseFileSearch();}
+            finally{base.Dispose(disposing);}
+        }
     }
 }

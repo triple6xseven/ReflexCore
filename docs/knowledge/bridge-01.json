@@ -38,6 +38,193 @@
       "validated": "2026-12-03"
     },
     {
+      "id": "mcp-exact-reader-drift-01",
+      "component": "bridge",
+      "topic": "mcp-exact-task-identity",
+      "kind": "contract",
+      "statement": "Compare queue readers in the registered launcher and the approved checkout before validating a new process. Verify direct lookup of a known ID outside the recent history page.",
+      "rationale": "An older launcher completed the protocol handshake but missed the 101st request. Its current readers passed the same disposable check. Only compare reviewed reader files across trusted local roots. Preserve provider configuration and project registrations.",
+      "reference": "docs/MCP.md",
+      "commit": "815b6d66e0053102824a7ee7b5bcf3d659c87dab",
+      "dependencies": [
+        "tasks/Test-Handoff.ps1",
+        "tools/ReflexCore-Queue.cs",
+        "tools/ReflexCore-Mcp.cs",
+        "tools/ReflexCore-Mcp.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "windows-preview-asset-pins-01",
+      "component": "bridge",
+      "topic": "windows-preview-qualification",
+      "kind": "contract",
+      "statement": "Verify all eight external package files against the pinned sizes and hashes. The .NET installer also needs a valid Microsoft signature. Verify the staged inputs before archive creation.",
+      "rationale": "The ZXC builder inherits VRM metadata from a template. A matching license label cannot establish the provenance of separate artwork. Record the distribution terms before a future release. Offline inspection does not qualify installation.",
+      "reference": "docs/COMPANION-ASSET-LICENSE.md",
+      "commit": "815b6d66e0053102824a7ee7b5bcf3d659c87dab",
+      "dependencies": [
+        "tools/ReflexCore-ReleaseInputs.ps1",
+        "packaging/Build-WindowsRelease.ps1",
+        "tasks/Test-ReleaseInputs.ps1",
+        "examples/build_companion_zxc.py"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14"
+    },
+    {
+      "id": "cs16-account-protection-01",
+      "component": "bridge",
+      "topic": "cs16-account-protection",
+      "kind": "contract",
+      "statement": "Routine CS development uses owned isolated fixtures with technical verification and server authorization. Personal Steam account sessions and purchase verification are outside ReflexCore.",
+      "rationale": "An isolated Valve HLDS fixture can verify bots without a graphical client. Community bots use server administrator authority, independent of visibility or VAC. Human-player F9 uses a separate practice permission. Preserve Valve authentication and anti-cheat.",
+      "reference": "docs/CS16-INTEGRATION-DEPENDENCIES.md",
+      "commit": "1d217f2445494d8af9c1a6864e8811043b2420d9",
+      "dependencies": ["AGENTS.md", "docs/CS16-INTEGRATION-DEPENDENCIES.md", "tools/ReflexCore-CS16Lobby.ps1"],
+      "created": "2026-12-06",
+      "validated": "2026-12-06"
+    },
+    {
+      "id": "windows-single-active-installation-01",
+      "component": "bridge",
+      "topic": "windows-single-active-installation",
+      "kind": "contract",
+      "statement": "One canonical deployment owns Desktop, startup, tray and MCP registrations. Isolated build fixtures and private rollback have no active product registration.",
+      "rationale": "An explicit operator policy makes independent readback of both launchers, live component identities and compatible game integration part of every qualified update.",
+      "reference": "docs/WINDOWS-DOWNLOADS.md",
+      "commit": "bacd0a0e87ca6ab52f55a70a53bb19a98980ecb0",
+      "dependencies": ["docs/WINDOWS-DOWNLOADS.md", "docs/TIP-TOP.md", "tools/ReflexCore-Supervisor.cs"],
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
+      "id": "windows-single-active-installation-02",
+      "component": "bridge",
+      "topic": "windows-single-active-installation",
+      "kind": "contract",
+      "statement": "After protected exact-head and main CI, promptly deploy qualified runtime and user-facing updates to the single canonical Windows installation. Public packages and releases require an explicit operator request.",
+      "rationale": "Tip-Top records source, local and public identities separately. A verified private rollback protects the previous qualified installation. Documentation-only changes leave the installed components at their verified revisions.",
+      "reference": "docs/WINDOWS-DOWNLOADS.md",
+      "commit": "0058e189d42eae988f7c42ec02617ffc13f25ffc",
+      "dependencies": ["AGENTS.md", "docs/WINDOWS-DOWNLOADS.md", "docs/TIP-TOP.md"],
+      "supersedes": "windows-single-active-installation-01",
+      "created": "2026-12-05",
+      "validated": "2026-12-05"
+    },
+    {
+      "id": "mcp-exact-task-identity-01",
+      "component": "bridge",
+      "topic": "mcp-exact-task-identity",
+      "kind": "contract",
+      "statement": "MCP reads exact queue IDs independently of the Studio projection. Scoped cancellation uses the per-ID decision lock for classification and marker publication.",
+      "rationale": "A Windows stdio fixture located the 101st inert task, refused overlap and contention, and verified the retained receipt. An editor receipt does not convey cancellation authority.",
+      "reference": "docs/MCP.md",
+      "commit": "9cfb7d1d397b72b334970a95cd557b2511880443",
+      "dependencies": ["tools/ReflexCore-Mcp.cs", "tools/ReflexCore-Queue.cs", "tasks/Test-Handoff.ps1"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
+      "id": "bridge-usage-limit-recovery-01",
+      "component": "bridge",
+      "topic": "usage-limit-recovery-observation",
+      "kind": "experiment",
+      "statement": "One operator-reported usage-limit interruption was followed by explicit Tip-Top recovery of the pending PR 72 operation through the native observer.",
+      "rationale": "The resumed pass reused existing exact-head checks and verified the merge and continuation. Tokens, quota, elapsed interruption and session continuity are unknown. This is observational evidence.",
+      "reference": "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md",
+      "commit": "dcf0bb062852f9738c2b216fac97ce388d7e1d5c",
+      "dependencies": ["docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
+      "id": "studio-supervisor-identity-01",
+      "component": "bridge",
+      "topic": "studio-supervisor-identity",
+      "kind": "contract",
+      "statement": "A Studio or tray command addresses one local supervisor role, runtime directory identity, process start and random generation. Session mutexes only exclude duplicate owners.",
+      "rationale": "The two-root Windows fixture rejected copied records and stale targets, while cross-process Stop reached the verified owner. Explicit project-local Emergency Stop remains separate.",
+      "reference": "docs/QUEUE.md",
+      "commit": "0c3ea7baa59dfd5f17fc682717c5f5f2ce7fed35",
+      "dependencies": ["tools/ReflexCore-Supervisor.cs", "tools/ReflexCore-Tray.cs", "tools/ReflexCore-ControlCenter.cs", "tasks/Test-SupervisorIdentity.ps1"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
+      "id": "handoff-long-report-01",
+      "component": "bridge",
+      "topic": "handoff-publication",
+      "kind": "contract",
+      "statement": "For a long local report, construct the extended Windows destination from the validated parent and leaf. Keep the writer handle and the refusal to replace an existing report.",
+      "rationale": "SetFileInformationByHandle rejected ordinary destination names starting at 260 UTF-16 units on the Windows fixture. The same builds could already create the stage. Test both sides of the boundary, object identity, non-BMP names and a competing destination.",
+      "reference": "docs/HANDOFF-FOLDER.md",
+      "commit": "ef3229bb2874e9b0766e1958596f9922fef4ee87",
+      "dependencies": ["src/local_files.rs", "src/handoff/tests.rs"],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "handoff-reviewed-input-01",
+      "component": "bridge",
+      "topic": "handoff-publication",
+      "kind": "contract",
+      "statement": "Publish a closed approval marker by rename. Bind the exact folder check to the queue ID and mode before the worker decodes it. Only a matching report digest and receipt can support a detailed result.",
+      "rationale": "Run next must skip unreviewed work. Windows fixtures rejected a changed proposal and a substituted row with unchanged totals. A delayed approval arriving after 104 cancellations disappeared under submission-based retention, so the queue now retains terminal results by write time.",
+      "reference": "docs/QUEUE.md",
+      "commit": "b357b284ea25413746a9187933b6c00017895bf9",
+      "dependencies": ["src/handoff.rs", "tools/ReflexCore-Queue.cs", "tools/ReflexCore-Tray.cs", "tools/ReflexCore-FolderWorkflow.cs", "tasks/Test-Handoff.ps1", "tasks/Test-Queue.ps1"],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "handoff-publication-identity-01",
+      "component": "bridge",
+      "topic": "handoff-publication",
+      "kind": "contract",
+      "statement": "Handoff holds the stage writer through handle-based publication and two independent identity and byte checks. Failed verification after publication produces an unknown effect.",
+      "rationale": "A verified receipt requires the same Windows file object through both reads. Refuse an occupied destination and never adopt an interrupted stage or a different file carrying identical bytes.",
+      "reference": "docs/HANDOFF-FOLDER.md",
+      "commit": "66fff2ad650d30f04692784c828dab0d1540308e",
+      "dependencies": ["src/handoff.rs", "src/local_files.rs", "src/handoff/tests.rs"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
+      "id": "bridge-usage-attribution-audit-01",
+      "component": "bridge",
+      "topic": "bridge-usage-attribution",
+      "kind": "contract",
+      "statement": "An account allowance snapshot is not per-turn usage. The baseline usage reader can relabel a pre-turn sample with a completion timestamp when a quota notification does not arrive.",
+      "rationale": "RC-AUD-034 separates optional account probes, owned-thread token observations, and essential managed receipts. Scope and exact sample time must remain visible. Establish a default-off gate before adding Studio tracking.",
+      "reference": "tools/Read-DevUsage.ps1",
+      "commit": "ff0af3ee346ed9a3147719f046581f6dfb1bf3f0",
+      "dependencies": ["tools/Read-DevUsage.ps1", "tools/ReflexCore-Mcp.ps1", "tools/ReflexCore-ManagedEvents.ps1"],
+      "created": "2026-12-03",
+      "validated": "2026-12-03"
+    },
+    {
+      "id": "bridge-usage-consent-01",
+      "component": "bridge",
+      "topic": "bridge-usage-attribution",
+      "kind": "contract",
+      "statement": "The updated Bridge defaults to cached status. A Studio opt-in gates explicit account queries and token totals for the current thread and turn. Use allowance receive time separately from the terminal task receipt.",
+      "rationale": "A failed optional request cannot relabel a previous sample. Resume and thread qualification need no allowance request. Recheck the consent epoch before publishing and reject a revoked response. A cached allowance cannot establish account identity or token savings.",
+      "reference": "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md",
+      "commit": "7b77719dbd7b44288a9a72883d4502cbfafd7f71",
+      "dependencies": [
+        "tools/Read-DevUsage.ps1",
+        "tools/ReflexCore-DevUsage.ps1",
+        "tools/ReflexCore-ManagedEvents.ps1",
+        "ui/CodexUsagePreference.cs",
+        "tasks/Test-BridgeUsage.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14",
+      "supersedes": "bridge-usage-attribution-audit-01"
+    },
+    {
       "id": "cs16-adaptive-v2-headroom-04",
       "component": "bridge",
       "topic": "cs16-adaptive-v2-headroom",
@@ -124,7 +311,7 @@
       "topic": "game-ai-engine-sources",
       "kind": "contract",
       "statement": "The pinned gameplay registry records separate visibility, native weapon execution and game effects.",
-      "rationale": "Aura and Recast are design references. YaPB remains the comparator and AMX Mod X supplies the existing API. The matched GoldSrc exposure and the ordinary round verify scoped engine outcomes.",
+      "rationale": "Aura option scheduling and Recast are design references. Delayed local-model advice is bound to the current owner and independently checked effect in the desktop fixture. YaPB remains the comparator and AMX Mod X supplies the existing API for separately verified GoldSrc outcomes.",
       "reference": "docs/GAME-AI-REFERENCES.md",
       "commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
       "dependencies": [
@@ -281,6 +468,25 @@
       "validated": "2026-11-28"
     },
     {
+      "id": "shared-control-selection-01",
+      "component": "bridge",
+      "topic": "shared-control-teardown",
+      "kind": "contract",
+      "statement": "Use one immutable private player selection for legacy Shared Control. Keep the same worker, server, client, window, team and life through observation and dispatch. A process name or a foreground check alone is not consent.",
+      "rationale": "Two hidden windows deliberately shared one process and thread. A switch during validation was refused. Stale state, a changed session and Stop invalidate the tool. A Windows focus sample cannot make operating system input atomic. The fixture did not send input or start a game.",
+      "reference": "docs/STUDIO.md",
+      "commit": "fe760023cbde50b86ba9fc48bd750640a06ed4a0",
+      "dependencies": [
+        "tools/ReflexCore-PracticeTarget.cs",
+        "tools/ReflexCore-SharedControl.cs",
+        "tools/ReflexCore-CS16LobbyService.ps1",
+        "ui/Cs16LobbySession.cs",
+        "tasks/Test-PracticeTarget.ps1"
+      ],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
       "id": "shared-control-teardown-01",
       "component": "bridge",
       "topic": "shared-control-teardown",
@@ -377,6 +583,45 @@
       ],
       "created": "2026-12-02",
       "validated": "2026-12-02"
+    },
+    {
+      "id": "reflexvision-rendered-discrepancy-01",
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "kind": "experiment",
+      "statement": "A selected owned WPF window's captured marker exposed a covered Ready state in three of three trials. Neither of the two three-trial controls reported a discrepancy.",
+      "rationale": "UI Automation returned Ready in covered and visible Ready conditions. WGC and an off-screen render of the WPF tree corroborated the presentation difference. Preserve the native route for logical status and keep this fixture-only evidence outside action routing.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "f3ea321c8b93f7707e8afa45219f9c7bf4eb2439",
+      "dependencies": ["docs/BENCHMARKS.md", "docs/REFLEXVISION.md", "src/world/visual/discrepancy.rs", "tools/ReflexCore-WpfVisualFixture.ps1"],
+      "created": "2026-12-06",
+      "validated": "2026-12-06"
+    },
+    {
+      "id": "reflexvision-frame-evidence-01",
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "kind": "experiment",
+      "statement": "World State checks the RVF1 header clock and the age at independent readback. Only an owned native observation in the same session and started after frame acceptance can corroborate that sample.",
+      "rationale": "Five controlled failures isolated signal, geometry, terminal, signed range and timestamp gaps. Keep RC-AUD-043 separate. A retained Studio image or a matching native label cannot prove a fresh rendered state. Preserve the difference between geometry, logical status and an independent render.",
+      "reference": "docs/REFLEXVISION.md",
+      "commit": "e37c03083cfa26de0065c74fd08888309f87d990",
+      "dependencies": ["docs/REFLEXVISION.md", "docs/BENCHMARKS.md", "src/world/visual.rs", "src/world/visual/evidence.rs", "src/world/visual/rvf1_tests.rs", "src/world/visual/discrepancy.rs"],
+      "created": "2026-12-13",
+      "validated": "2026-12-13"
+    },
+    {
+      "id": "reflexvision-dev-preview-readback-01",
+      "component": "bridge",
+      "topic": "reflexvision-window-capture",
+      "kind": "experiment",
+      "statement": "A detached-window attachment and native UI Automation cannot establish current preview content. The Dev test status checks the exact camera, generation, fresh frame and current render binding on its existing poll.",
+      "rationale": "An independent WGC read showed a blank viewport when the native control was still present and verified actual source or stream closure. The scoped evidence supports withholding preview readiness, without changing F9 or admitting a training outcome.",
+      "reference": "docs/BENCHMARKS.md",
+      "commit": "e5d9411bf6bac715144f9533e72fd07f93094d82",
+      "dependencies": ["ui/LocalPlay.cs", "ui/LocalPlayVision.cs", "tools/ReflexVision-WindowSession.cs", "docs/BENCHMARKS.md"],
+      "created": "2026-12-06",
+      "validated": "2026-12-06"
     },
     {
       "id": "owned-lobby-policy-01",
@@ -497,6 +742,27 @@
       "created": "2026-12-01",
       "validated": "2026-12-01",
       "supersedes": "cross-session-recovery-01"
+    },
+    {
+      "id": "continuation-readiness-01",
+      "component": "bridge",
+      "topic": "task-recovery",
+      "kind": "contract",
+      "statement": "Bind the task summary, evidence pages and verified continuation to one checkout and snapshot. Save can retain drafts. Only verified discovery returns a resumable prompt.",
+      "rationale": "Check binds caller arguments. Discover restores them from the validated manifest. Missing evidence, open operations, completed tasks and stale fingerprints block resume. Only a task update reconciles a pending effect. The launcher owns the wrapper. The approved checkout pins the observer.",
+      "reference": "docs/TIP-TOP.md",
+      "commit": "7b77719dbd7b44288a9a72883d4502cbfafd7f71",
+      "dependencies": [
+        "tools/DevContinuation.ps1",
+        "tools/ReflexCore-DevGuard.ps1",
+        "tools/ReflexCore-Mcp.ps1",
+        "tasks/Test-DevGuard.ps1",
+        "tasks/Test-DevContinuation.ps1",
+        "tasks/Test-TipTopDiscovery.ps1"
+      ],
+      "created": "2026-12-14",
+      "validated": "2026-12-14",
+      "supersedes": "recovery-snapshot-pages-01"
     }
   ]
 }
