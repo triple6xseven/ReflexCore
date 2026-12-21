@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Chrome extension** can open and verify a section by label on a trusted local page. Choose a nested path for up to three sections. Ambiguous labels stop the action. Disabled sections stay closed.
+
 - **Branch review** lists every remote-tracking branch outside the selected history with `Compare-IntegrationBranches.ps1 -Remote origin`. The detailed comparison distinguishes ancestry from equivalent patches and flags commits omitted by `git cherry`.
 
 - **Studio previews** can show the first fresh picture even if a heartbeat reaches the window first. Oracle and ReflexVision distinguish a broken packet from a closed source.
