@@ -31,7 +31,13 @@ The QA use case is visible in the failures. One earlier attempt showed a winning
 
 Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows Graphics Capture and Direct3D. The page is separate from the optional game add-on. Preview 6 predates it.
 
-**Window capture style (unreleased).** Choose **Appearance → Sunset glow** for a violet-to-amber rim, a warm pointer halo and a fading ring on a visible press. Oracle, ReflexVision and Strategy Games follow the selected window, including windows pinned above others. The halo follows the pointer over the exposed source. Turn off **Theme animations** for steady light or **Sunset glow** for Classic. High contrast keeps Classic. Both styles preserve the Windows capture indicator. The lights never enter the captured frame.
+**Window capture style (unreleased).** In **Appearance → Window capture**, turn on **Sunset glow** for a violet-to-amber rim in Oracle, ReflexVision and Strategy Games. The light stays on a stationary window while the capture session is healthy. Expired images still clear. Minimizing the source or stopping observation removes the light.
+
+- **Advanced glow** adds soft violet, pink and amber light along the edges of the display containing the focused source. It starts off.
+- **Cursor glow** lights the area around the real pointer over the exposed window. The pointer tip stays clear. A press produces a brief glow with no trail. Turn off **Theme animations** for steady light.
+- Changing any of these switches shows a four-second preview on Studio without starting a capture. Use **Preview 4s** to replay it. Stop it early with **Stop preview**, by switching pages, or by leaving Studio.
+
+Turn off **Sunset glow** to use Classic. High contrast also uses Classic. The Windows capture indicator remains enabled. The lights are separate from the captured image.
 
 1. Restore the application you are authorized to observe. Choose **Refresh windows** if it opened after Oracle.
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.

@@ -12,23 +12,36 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
+    OracleGlow NewCaptureLight(VisionWindowSource source, bool classic = false) => new(source,
+        motionSwitch.On && SystemParameters.ClientAreaAnimation, advancedGlow.On, pointerGlow.On, classic);
+
     internal IDisposable CaptureLight(VisionWindowSource source) =>
-        glowSwitch.On && !SystemParameters.HighContrast
-            ? new OracleGlow(source, motionSwitch.On && SystemParameters.ClientAreaAnimation)
-            : null;
+        glowSwitch.On && !SystemParameters.HighContrast ? NewCaptureLight(source) : null;
+
+    // A style demonstration has no capture worker and grants no input.
+    IDisposable DemonstrateCaptureLight()
+    {
+        using var host = Process.GetCurrentProcess();
+        var sample = new VisionWindowSource(host.Id, new WindowInteropHelper(this).Handle,
+            host.StartTime.ToUniversalTime().ToFileTimeUtc(), "Studio preview");
+        return NewCaptureLight(sample, !glowSwitch.On);
+    }
 }
 
 // The Windows capture indicator is independent. These optional Studio surfaces
 // follow the bound window, never own focus and never participate in frame data.
 internal sealed class OracleGlow : IDisposable
 {
-    const int Rim = 19, Spot = 60;
+    const int Rim = 19, Spot = 60, Pointer = 8;
     static readonly TimeSpan Idle = TimeSpan.FromMilliseconds(40), Fast = TimeSpan.FromMilliseconds(18);
     const int NoActivate = 0x08000000, ToolWindow = 0x80, Transparent = 0x20;
     const int Position = 0x10 | 0x40 | 0x200; // NOACTIVATE | SHOWWINDOW | NOOWNERZORDER
     const int Previous = 3, Topmost = 8;
     [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] struct Pixel { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int Size; public Bounds Monitor, Work; public uint Flags; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, int flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int key, out Bounds bounds, int length);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, int which);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int key);
@@ -43,26 +56,29 @@ internal sealed class OracleGlow : IDisposable
 
     readonly VisionWindowSource source;
     readonly DispatcherTimer clock = new(DispatcherPriority.Background) { Interval = Idle };
-    readonly bool animate;
+    readonly bool animate, advanced, pointer, classic;
     long tick;
     bool pinned, down;
     double pulse;
-    Vector wake;
-    readonly HwndSource[] windows = new HwndSource[5];
+    Rect lastScreen = Rect.Empty;
+    readonly HwndSource[] windows = new HwndSource[Pointer + 1];
     Process owner;
     Bounds last;
     Pixel cursor;
 
-    internal OracleGlow(VisionWindowSource source, bool animate)
+    internal OracleGlow(VisionWindowSource source, bool animate, bool advanced, bool pointer, bool classic)
     {
         this.source = source;
+        this.classic = classic;
+        this.advanced = advanced && !classic;
+        this.pointer = pointer && !classic;
         this.animate = animate;
         clock.Tick += Refresh;
         Refresh(null, EventArgs.Empty);
         if (owner != null) clock.Start();
     }
 
-    internal static ImageSource Preview(bool enabled)
+    internal static ImageSource Preview(bool enabled, bool advanced, bool pointer)
     {
         var scene = new DrawingGroup();
         using (var dc = scene.Open())
@@ -72,14 +88,18 @@ internal sealed class OracleGlow : IDisposable
             dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(22,16,49)), null, face, 5, 5);
             if (enabled)
             {
+                if (advanced) PaintEdges(dc, new Rect(0,0,86,50), 11);
                 Paint(dc, face, .62);
                 var sun = new LinearGradientBrush(Color.FromRgb(255,215,97), Color.FromRgb(255,38,148), 90);
                 dc.DrawEllipse(sun, null, new Point(43,26), 10, 10);
                 var shade = new SolidColorBrush(Color.FromRgb(22,16,49));
                 for (int i = 0; i < 4; i++) dc.DrawRectangle(shade, null, new Rect(32,26+3*i,22,1+i*.25));
-                dc.PushTransform(new MatrixTransform(.23,0,0,.23,62-Spot*.23,31-Spot*.23));
-                PaintCursor(dc, new Vector(-19,9), .78, false);
-                dc.Pop();
+                if (pointer)
+                {
+                    dc.PushTransform(new MatrixTransform(.3,0,0,.3,62-Spot*.3,31-Spot*.3));
+                    PaintCursor(dc, .7, false);
+                    dc.Pop();
+                }
                 dc.DrawGeometry(Brushes.White, new Pen(shade, .85), Geometry.Parse("M61,29 L62,39 L65,36 L70,35 Z"));
             }
             else dc.DrawRoundedRectangle(null, new Pen(Brushes.Tomato, 1.5), face, 5, 5);
@@ -115,78 +135,90 @@ internal sealed class OracleGlow : IDisposable
         Line(2.5, 1);
     }
 
-    // The center stays translucent so the real system pointer and small
-    // controls remain visible. Reuse the same frozen brushes on every move.
-    static readonly Brush corona = Corona();
-    static readonly Pen ripple = Ring();
-    static Brush Corona()
+    // A soft violet bloom around the real hardware pointer. Keep the
+    // hotspot clear, with just a brief outward wash on a primary press.
+    static readonly Brush corona = Halo(false), flash = Halo(true);
+
+    static Brush Halo(bool pressed)
     {
         var glow = new RadialGradientBrush();
-        void Add(double offset, byte a, byte r, byte g, byte b) =>
-            glow.GradientStops.Add(new GradientStop(Color.FromArgb(a, r, g, b), offset));
-        Add(0,   22, 255, 247, 185);
-        Add(.16, 105, 255, 214, 102);
-        Add(.32, 132, 255, 117, 79);
-        Add(.52, 94, 255, 37, 143);
-        Add(.75, 38, 182, 59, 255);
-        Add(1,    0, 105, 49, 255);
+        void Add(double offset, byte alpha, byte r, byte g, byte b) =>
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(alpha, r, g, b), offset));
+        Add(0, 0, 235, 222, 255);
+        Add(.10, 4, 223, 215, 255);
+        Add(.23, pressed ? (byte)104 : (byte)58, 181, 135, 255);
+        Add(.39, pressed ? (byte)102 : (byte)64, 230, 75, 210);
+        Add(.61, 38, 172, 49, 255);
+        Add(.84, 11, 92, 56, 240);
+        Add(1, 0, 74, 56, 223);
         glow.Freeze();
         return glow;
     }
 
-    static Pen Ring()
-    {
-        var pen = new Pen(new LinearGradientBrush(Color.FromRgb(255, 247, 171),
-            Color.FromRgb(255, 42, 174), 90), 2);
-        pen.Freeze();
-        return pen;
-    }
-
-    static void PaintCursor(DrawingContext dc, Vector wake, double pulse, bool down)
+    static void PaintCursor(DrawingContext dc, double pulse, bool down)
     {
         var center = new Point(Spot, Spot);
-        if (wake.LengthSquared > 1)
-        {
-            dc.PushOpacity(.48);
-            dc.DrawEllipse(corona, null, center + wake, 32, 32);
-            dc.Pop();
-        }
-        double size = down ? 36 : 45;
-        dc.DrawEllipse(corona, null, center, size, size);
         if (pulse > 0)
         {
-            double radius = 12 + 40 * (1 - pulse * pulse);
+            double spread = 26 + 32 * (1 - pulse * pulse);
             dc.PushOpacity(pulse);
-            dc.DrawEllipse(null, ripple, center, radius, radius);
+            dc.DrawEllipse(flash, null, center, spread, spread);
             dc.Pop();
         }
-        if (down) dc.DrawEllipse(null, ripple, center, 11, 11);
+        double size = down ? 28 : 39;
+        dc.DrawEllipse(down ? flash : corona, null, center, size, size);
     }
 
-    // Only the exposed area of the bound window can show pointer feedback.
-    // No hooks, input forwarding or pointer history outside this short fade.
-    bool UpdateCursor(Pixel point, bool fresh)
+    // Input is sampled only while the exposed source owns focus. No
+    // hooks, synthetic pointer, cursor trail or stored pointer samples.
+    bool UpdateCursor()
     {
-        bool moved = !fresh && (cursor.X != point.X || cursor.Y != point.Y);
         bool pressed = GetForegroundWindow() == source.Window &&
             GetAsyncKeyState(SystemParameters.SwapButtons ? 2 : 1) < 0;
-        bool changed = pressed != down || moved || pulse > 0 || wake.LengthSquared > 1;
+        bool changed = pressed != down || pulse > 0;
         if (animate)
         {
             long now = Stopwatch.GetTimestamp();
             double elapsed = (now - tick) / (double)Stopwatch.Frequency;
             tick = now;
-            if (moved && elapsed < .14)
-            {
-                var delta = new Vector(cursor.X - point.X, cursor.Y - point.Y);
-                // Discontinuous jumps between cards should not draw a line.
-                wake = delta.LengthSquared <= 14400 ? delta * Math.Min(.85, 24 / delta.Length) : default;
-            }
-            else wake = wake.LengthSquared <= 1 ? default : wake * Math.Exp(-elapsed * 22);
-            pulse = pressed && !down ? 1 : Math.Max(0, pulse - elapsed / .32);
+            pulse = pressed && !down ? 1 : Math.Max(0, pulse - elapsed / .27);
         }
         down = pressed;
         return changed;
+    }
+
+    // Paint in a single coordinate system. Each HWND clips just its edge.
+    // Wide pools of light taper to zero before they reach the interior.
+    static void PaintEdges(DrawingContext dc, Rect display, double depth)
+    {
+        void Pool(double x, double y, double rx, double ry, byte r, byte g, byte b, byte strength)
+        {
+            var brush = new RadialGradientBrush
+            {
+                Center = new Point(x, y), GradientOrigin = new Point(x, y),
+                RadiusX = rx, RadiusY = ry
+            };
+            void Add(double at, double alpha) => brush.GradientStops.Add(
+                new GradientStop(Color.FromArgb((byte)(strength * alpha), r, g, b), at));
+            Add(0, 1);
+            Add(.17, .78);
+            Add(.41, .40);
+            Add(.70, .12);
+            Add(1, 0);
+            brush.Freeze();
+            dc.DrawRectangle(brush, null, display);
+        }
+        double side = depth / display.Width, edge = depth / display.Height;
+        Pool(.10, 0, .34, edge, 106, 85, 255, 164);
+        Pool(.58, 0, .39, edge * .75, 179, 44, 255, 118);
+        Pool(.96, 0, .32, edge, 255, 42, 159, 144);
+        Pool(0, .28, side, .61, 114, 78, 255, 148);
+        Pool(0, .94, side, .54, 255, 46, 151, 156);
+        Pool(1, .30, side, .55, 213, 59, 255, 148);
+        Pool(1, .88, side, .55, 255, 82, 116, 154);
+        Pool(.14, 1, .38, edge, 253, 38, 151, 148);
+        Pool(.53, 1, .32, edge, 255, 166, 68, 148);
+        Pool(.90, 1, .32, edge * .86, 255, 76, 110, 150);
     }
 
     void Refresh(object sender, EventArgs e)
@@ -208,6 +240,20 @@ internal sealed class OracleGlow : IDisposable
         { Dispose(); }
     }
 
+    // Render only on the source display, and only while the source owns
+    // focus. Ordinary capture keeps the narrow rim if focus moves away.
+    Rect Display(IntPtr target)
+    {
+        if (!advanced || GetForegroundWindow() != target) return Rect.Empty;
+        var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+        var monitor = MonitorFromWindow(target, 0);
+        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return Rect.Empty;
+        var r = info.Monitor;
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        return w >= 320 && h >= 240 && w <= 16384 && h <= 16384 ?
+            new Rect(r.Left, r.Top, w, h) : Rect.Empty;
+    }
+
     void PositionWindows()
     {
         IntPtr target = source.Window;
@@ -222,18 +268,22 @@ internal sealed class OracleGlow : IDisposable
         }
         int width = b.Right - b.Left, height = b.Bottom - b.Top;
         if (width < 64 || height < 64 || width > 16384 || height > 16384) { Hide(); return; }
-
+        Rect screen = Display(target);
+        bool showEdges = !screen.IsEmpty;
+        if (!showEdges && !lastScreen.IsEmpty)
+            for (int i = 4; i < Pointer; ++i) Remove(i);
         Pixel point = default;
-        bool active = GetCursorPos(out point) &&
+        bool active = pointer && GetCursorPos(out point) &&
             point.X >= b.Left && point.X < b.Right && point.Y >= b.Top && point.Y < b.Bottom &&
             GetAncestor(WindowFromPoint(point), 2) == target;
-        if (!active) Remove(4);
+        if (!active && windows[Pointer] != null) Remove(Pointer);
 
         // Stay directly above the source and below any covering window.
         var after = GetWindow(target, Previous);
         bool ordered = true;
-        for (int i = 0; i < (active ? 5 : 4); ++i)
+        for (int i = 0; i < windows.Length; ++i)
         {
+            if (i == Pointer ? !active : i >= 4 && !showEdges) continue;
             if (windows[i] == null || windows[i].Handle != after) { ordered = false; break; }
             after = GetWindow(after, Previous);
         }
@@ -243,23 +293,23 @@ internal sealed class OracleGlow : IDisposable
             for (int i = 0; i < windows.Length && after != IntPtr.Zero &&
                 Array.Exists(windows, w => w != null && w.Handle == after); ++i)
                 after = GetWindow(after, Previous);
-            // Match the source's z-order band. Never promote the source or
-            // place feedback above an unrelated window covering it.
             if (after == IntPtr.Zero || ((GetWindowLong(after, -20) & Topmost) != 0) != pinned)
                 after = pinned ? new IntPtr(-1) : IntPtr.Zero;
         }
 
-        bool repaint = active && UpdateCursor(point, windows[4] == null);
-        var interval = active && repaint && animate ? Fast : Idle;
+        bool repaint = active && UpdateCursor();
+        bool moving = active && (point.X != cursor.X || point.Y != cursor.Y);
+        var interval = moving || repaint && animate ? Fast : Idle;
         if (clock.Interval != interval) clock.Interval = interval;
         bool resized = width != last.Right - last.Left || height != last.Bottom - last.Top;
         bool moved = resized || b.Left != last.Left || b.Top != last.Top;
+        int depth = showEdges ? (int)Math.Max(36, Math.Min(96, Math.Min(screen.Width, screen.Height) * .082)) : 0;
         void Place(int id, int x, int y, int w, int h)
         {
-            bool spot = id == 4;
-            bool place = !ordered || (spot ? point.X != cursor.X || point.Y != cursor.Y : moved);
+            bool spot = id == Pointer, edge = id >= 4 && !spot;
+            bool place = !ordered || (spot ? moving : edge ? screen != lastScreen : moved);
             bool create = windows[id] == null;
-            bool draw = create || (spot ? repaint : resized);
+            bool draw = create || (spot ? repaint : edge ? screen != lastScreen : resized);
             if (!place && !draw) return;
             var surface = windows[id] ??= new HwndSource(new HwndSourceParameters("ReflexCore capture")
             {
@@ -274,8 +324,14 @@ internal sealed class OracleGlow : IDisposable
             using (var dc = visual.RenderOpen())
             {
                 dc.PushTransform(new MatrixTransform(surface.CompositionTarget.TransformFromDevice));
-                if (spot) PaintCursor(dc, wake, pulse, down);
-                else Paint(dc, new Rect(b.Left - x, b.Top - y, width, height), 1);
+                if (spot) PaintCursor(dc, pulse, down);
+                else if (edge) PaintEdges(dc, new Rect(screen.X - x, screen.Y - y, screen.Width, screen.Height), depth);
+                else
+                {
+                    var rect = new Rect(b.Left - x, b.Top - y, width, height);
+                    if (classic) dc.DrawRoundedRectangle(null, new Pen(Brushes.Tomato, 2), rect, 8, 8);
+                    else Paint(dc, rect, 1);
+                }
                 dc.Pop();
             }
             if (create) surface.RootVisual = visual;
@@ -284,8 +340,17 @@ internal sealed class OracleGlow : IDisposable
         Place(1, b.Left - Rim, b.Bottom - Rim, width + 2 * Rim, 2 * Rim);
         Place(2, b.Left - Rim, b.Top + Rim, 2 * Rim, height - 2 * Rim);
         Place(3, b.Right - Rim, b.Top + Rim, 2 * Rim, height - 2 * Rim);
-        if (active) Place(4, point.X - Spot, point.Y - Spot, Spot * 2, Spot * 2);
+        if (showEdges)
+        {
+            int x = (int)screen.X, y = (int)screen.Y, w = (int)screen.Width, h = (int)screen.Height;
+            Place(4, x, y, w, depth);
+            Place(5, x, y + h - depth, w, depth);
+            Place(6, x, y + depth, depth, h - 2 * depth);
+            Place(7, x + w - depth, y + depth, depth, h - 2 * depth);
+        }
+        if (active) Place(Pointer, point.X - Spot, point.Y - Spot, Spot * 2, Spot * 2);
         last = b;
+        lastScreen = screen;
         cursor = point;
     }
 
@@ -293,8 +358,7 @@ internal sealed class OracleGlow : IDisposable
     {
         windows[index]?.Dispose();
         windows[index] = null;
-        if (index != 4) return;
-        wake = default;
+        if (index != Pointer) return;
         pulse = tick = 0;
         cursor = default;
         down = false;
@@ -304,6 +368,7 @@ internal sealed class OracleGlow : IDisposable
     {
         for (int i = 0; i < windows.Length; ++i) Remove(i);
         last = default;
+        lastScreen = Rect.Empty;
         if (clock.Interval != Idle) clock.Interval = Idle;
     }
 

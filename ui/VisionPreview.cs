@@ -17,6 +17,7 @@ namespace ReflexCore.Studio
         private readonly Action<VisionFrameInfo, byte[]> observe, copy;
         private readonly Func<VisionWindowSource, IDisposable> indicator;
         private IDisposable light;
+        private VisionFrameInfo litFrame;
         private readonly double lifetime;
         private readonly int widthLimit;
         private readonly string root;
@@ -77,9 +78,12 @@ namespace ReflexCore.Studio
                 // A detached view mirrors this owner. Only a fresh presented
                 // frame may start the light and it follows the source window.
                 if (light == null && indicator != null) light = indicator(Source);
+                if (light != null) litFrame = Frame;
                 return true;
             }
-            Clear();
+            // An unchanged window can send only heartbeats. Drop the pixels
+            // and keep a light only for the same, still healthy capture.
+            Clear(true);
             return false;
         }
 
@@ -105,13 +109,15 @@ namespace ReflexCore.Studio
             observe(data, buffer);
         }
 
-        internal void Clear()
+        internal void Clear(bool allowIdle = false)
         {
-            if (light != null) light.Dispose();
-            light = null;
             // Keep the high-water mark. A cleared frame cannot be offered twice.
             Image = null;
             Frame = null;
+            if (allowIdle && litFrame != null && Fits(litFrame) && Session.CanPresent(litFrame)) return;
+            if (light != null) light.Dispose();
+            light = null;
+            litFrame = null;
         }
 
         public void Dispose()

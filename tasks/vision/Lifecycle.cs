@@ -231,13 +231,14 @@ public static class Lifecycle
         var ui = Dispatcher.CurrentDispatcher;
         int published = 0, observed = 0;
         VisionPreview view = null;
+        MemoryStream light = null;
         using (var step = new EventWaitHandle(false, EventResetMode.AutoReset, key))
-        using (view = new VisionPreview(root, source, 60, 160, expired ? 650 : 2000, ui,
+        using (view = new VisionPreview(root, source, 60, 160, 650, ui,
             () => view.Present(320, 192), (data, pixels) =>
             {
                 Check(data.Sequence == 1 && data.Generation == 1 && pixels[0] == 1, "Wrong pending pixels");
                 observed++;
-            }))
+            }, window => light = new MemoryStream()))
         {
             view.Session.FrameReady += () => Interlocked.Increment(ref published);
             Action<int> send = index =>
@@ -253,15 +254,21 @@ public static class Lifecycle
             ui.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
             if (expired)
             {
-                Check(view.Image == null && view.Sequence == 0 && observed == 0, "Heartbeat revived an old frame");
+                Check(view.Image == null && view.Sequence == 0 && observed == 0 && light == null,
+                    "Heartbeat revived an old frame or started a light");
                 return;
             }
             Check(view.Image != null && view.Sequence == 1 && observed == 1, "Unseen frame skipped");
-            view.Clear();
-            Check(!view.Present() && observed == 1, "Heartbeat repeated a consumed frame");
+            var firstLight = light;
+            Wait(() => !view.Frame.IsFresh(650), "Idle frame deadline");
+            Check(!view.Present() && view.Image == null && view.Frame == null && observed == 1,
+                "Heartbeat repeated a consumed frame");
+            Check(!view.Present() && firstLight != null && firstLight == light && light.CanRead,
+                "Idle capture lost or replaced its light");
             send(3);
             send(4);
-            Check(!view.Present() && view.Frame == null && observed == 1, "Reset kept a pending frame");
+            Check(!view.Present() && view.Frame == null && observed == 1 && !firstLight.CanRead,
+                "Reset kept a pending frame or light");
         }
     }
 
