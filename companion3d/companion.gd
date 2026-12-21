@@ -1121,7 +1121,7 @@ func _check_drag_release() -> void:
 		return
 	release_check_at=now+0.055
 	var marker := FileAccess.open(bridge.path_join("drag-release.txt"),FileAccess.READ)
-	if marker!=null and marker.get_length()<=24 and marker.get_as_text().to_int()==gesture_token:
+	if marker!=null and marker.get_length()<=24 and marker.get_as_text()==str(gesture_token):
 		_release()
 	elif not routed_drag and not Input.is_mouse_button_pressed(drag_button):
 		_release()
