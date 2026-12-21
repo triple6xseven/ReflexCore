@@ -10,6 +10,9 @@ jobs:
       - name: Check repository consistency
         shell: powershell
         run: ./tasks/Test-RepositoryConsistency.ps1
+      - name: Reject missing and mismatched Windows package inputs
+        shell: powershell
+        run: ./tasks/Test-ReleaseInputs.ps1
       - name: Validate public Wiki sources and capability labels
         shell: powershell
         run: ./tools/Build-PublicWiki.ps1 -Action DryRun -Revision (git rev-parse HEAD)
@@ -183,6 +186,8 @@ jobs:
         run: |
           dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
+          ./tasks/Test-StrategyGames.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-" + [guid]::NewGuid().ToString('N')))
+          ./tasks/Test-PracticeBridge.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-bridge-" + [guid]::NewGuid().ToString('N')))
           python -B tasks/Test-ShelfInterruption.py .
           if ($LASTEXITCODE -ne 0) { throw 'Interrupted Shelf publication failed' }
           ./tasks/Test-CS16LobbyControls.ps1

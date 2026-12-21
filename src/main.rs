@@ -67,6 +67,7 @@ fn print_help() {
     println!("cognitive route [profile] [goal] [--refresh]");
     println!("cognitive focused <case> --model <local-model> [--refresh] [--async-controller] [--profile matching|conflict|capability] [--execute-owned-copy]");
     println!("cognitive focused example-copy --deterministic-copy");
+    println!("cognitive focused --reviewed-fields  Local field suggestion from one bounded Studio request on stdin");
     println!("world track | world reconcile [matching|mismatching|empty|unrecognized|unreadable] | world observe [empty|matching|mismatching]");
     println!("learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory");
     println!("learning discover (fixture descriptor on stdin) | learning qualify (candidate on stdin) | learning registry | learning models | learning experiment | learning validate <checkpoint-id>");
@@ -158,13 +159,15 @@ fn main() -> Result<()> {
             [op] if op == "recover-owned" => neural_runtime::campaign::recover(),
             [status] if status == "status" => neural_runtime::campaign::status(),
             [op, client, model] if op == "shared-pipe" => neural_runtime::campaign::shared_pipe(client, model),
+            [op, model] if op == "console-pipe" => neural_runtime::campaign::console::console_pipe(model),
+            [op, ticket] if op == "recover-provider" => neural_runtime::campaign::console::recover(ticket),
             [op, case] if op == "inspect-cpu" => neural_runtime::llama::inspect(case),
             [action, freeze, evidence] if action == "evaluate" => {
                 neural_runtime::evaluation::report(freeze, evidence)
             }
             [action, final_freeze, validation, receipts, transfer, case, arm] if action == "check-final" =>
                 neural_runtime::evaluation::inspect_admission(final_freeze, validation, receipts, transfer, case, arm),
-            _ => Err("expected neural-campaign status, inspect-cpu, evaluate or check-final".into()),
+            _ => Err("expected neural-campaign status, recover-owned, recover-provider TICKET, inspect-cpu, evaluate or check-final".into()),
         };
     }
     #[cfg(windows)]

@@ -139,8 +139,7 @@ impl MediaSelection {
             let job = matching.next().ok_or(ERROR)?;
             let request = &job.request;
             if matching.next().is_some()
-                || job.status != "verified"
-                || job.cancelled
+                || !job.verified()
                 || job.bytes != self.bytes
                 || request.output.file_name().and_then(|f| f.to_str()) != Some(self.name.as_str())
                 || request.width != self.width
@@ -217,6 +216,28 @@ impl Job {
             self.priority = Priority::Normal;
             self.request.url.clear();
         }
+    }
+
+    fn verified(&self) -> bool {
+        self.status == "verified" && !self.cancelled
+    }
+
+    fn visible_status(&self, stale: bool) -> (&str, &str) {
+        if stale {
+            return ("interrupted", "Use Check interrupted to verify the result.");
+        }
+        if self.background && self.cancelled && self.status == "downloading" {
+            return ("cancelling", "Waiting for the worker to stop this download.");
+        }
+        // Older journals and interrupted workers may prove the file matches
+        // without proving which won the race between Stop and publication.
+        if self.status == "verified" && !self.verified() {
+            return (
+                "unconfirmed",
+                "Image found after Stop. Check the destination before retrying.",
+            );
+        }
+        (&self.status, &self.reason)
     }
 
     fn require_active(&self) -> Checked<()> {
@@ -435,7 +456,7 @@ impl Queue {
         }
         let jobs = self.jobs.iter().enumerate().rev().map(|(i, j)| {
             let stale = j.running() && !(if j.background { worker } else { manual });
-            let cancelling = j.background && j.cancelled && j.status == "downloading";
+            let (status, reason) = j.visible_status(stale);
             // Report the kind of approval, never the rule ID, page URL or
             // destination. The format is the one approved for the output.
             let channel = if j.rule.is_some() {
@@ -451,9 +472,7 @@ impl Queue {
                 "format": Format::from_path(&j.request.output).ok().map(Format::extension),
                 "priority": j.priority, "position": positions[i],
                 "name": j.request.output.file_name().and_then(|s| s.to_str()).unwrap_or("Image"),
-                "status": if stale { "interrupted" } else if cancelling { "cancelling" } else { j.status.as_str() },
-                "reason": if stale { "Use Check interrupted to verify the result." }
-                    else if cancelling { "Waiting for the worker to stop this download." } else { j.reason.as_str() },
+                "status": status, "reason": reason,
                 "bytes": j.bytes, "width": j.request.width, "height": j.request.height
             });
             if !stale {
@@ -510,8 +529,7 @@ pub(super) fn same_watch_copy(
                 old.id != job.id
                     && old.rule.as_ref() == Some(rule)
                     && old.folder == job.folder
-                    && old.status == "verified"
-                    && !old.cancelled
+                    && old.verified()
                     && old.bytes == witness.bytes
                     && old.sha256 == witness.sha256
             })
@@ -528,7 +546,7 @@ pub(super) fn same_watch_copy(
                 active(stop)?;
                 Ok(q.jobs.iter().any(|entry| {
                     entry.id == saved.id
-                        && entry.status == "verified"
+                        && entry.verified()
                         && entry.stage == saved.stage
                         && entry.rule == saved.rule
                         && entry.sha256 == saved.sha256
@@ -589,6 +607,20 @@ pub(super) fn finish(journal: &Journal, id: &str, result: Checked<Reply>) -> Che
     let reply = result.unwrap_or_else(Reply::failure);
     journal.with(true, |queue| {
         let job = queue.job(id)?;
+        // Only the live publisher can return this reply after independent
+        // readback. A stop that won the journal lock first prevented rename.
+        if reply.status == "verified" {
+            if job.status != "verifying"
+                || job.stage.is_none()
+                || job.bytes == 0
+                || job.bytes != reply.bytes
+                || job.sha256.len() != 64
+                || job.sha256 != reply.sha256
+            {
+                return Err(ERROR);
+            }
+            job.cancelled = false;
+        }
         job.update(reply.status, reply.reason);
         if reply.bytes > 0 {
             job.bytes = reply.bytes;

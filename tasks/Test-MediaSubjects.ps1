@@ -1,4 +1,5 @@
-# Windows PowerShell 5.1 -STA. Use a protected main binary only.
+# Windows PowerShell 5.1 -STA. Studio checks use a protected main build.
+# -NativeOnly qualifies the CLI and never loads or opens Studio.
 # Optional -Photographs points to the pinned public test dataset, never a personal photo library.
 [CmdletBinding()]
 param(
@@ -7,6 +8,7 @@ param(
     [string]$Photographs,
     [string]$ViewEvidence,
     [string]$ReferenceNative,
+    [switch]$NativeOnly,
     [switch]$Uhd
 )
 $ErrorActionPreference = 'Stop'
@@ -16,7 +18,9 @@ $root = (Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
 $studio = Join-Path $root 'ui\bin\Release\net48\ReflexCore.Studio.dll'
 if (!(Test-Path -LiteralPath $studio)) { $studio = Join-Path $root 'tools\bin\Release\net48\ReflexCore.Studio.dll' }
 $exe = Join-Path $root 'target\release\reflexcore.exe'
-$hashes = @(Get-FileHash -LiteralPath $studio,$exe)
+$hashes = @(Get-FileHash -LiteralPath $exe)
+if (!$NativeOnly) { $hashes += Get-FileHash -LiteralPath $studio }
+elseif ($ViewEvidence) { throw 'View evidence requires the Studio fixture.' }
 $source = (Resolve-Path -LiteralPath $ModelSource).ProviderPath
 $base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ReflexCore\testing'
 foreach ($dir in @((Split-Path -Parent $base), $base, $source)) {
@@ -467,9 +471,11 @@ try {
     # Force Studio through both model loads in one worker, even after CLI ranking warmed the cache.
     $cleared = Invoke-SubjectWorker 'media-forget-vectors'
     if ($cleared.status -cne 'cleared') { throw 'Could not prepare an uncached Studio match.' }
-    Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,System.Xaml,System.Windows.Forms,WindowsFormsIntegration
-    [void][Reflection.Assembly]::LoadFrom($studio)
-    $view = Invoke-SubjectsView
+    $view = if (!$NativeOnly) {
+        Add-Type -AssemblyName WindowsBase,PresentationCore,PresentationFramework,System.Xaml,System.Windows.Forms,WindowsFormsIntegration
+        [void][Reflection.Assembly]::LoadFrom($studio)
+        Invoke-SubjectsView
+    }
     $query.ids = @($drawingIds[0])
     $query.include = $fixture.expected[0].words[0]
     $query.exclude = $null
@@ -509,7 +515,7 @@ try {
     Remove-Item -LiteralPath $scratch -Recurse -Force
 }
 [ordered]@{
-    path=$scratch; status='passed'; studio=$hashes[0].Hash; native=$hashes[1].Hash;
+    path=$scratch; status='passed'; studio=if (!$NativeOnly) { $hashes[1].Hash }; native=$hashes[0].Hash;
     session=$session; photo_sessions=$photoSessions.ToArray(); worker_samples=$timings.ToArray(); photo_results=$results.ToArray(); view=$view;
     uhd=$Uhd.IsPresent; image_sha256=$fixture.expected[1].sha256; image_bytes=$imageBytes;
     uhd_samples=$uhdTimings.ToArray();
@@ -517,4 +523,4 @@ try {
     model_mismatch_refused=$true; owner_eof_cancelled=$true; queue_unchanged=$true; files_unchanged=$true;
     extra_requests=0; cached_replacement_refused=$true; cache_reset_confirmed=$true;
     scratch_removed=!(Test-Path -LiteralPath $scratch); free_before=$before; free_after=(Get-PSDrive C).Free
-} | ConvertTo-Json -Depth 7
+} | ConvertTo-Json -Depth 9

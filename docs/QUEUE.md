@@ -16,11 +16,19 @@ Use the matched Studio and tray from one version. A runtime without the endpoint
 
 Pending and running manifests live in the project's private data/bridge directory. Each two-line manifest records RUN or REVIEW and one local tasks/ script basename. The existing Submit-ReflexJob.ps1 CLI remains compatible. Submission and claim use same-directory or same-volume renames. A Windows session mutex serializes queued workers, including a surviving worker from a previous tray process. Direct CLI programs and other applications do their own coordination.
 
-The tray accepts new RUN entries automatically. REVIEW entries and pending work that predates the tray session need operator approval. The Studio command applies to the selected ID. On startup the tray marks remaining running claims interrupted and removes old approval markers. An interrupted job may have produced a partial effect. Inspect its output before submitting another task.
+### Review a request
+
+In development builds, use **Queue & History → Approve selected**. Check the folder, checklist, checksum and report destination before confirming a handoff. A changed request needs a new review. Cancel an obsolete job and submit it again if the details cannot be verified.
+
+**Run next eligible job** in the tray can start an older eligible RUN job. It never approves a REVIEW job. A folder check submitted directly by the operator carries its own confirmation. An MCP submission always waits for review in Studio. For both folder checks and text compositions, the queue writes the complete approval to a private temporary file before publishing it. Restarting the tray drops pending approvals.
+
+The tray checks the job ID, mode and exact reviewed folder request at claim time. The native worker checks the same bytes and checklist identity before it runs. The local receipt records a SHA-256 digest of the verified report. If the bytes change, or an older receipt has no digest, run a new check before relying on the report. MCP omits the digest value. This protects against stale proposals and mixed results within the local workflow. It assumes a trusted Windows user and installation.
+
+An interrupted job may have produced a partial effect. Inspect its output before submitting another task.
 
 Cancellation of a pending job moves it to terminal history. A guarded Notepad job checks its claim, scoped cancellation and foreground between stages and before input. During HTTP inference the client polls at 150 ms and cancels an outstanding request. Model cleanup and receipt recording can take longer. The queued Rust UIA demo checks its cancellation marker before dispatch, during worker supervision and between steps. An in-flight action can have an unknown effect. The tray first waits for cooperative cancellation, then starts taskkill asynchronously for eligible owned worker trees. Notepad is cooperative throughout. If cleanup times out while the worker is still active, the tray reports the timeout and holds the execution lane.
 
-The terminal manifest retains its original two header lines and can contain a third line with a bounded JSON receipt. The receipt uses schema `reflexcore.task.receipt.v1`, a task ID and run ID, a stage, outcome, verification state and reason code. A legacy two-line receipt remains readable. Recovery marks abandoned claims interrupted without replaying them. The history retains up to 100 terminal manifests. Studio caches terminal labels and receipts, and shows a running claim with a cancellation marker as **Stopping**. No model or separate scheduler service runs to poll this queue.
+The terminal manifest retains its original two header lines and can contain a third line with a bounded JSON receipt. The receipt uses schema `reflexcore.task.receipt.v1`, a task ID and run ID, a stage, outcome, verification state and reason code. A legacy two-line receipt remains readable. Recovery marks abandoned claims interrupted without replaying them. History retains up to 100 terminal manifests in order of terminal file write time, with a filename tie-breaker. The submission ID does not determine which result is removed. Historical entries use their existing write times. Studio caches terminal labels and receipts, and shows a running claim with a cancellation marker as **Stopping**. No model or separate scheduler service runs to poll this queue.
 
 Recovery of an approved composition keeps the attempt interrupted. Before the
 running manifest is rewritten, the queue saves a matching historical receipt in
@@ -31,12 +39,23 @@ terminal history entry also removes its associated recovery record. An
 unavailable or conflicting recovery record defers that claim, requests scoped
 Stop and lets recovery continue for unrelated jobs.
 
-The historical receipt carries the previous observation. A current output
-needs separate readback. A file with equal bytes and a different NTFS file ID
-cannot establish that it came from the interrupted attempt. An absent path can
-also follow a completed write and later removal. Recovery neither reopens a
-claim nor grants replay authorization. The current composition receipt lacks
-the output identities needed for general, automatic attribution after restart.
+### Review an interrupted composition
+
+In **Queue & History**, select the interrupted **Compose text** task. The inspector shows the check time and one line per planned copy, in the order you approved. The task stays interrupted. Review the files before starting again.
+
+| Result at recovery | What the tray observed |
+|---|---|
+| Original file and contents matched | The Windows file identity, creation time and bytes all matched the prepared copy. |
+| Missing at the saved location | The parent folder was available and the name was absent. The tray cannot tell whether the name was ever published. |
+| Identity did not match | The file at this name did not match the recorded identity. The tray skipped its contents. |
+| Original file, changed contents | The original object remained and the byte check differed. |
+| Could not verify | A lock, hard link, placeholder, unsupported location or incomplete proof prevented verification. |
+
+Before the native worker publishes a copy, it verifies the staged bytes, records the open file's identity in the private `.spent` marker for this attempt and flushes the marker. Each `out1` line binds the reviewed request, attempt and copy number to two SHA-256 digests. The first includes the volume, Windows file ID and creation time. The second includes the first digest and the bytes. A dash means identity was unavailable. The marker contains no output paths or document text. Neither digest goes into the public task receipt or MCP response.
+
+At restart the tray checks the original claim against the approved request. It pins the parent directories and checks file identity before reading at most 8 KiB plus one overflow byte. A complete line can support a check even if the worker never wrote its completion receipt. A truncated second line cannot identify the second file. An older, empty marker leaves historical receipts readable without asserting a file match.
+
+The tray keeps the first recovery observation alongside any matching receipt. If saving the observation fails, the job stays out of the pending queue. If the worker still holds the marker, the tray requests a stop for that job and defers the check. No recovery step repeats the write. A prepared copy by itself proves neither publication nor completion. The check describes only what was present at the recorded time.
 
 The [MCP exact-ID path](MCP.md#use) reads at most six candidate names in the configured runtime, with a 2 KiB bound per manifest. It uses the per-task decision lock for classification and any cancellation request. The Studio projection remains capped at 100 results per state. If a concurrent claim briefly appears under more than one candidate name, the exact read returns unavailable instead of choosing one. The terminal history and receipt schema are unchanged.
 
@@ -62,7 +81,7 @@ The existing tray queue supervises both handoff checks and approved extension re
 
 Accepting Stop and publishing the terminal state use the same per-task decision lock. Stop accepted while a handoff or rename is still awaiting publication produces a cancelled task, even if its worker has exited successfully. If the matching receipt independently verified the effect, the cancelled receipt retains the verified counts and records `cancelled_effect_verified`. Cancellation does not roll back an already published report or rename. Unconfirmed effects remain unknown, and a cancelled handoff cannot authorize a follow-on rename.
 
-Composition discovery currently advertises direct CLI execution. The queue still rejects attempts to invoke compose-text through a job manifest pending exact-plan Studio approval.
+Direct CLI composition requires explicit permissions. In Studio, review the exact composition plan before approval. A job name alone cannot authorize publication.
 
 ## Phase C approved composition checkpoint
 

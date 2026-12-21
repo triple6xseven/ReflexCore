@@ -2,6 +2,8 @@
 
 In Studio, open **Agent → Verify a Handoff Folder**. Select a local folder, choose an existing checklist or type a new checklist filename, and select a new report filename. When creating a checklist, enter one relative path per line. Append `| SHA-256` for files whose contents must match a digest. The checklist name defaults to its filename and can be edited in its JSON. The queue shows the task outcome. Open the chosen JSON report for the folder verdict and individual findings.
 
+For a check sent by an MCP client on the development build, open **Queue & History → Approve selected**. Confirm the folder, checklist and report before proceeding. A later change can invalidate the review. [Queue and recovery](QUEUE.md#review-a-request) explains how to check the result.
+
 From PowerShell, run the same task directly with a [named checklist](../examples/handoff-checklist.json).
 
 ```powershell
@@ -17,6 +19,8 @@ The report includes the run ID, checklist, and ordered findings. `Ready` require
 The worker bounds checklist size to 512 KiB and 1,024 entries and streams checksums with a 64 KiB buffer. It uses local drive paths. Reparse points, device names, alternate streams, traversal, and network paths are rejected. The worker checks the opened file's resolved path before reading content. Findings describe the time each file was observed. A report is a series of observations, and the folder can change after an individual check. Hard links are treated as directory entries in the selected scope.
 
 The worker creates a staging file beside the report with exclusive write and rename access. It flushes the file and independently reopens the staged and published paths to check the same Windows volume and file ID and exact report bytes. The no-replace rename uses the retained writer handle. Volumes that cannot provide a stable file ID fail closed. Cleanup before publication addresses the held file, including when a destination already exists.
+
+For long report paths the worker constructs the extended Windows name from the validated local parent and leaf. It pins the same parent as the stage through publication. A caller cannot supply a device path, redirect a staged report to another directory or replace an existing report. Filesystem limits on a single name still apply.
 
 The worker checks cancellation before publication. After publication, unavailable verification produces an unknown effect and the report remains for inspection. If the worker supplied matching verified evidence before the queue accepted cancellation, the queue retains that evidence and records the task as cancelled. An abrupt termination can leave an abandoned stage. A later attempt refuses to adopt that file. Inspect the report and terminal evidence before retrying. Temporary request inputs live in the private queue sidecar until terminal handling. Paths and checksums appear in the user-selected report. The shared receipt carries only IDs, outcome codes, and measurements.
 
@@ -100,7 +104,7 @@ Review or correct the selected names before saving. Choose a new report filename
 
 Use one local folder with 1–16 direct files and at most 128 entries in all. File names must fit 80 UTF-8 bytes. Subfolders are excluded. Linked inputs, cloud placeholders and files that cannot be verified can prevent a complete check. For duplicates, a same-size group over 1 MiB per file stops the check. A name or size match alone cannot establish equal content. If the folder changes, review the selection and run a fresh check.
 
-The three checks use a bounded command vocabulary. A different request can still match an existing Agent workflow. Choosing a check never grants a follow-up change to a file. The command field does not run free-form instructions. This workflow ships in [Windows Preview 6](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6).
+The three checks use a bounded command vocabulary. A different request can still match an existing Agent workflow. Choosing a check never grants a follow-up change to a file. The command field does not run free-form instructions. This workflow ships in [Windows Beta 1](WINDOWS-DOWNLOADS.md#first-tasks-in-beta-1).
 
 ## Experimental local folder inspection
 

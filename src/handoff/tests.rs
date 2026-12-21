@@ -8,6 +8,27 @@ use std::{
 };
 
 #[test]
+fn worker_decodes_only_the_claimed_handoff() {
+    let request = json!({"folder":"folder","checklist":"list","report":"first",
+        "checklist_sha256":"a".repeat(64)})
+    .to_string();
+    let manifest = b"REVIEW\nverify-handoff.ps1";
+    let digest = Sha256::digest(format!(
+        "reflexcore.handoff.approval.v1\njob\nREVIEW\n{request}"
+    ));
+    let proof = format!("{digest:x}");
+    let payload = request.as_bytes();
+    let original = approved_request("job", manifest, payload, &proof).unwrap();
+    assert_eq!(original.report, Path::new("first"));
+    let changed = request.replace("first", "other");
+    assert!(approved_request("job", manifest, changed.as_bytes(), &proof).is_err());
+    assert!(approved_request("job", manifest, payload, "").is_err());
+    assert!(approved_request("other", manifest, payload, &proof).is_err());
+    assert!(approved_request("job", b"RUN\nverify-handoff.ps1", payload, &proof).is_err());
+    assert!(approved_request("job", b"REVIEW\nother.ps1", payload, &proof).is_err());
+}
+
+#[test]
 fn controlled_worker() {
     if std::env::var_os("HANDOFF_TEST_STAGE").is_some() {
         let _ = run(&["--queued".into()]);
@@ -48,13 +69,19 @@ fn interrupt(case: &str) {
         .to_string(),
     )
     .unwrap();
+    let request = json!({
+        "folder":dir.join("folder"),"checklist":checklist,"report":report,
+        "checklist_sha256":format!("{:x}", Sha256::digest(fs::read(&checklist).unwrap()))
+    })
+    .to_string();
     fs::write(
         dir.join(format!("data/private/handoff/{id}.json")),
-        json!({
-        "folder":dir.join("folder"),"checklist":checklist,"report":report})
-        .to_string(),
+        &request,
     )
     .unwrap();
+    let approval = Sha256::digest(format!(
+        "reflexcore.handoff.approval.v1\n{id}\nRUN\n{request}"
+    ));
     fs::write(
         dir.join(format!("data/bridge/running/{id}.job")),
         "RUN\nverify-handoff.ps1",
@@ -70,8 +97,16 @@ fn interrupt(case: &str) {
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "handoff::tests::controlled_worker"])
         .env("REFLEXCORE_QUEUE_MANIFEST", format!("{id}.job"))
+        .env("REFLEXCORE_HANDOFF_APPROVAL", format!("{approval:x}"))
         .env("HANDOFF_TEST_STAGE", stage)
-        .env("HANDOFF_TEST_FAIL_READBACK", if case == "readback_unavailable" { "1" } else { "0" })
+        .env(
+            "HANDOFF_TEST_FAIL_READBACK",
+            if case == "readback_unavailable" {
+                "1"
+            } else {
+                "0"
+            },
+        )
         .current_dir(&dir)
         .stdout(Stdio::null())
         .spawn()
@@ -197,6 +232,40 @@ fn terminated_stage_cannot_be_adopted_as_new_output() {
 }
 
 #[test]
+fn long_report_keeps_its_identity_and_never_replaces_a_neighbor() {
+    let dir = std::env::temp_dir().join(format!("ReflexHandoff-{}", task_integrity::run_id()));
+    let parent = dir.join("a".repeat(90)).join("b".repeat(90));
+    fs::create_dir_all(&parent).unwrap();
+    let path = parent.join(format!("{}-📄.json", "r".repeat(80)));
+    assert!(path.to_str().unwrap().encode_utf16().count() > 260);
+    let temp = parent.join("stage.tmp");
+    let mut stage = scope::StagedFile::create(temp.clone()).unwrap();
+    stage.file.write_all(b"{}").unwrap();
+    let identity = scope::file_identity(&stage.file).unwrap();
+    stage.publish(&path).unwrap();
+    drop(stage);
+    assert!(!temp.exists());
+    assert!(readback(&path, &identity, b"{}").is_ok());
+
+    // A competing file may appear after we have written the stage.
+    let mut later = scope::StagedFile::create(temp.clone()).unwrap();
+    later.file.write_all(b"[]").unwrap();
+    assert!(later.publish(&path).is_err());
+    let other = parent.join("other");
+    fs::create_dir(&other).unwrap();
+    let redirected = other.join(path.file_name().unwrap());
+    assert!(later.publish(&redirected).is_err());
+    assert!(!redirected.exists());
+    assert!(later
+        .publish(&parent.join(format!("{}. ", "invalid".repeat(12))))
+        .is_err());
+    drop(later);
+    assert!(!temp.exists());
+    assert!(readback(&path, &identity, b"{}").is_ok());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn independent_readback_refuses_identical_bytes_on_another_object() {
     let dir = std::env::temp_dir().join(format!("ReflexHandoff-{}", task_integrity::run_id()));
     fs::create_dir(&dir).unwrap();
@@ -207,8 +276,14 @@ fn independent_readback_refuses_identical_bytes_on_another_object() {
     let file = scope::open_for_readback(&original).unwrap();
     let identity = scope::file_identity(&file).unwrap();
     assert!(readback(&original, &identity, b"{}").is_ok());
-    assert!(matches!(readback(&foreign, &identity, b"{}"), Err(Fault::VerificationFailed)));
-    assert!(matches!(readback(&original, &identity, b"[]"), Err(Fault::VerificationFailed)));
+    assert!(matches!(
+        readback(&foreign, &identity, b"{}"),
+        Err(Fault::VerificationFailed)
+    ));
+    assert!(matches!(
+        readback(&original, &identity, b"[]"),
+        Err(Fault::VerificationFailed)
+    ));
     drop(file);
     fs::remove_dir_all(dir).unwrap();
 }

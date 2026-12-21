@@ -60,7 +60,7 @@ function Measure-SubjectSession([string]$ReferenceNative, [object[]]$Cases) {
             $answer = $utf8.GetString($raw) | ConvertFrom-Json
             Assert-SubjectScores $answer $sample.request
             $expected = $sample.expected
-            foreach ($key in 'version','remembered','encoded','reused','rows') {
+            foreach ($key in 'version','remembered','encoded','reused','rows','unavailable') {
                 if (($answer.$key | ConvertTo-Json -Compress) -cne ($expected.$key | ConvertTo-Json -Compress)) {
                     throw "One-shot and session disagree at $i on $key."
                 }
@@ -86,6 +86,8 @@ function Measure-SubjectSession([string]$ReferenceNative, [object[]]$Cases) {
             (!$rollover -and $idle.ElapsedMilliseconds -lt 18500)) { throw 'Retirement boundary unconfirmed.' }
         [void]$discard.GetAwaiter().GetResult()
         if ($read.ReadByte() -ne -1) { throw 'Unsolicited session output.' }
+        $test = [IO.File]::Open((Join-Path $models 'vocab.txt'),'Open','Read','None')
+        $test.Dispose()
         if ((Get-FileHash -LiteralPath $ReferenceNative).Hash -cne $reference) { throw 'Reference changed.' }
         [ordered]@{reference=$reference; samples=$samples.ToArray(); pinned=$held;
             request_cap=$rollover; exit_ms=$idle.ElapsedMilliseconds; tail_cpu_ms=($proc.TotalProcessorTime.TotalMilliseconds-$cpu)}
@@ -114,5 +116,15 @@ function Compare-SubjectRequests([string]$ReferenceNative) {
         Assert-SubjectScores $baseReply $case
         $cases.Add(@{request=$case; expected=$baseReply; baseline=$timings[$timings.Count-1]; hit=($i -in 1,3,5,7,9,11)})
     }
-    Measure-SubjectSession $ReferenceNative $cases.ToArray()
+    $measured = Measure-SubjectSession $ReferenceNative $cases.ToArray()
+    # Check the request cap with an existing verified cache entry. No extra
+    # photographs or new one-shot samples are needed for this boundary.
+    $repeat = foreach ($i in 1..16) {
+        $trial = $cases[6].Clone()
+        $trial.hit = $i -gt 1
+        $trial
+    }
+    $cap = Measure-SubjectSession $ReferenceNative $repeat
+    $measured.cap = @{ count=$cap.samples.Count; exit_ms=$cap.exit_ms; pinned=$cap.pinned }
+    $measured
 }

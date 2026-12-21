@@ -1,0 +1,83 @@
+{
+  "scope": "Game X visual observation of marked counters on generated Windows text. No game input, gameplay fitting, policy change, account or use of the working index.",
+  "date": "2026-12-16",
+  "base": "5f73a5140a3bfdc24bb48daa7692c5724d6288d6",
+  "hypothesis": "Can a small locally trained recognizer recover complete marked tokens missed by the compact reader without turning bare values into commands or changing ordinary OCR?",
+  "train": [
+    "Segoe UI",
+    "Arial",
+    "Tahoma",
+    "Verdana",
+    "Times New Roman",
+    "Consolas",
+    "Cambria"
+  ],
+  "development": [
+    "Calibri",
+    "Georgia",
+    "Courier New",
+    "Trebuchet MS"
+  ],
+  "held": [
+    "Bahnschrift",
+    "Candara",
+    "Constantia",
+    "Corbel",
+    "Comic Sans MS"
+  ],
+  "target_sizes": [
+    13,
+    16,
+    19,
+    23
+  ],
+  "styles": [
+    "Regular",
+    "Bold"
+  ],
+  "units": [
+    "xN",
+    "N%"
+  ],
+  "budget": {
+    "candidate_fits": 4,
+    "updates_per_fit": 2500,
+    "batch": 24,
+    "epochs": "Random sampling only. Do not select weights by held-out answers.",
+    "seconds_per_fit": 120,
+    "threads": 1,
+    "fixture_bytes_cap": 25165824
+  },
+  "objective": "Primary metric is exact marked value plus location. Count changed case separately. Count wrong reads, bare demotions and omissions. Stop promotion on any incorrect value or accepted negative. No target quality or synergy claim from unrelated historical data.",
+  "split": "Fit individual rendered character cells only. Development and held families use complete marked and unmarked words on independent generated panels. No cropping by expected location in an acceptance run. Frozen token sequence and families. No real images, paths or model downloads.",
+  "marked": [
+    "x2",
+    "x17",
+    "x28",
+    "x55",
+    "x109",
+    "x234",
+    "0%",
+    "8%",
+    "31%",
+    "64%",
+    "92%",
+    "100%"
+  ],
+  "negative": [
+    "99",
+    "24",
+    "8",
+    "109",
+    "13",
+    "102",
+    "105%",
+    "x01",
+    "1x",
+    "28x",
+    "207%",
+    "x0"
+  ],
+  "evaluation": "Compare the same complete panels against the native small-counter reader with no stored label as input. Development before a single held-out evaluation. A held-out evaluation cannot be repeated to tune thresholds. Preserve negative results and output receipts. Confidence is not a calibrated probability.",
+  "retention": "Panels are disposable, located only under LocalAppData/ReflexCore/testing/oracle-counter-227. The Rust test trains in memory and reports digests. No checkpoint is written."
+}

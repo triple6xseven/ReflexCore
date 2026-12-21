@@ -211,24 +211,58 @@ if($Action -eq 'Discover' -and !$TaskId){
 $folder=Join-Path $gitDir "reflex-continuation/$Component/$TaskId"
 $manifestPath=Join-Path $folder 'manifest.json'
 $document=Join-Path $folder 'NEXT-DEVELOPMENT-PROMPT.md'
-if($Action -eq 'Discover' -and [IO.File]::Exists($manifestPath)){
+function Read-Manifest {
+    $saved=$utf8.GetString((Read-Bounded $manifestPath 24576))|ConvertFrom-Json
+    if($saved.task -isnot [string] -or $saved.task -cne $TaskId -or
+       ($saved.schema -isnot [int] -and $saved.schema -isnot [long])){
+        throw 'Invalid continuation manifest'
+    }
+    if($saved.schema -eq 1){return $saved}
+    $a=$saved.arguments
+    if($saved.schema -ne 2 -or $a.component -isnot [string] -or $a.component -cne $Component -or
+        $a.offline -isnot [bool] -or $a.pull_requests -isnot [array] -or $a.evidence_files -isnot [array] -or
+        $a.pull_requests.Count -gt 6 -or $a.evidence_files.Count -gt 8){
+        throw 'Invalid stored continuation arguments'
+    }
+    foreach($pr in $a.pull_requests){
+        if(($pr -isnot [int] -and $pr -isnot [long]) -or $pr -lt 1 -or $pr -gt [int]::MaxValue){
+            throw 'Invalid stored pull request'
+        }
+    }
+    foreach($reference in $a.evidence_files){
+        if($reference -isnot [string] -or $reference -cnotmatch '^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,199}$' -or
+            @($reference.Split('/') -match '^\.{0,2}$').Count){
+            throw 'Invalid stored evidence reference'
+        }
+    }
+    $saved
+}
+function Get-Readiness($Observation) {
+    if(@($Observation.files.Values|Where-Object state -ne 'present').Count -or
+       @($Observation.task.required_evidence.unavailable|Where-Object {$_}).Count){return 'evidence_unavailable'}
+    if($Observation.task.pending){return 'pending_reconciliation'}
+    if($Observation.task.status -notin @('active','blocked')){return 'inactive_task'}
+    'verified'
+}
+function Test-Arguments($Saved) {
+    $a=$Saved.arguments
+    $a.offline -eq [bool]$Offline -and
+        ($a.pull_requests -join ',') -ceq ($PullRequests -join ',') -and
+        ($a.evidence_files -join ',') -ceq ($EvidenceFiles -join ',')
+}
+if($Action -in 'Discover','Check' -and [IO.File]::Exists($manifestPath)){
     try {
-        $saved=$utf8.GetString((Read-Bounded $manifestPath 24576))|ConvertFrom-Json
-        if($saved.task -cne $TaskId){throw 'Continuation task binding differs'}
-        if($saved.schema -eq 1){$legacyManifest=$true}
-        elseif($saved.schema -eq 2){
-            $savedPrs=@($saved.arguments.pull_requests | Where-Object { $null -ne $_ })
-            $savedFiles=@($saved.arguments.evidence_files | Where-Object { $null -ne $_ })
-            if($saved.arguments.component -cne $Component -or $saved.arguments.offline -isnot [bool] -or
-                $savedPrs.Count -gt 6 -or $savedFiles.Count -gt 8 -or
-                @($savedPrs|Where-Object { ($_ -isnot [int] -and $_ -isnot [long]) -or $_ -lt 1 -or $_ -gt [int]::MaxValue }).Count -or
-                @($savedFiles|Where-Object { $_ -isnot [string] -or $_ -cnotmatch '^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,199}$' }).Count){
-                throw 'Invalid stored continuation arguments'
+        $saved=Read-Manifest
+        if($saved.schema -eq 2){
+            if($Action -eq 'Discover'){
+                $PullRequests=[int[]]$saved.arguments.pull_requests
+                $EvidenceFiles=[string[]]$saved.arguments.evidence_files
+                $Offline=$saved.arguments.offline
+            }elseif(!(Test-Arguments $saved)){
+                @{status='stale';task=$TaskId;component=$Component}|ConvertTo-Json -Compress
+                return
             }
-            $PullRequests=[int[]]$savedPrs
-            $EvidenceFiles=[string[]]$savedFiles
-            $Offline=$saved.arguments.offline
-        }else{throw 'Unsupported continuation manifest'}
+        }
     }catch{
         @{status='invalid_manifest';task=$TaskId;component=$Component}|ConvertTo-Json -Compress
         return
@@ -236,6 +270,10 @@ if($Action -eq 'Discover' -and [IO.File]::Exists($manifestPath)){
 }
 $context=Get-Context
 $context['continuation_helper']=(Get-FileIdentity $PSCommandPath 65536)
+$context['arguments']=[ordered]@{
+    component=$Component;pull_requests=@($PullRequests);evidence_files=@($EvidenceFiles);offline=[bool]$Offline
+}
+$readiness=Get-Readiness $context
 $json=$context|ConvertTo-Json -Depth 40 -Compress
 if($utf8.GetByteCount($json) -gt 98304){throw 'Combined continuation context exceeds its byte budget'}
 $fingerprint=Get-Digest ($utf8.GetBytes($json))
@@ -262,34 +300,27 @@ try {
             repository=$context.repository; tree=$context.tree; branch=$context.branch
             head=$context.head; source=$context.source
             evidence=$context.task.required_evidence; file_identities=$context.files
-            arguments=[ordered]@{component=$Component;pull_requests=@($PullRequests);evidence_files=@($EvidenceFiles);offline=[bool]$Offline}
+            arguments=$context.arguments
             prompt_sha256=(Get-Digest $bytes); generated_utc=[DateTime]::UtcNow.ToString('o')
-            status='verified_at_generation'
+            status=$(if($readiness -eq 'verified'){'verified_at_generation'}else{$readiness})
         }
         Write-Atomic $document $bytes
         Write-Atomic $manifestPath ($utf8.GetBytes(($manifest|ConvertTo-Json -Depth 15 -Compress)))
     }
     $status='stale'
     try {
-        $manifest=$utf8.GetString((Read-Bounded $manifestPath 24576))|ConvertFrom-Json
+        $manifest=Read-Manifest
         $storedPrompt=Read-Bounded $document $maxPrompt
-        if($manifest.schema -in 1,2 -and $manifest.task -ceq $TaskId -and
+        if($manifest.schema -eq 1){$status='legacy_manifest'}
+        elseif((Test-Arguments $manifest) -and
            $manifest.repository -ceq $context.repository -and $manifest.tree -ceq $context.tree -and
            $manifest.branch -ceq $context.branch -and $manifest.head -ceq $context.head -and
            $manifest.version -eq $context.task.version -and $manifest.source -ceq $context.source -and
            $manifest.fingerprint -ceq $fingerprint -and $manifest.prompt_sha256 -ceq (Get-Digest $storedPrompt)){
-            $status='verified'
+            $status=$readiness
         }
-    } catch { }
+    } catch { $status='stale' }
     if($Action -eq 'Discover'){
-        if($legacyManifest){$status='legacy_manifest'}
-        if($status -eq 'verified' -and
-            (@($context.files.Values|Where-Object state -ne 'present').Count -or
-             @($context.task.required_evidence.unavailable|Where-Object {$_}).Count)){
-            $status='evidence_unavailable'
-        }
-        if($status -eq 'verified' -and $context.task.pending){$status='pending_reconciliation'}
-        if($status -eq 'verified' -and $context.task.status -notin @('active','blocked')){$status='inactive_task'}
         $result=[ordered]@{status=$status;task=$TaskId;component=$Component;checkpoint=$context.task;
             worktree=$root;head=$context.head;branch=$context.branch;fingerprint=$fingerprint
             arguments=[ordered]@{pull_requests=@($PullRequests);evidence_files=@($EvidenceFiles);offline=[bool]$Offline}}

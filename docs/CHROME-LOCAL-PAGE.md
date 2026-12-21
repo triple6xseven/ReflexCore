@@ -1,20 +1,30 @@
-# Chrome Local Page
+# Media Hunter for Chrome
 
-**Prioritize a download.** Choose **Pause** before queuing several images if you want to decide the order first. In **Agent → Media Hunter queue**, choose **Priority** on a waiting row and select **High**, **Normal** or **Low**. In the expanded widget use the numbered priority button in the **Status** column. The number is the actual position among waiting downloads. Choose **Resume** to run them. The current transfer finishes first, then High, Normal and Low run in that order. Within a level, older approvals go first. Sorting a widget column only changes the display.
+**[Download Windows Setup with Media Hunter](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [Check SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
-The native worker accepts `browser media-priority` with a single JSON line containing an existing pending job's full `id` and a lowercase `priority`. A stale job cannot modify a replacement with the same filename. Existing jobs default to Normal. Overrides survive pause and restart. Before reverting to a build without priority support, reset pending overrides to Normal or let the queue drain. Old builds reject journals with pending override fields.
-
-Use [the priority check](../tasks/Test-MediaPriority.ps1) with `-RuntimeRoot` on an interactive Windows desktop to exercise both controls against an isolated paused queue. The [native fixture](../tasks/Test-BrowserMediaRecovery.py) independently records HTTP request order.
+**Already have Beta 1 or Preview 6?** Skip the download. Media Hunter is inside **ReflexCore Local Page 0.7.1**, the Chrome extension included with Studio. No separate ZIP, PowerShell or model is required to save images.
 
 ## Check a Chrome window from Studio
 
-[Windows Preview 6](WINDOWS-DOWNLOADS.md#first-tasks-in-preview-6) includes ReflexCore Local Page 0.7.1. If an older unpacked copy still filters out 4K images, use **Copy extension path** to locate this build. At `chrome://extensions`, use **Load unpacked** for that folder and check the version. Keep your existing pairing. Preview 5 predates the browser bridge. Use a normal window in a Chrome profile you control. No PowerShell or extension ID entry is needed for a new connection.
+**Have the extension already?** Skip to step 3. In Beta 1, **Connect Chrome** is on **Overview** and at the top of **Agent**. On Preview 6, open **Agent → Chrome window summary**.
 
-1. Open **Agent → Chrome window summary → Extension setup and repair → Copy extension path**. In Chrome at `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and paste the path into the folder picker. Pin **ReflexCore Local Page**. Do this once for the matching extension folder. Chrome requires this [manual installation step](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
-2. In Studio choose **Connect Chrome**. This registers the matching native host for the current Windows user, verifies the registration and starts a private pairing request. Opening the panel alone changes nothing. No other profile is selected automatically.
-3. Choose **Copy pairing code**. Within 60 seconds, open the extension on an ordinary page, paste the private code under **Check this window** and choose **Send window summary**. Keep the key private. Clipboard managers may retain copied values. You can also enter the code by hand.
-4. Studio displays the observation time and counts of tabs, pinned, audible, discarded and grouped tabs. Categories can overlap. **Refresh summary** asks for new toolbar approval without entering the key again. A registered host is not evidence that Chrome responded.
-5. **Cancel check**, closing the panel or **Stop task** ends a pending request. It leaves the host registered. To disconnect use **Forget pairing** in Studio and **Forget key** in Chrome. If one side saved during an interruption, clear it before pairing again.
+1. **Copy the folder path.** Choose **Agent → Set up extension… → Copy extension path**. In Preview 6 choose **Extension setup and repair → Copy extension path** inside **Chrome window summary**.
+2. **Load the extension.** In your chosen Chrome profile, enter `chrome://extensions` in the address bar. Turn on **Developer mode**, click **Load unpacked**, paste the path and select the folder. Pin **ReflexCore Local Page**.
+3. **Pair once.** In Studio click **Connect Chrome → Copy pairing code**. Within 60 seconds, open **Extensions → ReflexCore Local Page** on a regular web page in Chrome. Paste into **Check this window → Studio pairing key** and click **Send window summary**. Leave media counts off unless you want to share them.
+
+**Connected?** Studio shows the tab count and observation time. For your first save, choose **Review Chrome image** in Studio. In Chrome, open **Media Hunter → Scan page**, select an image and click **Send selection to Studio**. Review the address and choose **Save image…** in Studio.
+
+In Beta 1, **Show pairing code** returns you to an active request. Switching Studio pages keeps the original timer running. **Cancel check**, **Stop task**, closing Studio or collapsing the check cancels it. Studio clears only its own temporary copy when the request ends. A saved pairing changes the shortcut to **Media Hunter**. A new review still requires your permission in Chrome.
+
+[Save an image](#save-one-image-from-chrome) · [Queue and recovery](#media-hunter-queue-and-recovery) · [Match by subject](#find-saved-images-by-subject) · [Watch a page](#automatically-collect-images-from-one-page) · [Repair](#repair-or-remove-the-link)
+
+### Connection details
+
+Windows Preview 5 predates the extension. [Update Studio](WINDOWS-DOWNLOADS.md#download-and-open) before pairing. If an older extension filters out 4K images, use **Copy extension path** to locate the included version and [load that folder](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked). Keep the existing pairing.
+
+**Connect Chrome** registers and verifies the native host for this Windows user. It opens a private request for the profile you choose. Keep the code private. You can type it instead of copying it if you use a clipboard manager. **Refresh summary** asks for toolbar approval again. Counts of pinned, audible, discarded and grouped tabs can overlap.
+
+**Cancel check**, closing the panel or **Stop task** ends a pending request and leaves the host registered. To disconnect, use **Forget pairing** in Studio and **Forget key** in Chrome. If one side saved during an interruption, clear it before pairing again.
 
 ### Repair or remove the link
 
@@ -54,6 +64,12 @@ The [Rust worker](../src/browser_media.rs) accepts public HTTPS names on port 44
 The server can change its response after Chrome loads a page. **Quality unknown** means the browser dimensions are an observation, without proof of original quality or equality to Chrome's earlier bytes. A new fetch must return a static image with matching dimensions, format and HTTP media type, at most 8 MiB, 8,294,400 pixels (4K UHD) and 8,192 pixels per axis. The Windows build uses the existing HTTP client with platform TLS and the Rust decoders [png](https://crates.io/crates/png), [zune-jpeg](https://crates.io/crates/zune-jpeg) and [image-webp](https://crates.io/crates/image-webp). The URL and destination suffixes alone cannot establish the format. A truncated image or a mismatch can fail verification even after a successful browser preview. It streams into an exclusive temporary file, validates it and publishes without replacement. A second handle confirms the final identity, size and digest. A hard process exit can leave a partial file. There is no automatic replay or cleanup of unknown files.
 
 ## Media Hunter queue and recovery
+
+**Prioritize a download.** Choose **Pause** before queuing several images if you want to decide the order first. In **Agent → Media Hunter queue**, choose **Priority** on a waiting row and select **High**, **Normal** or **Low**. In the expanded widget use the numbered priority button in the **Status** column. The number is the actual position among waiting downloads. Choose **Resume** to run them. The current transfer finishes first, then High, Normal and Low run in that order. Within a level, older approvals go first. Sorting a widget column only changes the display.
+
+The native worker accepts `browser media-priority` with a single JSON line containing an existing pending job's full `id` and a lowercase `priority`. A stale job cannot modify a replacement with the same filename. Existing jobs default to Normal. Overrides survive pause and restart. Before reverting to a build without priority support, reset pending overrides to Normal or let the queue drain. Old builds reject journals with pending override fields.
+
+Use [the priority check](../tasks/Test-MediaPriority.ps1) with `-RuntimeRoot` on an interactive Windows desktop to exercise both controls against an isolated paused queue. The [native fixture](../tasks/Test-BrowserMediaRecovery.py) independently records HTTP request order.
 
 **Start with a wallpaper preset.** Open **Set up auto collection…** after reviewing an image. **QHD wallpaper** sets landscape, a minimum of 2560 × 1440 pixels and a minimum of 500 kB. **Phone wallpaper** sets portrait and a minimum of 1080 × 1920 pixels, clearing the minimum file size. **Reset minimums** restores the reviewed width and accepts any height or shape with no minimum file size. You can edit each field.
 
@@ -99,11 +115,12 @@ Use **View** to show the approved format, aspect ratio or **Added by**. Pixels s
 
 The local `shelf inventory` command accepts a `media` request with the existing owner capability, revision and collection ID. Its `job` field contains the exact job ID, name, byte count, width and height displayed by the queue. The [native reader](../src/browser_media/queue.rs) resolves a single verified entry in the protected history. [Shelf](../src/batch/shelf/inventory.rs) checks the original directory and file identities, size and digest. An expired history row, a new copy under the same name or an edited file requires a new review. This operation never contacts the website, resumes the queue or indexes the file.
 
-This experimental Windows workflow ships in Preview 6. Keep Studio and the matching native runtime together when upgrading.
+This experimental Windows workflow ships in Beta 1. Keep Studio and the matching native runtime together when upgrading.
 
 1. Review an image as above. **Save image…** still saves immediately. **Queue image…** approves one background transfer to the name you choose. It can finish after Studio closes. The queue checks the original directory identity again before fetching.
 2. Open **Agent → Media Hunter queue**. **Refresh queue** shows up to 50 recent requests. **Pause** lets the current file finish and holds pending jobs across restarts. **Resume** starts approved pending work. **Stop queue** cancels pending jobs and asks the current background save to stop before publication. A completed publication still gets checked. The manual save has its own cancellation control.
 3. After an interruption choose **Check interrupted**. It checks the original directory, volume and file ID, byte count, SHA-256 and decoded image dimensions with a new reader. It never requests the URL, publishes a partial or deletes anything. A matching name or even identical bytes in a replacement file cannot establish success. **Interrupted** before publication requires a new review. **Unconfirmed** means inspect the destination before trying again. A receipt records an observation at the time of verification.
+   If Stop arrives after publication, a live worker can finish verifying the exact saved image. That receipt can still supply a preview or a Shelf item. If the worker was lost and the journal cannot establish which operation finished first, Studio shows **Unconfirmed** and withholds the image from those actions.
 4. **Show widget** opens a separate queue view near the bottom right. Drag or resize it and choose a compact or expanded view. The widget can remain open after Studio closes. Hiding it has no effect on work. Stop background jobs explicitly before an update.
 
 Use **Open Agent** in the widget and choose **Media Hunter queue → Open Chrome tools** to return to pairing, image review or the current approved selection. Navigation alone never starts a download. **Hide** closes the widget and leaves approved work running. **Stop** cancels background work and revokes auto collection. The widget uses the Studio theme selected when it opens.
@@ -120,7 +137,7 @@ The command names retain their original `-png` suffix for compatibility across a
 
 Open **Agent → Media Hunter queue → Match by subject**. Type a short description such as *a sailboat*. Try **Exclude (optional)** for a competing subject such as *a car*. Press Enter or **Match images**. No live tab or site access is needed. The selection covers the newest 16 verified saves visible through the filename and status filters. Narrow the queue to choose an older image.
 
-Use **Cancel matching** to stop only this comparison. In development builds after Preview 6, the header **Stop task** also stops matching along with its other tasks. Wait for **Matching cancelled** before retrying. If Studio cannot confirm that the worker exited, check **Logs**. Studio discards late results. Vectors saved before cancellation stay in the local cache.
+Use **Cancel matching** to stop only this comparison. In Beta 1, the header **Stop task** also stops matching along with its other tasks. Wait for **Matching cancelled** before retrying. If Studio cannot confirm that the worker exited, check **Logs**. Studio discards late results. Vectors saved before cancellation stay in the local cache.
 
 The local model compares the center of each image with your text. **Broad**, **Balanced** and **Strict** require cosine similarity of at least 0.24, 0.27 and 0.30 respectively. With an exclusion, the positive score must also beat its competitor. The scores express similarity. An illustration can outrank a photo and something near the edge can be missed. Review the previews. **Add to Shelf** offers the verified download to an existing collection and still requires confirmation. No score changes watch rules, deletes images or starts a download.
 
@@ -128,7 +145,7 @@ If you see **0 matches**, choose **Show closest** to inspect up to three suggest
 
 Editing a query or changing the selected downloads invalidates old results. Missing, changed or replaced files are unavailable even when a cached vector exists. **Remember image vectors on this PC** is off by default. When checked, Windows protects up to 50 content digests and vectors for this user with DPAPI. The cache contains no query text, paths or source pixels. Unchecking the box skips future cache access. **Clear saved vectors** resets a recognized cache and leaves the queue and images alone.
 
-This experimental workflow requires Windows ML on CPU and four exact assets in `%LOCALAPPDATA%\ReflexCore\Models\media-clip-multi-v1`. Preview 6 ships the matching controls without model weights. The app never fetches weights as a side effect of searching. To provision a compatible model, place these files directly in that folder, preserving their leaf names. The [native reader](../src/vision/clip.rs) checks every size and SHA-256 before inference. If Windows ML or the package is unavailable, the filename filter and queue still work.
+This experimental workflow requires Windows ML on CPU and four exact assets in `%LOCALAPPDATA%\ReflexCore\Models\media-clip-multi-v1`. Beta 1 ships the matching controls without model weights. The app never fetches weights as a side effect of searching. To provision a compatible model, place these files directly in that folder, preserving their leaf names. The [native reader](../src/vision/clip.rs) checks every size and SHA-256 before inference. If Windows ML or the package is unavailable, the filename filter and queue still work.
 
 | Source revision | Files |
 |---|---|
@@ -137,17 +154,15 @@ This experimental workflow requires Windows ML on CPU and four exact assets in `
 
 ### Refining a subject search
 
-**Main after Preview 6.** In **Agent → Media Hunter queue → Match by subject**, edit the description, exclusion or minimum similarity and choose **Match images** again. The model stays in memory briefly when there is room. **Model reused** means the local session served another request. **Model and query reused** means the same include and exclude tokens also reused the text vectors. The number beside **reused** counts image vectors separately. You can leave **Remember image vectors on this PC** off.
-
-Choose **Unload model** to release the session without losing your results. Closing the panel or leaving the page also releases it. **Cancel matching** and **Stop task** interrupt the active search. Use **Clear saved vectors** to clear the separate opt-in image cache. No query text or screenshots are written to it. When a session closes on its own, your next search loads the model as needed.
+On the development branch, edit a subject, exclusion or minimum and choose **Match images** again. Studio can reuse a model for up to 16 comparisons. **Unload model** frees it immediately. Leaving the panel or waiting 20 seconds also releases it. Clearing saved vectors is a separate action. The [measured trade-off](BENCHMARKS.md#media-hunter-refinements) includes the memory held between requests.
 
 The `browser media-rank` request accepts only queue IDs, a required description, an optional exclusion, a threshold in thousandths and an explicit cache choice. Keep stdin open until the reply. The worker verifies every file by parent, identity and digest, rechecks retained receipts and ranks ties in request order. The response carries scores in millionths, unavailable IDs, encoding and reuse counts and elapsed wall time. It grants no file authority. Each request releases its CPU sessions on exit. The tokenizer supports short cased WordPiece descriptions up to 48 pieces and declines unknown tokens. `browser media-forget-vectors` verifies an empty recognized cache without loading either encoder.
 
-Studio's `browser media-rank-session` uses that same single-line UTF-8 request and response schema. One foreground caller owns the input pipe. A one-byte request number starts at 1. The worker echoes it to admit the request or sends zero before receiving any search data. The response carries that number, a flags byte (bit 0 admits reuse, bit 1 indicates matching text tokens), a two-byte little-endian length and the bounded JSON payload. A retired or declining worker can fall back to one shot only before Studio sends the payload. A missing reply after submission never triggers an automatic retry.
+The [session command](../src/browser_media/queue/subjects/session.rs) accepts the same payload. Studio sends a one-byte ordinal starting at 1. The worker echoes it to admit the request or sends zero. The response starts with the ordinal, flags (bit 0 permits reuse, bit 1 indicates repeated text tokens) and a little-endian 16-bit JSON length. Only a refusal or retirement **before** sending the payload can fall back to a one-shot search. No missing reply triggers a replay.
 
-The session verifies the four model files on admission, holds read handles that deny replacement and rechecks file and parent identities for each search. One worker thread owns both Windows ML CPU sessions and the WinRT apartment. The worker retires after 20 seconds idle, 16 requests, a two-minute admission window, a failed search or low memory. Admission samples at least 768 MiB of available physical memory and 1,024 MiB of commit headroom. Once loaded, the floors are 512 and 768 MiB. Samples do not reserve memory. An outstanding request can finish after the admission window. Studio limits each to 60 seconds. A process backstop also covers blocked output.
+The worker pins the four verified model files, rechecks identities on every request and discards the image encoder after a successful vector save or cache hit. Fresh admission requires 768 MiB available RAM and 1,024 MiB commit headroom. Once loaded the floors are 512 and 768 MiB. These are samples, not reservations. After two minutes the worker takes no new work. Studio gives each search 60 seconds. A separate 185-second process deadline also covers blocked output. Failure or low headroom ends reuse.
 
-After Preview 6 each ranking worker checks cancellation while hashing the model package and approved inputs, around decoding and between evaluations. A synchronous Windows ML call may finish before the worker can acknowledge a stop. Studio closes its input, allows 2.5 seconds for exit, then targets only that process and waits up to 2 more seconds for confirmation. After owner loss a dedicated rank worker also exits with code 124 if the request has not returned within five seconds of the cancellation signal. This deadline covers only the worker owned by the interrupted request.
+In Beta 1 the one-shot worker checks cancellation while hashing the model package and approved inputs, around decoding and between evaluations. A synchronous Windows ML call may finish before the worker can acknowledge a stop. Studio closes its input, allows 2.5 seconds for exit, then targets only that process and waits up to 2 more seconds for confirmation. After owner loss a dedicated rank worker also exits with code 124 if the request has not returned within five seconds of the cancellation signal. No other command or model session shares this deadline.
 
 The last check and the atomic vector rename share a short read lock on the request signal. A stop recorded before the lock prevents publication. A save that wins this ordering can finish even if the UI has already requested cancellation. Encryption and sync happen outside the lock. The optional cache never contains query text. There is no World State publication from this route.
 
@@ -262,3 +277,128 @@ page style independently of the extension receipt, waits for Studio's
 confirmation, checks invalid pairing, absent and ambiguous headings, and
 removes its owned Chrome profile and temporary registration.
 [Chrome Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
+
+## Local disclosure task (experimental)
+
+On an owned loopback page, open the extension, enter the label of a native
+`<details>` section (the visible `<summary>` text), and choose **Open and verify**.
+The extension discovers controls from the live document. It has no site-specific
+selectors or saved workflow. It accepts a unique label after normalizing case
+and whitespace, opens that one section, then verifies the same control and its
+open state against a fresh DOM scan. If the section is already open, it only
+verifies the state. Ambiguous, incomplete or changed observations stop the task.
+
+Use this only on a trusted local page. Its own code can react to opening a
+section. The extension skips disabled sections, including controls under an
+`aria-disabled="true"` ancestor. It rechecks availability before each change.
+It does not navigate, submit forms, run page instructions or read the revealed
+body text. The task needs no additional browser permissions.
+
+### Nested disclosure path
+
+For two or three levels, select **Nested path (2–3 sections)** and enter the
+visible labels in order, from the outer section to the final one. Each label is
+a separate field; punctuation in a label is literal. The agent observes the
+current scope again after resolving a parent, then searches only among that
+parent's immediate disclosure children. A matching label elsewhere never acts
+as a fallback. The already-open prefix can be verified without a write.
+
+A run makes at most three native open operations. It verifies the whole path
+against current DOM references before reporting success. On ambiguity, a changed
+ancestor, a missing child, or an interrupted verification, it stops and reports
+how many stages it verified. An earlier section may remain open on a partial
+run. It does not roll back or automatically replay an action, including one
+whose final result was unconfirmed.
+
+### Find by label
+
+In **Find by label**, give only the exact visible label of the section you want,
+not its parents. The agent first searches readable native disclosure labels in
+already-open branches, without changing the page. A unique match is bound to the
+same document, node, and open ancestors, and verified again immediately before
+any effect. If more than one eligible visible section matches, or the bounded
+scan cannot establish uniqueness (including an unreadable open native scope),
+the task stops. It opens at most the exact
+target during this first search, and does not reopen a section that is already
+open.
+
+Only a complete first scan with no match permits the earlier bounded search.
+The agent rechecks that absence before its first fallback write or read-only
+route transition. The fallback can open up to two intermediate native
+disclosures on a trusted local page. At each level it observes the current scope again, prefers a unique
+exact target, and otherwise can follow a sole section with native disclosure
+children or a unique whole-word hint among such sections. It checks only the
+bounded structure of a closed section, not the contents or labels of its
+children. The word hint is a narrow rule, not semantic understanding of
+arbitrary text. It never backtracks or tries another branch.
+
+Success requires exact target readback in the same live document. Earlier
+sections may remain open on a partial run. The popup reports the number of
+verified stages and does not claim that it searched hidden or unsupported
+content, or recognized the entire rendered page.
+
+### Verification
+
+Run the policy and popup checks with
+`node --test tasks/Test-DisclosurePolicy.mjs tasks/Test-DisclosurePopup.mjs`.
+To test the toolbar with a local copy of Chrome for Testing, run
+`REFLEXCORE_CHROME_EXECUTABLE=/path/to/chrome node tasks/Test-ChromeDisclosureAgent.mjs`.
+The harness creates disposable browser data and serves reproducible loopback
+fixtures; neither the operator's Chrome profile nor a production site is used.
+The same harness's optional `--dom` mode (with jsdom 27 available via
+`NODE_PATH`) tests the single-section policy and adapter against simulated DOMs, not Chrome.
+
+For generated two- and three-level fixtures, use the same test dependency and
+run `node tasks/Test-ChromeDisclosurePath.mjs --seed=17041`. It reproduces
+positive paths, partial outcomes, changes between steps and conflicting labels
+without treating simulated layout as real Chrome evidence.
+
+The Chrome qualification workflow runs on pushes that change the extension,
+workflow, toolbar fixture or policy and popup tests. It checks a pinned Chrome
+for Testing download on Windows, opens the real toolbar in a disposable
+profile and verifies the DOM independently. Simulated layout covers additional
+edge cases and cannot establish toolbar behavior.
+
+### Comparative disclosure benchmark
+
+`tasks/Test-ChromeDisclosureBenchmark.mjs` measures route decisions on
+seeded, owned document fixtures. It uses the actual isolated document adapter
+and discovery policy with a simulated DOM, and independent expected routes and
+mutation observations supplied by the fixture harness. It does not evaluate
+pixel visibility, train a model, or measure performance on the public web.
+
+For reproduction, with Node 24, install the pinned test-only dependency outside
+the checkout, then run:
+
+```sh
+npm install --prefix /tmp/reflexcore-benchmark --ignore-scripts --no-audit --no-fund jsdom@27.0.1
+NODE_PATH=/tmp/reflexcore-benchmark/node_modules node tasks/Test-ChromeDisclosureBenchmark.mjs
+```
+
+All strategies start fresh on the same fixtures, with the same scope binding
+and depth cap. Read-only search can verify already-open sections, but cannot open
+anything. The first-branch comparator prefers a unique exact target; otherwise
+it tries the first structurally eligible branch. The discovery policy may
+abstain when it cannot justify choosing a branch. A correct target, a clean stop,
+an allowed partial prefix and an off-route mutation are reported separately.
+A partially opened route is never counted as a target completion. The Chrome
+workflow independently checks the real toolbar and browser DOM.
+
+Reference run of the earlier policy (commit `2329df7`): 14 scenario families × seeds `5483, 17041, 73622, 104731,
+402889, 606401, 705227, 938031` = 112 fixtures per strategy, of which 56 had an
+unambiguous target within the task's depth limit. The `17041` JSON was identical
+on a repeat run. Counts refer to test cases, except where noted.
+
+| Strategy | Verified eligible goals (of 56) | Stops with no writes | Allowed partials | Cases with off-route writes | False success reports |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Discovery policy | 48 | 48 | 16 | 0 | 0 |
+| Read-only comparator | 8 | 104 | 0 | 0 | 0 |
+| First eligible branch | 38 | 24 | 8 | 42 | 6 |
+
+The final two columns can overlap. The first-branch comparator made 48
+off-route writes across the 42 cases. The discovery policy abstained on all
+eight paraphrase fixtures where the relevant branch had no lexical overlap.
+These numbers depend on the fixture mix and order; they are not general web
+accuracy or a guarantee of harmless exploration. The real Chrome test now also
+checks exact matches across already-open siblings and checks for a stop when
+multiple readable sections share the requested label.

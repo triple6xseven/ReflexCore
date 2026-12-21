@@ -87,7 +87,20 @@ internal enum OperationalEvent
     MediaVectorsCleared,
     MediaFiltersApplied,
     MediaMatchCancelled,
-    MediaExitUnknown
+    MediaExitUnknown,
+    FieldRequested,
+    FieldProposed,
+    FieldHighlighted,
+    FieldWithheld,
+    FieldWithdrawn,
+    GameXRequested,
+    GameXPlanned,
+    GameXFinished,
+    GameXStopped,
+    GameXWithheld,
+    GameXRanked,
+    GameXStudied,
+    GameXStudyUnavailable
 }
 
 internal sealed class OperationalLog
@@ -182,11 +195,24 @@ internal sealed class OperationalLog
             OperationalEvent.VisionStopped => ("INFO", "ReflexVision", "Window capture stopped."),
             OperationalEvent.VisionGlobalStop => ("INFO", "ReflexVision", "Window capture stopped by global stop."),
             OperationalEvent.VisionLaunchFailed => ("ERROR", "ReflexVision", "Could not start window capture. See the preview status."),
-            OperationalEvent.VisionSourceLost => ("WARN", "ReflexVision", "The captured window closed or changed."),
+            OperationalEvent.VisionSourceLost => ("WARN", "ReflexVision", "The selected capture stream ended."),
             OperationalEvent.VisionProtocolError => ("ERROR", "ReflexVision", "The capture worker sent invalid frame data."),
             OperationalEvent.VisionUnsupported => ("ERROR", "ReflexVision", "Window capture is unsupported for this source."),
             OperationalEvent.VisionAccessDenied => ("ERROR", "ReflexVision", "Windows denied access to the capture source."),
             OperationalEvent.VisionUnresponsive => ("ERROR", "ReflexVision", "The capture worker did not respond."),
+            OperationalEvent.FieldRequested => ("INFO", "ReflexVision", "Oracle requested a local field proposal."),
+            OperationalEvent.FieldProposed => ("INFO", "ReflexVision", "The model proposed a reviewed field."),
+            OperationalEvent.FieldHighlighted => ("INFO", "ReflexVision", "Highlighted the proposed field in a newer reading."),
+            OperationalEvent.FieldWithheld => ("WARN", "ReflexVision", "No usable field proposal. Check World State."),
+            OperationalEvent.FieldWithdrawn => ("INFO", "ReflexVision", "Withdrew the pending field proposal."),
+            OperationalEvent.GameXRequested => ("INFO", "ReflexVision", "Started a Strategy Games request."),
+            OperationalEvent.GameXPlanned => ("INFO", "ReflexVision", "The local model selected a practice plan."),
+            OperationalEvent.GameXRanked => ("INFO", "ReflexVision", "Rust ranked the practice routes."),
+            OperationalEvent.GameXStudied => ("INFO", "ReflexVision", "Compared saved routes offline in Rust."),
+            OperationalEvent.GameXStudyUnavailable => ("WARN", "ReflexVision", "No offline comparison returned. Check Strategy Games."),
+            OperationalEvent.GameXFinished => ("INFO", "ReflexVision", "Strategy Games confirmed the requested end state."),
+            OperationalEvent.GameXStopped => ("INFO", "ReflexVision", "Stopped Strategy Games control."),
+            OperationalEvent.GameXWithheld => ("WARN", "ReflexVision", "Check Strategy Games for the last confirmed step."),
             _ => throw new ArgumentOutOfRangeException(nameof(evt))
         };
         if (retained.Count == Capacity)

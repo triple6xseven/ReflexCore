@@ -1,6 +1,7 @@
 //! One explicitly selected WebP per child. A preview binds the source and
 //! destination. Only an exact conversion request may publish a new file.
 mod naming;
+mod output;
 pub(crate) mod shelf;
 use crate::{
     browser_media as media, file_intelligence as files, local_files as local, task_integrity,
@@ -297,7 +298,11 @@ fn available(folder: &Path) -> Checked<u64> {
 
 fn readback(path: &Path, id: local::FileIdentity, length: u64) -> Checked<(File, String)> {
     // The owning handle retains exclusive write and rename authority.
-    let mut reader = local::open(path, true, 7).map_err(|_| MISMATCH)?;
+    let reader = local::open(path, true, 7).map_err(|_| MISMATCH)?;
+    check_reader(reader, id, length)
+}
+
+fn check_reader(mut reader: File, id: local::FileIdentity, length: u64) -> Checked<(File, String)> {
     if ordinary(&reader)? != id || reader.metadata().map_err(|_| MISMATCH)?.len() != length {
         return Err(MISMATCH);
     }
@@ -469,44 +474,41 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         }
         return Ok(reply);
     }
-    let scratch = folder.path.join(format!(
-        ".reflex-batch-{}.partial",
-        task_integrity::run_id()
-    ));
-    let mut stage = local::StagedFile::create(scratch).map_err(|_| WRITE)?;
-    let stage_id = ordinary(&stage.file)?;
-    image.encode(&mut stage.file, level, stop)?;
-    stage.file.sync_all().map_err(|_| WRITE)?;
-    reply.output_bytes = stage.file.metadata().map_err(|_| WRITE)?.len();
+    let scratch = format!(".reflex-batch-{}.partial", task_integrity::run_id());
+    let stage = output::OutputStage::create(&folder, &scratch).map_err(|_| WRITE)?;
+    let writer = stage.writer();
+    let stage_id = ordinary(writer)?;
+    image.encode(writer, level, stop)?;
+    writer.sync_all().map_err(|_| WRITE)?;
+    reply.output_bytes = writer.metadata().map_err(|_| WRITE)?.len();
     if !(1..=budget).contains(&reply.output_bytes) {
         return Err(WRITE);
     }
-    let (reader, hash) = readback(&stage.path, stage_id, reply.output_bytes)?;
+    let (reader, hash) = readback(stage.path(), stage_id, reply.output_bytes)?;
     image.verify(BufReader::new(reader), stop)?;
     reply.sha256 = hash;
     if readback(&source, identity, length)?.1 != digest {
         return Err(STALE);
     }
-    let mut publish = || {
+    let publish = || {
         active(stop)?;
         stage.publish(&reply.output).map_err(|_| EXISTS)
     };
-    if let Some(selected) = &selection {
+    let committed = if let Some(selected) = &selection {
         selected.check(parent_id, &pin)?;
-        selected.while_current(publish)?;
+        selected.while_current(publish)?
     } else {
-        publish()?;
-    }
+        publish()?
+    };
     // Publication is the commit boundary. Do not retry, remove or report
     // cancellation after it, even if the owner disconnects during readback.
-    let published = readback(&reply.output, stage_id, reply.output_bytes);
-    if let Some((reader, _)) = published.ok().filter(|(_, hash)| *hash == reply.sha256) {
+    let published =
+        committed.and_then(|reader| check_reader(reader, stage_id, reply.output_bytes).ok());
+    if let Some((reader, _)) = published.filter(|(_, hash)| *hash == reply.sha256) {
         reply.status = "verified";
         reply.reason = "Verified the published PNG and its decoded pixels.";
         if let Some(run) = req.run {
-            // Close the last writer before binding the Windows write time.
-            // The readback handle still identifies the actual published file.
-            drop(stage);
+            // The writer is closed and the readback handle pins the final file.
             reply.reference = shelf::issue(&run, &reply, &folder, &reader);
         }
     } else {

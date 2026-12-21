@@ -1,5 +1,259 @@
 # Windows acceptance measurements
 
+## Can one request update two Codex countdowns?
+
+On Windows, the [isolated check](../tasks/Test-CodexLimitNote.ps1) passed a five-hour and a weekly window through the same parser and saved both in one temporary note. The reader also accepted a weekly-only reply. Mixed accounts, an account transition during reading, a repeated duration, a cancelled write and an expired reset left no partial new pair.
+
+A separate check located the installed Codex package. The decoder matched both local reset minutes and remaining percentages from one current Codex usage sample with a substituted test identifier. This checks timestamp and percentage conversion. The test did not press the live shortcut or save a personal note.
+
+## Can a slow first read recover a visible limit?
+
+The original reader on [a0a1c81](https://github.com/triple6xseven/ReflexCore/commit/a0a1c8119061304a27f1e7c3141c7e9c5b07f5eb) returned an incomplete reading after 659 ms on one Windows start. A separate read of the same operator-supplied image took 242 ms and matched a 170-minute timer. The frame lifetime was 650 ms in both cases.
+
+For a controlled recovery check, the [reader](../ui/CodexScreen.cs) received an initial sample marked 659 ms old, then fresh pixels and a separate confirmation. It matched the displayed profile, period and reset time using only the fresh observation. Changing a profile pixel on the second sample or a timer pixel at confirmation stopped the result. [Local checks](../tasks/Test-CodexLimitNote.ps1) also cover repeated expiry and focus loss. The old timestamp is injected in this check. These observations establish a recovery path only. They do not measure live shortcut reliability, account availability or a latency distribution.
+
+## Can an isolated reader recover missed counters?
+
+On 16 December 2026 a single Windows host ran the current compact Windows reader and a test-only Rust classifier on identical generated 112 × 40 BGRA panels. Each panel contained one token. A success required exact spelling and all four bounds within two pixels of the visible ink. No expected rectangle or spelling went into either recognizer. The split in [the frozen protocol](../tasks/vision/counter-contract.json) separates training, development and held-out typefaces. Token strings recur across the last two splits.
+
+| Set and reader | Exact | Case only | Missed | Wrong value or location | Accepted negatives | p50 / p95 per panel |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development · compact | 17/384 | 1 | 366 | 0 | 0/384 | 0.64 / 4.33 ms |
+| Development · glyph | 270/384 | 0 | 114 | 0 | 0/384 | 2.16 / 3.51 ms |
+| Held · compact | 32/480 | 7 | 441 | 0 | 0/480 | 0.69 / 6.38 ms |
+| Held · glyph | 300/480 | 0 | 180 | 0 | 0/480 | 2.47 / 5.69 ms |
+
+These are paired debug-build observations with the compact reader first, including its quick rejections. Panel times exclude fitting, OCR initialization and capture. The candidate had a slower median and missed 37.5% on the held set. A uniform black background and known token isolation leave clutter, outlines, localization and live accuracy open. Nothing here measures play quality.
+
+The test reuses the runtime's dense CPU updates. Of 4,256 generated single-character panels, 4,255 supplied 16,895 bounded training variants. The 4,453 parameters started at SHA-256 `bc5c0c95a009749f8d6940bccb0983c1e6146ac23d0c4d63be98e8c1a2b47205` and ended at `440bd23181ebb84f65be96dbbdcb59c29fdea866c6a2b7ff2822e446987ba57b` after 2,200 batches of 24. Both processes started from seed 901231 and independently reached the same digest, taking 15.85 and 20.20 seconds including data preparation. No model file was written. One held evaluation followed the development run.
+
+To reproduce with Windows OCR and the listed fonts, create the empty folder `%LOCALAPPDATA%\ReflexCore\testing\oracle-counter-227`. From the repository run [New-CounterPanels.ps1](../tasks/vision/New-CounterPanels.ps1) in Windows PowerShell with that absolute `-Scratch` path and `-Pass development`. Set `REFLEXCORE_COUNTER_SET=development` and run `cargo test --locked --bin reflexcore generated_counter_comparison -- --ignored --nocapture --test-threads=1`. Freeze the reader before generating and scoring `held` with the same steps. Keep the aggregate output and remove only the three generated GCV files.
+
+## Oracle selected-window observation
+
+A read-only Windows 11 probe used the installed `b94326f` Studio assembly and native Windows Graphics Capture helper against the same 882 × 496 client at 96 DPI. The host had a Ryzen 5 4600H, 7.37 GiB visible RAM and integrated Radeon / GTX 1650 Ti graphics. The probe borrowed 24 frames per cap. Ages measure WGC SystemRelativeTime to the consumer callback in the same QPC domain. CPU and peak working set describe the helper process only.
+
+| Cap | p50 / p95 age | Elapsed | CPU time | Peak working set |
+| --- | ---: | ---: | ---: | ---: |
+| 5 fps | 151.1 / 157.4 ms | 5.44 s | 343.8 ms | 30.75 MiB |
+| 8 fps | 90.5 / 96.0 ms | 3.36 s | 203.1 ms | 30.12 MiB |
+
+All 23 adjacent frame pairs per run differed on sampled pixels. Both workers exited on disposal. The higher cap reduced observed age in this short run. The two durations differ, so CPU time is not a matched-duration efficiency result. Sampling differences do not establish recognition, action success, presentation time or a private server identity. No input, image retention or inference was used for these timing samples.
+
+A separate Windows test drove the new WPF page against a generated window. One trial took 592 ms from Start to the expected central pixel in the displayed bitmap and 3.33 s for the sequence including resize, minimize, restore, Stop, navigation, global stop and loss of the source. It left no capture helper. This single sample includes worker startup and excludes physical monitor latency.
+
+A separate Windows OCR calibration returned zero words at native resolution. Upscaled contrast variants recovered some labels inconsistently. This result is unsuitable for action selection.
+
+Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -RuntimeRoot <build-root> -AllowVisibleFixture` with the matching Studio and capture helper. This is a separate interactive [Oracle](PROJECT-ORACLE.md) UI check. It uses a generated source, observes WPF bitmap pixels and counts startup time separately from frame age.
+
+### Game X private laboratory test
+
+#### A narrow window with an 18% result
+
+On [fa28402](https://github.com/triple6xseven/ReflexCore/commit/fa2840257b490a316672c8880f164325f30b9d3f), one supervised **Random village** request ran with Live view closed and no manual tactical input. Rust compared 14 candidates across three entries in 71.8 ms. The controller used all 17 main units, two balloons, one archer, one boost and one heal. It held the hero at an active boundary and kept the second archer back after the approach changed. The field ended in a loss at 18% and zero stars. Studio saw 18% during play and missed the final. This row remains ineligible.
+
+The [reader change](https://github.com/triple6xseven/ReflexCore/commit/c0cb02e8e152abf2421264480fa6a77e9637c50b) was checked on five later JPEG observations of that same 882 × 496 panel in memory. The old reader accepted 0/5. Reading the button at source resolution recovered both words on 5/5, but the first percentage check passed only 3/5 with no three consecutive matches. Checking the faint edge of the percent sign across additional green thresholds recovered 5/5. A separate 50% one-star example stayed unchanged. A higher prior meter or lost test connection blocked confirmation. This replay used simulated ownership and issued no commands. Live capture under the revised reader and performance across different fields remain open.
+
+#### When the total disappears from text recognition
+
+In one supervised run on [f47bcd2](https://github.com/triple6xseven/ReflexCore/commit/f47bcd2442e7a3ecf5eefc8bde9c1059a10198e2), the Rust planner ranked 494 candidate approaches in 61.265 ms. The controller used 17 primary units, two balloons, two archers, one boost and one heal. It held the hero because readiness was uncertain. The visible loss was 16% with zero stars. Studio tracked the live meter to 16% but missed the final score. This attempt remains ineligible for timing comparisons.
+
+The earlier reader confirmed zero of five later frames of that panel. The green digit reader recovered the percentage on all five. A wide button crop still missed a word once. Checking both words on the button brought the combined result to five of five. A separate supplied one-star panel stayed at 50%. The five frames came from one screen after an idle disconnect. The in-memory check used a 7% prior meter, rejected a 17% prior meter and withheld a score when the test connection check failed. It sent no input and added no history. These are replay checks, with no estimate of success on other fields.
+
+#### Stop during the reserve decision
+
+One supervised Game X run on [021e517](https://github.com/triple6xseven/ReflexCore/commit/021e5173fff90aaaed9a07f05377a423789322ee) confirmed all 17 primary units and one boost. At 8% damage the controller reported GX-05 after 32.4 seconds. The independent final screen showed a loss at 26% with zero stars. The session has no final reading. The later observation stays separate.
+
+The Windows PowerShell [regression check](../tasks/Test-VillageObservations.ps1) ran the production stop guard inside the reserve decision with a pre-existing signal. The prior controller stopped because a local percentage shadowed the session start time. With separate variables the same observations selected the advancing route. A signal one tick newer than the start still stopped the run. The check used simulated observations and sent no input.
+
+#### Recovering one approach
+
+A supervised Game X attempt on [7f89676](https://github.com/triple6xseven/ReflexCore/commit/7f896762f8ce13cfaf5c711efa6eaafe13937a49) stopped at GX-30 without deploying. The operator-visible result was a loss at 0%. Five later frames from the same field reproduced zero approaches. One outer edge had 108–115 supporting columns and the next had 23. Lowering the threshold would have counted a short outlying stroke.
+
+The revised [Rust reader](../games/strategy/silhouette.rs) kept the original clearance and found the same two exterior patches in all five frames. The first frame supplied a portrait reference for an isolated check. Three subsequent observations and one more at confirmation produced one route with 13 opening units and four in reserve. The Windows controller accepted the numerical responses with a simulated count of 17 and rejected a final change to 16. The same frames exposed green terrain above the cards that looked like two health bars. A full-width divider separated them from the status area. No input was sent during replay. Landing acceptance, hero use and the resulting score remain unmeasured on that field.
+
+#### Redirecting the last two archers
+
+The [Windows controller fixture](../tasks/Test-VillageObservations.ps1) ran eight follow-up cases with a simulated pointer. The second order switched entries when the observed front shifted. It stayed back when the readings alternated. Four cases sent no placement, including an unresolved hero order. One placement with no confirmed count change stopped the sequence. A separate [Rust check](../games/strategy/lab/vanguard.rs) covered a nearby entry overlapping a retreat, a stronger alternative and uncertain scale. These checks measure decisions and receipt handling only. No battle score was collected.
+
+#### One hero decision
+
+The [controller fixture](../tasks/Test-VillageObservations.ps1) passed 14 cases on Windows with input replaced by a counter. Eight cases withheld placement. Six sent one placement each. In one of those six the damage meter rose without a health bar. The result stayed unconfirmed and the controller never repeated the order. The [Rust checks](../games/strategy/lab/vanguard.rs) also show how activity at the boundary, uncertainty about scale and a stale frame change the choice.
+
+A separate local check read two existing private images and seven controlled card variations. The initial formation bound the portrait. The same portrait remained readable on a depleted bar, which could not establish a fresh formation on its own. The variations exercised selection, health, dimming, partial strips, replacement and a missing neighbor. These are isolated visual checks. No battle was started for this measurement, and neither a damage improvement nor a win rate follows from it.
+
+A later Windows comparison replayed ten scripted observations through the old and revised controllers with input disabled. The original controller placed on one sequence. The revision placed on three. It recovered a single missing neighbor and changed from entry 2 to 1 after the original approach became exposed. Seven sequences still blocked placement, including a lost neighbor after selection and an unstable alternative. These are decisions on supplied signals. The separate [Rust checks](../games/strategy/lab/vanguard.rs) cover ambiguity, overlap and exposure. Neither experiment measures damage gained.
+
+A separate ten-sequence Windows comparison isolated a burst at the boundary. The earlier controller proposed one placement. [The revision](https://github.com/triple6xseven/ReflexCore/commit/95ec33054829bc8c9e2e6a55e486e71468c2d733) proposed four. It waited through a burst on frame one or two and also found a distinct approach that opened later. Six sequences still withheld placement for repeated or persistent activity, a shallow or disappearing group, exposure after selection or a stale frame. The [Windows fixture](../tasks/Test-VillageObservations.ps1) separately rejected a cached damage reading. These checks used simulated readings and counted decisions without sending game input. They cannot establish a change in win rate.
+
+#### Earlier observations
+
+Game X is an alias for the operator-selected application. The operator authorized observation. The identity of any service behind the window was not independently verified. These tests sent no input. No game-specific adapter, recorded frames, prompts, account data or service details are included.
+
+**Installed viewer.** On the same Windows PC, the installed Studio at `2c83462` selected the existing 882 × 496 client at 96 DPI. A separate UI Automation process read 15 distinct sequence numbers from one generation. Start to first displayed live status took 768 ms. Displayed ages ranged from 82 to 201 ms with a 113 ms median. Stop to confirmed blank view and worker exit took 116 ms. Sampling includes polling delay. These are control readbacks, not display scan-out times. Across the 1.936 s from first to last sampled status, the largest sampled Studio and helper working sets were 126.1 and 30.2 MiB. The helper CPU delta was below the resolution of this short readback. The earlier capture-only timings above use a different boundary. A separate generated source exercised resize, minimize, restore, navigation, global Stop and source loss with that installed assembly.
+
+**Local scene interpretation.** We expected the pre-interaction state on one calibration screen. We tested the same local `qwen3-vl:2b-instruct` with a constrained output vocabulary and no action channel. Each completed row began with an unloaded model. Elapsed time spans the managed request and response. Provider load and prompt processing are components reported by the provider. Preparation of the input, capture and OCR are excluded.
+
+| Input | Prompt tokens | Load | Prompt processing | Request | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Original frame | — | — | — | ≈112 s | Provider failure, no classification |
+| Reduced frame, 448 × 252 | 1,122 | 10.34 s | 137.54 s | 149.02 s | Active, uncertain |
+| Ten matched OCR tokens | 126 | 9.51 s | 0.58 s | 11.11 s | Active, uncertain |
+| Matched tokens on another capture | 126 | 8.43 s | 0.61 s | 10.01 s | Active, uncertain |
+| Same latter tokens grouped by screen region | 131 | 13.11 s | 0.74 s | 15.18 s | Interrupted, uncertain |
+
+**Limitations.** None of the four completed classifications was correct. All are too late to establish a current frame. The text probes used an allowlist from the visible calibration example, so they measure transport and interpretation on selected words. They do not measure end-to-end OCR accuracy. A separate warm read-order trial was deferred under host memory pressure. The original provider error left an unresolved reservation that needed a separate, evidence-based local recovery. It was never counted as a completion. There was no training or change to weights.
+
+On a single private calibration frame, Windows OCR matched 4 of 19 distinct reference tokens after 2× enlargement and a fixed threshold. A 3× contrast and edge treatment matched 10. A separate inverted 3× treatment matched 7. These counts exclude localization and false positives. A 710 ms recognition sample on that frame exceeded the 650 ms evidence lifetime. These private experiments informed the read-only reader below. They are separate from installed viewer measurements.
+
+**Paired reading on changing frames.** A separate probe used the protected main build `ca99770` on this PC. Each of 21 pairs after one warm-up used the same 882 × 496 capture, 3× light-text treatment and en-US Windows OCR on both paths. Preparation order alternated. Native recognition always ran first. Percentiles use nearest ranks in milliseconds.
+
+| Stage | Optimized C# calibration p50 / p95 | Rust worker p50 / p95 |
+| --- | ---: | ---: |
+| Prepare and populate the bitmap | 77.77 / 145.63 | 7.82 / 13.33 |
+| Windows OCR on the prepared bitmap | 57.50 / 82.87 | 44.34 / 66.14 |
+| Sum of those intervals within each frame | 137.89 / 212.84 | 51.53 / 79.47 |
+
+The calibration harness constructed two enlarged BGRA planes. Rust uses one Gray8 plane with a rolling row. The harness also pays interop costs. The different data layout, warming order and measurement boundaries prevent attribution to language alone. The Studio reader call through the worker pipe to completed readback took 54.34 / 82.66 ms. It excludes capture, drawing and the comparison path. The excluded warm-up call took 130.69 ms. All 21 native readings stayed within the capture deadline and agreed with the reference on ordered, trimmed, lowercased words. The reference changed on 11 transitions including the transition from warm-up. No interruption hint was observed. This is cross-path agreement, with no independent word-accuracy score.
+
+The native worker's sampled working set reached 17.23 MiB and sampled private commit 5.79 MiB. Its process peak working set reached 44.43 MiB. The capture helper peaked at 30.20 MiB. Native reader and capture consumed 1,109 and 469 ms of process CPU time between the end of warm-up and the last sample. The 16.75 s harness also ran the reference, so these deltas cannot estimate an independently running Studio's CPU percentage. The reference shares a process with the test driver. It has no isolated memory reading. Device-wide VRAM was 634 MiB at both endpoints. These endpoints cannot bound peaks or attribute memory to Oracle.
+
+**Failed Studio acceptance.** The same build showed no words for the generated `READY 125` label. A separate generated rendering produced both words with an estimated 4.5° clockwise rotation. The original filter dropped readings above 1°. This stopped deployment despite a passing build and matching private pairs. The correction projects every rectangle back into capture space. The generated viewer check independently counts bright text pixels inside the boxes, checks consecutive evidence and inserts a reconnect prompt without sending input.
+
+**Reproduce the viewer check.** Add `-CheckLabels` to the command above on a Windows desktop with English OCR resources. Use matching Studio, capture and runtime binaries. The generated source shows two different words and counters on either side of a blank interval and a resize. The test checks label bounds, changes, disposal and recovery independently of the recognizer. Initial display time, time from enabling recognition to the first expected text and per-frame preprocessing and recognition timings have different boundaries. This fixture cannot establish accuracy on Game X.
+
+#### Small counters
+
+**Game X, private laboratory test.** On the same Windows PC, the selected 882 × 496 source had an inactivity dialog in front of two still visible counters. Each pair used the same frame and alternated the order of the installed ordinary reader (`16042b0`) and a native experiment with the [counter code](../src/world/visual/counters.rs). One warm-up pair excluded, 21 measured over 10.591 s. The harness sampled at roughly half-second intervals. Capture, display and source selection were outside the timed intervals.
+
+| Reader | p50 / p95, ms | CPU time, ms | Peak working set | Max sampled private commit | Both marked values | Inactivity words |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary text, preparation + Windows OCR | 100.65 / 106.96 | 2,031 | 32.50 MiB | 6.46 MiB | 0/21 | 21/21 |
+| Small counters, detection through projection | 6.01 / 7.50 | 266 | 15.68 MiB | 5.14 MiB | 21/21 | Not requested |
+
+These modes answer different questions. CPU deltas are process time after warm-up. The experimental process includes the measurement driver. Peak working sets include initialization. No Studio latency or model speedup is inferred. The source stayed interrupted throughout. Ordinary text read adjacent inactivity words. A separate light-text sample missed a title word. Counters do not inspect prompts. An earlier filter removed ambiguous regions before packing the image and lost one counter on all 21 pairs. Keeping the positions stable and rejecting at projection recovered it on this scene.
+
+**Generated Windows text.** A separate GDI+ set used four previously unused typefaces, four sizes, six new pairs of marked values and three pairs of bare digits per combination. Of 192 marked fields, 23 matched exact spelling and position, five had the right value with a capitalized unit, one had a wrong digit and 163 were omitted. None of the 96 bare fields was accepted. An earlier sample exposed a missing trailing digit. The revised detector excludes nearby detached stems. Rerunning the four-font set after changing the packing order produced the same counts. These repeated inputs are regression coverage. They do not establish accuracy on new sources.
+
+Development receipts identify the private comparison binary as SHA-256 `63a2cd913c3c62d8d757b5e84c8858545f438412d2010a090b704f830ba6e947`. For a public integration check use the generated `-CheckLabels` fixture above. It switches modes, changes both values, shows bare digits, then returns to words. It cannot reproduce the private scene.
+
+On installed Windows revision `3e583b2`, the generated window passed mode switching, retained words, interruption handling, size change, source loss and Stop with no owned worker left. The fixture reported 503 ms to first paint, 189 ms to the first ordinary OCR read after activation and 773 ms to its tracked reading. These are single observations with different starting points. They do not measure counter accuracy in another application.
+
+#### Reviewed field study
+
+For [Find a field](PROJECT-ORACLE.md#find-a-field), score selection separately from text recognition. The eight predeclared English lists cover changed goals on identical rows, reordered input, indirect wording and a missing match. Compare always choosing the first row, literal word matching and a single local model call with a refusal option. Require the exact offered ordinal. Count invalid, unavailable, interrupted, declined and wrong responses separately. A second test must show the selection in Studio on a newly rendered owned window. No model accuracy is inferred from validating the wire contract.
+
+### Private solo study
+
+**Three recorded decisions.** See the [Game X case study](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) and [machine-readable observations](benchmarks/game-x-strategy-windows.json). These are selected runs on different builds, with different elapsed-time boundaries. They cannot establish a typical latency or a win rate.
+
+On Studio `4421087` with private controller 0007, a repeat from the result screen found 19 entries, ranked **721** sets in **31.943 ms**, then selected three groups. It observed 59 of 59 changes and confirmed a 100% three-star final. Worker observation lasted 87.337 s. The peak sampled working-set sum reached 298.9 MiB. This was the one automatic final among four diagnostic requests across changing controller versions. Two other visible wins needed manual result checks and one request stopped before deployment.
+
+**Installed Studio `6ceb1da` · private profile 0008 · 16 December 2026.** One supervised **Auto-detect → Rust only → Scan & Battle** request reached an automatic 100% three-star final on the ground exercise. The operator reported the home screen at the start. The controller chose one group from costs 338, 386 and 449. Studio observed 26 of 26 deployment changes. The final and attempt records matched by ID. There was no manual result check or tactical guidance from the engineering client. The build did not independently count human interventions. One calibrated exercise cannot establish an unseen-layout success rate.
+
+The attempt took 207.594 s in Studio. Native interpretation and ranking for 981 initial combinations took 16.724 ms. The first observed capture worker appeared 10.140 s after the profile process started. Across 523 samples the peak simultaneous sum of Studio and observed workers was 267.0 MiB and sampled CPU time was 46.31 s. Sampling can miss short-lived processes and counts shared resident pages per process. The game is excluded. This measurement predates the Bridge change.
+
+**Installed Studio follow-up, 16 December 2026.** On build `4421087`, one supervised Game X **Scan & Battle** request reloaded an idle private session, found the ground exercise and chose one group with **Rust only**. Native scoring took 28.9 ms for the initial 2,890 combinations and 19.6 ms for the recheck. Studio observed 26 deployment changes. The final screen showed 100% and three stars, but the worker kept only the live reading. **Scan only** confirmed the same result after the window returned to its original size. This is one battle with a failed automatic final read. It is not two wins.
+
+The sampled peak sum of Studio and observed workers' working sets was 314.9 MiB. Their sampled CPU time was 85.1 s, including the wait for final verification. The figures exclude the game and can include shared pages more than once. Sampling can miss short-lived processes. A subsequent **Find practice** request passed the intended row and stopped in the list without starting another exercise. See [Strategy Games](PROJECT-ORACLE.md#strategy-games) for the distinction between local readings and game progress.
+
+Two later Game X exercises ran on the same operator PC in an explicitly authorized private practice session. This session had a separate identity check before interaction. The lab adapter used the installed `8dcc9cc` runtime and capture, a 960 × 540 view and a single local `qwen3-vl:2b-instruct` decision per attempt. These are individual runs launched by the private controller before Studio integration. They measure neither general success rates nor the latency of pressing a Studio button.
+
+| Exercise | Initial combinations scored | Rust scoring, initial / recheck | Model request including load | Observed expenditures | Outcome |
+|---|---:|---:|---:|---:|---|
+| Air | 1,175 | 117 / 114 ms | 12.12 s including 9.37 s load | 59 | Three matching final readings, 100% and three stars |
+| Ground | 1,126 | 155 / 132 ms | 12.40 s including 9.59 s load | 26 | Control released on operator activity. Last recorded frame showed 74% and two stars. The operator reported a win. Final score unknown. |
+
+The air exercise used an earlier planner with two selected fronts. The later ground run used three fronts and a revised exterior check. The model chose high-level options from the observed alternatives. Rust generated the alternatives. The adapter checked each visible expenditure separately from the result. Earlier air trials reached 65% and 57%. There were no weight updates. The in-game Practice list did not reliably reflect observed results.
+
+**What counts as a combination?** Rust scores admissible sets of one, two or three exterior points. It filters nearby pairs and invalid support locations, compares approach distances, coverage and spacing, then keeps the lowest-cost route per group count. Matching prior observations can affect scoring. The 1,175 combinations were geometry evaluations on one view, not full match simulations. Their 117.036 ms exclude session checks, screen capture, OCR, model time, input and the match itself.
+
+**Field scan repair.** On the operator's shifted air view, the first revised detector matched all four cards but found no targets or plan. A wider landmark search with shared scale and orientation checks recovered three targets, eight exterior points and 47 valid combinations in 56.227 ms on the same captured frame. Another air view with clipped edges yielded zero entries. A separate live preview on the shifted field returned 47 combinations in 51.513 ms and one local model decision in 13.939 seconds. That preview did not send input. Counts and timings depend on camera position and visible evidence. These individual measurements do not establish a general speedup or a victory rate.
+
+**Boundary regression.** Three private pre-action frames from two exercises yielded 12 intact cases including translations and mirrors, three absent fields and two partially masked fields. The earlier detector proposed entries within a 10 px exclusion margin on five cases. The revised detector compared the full silhouette against exterior support lines. All 12 intact inputs returned three plans each, with a minimum estimated clearance of 14.3 px against independent hand traces. None of the five negative inputs returned a plan. The trace has approximately 5 px tolerance. These variants share calibration data and do not establish performance on unseen bases.
+
+**Score readback.** A separate replay of the two recorded HUDs checked persistence across three distinct frames. The new reader agreed at all 47 previously annotated percentage transitions on the air recording. Touching digits initially hid the final visible 74% on the ground recording. Splitting only an unambiguous pair recovered that reading. Neither a live HUD reading nor a local history entry proves that the game saved progress.
+
+The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status ordering, complete maps, stale and contradictory scores, interruption and local history using an owned temporary directory. It requires no private adapter, model or game.
+
+#### Field observations without an exercise label
+
+**Meter timing, controlled capture timestamps (December 17).** The [Rust fixture](../src/world/visual/field_context.rs) fixed both predictions at the second counter drop, before a later percentage was visible. With a previous wait of 800 ms and a fixed wait of 2,000 ms, the absolute errors were as follows.
+
+| First confirmed increase | Previous wait error | Fixed wait error |
+|---:|---:|---:|
+| 800 ms | 0 ms | 1,200 ms |
+| 1,400 ms | 600 ms | 600 ms |
+| 2,400 ms | 1,600 ms | 400 ms |
+| 5,400 ms | 4,600 ms | 3,400 ms |
+
+These are deliberately chosen timestamps. They test arithmetic and continuity, with no measured win rate or live timing advantage. The [Studio reader checks](../tasks/Test-StrategyGames.ps1) independently reject changed predictions, incorrect errors, missing continuity and attempts to replace the first rise with a later one. Both methods remain observational.
+
+**Reserve check (Windows, December 17).** A generated WPF window showed a count falling from 27 to 12 with a second counter fixed. The HUD went from 20% to 30%, then held at 30% on the next confirmed observation. Studio waited, suggested up to six units after two flat seconds, and kept all 12 once the meter reached its 32% target. The same-frame flat-time limit was six. The compact view originally hid the timeline from the fixture. The corrected check verified the visible summary when comparison closed and its removal on the next observation. In a separate Rust check with a 33% goal, readings of 30–33% after the quiet interval gave limits of 6, 4, 2 and 0. No gameplay, action attribution or outcome score.
+
+**After the reserve decision (Windows, December 17).** In one isolated [generated window](../tasks/OracleObservationFixture.cs) run, local capture, OCR and the Studio view followed two cases. At the five-second check the first meter read 30%. The next confirmed view still read 30%. At the two-second recheck, 32% was below the new target of 33% but rising, so the proposed limit fell from six to zero. In the second case the meter held at 32% from the check through the recheck. Studio raised the limit from zero to two and withdrew it at 34%. A new drop from 12 to 2 kept the opening reserve and cleared that comparison. The first OCR result took 608 ms. The full window exercise took 41.8 s, including deliberate waits. Neither duration measures combat performance. The previous producer and reader each failed the new follow-up contract before the change. These observations establish no causal effect, game outcome or weight update.
+
+**Auto-adjust on a later view (Windows, December 17).** Two previously used local recordings contain 40 and 19 diagrams. The bar is absent from both. With a hypothetical group of 27, Rust returned 55 proposals. The first two views of each recording had no proposal. Each plan and a single-site control used the same count and reserve. Neither could choose a replacement entry when scored on the next diagram.
+
+| Recording | Lower delayed work than single | Tied | Higher | Unavailable | Total early coverage difference on comparable pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 40 views | 32 | 0 | 0 | 5 | +236 patches |
+| 19 views | 5 | 4 | 7 | 0 | −2 patches |
+
+Ten decisions replaced a route. Five had a comparable next view and all five cost less projected work than keeping the displaced groups. Two switches ended without a later view. On a separate readback of the same recordings at `073d201`, only the earlier split could be checked for two of the other three switches. Neither route was available for the third. The previous Studio display hid the two surviving estimates. The [updated readout](PROJECT-ORACLE.md#auto-adjust) identifies the available alternative without treating it as a win. The shorter recording had more losses than wins against a single site. Allowing repeated small improvements to trigger a switch increased losses on the longer recording with two units from one to seven. We dropped that variant. Truncating the input at the decision preserved its choice. The two existing recording modes matched the earlier runtime on all 118 outputs, including absences.
+
+In a single visible Windows fixture run the six-view sample took 3,028 ms and the stopped adjustment took 96 ms. With a simulated drop from 27 to 12 and a flat visible score, Studio first kept the reserve and then suggested 6 with 6 held. Adjacent views are correlated. This measures a geometric estimate and a display path. It supplies no deployment, damage attribution, win rate or training label.
+
+**Opening scenarios on a fresh field.** In one Windows Studio fixture on 17 December 2026 a generated, static field took 2,984 ms to reach the six-view review. From menu selection to the observed text update, the two-unit case took 102 ms and the two timing policies together took 93 ms. The fixture used a Debug WPF assembly and release Rust executable. It checked one assigned and one held, a separate count of 27, four later ties on identical geometry and a superseded request. These are single UI observations, with no battle input or outcome.
+
+**Is delaying a switch worth it?** On 16 December 2026 the Windows candidate replayed two local Game X recordings without the stored choices. The ordinary pass reproduced all 55 proposals' costs and revision flags from `c0a153f`. The timing trial waits only for costlier changes to a competitive plan that would protect more patches during a stall. [Compare timing](PROJECT-ORACLE.md#strategy-games) scores incoming proposals on the following view, before the next selection. Both use the same one-group horizon on that view.
+
+| Frames | Revisions, immediate → wait | Later delayed work, summed | Wait lower / tied / higher | Stall coverage, immediate → wait |
+|---|---|---|---|---|
+| 40 | 18 → 12 | 284,247 → 282,773 | 5 / 26 / 0 | 846 → 838 of 1,782 |
+| 19 | 5 → 5 | 299,653 → 299,653 | 0 / 15 / 0 | 203 → 203 of 1,007 |
+
+Across 59 views, four had no plan. The paired totals exclude the two last proposals, two identical opening controls and five unavailable follow-ups. The first recording gave up eight covered patches despite less estimated work. The second showed no difference. Both recordings informed development. These estimates do not measure battle results or generalization. The trial stays optional in replay.
+
+**Screen transitions, 16 December 2026.** An owned Windows surface kept the geometry constant while Studio read an army menu, a preparation caption with a repeated `x27` and an active battle. Only the preparation screen showed the timed opening. Removing the active caption did not revive that opening. The first candidate run presented a pixel after 512 ms, the first OCR reading after 1,008 ms and a linked reading after 1,471 ms. These are individual viewer observations on generated inputs. They measure neither game response time nor attack success. The small-window check now waits for WPF layout to settle before applying the original size thresholds.
+
+On the earlier installed `f224768` build, the private reader stopped during startup on two window sizes after the session check. Scout saw the army menu at both sizes. A successful Scout reading cannot qualify private control.
+
+On installed `600463c`, one manual **Scan only** stopped at the private session check before the reader could start. Studio logged 12,698 ms from request to withheld. In a separate **Scout new village** observation, 861 ms elapsed from start to first frame. The viewer displayed the army menu, then stopped with no capture worker left. These intervals describe different operations. No game input occurred and the four local practice files retained identical hashes.
+
+**Can Scout spot a slowdown?** In a generated 960 × 540 Windows window, the meter moved from 20% to 30%. Studio displayed 40% for the next check. At 32%, the prediction stayed at 40% until the check. Holding at 30% missed by two points and following the previous pace missed by eight, so the next estimate switched to holding at 32%. Removing the timer cleared the estimate. The candidate completed the full window exercise in 22.243 seconds, including the two five-second intervals. This is a forecast check, not a result on an unseen village.
+
+The first trials missed a large percentage and lost continuity with a smaller one. After adding a targeted second read, the large value appeared but intermittent missing numbers still broke the comparison. Even between OCR calls the displayed number sometimes disappeared. The test now presents a complete frame with double buffering. The run above passed with both font sizes. The individual contribution of the second read is unmeasured. Real gaps still withdraw the comparison.
+
+The optional ROW2 diagram shows the final proposal on a 30 × 16 grid. The progress comparison counts visible patches reached halfway through the ordinary one-group work estimate. The same cutoff applies to the selected plan, slower movement and a delayed start for each group in turn. These are geometric projections. They do not measure elapsed battle time, actual damage or win probability. A missed probe deadline omits this comparison without changing the selected route.
+
+Game X, private Windows lab. The operator requested one assisted transition to a timed field. There was no deployment or verified result. An installed solo request separately stopped at screen recognition (GX-03, 9.367 s, sampled process working sets up to 288.1 MiB). A previous solo victory is separate evidence.
+
+The [Rust observer](../games/strategy/lib.rs) compared two sequences of local aggregates without input. The first excerpt omits ten preceding frames without a boundary. The second uses a different acquisition interval and a revised contrast detector. Neither establishes an independent layout family or a controlled before-and-after comparison.
+
+| Excerpt | Field observations | First estimate after field | First alternatives | First split and reserve | Observer p50 / p95 |
+|---|---:|---:|---:|---|---:|
+| A | 40 (38 estimates) | 2,017 ms | 200 | 45% + 45%, 10% held | 0.425 / 0.586 ms |
+| B | 19 (17 estimates) | 500 ms | 4 | 90%, 10% held | 0.323 / 0.532 ms |
+
+Nearest ranks across all excerpt frames, one offline pass per sequence. Time covers the aggregate observer including route scoring. Capture, extraction, waiting between observations and WPF rendering are excluded. In A the first comparison favored two groups (3,053 versus 3,711 for one). On 29 observations a previously checked split stayed within the score tolerance. In B the only represented sector yielded equal first costs. Geometric cost does not predict stars or prove legal entry. Five earlier observations of a dark surface yielded no contour.
+
+**Reserve decision on the same recordings.** The [conditional planner](../games/strategy/support.rs) changed the opening on one frame in each sequence. On A it increased estimated coverage from 31 to 34 of 48 patches if a group failed, at a typical work cost of 3,683 → 3,853. On B it went from 13 to 20 of 66 at 6,417 → 6,696. Both sides could redirect their own reserve after the same late-contact rule, with an identical deadline per frame. Five unresolved frames produced no proposal. These are relative work units and modeled failures on overlapping observations. Actual damage and win rates were not measured.
+
+The [color controls](../games/strategy/palette.rs) keep one analytic boundary fixed against six flat backgrounds. Tests check clearance, a missing segment and distractors. This controls for tint only. Varied textures, themes and real occlusion remain unqualified. The separate [clock](../games/strategy/timeline.rs) models a 30 s preview and a 180 s action phase. Early deployment starts the latter immediately. A late observation cannot invent remaining preview time. A replay grants no budget.
+
+Reproduce the public controls with `cargo test --locked --test strategy_observer` and the [Studio protocol test](../tasks/Test-StrategyGames.ps1). The source contains no private captures, exercise adapter or observation excerpts. Preview 6 does not include this work.
+
+## Goal and Flow attribution
+
+Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.
+
+On Windows at `f880163`, a first skill replaced the second skill file. The second text box received the replacement's value. Its event handler restored the original bytes. Checking the path after execution could no longer identify which version ran.
+
+The regression checks the second box during substitution and compares both stored route digests with independently computed SHA-256 values. Separate controls refuse an oversized second document and an invalid path before the first effect. A wide tree and a direct path both stop at three enumerated nodes. An exact root path fits in one slot. A complete tree scan establishes one match with enough capacity. This is a correctness test. It makes no claim about execution speed or learning quality.
+
+The candidate wrote `original` to the second field while `replacement` was present on disk. Two of two history digests matched the original definitions. The whole-tree control visited 73 elements. At the three-element limit the walker visited the root and scheduled two children, then stopped without changing the field. The direct path stopped before inspecting a target. All three size refusals and the invalid selector left the first field untouched.
+
 ## World State frame evidence
 
 The Windows regression suite uses independent RVF1 bytes and controlled
@@ -21,6 +275,8 @@ RC-AUD-043 remains open. This change sets no new throughput, recognition or
 driver recovery claim.
 
 ## ReflexVision frame delivery
+
+**Recovery check on Windows, December 20.** The [packet test](../tasks/Test-ReflexVisionLifecycle.ps1) reproduced a stalled reset on `6a00ef3` when the helper closed its stream after a device reset. With the receiver in `b92a360`, both reset and geometry exits surfaced as lost capture. A silent geometry wait expired and a healthy reset resumed. A generated 160 × 96 frame was also read back from WPF after two arrivals. A generation change during the observer callback invalidated the frame and the next generation was displayed. This fixture uses scripted packets. The timings below describe the earlier capture experiment.
 
 **Main after Preview 6.** Windows 11 build 26300, Ryzen 5 4600H, 7.37 GiB visible RAM. A non-activating owned 360 × 240 window painted changing colors. The WGC helper requested a 320 px output width and a 60 FPS ceiling. Both schedules used the same updated helper and strict receiver. A used the previous 15 ms background DispatcherTimer at this ceiling. B used [the coalesced dispatcher](../ui/VisionFrameDispatch.cs). The harness checked BGRA, wrote a WPF bitmap and read one center pixel back. It also checked the borrowed pixel after each hold. No game, model or personal window was used.
 
@@ -75,6 +331,23 @@ The corrected #187 main build used eight separate public photographs with neutra
 The grass photo outranked the brick texture for all four brick descriptions. Balanced returned an empty list for 16 of 32 queries. Replaying the same scores at 0.24 would have retained 23 expected images and seven extra images. This trade-off motivated a separate, optional review of the closest results. A below-minimum suggestion still counts as a miss. These are eight photos with related translations, too few for a general accuracy claim.
 
 The first eight-image photo batch took 1,640.5 ms wall time with 3,609 ms of CPU time. In the next 31 requests, cached image vectors reduced the work but each fresh process still verified the models and loaded the text encoder. Wall time was 701.39 ms median and 723.81 ms p95. Native p95 was 670 ms. The sampled peak working set at p95 was 281 MiB and sampled peak private memory was 355 MiB. The Studio drawing test took 1,970 ms from the button to a verified uncached preview in one observation. The timing excludes original downloads and user review. No GPU measurements or neural updates were made.
+
+### Media Hunter refinements
+
+The Windows CPU test used a Ryzen 5 4600H with 7.37 GiB usable RAM. [Run the subject fixture](../tasks/Test-MediaSubjects.ps1) with `-NativeOnly -ReferenceNative <one-shot.exe>`, the build root and the pinned model directory. Run the workers sequentially on one isolated queue. The [comparison](../tasks/Measure-MediaRankSession.ps1) checks the ordered scores, exclusions, unavailable IDs, encoding counts and cache result. It measures worker requests without Studio preview rendering.
+
+| Generated image workload | One process per query | Reuse both encoders | Release the image encoder after caching |
+| --- | ---: | ---: | ---: |
+| First uncached image, one observation (ms) | 1,244.20 | 1,163.60 | 1,159.02 |
+| 13 cached items, nine refinements, p50 / p95 (ms) | 665.05 / 739.64 | 38.05 / 47.41 | 38.22 / 63.84 |
+| Current working set / private bytes after last reply (MiB) | Exited | 395.2 / 487.9 | 216.9 / 269.8 |
+| Peak session working set (MiB) | Separate processes | 395.4 | 395.2 |
+
+The first six session requests used one uncached image. The first switch to saved vectors took 63.84 ms with release versus 42.57 ms without. Peak residency barely changed. Nine samples make the nearest-rank p95 the slowest observed request. The one-shot column comes from the release trial. Its counterpart in the earlier trial measured 667.89 / 761.12 ms on cached items. Each variant matched its one-shot control on all 15 requests. The final session exited 20.06 s after the last reply, and a separate 16-request session released the model within 50 ms of reply 16. The asset could then be opened exclusively.
+
+With `-Uhd` and the [pinned photograph set](../tasks/Test-MediaSubjects.mjs), all 21 source digests survived. All 32 translated queries matched the reference scores. Each language still returned the expected photo first on seven of eight queries. The earlier threshold misses remain. This is a local CPU comparison of unchanged weights. It does not measure general search accuracy or GPU use.
+
+Native SHA-256 values in column order are `55E22385803871DA4C6C890F5298981BB8323EBEAFEBE4976FCEE545D3BEC5C0`, `5DEFDFE1F6C6256165A083B180ABE6189E93E227BCFE2EF8D7C2D3762EE3FA77` and `77C40FDB4DCFC8A20CDDA6DCBD2C7205DF34DF84E9A622E8930BD14030C376F5`.
 
 ## PNG publication and queue
 

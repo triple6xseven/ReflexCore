@@ -1,5 +1,9 @@
 # Intelligence Bridge and Tip-Top
 
+**[Download Intelligence Bridge 0.4.2 for Codex](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+
+**For developers.** Extract the ZIP, then [install the plugin](#install-and-start) from its local marketplace. You need a Windows development checkout and its observer to resume a task. [Release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2)
+
 Tip-Top is the recommended entry point for ReflexCore development in Codex. It recovers one active or blocked structured task in the current enrolled worktree, reads its verified continuation, and prepares the next continuation after the authorized pass.
 
 [Benchmark status and protocol](INTELLIGENCE-BRIDGE-BENCHMARKS.md) documents the functional evidence and the planned controlled productivity comparison.
@@ -28,6 +32,19 @@ See the [field report and measured recovery costs](INTELLIGENCE-BRIDGE-BENCHMARK
 | `tip-top prompt` | Retrieve or prepare the next prompt without executing it. |
 
 Use the client's explicit skill picker when available. `reflex-continue-prompt` remains the canonical workflow. The alias uses the same Snapshot, Save, and Check implementation. Its Discover action opens one exact manifest in the current Git worktree metadata, restores its validation arguments, and returns verified bytes only after checking the current checkpoint, Git identities, evidence and prompt digest. Ambiguous tasks need an exact selection. An older manifest needs one fresh handoff before it can be recovered automatically. Reconcile pending receipts before dispatch.
+
+## When a checkpoint is ready
+
+In the current source, `Save`, `Check` and `Discover` apply the same readiness rules. Save can retain a diagnostic draft. Only verified discovery returns the prompt. A verified checkpoint still needs an authorized task.
+
+| Result | Next step |
+|---|---|
+| `evidence_unavailable` | Locate the required record or file and verify its identity. |
+| `pending_reconciliation` | Check the interrupted action's actual effect before updating its receipt. |
+| `inactive_task` | Keep the record for reference. Do not restart completed work. |
+| `stale`, `invalid_manifest`, `legacy_manifest` | Recover current evidence and generate a fresh handoff. |
+
+Check uses the caller's exact component, PRs, evidence paths and offline flag. Discovery validates and restores those arguments from the saved manifest. A helper upgrade changes its fingerprint. Reconcile existing work before saving again. An older enrolled helper keeps its original behavior until updated.
 
 ## Fast resume after a verified save
 

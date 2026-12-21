@@ -1,6 +1,8 @@
-import concurrent.futures, hashlib, io, json, os, pathlib, re, urllib.request, urllib.parse, zipfile
-from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
+"""Refresh the bundled Studio fonts from their pinned upstream sources."""
+import argparse
+from functools import partial
+import concurrent.futures, hashlib, io, json, pathlib, re, urllib.request, urllib.parse, zipfile
+
 revision="5026800714d07231937d92eb4cceabf06e05d74e"
 sets={
 "Modern":"Manrope,Inter,Onest,Geist,Golos Text,Geologica,IBM Plex Sans,Instrument Sans,Commissioner,Source Sans 3",
@@ -19,18 +21,22 @@ def get(url):
             if attempt==2:raise
 def api(path):
     return json.loads(get("https://api.github.com/repos/google/fonts/git/trees/"+path))
-top=api(revision)
-font_paths={}
-for entry in top["tree"]:
-    if entry["path"] in ("ofl","apache","ufl"):
-        folder=entry["path"]
-        for row in api(entry["sha"]+"?recursive=1")["tree"]:
-            if row["type"]=="blob" and row["path"].count("/")==1:
-                name, path=row["path"].split("/")
-                font_paths.setdefault(name,[]).append(folder+"/"+row["path"])
-base=pathlib.Path("ui/Fonts")
-(base/"Licenses").mkdir(parents=True,exist_ok=True)
-def build(job):
+
+
+def discover_font_paths():
+    top = api(revision)
+    font_paths = {}
+    for entry in top["tree"]:
+        if entry["path"] in ("ofl", "apache", "ufl"):
+            folder = entry["path"]
+            for row in api(entry["sha"] + "?recursive=1")["tree"]:
+                if row["type"] == "blob" and row["path"].count("/") == 1:
+                    family, _ = row["path"].split("/")
+                    font_paths.setdefault(family, []).append(folder + "/" + row["path"])
+    return font_paths
+
+
+def build(job, *, font_paths, base, font_factory, instantiate_variable_font):
     category,name=job
     key=re.sub("[^a-z0-9]","",name.lower())
     if name=="Iosevka":
@@ -52,11 +58,11 @@ def build(job):
         original=get(source)
         license=get(notice)
     assert b"SIL OPEN FONT LICENSE" in license.upper(),(name,notice,license[:200])
-    font=TTFont(io.BytesIO(original),recalcTimestamp=False)
+    font=font_factory(io.BytesIO(original),recalcTimestamp=False)
     axes={}
     if "fvar" in font:
         axes={axis.axisTag:400 if axis.axisTag=="wght" and axis.minValue<=400<=axis.maxValue else axis.defaultValue for axis in font["fvar"].axes}
-        font=instantiateVariableFont(font,axes,inplace=True,updateFontNames=False)
+        font=instantiate_variable_font(font,axes,inplace=True,updateFontNames=False)
     family=name
     if name!="Fira Mono":
         family="ReflexFace"+hashlib.sha256(key.encode()).hexdigest()[:10]
@@ -80,7 +86,33 @@ def build(job):
     result={"name":name,"category":category,"file":out.name,"family":family,"languages":languages,"source":source,"source_entry":leaf,"notice":notice,"license":"OFL-1.1","copyright":license.decode("utf-8-sig").splitlines()[0],"source_sha256":hashlib.sha256(original).hexdigest(),"bundled_sha256":hashlib.sha256(out.read_bytes()).hexdigest(),"static_axes":axes}
     print(name,",".join(languages),flush=True)
     return result
-jobs=[(category,name) for category,names in sets.items() for name in names.split(",")]
-with concurrent.futures.ThreadPoolExecutor(max_workers=9) as pool:
-    records=list(pool.map(build,jobs))
-(base/"catalog.json").write_text(json.dumps(records,indent=2,ensure_ascii=False)+"\n",encoding="utf-8")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output-dir", type=pathlib.Path, default=pathlib.Path("ui/Fonts"),
+        help="destination for fonts, notices and catalog (default: ui/Fonts relative to the current directory)",
+    )
+    args = parser.parse_args(argv)
+    # This optional dependency is needed only for a refresh, not for imports or --help.
+    from fontTools.ttLib import TTFont
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    font_paths = discover_font_paths()
+    base = args.output_dir
+    (base / "Licenses").mkdir(parents=True, exist_ok=True)
+    jobs = [(category, name) for category, names in sets.items() for name in names.split(",")]
+    worker = partial(
+        build, font_paths=font_paths, base=base, font_factory=TTFont,
+        instantiate_variable_font=instantiateVariableFont,
+    )
+    with concurrent.futures.ThreadPoolExecutor(max_workers=9) as pool:
+        records = list(pool.map(worker, jobs))
+    (base / "catalog.json").write_text(
+        json.dumps(records, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    main()

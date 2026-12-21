@@ -207,6 +207,10 @@ impl Package {
         Ok((query, false))
     }
 
+    pub(crate) fn release_visual(&mut self) {
+        self.visual = None;
+    }
+
     pub(crate) fn release_text(&mut self) {
         self.text = None;
         self.recent = None;

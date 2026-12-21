@@ -126,8 +126,7 @@ fn selected(journal: &Journal, ids: &[String]) -> Checked<Vec<Job>> {
                 let mut jobs = queue.jobs.iter().filter(|j| j.id == *id);
                 let job = jobs.next().ok_or(STALE)?;
                 if jobs.next().is_some()
-                    || job.cancelled
-                    || job.status != "verified"
+                    || !job.verified()
                     || job.sha256.len() != 64
                     || job.stage.is_none()
                     || !(1..=BYTE_LIMIT).contains(&job.bytes)
@@ -177,13 +176,10 @@ struct Ranker {
 }
 
 impl Ranker {
-    fn rank(
-        &mut self,
-        journal: &Journal,
-        request: Search,
-        stop: &watch::Receiver<()>,
-    ) -> Checked<Value> {
+    fn rank(&mut self, request: Search, stop: &watch::Receiver<()>) -> Checked<Value> {
         request.validate()?;
+        active(stop)?;
+        let journal = &Journal::open()?;
         let start = Instant::now();
         let _lease = journal.claim("subjects.lock")?.ok_or(BUSY)?;
         let jobs = selected(journal, &request.ids)?;
@@ -281,6 +277,11 @@ impl Ranker {
                 || journal
                     .save_subject_cache(&cache, replacing, Some(stop))
                     .is_ok());
+        // A refinement can use the saved vectors. Keep the text encoder
+        // warm, and reacquire the image graph only on a cache miss.
+        if self.retain && remembered {
+            package.release_visual();
+        }
         active(stop)?;
         Ok(
             json!({"status":"ok","version":model::VERSION,"rows":rows,"unavailable":unavailable,
@@ -314,7 +315,7 @@ pub(super) fn run() -> Checked<Value> {
             owner_gone(signal, done);
         })
         .map_err(|_| ERROR)?;
-    let result = Ranker::default().rank(&Journal::open()?, request, &stop);
+    let result = Ranker::default().rank(request, &stop);
     drop(finished);
     result.map_err(|error| {
         if error == CANCEL {

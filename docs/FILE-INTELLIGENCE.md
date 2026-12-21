@@ -2,13 +2,13 @@
 
 ## Send one search result to Shelf
 
-In Windows Preview 6, select a local file in **Search** and choose **Add to Shelf**. Studio checks the current metadata. In Shelf, select or create a collection. **Hash and add** authorizes a local read of the selected file. **Dismiss** leaves it out of the collection.
+In Windows Beta 1, select a local file in **Search** and choose **Add to Shelf**. Studio checks the current metadata. In Shelf, select or create a collection. **Hash and add** authorizes a local read of the selected file. **Dismiss** leaves it out of the collection.
 
 The worker resolves the row against its committed scope and generation and checks the path, volume, file identity, size, attributes and timestamps. It checks the generation again after hashing. If the file or observation changes, refresh the scope and make a new selection. The reference lasts up to 24 hours. Only ordinary local files up to 64 MiB with a unique link and an eligible path are supported. A fresh digest describes the bytes observed at handoff. The earlier metadata scan did not check those bytes. The index receives no file content or digest.
 
 ## What changed?
 
-In Windows Preview 6, open **File Intelligence**, select an indexed folder and choose **What changed?**. Type a short name and use **Save checkpoint**. After you run **Refresh scope**, choose **Compare changes**. With **Compare on refresh** checked, Studio can also compare newly committed observations for the selected scope after you open the checkpoint in this session. It starts no scans. This control is separate from Live monitoring.
+In Windows Beta 1, open **File Intelligence**, select an indexed folder and choose **What changed?**. Type a short name and use **Save checkpoint**. After you run **Refresh scope**, choose **Compare changes**. With **Compare on refresh** checked, Studio can also compare newly committed observations for the selected scope after you open the checkpoint in this session. It starts no scans. This control is separate from Live monitoring.
 
 Reflex Delta compares the checkpoint with a newer observation of the same identified root. Both times and coverage refer to indexed observations. A missing entry is a difference between two snapshots. An identity found under another name can be a hard link, so both names remain uncertain. A changed identity at the same path counts as a replacement. A metadata change does not establish a content edit.
 
@@ -30,7 +30,7 @@ Batch verified the image when it wrote the PNG. Delta only compares metadata. An
 
 ## Search an indexed folder
 
-[Windows Preview 6 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.6/ReflexCore-Setup-win-x64.exe) includes File Intelligence, Content, Shelf and Reflex Delta. Indexing reads metadata from folders you select. Content searches, hashing a file for Shelf and opening a verified folder in Explorer each require an explicit action.
+[Windows Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) includes File Intelligence, Content, Shelf and Reflex Delta. Indexing reads metadata from folders you select. Content searches, hashing a file for Shelf and opening a verified folder in Explorer each require an explicit action.
 
 1. Choose **File Intelligence → Choose folder…**, review a folder on a fixed local drive and select **Start indexing**. **Enter a folder or drive path** lets you type a path instead.
 2. Wait for the first snapshot. Use **Search** for a filename or combine the extension, file type, location, size, and date filters. Select a sort order and browse the results by page.
@@ -81,7 +81,7 @@ exercise the ranked result. The [native Agent checks](../tasks/Test-AgentIndexed
 cover the day boundaries, scope isolation, ties, stale and partial
 snapshots, size and timestamp changes, and same-path replacement.
 
-Use **Content** in Preview 6 for an explicit whole-word search in the
+Use **Content** in Beta 1 for an explicit whole-word search in the
 selected indexed folder. Enter one to eight distinct keywords and choose
 **Search content**. A file must contain all the keywords. The search samples
 the first 16 indexed TXT and Markdown files ordered by indexed entry ID and
@@ -167,6 +167,8 @@ receipt and cannot refresh, monitor, migrate, or remove scopes.
 ## Stored observations
 
 The Rust runtime stores versioned metadata in a private SQLite database at %LOCALAPPDATA%/ReflexCore/file-intelligence/index.sqlite3. On supported local filesystems the reader batches directory entries from a Windows directory handle, including stable file IDs, sizes, attributes and timestamps. The fallback uses ordinary directory enumeration and leaves unsupported identity fields unknown. Results retain original name spelling with locale-independent case-insensitive matching. The SQL store keeps one parent location per directory and bounded result pages.
+
+The [index owner](../src/file_intelligence/store.rs) holds the file and directory handles until the connection closes. Only a scan of a selected local folder can initialize the database. Listing scopes on a fresh profile returns an empty list. A stale selection cannot create a store or turn an empty file into one. Read-only SQLite connections can still use WAL and shared-memory files for an existing index.
 
 The runtime applies the current user's filesystem permissions and avoids following reparse points, offline entries, placeholder recall flags and known credential directories. Depth, scope and entry limits bound the work. Skips make coverage partial. A snapshot records observations made during a traversal. Cached results may differ from the current filesystem even when the previous scan completed. Fresh metadata checks first confirm the root identity when available, then re-open the selected entry for attributes and check its identity.
 

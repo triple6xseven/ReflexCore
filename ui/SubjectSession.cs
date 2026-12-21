@@ -45,7 +45,9 @@ public sealed partial class StudioWindow
             if (dispatcher.HasShutdownStarted) return;
             dispatcher.BeginInvoke(new Action(() =>
             {
-                if (!busy && ReferenceEquals(worker, sender))
+                // An exit callback can already be queued when Unload detaches.
+                // The caller awaiting exit owns disposal once stdin is closed.
+                if (!busy && input != null && ReferenceEquals(worker, sender))
                 {
                     DisposeExited();
                     refresh();
@@ -69,6 +71,7 @@ public sealed partial class StudioWindow
             var owned = worker;
             owned.Exited -= OnExit;
             input?.Dispose();
+            input = null;
             await ConfirmMediaExit(owned);
             if (ReferenceEquals(worker, owned)) DisposeExited();
         }
@@ -118,6 +121,10 @@ public sealed partial class StudioWindow
             try
             {
                 if (worker != null && worker.HasExited) DisposeExited();
+                // A failed retirement leaves no writable pipe. Confirm that
+                // process has exited before letting a replacement load.
+                if (worker != null && input == null) await Unload();
+                token.ThrowIfCancellationRequested();
                 if (worker == null) Start(root);
                 var write = input;
                 var read = output;
@@ -135,7 +142,7 @@ public sealed partial class StudioWindow
                     throw new IOException();
                 }
                 var answer = await trip;
-                token.ThrowIfCancellationRequested();
+                lease.ThrowIfCancellationRequested();
                 if (answer.Reply == null)
                 {
                     // The worker retired or declined before receiving any

@@ -248,13 +248,11 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
 }
 
 pub(super) fn run(operation: &str, input: &[u8]) -> Result<()> {
-    let path = store::existing_path()?;
     let output = if operation == "agent-scopes" {
         let _: Empty = decode(input)?;
         let mut scopes = Vec::new();
-        if let Some(path) = path {
-            let (_parent, _pin, db) = store::open_read_only(&path)?;
-            let mut query = db.prepare(&format!("{SCOPES} ORDER BY id"))?;
+        if let Some(reader) = store::Index::existing()? {
+            let mut query = reader.db.prepare(&format!("{SCOPES} ORDER BY id"))?;
             for scope in query.query_map([], scope_row)? {
                 let scope = scope?;
                 if scope.root_volume.is_some() && scope.root_file.is_some() {
@@ -264,12 +262,12 @@ pub(super) fn run(operation: &str, input: &[u8]) -> Result<()> {
         }
         json!({"scopes": scopes})
     } else {
-        let path = path.ok_or("Choose a folder in File Intelligence and wait for indexing.")?;
-        let (_parent, _pin, mut db) = store::open_read_only(&path)?;
+        let mut reader = store::Index::existing()?
+            .ok_or("Choose a folder in File Intelligence and wait for indexing.")?;
         if operation == "agent-largest-log" {
-            largest_log(&mut db, decode(input)?)?
+            largest_log(&mut reader.db, decode(input)?)?
         } else {
-            find(&mut db, decode(input)?)?
+            find(&mut reader.db, decode(input)?)?
         }
     };
     println!("{output}");

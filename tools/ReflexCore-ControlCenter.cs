@@ -734,7 +734,7 @@ namespace ReflexCore.Control
             string task=row.Task=="composition"?"Compose text":row.Task=="uia-background"?"UI Automation (background)":
                 row.Task=="uia"?"UI Automation":row.Task=="notepad"?"Notepad":row.Task=="visual"?"Notepad + model":
                 row.Task=="handoff"?"Verify a Handoff Folder":row.Task=="rename"?"Rename Extensions":"Local task";
-            string status=pending?(approved || row.SubmissionMode=="RUN"?"Queued":"Awaiting approval"):
+            string status=pending?(approved || (row.SubmissionMode=="RUN" && row.Task!="handoff" && row.Task!="composition")?"Queued":"Awaiting approval"):
                 row.State=="running"?(row.Progress!=null && (row.Progress.Contains("artifact.verify_saved_text") ||
                     row.Progress.Contains("artifact.verify_derived"))?"Verifying":"Executing"):
                 row.State=="stopping"?"Stopping":row.State=="completed"?(verified?"Verified":"Completed without verification"):
@@ -769,6 +769,11 @@ namespace ReflexCore.Control
                 item.Report=link!=null && FolderWorkflow.MatchesReport(link.report,row.Receipt);
                 item.Continue=FolderWorkflow.CanContinue(row.Receipt,link,item.Report);
             }
+            if(row.Task=="composition" && row.State=="interrupted"){
+                string summary=queue.InterruptedOutputSummary(id);
+                item.Evidence=summary??"No verified file check at restart. Check the destination before starting again.";
+                if(summary!=null)item.Status="Interrupted · review files";
+            }
             if(row.Task=="rename" && row.State=="interrupted"){
                 int? confirmed=ExtensionRename.ConfirmedCount(id);
                 item.Evidence=confirmed.HasValue?confirmed.Value+" changes confirmed by the rename journal.":"Completion count unavailable.";
@@ -781,6 +786,16 @@ namespace ReflexCore.Control
             if(command=="approve"){
                 if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
                 try {
+                    var check=queue.ReviewHandoff(id);
+                    if(check!=null){
+                        string review="Check this folder and create a new report?"+Environment.NewLine+Environment.NewLine+
+                            "Folder: "+check.Folder+Environment.NewLine+"Checklist: "+check.Checklist+Environment.NewLine+
+                            "Report: "+check.Report+Environment.NewLine+"Checklist SHA-256: "+check.ChecklistSha256;
+                        if(MessageBox.Show(DialogOwner,review,"Approve folder check",MessageBoxButtons.OKCancel,
+                            MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return "Approval cancelled.";
+                        if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
+                        return queue.ApproveHandoff(id,check)?"Approved this folder check.":"The check changed. Review it again.";
+                    }
                     var reviewed=queue.ReviewComposition(id);
                     if(reviewed!=null){
                         if(MessageBox.Show(DialogOwner,CompositionReview(reviewed),"Approve composition",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)
@@ -788,9 +803,10 @@ namespace ReflexCore.Control
                         if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
                         return queue.ApproveComposition(id,reviewed)?"Approved this composition.":"Request changed. Review it again.";
                     }
+                    return queue.Request(id,command)?"Request sent to the task supervisor.":
+                        "This request is unavailable or changed. Cancel an outdated request and submit it again.";
                 }catch(IOException){return "Request unavailable or already approved.";}
                  catch(UnauthorizedAccessException){return "Request unavailable or already approved.";}
-                return queue.Request(id,command)?"Request sent to the task supervisor.":"The task status has changed.";
             }
             if(command=="cancel")return queue.Request(id,command)?"Cancellation requested.":"The task status has changed.";
             if(command=="report" || command=="continue"){
@@ -1095,7 +1111,7 @@ namespace ReflexCore.Control
         {
             string path=Path.Combine(root,"tools",file);
             if(!File.Exists(path))throw new IOException("The selected offline tool is unavailable.");
-            bool unique=arguments=="" && (file=="ReflexCore-ReflexVision.ps1" || file=="ReflexCore-CS16Lobby.ps1" || file=="ReflexCore-SharedControl.ps1");
+            bool unique=file=="ReflexCore-SharedControl.ps1" || (arguments=="" && (file=="ReflexCore-ReflexVision.ps1" || file=="ReflexCore-CS16Lobby.ps1"));
             if(unique){lock(openingWindows){if(!openingWindows.Add(file))return;}}
             var settings=new ProcessStartInfo {
                 FileName=PowerShellExe(),
@@ -1145,10 +1161,15 @@ namespace ReflexCore.Control
         }
         void OpenGameTool(string operation)
         {
+            if(operation!=null && System.Text.RegularExpressions.Regex.IsMatch(operation,
+                @"\Alab:[a-f0-9]{32}\.[a-f0-9]{32}\.[a-f0-9]{64}\z"))
+            {
+                OpenOfflineTool("ReflexCore-SharedControl.ps1","-PracticeBinding "+operation.Substring(4));
+                return;
+            }
             switch(operation)
             {
                 case "lobby": OpenOfflineTool("ReflexCore-CS16Lobby.ps1",""); break;
-                case "lab": OpenOfflineTool("ReflexCore-SharedControl.ps1",""); break;
                 case "vision": OpenOfflineTool("ReflexCore-ReflexVision.ps1",""); break;
                 case "close-vision": OpenOfflineTool("ReflexCore-ReflexVision.ps1","-Action Stop"); break;
                 case "practice": OpenOfflineTool("ReflexCore-CS16Practice.ps1",""); break;

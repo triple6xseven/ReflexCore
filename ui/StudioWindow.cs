@@ -43,8 +43,8 @@ public sealed partial class StudioWindow : Window
     readonly List<TextBlock> navLabels = new();
     readonly List<int> history = new();
     readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow", "Logs", "File Intelligence" };
-    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943", "\uE9D5", "\uE8B7" };
+    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow", "Logs", "File Intelligence", "Project Oracle", StrategyGamesTitle };
+    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943", "\uE9D5", "\uE8B7", "\uE890", "\uE7FC" };
     readonly string projectRoot;
     Theme current;
     int active = -1, historyIndex = -1;
@@ -82,6 +82,7 @@ public sealed partial class StudioWindow : Window
         motionSwitch.Put(animate);
         captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar", true));
         LoadLiving(); LoadOperationalLog(); InitStudioButtons(); InitSurfaceStyles();
+        InitializeLimitNote();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
         var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory);
@@ -92,18 +93,19 @@ public sealed partial class StudioWindow : Window
             ApplyBackdrop();
         };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
-        StateChanged+=(_,_)=>{ UpdateStatusPolling(); RefreshBackground(); };
-        IsVisibleChanged+=(_,_)=>UpdateStatusPolling();
+        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){oracle?.Stop();gameX?.Stop();} UpdateStatusPolling(); RefreshBackground(); };
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible){oracle?.Stop();gameX?.Stop();}UpdateStatusPolling();};
         SizeChanged+=(_,_)=>{
             SizeRail();
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
         };
         MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{
+            gameX?.Stop();
             if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
             if(!e.Cancel && fileWorkspace?.WaitForMonitoringClose()==true)e.Cancel=true;
         };
-        Closed+=(_,_)=>{hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
+        Closed+=(_,_)=>{oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
     void UpdateStatusPolling() => pulse.IsEnabled=IsVisible && WindowState!=WindowState.Minimized;
     static Color Col(string hex)=>(Color)ColorConverter.ConvertFromString(hex);
@@ -147,7 +149,9 @@ public sealed partial class StudioWindow : Window
         mcpToggle.Padding=new Thickness(10,7,10,7);
         void UpdateMcpLabel()
         {
-            mcpToggle.Content=mcpToggle.IsChecked==true?"MCP On":"MCP Off";
+            var status=mcpToggle.IsChecked==true?"MCP On":"MCP Off";
+            mcpToggle.Content=ActualWidth<1000?"":status;
+            mcpToggle.ToolTip=status;
             AutomationProperties.SetName(mcpToggle,"Enable or disable MCP tools");
         }
         UpdateMcpLabel();
@@ -161,6 +165,7 @@ public sealed partial class StudioWindow : Window
              catch(UnauthorizedAccessException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
             mcpToggle.Put(System.IO.File.Exists(mcpEnabledPath));
             ChangeActivitySharing();
+            gameX?.UpdateBridge();
             UpdateMcpLabel();
         };
         var mcpSettings=LivingButton("MCP settings",()=>ShowMcpSettings(mcpSettingsPath));
@@ -169,7 +174,16 @@ public sealed partial class StudioWindow : Window
         DockPanel.SetDock(mcpSettings,Dock.Bottom);
         sidebarLayout.Children.Add(mcpToggle);
         sidebarLayout.Children.Add(mcpSettings);
-        SizeChanged+=(_,_)=>support.Content=ActualWidth<1000?"♥":"GitHub Support";
+        mcpSettings.ToolTip="MCP settings";
+        SizeChanged+=(_,_)=>{
+            bool compact=ActualWidth<1000;
+            support.Content=compact?"♥":"GitHub Support";
+            mcpSettings.Content=compact?"MCP":"MCP settings";
+            if(compact)mcpSettings.Padding=new Thickness(1,6,1,6);
+            else mcpSettings.ClearValue(PaddingProperty);
+            mcpToggle.Padding=compact?new Thickness(2,7,2,7):new Thickness(10,7,10,7);
+            UpdateMcpLabel();
+        };
 
         var back=BuildHistoryButton();
         DockPanel.SetDock(back,Dock.Bottom);
@@ -200,8 +214,9 @@ public sealed partial class StudioWindow : Window
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
 
-        foreach (int index in new[]{ OverviewPage,0,FileIntelligencePage,QueuePage,SkillsPage,1,3,4,5,2,LogsPage,7,6 }) {
+        foreach (int index in new[]{ OverviewPage,0,FileIntelligencePage,QueuePage,SkillsPage,1,OraclePage,GameXPage,3,4,5,2,LogsPage,7,6 }) {
             if(index==FileIntelligencePage && actions?.FileIndex==null)continue;
+            if(index==GameXPage && !gameXInstalled)continue;
             string group = index==1 ? "RUNTIME" : index==2 ? "ENGINEERING" : index==7 ? "CUSTOMIZATION" : null;
             if(group!=null){
                 var label=Label(group,10,"Sub"); label.Margin=new Thickness(12,10,0,7);
@@ -219,6 +234,9 @@ public sealed partial class StudioWindow : Window
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
         var stopper = LivingButton("■  Stop task", () =>
         {
+            gameX?.Stop();
+            oracle?.Stop();
+            limitRequest?.Cancel();
             stopAgentSearch?.Invoke();
             stopFolderCheck?.Invoke();
             stopChromeHeading?.Invoke();
@@ -228,7 +246,7 @@ public sealed partial class StudioWindow : Window
             fileWorkspace?.StopAllFileWork();
             stop();
         });
-        stopper.ToolTip = "Stop the current agent task, image matching, batch conversion, indexing and live monitoring";
+        stopper.ToolTip = "Stop the current agent task, image matching, batch conversion, indexing, live monitoring and observation";
         StudioText.SetBaseSize(stage,12);stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";
         find.Margin=new Thickness(6,0,0,0);
@@ -242,7 +260,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         RefreshResourceBar();
         body.Children.Add(native);body.Children.Add(localPlay);body.Children.Add(overview);body.Children.Add(agentWorkspace);
         body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(logsWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);
-        body.Children.Add(fileIntelligenceWorkspace);main.Children.Add(body);
+        body.Children.Add(fileIntelligenceWorkspace);body.Children.Add(oracleHost);main.Children.Add(body);
     }
     void SizeRail()
     {
@@ -257,7 +275,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
     }
     void SwitchPage(int index,bool remember)
     {
-        if(index<0||index>=names.Length)return;
+        if(index<0||index>=names.Length||index==GameXPage&&!gameXInstalled)return;
         if(remember && active!=index){
             history.RemoveRange(historyIndex+1,history.Count-historyIndex-1);
             if(history.Count==64)history.RemoveAt(0);
@@ -269,6 +287,8 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;
         bool showFiles=index==FileIntelligencePage && actions?.FileIndex!=null;
         ShowFileIntelligence(showFiles);
+        ShowOracle(index == OraclePage);
+        ShowGameX(index == GameXPage);
         bool showLogs=index==LogsPage;
         if(showLogs && logsWorkspace.Children.Count==0)BuildLogsWorkspace();
         logsWorkspace.Visibility=showLogs?Visibility.Visible:Visibility.Collapsed;
@@ -288,7 +308,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         overview.Visibility=showOverview?Visibility.Visible:Visibility.Collapsed;
         agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
         queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
-        native.Visibility=showFiles||showLogs||showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
+        native.Visibility=index==OraclePage||index==GameXPage||showFiles||showLogs||showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
         var actionHost=showOverview && caption.Visibility==Visibility.Visible?captionActions:(Panel)pageHead.Child;
         if(pageActions.Parent!=actionHost)
         {

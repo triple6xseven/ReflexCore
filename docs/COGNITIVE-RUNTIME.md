@@ -1,5 +1,7 @@
 # Cognitive runtime
 
+The motion policy and the [isolated counter study](BENCHMARKS.md#can-an-isolated-reader-recover-missed-counters) share the fixed-size calculation in `src/neural_runtime/dense.rs`. Each caller owns its dimensions and parameters. The motion checkpoint layout is unchanged. The counter model runs only inside an explicitly selected test on generated glyphs. It cannot consume a live frame, publish weights or select a game action.
+
 ## Desktop agent qualification
 
 The delivered Studio Agent accepts natural-language text and previews supported
@@ -132,7 +134,19 @@ The simulator lives in `legacy_demo`. Use `legacy-demo status` or the existing `
 
 `reflexcore agent verified-demo --execute` plans two skills against an owned WinForms window. It verifies the editor value before and after preparation, checks that value again before Save, and reopens the exclusively created fixture file to verify the effect and the final goal. A changed precondition stops the next skill. An unresolved effect is never replayed. This is the first guarded Goal adapter. Existing v1 manifests still use their Flow contract.
 
-The Rust Goal Agent validates a v1 manifest, builds a map of outgoing edges and runs deterministic shortest-path search. Edges with equal cost retain their stable skill-name order. The existing Flow executor checks UIA assertions and bounds retries. An ambiguous or unverified mutation cannot produce a verified outcome. Flow receives a private UIA response matched by schema, run ID and action ID. Direct UIA commands still publish their diagnostic snapshot. Set-value verifies through same-element readback. The owned WinForms fixture binds Apply to its independent Output check and pins UIA to the child HWND and PID. The built-in WinForms fixture exercises set-value, readback, invoke and a final independent output assertion.
+### What the Goal Agent runs
+
+The Rust Goal Agent uses deterministic shortest-path search with a stable skill-name tie break. Each invocation pins the Flow documents it consults for historical costs and prepares every selected step before touching a window. A guarded v2 goal also checks each Flow's window and selectors before dispatch. A preview in another process does not authorize or freeze a later invocation.
+
+The planner and executor share one parsed object for each manifest path. A file replaced after selection affects a later invocation. The original effect-proof v2 hash covers the exact input bytes, including whitespace. Only a terminal assertion can qualify an outcome for reliability history. This does not reverify old observations. The independent skill experience ledger still requires its own compatible binding, verifier and effect.
+
+Flow and Goal preserve the original failure when a diagnostic, event or queue receipt cannot be saved. The [Windows attribution check](../tasks/Test-FlowAttribution.ps1) blocks a Flow report after an inspect step. The event records zero completed skills and the receipt marks the effect as unknown. Blocking the receipt as well leaves the command unsuccessful with the same cause. A missing receipt never authorizes a retry. Success still requires the applicable records.
+
+- A Goal or Flow file can contain up to 2 MiB of UTF-8. Size and bytes come from the same handle. On Windows the handle allows other readers and closes before execution.
+- A Goal can read 16 MiB of distinct Flow inputs, including paths consulted for cost adaptation. Repeated uses of the same path count once for bytes and separately toward the 32,768-step execution limit. Each Flow has the same step limit. Split larger plans into smaller goals.
+- UI Automation counts the root, pending children and skipped siblings against an explicit node limit. When no budget remains to prove uniqueness, the scan stops without acting. A zero limit retains deadline-only traversal. For a direct path the last requested node can use the last slot. The report distinguishes elements returned by the tree walker, including the root (`nodes_enumerated`), from those checked against the selector (`nodes_scanned`).
+
+A private UIA response must match schema, run ID and action ID. Direct UIA commands still publish a diagnostic snapshot. Set-value checks the same element. The owned WinForms demo also checks Apply through its independent Output field and pins the child window and PID. An ambiguous mutation cannot establish success.
 
 The Rust Goal Agent and the PowerShell Notepad supervisor share the Studio task queue. The tray launches one worker at a time. Each Notepad Auto run resolves the foreground notepad.exe window using a freshly created filename, checks editor ownership and selects a supported editor method. The Visual route additionally sends an image to local Ollama and applies its evidence gate. A known cold model loads before opening the new editor. Headless mode supports synthetic vision tests. Input requires an interactive desktop. See [queue and recovery](QUEUE.md).
 
@@ -237,6 +251,14 @@ Set REFLEXCORE_FOCUSED_TRANSPORT=native for the bounded Rust Focused transport. 
 Focused reports expose generation_submission and prompt_eval_ns. The former distinguishes a request that never reached the send operation, unknown state after an interrupted legacy child, a send attempt without a response, response headers from the generation endpoint and a completion reported for the selected model. A completion may still contain an invalid semantic proposal. The existing generation_requested field and model-call budget keep their published meanings. Client cancellation cannot confirm server-side termination. The optional prefill duration is supplied by Ollama in nanoseconds.
 
 ## Neural Engine managed execution checkpoint
+
+The private [Strategy Games study](PROJECT-ORACLE.md#strategy-games) uses the existing local shared provider with one constrained decision per plan. Its [Studio session](../ui/GameXProfile.cs) owns the profile process. A plan selects a small set of options for a fresh observation. The private adapter controls the execution boundary. Its [result records](../ui/PracticeRecord.cs) grant no authority for model training or policy promotion.
+
+The private village controller uses [one local Rust observation](../games/strategy/lab/vanguard.rs) for the hero card and the approach. The [live protocol](../ui/VillageContract.cs) separates the decision from later health and movement. A health bar supports deployment. It cannot verify an ability, identify a pet or assign damage. The viewer has no role in dispatch. The last pair also uses this observation. A recent advance can break a tie between active approaches. A retreat excludes the same area, and a missing health confirmation blocks both orders. Each new order requires a fresh card and matching field observations.
+
+Interactive [Oracle field review](COGNITIVE-ROUTER.md#reviewed-visual-fields) and owned-folder inference use the same [native session](../src/neural_runtime/ollama/managed.rs). A session holds a local port lease. Each submission separately admits a named recipe and model through the existing campaign guard. A folder replan can retain the lease without granting another submission automatically.
+
+The [Studio transport](../ui/NativeRequest.cs) launches only fixed routes. It reads both pipes with bounded buffers and holds stdin open after a single line. EOF or further input withdraws interest. Before sending, the runtime rechecks eligibility after provider discovery. After a possible send it waits within the original deadline, even when the owner cancels. Unknown settlement leaves the shared admission unresolved. A late reply cannot restore a cancelled review. No automatic retries or new background service.
 
 Focused model requests use [managed execution](NEURAL-MANAGED-EXECUTION.md) alongside their existing semantic validator and separate authorization boundary.
 

@@ -25,6 +25,14 @@ namespace ReflexCore.Vision
             Label = label;
         }
 
+        // Labels and client size may change. A reused PID or HWND alone
+        // does not identify a source, nor does identity authorize input.
+        internal bool SameWindow(VisionWindowSource other)
+        {
+            return other != null && Window == other.Window && Pid == other.Pid &&
+                CreationFileTime == other.CreationFileTime;
+        }
+
         public override string ToString() { return Label; }
     }
 
@@ -104,14 +112,22 @@ namespace ReflexCore.Vision
         // pixels across threads. It must still acquire and verify the frame.
         internal event Action FrameReady;
 
+        // The helper may resume after a resize or device reset, or end the
+        // stream with that same status. Every resumable state needs liveness.
+        private static bool ExpectsPackets(VisionCaptureState value)
+        {
+            return value == VisionCaptureState.Starting || value == VisionCaptureState.Live ||
+                value == VisionCaptureState.NoNewFrame || value == VisionCaptureState.Minimized ||
+                value == VisionCaptureState.GeometryUnavailable || value == VisionCaptureState.DeviceReset;
+        }
+
         public VisionCaptureState State
         {
             get
             {
                 lock (gate)
                 {
-                    if ((state == VisionCaptureState.Starting || state == VisionCaptureState.Live ||
-                         state == VisionCaptureState.NoNewFrame || state == VisionCaptureState.Minimized) &&
+                    if (ExpectsPackets(state) &&
                         (Stopwatch.GetTimestamp() - checkedAt) / (double)Stopwatch.Frequency > 3)
                         return VisionCaptureState.Unresponsive;
                     return state;
@@ -128,7 +144,7 @@ namespace ReflexCore.Vision
                     case VisionCaptureState.Live: return "Live";
                     case VisionCaptureState.NoNewFrame: return "No new frame from the selected window";
                     case VisionCaptureState.Minimized: return "Capture paused. Restore the selected window.";
-                    case VisionCaptureState.SourceLost: return "Selected window closed or replaced. Select a source again.";
+                    case VisionCaptureState.SourceLost: return "Capture ended. Restore the window or select a source again.";
                     case VisionCaptureState.Unsupported: return "Window capture unavailable. Check Windows 10 1903+ and Direct3D support.";
                     case VisionCaptureState.AccessDenied: return "Windows denied access to the selected source";
                     case VisionCaptureState.GeometryUnavailable: return "Waiting for supported client dimensions";
@@ -207,15 +223,49 @@ namespace ReflexCore.Vision
             catch { Dispose(); throw; }
         }
 
+        // Sample only the worker owned by this session. A missing sample
+        // does not imply zero load or prove that a frame is current.
+        internal bool TryReadUsage(out double cpuMilliseconds, out long workingSetBytes)
+        {
+            cpuMilliseconds = 0;
+            workingSetBytes = 0;
+            if (disposed) return false;
+            try
+            {
+                child.Refresh();
+                if (child.HasExited) return false;
+                cpuMilliseconds = child.TotalProcessorTime.TotalMilliseconds;
+                workingSetBytes = child.WorkingSet64;
+                return true;
+            }
+            catch (InvalidOperationException) { return false; }
+            catch (Win32Exception) { return false; }
+        }
+
         // Do not retain or modify pixels. Busy or recursive consumers skip a frame.
         public bool WithLatest(long afterSequence, Action<VisionFrameInfo, byte[]> copy)
+        {
+            return Borrow(afterSequence, false, copy);
+        }
+
+        // A coalesced WPF wake-up may arrive after an idle heartbeat. The
+        // preview can still consume an unseen real sequence once, using its
+        // original timestamp. General-purpose readers remain live-only.
+        internal bool WithPendingPreview(long afterSequence, Action<VisionFrameInfo, byte[]> copy)
+        {
+            return Borrow(afterSequence, true, copy);
+        }
+
+        private bool Borrow(long afterSequence, bool preview, Action<VisionFrameInfo, byte[]> copy)
         {
             if (copy == null) throw new ArgumentNullException("copy");
             VisionFrameInfo captured;
             byte[] pixels;
             lock (gate)
             {
-                if (disposed || borrowed >= 0 || info == null || state != VisionCaptureState.Live ||
+                bool eligible = state == VisionCaptureState.Live ||
+                    (preview && state == VisionCaptureState.NoNewFrame);
+                if (disposed || borrowed >= 0 || info == null || !eligible ||
                     info.Sequence <= afterSequence || !info.IsFresh(2000))
                     return false;
                 captured = info;
@@ -265,6 +315,24 @@ namespace ReflexCore.Vision
             return CanPresent(displayed) && displayed.IsFresh(maximumAgeMilliseconds);
         }
 
+        // Only zero bytes at a packet boundary can indicate a clean exit.
+        // Partial reads are legal on the pipe, including within the magic.
+        private static bool TryFill(BinaryReader input, byte[] buffer)
+        {
+            int offset = 0;
+            while (offset < buffer.Length)
+            {
+                int count = input.Read(buffer, offset, buffer.Length - offset);
+                if (count == 0)
+                {
+                    if (offset == 0) return false;
+                    throw new EndOfStreamException();
+                }
+                offset += count;
+            }
+            return true;
+        }
+
         private void ReadPackets(Stream stream)
         {
             try
@@ -272,9 +340,11 @@ namespace ReflexCore.Vision
                 using (var input = new BinaryReader(stream))
                 {
                     long lastCapture = 0;
+                    var prefix = new byte[sizeof(uint)];
                     for (;;)
                     {
-                        if (input.ReadUInt32() != Magic) throw new InvalidDataException();
+                        if (!TryFill(input, prefix)) { FinishReader(false); return; }
+                        if (BitConverter.ToUInt32(prefix, 0) != Magic) throw new InvalidDataException();
                         uint code = input.ReadUInt32();
                         int width = input.ReadInt32(), height = input.ReadInt32();
                         long nextGeneration = input.ReadInt64(), sequence = input.ReadInt64(), captured = input.ReadInt64();
@@ -300,13 +370,7 @@ namespace ReflexCore.Vision
                             int needed = width * height * 4;
                             var spare = slots[writing];
                             if (spare == null || spare.Length != needed) slots[writing] = spare = new byte[needed];
-                            int cursor = 0;
-                            while (cursor < needed)
-                            {
-                                int received = input.Read(spare, cursor, needed - cursor);
-                                if (received == 0) throw new EndOfStreamException();
-                                cursor += received;
-                            }
+                            if (!TryFill(input, spare)) throw new EndOfStreamException();
                         }
                         else if (width != 0 || height != 0 || captured != 0 || sequence != lastSequence)
                             throw new InvalidDataException();
@@ -335,7 +399,6 @@ namespace ReflexCore.Vision
                     }
                 }
             }
-            catch (EndOfStreamException) { FinishReader(false); }
             catch (InvalidDataException) { FinishReader(true); }
             catch (IOException) { FinishReader(true); }
             catch (ObjectDisposedException) { FinishReader(false); }
@@ -355,9 +418,7 @@ namespace ReflexCore.Vision
                 info = null;
                 if (disposed) return;
                 if (badProtocol) state = VisionCaptureState.ProtocolError;
-                else if (state == VisionCaptureState.Starting || state == VisionCaptureState.Live ||
-                         state == VisionCaptureState.NoNewFrame || state == VisionCaptureState.Minimized)
-                    state = VisionCaptureState.SourceLost;
+                else if (ExpectsPackets(state)) state = VisionCaptureState.SourceLost;
             }
         }
 

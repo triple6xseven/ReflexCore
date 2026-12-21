@@ -67,12 +67,11 @@
         "harness/budget.py",
         "harness/policy.py",
         "harness/README.md",
-        "simulators/clash/autoresearch/starter/learner.py",
         "simulators/polytopia/autoresearch/README.md"
       ],
       "license": "MIT for original code. Research environments and vendored game content have separate terms.",
       "disposition": "independent-pattern",
-      "mechanism": "budget.choose and policy.source_identity separate budget charging, source identity and policy evaluation. Clash and Polytopia examples show starter and held-out boundaries.",
+      "mechanism": "budget.choose and policy.source_identity separate budget charging, source identity and policy evaluation. The simulator examples distinguish starter code from held-out evaluation.",
       "decision": "Retain charge-before-fit and explicit frozen outcomes. Avoid Modal/CUDA and bundled environments.",
       "local_paths": [
         "src/cs16_learning/store.rs",

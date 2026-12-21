@@ -40,7 +40,15 @@ public sealed partial class StudioWindow
             Space(content, Detail("Find indexed files, check folders or preview a Shelf WebP as PNG. English or Russian."), 4);
         }
         var line = new DockPanel();
-        var input = new TextBox { MaxLength = 8192, MinHeight = 39 };
+        var pasteHint = Detail("");
+        pasteHint.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetLiveSetting(pasteHint, AutomationLiveSetting.Polite);
+        AutomationProperties.SetName(pasteHint, "Task input guidance");
+        var input = new TextBox {
+            MaxLength = 8192, MinHeight = 39, MaxHeight = 110, TextWrapping = TextWrapping.Wrap,
+            AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            ToolTip = "Enter to preview a task. Shift+Enter for another line. Ctrl+Z restores the previous draft."
+        };
         AutomationProperties.SetName(input, "Ask Reflex");
         input.SetResourceReference(StyleProperty, "LivingInput");
         Func<string, bool> indexedSearch = null;
@@ -48,10 +56,47 @@ public sealed partial class StudioWindow
         void Preview()
         {
             string brief = input.Text.Trim();
+            if (gameXInstalled && IsStrategyGamesRequest(brief))
+            {
+                SelectPage(GameXPage);
+                return;
+            }
+            if (RedirectChromeCode(brief)) return;
             if (indexedSearch?.Invoke(brief) == true) return;
             if (checkFolder != null) checkFolder();
             else Dispatch(() => actions?.Preview?.Invoke(brief));
         }
+        bool RedirectChromeCode(string text)
+        {
+            string guidance = ChromeCodeGuidance(text);
+            if (guidance == null) return false;
+            pasteHint.Text = guidance;
+            pasteHint.Visibility = Visibility.Visible;
+            return true;
+        }
+        DataObject.AddPastingHandler(input, (_, e) =>
+        {
+            // Inspect only an explicit paste into this box. Never poll the desktop clipboard.
+            try
+            {
+                if (e.SourceDataObject.GetData(DataFormats.UnicodeText, true) is string text)
+                {
+                    if (RedirectChromeCode(text)) e.CancelCommand();
+                    else if (text.Length > input.MaxLength - input.Text.Length + input.SelectionLength)
+                    {
+                        e.CancelCommand();
+                        pasteHint.Text = "Too long for a task. Paste up to 8,192 characters.";
+                        pasteHint.Visibility = Visibility.Visible;
+                    }
+                }
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                e.CancelCommand();
+                pasteHint.Text = "Clipboard busy. Try Paste again.";
+                pasteHint.Visibility = Visibility.Visible;
+            }
+        });
         var run = LivingButton("Preview task", Preview, true);
         if(compact)
         {
@@ -61,17 +106,45 @@ public sealed partial class StudioWindow
             run.MinWidth=112;
         }
         run.IsEnabled = false;
-        input.TextChanged += (_, _) => run.IsEnabled = !String.IsNullOrWhiteSpace(input.Text) &&
-            (actions?.Preview != null || indexedSearch != null);
-        input.KeyDown += (_, e) =>
+        input.TextChanged += (_, _) =>
         {
-            if (e.Key != Key.Enter || !run.IsEnabled) return;
+            pasteHint.Visibility = Visibility.Collapsed;
+            bool secret = RedirectChromeCode(input.Text);
+            run.IsEnabled = !secret && !String.IsNullOrWhiteSpace(input.Text) &&
+                (actions?.Preview != null || indexedSearch != null || gameXInstalled && IsStrategyGamesRequest(input.Text));
+        };
+        input.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return;
             e.Handled = true;
-            Preview();
+            if (run.IsEnabled) Preview();
         };
         DockPanel.SetDock(run, Dock.Right);
         run.Margin = new Thickness(10,0,0,0);
         line.Children.Add(run);
+        var paste = LivingButton("Paste", () =>
+        {
+            input.Focus();
+            try
+            {
+                if (Clipboard.ContainsText()) input.Paste();
+                else
+                {
+                    pasteHint.Text = "Copy a task description first.";
+                    pasteHint.Visibility = Visibility.Visible;
+                }
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                pasteHint.Text = "Clipboard busy. Try Paste again.";
+                pasteHint.Visibility = Visibility.Visible;
+            }
+        });
+        paste.ToolTip = "Paste a task description (Ctrl+V)";
+        paste.Margin = new Thickness(8, 0, 0, 0);
+        AutomationProperties.SetName(paste, "Paste task");
+        DockPanel.SetDock(paste, Dock.Right);
+        line.Children.Add(paste);
         var editor=new Grid();
         editor.Children.Add(input);
         var placeholder=Detail("Describe a supported task…",13);
@@ -81,36 +154,40 @@ public sealed partial class StudioWindow
         input.TextChanged+=(_,_)=>placeholder.Visibility=input.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
         line.Children.Add(editor);
         Space(content, line, compact?0:12);
-        var sample = LivingButton("Try: Check README.md", () => { input.Text = "Check README.md."; input.Focus(); input.CaretIndex = input.Text.Length; });
-        sample.HorizontalAlignment = HorizontalAlignment.Left;
+        Space(content, pasteHint, 4);
         var samples = new WrapPanel();
-        samples.Children.Add(sample);
+        void Example(string label, string task)
+        {
+            var button = LivingButton(label, () =>
+            {
+                // Use a single undoable edit so trying a preset preserves the draft.
+                input.Focus();
+                input.SelectAll();
+                input.SelectedText = task;
+                input.CaretIndex = input.Text.Length;
+                if (run.IsEnabled) Preview();
+            });
+            button.ToolTip = "Preview this example. Ctrl+Z in the task box restores your draft.";
+            button.Margin = new Thickness(0, 0, 8, 3);
+            samples.Children.Add(button);
+        }
+        Example("Try: Check README.md", "Check README.md.");
+        if (compact && actions != null)
+        {
+            overviewChrome = CreateChromeEntry(true);
+            samples.Children.Add(overviewChrome);
+        }
         if (!compact && actions?.Preview != null)
         {
-            var example = LivingButton("Try: Find largest files", () =>
-            {
-                input.Text = "Find largest files";
-                input.Focus();
-                input.CaretIndex = input.Text.Length;
-                Preview();
-            });
-            example.Margin = new Thickness(8, 0, 0, 0);
-            samples.Children.Add(example);
-            var png = LivingButton("Try: Preview WebP → PNG", () =>
-            {
-                input.Text = "Preview this Shelf WebP as PNG";
-                input.Focus();
-                input.CaretIndex = input.Text.Length;
-                Preview();
-            });
-            png.Margin = new Thickness(8, 0, 0, 0);
-            samples.Children.Add(png);
+            Example("Try: Find largest files", "Find largest files");
+            Example("Try: Preview WebP → PNG", "Preview this Shelf WebP as PNG");
         }
         Space(content, samples, 10);
         if(!compact)
         {
             checkFolder = AddDirectFolderCheck(content, input);
             indexedSearch = AddAgentIndexedSearch(content, input);
+            AddLimitNote(content);
             AddBrowserSummary(content);
             AddReflexBatch(content);
             AddChromeHeadingSkill(content);
@@ -268,9 +345,12 @@ public sealed partial class StudioWindow
         liveActivity.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         Space(state,liveActivity,8);
         var modes = new WrapPanel();
-        modes.Children.Add(Pill("Local queue","Accent2"));
-        var gated=Pill("Approval & readback");
-        gated.Margin=new Thickness(6,0,0,0);
+        var local = LivingButton("Local queue", () => OpenQueueFromOverview(false));
+        local.ToolTip = "Show all local tasks";
+        var gated = LivingButton("Approval & readback", () => OpenQueueFromOverview(true));
+        gated.ToolTip = "Review pending approvals or the latest completed task";
+        gated.Margin = new Thickness(6, 0, 0, 0);
+        modes.Children.Add(local);
         modes.Children.Add(gated);
         Space(state,modes,11);
         Grid.SetColumn(state,1);

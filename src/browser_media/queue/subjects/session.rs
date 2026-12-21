@@ -114,9 +114,7 @@ pub(in crate::browser_media::queue) fn run() -> crate::Result<()> {
         let Ok(Input::Rank(request)) = rx.recv_timeout(Duration::from_secs(5)) else {
             break;
         };
-        request.validate()?;
-        active(&stop)?;
-        let result = Journal::open().and_then(|journal| ranker.rank(&journal, request, &stop));
+        let result = ranker.rank(request, &stop);
         active(&stop)?;
         let keep = result.is_ok()
             && ranker.retain

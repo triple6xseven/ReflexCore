@@ -1,8 +1,10 @@
 # Engineering roadmap
 
+**0.7.1 Beta 1** is the active source line. The focus is reliability on previously unseen inputs, traceable decisions and verified effects. The installer remains on its existing release channel.
+
 ## Product maturity
 
-The current downloadable Windows build is [Preview 6](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6), an alpha at `8af05c8`. It includes three direct folder checks, File Intelligence, Reflex Delta, Chrome image collection, Shelf and Batch. [Setup verification](WINDOWS-DOWNLOADS.md#windows-preview-6) records what was exercised. The separate [Preview 4 CS 1.6 Add-on](CS16-QUICK-START.md) remains available for owned practice environments. [Intelligence Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate development plugin. Use the [capability catalogue](FEATURES.md) to distinguish downloadable features, source implementations, experimental work and qualification.
+The current downloadable Windows build is [Beta 1](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1), an unsigned prerelease at `c58e56b`. It includes three direct folder checks, File Intelligence, Reflex Delta, Chrome image collection, Shelf and Batch. [Setup verification](WINDOWS-DOWNLOADS.md#windows-beta-1) records what was exercised. The separate [Preview 4 CS 1.6 Add-on](CS16-QUICK-START.md) remains available for owned practice environments. [Intelligence Bridge 0.4.2](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) is a separate development plugin. Use the [capability catalogue](FEATURES.md) to distinguish downloadable features, source implementations, experimental work and qualification.
 
 The [Browser Intelligence program](CHROME-LOCAL-PAGE.md) starts with a paired, operator-approved Chrome window observation (RBI-01) and optional document media counts. Manual direct PNG review starts verified media collection (RBI-02). Explicit background saves, interrupted publication checks and an optional queue widget are initial RBI-02/03 slices. An approved one-document PNG watch is the first automatic rule. Further work covers multiple rules and persistent, explicitly scoped authorization (RBI-03), workspaces (RBI-04), local semantics (RBI-05), monitored changes (RBI-06), unified search and preferences (RBI-07), and product qualification (RBI-08). These milestones require separate acceptance.
 
@@ -10,7 +12,11 @@ Main has delivered later changes to the task queue and evidence rules, bounded m
 
 ## Perception and semantic skills
 
+The [private Game X plan](PROJECT-ORACLE.md#next-private-lab-work) tracks hero abilities, equipped pets, defensive timing and spell placement. The next field decision should work with the visual overlay closed.
+
 The [capture lifecycle checks](REFLEXVISION.md#frame-validity-and-detector-recovery) address stale frames, a stalled detector and blocked readers. The next gates are cancellation at inference and publication, shared typed observations and a reusable local image and text encoder. A warm session must keep verified model identity, release resources on Stop and pass matched [measurements](BENCHMARKS.md). In parallel, extend the three direct folder intents with a preview of a selected Shelf item in Batch. Approval and independent output verification stay separate.
+
+[Project Oracle](PROJECT-ORACLE.md) now reads selected windows, and [the solo lab](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) has observed final results on two supported exercises. Next, measure recognition on varied terrain and changing zoom, recover from menus that stall and compare adaptive plans against the same recorded inputs. Keep unfamiliar fields read-only until their boundaries, inventory and effects have independent checks.
 
 ## Architecture milestones
 
@@ -56,9 +62,9 @@ Next milestones are to demonstrate native browser discovery and direct admission
 
 ## Architecture stabilization and capability evidence
 
-Handoff publication (RC-AUD-018), two-root Studio/tray ownership (019), and exact MCP lookup beyond the Studio projection (021) passed their Windows fixtures. Verify the Handoff approval-to-reviewed-input binding (020). Keep separate recovery evidence for composition approval publication (022), terminal recovery (023 and 024), and observation-to-action identity (033). Main retains bound composition receipts after an interruption. General post-restart output attribution and late-worker reconciliation remain open under RC-AUD-024. [Queue recovery qualification](https://github.com/triple6xseven/ReflexCore/pull/143) Diagnose intermittent Focused transport fixture timeouts (035) with phase evidence. The [audit register](audit/FINDINGS.json) records current status and verification criteria.
+Handoff publication (018), Studio and tray ownership across two installations (019), approval binding (020, 022, 023), exact MCP task lookup (021), [interrupted copy readback](QUEUE.md#review-an-interrupted-composition) (024), terminal retention (025) and private window binding (033) have focused Windows evidence. Preserve the [earlier recovery results](https://github.com/triple6xseven/ReflexCore/pull/143). Continue with exact Flow attribution and input and traversal limits (028, 029, 031). Diagnose intermittent Focused transport fixture timeouts (035) using phase evidence. The [audit register](audit/FINDINGS.json) distinguishes current findings from historical observations.
 
-The Bridge [usage-limit recovery case](INTELLIGENCE-BRIDGE-BENCHMARKS.md#observed-recovery-after-a-reported-usage-limit) establishes an observed continuation, while productivity and usage attribution require controlled comparisons. A default-off, consistently attributed measurement gate is still needed before exposing tracking or history controls in Studio.
+The Bridge [usage-limit recovery case](INTELLIGENCE-BRIDGE-BENCHMARKS.md#observed-recovery-after-a-reported-usage-limit) establishes an observed continuation, while productivity and usage attribution require controlled comparisons. The updated Bridge checks a default-off Studio preference. A controlled comparison and history view are still pending.
 
 ## Historical implementation checkpoints
 

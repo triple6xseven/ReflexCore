@@ -1,6 +1,156 @@
 ## Unreleased
 
-- Media Hunter can reuse a local CPU model when you refine **Match by subject**. Choose **Unload model** to release it immediately. With limited memory the original one-shot search stays available. Every search still verifies the selected downloads. [How reuse works](docs/CHROME-LOCAL-PAGE.md#refining-a-subject-search).
+- **Owner console** supports duel and 2v2 presets in source. Single and grouped admissions recheck human capacity after engine callbacks. The ten-seat test build stays separate from the four-seat package.
+
+- **Chrome extension** can open and verify a section by label on a trusted local page. Choose a nested path for up to three sections. Ambiguous labels stop the action. Disabled sections stay closed.
+
+- **Branch review** lists every remote-tracking branch outside the selected history with `Compare-IntegrationBranches.ps1 -Remote origin`. The detailed comparison distinguishes ancestry from equivalent patches and flags commits omitted by `git cherry`.
+
+- **Studio previews** can show the first fresh picture even if a heartbeat reaches the window first. Oracle and ReflexVision distinguish a broken packet from a closed source.
+- **File Intelligence** opens existing snapshots for search, Agent, content and Delta reads. Stale requests and inaccessible folder selections leave a missing index alone.
+- **Media Hunter** keeps a verified save usable when Stop arrives after publication. If the order is unclear after restart, Studio asks you to check the destination.
+- **Reflex Batch** releases its unfinished PNG on NTFS even if Windows terminates the converter. A completed publication survives. Existing files are never replaced.
+- **Goal Agent** preserves cancellation and uncertain outcomes when a Flow report, progress event or queue receipt cannot be saved.
+
+- **Project Oracle and ReflexVision** share the Studio preview code. If the capture helper exits during a resize or graphics reset, Studio clears the picture and offers a restart. Each viewer keeps its own source selection, expiry limit and controls.
+
+- **Strategy Games** gives a moving group time to clear a brief burst on the edge before choosing a hero. The decision needs three new matching views and an updated damage reading.
+
+- **Strategy Games** can recover the final score in a narrow window when scaling distorts the percent sign or the return button. Earlier unconfirmed attempts stay unchanged.
+
+- **Strategy Games** checks where the group is moving after support. If one approach fades, the hero can follow a clearer one before selection. Studio shows the change or explains why the hero stayed in reserve.
+
+- **Strategy Games** can read a small green final percentage when Windows misses it. If the wider panel misses part of the return button, ReflexCore checks both words together in a closer view. The battle meter alone still cannot supply a final score.
+
+- **Strategy Games** fixes a false Stop after reserve deployment. ReflexCore can now read the next frames and decide whether to send support. A new Stop signal still ends control.
+
+- **Strategy Games** gives a sparse field time to form a plan before zooming out. The Game X reader can recover one clear side when scenery hides the others. It also checks the divider above the cards to keep green terrain out of the health reading.
+
+- **Strategy Games** reassesses the approach before each of the last two archers. A retreat can redirect them. An unconfirmed hero placement keeps both back. Studio shows the chosen entries or the reason for holding them on the enrolled Game X profile.
+- **Strategy Games** can hold or release one matched hero card after the reserve and healing decisions. Studio explains the choice and reports health and movement separately. Unclear orders are never repeated. This change requires the matching private Game X profile.
+
+- **Strategy Games** checks the current display in the private lab. A stored Android report from an earlier freeze could make one game window appear twice. Ambiguous focus still stops control.
+
+- **Agent → Codex limit note** can save both available reset times with **Ctrl + left Alt** in Codex or **Save limits now** in Studio. Turn on **Read resets directly from Codex** to skip the hover step. The visible-menu mode stays available. Studio checks the published file before showing success and preserves text outside its section.
+
+- **Strategy Games** can follow several moving groups while selecting a spell. After the reserve goes in, the private controller can reinforce a push or try another scanned entry. **Live view** shows the decision and new hero health bars on one supported formation. Menu transitions wait for a fresh frame without repeating a click. Requires a matching private controller. The public installer is unchanged.
+- **Strategy Games** recognizes **Find a Match** beside a gray tournament status. After a brief camera shake, deployment waits for two fresh views of the original field. Small stock labels and live damage have new readers.
+- The private result reader checks a compact score area on dark end screens. It requires three consecutive matching results, including zero-star defeats, and rejects totals below the last observed damage.
+- After selecting a spell, the private controller checks the moving group again before placement. **Live view** distinguishes a confirmed unchanged percentage from an unreadable meter while waiting for the result. These changes require the updated private profile and Studio. The public Beta 1 installer is unchanged.
+
+## 0.7.1 Beta 1
+
+[Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1) · [Installation and verification](docs/WINDOWS-DOWNLOADS.md#windows-beta-1) · [Source](https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a)
+
+- **Project Oracle** brings local window observation, small counters and World State to the Windows download. **Connect Chrome** is available on Overview and Agent.
+- **Strategy Games** can display estimated support areas and remaining time after a confirmed inventory change. The private controller compares overlapping groups and can recover a hard-to-read final percentage using two alternate readings. Game X input still requires a separate private profile.
+
+- **Fight here** starts from a visible, untouched private field. **Random village** still starts a new match. **Practice** and **Watch & review** group the secondary tools. **Watch in Oracle** is the former read-only Scout action.
+- Strategy Games now tracks changes to the first troop counter across frames, checks the reserve against observed entries and reads the private result separately from the live meter.
+
+- **Strategy Games → Random village** adds a single private simulation request for a signed lab profile. The field diagram, selected entry groups, remaining units and any observed result are separate from practice scores. The public installer contains no private enrollment.
+
+- Fixed an oversized engineering memory entry that prevented Bridge from looking up even unrelated topics. Strategy Games now has its own group within the existing catalogue.
+
+- **Scout new village** compares a two-second wait with the previous wait on the same counter. **Meter timing** shows the observed delay, both errors and how many comparisons were interrupted. Stop keeps the last result visible. The comparison never sends input or changes the reserve.
+
+- **Scout new village** can re-read a compact counter that Windows interpreted as letters. Scout checks the current digits in a previously tracked slot and waits for a second frame before reporting a drop.
+
+- **Scout new village** now deducts a repeated count drop from the previous limit and waits for the delay observed before the last meter rise. Hover over the estimate to see the drop, remaining limit and observed delay.
+
+- **Strategy Games → Scout new village** checks once for a newly opened window when the list is empty. Scout checks a revised reserve against two later readings of the same field. A stall can reopen a limited proposal. New progress withdraws it. **Stop observation** keeps the last three events for review. Unfamiliar fields remain read-only.
+
+- **Strategy Games → Try Auto-adjust** and **Test new village** show the estimate for a route that can still be checked when its alternative becomes unavailable. A missing view or a new sequence no longer looks like a lost route. **Switch vs keep** compares the cost of each revision with keeping the old route and lists unrated changes separately.
+
+- Scout keeps the opening reserve across repeated changes in the same counter. **Same counter** starts a fresh comparison for the new amount.
+
+- **Strategy Games → Scout new village** can follow the planned counter through the first change into battle. An opening comparison shows the first two confirmed readings and keeps the preview reserve. No earlier score is assumed.
+
+- **Test new village** opens a checked plan automatically for a counter seen across all six views. **Next change** steps through revisions. Use **What if** to try a different count on the same field without sending input. **Scout** keeps the next confirmed reading beside its five-second check in the local timeline.
+
+- **Scout new village** now checks a five-second progress target after a count drops. It can reduce a proposed follow-up or keep the entire reserve. **Try Auto-adjust** lets you change group size in one click and compare plans at the same frame.
+
+- **Strategy Games → Try Auto-adjust** opens a saved field, marks the size of each group and pauses at a plan change. **Test new village → Auto-adjust** uses one repeated count from the captured field. **Scout new village** checks the next confirmed HUD reading after a visible count drops and revises a reserve suggestion. All three are read-only.
+
+- **Strategy Games → Test new village** lets you compare two opening decisions on the six views you just captured. Try a repeated counter as a whole group with a reserve. In **Review scans** the timing switch now stays in place.
+
+- **Strategy Games → Review scans → Compare timing** shows what happens if a slower route needs a second view to justify its extra coverage. Switch between both plans on the same recorded frame. Live control is unchanged.
+
+- Windows Setup now uses the Studio version with a separate package number. The hosted upgrade check starts from Preview 6.
+
+- **Review scans → Replan → Next change** pauses at a revised decision. Compare switching and keeping the previous route on the following view. Numbered buttons switch recordings directly.
+
+- **Test new village** now turns on text reading before route comparison. Starting from a stopped reader used to capture frames without producing a comparison.
+
+- **Test new village** compares six fresh views of an open field without sending input. Inspect the routes after capture stops. **Replan** also compares adaptive and fixed plans on later recorded views.
+
+- **Strategy Games → Review scans → Replan** runs the current Rust planner on the recorded diagrams with old choices withheld. Compare the previous and new split under the same conditions. Scout also shows when a proposal changes.
+
+- **Strategy Games → Study attacks** lets Rust choose a split from saved route costs before you reveal the actual attack. Only earlier matched, request-bound outcomes can change the choice. This offline mode sends no game input.
+
+- **Scout new village** can compare whole-unit plans for one repeated counter during a timed opening. The rings and the reserve reflect that count. Other stacks stay separate and the observer sends no input.
+
+- Added an opt-in Windows study of small marked counters using the existing Rust neural runtime. The [held-out comparison](docs/BENCHMARKS.md#can-an-isolated-reader-recover-missed-counters) measures recognition only. Studio continues to use its existing reader.
+
+- During **Scout new village**, Studio can keep following visible counts when the field outline disappears. It compares a single confirmed drop against a stable second count and shows the pace needed by the next check.
+
+- **Scout new village** can compare two five-second forecasts with a later damage reading and switch methods during observation. The comparison stays in memory. **Scan only** explains a failed private session check separately from a reader failure.
+
+- **Scout new village** now distinguishes the army menu, preparation, a running field, replays and results. Visible slot counts require repeated evidence. An expired opening disappears even when the timer goes missing.
+- **Scan only** can recover one read-only scene from the same window when the private session passed but the reader failed to start. Practice history separates decisions linked to verified execution and outcomes from older scores.
+
+- **Scout new village** in Strategy Games opens a live, read-only route comparison for the selected window. Project Oracle marks proposed approaches and compares progress at the same work budget.
+
+- Oracle now presents completed text readings without waiting for another repaint. During a live field review it can refresh corroborating text sooner. The evidence still expires after 650 ms.
+- **Find a field** asks the local model for an exact reviewed label or an explicit refusal. Studio keeps the original screen order. See [field selection results](docs/BENCHMARKS.md#reviewed-field-study).
+
+- Project Oracle can compare holding a reserve with redirecting it after a missed first contact. The live view explains the expected coverage and the cost of changing the plan.
+
+- Added optional route comparisons to Project Oracle and local outcome estimates to Strategy Games. Studio can choose the Rust planner based on matched practice outcomes. The practice controller and its permissions are unchanged.
+
+- Moved the native package, Studio and StudioHost to 0.7.1 Beta 1. The title now identifies the running application independently of the original installer stamp. Windows Preview 6 remains the published alpha.
+- Added the [Game X case study](docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result), [three native timings](docs/benchmarks/game-x-strategy-windows.json) and a withheld request. Individual observations cover two calibrated exercises.
+- Project Oracle can surface coherent movement of visible text rows. In Strategy Games a zoom step clears the previous field and its age before a rescan.
+
+- [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) now shows decision source, relative route costs and observed deployment progress in Live view. Review scans replays local field estimates separately, when available. The read-only [Rust field study](docs/BENCHMARKS.md#field-observations-without-an-exercise-label) adds scenery controls and a bounded comparison on two private sequences. It grants no additional control.
+
+- Added one-shot [Bridge practice](docs/MCP.md#one-private-practice) for enrolled Strategy Games labs. Studio owns execution after acceptance, verifies receipts locally and marks interrupted requests unresolved. Existing manual checks and history stay separate.
+
+- Added local attempt history and per-strategy results to [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games). Incomplete attempts remain visible. Manual checks cannot increase the win count. Compatible private profiles can report an early end or a confirmed zero-star result.
+
+- Made **Scan & Battle** the primary [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) action. Studio checks for a stale selection, waits briefly for focus and shows the current phase. The private v3 profile supports one supervised idle recovery and signed updates. **Scan only** and **Plan only** stay read-only.
+
+- Added [Strategy Games](docs/PROJECT-ORACLE.md#strategy-games) to Studio for a privately enrolled solo lab. Review the field, preview a local strategy or request one supervised attempt. The local history distinguishes final scores from in-battle readings. The private adapter stays outside the installer.
+- Fixed blank field feedback and worker startup after launching Studio from a different PowerShell edition. Added a detachable **Live view** with map layers, route costs, deployment status and explicit decision source. **Rust only** previews and plays without a model. The lab remains limited to two enrolled exercises.
+- In [Oracle → World State → Find a field](docs/PROJECT-ORACLE.md#find-a-field), review nearby labels and ask a local model which field matches a goal. A fresh reading must corroborate its position before Studio emphasizes the value. The model has no input controls.
+- Studio folder checks and Oracle now share request ownership and cancellation. Withdrawing a submitted request discards the result while the runtime accounts for provider completion.
+
+- In [Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window), try **Read text → Small counters** for small bright quantities or percentages. This experimental view can miss digits. Switch back to ordinary text for prompts. The reader now resets text tracking on two more English inactivity phrases.
+- In [Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window), **World State** shows where possible words appeared and which ones repeated. Studio clears links after interruptions. Corrected the projection of angled OCR boxes after a generated label disappeared.
+- Oracle can outline visible text using the local Rust runtime and Windows OCR. **Read text** starts off. **Light on dark** can help with bright labels. Read the [private laboratory results](docs/BENCHMARKS.md#game-x-private-laboratory-test) for failure cases.
+- [Project Oracle](docs/PROJECT-ORACLE.md) adds an experimental observation page to Studio. Select an authorized window, see its live frames and age, and stop without sending input or calling a model.
+- The Windows package builder checks the renderer, avatars, notices and .NET prerequisite before packaging. See [the input inventory and outstanding attribution](docs/COMPANION-ASSET-LICENSE.md#windows-package-inputs).
+- Maintainers can [check a separate MCP launcher](docs/MCP.md#test) for queue reader drift. Windows transport tests now distinguish a delayed startup from a stalled response and cancellation.
+
+- Goal runs check all selected Flow documents before the first action and use the same definitions for execution and reliability history. An incomplete UI scan cannot establish a unique target. See [input limits](docs/COGNITIVE-RUNTIME.md#what-the-goal-agent-runs).
+
+- **Bridge usage** starts off in Studio → MCP settings. Cached reads stay local. A failed account check no longer blocks managed task receipts or makes an old allowance appear current.
+
+- **[Tip-Top](docs/TIP-TOP.md#when-a-checkpoint-is-ready)** now distinguishes a recorded draft from a checkpoint ready to resume. Save, Check and Discover report missing evidence, pending work and completed tasks consistently.
+
+- **Queue & History** shows [what remained after an interrupted Compose text task](docs/QUEUE.md#review-an-interrupted-composition). A different file with identical bytes cannot pass the original copy check. The tray preserves the first observation and never retries the write.
+
+- [Shared Control](docs/STUDIO.md#shared-control-in-private-practice) checks the selected private player, window and session before input. A second client with the same executable name cannot inherit the selection.
+
+- [Handoff reports](docs/HANDOFF-FOLDER.md) can be published in deep local folders across the Windows 260-unit path boundary. An existing report still wins a name collision.
+
+- [Recover an interrupted model load](docs/NEURAL-MANAGED-EXECUTION.md#interrupted-model-loads) without repeating the request when the provider already confirmed completion. The Model Console text test now respects shared admission and Stop.
+
+- Review the exact folder and report before approving a check in [Queue & History](docs/QUEUE.md#review-a-request). The tray waits for a complete approval, Studio checks the report bytes, and late results stay in recent history.
+
+- Start [Chrome pairing](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) from Overview or Agent. Return to the same code during its one-minute lifetime. Studio distinguishes Chrome codes from task descriptions, supports pasting a multiline draft and opens the queue or its approval and readback view directly from Overview.
+
+- Find Windows Setup and the [add-on menu](docs/WINDOWS-DOWNLOADS.md#add-ons) at the top of the project and Wiki. The [Chrome guide](docs/CHROME-LOCAL-PAGE.md) starts with the included Media Hunter extension. [Current triage](docs/audit/TECHNICAL-AUDIT.md#current-triage) separates local practice from optional server discovery.
 
 - The owned World State visual diagnostics now bind a frame to an independent readback in the same session. They reject invalid geometry and signal transitions, timestamps that were in the future at header receipt and observations that expired during verification.
 - Studio now shows the proposed PNG path and its confirmation together after an Agent preview. Previously the path could remain below the viewport even when the confirmation button was visible.

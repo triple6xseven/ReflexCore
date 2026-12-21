@@ -1,4 +1,5 @@
 //! Bounded, opt-in loopback transport shared by native model clients.
+pub(crate) mod managed;
 use reqwest::{Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -147,6 +148,7 @@ async fn exchange(
     port: u16,
     result: &mut Wire,
     submission: &std::cell::Cell<Submission>,
+    cancelled: impl Fn() -> bool,
 ) -> Result<(), WireStatus> {
     if body.len() > 4096 {
         return Err(WireStatus::Oversize);
@@ -168,6 +170,11 @@ async fn exchange(
         .map_err(|_| WireStatus::Unavailable)?;
     result.metadata =
         Some(identity(&bounded(tags, 32768).await?, model).ok_or(WireStatus::ModelNotLocal)?);
+    // The catalog read can outlive a reviewed observation or its owner.
+    // Check once more before the very first possible POST.
+    if cancelled() {
+        return Err(WireStatus::Unavailable);
+    }
     let start = Instant::now();
     result.sent = true;
     submission.set(Submission::AttemptUnconfirmed);
@@ -223,7 +230,9 @@ pub(crate) fn generate(
     let observed = std::cell::Cell::new(*submission);
     let status = runtime.block_on(async {
         let should_interrupt = || cancelled(observed.get());
-        let operation = exchange(body, port, &mut result, &observed);
+        let operation = exchange(body, port, &mut result, &observed, || {
+            Instant::now() >= deadline || should_interrupt()
+        });
         tokio::pin!(operation);
         loop {
             tokio::select! {

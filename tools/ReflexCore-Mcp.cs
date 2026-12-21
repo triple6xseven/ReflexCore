@@ -164,7 +164,7 @@ namespace ReflexCore.Bridge
                     new[]{"folder","checklist","report"},new[]{"project"},false),
                 Tool("submit_saved_handoff","Request a saved check for Studio approval. Choose a project and preset returned by list_projects.",new[]{"task_id","state","next_action"},
                     new[]{"project","preset"},null,false),
-                Tool("get_task_result","Read handoff status or a retained editor skill receipt by queue task ID.",new[]{"task_id","state","next_action","receipt"},new[]{"task_id"}),
+                Tool("get_task_result","Read a queue receipt or a locally authorized practice result by task ID.",new[]{"task_id","state","next_action","receipt"},new[]{"task_id"}),
                 Tool("cancel_task","Request cancellation. Read get_task_result for terminal confirmation.",new[]{"task_id","cancellation_requested"},new[]{"task_id"},null,false),
                 Tool("list_lab_runs","Read recent summaries from owned offline matches.",new[]{"runs"}),
                 Tool("list_combat_runs","Discover measured offline combat trials. Results use engine evidence, with no visual detector in the loop.",new[]{"runs"}),
@@ -172,6 +172,7 @@ namespace ReflexCore.Bridge
                 Tool("compare_combat_runs","Compare a completed baseline and candidate from the same controlled scenario and suite.",
                     new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
+                    Tool("submit_practice","Start one Rust-only solo attempt using the 90-second permission from Studio > Strategy Games. Use the exact request_id and exercise (auto, 1 or 2) from Studio. No input instructions.",new[]{"task_id","state","next_action","receipt"},new[]{"request_id","exercise"},null,false),
                     Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),
                     Tool("get_usage_status","Read the local usage snapshot. Pass refresh to query the signed-in account.",new[]{"packet"},null,new[]{"refresh"}),
                     Tool("get_validation_evidence","Check the local development release against current build inputs.",new[]{"build","profile","worktree_recovery_test","runtime_build","runtime_composition"},null,new[]{"cwd","branch","historical_head"})} : new object[0]).ToArray();
@@ -180,61 +181,76 @@ namespace ReflexCore.Bridge
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
         static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint pid);
 
+        string StudioExchange(string request,out string instance)
+        {
+            var marker=Path.Combine(root,"data","bridge","supervisor-Studio.txt");
+            var record=new FileInfo(marker);
+            if(!record.Exists || record.Length<1 || record.Length>256 ||
+                (record.Attributes & FileAttributes.ReparsePoint)!=0) throw new IOException();
+            var text=File.ReadAllText(marker);
+            var fields=text.Split(' ');
+            Guid generation;
+            int pid;
+            long ticks;
+            if(fields.Length!=4 || fields[0]!="reflexcore.supervisor.v1" ||
+                !Int32.TryParse(fields[1],out pid) || pid<=0 || !Int64.TryParse(fields[2],out ticks) ||
+                !Guid.TryParseExact(fields[3],"N",out generation)) throw new IOException();
+            using(var studio=Process.GetProcessById(pid))
+            using(var self=Process.GetCurrentProcess())
+            using(var pipe=new System.IO.Pipes.NamedPipeClientStream(".",
+                (request==null?"ReflexCore.Studio.Activity.":"ReflexCore.Studio.Practice.")+generation.ToString("N"),
+                request==null?System.IO.Pipes.PipeDirection.In:System.IO.Pipes.PipeDirection.InOut,
+                System.IO.Pipes.PipeOptions.Asynchronous,
+                System.Security.Principal.TokenImpersonationLevel.Identification))
+            {
+                if(studio.HasExited || studio.SessionId!=self.SessionId ||
+                    studio.StartTime.ToUniversalTime().Ticks!=ticks ||
+                    !String.Equals(studio.MainModule.FileName,Path.Combine(root,"ui","bin","Release","net48","ReflexCore.StudioHost.exe"),
+                        StringComparison.OrdinalIgnoreCase)) throw new IOException();
+                pipe.Connect(500);
+                uint server;
+                if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out server) || server!=(uint)pid)
+                    throw new IOException();
+                if(request!=null)
+                {
+                    if(File.ReadAllText(marker)!=text || !File.Exists(Path.Combine(settings,"mcp.enabled")))
+                        throw new IOException();
+                    var payload=Encoding.ASCII.GetBytes(request+"\n");
+                    if(!pipe.WriteAsync(payload,0,payload.Length).Wait(750)) throw new IOException();
+                }
+                var bytes=new byte[request==null?16385:257];
+                var clock=Stopwatch.StartNew();
+                int used=0;
+                while(used<bytes.Length)
+                {
+                    var read=pipe.ReadAsync(bytes,used,bytes.Length-used);
+                    var ms=1500-(int)clock.ElapsedMilliseconds;
+                    if(ms<=0 || !read.Wait(ms)) throw new IOException();
+                    if(read.Result==0) break;
+                    used+=read.Result;
+                }
+                if(used==0 || used==bytes.Length || studio.HasExited || File.ReadAllText(marker)!=text ||
+                    !File.Exists(Path.Combine(settings,"mcp.enabled"))) throw new IOException();
+                instance=fields[3];
+                return new UTF8Encoding(false,true).GetString(bytes,0,used);
+            }
+        }
+
         object StudioActivity()
         {
-            // Developer-only, passive read from the exact running installation.
-            // There is no request body and no way to start Studio or run a scan.
+            // Developer-only passive read. The activity pipe receives no request body.
             try
             {
-                var marker=Path.Combine(root,"data","bridge","supervisor-Studio.txt");
-                var record=new FileInfo(marker);
-                if(!record.Exists || record.Length<1 || record.Length>256 ||
-                    (record.Attributes & FileAttributes.ReparsePoint)!=0) throw new IOException();
-                var text=File.ReadAllText(marker);
-                var fields=text.Split(' ');
-                Guid generation;
-                int pid;
-                long ticks;
-                if(fields.Length!=4 || fields[0]!="reflexcore.supervisor.v1" ||
-                    !Int32.TryParse(fields[1],out pid) || pid<=0 || !Int64.TryParse(fields[2],out ticks) ||
-                    !Guid.TryParseExact(fields[3],"N",out generation)) throw new IOException();
-                using(var studio=Process.GetProcessById(pid))
-                using(var self=Process.GetCurrentProcess())
-                using(var pipe=new System.IO.Pipes.NamedPipeClientStream(".","ReflexCore.Studio.Activity."+generation.ToString("N"),
-                    System.IO.Pipes.PipeDirection.In,System.IO.Pipes.PipeOptions.Asynchronous,
-                    System.Security.Principal.TokenImpersonationLevel.Identification))
-                {
-                    if(studio.HasExited || studio.SessionId!=self.SessionId ||
-                        studio.StartTime.ToUniversalTime().Ticks!=ticks ||
-                        !String.Equals(studio.MainModule.FileName,Path.Combine(root,"ui","bin","Release","net48","ReflexCore.StudioHost.exe"),
-                            StringComparison.OrdinalIgnoreCase)) throw new IOException();
-                    pipe.Connect(500);
-                    uint server;
-                    if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out server) || server!=(uint)pid)
-                        throw new IOException();
-                    var bytes=new byte[16385];
-                    var clock=Stopwatch.StartNew();
-                    int used=0;
-                    while(used<bytes.Length)
-                    {
-                        var read=pipe.ReadAsync(bytes,used,bytes.Length-used);
-                        var ms=1500-(int)clock.ElapsedMilliseconds;
-                        if(ms<=0 || !read.Wait(ms)) throw new IOException();
-                        if(read.Result==0) break;
-                        used+=read.Result;
-                    }
-                    if(used==0 || used==bytes.Length || studio.HasExited || File.ReadAllText(marker)!=text ||
-                        !File.Exists(Path.Combine(settings,"mcp.enabled"))) throw new IOException();
-                    var result=Object(json.DeserializeObject(new UTF8Encoding(false,true).GetString(bytes,0,used)));
-                    if((result.Count!=6 && !(result.Count==7 && result.ContainsKey("batch"))) || !Equals(Get(result,"generation"),fields[3]) ||
-                        !Equals(Get(result,"schema"),"reflexcore.studio.activity.v1") ||
-                        !(Get(result,"events") is object[]) || ((object[])result["events"]).Length>32 ||
-                        !(Get(result,"sampled_utc_ms") is long)) throw new IOException();
-                    long now=(DateTime.UtcNow.Ticks-621355968000000000L)/10000;
-                    long age=now-(long)result["sampled_utc_ms"];
-                    if(age<0 || age>3000) throw new IOException();
-                    return new {packet=result};
-                }
+                string generation;
+                var result=Object(json.DeserializeObject(StudioExchange(null,out generation)));
+                if((result.Count!=6 && !(result.Count==7 && result.ContainsKey("batch"))) || !Equals(Get(result,"generation"),generation) ||
+                    !Equals(Get(result,"schema"),"reflexcore.studio.activity.v1") ||
+                    !(Get(result,"events") is object[]) || ((object[])result["events"]).Length>32 ||
+                    !(Get(result,"sampled_utc_ms") is long)) throw new IOException();
+                long now=(DateTime.UtcNow.Ticks-621355968000000000L)/10000;
+                long age=now-(long)result["sampled_utc_ms"];
+                if(age<0 || age>3000) throw new IOException();
+                return new {packet=result};
             }
             catch(Exception)
             {
@@ -242,10 +258,86 @@ namespace ReflexCore.Bridge
             }
         }
 
+        const string PracticePrefix="practice-";
+
+        static int Counter(string field,int min,int max)
+        {
+            int value;
+            if(!Int32.TryParse(field,System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.InvariantCulture,out value) || value<min || value>max ||
+                value.ToString(System.Globalization.CultureInfo.InvariantCulture)!=field)throw new InvalidDataException();
+            return value;
+        }
+
+        // Decode only the versioned enums and counters. No remote text, game or window identifiers.
+        static object PracticeReceipt(string[] p)
+        {
+            if(p.Length!=22 || p[1]!="settled" || (p[4]!="none" && p[4]!="native") ||
+                !new[]{"-","village","tabs","practice","target","field","result"}.Contains(p[14]) ||
+                !new[]{"none","local","bridge","deadline","input_or_window"}.Contains(p[20]))throw new InvalidDataException();
+            int finish=Counter(p[2],0,4), exercise=Counter(p[3],0,2);
+            int changes=Counter(p[5],0,exercise==1?59:26), stars=Counter(p[6],-1,3), damage=Counter(p[7],-1,100);
+            int elapsed=Counter(p[8],0,Int32.MaxValue), code=Counter(p[9],0,99);
+            bool final=finish==3 || finish==4;
+            if((stars<0)!=(damage<0) || (changes>0 && p[4]!="native") ||
+                (final && (exercise==0 || changes==0 || code!=0 || (stars==3)!=(damage==100) ||
+                    (finish==4 ? stars!=0 || damage>=50 : stars<1 || damage<1 || (stars==2 && damage<50)))))
+                throw new InvalidDataException();
+            return new {source="bridge",planner="native",decision=p[4],exercise,
+                outcome=new[]{"withheld","interrupted","in_battle","victory","defeat"}[finish],
+                final,stars=final?(int?)stars:null,damage=final?(int?)damage:null,
+                observed_changes=changes,elapsed_ms=elapsed,issue=code,
+                first_screen_ms=Counter(p[10],-1,elapsed),first_change_ms=Counter(p[11],-1,elapsed),
+                candidates=Counter(p[12],0,43744),ranking_us=Counter(p[13],0,3600000),
+                entry=p[14],field_ms=Counter(p[15],-1,elapsed),plan_ms=Counter(p[16],-1,elapsed),
+                execution_start_ms=Counter(p[17],-1,elapsed),scrolls=Counter(p[18],0,12),
+                prior=Counter(p[19],-1,1)==-1?"unknown":p[19]=="1"?"matched":"absent",
+                stop_source=p[20],reloads=Counter(p[21],0,1),bridge_goals=1,local_model_calls=0,
+                external_model_calls=0,live_advice=0,manual_readbacks=0,manual_menu_actions=(int?)null,
+                human_takeovers=(int?)null,assistance="unverified"};
+        }
+
+        object Practice(string op,string ticket,string choice)
+        {
+            Guid request;
+            if(!developerTools || !Guid.TryParseExact(ticket,"N",out request) || request==Guid.Empty ||
+                ticket!=request.ToString("N"))throw new ArgumentException("Use the one-time ID from Strategy Games.");
+            var id=PracticePrefix+ticket;
+            try
+            {
+                string generation;
+                var p=StudioExchange("GXB1 "+op+" "+ticket+" "+choice,out generation).Split(' ');
+                if(p.Length<2 || p[0]!="GXB1")throw new InvalidDataException();
+                string state=p[1];
+                if(op=="cancel")
+                    return new {task_id=id,cancellation_requested=state=="cancelled" || state=="stopping"};
+                object receipt=null;
+                if(state=="settled")receipt=PracticeReceipt(p);
+                else if(p.Length!=2 || !new[]{"accepted","running","stopping","armed","pending_approval","conflict","unknown",
+                    "unavailable","unresolved","expired"}.Contains(state))throw new InvalidDataException();
+                var next=receipt!=null?"review_result":
+                    state=="accepted" || state=="running" || state=="stopping"?"retrieve_later":
+                    state=="pending_approval"?"choose_start_request_in_studio":
+                    state=="conflict"?"keep_original_intent":"check_in_studio";
+                return new {task_id=id,state,next_action=next,receipt};
+            }
+            catch(Exception)
+            {
+                // A missing reply does not rule out an accepted job. Never submit twice here.
+                if(op=="cancel")throw new ArgumentException("Cancellation unconfirmed. Use Stop in Studio.");
+                return new {task_id=id,state="unavailable",next_action="Open Studio > Strategy Games with MCP on. Check this ID before retrying.",receipt=(object)null};
+            }
+        }
+
         object Call(string name,Dictionary<string,object> args)
         {
             switch(name)
             {
+                case "submit_practice":
+                    if(!developerTools || args.Count!=2)throw new ArgumentException("Use only the two fields from Studio.");
+                    var selection=StringArg(args,"exercise");
+                    if(!new[]{"auto","1","2"}.Contains(selection))throw new ArgumentException("Invalid exercise.");
+                    return Practice("start",StringArg(args,"request_id"),selection=="auto"?"0":selection);
                 case "get_studio_activity":
                     if(!developerTools || args.Count!=0)throw new ArgumentException("Only a local activity read is supported.");
                     return StudioActivity();
@@ -328,6 +420,11 @@ namespace ReflexCore.Bridge
                 case "get_task_result":
                 case "cancel_task":
                     var id=StringArg(args,"task_id");
+                    if(id.StartsWith(PracticePrefix,StringComparison.Ordinal))
+                    {
+                        if(args.Count!=1 || !developerTools)throw new ArgumentException("Invalid task ID.");
+                        return Practice(name=="cancel_task"?"cancel":"result",id.Substring(PracticePrefix.Length),"-");
+                    }
                     if(!QueueStore.ValidId(id))throw new ArgumentException("Invalid task ID.");
                     if(name=="cancel_task"){
                         var requested=queue.RequestMcpCancellation(id);
@@ -340,16 +437,18 @@ namespace ReflexCore.Bridge
                          ((row.Receipt.skill.adapter=="winforms" && (row.Task=="uia" || row.Task=="uia-background")) ||
                           (row.Receipt.skill.adapter=="notepad" && (row.Task=="notepad" || row.Task=="visual"))))))
                         throw new ArgumentException("Task unavailable for this operation.");
-                    if(row.Task=="composition")return new {task_id=id,state=row.State=="pending"?"pending_approval":row.State,next_action=row.State=="pending"?"approve_in_studio":row.Receipt==null?"wait_for_status":"review_result",receipt=row.Receipt};
-                    if(row.Task!="handoff")return new {task_id=id,state=row.State,next_action="review_result",
+            if(row.Task!="handoff" && row.Task!="composition")return new {task_id=id,state=row.State,next_action="review_result",
                         receipt=row.Receipt,workflow=new {id=row.Receipt.skill.skill_id,version=row.Receipt.skill.skill_version}};
                     string state=row.State;
-                    if(state=="pending" && row.SubmissionMode=="REVIEW")
+                    if(state=="pending")
                         state=row.ApprovalRecorded?"queued":"pending_approval";
                     var next=state=="pending_approval"?"approve_in_studio":
                         new[]{"queued","pending","running","stopping"}.Contains(state)?"wait_for_status":"review_result";
+            if(row.Task=="composition")return new {task_id=id,state,next_action=next,receipt=row.Receipt};
                     string verdict=row.Receipt!=null && row.Receipt.handoff!=null?
                         (row.Receipt.handoff.ready?"ready":"needs_attention"):null;
+                    // Keep the private report fingerprint local to Studio and queue history.
+                    if(row.Receipt!=null && row.Receipt.handoff!=null)row.Receipt.handoff.report_sha256=null;
                     return new {task_id=id,state,next_action=next,receipt=row.Receipt,folder_verdict=verdict,
                         workflow=new {id="verify_handoff",version=1}};
                 default: throw new ArgumentException("Unknown tool.");

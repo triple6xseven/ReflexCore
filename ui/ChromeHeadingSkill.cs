@@ -63,6 +63,7 @@ public sealed partial class StudioWindow
                 string pairing = Guid.NewGuid().ToString("N");
                 using var server = OpenChromeHeadingPipe(pairing);
                 using var stopped = task.Token.Register(() => server.Dispose());
+                headingCodeDigest = ChromeCodeDigest(pairing);
                 code.Text = pairing;
                 code.Visibility = Visibility.Visible;
                 status.Text = "In the Chrome extension on your local page, paste this code and select Run Studio task.";

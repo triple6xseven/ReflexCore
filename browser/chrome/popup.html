@@ -71,6 +71,29 @@
     <label for="filter">Search headings</label>
     <input id="filter" type="search" maxlength="100" placeholder="Enter text from a heading">
     <ul id="headings" aria-label="Headings to highlight"></ul>
+    <section aria-labelledby="disclosure-title">
+      <h2 id="disclosure-title">Open a section</h2>
+      <p>On a local test page you control, open a section by its exact label. The page’s own scripts may react.</p>
+      <form id="disclosure-form">
+        <label for="disclosure-mode">Task</label>
+        <select id="disclosure-mode">
+          <option value="single">One section</option>
+          <option value="nested">Nested path (2–3 sections)</option>
+          <option value="discovery">Find by label (bounded search)</option>
+        </select>
+        <label for="disclosure-goal">Exact section label</label>
+        <input id="disclosure-goal" type="text" maxlength="120" required autocomplete="off" spellcheck="false">
+        <div id="disclosure-path-fields" hidden>
+          <label for="disclosure-child">Exact label inside the first section</label>
+          <input id="disclosure-child" type="text" maxlength="120" disabled autocomplete="off" spellcheck="false">
+          <label for="disclosure-grandchild">Exact label inside the second section (optional)</label>
+          <input id="disclosure-grandchild" type="text" maxlength="120" disabled autocomplete="off" spellcheck="false">
+        </div>
+        <p id="disclosure-discovery-note" hidden>First check visible sections for an exact match without opening anything. If none is visible, the agent may open up to two sections along one route. It searches up to three levels deep, stops when there is more than one match, and leaves opened sections open.</p>
+        <button id="disclosure-run" type="submit">Open and verify</button>
+      </form>
+      <p id="disclosure-status" role="status"></p>
+    </section>
     <details id="links-panel">
       <summary>Visible links</summary>
       <ul id="links"></ul>

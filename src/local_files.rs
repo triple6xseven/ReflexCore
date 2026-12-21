@@ -225,13 +225,16 @@ impl Directory {
         mark_for_removal(&handle)
     }
 
-    pub(crate) fn require_ntfs(&self)->io::Result<()> {
+    pub(crate) fn is_ntfs(&self) -> io::Result<bool> {
         use windows::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
-        let mut name=[0u16;32];
-        let dir=self._pins.last().ok_or_else(invalid)?;
-        unsafe {GetVolumeInformationByHandleW(HANDLE(dir.as_raw_handle()),None,None,None,None,Some(&mut name))}.map_err(|_|invalid())?;
-        if !name.starts_with(&[78,84,70,83,0]) { return Err(invalid()); }
-        Ok(())
+        let mut name = [0u16; 32];
+        let dir = HANDLE(self.index_handle()?.as_raw_handle());
+        unsafe { GetVolumeInformationByHandleW(dir, None, None, None, None, Some(&mut name)) }
+            .map_err(io::Error::from)?;
+        Ok(name.starts_with(&[78, 84, 70, 83, 0]))
+    }
+    pub(crate) fn require_ntfs(&self) -> io::Result<()> {
+        self.is_ntfs()?.then_some(()).ok_or_else(invalid)
     }
     pub(crate) fn index_handle(&self) -> io::Result<&File> {
         self._pins.last().ok_or_else(invalid)
@@ -417,14 +420,24 @@ pub(crate) struct StagedFile {
 
 impl StagedFile {
     pub(crate) fn create(path: PathBuf) -> io::Result<Self> {
-        let file = OpenOptions::new()
-            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based rename.
+        let file = Self::open_new(&path, 0)?;
+        Ok(Self { file, path, published: false })
+    }
+
+    pub(crate) fn temporary(path: &Path) -> io::Result<File> {
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+        Self::open_new(path, FILE_FLAG_DELETE_ON_CLOSE.0)
+    }
+
+    fn open_new(path: &Path, flags: u32) -> io::Result<File> {
+        OpenOptions::new()
+            .custom_flags(flags)
+            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based publication.
             .read(true)
             .write(true)
             .create_new(true)
             .share_mode(1)
-            .open(&path)?;
-        Ok(Self { file, path, published: false })
+            .open(path)
     }
 
     pub(crate) fn publish(&mut self, output: &Path) -> io::Result<()> {
@@ -442,7 +455,19 @@ impl StagedFile {
     }
 
     fn rename_open_file(&mut self, output: &Path, replace: bool) -> io::Result<()> {
-        let name: Vec<_> = output.as_os_str().encode_wide().collect();
+        let mut name: Vec<_> = output.as_os_str().encode_wide().collect();
+        // FileRenameInfo still applies MAX_PATH to an ordinary DOS name.
+        // Rebuild only a validated local path in the stage's own directory.
+        // Never take a device path or a verbatim name from the caller.
+        let _pin;
+        if name.len() >= 260 {
+            let (parent, normal) = target(output)?;
+            if self.path.parent() != Some(&parent.path) {
+                return Err(invalid());
+            }
+            _pin = parent;
+            name = r"\\?\".encode_utf16().chain(normal.as_os_str().encode_wide()).collect();
+        }
         let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
         let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
         let record = words.as_mut_ptr().cast::<FILE_RENAME_INFO>();
