@@ -31,7 +31,7 @@ The QA use case is visible in the failures. One earlier attempt showed a winning
 
 Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows Graphics Capture and Direct3D. The page is separate from the optional game add-on. Preview 6 predates it.
 
-**Window capture style (unreleased).** In **Appearance**, turn **Sunset glow** on for a violet-to-amber rim or off for Classic. The new style starts on by default. It follows the live source in Oracle and the private Strategy Games viewer. The pointer lights up only over the active source. High contrast and always-on-top sources keep Classic. Neither option changes Windows capture indicators, sends input or adds effects to the captured frame.
+**Window capture style (unreleased).** Choose **Appearance → Sunset glow** for a violet-to-amber rim, a warm pointer halo and a fading ring on a visible press. Oracle, ReflexVision and Strategy Games follow the selected window, including windows pinned above others. The halo follows the pointer over the exposed source. Turn off **Theme animations** for steady light or **Sunset glow** for Classic. High contrast keeps Classic. Both styles preserve the Windows capture indicator. The lights never enter the captured frame.
 
 1. Restore the application you are authorized to observe. Choose **Refresh windows** if it opened after Oracle.
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.
@@ -74,7 +74,9 @@ If scaling obscures a word, the reader checks the return button on the source pi
 
 If both edges of the percent sign appear twice, the reader checks the source dimensions and compares the duplicated columns byte for byte before checking the sign. This only affects the sign. The number still needs its own reading.
 
-The **Selected** line lists the troop shortcuts that switched the active card during this attempt. **Confirmed** counts observed changes in supply. A selected card may still have its full supply. The key summary clears at the next attempt and stays out of saved history.
+The **Selected** line lists confirmed card switches. In the compact single row, the reader supports visible `1 2 3`, `Q W E R` and `A S D F G H` labels, including reassigned keys. The card determines the role. The key alone never identifies a hero or spell. Unknown or conflicting keys leave the mouse path available before selection. If selection is uncertain after a press, the owner withholds placement.
+
+**Confirmed** counts observed changes in supply. A selected card may still have its full supply. The key summary clears at the next attempt and stays out of saved history.
 
 ### What happens after the reserve lands?
 

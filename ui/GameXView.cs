@@ -38,7 +38,7 @@ public sealed partial class StudioWindow
     {
         internal readonly DockPanel Panel = new() { Margin = new Thickness(14, 8, 14, 14) };
         readonly StudioWindow studio;
-        OracleGlow glow;
+        IDisposable glow;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
         readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here;
@@ -190,7 +190,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("Uses the mouse and visible troop keys 1–3. Move the mouse or press Esc to take over.", 12));
+            top.Children.Add(Detail("Uses visible card keys when recognized, otherwise the mouse. Move it or press Esc to take over.", 12));
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
@@ -768,8 +768,8 @@ public sealed partial class StudioWindow
             {
                 if (activeRun != run || run.IsCancellationRequested) return;
                 operation.Observe(update);
-                if (update.Kind == "phase" && update.Numbers[0] == 4 && studio.glowSwitch.On)
-                    glow ??= new OracleGlow(source);
+                if (update.Kind == "phase" && update.Numbers[0] == 4)
+                    glow ??= studio.CaptureLight(source);
                 lastEvent = clock.ElapsedMilliseconds;
                 record?.Observe(update, lastEvent);
                 if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;

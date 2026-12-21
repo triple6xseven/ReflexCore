@@ -15,6 +15,8 @@ namespace ReflexCore.Studio
     {
         private readonly VisionFrameDispatch delivery;
         private readonly Action<VisionFrameInfo, byte[]> observe, copy;
+        private readonly Func<VisionWindowSource, IDisposable> indicator;
+        private IDisposable light;
         private readonly double lifetime;
         private readonly int widthLimit;
         private readonly string root;
@@ -30,13 +32,15 @@ namespace ReflexCore.Studio
         internal long Superseded { get; private set; }
 
         internal VisionPreview(string project, VisionWindowSource source, int fps, int width,
-            double maximumAgeMs, Dispatcher ui, Action update, Action<VisionFrameInfo, byte[]> onFrame)
+            double maximumAgeMs, Dispatcher ui, Action update, Action<VisionFrameInfo, byte[]> onFrame,
+            Func<VisionWindowSource, IDisposable> indicator = null)
         {
             ui.VerifyAccess();
             root = project;
             Source = source;
             lifetime = maximumAgeMs;
             widthLimit = width;
+            this.indicator = indicator;
             observe = onFrame;
             copy = CopyFrame;
             Session = new VisionFrameSession(project, source, fps, width);
@@ -68,7 +72,13 @@ namespace ReflexCore.Studio
             clientHeight = height.GetValueOrDefault();
             Session.WithPendingPreview(Sequence, copy);
             // The producer can reset while a consumer submits a detector job.
-            if (Frame != null && Fits(Frame) && Frame.IsFresh(lifetime) && Session.CanPresent(Frame)) return true;
+            if (Frame != null && Fits(Frame) && Frame.IsFresh(lifetime) && Session.CanPresent(Frame))
+            {
+                // A detached view mirrors this owner. Only a fresh presented
+                // frame may start the light and it follows the source window.
+                light ??= indicator?.Invoke(Source);
+                return true;
+            }
             Clear();
             return false;
         }
@@ -97,6 +107,8 @@ namespace ReflexCore.Studio
 
         internal void Clear()
         {
+            light?.Dispose();
+            light = null;
             // Keep the high-water mark. A cleared frame cannot be offered twice.
             Image = null;
             Frame = null;

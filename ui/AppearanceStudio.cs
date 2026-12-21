@@ -71,7 +71,8 @@ public sealed partial class StudioWindow
         var style = Label("",14);
         style.FontWeight = FontWeights.SemiBold;
         copy.Children.Add(style);
-        var help = Label("Oracle and Strategy Games keep the Windows capture indicator.",12,"Sub");
+        const string captureHelp = "Oracle, Strategy Games and ReflexVision · The Windows capture indicator stays on.";
+        var help = Label(captureHelp,12,"Sub");
         help.TextWrapping = TextWrapping.Wrap;
         copy.Children.Add(help);
         capture.Children.Add(copy);
@@ -84,6 +85,9 @@ public sealed partial class StudioWindow
         {
             style.Text = enabled ? "Window capture  ·  Vaporwave" : "Window capture  ·  Classic";
             swatch.Source = OracleGlow.Preview(enabled);
+            glowSwitch.ToolTip = enabled
+                ? "Sunset frame and pointer glow over the captured window. Turn off for Classic."
+                : "Show the sunset frame and pointer glow during capture.";
         }
         Preview(glowSwitch.On);
         glowSwitch.Changed += enabled =>
@@ -91,7 +95,7 @@ public sealed partial class StudioWindow
             Preview(enabled);
             SaveAppearance("oracle_glow",enabled);
             help.Text = appearanceFeedback.Text.Length == 0 ?
-                "Oracle and Strategy Games keep the Windows capture indicator." : appearanceFeedback.Text;
+                captureHelp : appearanceFeedback.Text;
         };
         fontSection.Expanded+=(_,_)=>{if(typography.Children.Count==0)TypographySettings(typography);};
         FillGallery();

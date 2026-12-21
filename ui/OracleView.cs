@@ -47,7 +47,6 @@ public sealed partial class StudioWindow
         long lastSample;
         double lastCpu;
         VisionPreview preview;
-        OracleGlow glow;
         VisionFrameSession session => preview?.Session;
         VisionFrameInfo displayed => preview?.Frame;
         VisionWindowSource scanSource;
@@ -218,7 +217,7 @@ public sealed partial class StudioWindow
             try
             {
                 preview = new VisionPreview(studio.projectRoot, source, Fps, WidthLimit, FreshMs,
-                    studio.Dispatcher, Present, ReadText);
+                    studio.Dispatcher, Present, ReadText, studio.CaptureLight);
                 FitForecast();
                 UpdateButtons();
             }
@@ -263,8 +262,6 @@ public sealed partial class StudioWindow
 
         void Clear(string message)
         {
-            glow?.Dispose();
-            glow = null;
             trial?.Reset();
             StopReading(false);
             picture.Source = null;
@@ -360,7 +357,6 @@ public sealed partial class StudioWindow
                 state.Text = "Waiting";
                 return;
             }
-            if (studio.glowSwitch.On) glow ??= new OracleGlow(source);
             if (first) studio.logs.Record(OperationalEvent.VisionFirstFrame, id, clock.ElapsedMilliseconds);
             if (previous?.Generation != displayed.Generation)
             {

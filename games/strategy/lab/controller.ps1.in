@@ -1051,13 +1051,15 @@ namespace ReflexCore.SharedControl {
     ownLast=Mark();
     return "dispatched";
   }
-  // Number-row shortcuts select a troop only. No modifiers, menus, spells,
-  // heroes or repeat. Keep the same visible-card checks and input budget.
-  public static string TroopKey(string geometry,uint mark,double age,int x,int y,int digit) {
-    if(pointerClosed||!bound||owner==Process.GetCurrentProcess().Id||digit<1||digit>3||
+  // Select one unspent card. No modifiers, repeat or ability activation.
+  // Never interpret a sensor value as an arbitrary Windows virtual key.
+  public static string TroopKey(string geometry,uint mark,double age,int x,int y,int code) {
+    bool digit=code>=1&&code<=3;
+    bool letter=code>=65&&code<=90&&"QWERASDFGH".IndexOf((char)code)>=0;
+    if(pointerClosed||!bound||owner==Process.GetCurrentProcess().Id||(!digit&&!letter)||
        x<20||x>940||y<464||y>=528)return "wrong-scope";
     var s=Stopwatch.StartNew();
-    int vk=0x30+digit;
+    int vk=digit?0x30+code:code;
     Native.POINT pt,again;
     string status=Check(geometry,mark,age,960,540,x,y,out pt);
     if(status!="bound")return status;
@@ -2723,13 +2725,13 @@ function Check-PrivateField([switch]$Dispatch) {
  }
  $phase.state=34;throw 'View changed'
 }
-function Send-PrivateChoice([int]$x,[int]$y,[bool]$card,[int]$digit=0) {
+function Send-PrivateChoice([int]$x,[int]$y,[bool]$card,[int]$keyCode=0) {
  Check-PrivateField -Dispatch
  if($battle.clock.ElapsedMilliseconds -gt 110000){$phase.state=35;throw 'Control deadline'}
- if($digit){
-    if(!$card -or $digit -notin 1,2,3 -or $action -cnotin 'Random','Here' -or
+ if($keyCode){
+    if(!$card -or !(Test-CardKey $keyCode) -or $action -cnotin 'Random','Here' -or
        $env:REFLEX_GAME_X_KEYS -cne '1' -or ($battle.plan.deck -band 7) -ne 7){throw 'Unbound shortcut'}
-    Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::TroopKey($geometry,$script:mark,$report.Age(),$x,$y,$digit))
+    Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::TroopKey($geometry,$script:mark,$report.Age(),$x,$y,$keyCode))
  }elseif($card){
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::VillageCard($geometry,$script:mark,$report.Age(),$x,$y))
  }else{
@@ -2849,12 +2851,12 @@ function Select-LeadCard {
  $phase.state=32
  $prior=Get-CurrentStack
  if(!$prior.card -or (Read-Stack $prior) -ne $battle.left){$phase.state=31;throw 'Changed inventory'}
- $digit=0
+ $keyCode=0
  if($prior.stroke -lt 74){
     # The first selection precedes the formation decision. Use a shortcut
     # only when returning to its lead after an observed support selection.
-    if($battle.reselect -and $env:REFLEX_GAME_X_KEYS -ceq '1' -and $prior.shortcut -eq 1){$digit=1}
-    Send-PrivateChoice $prior.x $prior.y $true $digit
+    if($battle.reselect){$keyCode=Read-CardKey $prior}
+    Send-PrivateChoice $prior.x $prior.y $true $keyCode
  }
  $seen=0
  for($i=0;$i -lt 12;$i++){
@@ -2862,9 +2864,9 @@ function Select-LeadCard {
    $candidate=Get-CurrentStack
    if($candidate.card -and $candidate.stroke -ge 74){$seen++}else{$seen=0}
    if($seen -ge 2){
-      if($digit){
+      if($keyCode){
          if((Read-Stack $candidate) -ne $battle.left){$phase.state=31;throw 'Changed stock after switch'}
-         Emit 'shortcut 1'
+         Report-CardKey 1 $keyCode
       }
       $battle.selected=$candidate
       return
@@ -2958,6 +2960,19 @@ function Read-SupportCard([int]$step) {
  $card=Read-Survey $step
  if(!$card.aligned -or !$card.card -or $card.dim -or $card.y -lt 464 -or $card.y -ge 528){return $null}
  return $card
+}
+function Test-CardKey($code) {
+ return ($code -is [int] -or $code -is [long]) -and
+    ($code -in 1,2,3 -or ($code -ge 65 -and $code -le 90 -and 'QWERASDFGH'.IndexOf([char][int]$code) -ge 0))
+}
+function Read-CardKey($reading) {
+ if($env:REFLEX_GAME_X_KEYS -ceq '1' -and (Test-CardKey $reading.shortcut)){return [int]$reading.shortcut}
+ return 0
+}
+function Report-CardKey([int]$role,[int]$code) {
+ # Keep the older number-only event for matching troop keys. All other
+ # events identify both the selected role and the visible binding.
+ if($role -le 3 -and $role -eq $code){Emit "shortcut $role"}else{Emit "shortcut $role $code"}
 }
 function Read-Front([int]$step,[switch]$AfterSelection) {
  # Compare all currently supported lanes between adjacent observations.
@@ -3073,11 +3088,11 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
     if(!$proposal){return 2}
     $check=$proposal.card
  }
- $digit=0
+ $keyCode=0
  if($check.stroke -lt 74){
-    if($env:REFLEX_GAME_X_KEYS -ceq '1' -and $step -in 8,9 -and
-       $check.shortcut -eq ($step-6) -and $card.shortcut -eq $check.shortcut){$digit=$step-6}
-    Send-PrivateChoice $check.x $check.y $true $digit
+    $keyCode=Read-CardKey $check
+    if($keyCode -ne (Read-CardKey $card)){$keyCode=0}
+    Send-PrivateChoice $check.x $check.y $true $keyCode
  }
  $battle.reselect=$true
  $hits=0
@@ -3088,7 +3103,7 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
    if($hits -ge 2){break}
  }
  if($hits -lt 2){return 4}
- if($digit){Emit ('shortcut '+$digit)}
+ if($keyCode){Report-CardKey ($step-6) $keyCode}
  for($n=0;$n -lt [Math]::Min($limit,$stock);$n++){
    if($spell){
       $place=Read-Front $step -AfterSelection
@@ -3251,7 +3266,7 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[bool]$watch=$false) 
     $path=$other
  }
  Observe-VillageDamage
- return @{state=$reading.stance;hp=$hp;issue=$reading.issue;lane=$lane;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
+ return @{state=$reading.stance;shortcut=(Read-CardKey $reading);hp=$hp;issue=$reading.issue;lane=$lane;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
 }
 
 # Two consecutive agreements before selection and two new ones after it.
@@ -3316,7 +3331,10 @@ function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false) {
           $v.at-$prior.at -le 450 -and $v.seq -gt $prior.seq -and
           $v.side -eq $prior.side -and $v.depth -ge $prior.depth -and [Math]::Abs($v.x-$prior.x) -le 4
     if($edge -and $prior -and !$same){return @{reason=7}}
-    if($same){$streak++}else{$streak=1}
+    if($same){
+       if($v.shortcut -ne $prior.shortcut){$v.shortcut=0}
+       $streak++
+    }else{$streak=1}
     $prior=$v;$reason=7
     $needed=if($edge -or $v.lane -ne $lane){3}else{2}
     if($streak -lt $needed){continue}
@@ -3452,9 +3470,11 @@ function Send-Vanguard($decision,[int]$available) {
     $entry=$battle.plan.plan[$lane-1]
     if($entry.Count -ne 3){throw 'Missing alternate entry'}
  }
- Send-PrivateChoice $ready.card.x $ready.card.y $true
+ $code=Read-CardKey $ready.card
+ Send-PrivateChoice $ready.card.x $ready.card.y $true $code
  $selected=Get-VanguardWindow $lane $ready.card
  if($selected.reason){Report-Vanguard $lane $selected.reason $decision.lane;return}
+ if($code){Report-CardKey 6 $code}
  Send-PrivateChoice $entry[0] $entry[1] $false
  Report-Vanguard $lane 0 $decision.lane
  Observe-Vanguard $lane $selected.card

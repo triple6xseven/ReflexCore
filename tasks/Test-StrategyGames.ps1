@@ -86,9 +86,13 @@ Assert-Rejection { Send-Receipt $air 'shortcut 2' }
 Send-Receipt $air 'deployed 5 12'|Out-Null
 Send-Receipt $air 'shortcut 2'|Out-Null
 Send-Receipt $air 'shortcut 1'|Out-Null
-foreach($bad in 'shortcut 0','shortcut 2','shortcut 1','shortcut 3','shortcut 4','shortcut 1 1'){
+foreach($bad in 'shortcut 0','shortcut 2','shortcut 1','shortcut 3','shortcut 4','shortcut 1 1',
+ 'shortcut 4 2','shortcut 4 27','shortcut 4 64','shortcut 4 86','shortcut 4 91','shortcut 4 321',
+ 'shortcut 5 83','shortcut 6 87','shortcut 1 65','shortcut 3 81','shortcut 4 65 1'){
     Assert-Rejection { Send-Receipt $air $bad }
 }
+Send-Receipt $air 'shortcut 4 65'|Out-Null
+Assert-Rejection { Send-Receipt $air 'shortcut 4 70' }
 Assert-Rejection { Send-Receipt $air 'aid 4 1' }
 Assert-Rejection { Send-Receipt $air 'aid 3 2' }
 foreach($bad in 'aid 3 0 0','aid 3 0 7','aid 3 1 4','aid 2 0 3','aid 3 0 360 270 57 411 18','aid 3 1 199 270 57 411 18','aid 3 1 360 270 131 411 18',
@@ -494,25 +498,27 @@ try{
         $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
         $session=New-Request Random
         $contract.GetProperty('NativeOnly',$instance).SetValue($session,$true)
-        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','shortcut 2','aid 1 2','shortcut 1',$(if($case -eq 'no-cast'){'aid 3 0 5'}else{'aid 3 1'}),
-            'deployed 13 4','response 1 4 21','deployed 17 0','meter 21','push 2 2 2','tracking 4',
+        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','shortcut 2 1','aid 1 2','shortcut 1 2',
+            'shortcut 4 65',$(if($case -eq 'no-cast'){'aid 3 0 5'}else{'aid 3 1'}),
+            'deployed 13 4','response 1 4 21','deployed 17 0','meter 21','push 2 2 2','tracking 4','shortcut 5 83',
             $(if($case -eq 'no-result'){'aid 4 0 6'}else{'aid 4 1'}))
         if($case -eq 'no-result'){$events+='vanguard 2 4'}
-        else{$events+=@('vanguard 2 0','follow 2 2 0')}
-        $events+=@($(if($case -eq 'no-result'){'aid 2 0 0 0 0 2'}else{'aid 2 2 2 1 2 0'}),'monitor','meter 24','pulse 1 1')
+        else{$events+=@('shortcut 6 87','vanguard 2 0','follow 2 2 0')}
+        $events+=@('shortcut 3 70',$(if($case -eq 'no-result'){'aid 2 0 0 0 0 2'}else{'aid 2 2 2 1 2 0'}),'monitor','meter 24','pulse 1 1')
         if($case -ne 'no-result'){$events+='villageScore 1 53'}
         foreach($part in $events){
             $change=Send-Receipt $session $part
             if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
         }
         $detail=$vm.GetProperty('SupportStatus',$instance).GetValue($row)
-        if($detail -notlike '*Selected*Key 1*Key 2*' -or $detail -like '*Key 3*'){
+        if($detail -notlike '*Selected*Key 2*Key 1*Key F*Key A*Key S*' -or $detail -like '*Key 3*' -or
+           ($detail -like '*Key W*') -ne ($case -ne 'no-result')){
             throw 'Lost or invented a confirmed shortcut.'
         }
         if(($case -eq 'no-cast' -and $detail -notlike '*Lost the moving group*') -or
            ($case -eq 'no-result' -and $detail -notlike '*Order sent*No retry*')){throw 'Wrong spell outcome.'}
         $vm.GetMethod('Save',$instance).Invoke($row,@($vp,$(if($case -eq 'stopped'){5}else{0})))
-        if(([IO.File]::ReadAllText($vp)).Contains('shortcut') -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -like '*Key 1*'){
+        if(([IO.File]::ReadAllText($vp)).Contains('shortcut') -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -match 'Key [1-3A-Z]'){
             throw 'Saved a live shortcut.'
         }
         if(($case -eq 'no-result' -and $detail -notlike '*Hero held*Boundary too active*') -or

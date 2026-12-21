@@ -303,7 +303,7 @@ function Read-Survey([int]$step) {
     }
     if ($step -eq 11) {
         $count = if ($report.sent -and $case -eq 'drop') { 1 } else { 2 }
-        return @{aligned=$true;card=$true;x=595;y=514;stroke=100*[int]$report.selected;stock=$count}
+        return @{aligned=$true;card=$true;x=595;y=514;stroke=100*[int]$report.selected;stock=$count;shortcut=83}
     }
     $front = if ($report.selected -and $case -eq 'lost') { @(0,0,0,0,0,0) }
              elseif ($report.seq -eq 2) { @(1,20,280,150,320,165) }
@@ -315,10 +315,14 @@ function Confirm-Private {}
 function Check-Peer {}
 function Observe-VillageDamage {}
 function Emit([string]$message) {
+    if ($message -ceq 'shortcut 5 83' -and $report.selected -eq 1 -and !$report.sent) {$report.switched++;return}
     if ($message -cne 'reinforced 1') { throw 'Unexpected legacy confirmation' }
 }
-function Send-PrivateChoice($x,$y,$card) {
-    if ($card) { $report.selected++; return }
+function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
+    if ($card) {
+        if ($keyCode -ne 83) {throw 'Expected the S label on Heal'}
+        $report.selected++;return
+    }
     if ($x -ne 614 -or $y -ne 239) { throw 'Stale spell location' }
     $report.sent++
 }
@@ -327,7 +331,12 @@ function Assert-ViewStop([switch]$Dispatch) {
     catch { if ($phase.state -eq 34 -and $_.Exception.Message -ceq 'View changed') { return }; throw }
     throw 'Changed field accepted'
 }
+$originalKeys=$env:REFLEX_GAME_X_KEYS
 try {
+    $env:REFLEX_GAME_X_KEYS='1'
+    foreach ($bad in 0,4,27,64,86,91,112,321,'83',([double]83),$true) {
+        if (Read-CardKey @{shortcut=$bad}) {throw 'Accepted an unsupported key'}
+    }
     $recoverAt=3
     Assert-ViewStop -Dispatch
     if ($report.seq -ne 1) { throw 'Dispatch changed the approved frame' }
@@ -360,7 +369,9 @@ try {
         $battle.support=$report.sent=$report.selected=0
         $battle.zone=$null
         $report.seq=1
+        $report.switched=0
         $reason=Send-Support 11 $null 1 4
+        if ($report.switched -ne 1) {throw 'Unconfirmed spell selection'}
         if ($report.selected -ne 1 -or $report.sent -ne [int]($case -ne 'lost')) { throw 'Duplicate or missing order' }
         if (($case -eq 'lost' -and $reason -ne 5) -or ($case -eq 'unclear' -and $reason -ne 6) -or
             ($case -eq 'drop' -and $reason -ne 0) -or $battle.support -ne [int]($case -eq 'drop') -or
@@ -415,10 +426,13 @@ try {
                 if ($case -eq 'no-health') {$pose=2}
                 if ($case -eq 'no-motion') {$advice=0;$depth=0}
             }
-            return @{seq=$report.seq;x=414;y=515;stance=$pose;issue=$issue;health=@(0,0,0);alternate=$alt;corridors=@(@(4,34,1),@($advice,$depth,$side))}
+            $keyCode=if ($case -eq 'changed-key' -and $report.seq -eq 1) {81} else {87}
+            return @{seq=$report.seq;x=414;y=515;stance=$pose;issue=$issue;shortcut=$keyCode;health=@(0,0,0);alternate=$alt;corridors=@(@(4,34,1),@($advice,$depth,$side))}
         }
-        function Send-PrivateChoice($x,$y,$card) {
+        function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
             if ($card) {
+                # A later ability press must target the portrait, never the hotkey.
+                if ($keyCode -ne $(if ($report.sent -or $case -eq 'changed-key') {0} else {87})) {throw "Wrong hero key for $case ($keyCode)"}
                 if ($x -ne 414 -or $y -ne 515) {throw 'Unbound hero card'}
                 if ($case -eq 'moving' -and $report.seq -ne 2) {throw 'Lost an advancing screen'}
                 if ($case -in 'blink','changed' -and $report.seq -ne 3) {throw 'Premature card choice'}
@@ -460,6 +474,7 @@ try {
         function Emit([string]$message) {$report.receipts+=$message}
         foreach ($sample in @(
             @('unclear',0,0,'16 2'), @('blocked',0,0,'12 2'), @('short',0,0,'14 2'),
+            @('changed-key',1,1,'0|follow 2 3 0'),
             @('blink',1,1,'0|follow 2 3 0'), @('late-blink',1,0,'12 2'),
             @('changed',1,1,'0 2|follow 1 3 0'), @('flicker',0,0,'4'), @('late-switch',1,0,'4'),
             @('active',0,0,'2'), @('pressure',0,0,'4'), @('no-meter',0,0,'11'),
@@ -477,8 +492,9 @@ try {
             $report.receipts=@()
             Send-Vanguard $push 6
             $lane=if($case -in 'changed','new-lane'){1}else{2}
+            $prefix=if ($sample[2] -and $case -ne 'changed-key') {'shortcut 6 87|'} else {''}
             if ($report.sent -ne $sample[2] -or $report.selected -ne $sample[1] -or
-                ($report.receipts -join '|') -cne ("vanguard $lane "+$sample[3])) {throw "Wrong decision for $case ($($report.receipts))"}
+                ($report.receipts -join '|') -cne ($prefix+"vanguard $lane "+$sample[3])) {throw "Wrong decision for $case ($($report.receipts))"}
             $mode = switch ($case) {'advance'{2} 'mute'{5} 'no-health'{7} default{0}}
             if ([int]$battle.finishMode -ne $mode) {throw "Wrong follow-up context for $case"}
             $battle.finishMode=0
@@ -530,7 +546,7 @@ try {
                     }
                     $want='guard 2 0|guard 2 '+$trial[2]
                     if($report.sent -ne 1 -or $report.selected -ne 1+$trial[1] -or
-                        ($report.receipts -join '|') -cne ('vanguard 2 0|follow 2 3 0|'+$want)){
+                        ($report.receipts -join '|') -cne ('shortcut 6 87|vanguard 2 0|follow 2 3 0|'+$want)){
                         throw "Ability state $scriptCase $($report.receipts)"
                     }
                 }
@@ -548,7 +564,8 @@ try {
             $reading=@{seq=$report.seq;x=271;y=515;aligned=$true;card=$true;dim=(!$stock)
               stock=$stock;stroke=100*[int]$report.selected}
             if($case -eq 'keys'){$reading.shortcut=3}
-            if($case -eq 'unreadable'){$reading.shortcut=1}
+            if($case -eq 'remapped'){$reading.shortcut=70}
+            if($case -eq 'unreadable'){$reading.shortcut=4}
             if ($step -eq 9) {return $reading}
             if ($step -ne (13+$battle.finishMode)) {throw 'Wrong motion request'}
             $lane=if($report.sent -and $case -eq 'switch'){2}else{1}
@@ -560,7 +577,7 @@ try {
         }
         function Send-PrivateChoice($x,$y,$card,$digit=0) {
             if ($card) {
-                if ($digit -ne $(if($case -eq 'keys'){3}else{0})){throw 'Unexpected numeric selection'}
+                if ($digit -ne $(if($case -eq 'keys'){3}elseif($case -eq 'remapped'){70}else{0})){throw 'Unexpected selection'}
                 if ($x -ne 271 -or $y -ne 515) {throw 'Wrong selection'}
                 $report.selected++;return
             }
@@ -574,7 +591,7 @@ try {
         try {
             foreach($key in $flags){$original[$key]=[Environment]::GetEnvironmentVariable($key);[Environment]::SetEnvironmentVariable($key,'1')}
             foreach($t in @(
-                @('keys',0,1,2,'2 1 1 0 0'), @('unreadable',0,1,2,'2 1 1 0 0'),
+                @('keys',0,1,2,'2 1 1 0 0'), @('remapped',0,1,2,'2 1 1 0 0'), @('unreadable',0,1,2,'2 1 1 0 0'),
                 @('freeze',7,0,0,'0 0 0 7 7'), @('quiet',0,0,0,'0 0 0 0 2'),
                 @('no-meter',0,0,0,'0 0 0 0 2'), @('lost',0,1,0,'0 0 0 0 5'),
                 @('avoid',5,1,2,'2 1 1 5 0'), @('switch',1,1,2,'2 1 2 1 0'),
@@ -587,7 +604,7 @@ try {
                 $battle.support=$report.selected=$report.sent=0
                 $report.receipts=@()
                 Use-Support 9 $null 2
-                $prefix=if($case -eq 'keys'){'shortcut 3|'}else{''}
+                $prefix=if($case -eq 'keys'){'shortcut 3|'}elseif($case -eq 'remapped'){'shortcut 3 70|'}else{''}
                 if ($report.selected -ne $t[2] -or $report.sent -ne $t[3] -or
                     ($report.receipts -join '|') -cne ($prefix+'aid 2 '+$t[4])) {throw "Wrong pair for $case ($($report.receipts))"}
                 if ((Send-Support 9 $null 2 5) -notin 1,7) {throw 'Reopened the pair'}
@@ -596,5 +613,5 @@ try {
             foreach($key in $original.Keys){[Environment]::SetEnvironmentVariable($key,$original[$key])}
         }
     }
-} finally { $cancel.Dispose() }
+} finally { $env:REFLEX_GAME_X_KEYS=$originalKeys;$cancel.Dispose() }
 'PASS: compact counts, live damage, terminal totals, camera recovery, target tracking, charges, hero feedback and adaptive follow-up.'
