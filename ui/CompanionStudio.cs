@@ -45,6 +45,10 @@ public sealed partial class StudioWindow
         WidgetButtons(tools,("Show 3D",() => SendWidgetCommand("start-3d")),
             ("Stop 3D",() => SendWidgetCommand("stop-3d",false)), ("Restart",() => SendWidgetCommand("restart-3d")));
         var side=new StackPanel();
+        var shelf = StatusPanel("Reflex Shelf", "\uE8B7");
+        Space(shelf, Detail("Group files for up to 24 hours and check the originals before reuse. No copies are made.", 12), 5);
+        WidgetButtons(shelf, ("Show Shelf", ShowShelfWidget));
+        side.Children.Add(LivingCard(shelf));
         side.Children.Add(LivingCard(tools));
         page.Children.Add(SplitWorkspace(settings,side));
         var panels = new[] { new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel() };
@@ -475,14 +479,5 @@ public sealed partial class StudioWindow
             companionStatus.Text += " · " + gpu;
     }
 
-    static bool TrayIsRunning()
-    {
-        try
-        {
-            using var tray = System.Threading.Mutex.OpenExisting(@"Local\ReflexCoreAgentTray");
-            return true;
-        }
-        catch (System.Threading.WaitHandleCannotBeOpenedException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
-    }
+    bool TrayIsRunning() => actions?.SupervisorReady?.Invoke() ?? false;
 }

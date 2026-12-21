@@ -35,6 +35,9 @@ function Read-Response($method, [string]$path, $content, [int]$limit) {
             $offset += $n
             if ($offset -gt $limit) { throw 'provider_oversize' }
         } while ($n -gt 0)
+        if ($null -ne $response.Content.Headers.ContentLength -and $offset -ne $response.Content.Headers.ContentLength) {
+            throw 'provider_incomplete_body'
+        }
         if ($null -ne $content) {
             $script:requestMs = $clock.ElapsedMilliseconds - $started
             $script:responseBytes = $offset

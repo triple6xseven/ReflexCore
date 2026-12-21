@@ -1,0 +1,6 @@
+*.json
+*.gx
+*.exe
+*.dpapi
+controller.ps1
+contour.rs

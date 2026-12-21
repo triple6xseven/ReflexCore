@@ -20,6 +20,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if let [mode, root] = args.as_slice() {
+        if mode == "session-start" {
+            return dev_context::session_start(std::path::Path::new(root));
+        }
         if mode == "capture" || mode == "diagnose" {
             if hook_arrival::capture(std::path::Path::new(root), mode == "diagnose").is_err() {
                 std::process::exit(1)

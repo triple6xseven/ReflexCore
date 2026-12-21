@@ -5,7 +5,7 @@ use std::{
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt},
-        io::AsRawHandle,
+        io::{AsRawHandle, FromRawHandle},
     },
     path::{Component, Path, PathBuf, Prefix},
 };
@@ -14,7 +14,9 @@ use windows::{
     Win32::{
         Foundation::HANDLE,
         Storage::FileSystem::{
-            GetDriveTypeW, GetFinalPathNameByHandleW, MoveFileW, FILE_NAME_NORMALIZED,
+            FileDispositionInfo, FileIdInfo, FileRenameInfo, GetDriveTypeW,
+            GetFileInformationByHandleEx, GetFinalPathNameByHandleW, SetFileInformationByHandle,
+            FILE_DISPOSITION_INFO, FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_RENAME_INFO,
         },
     },
 };
@@ -71,6 +73,9 @@ fn safe_name(name: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || "<>:\"|?*".contains(c))
 }
+pub(crate) fn index_name(name: &str) -> bool {
+    safe_name(name) && !name.contains(['\\', '/'])
+}
 pub(super) fn relative(s: &str) -> io::Result<PathBuf> {
     if s.len() > 1024 || !s.split(['/', '\\']).all(safe_name) {
         return Err(invalid());
@@ -78,14 +83,22 @@ pub(super) fn relative(s: &str) -> io::Result<PathBuf> {
     Ok(PathBuf::from(s))
 }
 
-// Normal drive paths only. Inspect each component without following reparse points
-// and retain directory handles without write/delete sharing until inspection ends.
+// Normal drive paths only. Inspect each component without following reparse points.
+// Owned fixture preparation also requests list access to make rename denial effective.
 pub(super) struct Directory {
     pub path: PathBuf,
     _pins: Vec<File>,
 }
 impl Directory {
     pub fn local(path: &Path) -> io::Result<Self> {
+        Self::open_path(path, false)
+    }
+
+    pub(crate) fn owned_parent(path: &Path) -> io::Result<Self> {
+        Self::open_path(path, true)
+    }
+
+    fn open_path(path: &Path, protect_rename: bool) -> io::Result<Self> {
         let mut parts = path.components();
         let Some(Component::Prefix(prefix)) = parts.next() else {
             return Err(invalid());
@@ -105,32 +118,143 @@ impl Directory {
             path: root,
             _pins: Vec::new(),
         };
-        dir.pin()?;
+        dir.pin(protect_rename)?;
         for part in parts {
-            dir.descend(part)?;
+            dir.descend(part, protect_rename)?;
         }
         Ok(dir)
     }
-    pub(crate) fn require_ntfs(&self)->io::Result<()> {
+    /// Create a single directory and retain the handle to that exact new object.
+    pub(crate) fn create_child(mut self, name: &str) -> io::Result<Self> {
+        use windows::{
+            core::PWSTR,
+            Wdk::{
+                Foundation::OBJECT_ATTRIBUTES,
+                Storage::FileSystem::{
+                    NtCreateFile, FILE_CREATE, FILE_DIRECTORY_FILE, FILE_SYNCHRONOUS_IO_NONALERT,
+                },
+            },
+            Win32::{
+                Foundation::{RtlNtStatusToDosError, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, UNICODE_STRING},
+                Storage::FileSystem::{
+                    FILE_ATTRIBUTE_NORMAL, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ, SYNCHRONIZE,
+                },
+                System::IO::IO_STATUS_BLOCK,
+            },
+        };
+
+        if !safe_name(name) || name.contains(['\\', '/']) {
+            return Err(invalid());
+        }
+        let parent = self._pins.last().ok_or_else(invalid)?;
+        let mut wide_name: Vec<u16> = name.encode_utf16().collect();
+        let length = u16::try_from(wide_name.len() * 2).map_err(|_| invalid())?;
+        let native_name = UNICODE_STRING {
+            Length: length,
+            MaximumLength: length,
+            Buffer: PWSTR(wide_name.as_mut_ptr()),
+        };
+        let attributes = OBJECT_ATTRIBUTES {
+            Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
+            RootDirectory: HANDLE(parent.as_raw_handle()),
+            ObjectName: &native_name,
+            Attributes: OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
+            ..Default::default()
+        };
+        let mut handle = HANDLE::default();
+        let mut status_block = IO_STATUS_BLOCK::default();
+        // FILE_CREATE refuses a collision. Sharing blocks writes and renames of
+        // the created directory while the fixture uses it.
+        let status = unsafe {
+            NtCreateFile(
+                &mut handle,
+                FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                &attributes,
+                &mut status_block,
+                None,
+                FILE_ATTRIBUTE_NORMAL,
+                FILE_SHARE_READ,
+                FILE_CREATE,
+                FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                None,
+                0,
+            )
+        };
+        if status.0 < 0 {
+            return Err(io::Error::from_raw_os_error(unsafe { RtlNtStatusToDosError(status) } as i32));
+        }
+        if handle.is_invalid() {
+            return Err(invalid());
+        }
+        self.path.push(name);
+        self._pins.push(unsafe { File::from_raw_handle(handle.0) });
+        Ok(self)
+    }
+
+    pub(crate) fn finish_child_setup(&mut self) -> io::Result<()> {
+        // Once the first write is complete, allow ordinary sibling publication.
+        // Overlap handles so the directory has no rename window.
+        let protected = self._pins.last_mut().ok_or_else(invalid)?;
+        let shared = open_directory(&self.path, true)?;
+        if object_identity(&shared)? != object_identity(protected)? {
+            return Err(invalid());
+        }
+        *protected = shared;
+        Ok(())
+    }
+
+    pub(crate) fn remove_created_child(&mut self) -> io::Result<()> {
+        // Keep the ancestors pinned when upgrading the child handle to DELETE.
+        // Match the creation handle before marking the empty directory.
+        let child = self._pins.pop().ok_or_else(invalid)?;
+        let original = object_identity(&child)?;
+        drop(child);
+        let handle = OpenOptions::new()
+            .read(true)
+            .access_mode(READ_ATTRIBUTES | 0x0001_0000)
+            .share_mode(1)
+            .custom_flags(OPEN_REPARSE_POINT | BACKUP_SEMANTICS)
+            .open(&self.path)?;
+        let metadata = handle.metadata()?;
+        if !metadata.is_dir() || metadata.file_attributes() & REPARSE != 0
+            || object_identity(&handle)? != original
+        {
+            return Err(invalid());
+        }
+        mark_for_removal(&handle)
+    }
+
+    pub(crate) fn is_ntfs(&self) -> io::Result<bool> {
         use windows::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
-        let mut name=[0u16;32];
-        let dir=self._pins.last().ok_or_else(invalid)?;
-        unsafe {GetVolumeInformationByHandleW(HANDLE(dir.as_raw_handle()),None,None,None,None,Some(&mut name))}.map_err(|_|invalid())?;
-        if !name.starts_with(&[78,84,70,83,0]) { return Err(invalid()); }
+        let mut name = [0u16; 32];
+        let dir = HANDLE(self.index_handle()?.as_raw_handle());
+        unsafe { GetVolumeInformationByHandleW(dir, None, None, None, None, Some(&mut name)) }
+            .map_err(io::Error::from)?;
+        Ok(name.starts_with(&[78, 84, 70, 83, 0]))
+    }
+    pub(crate) fn require_ntfs(&self) -> io::Result<()> {
+        self.is_ntfs()?.then_some(()).ok_or_else(invalid)
+    }
+    pub(crate) fn index_handle(&self) -> io::Result<&File> {
+        self._pins.last().ok_or_else(invalid)
+    }
+    pub(crate) fn check_index_path(&self, excluded_attributes: u32) -> io::Result<()> {
+        for pin in &self._pins {
+            if pin.metadata()?.file_attributes() & excluded_attributes != 0 {
+                return Err(invalid());
+            }
+        }
         Ok(())
     }
     pub fn physical(&self) -> io::Result<PathBuf> {
         physical(self._pins.last().ok_or_else(invalid)?)
     }
-    fn pin(&mut self) -> io::Result<()> {
-        let file = open(&self.path, false, 1)?;
-        if !file.metadata()?.is_dir() {
-            return Err(invalid());
-        }
-        self._pins.push(file);
+    fn pin(&mut self, protect_rename: bool) -> io::Result<()> {
+        self._pins.push(open_directory(&self.path, protect_rename)?);
         Ok(())
     }
-    fn descend(&mut self, part: Component<'_>) -> io::Result<()> {
+    fn descend(&mut self, part: Component<'_>, protect_rename: bool) -> io::Result<()> {
         let Component::Normal(name) = part else {
             return Err(invalid());
         };
@@ -138,7 +262,7 @@ impl Directory {
             return Err(invalid());
         }
         self.path.push(name);
-        self.pin()
+        self.pin(protect_rename)
     }
     pub fn child_parent(&self, path: &Path) -> io::Result<Self> {
         let mut dir = Self {
@@ -146,11 +270,61 @@ impl Directory {
             _pins: Vec::new(),
         };
         for part in path.parent().ok_or_else(invalid)?.components() {
-            dir.descend(part)?;
+            dir.descend(part, false)?;
         }
         Ok(dir)
     }
 }
+pub(crate) fn open_directory(path: &Path, protect_rename: bool) -> io::Result<File> {
+    use windows::Win32::Storage::FileSystem::FILE_LIST_DIRECTORY;
+    let file = if protect_rename {
+        OpenOptions::new()
+            .read(true)
+            .access_mode(READ_ATTRIBUTES | FILE_LIST_DIRECTORY.0)
+            .share_mode(3) // Share read and write, excluding rename/delete.
+            .custom_flags(OPEN_REPARSE_POINT | BACKUP_SEMANTICS)
+            .open(path)?
+    } else {
+        open(path, false, 1)?
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_dir() || metadata.file_attributes() & REPARSE != 0 {
+        return Err(invalid());
+    }
+    Ok(file)
+}
+
+/// Check a bounded, already pinned input without accepting a path or reopening it.
+/// The caller binds identity and maps any read or digest mismatch to its own error.
+pub(crate) fn verify_sha256(
+    file: &mut File,
+    bytes: u64,
+    digest: &str,
+    failure: &'static str,
+    check: impl Fn() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek};
+    let mut hash = Sha256::new();
+    let mut buf = [0; 32768];
+    let mut left = usize::try_from(bytes).map_err(|_| failure)?;
+    while left > 0 {
+        check()?;
+        let count = left.min(buf.len());
+        file.read_exact(&mut buf[..count]).map_err(|_| failure)?;
+        hash.update(&buf[..count]);
+        left -= count;
+    }
+    check()?;
+    if file.read(&mut [0]).map_err(|_| failure)? != 0
+        || format!("{:x}", hash.finalize()) != digest
+    {
+        return Err(failure);
+    }
+    file.rewind().map_err(|_| failure)?;
+    Ok(())
+}
+
 pub(super) fn open(path: &Path, read: bool, share: u32) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options
@@ -176,11 +350,156 @@ pub(super) fn target(path: &Path) -> io::Result<(Directory, PathBuf)> {
     let path = parent.path.join(name);
     Ok((parent, path))
 }
-pub(super) fn publish(from: &Path, to: &Path) -> io::Result<()> {
-    let src = wide(from.as_os_str());
-    let dest = wide(to.as_os_str());
-    unsafe { MoveFileW(PCWSTR(src.as_ptr()), PCWSTR(dest.as_ptr())) }
-        .map_err(|_| io::Error::last_os_error())
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FileIdentity(u64, [u8; 16]);
+
+impl FileIdentity {
+    pub(crate) fn parts(self) -> (u64, [u8; 16]) {
+        (self.0, self.1)
+    }
+}
+
+pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {
+    if !file.metadata()?.is_file() {
+        return Err(invalid());
+    }
+    object_identity(file)
+}
+
+pub(crate) fn object_identity(file: &File) -> io::Result<FileIdentity> {
+    let mut info = FILE_ID_INFO::default();
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileIdInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    }
+    .map_err(io::Error::from)?;
+    if info.FileId.Identifier == [0; 16] {
+        return Err(invalid());
+    }
+    Ok(FileIdentity(info.VolumeSerialNumber, info.FileId.Identifier))
+}
+
+fn mark_for_removal(file: &File) -> io::Result<()> {
+    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileDispositionInfo,
+            std::ptr::from_ref(&info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    }
+    .map_err(io::Error::from)
+}
+
+pub(crate) fn remove_witnessed_file(path: &Path, expected: FileIdentity) -> io::Result<()> {
+    let (_parent, path) = target(path)?;
+    let handle = OpenOptions::new()
+        .read(true)
+        .access_mode(READ_ATTRIBUTES | 0x0001_0000) // DELETE
+        .share_mode(1)
+        .custom_flags(OPEN_REPARSE_POINT)
+        .open(&path)?;
+    if handle.metadata()?.file_attributes() & REPARSE != 0 || file_identity(&handle)? != expected {
+        return Err(invalid());
+    }
+    mark_for_removal(&handle)
+}
+
+/// Holds exclusive write and rename authority over a newly created artifact.
+/// Independent readers must share read, write and delete with this handle.
+pub(crate) struct StagedFile {
+    pub file: File,
+    pub path: PathBuf,
+    published: bool,
+}
+
+impl StagedFile {
+    pub(crate) fn create(path: PathBuf) -> io::Result<Self> {
+        let file = Self::open_new(&path, 0)?;
+        Ok(Self { file, path, published: false })
+    }
+
+    pub(crate) fn temporary(path: &Path) -> io::Result<File> {
+        use windows::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+        Self::open_new(path, FILE_FLAG_DELETE_ON_CLOSE.0)
+    }
+
+    fn open_new(path: &Path, flags: u32) -> io::Result<File> {
+        OpenOptions::new()
+            .custom_flags(flags)
+            .access_mode(0xC0010000) // Generic read/write plus DELETE for handle-based publication.
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .share_mode(1)
+            .open(path)
+    }
+
+    pub(crate) fn publish(&mut self, output: &Path) -> io::Result<()> {
+        self.rename_open_file(output, false)
+    }
+
+    /// Only fixed adjacent private records can be replaced. No operation
+    /// accepts an arbitrary replacement target from a caller.
+    pub(crate) fn commit_media_history(&mut self) -> io::Result<()> {
+        self.rename_open_file(&self.path.with_file_name("queue.bin"), true)
+    }
+
+    pub(crate) fn commit_subject_cache(&mut self, replacing: bool) -> io::Result<()> {
+        self.rename_open_file(&self.path.with_file_name("subject-cache.bin"), replacing)
+    }
+
+    fn rename_open_file(&mut self, output: &Path, replace: bool) -> io::Result<()> {
+        let mut name: Vec<_> = output.as_os_str().encode_wide().collect();
+        // FileRenameInfo still applies MAX_PATH to an ordinary DOS name.
+        // Rebuild only a validated local path in the stage's own directory.
+        // Never take a device path or a verbatim name from the caller.
+        let _pin;
+        if name.len() >= 260 {
+            let (parent, normal) = target(output)?;
+            if self.path.parent() != Some(&parent.path) {
+                return Err(invalid());
+            }
+            _pin = parent;
+            name = r"\\?\".encode_utf16().chain(normal.as_os_str().encode_wide()).collect();
+        }
+        let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
+        let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
+        let record = words.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+        // Only internal media records allow replacement. The flexible
+        // UTF-16 name stays inside the allocation until the system call returns.
+        unsafe {
+            (*record).Anonymous.ReplaceIfExists = replace;
+            (*record).FileNameLength = (name.len() * 2) as u32;
+            std::ptr::copy_nonoverlapping(
+                name.as_ptr(),
+                std::ptr::addr_of_mut!((*record).FileName).cast::<u16>(),
+                name.len(),
+            );
+            SetFileInformationByHandle(
+                HANDLE(self.file.as_raw_handle()),
+                FileRenameInfo,
+                record.cast(),
+                size as u32,
+            )
+        }
+        .map_err(io::Error::from)?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = mark_for_removal(&self.file);
+        }
+    }
 }
 
 /// Pin each parent before opening the leaf. The handle denies writes and
