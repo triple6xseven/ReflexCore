@@ -1,14 +1,16 @@
 # ReflexCore engineering entry point
 
-The development baseline is qualified main. The integration branch records the earlier 0.8 consolidation. Use [ROADMAP](ROADMAP.md) for scope, [the original 1.0 proposal](architecture/REFLEXCORE-1.0.md) for intended boundaries and [the branch audit](BRANCH-AUDIT.md) for ancestry and dispositions. The blueprint is the unmodified document from `756871d`. Features in the blueprint require their own acceptance. The previous Windows preview came from `c972406`.
+The development baseline is qualified main. The integration branch records the earlier 0.8 consolidation. Use [ROADMAP](ROADMAP.md) for scope, [the original 1.0 proposal](architecture/REFLEXCORE-1.0.md) for intended boundaries and [the branch audit](BRANCH-AUDIT.md) for ancestry and dispositions. The proposal preserves the historical design from `756871d` beneath its current status note. Features in the blueprint require their own acceptance.
 
 ## Current status
 
-[Windows Preview 2](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.2) was built from 14121041cfcb00734d149a76b61ee044aa5a83df.
+[Browser Intelligence](CHROME-LOCAL-PAGE.md) enters through Studio Agent and the unpacked Chrome extension. Window observations and local heading effects use separate pipes and authorizations. The bounded window summary is outside the saved-text skill admission contract. No automatic download, filesystem indexing or remote MCP access follows from a browser pairing. [One-page image collection](CHROME-LOCAL-PAGE.md#automatically-collect-images-from-one-page) requires a separate folder and origin grant in Studio and a fresh toolbar action. The native queue shares the same publication and recovery logic with manual downloads.
+
+The [Beta 1 Windows installer](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1) was built from [`c58e56b`](https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a). [Release qualification](WINDOWS-DOWNLOADS.md#windows-beta-1) links the exact CI, package and verification scope. [Windows Preview 4](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4) remains available for the earlier portable and game add-on downloads from `bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53`. The [technical overview](TECHNICAL-OVERVIEW.md) explains the present execution path and the research program.
 
 For the public package and a separate candidate qualification record, see [Getting Started on Windows](WINDOWS-DOWNLOADS.md#release-qualification). The release page, development branch, installed runtime stamp and installed Codex plugin each identify a distinct artifact.
 
-The maintained development scope is 0.8 stabilization through qualified main. The Rust package and downloadable Windows preview use the 0.7.1-alpha.2 version family. The development plugin manifest is 0.3.7. A local installation has its own build provenance and plugin identity. Check those through the bridge before relying on a capability.
+The maintained development scope is architecture stabilization through qualified main. Read the [Rust manifest](../Cargo.toml) for the source version and the [Windows download guide](WINDOWS-DOWNLOADS.md#release-qualification) for the qualified package; neither identifies the installed runtime. The separate [Bridge 0.4.2 release](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) remains experimental. A local installation has its own build provenance and plugin identity. Use the [capability catalogue](FEATURES.md) to trace entry points and check local identities before relying on a capability.
 
 Available workflows include Studio and CLI handoff checks, supervised extension renaming, verified text composition on a matched runtime, and MCP development recovery. Background WinForms uses owned fixtures. Notepad requires the correct foreground owner and explicit consent. Companion, Shared Control and ReflexVision have separate operator controls. GoldSrc and learning experiments are opt-in; historical results apply to their named fixtures.
 
@@ -30,7 +32,7 @@ Rust serializes IDs, versions, typed inputs, effects, capability sets, restricti
 - Composition v1 binds editor.create_document, artifact.verify_saved_text, artifact.derive_text and artifact.verify_derived. Four or six steps consume only verified predecessor artifacts. Explicit create/read/derive/publish authority is required. See `src/skill_registry/composition.rs`, `tasks/Test-TextComposition.ps1` and the terminal crash cases in `tasks/Test-Handoff.ps1`.
 - `motion.probe@1`, `motion.fixed@1`, `motion.calibrated@1` and `cs16.advance@1` are experimental motion operations. Probe observes response, fixed and calibrated pulses verify settled position, the GoldSrc pulse requires the owned practice adapter and fresh displacement. Registry tests cover capability refusal. Their outcomes apply only to the named fixture.
 
-The five Codex skills are instructions shipped together with the plugin. Version follows the plugin manifest. Each requires the operator's configured local MCP.
+The Codex skills are instructions shipped together with the plugin. Version follows the plugin manifest. Bridge recovery uses the enrolled MCP connection or the verified native observer fallback.
 
 | Skill | When to invoke and example | Evidence and restriction |
 | --- | --- | --- |
@@ -39,6 +41,7 @@ The five Codex skills are instructions shipped together with the plugin. Version
 | reflex-validate | Check the release used by the current change | get_validation_evidence with cwd and branch. Verify binary and fixture evidence independently. |
 | release-check | Check a configured release folder | list_projects, submit_saved_handoff or submit_handoff_check, get_task_result. Studio approval precedes execution. |
 | offline-lab-evidence | Explain a published offline run | list_lab_runs, list_combat_runs, get_combat_run, compare_combat_runs. Reads compatible observations only. |
+| tip-top / reflex-continue-prompt | Resume a verified task or prepare a continuation | [Tip-Top](TIP-TOP.md) has explicit continuation, status and prompt-only modes. A rehearsal or saved plan cannot authorize a repeated effect. |
 
 ## Qualification and release
 
@@ -46,7 +49,7 @@ On Windows run `cargo test --locked`, `cargo build --release --locked`, and `dot
 
 ## Continuation
 
-Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. The corrected read-only discovery checkpoint is in main and passed the integrated Windows workflow. Promotion of any discovered binding still requires independent fixture validation and approval. Production skill acquisition, compatibility learning, generalized world modelling and an external skill SDK remain unqualified.
+Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. Promotion of a discovered binding still requires independent fixture validation and approval. The SDK boundary is local declarative packages over the owned fixture. [World State](WORLD-STATE.md) exposes observation, tracking, reconciliation and diagnostic planning. The proposed plan alone carries no execution authority.
 
 ## Historical 0.8 consolidation evidence
 
@@ -96,3 +99,50 @@ Before considering a foreground acquisition verified, independently read the res
 Maintenance validation covered the Windows PowerShell VisionLoop and Shared Control self-tests, tray drag marker assertions, Godot source parsing, Studio UI smoke and AMX Mod X 1.10.0.5488 compilation on C. The interactive queued Notepad run returned process_failed and left both owned destinations unpublished. Its previously measured foreground grant restriction remains open. No live local-lobby performance result or full gameplay policy qualification is claimed.
 
 The later fixture diagnostic observed VerificationFailed after the Notepad worker finished. The composition verifier expected a transcoded Unicode string while the editor generated the intended code points. The runtime now uses ASCII source escapes for the expected text and tests the code points independently. A live queued Notepad run independently reopened the source and both derived files in 3,096 ms. The MCP composition fixture also verified a Notepad copy and a WinForms background chain. These are individual functional runs. Windows foreground ownership remains conditional.
+
+## Phase D controlled fixture admission
+
+The optional admitted fixture slot appears in `learning registry` under
+`fixture_admission` and in Studio Skill Flow. Admission and revocation use
+the dedicated interactive console commands. Reuse is separately confirmed.
+The MCP transport and queue do not expose an acquisition or approval action.
+The native Windows acceptance script is `tasks/Test-SkillAdmission.py`
+with `--studio` for the live Skill Flow check. It uses an isolated runtime
+root, a synthetic operator console and the actual release executable.
+Install `pywinpty` and `psutil` in a test environment to run the script.
+These packages are test-only. See [the runtime contract](UNIVERSAL-SKILL-RUNTIME.md#phase-d-controlled-admission).
+
+## Phase E skill experience inspection
+
+Use `learning memory` to inspect compatible experience for the admitted
+saved-text fixture. Skill Flow and `learning registry` expose the same
+bounded aggregate. The read-only MCP registry surface has no execution
+or experience-write operation. An interrupted admitted reuse can be
+classified by `learning memory recover` from an operator console. Existing
+route, game and engineering memory readers keep their original contracts.
+Run `tasks/Test-SkillAdmission.py --studio --alternate-temp <local-NTFS-directory>`
+to qualify review, independent reuse, distinct fixture storage environments,
+read-only inspection, interruption recovery and revocation in private test
+roots. See the [Phase E contract](UNIVERSAL-SKILL-RUNTIME.md#phase-e-skill-experience).
+
+## Phase F package lifecycle
+
+Use [the Skill SDK guide](SKILL-SDK.md) and its [versioned schema](skill-sdk.schema.json)
+for local authoring. Rust validates the manifest and links the resolved
+dependency graph to the existing controlled admission and experience
+contracts. Skill Flow consumes the read-only SDK package section of
+`learning registry`. Studio, queue and MCP retain their existing authority
+boundaries. The Windows fixture acceptance in `tasks/Test-SkillSdk.py`
+uses an isolated registry and explicitly simulated operator decisions.
+
+## 0.8.4 Observation Foundation
+
+Use the read-only world observation CLI against a disposable owned WinForms
+fixture. See [World State](WORLD-STATE.md) for the typed schema, ownership,
+freshness, qualification and scope boundaries.
+
+## 0.8.4 World State Engine qualification
+
+Use the [acceptance guide](WORLD-STATE-QUALIFICATION.md) for the source-only
+Windows qualification. Both measurement arms use the regular exact queue
+approval and terminal verification path in disposable roots.

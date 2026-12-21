@@ -1,5 +1,5 @@
 #requires -Version 5.1
-param([string]$Compiler)
+param([string]$Compiler, [string]$OutputPath)
 $ErrorActionPreference='Stop'
 if(!$Compiler){
     $sdk=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
@@ -8,9 +8,7 @@ if(!$Compiler){
     $Compiler=$compilerFile.FullName
 }
 $folder=Join-Path $PSScriptRoot '../ui/Shaders'
-foreach($name in 'Aurora','Orbit','Silk'){
-    $source=Join-Path $folder "$name.hlsl"
-    $output=Join-Path $folder "$name.ps"
-    & $Compiler /nologo /T ps_3_0 /E main /Fo $output $source
-    if($LASTEXITCODE){throw "Could not compile $name."}
-}
+$source=Join-Path $folder 'Silk.hlsl'
+if(!$OutputPath){$OutputPath=Join-Path $folder 'Silk.ps'}
+& $Compiler /nologo /T ps_3_0 /E main /Fo $OutputPath $source
+if($LASTEXITCODE){throw 'Could not compile the Studio caption shader.'}

@@ -1,5 +1,6 @@
 #Requires -Version 5.1
-function Update-ReflexManagedTurn($State,$Message) {
+function Update-ReflexManagedTurn($State,$Message,[switch]$RecordUsage) {
+    if($State.state -cin 'completed','failed','interrupted'){return $false}
     $data=$Message.params
     if($data.threadId -cne $State.thread){return $false}
     $id=if($data.turn){$data.turn.id}else{$data.turnId}
@@ -13,14 +14,22 @@ function Update-ReflexManagedTurn($State,$Message) {
             $State.plan_completed=@($steps | Where-Object {$_.status -ceq 'completed'}).Count
         }
         'thread/tokenUsage/updated' {
+            # No inference from account allowance. Accept only the cumulative
+            # counter for an already bound thread and turn, once per increase.
+            if(!$RecordUsage -or !$State.turn){return $false}
             $tokens=$data.tokenUsage.total.totalTokens
-            if($tokens -is [ValueType] -and $tokens -ge 0){$State.total_tokens=[long]$tokens}
+            if(($tokens -isnot [int] -and $tokens -isnot [long]) -or $tokens -lt 0 -or
+               ($null -ne $State.total_tokens -and $tokens -le $State.total_tokens)){return $false}
+            $State.total_tokens=[long]$tokens
             foreach($name in 'last','total'){
                 $fields=[ordered]@{}
                 foreach($key in 'inputTokens','cachedInputTokens','outputTokens','reasoningOutputTokens','totalTokens'){
                     $value=$data.tokenUsage.$name.$key
-                    if($value -is [ValueType] -and $value -ge 0){$fields[$key]=[long]$value}
+                    if(($value -is [int] -or $value -is [long]) -and $value -ge 0 -and $value -le $tokens){
+                        $fields[$key]=[long]$value
+                    }
                 }
+                $State.Remove("tokens_$name")
                 if($fields.Count){$State["tokens_$name"]=$fields}
             }
         }

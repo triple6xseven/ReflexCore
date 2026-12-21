@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -19,7 +22,7 @@ public sealed partial class StudioWindow
         captionFrame.SetResourceReference(Panel.BackgroundProperty,"HeaderSurface");
         captionFrame.Children.Add(living.LightField(.40));
         var crest = living.Waves(.98, crest:true);
-        if(!SilkSurface.Supported)crest.OpacityMask = LivingMotion.GradientMask();
+        crest.OpacityMask = LivingMotion.GradientMask();
         captionFrame.Children.Add(crest);
         captionFrame.Children.Add(caption);
         DockPanel.SetDock(captionFrame,Dock.Top);
@@ -36,12 +39,10 @@ public sealed partial class StudioWindow
         bool primary = window is StudioWindow;
         var keys = new StackPanel { Orientation=Orientation.Horizontal };
         var capsule = new Border {
-            Child=keys,CornerRadius=new CornerRadius(20),BorderThickness=new Thickness(1),
+            Child=keys,CornerRadius=new CornerRadius(22),BorderThickness=new Thickness(1),
             Padding=new Thickness(3,2,3,2),Margin=primary?new Thickness(12,0,13,0):new Thickness(4,0,5,0),
             VerticalAlignment=VerticalAlignment.Center
         };
-        capsule.CacheMode=new BitmapCache(2);
-        GlassMaterial.Clip(keys, 16);
         capsule.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
         capsule.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");
         WindowChrome.SetIsHitTestVisibleInChrome(capsule,true);
@@ -82,9 +83,9 @@ public sealed partial class StudioWindow
         if(primary && window.Icon!=null)
         {
             var mark=new Border {
-                CornerRadius=new CornerRadius(22),Width=43,Height=38,VerticalAlignment=VerticalAlignment.Center,
+                CornerRadius=new CornerRadius(16),Width=32,Height=32,VerticalAlignment=VerticalAlignment.Center,
                 BorderThickness=new Thickness(1),Margin=new Thickness(16,0,10,0),
-                Child=EmblemMark(22,19)
+                Child=new Image{Source=window.Icon,Width=23,Height=23}
             };
             mark.SetResourceReference(Border.BackgroundProperty,"CaptionGlass");
             mark.SetResourceReference(Border.BorderBrushProperty,"CaptionOutline");
@@ -92,7 +93,41 @@ public sealed partial class StudioWindow
         }
         var name=Heading(windowTitle,primary?20:13);
         name.Margin=new Thickness(primary?0:12,0,0,0);
+        if(primary)
+        {
+            var build=ReadCaptionBuild();
+            name.Inlines.Add(new System.Windows.Documents.Run("   "+build)
+                { FontSize=12, FontWeight=FontWeights.Normal });
+            name.TextTrimming=TextTrimming.CharacterEllipsis;
+            name.ToolTip=windowTitle+" · "+build;
+        }
         bar.Children.Add(name);
+    }
+
+    static string ReadCaptionBuild()
+    {
+        // A managed update can keep an earlier installer and add-on contract.
+        // Show the executing Studio version, with the hosting revision when available.
+        var product = typeof(StudioWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (string.IsNullOrEmpty(product) || !Regex.IsMatch(product, @"\A[0-9][0-9A-Za-z.+-]{0,47}\z"))
+            product = "Development build";
+        string version = Regex.Replace(product, @"-beta\.([0-9]+)\z", " Beta $1");
+        var root=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","..","..",".."));
+        try
+        {
+            var revision=ReadCaptionStamp(Path.Combine(root,"SOURCE-REVISION.txt"));
+            if(Regex.IsMatch(revision,@"\A[0-9a-f]{40}\z"))
+                return version+" · "+revision.Substring(0,7);
+        }
+        catch(IOException) { }
+        catch(UnauthorizedAccessException) { }
+        return version;
+    }
+
+    static string ReadCaptionStamp(string path)
+    {
+        var file=new FileInfo(path);
+        return file.Exists && file.Length<=128 ? File.ReadAllText(path).Trim() : "";
     }
 
     static Button CaptionButton(string label,string shape,Action click)

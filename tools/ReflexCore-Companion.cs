@@ -68,7 +68,7 @@ namespace ReflexCore.Bridge
                 }
             }
             catch(IOException){} catch(UnauthorizedAccessException){}
-            foreach(Control control in Controls)BindWidgetDrag(control);
+            foreach(System.Windows.Forms.Control control in Controls)BindWidgetDrag(control);
             BindWidgetDrag(this);
             classicDragTimer.Tick+=(s,e)=>{
                 if(!Visible){RouteClassicDrag(false);return;}
@@ -79,7 +79,7 @@ namespace ReflexCore.Bridge
             LayoutClassic();
         }
 
-        private void BindWidgetDrag(Control surface)
+        private void BindWidgetDrag(System.Windows.Forms.Control surface)
         {
             surface.MouseDown+=(s,e)=>{
                 if(e.Button!=MouseButtons.Middle && e.Button!=MouseButtons.Left || pinned)return;
@@ -161,7 +161,7 @@ namespace ReflexCore.Bridge
             speedLabel.Top=gpuMetric?gpuLabel.Bottom+2:gpuLabel.Top;
             int bottom=ollamaMetric?speedLabel.Bottom+7:gpuMetric?gpuLabel.Bottom+7:gpuLabel.Top;
             ClientSize=new Size(420,bottom);
-            foreach(Control label in Controls)label.Width=396;
+            foreach(System.Windows.Forms.Control label in Controls)label.Width=396;
             Reposition();
         }
 

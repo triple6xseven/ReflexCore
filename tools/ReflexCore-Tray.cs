@@ -14,6 +14,10 @@ namespace ReflexCore.Bridge
 {
     public static class TrayHost
     {
+        public static void RecoverQueue(QueueStore queue)
+        {
+            queue.Recover(ReflexCore.Control.ExtensionRename.InspectPublishedText);
+        }
         public static void SelfTest(string root)
         {
             if(CompanionStateMachine.Resolve("Vision thinking")!=CompanionMood.Thinking ||
@@ -364,7 +368,7 @@ namespace ReflexCore.Bridge
         private readonly string pending;
         private readonly string running;
         private readonly string statusPath;
-        private readonly string controlPath;
+        private readonly SupervisorEndpoint supervisor;
         private readonly NotifyIcon icon;
         private readonly SilentToast toast;
         private readonly ActivityHud hud;
@@ -394,10 +398,15 @@ namespace ReflexCore.Bridge
         private bool hotkeyRegistered, emergencyHotkeyRegistered;
         private bool exiting, exitAfterWorker;
         private DateTime shutdownUntil, lastEmergencyStopUtc;
+        private SupervisorEndpoint.Target closingStudio;
         private bool shutdownRestart;
         internal bool RestartRequested {get;private set;}
         private string currentState;
         private int lastPending = -1;
+        private int currentCode = -1;
+        private bool statusDirty = true;
+        private string pollIssue = "none", lastIssue = "none", lastIssueAt = "", statusDelayAt = "";
+        private int publishFailures, retryTicks;
         private readonly DateTime sessionStartedUtc;
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -416,10 +425,9 @@ namespace ReflexCore.Bridge
             pending = Path.Combine(bridge, "pending");
             running = Path.Combine(bridge, "running");
             statusPath = Path.Combine(bridge, "status.json");
-            controlPath = Path.Combine(bridge, "control.txt");
             Directory.CreateDirectory(pending);
             Directory.CreateDirectory(running);
-            queue=new QueueStore(root);queue.Recover();
+            queue=new QueueStore(root);TrayHost.RecoverQueue(queue);
             sessionStartedUtc = DateTime.UtcNow;
             activityPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ReflexCore", "runtime", "activity.json");
@@ -454,6 +462,7 @@ namespace ReflexCore.Bridge
                 string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
                 Process.Start(new ProcessStartInfo { FileName=ps, Arguments="-NoProfile -ExecutionPolicy Bypass -File \"" + center + "\"",WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true });
             });
+            menu.Items.Add("Open Shelf", null, delegate { OpenShelf(); });
             if(!isolated)
             {
                 hud.ConfigureClassicWidget();
@@ -511,7 +520,7 @@ namespace ReflexCore.Bridge
             menu.Items.Add("Stop task · Ctrl+Alt+P", null, delegate(object s, EventArgs e) { StopJob(); });
             var toolsMenu=new ToolStripMenuItem("More");
             toolsMenu.DropDown.Renderer=menuRenderer;
-            toolsMenu.DropDownItems.Add("Run next pending job", null, delegate(object s, EventArgs e) { StartPending(true); });
+            toolsMenu.DropDownItems.Add("Run next eligible job", null, delegate(object s, EventArgs e) { StartPending(true); });
             toolsMenu.DropDownItems.Add("Stop all · Reflex + Ollama", null, delegate(object s, EventArgs e) {
                 // Immediate local signal for Shared Control, then async unload local Ollama models.
                 try{
@@ -568,17 +577,39 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             hotkeyRegistered = !isolated && RegisterHotKey(hwnd, HotkeyId, 0x4003u, 0x50u); // ALT+CTRL+NOREPEAT, P
             if(!isolated)RegisterHotKey(hwnd,7814,0x4003u,0x48u); // Ctrl+Alt+H
             emergencyHotkeyRegistered = !isolated && RegisterHotKey(hwnd, 7815, 0x4003u, 0x79u);
-            WriteStatus(-1);
+            supervisor = new SupervisorEndpoint(root, SupervisorRole.Tray);
+            PublishStatus();
             if(!isolated)SetHudVisible(companionHost.ClassicPreferred);
 
             tick = new System.Windows.Forms.Timer();
             tick.Interval = 450;
-            tick.Tick += delegate(object sender, EventArgs args) {
-                try { if(!CheckShutdown()){Pump(); if(!exiting)PollActivity();} }
-                catch (Exception) { SetState("error", -1, "Bridge error; check local files"); }
-            };
+            tick.Tick += delegate { PollBridge(); };
             if(!isolated)tick.Start();
-            if (!isolated && !hotkeyRegistered) toast.Display("Ctrl+Alt+P unavailable; use tray Stop");
+            if (!hotkeyRegistered) Notify("Ctrl+Alt+P unavailable; use tray Stop");
+        }
+
+        private void OpenShelf()
+        {
+            try
+            {
+                var owner = SupervisorEndpoint.Resolve(root, SupervisorRole.Studio);
+                if (owner != null)
+                {
+                    if (!owner.Request(SupervisorCommand.Shelf)) Notify("Reopen Studio to use Shelf");
+                    return;
+                }
+                string native = Path.Combine(root, "ui", "bin", "Release", "net48", "ReflexCore.StudioHost.exe");
+                if (!isolated && File.Exists(native))
+                {
+                    using (Process.Start(new ProcessStartInfo(native, "\"" + root.TrimEnd(Path.DirectorySeparatorChar) + "\" Shelf")
+                        { WorkingDirectory=root, UseShellExecute=false })) { }
+                    return;
+                }
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Notify("Shelf needs the installed Studio host");
         }
 
         protected override void SetVisibleCore(bool value)
@@ -621,29 +652,91 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             return Directory.GetFiles(pending, "*.job").Length;
         }
 
-        private void WriteStatus(int code)
+        private void PollBridge()
         {
-            // Privacy: status has no names, selectors, command lines or UI values.
-            string json = "{\"schema\":\"reflexcore.bridge.v1\",\"state\":\"" + currentState +
-                "\",\"at_utc\":\"" + TimeUtc() + "\",\"exit_code\":" + code.ToString() +
-                ",\"pending\":" + PendingCount().ToString() +
-                ",\"hotkey_registered\":" + (hotkeyRegistered ? "true" : "false") + "}";
-            File.WriteAllText(statusPath, json);
+            string phase = "shutdown";
+            try
+            {
+                if (CheckShutdown()) return;
+                phase = "queue";
+                Pump();
+                if (exiting) return;
+                phase = "activity";
+                PollActivity();
+                SetIssue("none");
+            }
+            catch (Exception) { SetIssue(phase); }
+            finally { if (!exiting) PublishStatus(); }
+        }
+
+        private void SetIssue(string issue)
+        {
+            if (pollIssue == issue) return;
+            pollIssue = issue;
+            statusDirty = true;
+            if (issue == "none") return;
+            lastIssue = issue;
+            lastIssueAt = TimeUtc();
+            if (issue == "queue") Notify("Queue check failed. Retrying automatically.");
+            else if (issue == "shutdown") Notify("Could not confirm Studio shutdown");
+        }
+
+        // Status is an observation. A busy reader must never abort a launched worker,
+        // change its result, or cause another write inside an exception handler.
+        private void PublishStatus()
+        {
+            if (!statusDirty) return;
+            if (retryTicks > 0) { retryTicks--; return; }
+            try
+            {
+                string count;
+                try { count = PendingCount().ToString(CultureInfo.InvariantCulture); }
+                catch (IOException) { count = "null"; SetIssue("queue"); }
+                catch (UnauthorizedAccessException) { count = "null"; SetIssue("queue"); }
+                string json = "{\"schema\":\"reflexcore.bridge.v1\",\"state\":\"" + currentState +
+                    "\",\"at_utc\":\"" + TimeUtc() + "\",\"exit_code\":" + currentCode.ToString(CultureInfo.InvariantCulture) +
+                    ",\"pending\":" + count + ",\"owner\":\"" + supervisor.Generation.ToString("N") +
+                    "\",\"issue\":\"" + pollIssue + "\",\"last_issue\":\"" + lastIssue +
+                    "\",\"last_issue_at\":\"" + lastIssueAt + "\",\"status_delay_at\":\"" + statusDelayAt +
+                    "\",\"hotkey_registered\":" + (hotkeyRegistered ? "true" : "false") + "}";
+                SupervisorEndpoint.Publish(statusPath, json);
+                statusDirty = false;
+                publishFailures = 0;
+            }
+            catch (Exception)
+            {
+                if (publishFailures == 0) statusDelayAt = TimeUtc();
+                if (publishFailures == 2) Notify("Tray status delayed. Check the queue in Studio.");
+                publishFailures = Math.Min(3, publishFailures + 1);
+                retryTicks = publishFailures == 1 ? 0 : publishFailures == 2 ? 2 : 10;
+            }
+        }
+
+        private void Notify(string message)
+        {
+            if (isolated || String.IsNullOrEmpty(message)) return;
+            try { toast.Display(message); }
+            catch (Exception) { if (pollIssue == "none") SetIssue("activity"); }
         }
 
         private void SetState(string state, int code, string notification)
         {
             currentState = state;
-            icon.Text = "ReflexCore | " + state;
-            statusMenu.Text = "Status: " + state;
-            if (state == "running") icon.Icon = SystemIcons.Application;
-            else if (state == "failed" || state == "error") icon.Icon = SystemIcons.Error;
-            else if (state == "stopped") icon.Icon = SystemIcons.Warning;
-            else icon.Icon = SystemIcons.Information;
-            WriteStatus(code);
-            string dragon = Path.Combine(root,"assets","reflexcore.ico");
-            if(File.Exists(dragon)) { try { icon.Icon = new Icon(dragon); } catch(Exception) {} }
-            if (!isolated && notification != null && notification.Length > 0) toast.Display(notification);
+            currentCode = code;
+            statusDirty = true;
+            try
+            {
+                icon.Text = "ReflexCore | " + state;
+                statusMenu.Text = "Status: " + state;
+                if (state == "running") icon.Icon = SystemIcons.Application;
+                else if (state == "failed" || state == "error") icon.Icon = SystemIcons.Error;
+                else if (state == "stopped") icon.Icon = SystemIcons.Warning;
+                else icon.Icon = SystemIcons.Information;
+                string dragon = Path.Combine(root,"assets","reflexcore.ico");
+                if (File.Exists(dragon)) icon.Icon = new Icon(dragon);
+            }
+            catch (Exception) { if (pollIssue == "none") SetIssue("activity"); }
+            Notify(notification);
         }
 
         // Never render raw strings from another process into the UI.
@@ -798,7 +891,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             return jobs;
         }
 
-        private void StartPending(bool approvedByUser)
+        private void StartPending(bool manualRun)
         {
             if (active != null) return;
             foreach (string path in Jobs())
@@ -813,9 +906,15 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     if (lines.Length != 2) throw new Exception("Invalid job manifest");
                     bool auto = lines[0] == "RUN";
                     if(!auto && lines[0]!="REVIEW")throw new InvalidDataException("Invalid queue mode");
-                    if (!approvedByUser && !queue.Requested(path,"approve") && (!auto || File.GetCreationTimeUtc(path) < sessionStartedUtc)) continue;
                     string name = lines[1];
-                    if(name=="compose-text.ps1" && (auto || !queue.Requested(path,"approve")))continue;
+                    bool reviewed=queue.Requested(path,"approve");
+                    // Run next may resume an older RUN job. It never grants a missing review.
+                    if(!auto && !reviewed)continue;
+                    if(auto && !manualRun && !reviewed && File.GetCreationTimeUtc(path)<sessionStartedUtc)continue;
+                    if(String.Equals(name,"compose-text.ps1",StringComparison.OrdinalIgnoreCase) &&
+                        (name!="compose-text.ps1" || auto || !reviewed))continue;
+                    if(String.Equals(name,"verify-handoff.ps1",StringComparison.OrdinalIgnoreCase) &&
+                        (name!="verify-handoff.ps1" || !reviewed))continue;
                     if (!Regex.IsMatch(name, @"^[a-zA-Z0-9_-]{1,70}\.ps1$"))
                         throw new Exception("Invalid task name");
                     string tasks = Path.Combine(root, "tasks");
@@ -839,7 +938,10 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     if(!Regex.IsMatch(file,@"\A[a-zA-Z0-9_-]{1,100}\.job\z"))throw new InvalidDataException("Invalid job filename");
                     psi.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""
                         +Path.Combine(root,"tools","ReflexCore-QueuedWorker.ps1")+"\" -Manifest "+file;
+                    psi.EnvironmentVariables["REFLEXCORE_CLAIM_SCRIPT"]=name;
+                    psi.EnvironmentVariables.Remove("REFLEXCORE_HANDOFF_APPROVAL");
                     if(name=="verify-handoff.ps1"){
+                        psi.EnvironmentVariables["REFLEXCORE_HANDOFF_APPROVAL"]=queue.ClaimHandoff(moved);
                         var epoch=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
                         var submitted=DateTime.ParseExact(file.Substring(0,17),"yyyyMMddHHmmssfff",
                             System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AssumeUniversal|System.Globalization.DateTimeStyles.AdjustToUniversal);
@@ -894,12 +996,15 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
         {
             if (active == null)
             {
-                toast.Display("No supervised job running");
+                Notify("No supervised job running");
                 return;
             }
-            if(active.HasExited && activeEditor==null)return;
             if(cancelled)return;
-            queue.Request(QueueStore.IdOf(activeJob),"cancel");
+            if(!queue.Request(QueueStore.IdOf(activeJob),"cancel"))
+            {
+                Notify("Cancellation was not recorded");
+                return;
+            }
             cancelled = true;
             // Notepad can share a Windows process with private tabs. Its worker stops cooperatively.
             stopDeadline = DateTime.UtcNow.AddMilliseconds(cooperativeOnly ? 30000 : 900);
@@ -955,20 +1060,13 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                 lastEmergencyStopUtc = stopAt;
                 StopAllJobs();
             }
-            queue.CancelPending();
-            if (File.Exists(controlPath))
+            if (supervisor.Consume(SupervisorCommand.Stop)) StopJob();
+            if (supervisor.Consume(SupervisorCommand.Exit))
             {
-                string claimed=controlPath+"."+Guid.NewGuid().ToString("N")+".claimed";
-                try { File.Move(controlPath,claimed); }
-                catch(IOException) { return; }
-                string action;
-                try { action=File.ReadAllText(claimed).Trim().ToLowerInvariant(); }
-                finally { File.Delete(claimed); }
-                if (action == "stop") StopJob();
-                if (action == "stop-all") StopAllJobs();
-                if (action == "exit") { RequestShutdown(false); return; }
-                if (action == "restart") { RequestShutdown(true); return; }
+                RequestShutdown(false);
+                return;
             }
+            queue.CancelPending();
             if (active != null)
             {
                 if(!active.HasExited && !cancelled && queue.Requested(activeJob,"cancel"))StopJob();
@@ -999,49 +1097,48 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             if (count != lastPending)
             {
                 if (!isolated && count > lastPending && count > 0 && lastPending >= 0)
-                    toast.Display("New local task queued");
+                    Notify("New local task queued");
                 lastPending = count;
-                WriteStatus(currentState == "completed" ? 0 : -1);
+                statusDirty = true;
             }
             StartPending(false);
         }
 
-        private static bool StudioRunning()
-        {
-            try
-            {
-                using(var mutex=Mutex.OpenExisting(@"Local\ReflexCoreControlCenter"))return true;
-            }
-            catch(WaitHandleCannotBeOpenedException){return false;}
-        }
         private void RequestShutdown(bool restartApplication)
         {
             if(exiting || shutdownUntil!=default(DateTime))return;
             shutdownRestart=restartApplication;
-            if(!StudioRunning())
+            closingStudio=SupervisorEndpoint.Resolve(root,SupervisorRole.Studio);
+            if(closingStudio==null)
             {
                 RestartRequested=shutdownRestart;
                 ExitTray();
                 return;
             }
-            File.WriteAllText(Path.Combine(bridge,"ui-lifecycle.txt"),"exit");
+            if(!closingStudio.Request(SupervisorCommand.Exit))
+            {
+                closingStudio=null;
+                Notify("Studio ownership changed. Try again.");
+                return;
+            }
             shutdownUntil=DateTime.UtcNow.AddSeconds(6);
         }
         private bool CheckShutdown()
         {
             if(shutdownUntil==default(DateTime))return false;
-            if(!StudioRunning())
+            if(!closingStudio.IsLive())
             {
                 RestartRequested=shutdownRestart;
                 shutdownUntil=default(DateTime);
+                closingStudio=null;
                 ExitTray();
             }
             else if(DateTime.UtcNow>=shutdownUntil)
             {
-                string request=Path.Combine(bridge,"ui-lifecycle.txt");
-                if(File.Exists(request))File.Delete(request);
+                closingStudio.WithdrawExit();
                 shutdownUntil=default(DateTime);
-                toast.Display("Studio did not close. Try again after closing its dialog.");
+                closingStudio=null;
+                Notify("Studio did not close. Try again after closing its dialog.");
             }
             return true;
         }
@@ -1075,6 +1172,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             if (disposing)
             {
                 if (tick != null) tick.Dispose();
+                if (supervisor != null) supervisor.Dispose();
             }
             base.Dispose(disposing);
         }

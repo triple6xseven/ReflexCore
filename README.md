@@ -1,72 +1,116 @@
-# ReflexCore — Local Intelligence Engine
+# ReflexCore
 
-ReflexCore is an open-source, local-first automation app for **Windows x64**. Run supported desktop tasks from Studio, approve or cancel work in the queue, and inspect the result. The Rust core runs locally. Built-in deterministic tasks work without an AI model.
+**[Download ReflexCore for Windows][setup]** · [Add-ons](#add-ons) · [Quick start](#your-first-task) · [Release notes][release] · [SHA-256][hashes]
 
-**[Download Windows Setup][setup]** · **[Download Portable ZIP][portable]** · [Release notes][release] · [SHA-256 checksums][hashes]
+**Windows 11 x64 · 0.7.1 Beta 1**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
 
-## Try the Windows preview
+Find files, save images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
 
-1. Run **Windows Setup** to choose a folder, shortcuts, and startup options. For a portable copy, extract the entire ZIP to a writable folder.
-2. Open **ReflexCore** from Start, or run `ReflexCore\ReflexCore.exe` inside the extracted folder.
-3. Open **Agent** and select **Run Agent Demo**. Select its pending row, then choose **Approve Selected**.
-4. Watch the task queue for the result. Use **Cancel Selected** for pending work or **Stop task** for active work.
+[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Beta](CHANGELOG.md#071-beta-1)
 
-Windows Preview 2 is an early alpha with a managed installation wizard. See [Getting Started](docs/WINDOWS-DOWNLOADS.md) for prerequisites, unsigned downloads, and troubleshooting.
+## Add-ons
 
-## What you can do
+| I want to… | Download | Get started |
+|---|---|---|
+| Save images with **Media Hunter** | [Included in Windows Setup][setup] | [Connect Chrome in 3 steps](docs/CHROME-LOCAL-PAGE.md) |
+| Resume work in **Codex** | [Intelligence Bridge 0.4.2 ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
+| Try the **CS 1.6** sandbox | [Practice add-on EXE][addon] | [Use the matching Preview 4 build][cs16] |
 
-### Published Windows preview
+**Setting up Media Hunter?** Choose **Agent → Set up extension… → Copy extension path**. Load that folder in Chrome as **ReflexCore Local Page**. Then choose **Connect Chrome** on Overview. [Three steps with pairing instructions](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
 
-- **Native Agent and Studio.** Run the built-in UI Automation demo, supervise its queue, or try the Notepad file-creation task when Windows grants it foreground focus.
-- **Companion and widgets.** Show an optional animated desktop character or a classic status widget. The package includes the companion renderer and bundled characters.
-- **Optional local models.** Configure Ollama for the model-assisted demos and visual observation. The basic demo works without it.
+## Your first task
 
-- **File workflows.** Check required files and optional SHA-256 values, or preview and approve extension changes. Review the verified report from Studio.
-- **Universal Skill Runtime.** Compose approved editor and file operations with independent readback. The WinForms fixture can run in the background. The Notepad adapter requires foreground ownership.
-- **Local MCP.** Check a configured project folder and inspect verified outcomes. Worktree-specific recovery and the Codex plugin are available separately from development source.
+1. Run **ReflexCore-Setup-win-x64.exe** and open **ReflexCore Studio**. To update a managed Preview 6 installation, close Studio, the tray, widgets and running jobs first. Choose the same installation folder.
+2. Go to **Agent → Try: Find largest files**. Choose **Browse…** and select a local folder with 1–16 files directly inside it.
+3. Choose **Check folder**. Studio lists every file tied for largest, with its size. This read-only check runs without an index, a model or Chrome. [See the supported requests and limits](docs/HANDOFF-FOLDER.md#check-one-folder-without-a-model).
 
-### Experiments
+![ReflexCore Studio Overview showing the navigation and quick-task area](docs/screenshots/studio-current-overview.png)
 
-- **Shared Control.** Opt in to a supervised foreground session with human-input priority and a stop control.
+*Studio development screenshot from the gallery added in `eeab92d`. Layout can vary by build.* [Screenshot gallery](docs/SCREENSHOTS.md)
 
-- **ReflexVision** can preview visual cues during supported local game sessions. It is an observation tool.
-- **Offline Gaming Lab** runs scoped CS 1.6 drills and teammate sessions on an owned local server. Specialized policies and detector benchmarks apply to their test fixtures.
-- **Local learning** evaluates bounded route and motion experiments. Automatic skill acquisition and generalized desktop automation remain roadmap items.
+## What you can do with the Windows preview
 
-## Studio preview
+- **Inspect a folder** for empty files or exact duplicates. For an example that runs through the queue, try **Overview → Quick tasks → Run Agent Demo**, then look in **Queue & History**. [Studio guide](docs/STUDIO.md)
+- **Collect images from Chrome** with the included unpacked extension. Review one image or approve a limited page watch. Set priorities, see progress in the widget and check interrupted downloads. [Connect Chrome and use Media Hunter](docs/CHROME-LOCAL-PAGE.md)
+- **Group files on [Shelf](docs/STUDIO.md#collect-files-on-reflex-shelf)** without moving the originals. Preview a set of names, then [convert eligible WebP images to PNG](docs/STUDIO.md#convert-webp-images) in Batch.
+- **Create a text file in an owned Notepad window** and verify the saved content by reading it back. The workflow requires an interactive foreground editor. [Windows setup and workflow requirements](docs/WINDOWS-DOWNLOADS.md)
+- **Search an indexed folder**, check today's largest log, or save a [Delta checkpoint](docs/FILE-INTELLIGENCE.md#what-changed) to compare file metadata after your next refresh.
+- **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
+- **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-![ReflexCore Studio — Overview, with the Companion overlay](docs/screenshots/studio-ribbon-01-overview.png)
+[Beta 1][release] packages [`c58e56b`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
 
-![ReflexCore Studio — Skill Flow, with the Companion overlay](docs/screenshots/studio-ribbon-02-skill-flow.png)
+### New in Beta 1
 
-![ReflexCore Studio — Agent, with the Companion overlay](docs/screenshots/studio-ribbon-03-agent.png)
+- **[Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window)** watches a window you select. Follow changing numbers with **Small counters** and inspect repeated readings in **World State**. Basic observation works without a model.
+- **[Shelf and Batch](docs/STUDIO.md#convert-webp-images)** let you preview a WebP conversion in Agent before saving a PNG. **Connect Chrome** is now on Overview.
+- **[Strategy Games](docs/PROJECT-ORACLE.md#strategy-games)** shows the field, plan and observed changes separately. Setup includes the interface. Game X input requires separate private lab enrollment.
 
-![ReflexCore Studio — Queue & History, with the Companion overlay](docs/screenshots/studio-ribbon-04-queue-history.png)
+## File Intelligence
 
-![ReflexCore Studio — Models, with the Companion overlay](docs/screenshots/studio-ribbon-05-models.png)
+Choose **File Intelligence → Choose folder… → Start indexing** to search names and review storage. Indexing reads metadata and leaves the source files untouched. Refresh on demand or enable automatic updates for that scope while Studio is open. **Content** searches keywords in a limited sample of text and Markdown files on request. [Search limits and coverage](docs/FILE-INTELLIGENCE.md#search-an-indexed-folder)
 
-![ReflexCore Studio — CS 1.6 & Control, with the Companion overlay](docs/screenshots/studio-ribbon-06-cs16-control.png)
+On a one-million-entry generated Windows index, common-substring search returned its first page in **8.35 ms p95** through a warm native worker. A separate selective-filter test measured an exact count in **27.91 ms p95** with the optimized plan. Both exclude Studio input and rendering. Exact counts and no-match queries can take substantially longer for other workloads. [Benchmarks and controls](docs/BENCHMARKS.md#file-intelligence-persistent-search-transport) · [Selective exact counts](docs/BENCHMARKS.md#file-intelligence-selective-exact-counts)
 
-![ReflexCore Studio — Citadel Lab, with the Companion overlay](docs/screenshots/studio-ribbon-07-citadel-lab.png)
+Reproducible FIDX scan benchmarks also use 670 tracked ReflexCore files and a 9,032-file project-plus-dependencies tree on a Ryzen 5 4600H Windows laptop. Separate measurements cover scan time, CPU, peak process memory, and NTFS allocation with optional hard-link evidence. [Real-file benchmark and raw samples](docs/BENCHMARKS.md#file-intelligence-real-ntfs-link-witness-cost).
 
-![ReflexCore Studio — Diagnostics, with the Companion overlay](docs/screenshots/studio-ribbon-08-diagnostics.png)
+## How ReflexCore verifies work
 
-![ReflexCore Studio — Companion & Widgets, with the Companion overlay](docs/screenshots/studio-ribbon-09-companion-widgets.png)
+Studio presents a task for review. The native runtime executes a supported skill through an owned adapter and checks the result before recording it in the queue. A file workflow can reopen the saved file and check its contents. A folder check can verify its report while still identifying missing files. Supported deterministic paths execute without model calls, which keeps simple operations independent of model availability.
 
-[Screenshot archive](docs/SCREENSHOTS.md)
+The broader architecture follows **observation → World State → decision → typed skill → execution → independent verification → experience**. World State represents scoped observations with identity and freshness. A typed skill declares what it needs and how to verify its result. The experimental Cognitive Router explores where local model proposals help. Work on reusable skills and experience makes it possible to test compatible bindings across environments. [One-minute architecture and research overview](docs/TECHNICAL-OVERVIEW.md)
 
-*Captured from development revision c4555f1. Windows Preview 2 includes this Agent layout.*
+## Selected engineering evidence
 
-## Explore the project
+- **Desktop execution.** On an owned four-action Windows Forms fixture at `f013ada`, median latency was 1,090.35 ms with disposable workers and 877.42 ms with a session worker, 30 measured runs per mode on one laptop. This CPU-only test used zero model calls. [Measured results](docs/BENCHMARKS.md#reference-laptop-results) · [Native session method and runner](docs/BENCHMARKS.md#native-uia-execution-sessions)
+- **Development recovery.** Bridge 0.4.2 resumed a verified task in two fresh Codex sessions. After more than two weeks of use, one operator reports quicker responses, less repeated context and consistent task focus across Codex accounts on the same PC. [Field report and separate recovery measurements](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report)
 
-- **Use ReflexCore** — [Getting Started](docs/WINDOWS-DOWNLOADS.md), [Studio](docs/STUDIO.md), [Companion](docs/REFLEXCOMPANION.md), [MCP](docs/MCP.md)
-- **Explore experiments** — [ReflexVision](docs/REFLEXVISION.md), [Local Teammate](docs/CS16-LOCAL-TEAM.md), [Local Learning](docs/LOCAL-SKILL-LEARNING.md)
-- **Build or contribute** — [engineering entry point](docs/INTEGRATION.md), [roadmap](docs/ROADMAP.md), [contributor notes](AGENTS.md), [changelog](CHANGELOG.md)
-- **Get help** — [Issues](https://github.com/triple6xseven/ReflexCore/issues), [security reporting](SECURITY.md), [GitHub Sponsors](https://github.com/sponsors/triple6xseven)
+See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, negative results, and measurement boundaries.
 
-ReflexCore source is [MIT-licensed](LICENSE). Bundled assets have [separate attribution](docs/COMPANION-ASSET-LICENSE.md).
+## Automated QA for game and desktop developers
 
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/ReflexCore-Setup-win-x64.exe
-[portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.2
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.2/SHA256SUMS.txt
+Automated quality assurance is ReflexCore's first commercialization priority. The planned tool would exercise authorized game builds and Windows apps from the outside, check rendered UI and level progression, and collect reproducible evidence for suspected regressions or softlocks. Initial pilots will focus on a few repeatable smoke tests with explicit pass criteria and independent verification. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
+
+[Project Oracle](docs/PROJECT-ORACLE.md) observes one authorized window. It tracks changes in **World State**, reads [small counters](docs/BENCHMARKS.md#small-counters) and can ask a local model to [match a field to a goal](docs/PROJECT-ORACLE.md#find-a-field). The viewer is read-only.
+
+## Strategy research on a laptop
+
+In a private **Game X** practice study, ReflexCore compared **721 to 1,175 ways to group entry points in under 120 ms per scan** across three selected runs. In one installed Studio run, Rust chose a single group, observed all **26 deployment changes** and read a **100% three-star final**. The complete attempt took 207.594 seconds.
+
+[See the decision and the three measurements](docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) · [Inspect failures and timing boundaries](docs/BENCHMARKS.md#private-solo-study)
+
+These measurements compare local geometry on two exercises. The Windows package includes the observer. Repeating the private exercises requires separate lab enrollment.
+
+## Counter-Strike as an experimental environment
+
+The CS 1.6 sandbox lets us test observation, decisions and verification in a private match. Local startup and direct join work on the operator's installed setup. Choose **Start local teammate → Join Studio server**. You can [connect directly][cs16] even when the game browser omits the match. The teammate uses a deterministic controller. [Compatibility and optional features](docs/CS16-LOCAL-TEAM.md)
+
+[Watch an existing local teammate demonstration](https://youtu.be/zH8WdD5n7SI). The video also shows the Companion and Studio.
+
+## Developer integration
+
+The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. Beta 1 includes the Codex plugin files. Setup leaves enrollment to the developer. [Intelligence Bridge 0.4.2][developer] remains a [separate developer download][developer-zip]. Its [Tip-Top workflow](docs/TIP-TOP.md) recovers an enrolled development task, evidence and a verified next prompt.
+
+## Project Genesis
+
+Project Genesis is the planned research and development program for ReflexCore after the desktop agent can reliably operate and configure a PC. It connects training ReflexCore's own models, hardware-aware acceleration, deeper optimization for low-spec PCs, and a community hub for models, settings and plugins. Anthropomorphic robotics is a long-term research direction. [Project Genesis roadmap](docs/ROADMAP.md#project-genesis)
+
+## Project maturity and contribution
+
+Beta 1 is intended for supervised use with supported workflows. General unattended desktop operation, cross-game learned skill transfer, and production continual learning remain research goals. [Roadmap](docs/ROADMAP.md) · [Current engineering priorities](docs/audit/TECHNICAL-AUDIT.md#current-triage) · [FAQ](docs/FAQ.md) · [Wiki][wiki]
+
+[Research and collaboration overview](docs/TECHNICAL-OVERVIEW.md) · [Contributing](AGENTS.md) · [Issues](https://github.com/triple6xseven/ReflexCore/issues) · [Security](SECURITY.md) · [Sponsor on GitHub][sponsor] · [Changelog](CHANGELOG.md)
+
+ReflexCore source is [MIT-licensed](LICENSE). See separate [asset attribution](docs/COMPANION-ASSET-LICENSE.md) and [game dependency notices](docs/CS16-INTEGRATION-DEPENDENCIES.md) for third-party components.
+
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe
+[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe
+[cs16]: docs/CS16-QUICK-START.md
+[portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt
+[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a
+[developer]: https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2
+[developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip
+[wiki]: https://github.com/triple6xseven/ReflexCore/wiki
+[sponsor]: https://github.com/sponsors/triple6xseven

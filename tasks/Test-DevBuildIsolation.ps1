@@ -12,11 +12,13 @@ try {
     GitOk init -q
     [void][IO.Directory]::CreateDirectory((Join-Path $a 'tools'))
     [void][IO.Directory]::CreateDirectory((Join-Path $a 'src'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $a 'docs'))
     Copy-Item -LiteralPath $checker -Destination tools
     Set-Content Cargo.toml "[package]`nname='reflexcore'`nversion='0.0.1'`nedition='2021'"
     Set-Content src/main.rs 'fn main() {}'
     Set-Content src/motion.rs '// Fixture for ordinal path ordering.'
     Set-Content src/motion_core.rs '// Fixture for ordinal path ordering.'
+    Set-Content docs/dev-context-dependencies.json '{"schema":1,"universal":["src/world"]}'
     & cargo generate-lockfile --offline
     if ($LASTEXITCODE) { throw 'Fixture lockfile unavailable' }
     GitOk add .
@@ -42,6 +44,8 @@ try {
         if ((State Check) -ne 'stale') { throw 'Foreign worktree identity accepted' }
     } finally { Pop-Location }
     if ((State Check) -ne 'matching') { throw 'Original evidence damaged' }
+    Set-Content docs/dev-context-dependencies.json '{"schema":1,"universal":["src/world","src/neural_runtime"]}'
+    if ((State Check) -ne 'stale') { throw 'Build-embedded dependency manifest change missed' }
     'PASS: only the producing worktree accepted its binary and stamp.'
 } finally {
     Pop-Location

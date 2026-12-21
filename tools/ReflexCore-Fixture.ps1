@@ -73,7 +73,7 @@ $script:RcOutputBox.Width = 350
 $script:RcOutputBox.ReadOnly = $true
 if($discovery){
     $script:RcOutputBox.Text = 'ReflexCore discovery fixture v1'
-    $apply.Enabled = $false
+    $apply.Enabled = [bool]$env:REFLEXCORE_FIXTURE_SAVE_PATH
 }
 
 # Explicit script-scoped references survive the WinForms Click event scope.

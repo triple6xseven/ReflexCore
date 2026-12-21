@@ -1,37 +1,36 @@
 using System;
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 
 namespace ReflexCore.Studio;
 
-// Only the decorative rectangle is an effect input. Text and controls are
-// composed afterwards at native resolution. Constants are shared per profile.
+// The caption ribbon sits below the controls. It has no window or animation clock.
 sealed class SilkSurface : ShaderEffect
 {
     internal static bool Supported => RenderCapability.IsPixelShaderVersionSupported(3, 0)
         && RenderOptions.ProcessRenderMode != System.Windows.Interop.RenderMode.SoftwareOnly;
-    static DependencyProperty Constant(string name, Type type, object initial, int register) =>
-        DependencyProperty.Register(name,type,typeof(SilkSurface),
-            new UIPropertyMetadata(initial,PixelShaderConstantCallback(register)));
 
-    internal static readonly DependencyProperty Phase = Constant("Phase",typeof(double),0d,0);
-    internal static readonly DependencyProperty Profile = Constant("Profile",typeof(double),0d,1);
-    internal static readonly DependencyProperty Accent = Constant("Accent",typeof(Color),Color.FromRgb(39,255,182),2);
-    internal static readonly DependencyProperty Reflection = Constant("Reflection",typeof(Color),Color.FromRgb(71,205,255),3);
-    internal static readonly DependencyProperty Intensity = Constant("Intensity",typeof(double),1.3d,4);
+    static DependencyProperty Constant(string name, object value, int register) =>
+        DependencyProperty.Register(name, value.GetType(), typeof(SilkSurface),
+            new UIPropertyMetadata(value, PixelShaderConstantCallback(register)));
 
-    static readonly System.Collections.Generic.Dictionary<string,PixelShader> programs=new();
-    internal SilkSurface(string name,double profile)
+    internal static readonly DependencyProperty Phase = Constant("Phase", 0d, 0);
+    static readonly DependencyProperty Profile = Constant("Profile", 0d, 1);
+    internal static readonly DependencyProperty Accent = Constant("Accent", Colors.MediumSpringGreen, 2);
+    internal static readonly DependencyProperty Reflection = Constant("Reflection", Colors.DeepSkyBlue, 3);
+    static readonly DependencyProperty Intensity = Constant("Intensity", 1.3d, 4);
+
+    public SilkSurface()
     {
-        if(!programs.TryGetValue(name,out var shader))
-        {
-            shader=new PixelShader { UriSource=new Uri("/ReflexCore.Studio;component/Shaders/"+name+".ps",UriKind.Relative) };
-            shader.Freeze();
-            programs.Add(name,shader);
-        }
-        PixelShader=shader;
-        SetValue(Profile,profile);
-        foreach(var property in new[]{Phase, Profile, Accent, Reflection, Intensity})UpdateShaderValue(property);
+        using var stream = typeof(SilkSurface).Assembly.GetManifestResourceStream("Studio.Silk.ps")
+            ?? throw new InvalidDataException("Missing caption shader.");
+        var shader = new PixelShader();
+        shader.SetStreamSource(stream);
+        shader.Freeze();
+        PixelShader = shader;
+        foreach (var property in new[] { Phase, Profile, Accent, Reflection, Intensity })
+            UpdateShaderValue(property);
     }
 }

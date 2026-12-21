@@ -11,19 +11,23 @@ namespace ReflexCore.Studio;
 
 sealed class LivingMotion
 {
-    // Each filament follows the same swell. The two waist points keep the
-    // reflected colours together while the edges of the sheet fan out.
-    static Geometry Wave(double t,bool crest,bool face)
+    // Positive half-widths keep the opposing contours from intersecting.
+    static Geometry Wave(double t,bool crest,bool face,double layer)
     {
-        Point P(double x,double y,double spread)=>new Point(x,y+t*(6+Math.Abs(spread)*.65));
+        Point P(double x,double y,double spread)
+        {
+            double sweep=(x+14)/135d*Math.PI*2;
+            double bend=layer*(3+8*Math.Sin(sweep+layer*.8));
+            return new Point(x,y+bend+t*spread*(1-.29*Math.Abs(layer)));
+        }
         var shape=new StreamGeometry();
         using(var g=shape.Open())
         {
             void Sweep(double edge,bool reverse)
             {
                 t=edge;
-                Point a=P(-14,crest?18:51,2), b=P(15,crest?4:64,28), c=P(28,crest?66:60,-11);
-                Point d=P(54,crest?50:38,1), e=P(78,crest?56:10,34), f=P(83,crest?4:19,-13), h=P(121,crest?20:42,1);
+                Point a=P(-14,crest?22:47,7), b=P(15,crest?17:55,14), c=P(28,crest?52:57,8);
+                Point d=P(54,crest?44:38,10), e=P(78,crest?50:19,15), f=P(83,crest?11:21,8), h=P(121,crest?24:41,8);
                 if(!reverse)
                 {
                     g.BeginFigure(a,face,face);
@@ -33,41 +37,15 @@ sealed class LivingMotion
                 else {g.LineTo(h,true,true);g.BezierTo(f,e,d,true,true);g.BezierTo(c,b,a,true,true);}
             }
             Sweep(t,false);
-            if(face)Sweep(1,true);
+            if(face)Sweep(-t,true);
         }
         shape.Freeze();
         return shape;
     }
-    readonly List<(FrameworkElement Host, SilkSurface Effect, string Material)> silk = new();
-    bool subscribed;
-    double lastFrame=-1;
-    internal double Speed=1, SilkIntensity=1.35;
-    internal bool Flow=true, Aurora=true;
-    Color accentTone=Colors.MediumSpringGreen, reflectTone=Colors.DeepSkyBlue;
-
-    Grid ShaderPanel(string shader,double profile)
-    {
-        var host=new Grid {IsHitTestVisible=false,ClipToBounds=true};
-        var effect=new SilkSurface(shader,profile);
-        effect.SetValue(SilkSurface.Accent,accentTone);
-        effect.SetValue(SilkSurface.Reflection,reflectTone);
-        effect.SetValue(SilkSurface.Intensity,SilkIntensity);
-        host.Children.Add(new Rectangle {Fill=Brushes.White,Effect=effect});
-        silk.Add((host,effect,shader));
-        return host;
-    }
-
-    internal void UpdateSilk()
-    {
-        foreach(var sheet in silk)
-        {
-            sheet.Effect.SetValue(SilkSurface.Intensity,SilkIntensity);
-            if(sheet.Material=="Aurora")sheet.Host.Visibility=Aurora?Visibility.Visible:Visibility.Collapsed;
-        }
-        foreach(var light in roomLights)light.Sheet.Visibility=Aurora?Visibility.Visible:Visibility.Collapsed;
-    }
+    readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     readonly Stopwatch clock = new();
     readonly List<(Grid Subject, TranslateTransform Offset, ScaleTransform Scale, double Phase)> waves = new();
+    readonly List<(Canvas Sheet, TranslateTransform Shift, double Phase)> sheetDrift = new();
     readonly List<(Ellipse Glow, TranslateTransform Offset, double Phase, double Strength)> fields = new();
     readonly List<Ellipse> cores = new();
     readonly List<(System.Windows.Shapes.Rectangle Sheet, TranslateTransform Drift, RotateTransform Turn, double Phase)> roomLights = new();
@@ -76,13 +54,6 @@ sealed class LivingMotion
     {
         var field=new Grid { ClipToBounds=true,IsHitTestVisible=false };
         surfaces.Add(field);
-        if(SilkSurface.Supported)
-        {
-            var room=ShaderPanel("Aurora",3);
-            room.CacheMode=new BitmapCache(.25);
-            field.Children.Add(room);
-            return field;
-        }
         string[] layers={"LivingRoomEmerald","LivingRoomCyan","LivingRoomViolet"};
         for(int i=0;i<layers.Length;i++)
         {
@@ -122,16 +93,14 @@ sealed class LivingMotion
     readonly List<System.Windows.Controls.Panel> surfaces = new();
     double elapsed, nextRoomFrame;
     bool ultra;
+    Grid captionLayer, captionCurves;
+    SilkSurface silk;
+    Color captionAccent, captionReflection;
+    internal bool UsingSilk => captionLayer?.Effect is SilkSurface;
     internal int TickCount { get; private set; }
-    internal bool Running => subscribed;
+    internal bool Running => timer.IsEnabled;
 
-    void OnRendering(object sender,EventArgs args)
-    {
-        double now=((RenderingEventArgs)args).RenderingTime.TotalSeconds;
-        if(now==lastFrame || !ultra && now-lastFrame<.040)return;
-        lastFrame=now;
-        Frame();
-    }
+    internal LivingMotion() => timer.Tick += (_, _) => Frame();
 
     internal Grid LightField(double strength)
     {
@@ -170,15 +139,8 @@ sealed class LivingMotion
         if(Running)verifiedAt=elapsed+clock.Elapsed.TotalSeconds;
     }
 
-    internal Grid Waves(double opacity,bool stationary=false,bool crest=false,double profile=1)
+    internal Grid Waves(double opacity,bool stationary=false,bool crest=false)
     {
-        if(SilkSurface.Supported && !stationary)
-        {
-            var sheet=ShaderPanel("Silk",crest?0:profile);
-            sheet.Opacity=opacity;
-            surfaces.Add(sheet);
-            return sheet;
-        }
         var surface = new Grid { IsHitTestVisible = false, ClipToBounds = true, Opacity = opacity };
         surfaces.Add(surface);
         var movement = new TranslateTransform();
@@ -190,7 +152,6 @@ sealed class LivingMotion
             Margin=new Thickness(-42,-2,-42,0), IsHitTestVisible=false };
         if(!stationary)
         {
-            group.CacheMode=new BitmapCache();
             waves.Add((group,movement,scale,waves.Count*.21));
         }
         else
@@ -204,26 +165,46 @@ sealed class LivingMotion
         var fabric = new Canvas { Width=129, Height=74 };
         group.Children.Add(new Viewbox { Child=fabric, Stretch=Stretch.Fill });
         fabric.RenderTransform=new TranslateTransform(10,0);
-        var fill=new Path {Data=Wave(-1,crest,true),Tag="sheet",Opacity=.77};
-        accents.Add(fill);
-        fabric.Children.Add(fill);
-        for(int strand=0;strand<=26;strand++)
+        // Three independently drifting sheets. Nested fills feather each
+        // edge without blur effects or rebuilding geometry on every tick.
+        for(int index=-1;index<=1;index++)
         {
-            double t=strand/13d-1;
-            var weave=new Path {Data=Wave(t,crest,false),StrokeThickness=strand==26?.55:.23,
-                Opacity=.40+.56*Math.Pow(Math.Abs(t),3)};
-            (strand<12?accents:strand<23?secondary:violet).Add(weave);
-            fabric.Children.Add(weave);
+            double layer=index;
+            var shift=new TranslateTransform();
+            var depth=new Canvas {Width=129,Height=74,RenderTransform=shift,Opacity=index==0?.9:.56,CacheMode=new BitmapCache(1.5)};
+            fabric.Children.Add(depth);
+            if(!stationary)
+                sheetDrift.Add((depth,shift,1.65*index));
+            var palette=index<0?violet:index>0?secondary:accents;
+            foreach(double width in new[]{1d,.94,.86,.75,.62,.48})
+            {
+                var fill=new Path {Data=Wave(-width,crest,true,layer),Tag="sheet",Opacity=.19};
+                palette.Add(fill);
+                depth.Children.Add(fill);
+            }
+            for(int strand=-4;strand<=4;strand++)
+            {
+                var weave=new Path {Data=Wave(strand*.19,crest,false,layer),
+                    StrokeThickness=.26,Opacity=.27};
+                palette.Add(weave);
+                depth.Children.Add(weave);
+            }
         }
         surface.Children.Add(group);
+        if (crest)
+        {
+            captionLayer = surface;
+            captionCurves = group;
+            captionLayer.Background = Brushes.Transparent;
+        }
         return surface;
     }
 
     // The rail contours remain independent of pointer and navigation layout.
     internal Grid QuietCurrent()
     {
-        var field=Waves(.87,profile:2);
-        if(!SilkSurface.Supported)field.OpacityMask=GradientMask();
+        var field=Waves(.87);
+        field.OpacityMask=GradientMask();
         return field;
     }
 
@@ -246,11 +227,6 @@ sealed class LivingMotion
         core.SetResourceReference(Shape.FillProperty, "LivingHalo");
         mark.Children.Add(core);
         cores.Add(core);
-        if(SilkSurface.Supported)
-        {
-            mark.Children.Add(ShaderPanel("Orbit",0));
-            return mark;
-        }
         for (int plane=0; plane<OrbitLayout.Length; ++plane)
         {
             var spec=OrbitLayout[plane];
@@ -293,13 +269,9 @@ sealed class LivingMotion
 
     internal void Palette(Color accent, Color cyan, Color purple)
     {
-        accentTone=accent;
-        reflectTone=cyan;
-        foreach(var sheet in silk)
-        {
-            sheet.Effect.SetValue(SilkSurface.Accent,accent);
-            sheet.Effect.SetValue(SilkSurface.Reflection,cyan);
-        }
+        captionAccent = accent;
+        captionReflection = cyan;
+        if (silk != null) SetSilkColors();
         var hues = new[] {accent, cyan, purple};
         foreach(var face in orbitFaces)
             face.Image.Source=OrbitalRibbon.Draw(hues[face.Plane], face.Plane==2 ? cyan : Colors.LightCyan, face.Front);
@@ -319,28 +291,42 @@ sealed class LivingMotion
         }
     }
 
+    void SetSilkColors()
+    {
+        silk.SetValue(SilkSurface.Accent, captionAccent);
+        silk.SetValue(SilkSurface.Reflection, captionReflection);
+    }
+
+    void UseSilk(bool requested)
+    {
+        bool active = requested && SilkSurface.Supported;
+        if (captionLayer == null || active == UsingSilk) return;
+        if (active && silk == null)
+        {
+            silk = new SilkSurface();
+            SetSilkColors();
+        }
+        captionLayer.Effect = active ? silk : null;
+        captionCurves.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     internal void Set(bool enabled, bool upper, bool hidden, bool staticOnly)
     {
         ultra = upper;
+        UseSilk(upper && enabled && !hidden && !staticOnly);
         if(staticOnly)verifiedAt=double.NegativeInfinity;
-        foreach(var layer in silk)if(layer.Material=="Orbit")layer.Host.Visibility=SystemParameters.HighContrast?Visibility.Hidden:Visibility.Visible;
         foreach (var surface in surfaces)
             surface.Visibility = staticOnly ? Visibility.Hidden : Visibility.Visible;
         if (!enabled || hidden || staticOnly)
         {
             if (clock.IsRunning) elapsed += clock.Elapsed.TotalSeconds;
             clock.Reset();
-            if(subscribed)CompositionTarget.Rendering-=OnRendering;
-            subscribed=false;
+            timer.Stop();
             return;
         }
-        if(!subscribed)
-        {
-            clock.Restart();
-            lastFrame=-1;
-            CompositionTarget.Rendering+=OnRendering;
-            subscribed=true;
-        }
+        var interval = TimeSpan.FromMilliseconds(ultra ? 42 : 83);
+        if (timer.Interval != interval) timer.Interval = interval;
+        if (!timer.IsEnabled) { clock.Restart(); timer.Start(); }
     }
 
     internal static bool OrbitFits()
@@ -363,13 +349,12 @@ sealed class LivingMotion
     {
         TickCount++;
         double activeTime=elapsed+clock.Elapsed.TotalSeconds;
-        double angle=activeTime*Speed;
-        object phaseValue=angle;
-        foreach(var sheet in silk)
-            if(sheet.Host.IsVisible && (sheet.Material!="Silk" || Flow))sheet.Effect.SetValue(SilkSurface.Phase,phaseValue);
+        double angle=activeTime*(ultra?1:.65);
         double completion=Math.Max(0,1-(activeTime-verifiedAt)/1.45);
         double breathing=Math.Sin(angle*.41);
-        if(Aurora && activeTime>=nextRoomFrame)
+        if (UsingSilk && captionLayer.IsVisible)
+            silk.SetValue(SilkSurface.Phase, activeTime);
+        if(activeTime>=nextRoomFrame)
         {
             nextRoomFrame=activeTime+.12;
             foreach(var light in roomLights)
@@ -393,10 +378,12 @@ sealed class LivingMotion
         foreach(var core in cores)
             if(core.IsVisible)
                 core.Opacity=Math.Min(1,(verifying?.76:working?.65:.56)+.16*breathing+.36*completion);
+        foreach(var sheet in sheetDrift)
+            if(sheet.Sheet.IsVisible)sheet.Shift.Y=Math.Sin(angle*.41+sheet.Phase)*1.6;
         for (int i = 0; i < waves.Count; i++)
         {
             var wave=waves[i];
-            if(!Flow || !wave.Subject.IsVisible)continue;
+            if(!wave.Subject.IsVisible)continue;
             double phase=angle*(.34+.065*(i%3))+wave.Phase;
             wave.Offset.X=Math.Sin(phase)*(ultra?28:18);
             wave.Offset.Y=Math.Cos(phase)*4;

@@ -14,7 +14,7 @@ try {
         finally { $sha.Dispose() }
     }
     function Revision {
-        $paths = @(& git -c core.quotepath=false ls-files --cached --others --exclude-standard -- src Cargo.lock Cargo.toml build.rs .cargo)
+        $paths = @(& git -c core.quotepath=false ls-files --cached --others --exclude-standard -- src Cargo.lock Cargo.toml build.rs .cargo docs/dev-context-dependencies.json)
         if ($LASTEXITCODE -or $paths.Count -gt 4096) { throw 'Uncertain source inventory' }
         if($ordinal){
             $ordered=[Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)

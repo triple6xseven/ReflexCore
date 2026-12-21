@@ -26,6 +26,7 @@ public sealed class StudioQueueRow
 
 public sealed class StudioActions
 {
+    public Func<bool> SupervisorReady { get; set; }
     public Func<StudioQueueRow[]> Snapshot { get; set; }
     public Func<string, StudioQueueRow> Inspect { get; set; }
     public Action<string> GameTool { get; set; }
@@ -36,6 +37,8 @@ public sealed class StudioActions
     public Action<bool> SetBackground { get; set; }
     public Func<StudioSkillCatalog> Skills { get; set; }
     public Func<string,string,string,string> Handoff { get; set; }
+    public Func<string,string,System.Threading.CancellationToken,IProgress<FolderInspectionStage>,string> InspectFolder { get; set; }
+    public Func<string,string,System.Threading.CancellationToken,IProgress<string>,string> FileIndex { get; set; }
 }
 
 public sealed partial class StudioWindow
@@ -44,10 +47,8 @@ public sealed partial class StudioWindow
     const string LivingPreferences = "studio-living.json";
     readonly LivingMotion living = new();
     readonly StudioActions actions;
-    bool livingEffects, ambientEnabled, reduceMotion;
+    bool livingEffects;
     int motionPreset;
-    bool glassReflection,pointerLight;
-    double tintMix;
     double materialIntensity;
     double panelOpacity;
     double backdropAmount;
@@ -60,23 +61,9 @@ public sealed partial class StudioWindow
         });
         var values = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, LivingPreferences));
         for(int i=0;i<meterNames.Length;i++)showMeter[i]=WidgetSettings.Bool(values,"show_"+meterNames[i],true);
-        if(values.TryGetValue("meter_order",out var order) && order is string sequence)
-        {
-            meterOrder.Clear();
-            foreach(var part in sequence.Split(','))
-                if(int.TryParse(part,out int i) && i>=0 && i<meterNames.Length && !meterOrder.Contains(i))meterOrder.Add(i);
-            for(int i=0;i<meterNames.Length;i++)if(!meterOrder.Contains(i))meterOrder.Add(i);
-        }
-        livingEffects = WidgetSettings.Bool(values, "effects", true);
-        pointerLight=WidgetSettings.Bool(values,"pointer_light",true);
-        glassReflection=WidgetSettings.Bool(values,"glass_reflections",true);
-        tintMix=Bounds.Clamp(WidgetSettings.Number(values,"glass_tint",1),0,2);
-        living.Flow=WidgetSettings.Bool(values,"silk_flow",true);
-        living.Aurora=WidgetSettings.Bool(values,"aurora",true);
-        living.Speed=Bounds.Clamp(WidgetSettings.Number(values,"silk_speed",1),.25,2);
-        living.SilkIntensity=Bounds.Clamp(WidgetSettings.Number(values,"silk_light",1.35),.4,2);
-        ambientEnabled = WidgetSettings.Bool(values, "ambient", true);
-        reduceMotion = WidgetSettings.Bool(values, "reduced_motion");
+        var legacyEffects = WidgetSettings.Bool(values, "effects", true) &&
+            WidgetSettings.Bool(values, "ambient", true) && !WidgetSettings.Bool(values, "reduced_motion");
+        livingEffects = WidgetSettings.Bool(values, "visual_effects", legacyEffects);
         smooth = WidgetSettings.Bool(values, "smooth_scrolling", true);
         motionPreset = Math.Max(0, Math.Min(2, (int)WidgetSettings.Number(values, "motion_preset", 1)));
         materialIntensity = Math.Max(.25, Math.Min(1, WidgetSettings.Number(values, "material_intensity", .72)));
@@ -115,28 +102,61 @@ public sealed partial class StudioWindow
         Dispatcher.BeginInvoke(new Action(() => { ApplyTheme(current, false); UpdateLivingClock(); }));
     }
 
-    bool DecorativeMotion => livingEffects && !reduceMotion && motionPreset != 2 &&
+    bool DecorativeMotion => livingEffects && motionPreset != 2 &&
         SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
     bool DecorativeActive => DecorativeMotion && IsVisible && IsActive && WindowState != WindowState.Minimized;
 
     void UpdateLivingClock()
     {
-        living.Set(DecorativeActive && ambientEnabled, motionPreset == 0, !DecorativeActive,
-            !livingEffects || !ambientEnabled || motionPreset==2 || reduceMotion ||
-            !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast);
-        living.UpdateSilk();
+        living.Set(DecorativeActive, motionPreset == 0, !DecorativeActive, !DecorativeMotion);
         Fx.MotionEnabled = DecorativeActive;
         Resources["StudioMotionEnabled"]=DecorativeActive;
-        Resources["GlassPointerEnabled"]=DecorativeActive && motionPreset==0 && pointerLight && glassReflection;
         if (!DecorativeActive) MoveNavMarker(false);
         Fx.Fun = animate && DecorativeActive;
         ApplyBackdrop();
         RefreshBackground();
     }
 
+    // The standalone queue uses the same controls without constructing Studio or starting motion.
+    static void SetControlSurfaces(ResourceDictionary target, Theme theme, Color bg, Color card, Color accent, Color cyan)
+    {
+        // Concentrate reflected light at grazing angles. Keep the centre clear for text.
+        Color ice = Blend(cyan, Colors.White, .57);
+        target["LivingControl"] = GlassProfile(
+            Blend(card, cyan, .15), Blend(card, cyan, .045), Blend(bg, card, .68), Blend(card, cyan, .12));
+        target["GlassRim"] = GlassProfile(Blend(accent, Colors.White, .64), accent,
+            Blend(card, cyan, .42), Blend(accent, cyan, .34));
+        target["GlassSheen"] = EdgeLight(ice, new Point(.18, 0), .64, .5, theme.Dark ? 68 : 32);
+        target["GlassInnerDepth"] = GlassProfile(Alpha(bg, 0), Alpha(bg, 0),
+            Alpha(bg, theme.Dark ? 26 : 15), Alpha(bg, 0));
+        target["GlassInnerEdge"] = GlassProfile(Alpha(ice, 135), Alpha(cyan, 18),
+            Alpha(cyan, 4), Alpha(accent, 64));
+        target["GlassButtonGlow"] = EdgeLight(accent, new Point(.49, .85), .53, .55, theme.Dark ? 164 : 58);
+        target["GlassFoot"] = EdgeLight(accent, new Point(.67, 1.04), .51, .47, theme.Dark ? 108 : 42);
+        var haloEffect = new System.Windows.Media.Effects.DropShadowEffect {
+            Color = accent, BlurRadius = 13, ShadowDepth = 0, Opacity = theme.Dark ? .62 : .28
+        };
+        haloEffect.Freeze();
+        target["FeaturedGlow"] = haloEffect;
+        target["GlassHighlight"]=RoomGlow(Blend(accent,cyan,.37),new Point(.51,.58),theme.Dark?106:64);
+        target["GlassBloom"]=RoomGlow(Blend(accent,cyan,.43),new Point(.52,1),theme.Dark?113:52);
+        target["GlassFeatured"] = GlassProfile(Blend(card, accent, .34), Blend(card, accent, .14),
+            Blend(bg, accent, .09), Blend(card, accent, .37));
+        target["LivingWell"] = Fill(Blend(bg, card, .35));
+        var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
+        target["LivingLine"] = GlassProfile(Blend(rim,cyan,.22), rim, Blend(card,rim,.38), Blend(rim,accent,.32));
+        // Paint the complete title region in one pass, including DWM's caption reservation.
+        target["HeaderSurface"] = Gradient(Blend(bg,accent,.025),Blend(bg,cyan,.075));
+        target["CaptionOutline"] = Gradient(Alpha(Blend(rim,cyan,.23),174),Alpha(Blend(rim,accent,.42),190));
+        target["CaptionGlass"] = GlassProfile(Alpha(Blend(card,cyan,.18),96), Alpha(card,36), Alpha(card,30), Alpha(Blend(card,accent,.28),114));
+        var selectedWash=new LinearGradientBrush(Blend(bg,accent,.14),Blend(card,accent,.47),new Point(.5,0),new Point(.5,1));
+        selectedWash.GradientStops.Add(new GradientStop(Blend(card,cyan,.12),.45));
+        selectedWash.Freeze();
+        target["LivingNavActive"]=selectedWash;
+    }
+
     void ApplyLivingPalette(Theme theme)
     {
-        Resources["ActiveLensReflection"]=glassReflection && !SystemParameters.HighContrast?Resources["LensReflection"]:Brushes.Transparent;
         if (SystemParameters.HighContrast)
         {
             Resources["Text"] = Resources["Sub"] = SystemColors.WindowTextBrush;
@@ -166,37 +186,8 @@ public sealed partial class StudioWindow
             accent = Col("#42FFAD");
             cyan = Col("#56DFFA");
         }
-        card=Blend(card,Blend(accent,cyan,.6),.07*tintMix);
         var purple = Col(theme.Dark ? "#A88CFF" : "#594AA2");
-        // Concentrate reflected light at grazing angles. Keep the centre clear for text.
-        Color ice = Blend(cyan, Colors.White, .57);
-        Resources["LivingControl"] = GlassProfile(
-            Blend(card, cyan, .15), Blend(card, cyan, .045), Blend(bg, card, .68), Blend(card, cyan, .12));
-        Resources["GlassRim"] = GlassProfile(Blend(accent, Colors.White, .64), accent,
-            Blend(card, cyan, .42), Blend(accent, cyan, .34));
-        Resources["GlassSheen"] = EdgeLight(ice, new Point(.18, 0), .64, .5, theme.Dark ? 68 : 32);
-        Resources["GlassInnerDepth"] = GlassProfile(Alpha(bg, 0), Alpha(bg, 0),
-            Alpha(bg, theme.Dark ? 26 : 15), Alpha(bg, 0));
-        Resources["GlassInnerEdge"] = GlassProfile(Alpha(ice, 135), Alpha(cyan, 18),
-            Alpha(cyan, 4), Alpha(accent, 64));
-        Resources["GlassButtonGlow"] = EdgeLight(accent, new Point(.49, .85), .53, .55, theme.Dark ? 164 : 58);
-        Resources["GlassFoot"] = EdgeLight(accent, new Point(.67, 1.04), .51, .47, theme.Dark ? 108 : 42);
-        var haloEffect = new System.Windows.Media.Effects.DropShadowEffect {
-            Color = accent, BlurRadius = 13, ShadowDepth = 0, Opacity = theme.Dark ? .62 : .28
-        };
-        haloEffect.Freeze();
-        Resources["FeaturedGlow"] = haloEffect;
-        Resources["GlassHighlight"]=RoomGlow(Blend(accent,cyan,.37),new Point(.51,.58),theme.Dark?106:64);
-        Resources["GlassBloom"]=RoomGlow(Blend(accent,cyan,.43),new Point(.52,1),theme.Dark?113:52);
-        Resources["GlassFeatured"] = GlassProfile(Blend(card, accent, .34), Blend(card, accent, .14),
-            Blend(bg, accent, .09), Blend(card, accent, .37));
-        Resources["LivingWell"] = Fill(Blend(bg, card, .35));
-        var rim=Blend(Col(theme.Track),cyan,theme.Dark?.31:.19);
-        Resources["LivingLine"] = GlassProfile(Blend(rim,cyan,.22), rim, Blend(card,rim,.38), Blend(rim,accent,.32));
-        // Paint the complete title region in one pass, including DWM's caption reservation.
-        Resources["HeaderSurface"] = Gradient(Blend(bg,accent,.025),Blend(bg,cyan,.075));
-        Resources["CaptionOutline"] = Gradient(Blend(rim,cyan,.24),Blend(rim,accent,.66));
-        Resources["CaptionGlass"] = GlassProfile(Alpha(Blend(card,cyan,.21),164),Alpha(card,95),Alpha(card,84),Alpha(Blend(card,accent,.29),162));
+        SetControlSurfaces(Resources, theme, bg, card, accent, cyan);
         Resources["SwitchOff"] = Gradient(Blend(Col(theme.Track),card,.40),bg);
         Resources["SwitchThumb"] = Fill(Blend(Col(theme.Text),cyan,.16));
         Resources["LivingRoomEmerald"] = RoomGlow(Blend(accent,cyan,.18),new Point(.5,.5),theme.Dark?92:32,.49,.49);
@@ -207,10 +198,6 @@ public sealed partial class StudioWindow
             Alpha(Blend(bg, card, .73), panelAlpha), Alpha(Blend(bg, card, .46), panelAlpha),
             Alpha(Blend(card, cyan, .035 * materialIntensity), panelAlpha));
         Resources["LivingRail"] = Gradient(Alpha(Blend(bg,card,.68),238),Alpha(Blend(card,cyan,.09*materialIntensity),218));
-        var selectedWash=new LinearGradientBrush(Blend(bg,accent,.14),Blend(card,accent,.47),new Point(.5,0),new Point(.5,1));
-        selectedWash.GradientStops.Add(new GradientStop(Blend(card,cyan,.12),.45));
-        selectedWash.Freeze();
-        Resources["LivingNavActive"]=selectedWash;
         ApplyBackdrop();
         var action = new LinearGradientBrush(Blend(accent,Colors.White,.65),Blend(accent,Col(theme.OnAccent),.17),new Point(.50,0),new Point(.50,1));
         action.GradientStops.Add(new GradientStop(Blend(accent,Colors.White,.27),.21));
@@ -375,7 +362,7 @@ public sealed partial class StudioWindow
         target.Content = content;
         if(!wheelViewers.Contains(target)){
             wheelViewers.Add(target);
-            new SmoothWheel(target, ()=>smooth && SystemParameters.ClientAreaAnimation && !reduceMotion, () => 210, ReferenceEquals(target,agentWorkspace));
+            new SmoothWheel(target, () => smooth && DecorativeActive, () => 210);
         }
     }
 
@@ -389,7 +376,7 @@ public sealed partial class StudioWindow
         RefreshLiving();
     }
 
-    void BuildLivingSettings(StackPanel panel,StackPanel material,StackPanel meters, TextBlock feedback)
+    void BuildLivingSettings(StackPanel panel, TextBlock feedback)
     {
         var presets = Choice(panel, "Visual preset", new[] { "Ultra", "Balanced", "Performance" });
         presets.SelectedIndex = motionPreset;
@@ -401,92 +388,40 @@ public sealed partial class StudioWindow
             UpdateLivingClock();
         }
         presets.SelectionChanged += (_, _) => { motionPreset = presets.SelectedIndex; Save("motion_preset", motionPreset); };
-        AddSwitch(panel, "Visual Effects", new Sw(livingEffects), value => { livingEffects = value; Save("effects", value); });
-        AddSwitch(panel, "Ambient animations", new Sw(ambientEnabled), value => { ambientEnabled = value; Save("ambient", value); });
-        AddSwitch(panel, "Reduced motion", new Sw(reduceMotion), value => { reduceMotion = value; Save("reduced_motion", value); });
+        AddSwitch(panel, "Visual Effects", new Sw(livingEffects), value => { livingEffects = value; Save("visual_effects", value); });
         AddSwitch(panel, "Smooth scrolling", new Sw(smooth), value => { smooth = value; Save("smooth_scrolling", value); });
-        AddSwitch(panel,"Silk flow",new Sw(living.Flow),v=>{living.Flow=v;Save("silk_flow",v);});
-        AddSwitch(panel,"Pointer illumination",new Sw(pointerLight),v=>{pointerLight=v;Save("pointer_light",v);});
-        AddSwitch(panel,"Aurora lighting",new Sw(living.Aurora),v=>{living.Aurora=v;Save("aurora",v);});
-        void Adjust(string title,string key,double min,double initial,Action<double> apply)
-        {
-            var slider=new Slider{Minimum=min,Maximum=2,Value=initial};
-            System.Windows.Automation.AutomationProperties.SetName(slider,title);
-            Space(panel,Detail(title,12),8);
-            panel.Children.Add(slider);
-            slider.ValueChanged+=(_,_)=>apply(slider.Value);
-            slider.LostMouseCapture+=(_,_)=>Save(key,slider.Value);
-            slider.LostKeyboardFocus+=(_,_)=>Save(key,slider.Value);
-        }
-        Adjust("Motion speed","silk_speed",.25,living.Speed,v=>living.Speed=v);
-        Adjust("Silk illumination","silk_light",.4,living.SilkIntensity,v=>{living.SilkIntensity=v;living.UpdateSilk();});
-        AddSwitch(material,"Glass reflections",new Sw(glassReflection),v=>{
-            glassReflection=v;ApplyLivingPalette(current);Save("glass_reflections",v);
-        });
-        var tint=new Slider{Minimum=0,Maximum=2,Value=tintMix};
-        System.Windows.Automation.AutomationProperties.SetName(tint,"Glass tint");
-        Space(material,Detail("Glass tint",12),8);
-        material.Children.Add(tint);
-        tint.ValueChanged+=(_,_)=>{tintMix=tint.Value;ApplyLivingPalette(current);};
-        tint.LostMouseCapture+=(_,_)=>Save("glass_tint",tintMix);
-        tint.LostKeyboardFocus+=(_,_)=>Save("glass_tint",tintMix);
-        var graphics=LivingButton("Windows graphics settings",()=>{
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                "ms-settings:display-advancedgraphics"){UseShellExecute=true}); }
-            catch(System.ComponentModel.Win32Exception){feedback.Text="Graphics preferences are unavailable on this Windows version.";}
-        });
-        Space(panel,graphics,8);
-        Space(panel,Detail("Windows applies an app's GPU preference on its next launch.",12),4);
         var intensity = new Slider { Minimum = .25, Maximum = 1, Value = materialIntensity };
         System.Windows.Automation.AutomationProperties.SetName(intensity, "Material intensity");
-        Space(material, Detail("Material intensity", 12), 8);
-        material.Children.Add(intensity);
+        Space(panel, Detail("Material intensity", 12), 8);
+        panel.Children.Add(intensity);
         intensity.ValueChanged += (_, _) => { materialIntensity = intensity.Value; ApplyLivingPalette(current); };
         intensity.LostMouseCapture += (_, _) => Save("material_intensity", materialIntensity);
         intensity.LostKeyboardFocus += (_, _) => Save("material_intensity", materialIntensity);
         var opacity=new Slider{Minimum=.68,Maximum=1,Value=panelOpacity,SmallChange=.025};
         System.Windows.Automation.AutomationProperties.SetName(opacity,"Panel material opacity");
-        Space(material,Detail("Panel material opacity",12),10);
-        material.Children.Add(opacity);
+        Space(panel,Detail("Panel material opacity",12),10);
+        panel.Children.Add(opacity);
         opacity.ValueChanged+=(_,_)=>{panelOpacity=opacity.Value;ApplyLivingPalette(current);};
         opacity.LostMouseCapture+=(_,_)=>Save("panel_opacity",panelOpacity);
         opacity.LostKeyboardFocus+=(_,_)=>Save("panel_opacity",panelOpacity);
-
-        void ArrangeMeters()
+        var meters=new StackPanel();
+        panel.Children.Add(new Expander{Header="Status bar",Content=meters});
+        for(int index=0;index<meterNames.Length;index++)
         {
-            meters.Children.Clear();
-            foreach(int i in meterOrder)
-            {
-                var row=new DockPanel();
-                var up=LivingButton("↑",()=>Move(i,-1));
-                var down=LivingButton("↓",()=>Move(i,1));
-                up.IsEnabled=i!=meterOrder[0];
-                down.IsEnabled=i!=meterOrder[meterOrder.Count-1];
-                System.Windows.Automation.AutomationProperties.SetName(up,"Move "+meterNames[i]+" earlier");
-                System.Windows.Automation.AutomationProperties.SetName(down,"Move "+meterNames[i]+" later");
-                DockPanel.SetDock(down,Dock.Right);DockPanel.SetDock(up,Dock.Right);
-                row.Children.Add(down);row.Children.Add(up);
-                AddSwitch(row,meterNames[i],new Sw(showMeter[i]),v=>{
-                    showMeter[i]=v;meterViews[i].Visibility=v?Visibility.Visible:Visibility.Collapsed;
-                    Save("show_"+meterNames[i],v);nextSample=DateTime.MinValue;RefreshResourceBar();
-                });
-                meters.Children.Add(row);
-            }
+            int i=index;
+            AddSwitch(meters,meterNames[i],new Sw(showMeter[i]),value=>{
+                showMeter[i]=value;
+                meterViews[i].Visibility=value?Visibility.Visible:Visibility.Collapsed;
+                Save("show_"+meterNames[i],value);
+                nextSample=DateTime.MinValue;
+                RefreshResourceBar();
+            });
         }
-        void Move(int id,int direction)
-        {
-            int from=meterOrder.IndexOf(id);
-            int to=from+direction;
-            if(to<0||to>=meterOrder.Count)return;
-            meterOrder.RemoveAt(from);meterOrder.Insert(to,id);
-            ApplyMeterOrder();ArrangeMeters();Save("meter_order",string.Join(",",meterOrder));
-        }
-        ArrangeMeters();
         var backdrop=new Slider{Minimum=0,Maximum=.85,Value=backdropAmount,SmallChange=.025};
         System.Windows.Automation.AutomationProperties.SetName(backdrop,"Desktop backdrop transparency");
-        Space(material,Detail("Desktop backdrop transparency",12),12);
-        material.Children.Add(backdrop);
-        Space(material,Detail("The desktop shows through the shell on supported Windows versions. Hosted tools keep an opaque work area.",12),5);
+        Space(panel,Detail("Desktop backdrop transparency",12),12);
+        panel.Children.Add(backdrop);
+        Space(panel,Detail("Available in native workspaces on supported Windows 11 systems. Set to zero for opaque glass.",12),5);
         backdrop.ValueChanged+=(_,_)=>{backdropAmount=backdrop.Value;ApplyBackdrop();};
         backdrop.LostMouseCapture+=(_,_)=>Save("backdrop_amount",backdropAmount);
         backdrop.LostKeyboardFocus+=(_,_)=>Save("backdrop_amount",backdropAmount);

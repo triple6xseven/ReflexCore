@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="StudioVersion.props" />
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <UseWPF>true</UseWPF>
@@ -11,10 +12,15 @@
   <ItemGroup>
     <Reference Include="WindowsFormsIntegration" />
     <Compile Include="../tools/ReflexCore-ResourceCounters.cs" Link="ResourceCounters.cs" />
+    <Compile Include="../tools/ReflexVision-WindowSession.cs" Link="VisionWindowSession.cs" />
+    <Compile Include="../tools/ReflexCore-PracticeTarget.cs" Link="PracticeTarget.cs" />
+    <Compile Include="../tools/ReflexVision-PersonSession.cs" Link="VisionPersonSession.cs" />
+    <Reference Include="System.Security" />
     <Reference Include="System.Management" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
-    <Resource Include="Art/*.png;Shaders/*.ps" />
+    <Resource Include="Art/*.png" />
+    <EmbeddedResource Include="Shaders/Silk.ps" LogicalName="Studio.Silk.ps" />
     <Content Include="Fonts/*.ttf;Fonts/catalog.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

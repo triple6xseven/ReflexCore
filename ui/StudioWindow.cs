@@ -43,8 +43,8 @@ public sealed partial class StudioWindow : Window
     readonly List<TextBlock> navLabels = new();
     readonly List<int> history = new();
     readonly DispatcherTimer pulse = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow" };
-    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943" };
+    readonly string[] names = { "Agent", "Models", "Diagnostics", "CS 1.6 & Control", "Citadel Lab", "OpenAI API", "Appearance", "Companion & Widgets", "Overview", "Queue & History", "Skill Flow", "Logs", "File Intelligence", "Project Oracle", StrategyGamesTitle };
+    readonly string[] glyphs = { "\uE768", "\uE950", "\uE9D9", "\uE7FC", "\uE7FC", "\uE774", "\uE790", "\uE790", "\uE80F", "\uE8FD", "\uE943", "\uE9D5", "\uE8B7", "\uE890", "\uE7FC" };
     readonly string projectRoot;
     Theme current;
     int active = -1, historyIndex = -1;
@@ -81,23 +81,31 @@ public sealed partial class StudioWindow : Window
         animate = Fx.Fun = WidgetSettings.Bool(appearanceSettings, "theme_animations");
         motionSwitch.Put(animate);
         captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar", true));
-        LoadLiving(); InitStudioButtons(); InitSurfaceStyles();
+        LoadLiving(); LoadOperationalLog(); InitStudioButtons(); InitSurfaceStyles();
+        InitializeLimitNote();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
-        var hostedWheel=new HostedWheel(pages,()=>smooth && SystemParameters.ClientAreaAnimation && !reduceMotion,VisitHistory);
+        var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory);
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
-        pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus();};
+        pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus(); if(active==LogsPage)RefreshLogs();};
         SourceInitialized+=(_,_)=>{
             StudioTaskbar.Register(new System.Windows.Interop.WindowInteropHelper(this).Handle,projectRoot);
             ApplyBackdrop();
         };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
-        StateChanged+=(_,_)=>{ UpdateStatusPolling(); RefreshBackground(); };
-        IsVisibleChanged+=(_,_)=>UpdateStatusPolling();
-        SizeChanged+=(_,_)=>SizeRail();
+        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){oracle?.Stop();gameX?.Stop();} UpdateStatusPolling(); RefreshBackground(); };
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible){oracle?.Stop();gameX?.Stop();}UpdateStatusPolling();};
+        SizeChanged+=(_,_)=>{
+            SizeRail();
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
+        };
         MouseDown+=NavigationMouseDown;
-        Closing+=(_,e)=>{if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;};
-        Closed+=(_,_)=>{hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
+        Closing+=(_,e)=>{
+            gameX?.Stop();
+            if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
+            if(!e.Cancel && fileWorkspace?.WaitForMonitoringClose()==true)e.Cancel=true;
+        };
+        Closed+=(_,_)=>{oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
     void UpdateStatusPolling() => pulse.IsEnabled=IsVisible && WindowState!=WindowState.Minimized;
     static Color Col(string hex)=>(Color)ColorConverter.ConvertFromString(hex);
@@ -141,7 +149,9 @@ public sealed partial class StudioWindow : Window
         mcpToggle.Padding=new Thickness(10,7,10,7);
         void UpdateMcpLabel()
         {
-            mcpToggle.Content=mcpToggle.IsChecked==true?"MCP On":"MCP Off";
+            var status=mcpToggle.IsChecked==true?"MCP On":"MCP Off";
+            mcpToggle.Content=ActualWidth<1000?"":status;
+            mcpToggle.ToolTip=status;
             AutomationProperties.SetName(mcpToggle,"Enable or disable MCP tools");
         }
         UpdateMcpLabel();
@@ -154,6 +164,8 @@ public sealed partial class StudioWindow : Window
             }catch(System.IO.IOException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
              catch(UnauthorizedAccessException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
             mcpToggle.Put(System.IO.File.Exists(mcpEnabledPath));
+            ChangeActivitySharing();
+            gameX?.UpdateBridge();
             UpdateMcpLabel();
         };
         var mcpSettings=LivingButton("MCP settings",()=>ShowMcpSettings(mcpSettingsPath));
@@ -162,21 +174,38 @@ public sealed partial class StudioWindow : Window
         DockPanel.SetDock(mcpSettings,Dock.Bottom);
         sidebarLayout.Children.Add(mcpToggle);
         sidebarLayout.Children.Add(mcpSettings);
-        SizeChanged+=(_,_)=>support.Content=ActualWidth<1000?"♥":"GitHub Support";
+        mcpSettings.ToolTip="MCP settings";
+        SizeChanged+=(_,_)=>{
+            bool compact=ActualWidth<1000;
+            support.Content=compact?"♥":"GitHub Support";
+            mcpSettings.Content=compact?"MCP":"MCP settings";
+            if(compact)mcpSettings.Padding=new Thickness(1,6,1,6);
+            else mcpSettings.ClearValue(PaddingProperty);
+            mcpToggle.Padding=compact?new Thickness(2,7,2,7):new Thickness(10,7,10,7);
+            UpdateMcpLabel();
+        };
+
+        var back=BuildHistoryButton();
+        DockPanel.SetDock(back,Dock.Bottom);
+        sidebarLayout.Children.Add(back);
+
         var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
         railScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=Resources["LivingScroll"];
         var railInlay=living.QuietCurrent();
-        railInlay.Height=86;
-        SizeChanged+=(_,e)=>railInlay.Height=e.NewSize.Height>=760?86:28;
-        DockPanel.SetDock(railInlay,Dock.Bottom);
+        railInlay.Height=0;
+        railInlay.VerticalAlignment=VerticalAlignment.Bottom;
+        railInlay.IsHitTestVisible=false;
         GlassMaterial.Clip(railInlay,14);
-        sidebarLayout.Children.Add(railInlay);
-        sidebarLayout.Children.Add(railScroll);
+        // Paint the inlay only in unused rail space. It does not reserve a row.
+        railScroll.ScrollChanged+=(_,_)=>{
+            double unused=railScroll.ViewportHeight-railScroll.ExtentHeight;
+            railInlay.Height=Math.Max(0,Math.Min(86,unused));
+        };
+        sidebarLayout.Children.Add(new Grid { Children={railScroll,railInlay} });
         sidebar.Child=sidebarLayout;layout.Children.Add(sidebar);
         brand.Text="WORKSPACE";brand.FontSize=10;brand.FontWeight=FontWeights.SemiBold;brand.Margin=new Thickness(20,17,10,9);
         brand.SetResourceReference(TextBlock.ForegroundProperty,"Sub");rail.Children.Add(brand); navGroups.Add(brand);
         navSurface=new Grid { Margin=new Thickness(8,0,8,0) };
-        nav.CacheMode=new BitmapCache{SnapsToDevicePixels=true};
         navSurface.Children.Add(nav);
         navMarker.RenderTransform=navMarkerOffset;
         navMarker.SetResourceReference(Border.BackgroundProperty,"Accent");
@@ -185,7 +214,9 @@ public sealed partial class StudioWindow : Window
         navSurface.SizeChanged+=(_,_)=>MoveNavMarker(false);
         var tpl=NavigationTemplate();
 
-        foreach (int index in new[]{ OverviewPage,0,QueuePage,SkillsPage,1,3,4,5,2,7,6 }) {
+        foreach (int index in new[]{ OverviewPage,0,FileIntelligencePage,QueuePage,SkillsPage,1,OraclePage,GameXPage,3,4,5,2,LogsPage,7,6 }) {
+            if(index==FileIntelligencePage && actions?.FileIndex==null)continue;
+            if(index==GameXPage && !gameXInstalled)continue;
             string group = index==1 ? "RUNTIME" : index==2 ? "ENGINEERING" : index==7 ? "CUSTOMIZATION" : null;
             if(group!=null){
                 var label=Label(group,10,"Sub"); label.Margin=new Thickness(12,10,0,7);
@@ -199,10 +230,23 @@ public sealed partial class StudioWindow : Window
                 Padding=new Thickness(12,7,8,7),Margin=new Thickness(0,0,0,3),Cursor=Cursors.Hand};
             AutomationProperties.SetName(button,names[index]);button.Tag=index;button.Click+=(_,_)=>SelectPage(page);nav.Children.Add(button);navButtons.Add(button);
         }
-        rail.Children.Add(BuildHistoryButton());
         var main=new DockPanel();Grid.SetColumn(main,1);layout.Children.Add(main);
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
-        var stopper=LivingButton("■  Stop task",stop);stopper.ToolTip="Stop the current agent task";
+        var stopper = LivingButton("■  Stop task", () =>
+        {
+            gameX?.Stop();
+            oracle?.Stop();
+            limitRequest?.Cancel();
+            stopAgentSearch?.Invoke();
+            stopFolderCheck?.Invoke();
+            stopChromeHeading?.Invoke();
+            stopBrowserSummary?.Invoke();
+            stopSubjectSearch?.Invoke();
+            stopReflexBatch?.Invoke();
+            fileWorkspace?.StopAllFileWork();
+            stop();
+        });
+        stopper.ToolTip = "Stop the current agent task, image matching, batch conversion, indexing, live monitoring and observation";
         StudioText.SetBaseSize(stage,12);stage.Margin=new Thickness(12,0,16,0);stage.VerticalAlignment=VerticalAlignment.Center;stage.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         var find=LivingButton("Find action",ShowCommandPalette);find.ToolTip="Find an action (Ctrl+K)";
         find.Margin=new Thickness(6,0,0,0);
@@ -215,7 +259,8 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
         RefreshResourceBar();
         body.Children.Add(native);body.Children.Add(localPlay);body.Children.Add(overview);body.Children.Add(agentWorkspace);
-        body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);main.Children.Add(body);
+        body.Children.Add(queueWorkspace);body.Children.Add(skillWorkspace);body.Children.Add(logsWorkspace);body.Children.Add(appearance);body.Children.Add(widgets);
+        body.Children.Add(fileIntelligenceWorkspace);body.Children.Add(oracleHost);main.Children.Add(body);
     }
     void SizeRail()
     {
@@ -230,7 +275,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
     }
     void SwitchPage(int index,bool remember)
     {
-        if(index<0||index>=names.Length)return;
+        if(index<0||index>=names.Length||index==GameXPage&&!gameXInstalled)return;
         if(remember && active!=index){
             history.RemoveRange(historyIndex+1,history.Count-historyIndex-1);
             if(history.Count==64)history.RemoveAt(0);
@@ -240,6 +285,14 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         active=index;title.Text=names[index];
         bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;
+        bool showFiles=index==FileIntelligencePage && actions?.FileIndex!=null;
+        ShowFileIntelligence(showFiles);
+        ShowOracle(index == OraclePage);
+        ShowGameX(index == GameXPage);
+        bool showLogs=index==LogsPage;
+        if(showLogs && logsWorkspace.Children.Count==0)BuildLogsWorkspace();
+        logsWorkspace.Visibility=showLogs?Visibility.Visible:Visibility.Collapsed;
+        if(showLogs)RefreshLogs();
         bool showLocalPlay=index==3 && actions?.GameTool!=null;
         if(showLocalPlay && localPlay.Content==null)BuildLocalPlay();
         localPlay.Visibility=showLocalPlay?Visibility.Visible:Visibility.Collapsed;
@@ -255,7 +308,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         overview.Visibility=showOverview?Visibility.Visible:Visibility.Collapsed;
         agentWorkspace.Visibility=showNativeAgent?Visibility.Visible:Visibility.Collapsed;
         queueWorkspace.Visibility=showQueue?Visibility.Visible:Visibility.Collapsed;
-        native.Visibility=showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
+        native.Visibility=index==OraclePage||index==GameXPage||showFiles||showLogs||showLocalPlay||showAppearance||showWidgets||showOverview||showNativeAgent||showQueue||showSkills?Visibility.Collapsed:Visibility.Visible;
         var actionHost=showOverview && caption.Visibility==Visibility.Visible?captionActions:(Panel)pageHead.Child;
         if(pageActions.Parent!=actionHost)
         {
@@ -270,8 +323,10 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             button.SetResourceReference(Control.BackgroundProperty,chosen?"LivingNavActive":"TransparentBrush");
             button.SetResourceReference(Control.BorderBrushProperty,chosen?"GlassRim":"TransparentBrush");
         }
-        SizeRail();MoveNavMarker(DecorativeActive);ApplyBackdrop();RefreshBackground();RefreshLiving();
+        SizeRail();MoveNavMarker(DecorativeActive);RevealActiveNavigation();ApplyBackdrop();RefreshBackground();RefreshLiving();
     }
+    void RevealActiveNavigation() =>
+        navButtons.FirstOrDefault(button => (int)button.Tag == active && button.IsLoaded)?.BringIntoView();
     void MoveNavMarker(bool animateMarker)
     {
         if (navSurface == null || !navSurface.IsLoaded) return;
@@ -311,7 +366,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
         int k=theme.ControlKind;Resources["ControlKind"]=k;
         Resources["ButtonCorner"]=Resources["SurfaceCorner"]=new CornerRadius(k==1||theme.Pixel?1:7);
         Resources["ThumbCorner"]=new CornerRadius(k==1?1:12);Resources["ButtonGloss"]=theme.Glass?.18:0d;
-        string texture=k==3?"alien-alloy.png":k==4?"dark-forged.png":null;
+        string texture=k==3?"alien-alloy.png":k==4?"dark-forged.png":k==6?"zxc-overdrive-rain.png":null;
         Resources["ThemeTexture"]=texture==null?Brushes.Transparent:(System.Windows.Media.Brush)Artwork(texture,600);
         Resources["MaterialButtonTemplate"]=Resources[k==3?"AlienButtonTemplate":k==4?"FantasyButtonTemplate":k==5?"ZxcButtonTemplate":k==6?"OverdriveButtonTemplate":"ModernButtonTemplate"];
         Resources["ActiveButtonFace"]=Resources["NeonButtonFace"];
@@ -320,7 +375,6 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             var face=ClassicButtonFace(k==1);
             Resources["MaterialButtonTemplate"]=Resources["ActiveButtonFace"]=face;
         }
-        SelectControlFamily(k);
         ApplyTypography();Background=background.Background=Brush(theme.Bg);
         sidebar.Background=Brush(theme.Card);pageHead.Background=Brush(theme.Card);
 
@@ -334,7 +388,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             wallpaper.Background=null;sidebar.Background=pageHead.Background=SystemColors.WindowBrush;
             rain.SetRunning(false);return;
         }
-        string asset=chosenWall ?? current.Artwork;
+        string asset=chosenWall ?? current.Artwork ?? (current.Name=="zxc"?"zxc-overdrive-rain.png":null);
         wallpaper.Background=asset!=null && showWallpaper?Artwork(asset,960):null;
         wallpaper.Opacity=(1-tint/125)*(active==6 ? 1 : .20);
         sidebar.SetResourceReference(Border.BackgroundProperty,"LivingRail");

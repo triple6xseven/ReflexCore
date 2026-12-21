@@ -12,6 +12,87 @@ public sealed class StudioSkillCatalog
 {
     public StudioSkill[] Skills { get; set; }
     public StudioSkillFlow[] Flows { get; set; }
+    public StudioFixtureAdmission Admission { get; set; }
+    public StudioFixtureExperience Experience { get; set; }
+    public StudioSdkCatalog Packages { get; set; }
+}
+
+public sealed class StudioSdkCatalog
+{
+    public string status { get; set; }
+    public StudioSdkEntry[] entries { get; set; }
+}
+
+public sealed class StudioSdkEntry
+{
+    public string package_id { get; set; }
+    public int package_version { get; set; }
+    public string skill_id { get; set; }
+    public int skill_version { get; set; }
+    public string effect { get; set; }
+    public string state { get; set; }
+    public string adapter { get; set; }
+    public int adapter_version { get; set; }
+    public string verifier { get; set; }
+    public int verifier_version { get; set; }
+    public bool runtime_compatible { get; set; }
+    public string contract_sha256 { get; set; }
+    public string qualification_run { get; set; }
+    public StudioAdmissionTrial matching { get; set; }
+    public StudioAdmissionTrial mismatching { get; set; }
+}
+
+public sealed class StudioFixtureExperience
+{
+    public string status { get; set; }
+    public StudioExperienceCounts compatible { get; set; }
+    public int history_only { get; set; }
+}
+
+public sealed class StudioExperienceCounts
+{
+    public int sample_size { get; set; }
+    public int verified_matches { get; set; }
+    public int verified_mismatches { get; set; }
+    public int unknown_effects { get; set; }
+    public int cancelled { get; set; }
+    public int interrupted { get; set; }
+    public int pending { get; set; }
+}
+
+public sealed class StudioFixtureAdmission
+{
+    public string state { get; set; }
+    public StudioAdmissionRecord record { get; set; }
+}
+
+public sealed class StudioAdmissionRecord
+{
+    public string decision { get; set; }
+    public string proposal_fingerprint { get; set; }
+    public StudioAdmissionProposal proposal { get; set; }
+}
+
+public sealed class StudioAdmissionProposal
+{
+    public string qualification_run { get; set; }
+    public string contract_sha256 { get; set; }
+    public StudioAdmissionContract contract { get; set; }
+    public StudioAdmissionTrial matching { get; set; }
+    public StudioAdmissionTrial mismatching { get; set; }
+}
+
+public sealed class StudioAdmissionContract
+{
+    public string[] capabilities { get; set; }
+    public string verifier { get; set; }
+    public int verifier_version { get; set; }
+}
+
+public sealed class StudioAdmissionTrial
+{
+    public string id { get; set; }
+    public string outcome { get; set; }
 }
 
 public sealed class StudioSkill
@@ -53,6 +134,8 @@ public sealed partial class StudioWindow
     readonly Border skillWorkspace = new();
     readonly TextBlock skillStatus = new();
     readonly ListBox skillList = new();
+    readonly StackPanel admissionDetails = new();
+    readonly StackPanel sdkDetails = new();
     readonly Canvas skillGraph = new() { Height=310 };
     readonly StackPanel skillInspector = new();
     readonly WrapPanel flowPicker = new();
@@ -136,6 +219,12 @@ public sealed partial class StudioWindow
         evidence.Children.Add(Detail("Inspect the terminal receipt in Queue & History after running an approved composition.",12));
         Space(evidence,LivingButton("Open queue receipts", () => SelectPage(QueuePage)),8);
         Space(stageContent,LivingCard(evidence),12);
+        var admission=StatusPanel("Fixture admission","\uE72E");
+        admission.Children.Add(admissionDetails);
+        Space(stageContent,LivingCard(admission),12);
+        var packages=StatusPanel("Skill SDK packages","\uE7B8");
+        packages.Children.Add(sdkDetails);
+        Space(stageContent,LivingCard(packages),12);
         var workspace=SplitWorkspace(stageContent,LivingCard(inspect),240);
         var details = new ScrollViewer();
         ConfigureScroll(details,workspace);
@@ -154,11 +243,16 @@ public sealed partial class StudioWindow
         skillLoading = true;
         refreshSkills.IsEnabled = false;
         skillStatus.Text = "Reading the local skill registry…";
+        ShowAdmission(null);
+        sdkDetails.Children.Clear();
         try
         {
             if (actions?.Skills == null) throw new InvalidOperationException();
             skillCatalog = await Task.Run(actions.Skills);
             FilterSkills();
+            ShowAdmission(skillCatalog.Admission);
+            ShowExperience(skillCatalog.Experience);
+            ShowPackages(skillCatalog.Packages);
             flowPicker.Children.Clear();
             foreach (var flow in skillCatalog.Flows)
             {
@@ -186,6 +280,121 @@ public sealed partial class StudioWindow
             skillLoading = false;
             refreshSkills.IsEnabled = true;
         }
+    }
+
+    void ShowAdmission(StudioFixtureAdmission admission)
+    {
+        admissionDetails.Children.Clear();
+        string status = admission?.state switch
+        {
+            "vacant" => "No operator decision on record",
+            "admitted" => "Admitted for the owned fixture",
+            "rejected" => "Rejected by the operator",
+            "stale" => "Qualification belongs to a different runtime revision",
+            "incompatible" => "Incompatible with the current runtime",
+            "revoked" => "Revoked by the operator",
+            _ => "Admission status unavailable"
+        };
+        admissionDetails.Children.Add(Heading(status,15));
+        var record = admission?.record;
+        if (record?.proposal is StudioAdmissionProposal proposal)
+        {
+            var facts = new StackPanel();
+            Space(facts,Detail("Decision: " + record.decision),4);
+            Space(facts,Detail("Capabilities: " + Join(proposal.contract?.capabilities)),4);
+            Space(facts,Detail("Verifier: " + proposal.contract?.verifier + " v" + proposal.contract?.verifier_version),4);
+            Space(facts,Detail("Qualification run: " + proposal.qualification_run,12),4);
+            Space(facts,Detail("Matching trial: " + proposal.matching?.outcome + " · " + proposal.matching?.id,12),4);
+            Space(facts,Detail("Negative control: " + proposal.mismatching?.outcome + " · " + proposal.mismatching?.id,12),4);
+            Space(facts,Detail("Contract fingerprint: " + proposal.contract_sha256,12),4);
+            Space(facts,Detail("Proposal fingerprint: " + record.proposal_fingerprint,12),4);
+            Space(admissionDetails,new Expander { Header="Qualification evidence",Content=facts },8);
+        }
+        if (admission?.state == "vacant" || admission?.state == "rejected" || admission?.state == "revoked")
+            Space(admissionDetails,Detail("Review in the local operator console with reflexcore learning admission review.",12),8);
+    }
+
+    void ShowExperience(StudioFixtureExperience experience)
+    {
+        if (experience?.status != "available" || experience.compatible == null)
+        {
+            Space(admissionDetails,Detail("Fixture experience unavailable.",12),8);
+            return;
+        }
+        var counts = experience.compatible;
+        var data = new StackPanel();
+        data.Children.Add(Detail("Scope: this admitted fixture's current binding, verifier, implementation and Windows environment.",12));
+        Space(data,Detail($"Compatible terminal attempts: {counts.sample_size}. Matches: {counts.verified_matches}. Mismatches: {counts.verified_mismatches}. Unknown effect: {counts.unknown_effects}.",12),5);
+        Space(data,Detail($"Cancelled: {counts.cancelled}. Interrupted: {counts.interrupted}. Pending recovery: {counts.pending}.",12),5);
+        Space(data,Detail($"History only: {experience.history_only}. Use learning memory in the local console for run provenance and compatibility reasons.",12),5);
+        Space(admissionDetails,new Expander { Header="Fixture experience",Content=data },8);
+    }
+
+    void ShowPackages(StudioSdkCatalog catalog)
+    {
+        sdkDetails.Children.Clear();
+        if (catalog?.status != "available" || catalog.entries == null)
+        {
+            sdkDetails.Children.Add(Detail("Package inspection is unavailable in this runtime.",12));
+            return;
+        }
+
+        sdkDetails.Children.Add(Detail("Validate or inspect local bundles with reflexcore learning sdk. Review and run authorization use the local operator console.",12));
+        if (catalog.entries.Length == 0)
+            Space(sdkDetails,Detail("No SDK package decisions recorded.",12),6);
+        foreach (var package in catalog.entries.Take(16))
+        {
+            var facts = new StackPanel();
+            facts.Children.Add(Detail($"Skill: {package.skill_id} v{package.skill_version}",12));
+            Space(facts,Detail($"Profile: {package.effect?.Replace('_',' ')}",12),4);
+            Space(facts,Detail($"Adapter: {package.adapter} v{package.adapter_version} · Verifier: {package.verifier} v{package.verifier_version}",12),4);
+            Space(facts,Detail(package.runtime_compatible
+                ? "Native runtime compatible. Run authorization checks the exact local bundle and dependencies."
+                : "Native runtime has changed. Fresh qualification is required.",12),4);
+            Space(facts,Detail("Contract fingerprint: " + package.contract_sha256,12),4);
+            Space(facts,Detail("Qualification run: " + package.qualification_run,12),4);
+            Space(facts,Detail("Matching trial: " + package.matching?.outcome + " · " + package.matching?.id,12),4);
+            Space(facts,Detail("Negative control: " + package.mismatching?.outcome + " · " + package.mismatching?.id,12),4);
+            var heading = Detail($"{package.package_id} v{package.package_version} · {package.state}",13);
+            Space(sdkDetails,new Expander { Header=heading,Content=facts },8);
+        }
+    }
+
+    void WaitForSkillCatalog()
+    {
+        SelectPage(SkillsPage);
+        UpdateLayout();
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var deadline = DateTime.UtcNow.AddSeconds(7);
+        var polling = new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(25) };
+        polling.Tick += (_,_) => { if (!skillLoading || DateTime.UtcNow >= deadline) frame.Continue=false; };
+        polling.Start();
+        try { System.Windows.Threading.Dispatcher.PushFrame(frame); }
+        finally { polling.Stop(); }
+    }
+
+    public void VerifySkillSdkCatalog()
+    {
+        WaitForSkillCatalog();
+        var entries=skillCatalog?.Packages?.entries;
+        if (entries == null || entries.Length != 2 ||
+            entries.Any(entry => entry.state != "admitted" || !entry.runtime_compatible ||
+                entry.matching?.outcome != "verified" || entry.mismatching?.outcome != "mismatch_rejected") ||
+            sdkDetails.Children.OfType<Expander>().Count() != entries.Length)
+            throw new InvalidOperationException("SDK identities, compatibility and qualification were not shown in Skill Flow.");
+    }
+
+    public void VerifyAdmittedFixtureCatalog()
+    {
+        WaitForSkillCatalog();
+        var record=skillCatalog?.Admission?.record;
+        if (skillCatalog?.Admission?.state != "admitted" || record?.decision != "approved" ||
+            record.proposal?.matching?.outcome != "verified" ||
+            record.proposal?.mismatching?.outcome != "mismatch_rejected" ||
+            !admissionDetails.Children.OfType<Expander>().Any(expander => Equals(expander.Header,"Qualification evidence")) ||
+            skillCatalog.Experience?.compatible?.verified_matches != 1 ||
+            !admissionDetails.Children.OfType<Expander>().Any(expander => Equals(expander.Header,"Fixture experience")))
+            throw new InvalidOperationException("The admitted binding, qualification and stored reuse were not shown in Skill Flow.");
     }
 
     void FilterSkills()

@@ -1,3 +1,10 @@
+pub(crate) mod campaign;
+pub(crate) mod dense;
+pub(crate) mod evaluation;
+pub(crate) mod llama;
+pub(crate) mod ollama;
+mod owned;
+pub(crate) use owned::headroom as local_resource_headroom;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
@@ -73,19 +80,13 @@ impl Model {
     }
 
     fn forward(&self, x: [f32; 3]) -> ([f32; WIDTH], [f32; 3]) {
-        let h = std::array::from_fn(|i| {
-            (self.hidden_bias[i] + self.input[i].iter().zip(x).map(|(w, a)| w * a).sum::<f32>())
-                .tanh()
-        });
-        let y = std::array::from_fn(|i| {
-            self.output_bias[i]
-                + self.output[i]
-                    .iter()
-                    .zip(h)
-                    .map(|(w, a)| w * a)
-                    .sum::<f32>()
-        });
-        (h, y)
+        dense::forward(
+            &self.input,
+            &self.hidden_bias,
+            &self.output,
+            &self.output_bias,
+            x,
+        )
     }
 
     pub(crate) fn choose(&self, x: [f32; 3]) -> usize {
@@ -94,49 +95,12 @@ impl Model {
     }
 
     pub(crate) fn train_batch(&mut self, batch: &[([f32; 3], usize)]) {
-        let mut d_input = [[0.0; 3]; WIDTH];
-        let mut d_hidden_bias = [0.0; WIDTH];
-        let mut d_output = [[0.0; WIDTH]; 3];
-        let mut d_output_bias = [0.0; 3];
-        for &(x, desired) in batch {
-            let (h, y) = self.forward(x);
-            let high = y.into_iter().fold(f32::NEG_INFINITY, f32::max);
-            let exp = y.map(|value| (value - high).exp());
-            let denominator = exp.iter().sum::<f32>();
-            let error: [f32; 3] = std::array::from_fn(|i| {
-                exp[i] / denominator - if i == desired { 1.0 } else { 0.0 }
-            });
-            for (i, e) in error.into_iter().enumerate() {
-                d_output_bias[i] += e;
-                for (gradient, activation) in d_output[i].iter_mut().zip(h) {
-                    *gradient += e * activation;
-                }
-            }
-            for j in 0..WIDTH {
-                let e =
-                    (1.0 - h[j] * h[j]) * (0..3).map(|i| self.output[i][j] * error[i]).sum::<f32>();
-                d_hidden_bias[j] += e;
-                for (gradient, feature) in d_input[j].iter_mut().zip(x) {
-                    *gradient += e * feature;
-                }
-            }
-        }
-        let rate = 0.13 / batch.len() as f32;
-        for (weights, gradient) in self.input.iter_mut().zip(d_input) {
-            for (weight, delta) in weights.iter_mut().zip(gradient) {
-                *weight -= rate * delta;
-            }
-        }
-        for (bias, delta) in self.hidden_bias.iter_mut().zip(d_hidden_bias) {
-            *bias -= rate * delta;
-        }
-        for (weights, gradient) in self.output.iter_mut().zip(d_output) {
-            for (weight, delta) in weights.iter_mut().zip(gradient) {
-                *weight -= rate * delta;
-            }
-        }
-        for (bias, delta) in self.output_bias.iter_mut().zip(d_output_bias) {
-            *bias -= rate * delta;
-        }
+        dense::train_batch(
+            &mut self.input,
+            &mut self.hidden_bias,
+            &mut self.output,
+            &mut self.output_bias,
+            batch,
+        );
     }
 }

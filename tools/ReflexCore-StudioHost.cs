@@ -21,7 +21,8 @@ internal static class StudioHost
                 throw new ArgumentException("An installation directory and optional Studio page are required.");
             string root = Path.GetFullPath(args[0]);
             string page = args.Length == 2 ? args[1] : "Overview";
-            if (page != "Overview" && page != "Agent" && page != "Models" && page != "Diagnostics")
+            bool localMatchPreview = page == "LocalMatchPreview";
+            if (!localMatchPreview && page != "MediaWidget" && page != "Shelf" && page != "Overview" && page != "Agent" && page != "Models" && page != "Diagnostics")
                 throw new ArgumentException("Unknown Studio page.");
             if (!File.Exists(Path.Combine(root, "tasks", "verify-handoff.ps1")) ||
                 !File.Exists(Path.Combine(root, "tools", "ReflexCore-Tray.ps1")))
@@ -30,7 +31,17 @@ internal static class StudioHost
             if (File.Exists(Path.Combine(root, "portable.flag")))
                 Environment.SetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY", Path.Combine(root, "data", "companion3d"));
 
-            EnsureTray(root);
+            // The queue display can outlive Studio. It owns neither the Studio
+            // supervisor endpoint nor a tray or download worker.
+            if (page == "MediaWidget")
+            {
+                ReflexCore.Studio.StudioWindow.RunMediaWidget(root, ReflexThemeCatalog.Load().Name);
+                return 0;
+            }
+
+            // A private game preview uses its own CS session. Starting the desktop
+            // tray and Companion here also consumes memory needed by GoldSrc.
+            if (!localMatchPreview) EnsureTray(root);
             Center.Run(root, page);
             return 0;
         }
@@ -45,6 +56,8 @@ internal static class StudioHost
     {
         try
         {
+            // Exclusion only. The Studio verifies the task endpoint for its
+            // own runtime root before reporting readiness or signaling it.
             using (Mutex.OpenExisting(@"Local\ReflexCoreAgentTray")) { }
         }
         catch (UnauthorizedAccessException) { }

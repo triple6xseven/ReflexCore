@@ -9,11 +9,14 @@ use std::{
     error::Error,
     fs,
     path::{Path, PathBuf},
-    io::Read,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+mod input;
+pub(crate) use input::{read_manifest, Inputs};
+use input::Prepared;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const REPORT: &str = "data/flow_last_run.json";
@@ -109,6 +112,9 @@ fn validate(flow: &Flow) -> Result<()> {
     if flow.steps.is_empty() {
         return Err("Flow has no steps".into());
     }
+    if flow.steps.len() > input::MAX_STEPS {
+        return Err("Flow exceeds 32768 steps".into());
+    }
     for (idx, step) in flow.steps.iter().enumerate() {
         if !matches!(step.action.as_str(),
             "inspect" | "focus" | "invoke" | "toggle" | "select" |
@@ -122,8 +128,7 @@ fn validate(flow: &Flow) -> Result<()> {
             return Err(format!("Step {}: empty window override", idx + 1).into());
         }
         if let Some(path) = &step.path {
-            let mut parts = path.split('/');
-            if parts.next() != Some("0") || !parts.all(|s| !s.is_empty() && s.parse::<usize>().is_ok()) {
+            if !crate::uia_actions::valid_path(path) {
                 return Err(format!("Step {}: invalid UIA path", idx + 1).into());
             }
         }
@@ -219,6 +224,11 @@ fn save_report(report: &FlowReport, owned_fixture: bool) -> Result<()> {
     Ok(())
 }
 
+fn finish_report(failure: Option<Fault>, saved: Result<()>) -> Result<()> {
+    let result = failure.map_or(Ok(()), |fault| Err(fault.into()));
+    task_integrity::with_evidence(result, saved, "Flow report")
+}
+
 fn save_benchmark_report(dir: &Path, report: &FlowReport, run: &str) -> Result<()> {
     if run.len() != 32 || !run.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err("Invalid benchmark run ID".into());
@@ -234,13 +244,6 @@ fn save_benchmark_report(dir: &Path, report: &FlowReport, run: &str) -> Result<(
     }
     result?;
     Ok(())
-}
-
-pub(super) fn has_terminal_assertion(bytes: &[u8]) -> bool {
-    std::str::from_utf8(bytes).ok()
-        .and_then(|source| parse_flow(source).ok())
-        .and_then(|flow| flow.steps.last().map(|step| is_assertion(&step.action)))
-        .unwrap_or(false)
 }
 
 fn execute_flow(flow: &Flow, fixture: Option<(&str, u32)>, fixture_ready_us: Option<u128>) -> Result<()> {
@@ -361,8 +364,7 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
                 Fault::EffectUnknown => "completed_unverified",
                 _ => "failed",
             };
-            save_report(&final_report, trusted_fixture)?;
-            return Err(fault.into());
+            return finish_report(Some(fault), save_report(&final_report, trusted_fixture));
         }
         final_report.completed_steps += 1;
     }
@@ -370,16 +372,15 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
     final_report.duration_ms = started.elapsed().as_millis();
     if task_integrity::cancelled() {
         final_report.outcome = "cancelled";
-        save_report(&final_report, trusted_fixture)?;
-        return Err(pending.preserve_uncertainty(Fault::Cancelled).into());
+        let fault = pending.preserve_uncertainty(Fault::Cancelled);
+        return finish_report(Some(fault), save_report(&final_report, trusted_fixture));
     }
     if pending != PendingEffect::None || !has_evidence {
         final_report.outcome = "completed_unverified";
-        save_report(&final_report, trusted_fixture)?;
-        return Err(Fault::EffectUnknown.into());
+        return finish_report(Some(Fault::EffectUnknown), save_report(&final_report, trusted_fixture));
     }
     final_report.outcome = "passed";
-    save_report(&final_report, trusted_fixture)?;
+    finish_report(None, save_report(&final_report, trusted_fixture))?;
     println!("[ReflexCore] FLOW PASSED: {} steps, {} ms", flow.steps.len(), final_report.duration_ms);
     println!("[Privacy] Redacted execution report: {REPORT}");
     Ok(())
@@ -413,9 +414,13 @@ fn demo(execute: bool, count: usize) -> Result<()> {
         println!("[ReflexCore] To run against a temporary test window: flow demo --execute");
         return Ok(());
     }
+    execute_demo(&flow)
+}
+
+fn execute_demo(flow: &Flow) -> Result<()> {
     let started = Instant::now();
     let (fixture, hwnd) = start_fixture(None, false)?;
-    execute_flow(&flow, Some((&hwnd, fixture.child.id())), Some(started.elapsed().as_micros()))
+    execute_flow(flow, Some((&hwnd, fixture.child.id())), Some(started.elapsed().as_micros()))
 }
 
 fn start_fixture(save_to: Option<&Path>, background: bool) -> Result<(FixtureProcess, String)> {
@@ -505,13 +510,101 @@ fn start_fixture_profile(save_to: Option<&Path>, background: bool, discovery: bo
     Ok((fixture, hwnd))
 }
 
-struct FixtureArtifact(PathBuf, bool);
+const QUALIFICATION_TEXT: &str = "ReflexCore qualification fixture v1";
+
+pub(crate) fn qualify_discovery_fixture<'a>(
+    binding: &crate::skill_registry::saved_text::Binding,
+    run: &'a str,
+    matching_run: &str,
+    mismatching_run: &str,
+) -> Result<(crate::skill_registry::saved_text::Evidence<'a>, crate::skill_registry::saved_text::Evidence<'a>)> {
+    let _lock = FlowLock::acquire()?;
+    let control = "ReflexCore negative control v1";
+    Ok((discovery_trial(binding, run, matching_run, QUALIFICATION_TEXT, None)?,
+        discovery_trial(binding, run, mismatching_run, control, Some(control))?))
+}
+
+pub(crate) fn verify_admitted_fixture<'a>(
+    binding: &crate::skill_registry::saved_text::Binding,
+    run: &'a str,
+) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+    let _lock = FlowLock::acquire()?;
+    discovery_trial(binding, run, run, QUALIFICATION_TEXT, None)
+}
+
+fn discovery_trial<'a>(
+    binding: &crate::skill_registry::saved_text::Binding,
+    run: &'a str,
+    artifact_run: &str,
+    actual: &str,
+    negative_control: Option<&str>,
+) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+    task_integrity::check_cancel()?;
+    let artifact = FixtureArtifact::new(artifact_run)?;
+    let path = artifact.path();
+    let (fixture, hwnd) = start_fixture_profile(Some(&path), true, true)?;
+    let pid = fixture.child.id();
+    let mut session = crate::uia_actions::session::Session::start(
+        artifact_run, usize::from_str_radix(hwnd.trim_start_matches("0x"), 16)?, pid)?;
+    for (index, (selector, verb)) in [("ReflexCore Input", "set-value"), ("Apply", "invoke")]
+        .into_iter().enumerate()
+    {
+        task_integrity::check_cancel()?;
+        crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+        let mut args = vec![format!("--hwnd={hwnd}"), format!("--name={selector}"),
+            format!("--action={verb}"), "--execute".into(), "--timeout-ms=1500".into()];
+        if index == 0 { args.push(format!("--value={actual}")); }
+        let reply = crate::uia_actions::dispatch(&args, artifact_run, index + 1, Some(pid), false, Some(&mut session))?;
+        match reply["status"].as_str() {
+            Some("issued") => (),
+            Some("cancelled") => return Err(Fault::Cancelled.into()),
+            _ => return Err(Fault::EffectUnknown.into()),
+        }
+    }
+    crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+    Ok(binding.qualification_readback(run, artifact_run, QUALIFICATION_TEXT, negative_control)?)
+}
+
+enum FixtureCleanup {
+    ByPath,
+    Preserve,
+    Witnessed {
+        directory: crate::local_files::Directory,
+        source: Option<crate::local_files::FileIdentity>,
+    },
+}
+
+struct FixtureArtifact(PathBuf, FixtureCleanup);
 
 impl FixtureArtifact {
     fn new(run: &str) -> Result<Self> {
         let dir = crate::skill_registry::saved_text::winforms_folder(run)?;
         fs::create_dir(&dir)?;
-        Ok(Self(dir, false))
+        Ok(Self(dir, FixtureCleanup::ByPath))
+    }
+
+    fn new_witnessed(run: &str, parent: crate::local_files::Directory) -> Result<Self> {
+        let path = crate::skill_registry::saved_text::winforms_folder(run)?;
+        let name = path.file_name().and_then(std::ffi::OsStr::to_str)
+            .ok_or("Owned fixture directory name is invalid")?;
+        let directory = parent.create_child(name)?;
+        Ok(Self(directory.path.clone(), FixtureCleanup::Witnessed { directory, source: None }))
+    }
+
+    fn finish_setup(&mut self) -> Result<()> {
+        let FixtureCleanup::Witnessed { directory, .. } = &mut self.1 else {
+            return Err("Missing witnessed fixture directory".into());
+        };
+        directory.finish_child_setup()?;
+        Ok(())
+    }
+
+    fn record_source(&mut self, file: &std::fs::File) -> Result<()> {
+        let FixtureCleanup::Witnessed { source, .. } = &mut self.1 else {
+            return Err("Missing witnessed fixture directory".into());
+        };
+        *source = Some(crate::local_files::file_identity(file)?);
+        Ok(())
     }
 
     fn path(&self) -> PathBuf {
@@ -521,9 +614,22 @@ impl FixtureArtifact {
 
 impl Drop for FixtureArtifact {
     fn drop(&mut self) {
-        if self.1 { return; } // A composed Goal retains its original synthetic document.
-        let _ = fs::remove_file(self.path());
-        let _ = fs::remove_dir(&self.0);
+        let path = self.path();
+        match &mut self.1 {
+            FixtureCleanup::ByPath => {
+                let _ = fs::remove_file(path);
+                let _ = fs::remove_dir(&self.0);
+            }
+            FixtureCleanup::Preserve => {}
+            FixtureCleanup::Witnessed { directory, source } => {
+                if source.is_some_and(|identity| {
+                    crate::local_files::remove_witnessed_file(&path, identity).is_err()
+                }) {
+                    return;
+                }
+                let _ = directory.remove_created_child();
+            }
+        }
     }
 }
 
@@ -587,7 +693,9 @@ pub(crate) fn verified_demo<'a>(background: bool, run: &'a str, composition: Opt
     let _lock = FlowLock::acquire()?;
     if let Some(plan)=composition {plan.check_editor()?;}
     let mut artifact = FixtureArtifact::new(run)?;
-    artifact.1 = composition.is_some();
+    if composition.is_some() {
+        artifact.1 = FixtureCleanup::Preserve;
+    }
     let path = artifact.path();
     let (fixture, hwnd) = start_fixture(Some(&path), background)?;
     let owned = (&*hwnd, fixture.child.id());
@@ -723,15 +831,10 @@ impl GoalWindow {
         fixture_value_matches(reply)
     }
 
-    pub(crate) fn run_flow(&self, path: &str) -> Result<()> {
-        let mut text = String::new();
-        fs::File::open(path)?.take(2 * 1024 * 1024 + 1).read_to_string(&mut text)?;
-        if text.len() > 2 * 1024 * 1024 { return Err("Flow exceeds 2 MiB".into()); }
-        let flow = parse_flow(&text)?;
-        if flow.window != self.title || flow.steps.iter().any(|step| step.window.is_some() || step.path.is_some()) {
-            return Err("Guarded flows require one window and named selectors".into());
-        }
-        execute_scoped_flow(&flow, Some((&self.hwnd, self.pid)), false, None)
+    pub(crate) fn run_flow(&self, input: &Prepared) -> Result<()> {
+        let flow = &input.flow;
+        input.check_window(&self.title)?;
+        execute_scoped_flow(flow, Some((&self.hwnd, self.pid)), false, None)
     }
 }
 
@@ -757,7 +860,7 @@ pub fn run(args: &[String]) -> Result<()> {
             if command == "validate" && execute {
                 return Err("Validation is read-only; omit --execute".into());
             }
-            let flow = parse_flow(&fs::read_to_string(path)?)?;
+            let flow = parse_flow(&read_manifest(Path::new(path))?)?;
             println!("[ReflexCore] Valid flow: {} steps", flow.steps.len());
             if command == "validate" || !execute {
                 println!("[ReflexCore] Preview only. To perform actions: flow run <file> --execute");
@@ -780,6 +883,25 @@ mod tests {
             |_, _| Ok(false), |count| { *count += 1; Ok(()) }).unwrap_err();
         assert!(matches!(error.downcast_ref::<Fault>(), Some(Fault::PreconditionFailed)));
         assert_eq!(dispatches, 0);
+    }
+
+    #[test]
+    fn report_failure_does_not_change_action_outcome() {
+        let unavailable = || -> Result<()> {
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into())
+        };
+        for fault in [
+            Fault::EffectUnknown, Fault::CancelledUnknown, Fault::Cancelled,
+            Fault::PreconditionFailed, Fault::VerificationFailed, Fault::FocusLost, Fault::Infrastructure,
+        ] {
+            for saved in [Ok(()), unavailable()] {
+                let error = finish_report(Some(fault), saved).unwrap_err();
+                assert_eq!(error.downcast_ref::<Fault>().map(|f| f.code()), Some(fault.code()));
+            }
+        }
+        let failure = finish_report(None, unavailable()).unwrap_err();
+        assert!(failure.is::<std::io::Error>());
+        assert!(finish_report(None, Ok(())).is_ok());
     }
 
     #[test]
@@ -839,6 +961,47 @@ mod tests {
         let mut confirmed = PendingEffect::None;
         confirmed.observe(0, "set-value", "verified", false);
         assert_eq!(confirmed, PendingEffect::None);
+    }
+
+    #[test]
+    fn witnessed_fixture_owns_directory_at_creation_and_cleans_only_witnessed_contents() {
+        let run = task_integrity::run_id();
+        let temp = std::env::temp_dir();
+        let artifact = FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).unwrap();
+        let original = artifact.0.clone();
+        let moved = original.with_extension("moved");
+        assert!(fs::rename(&original, &moved).is_err());
+        assert!(!moved.exists());
+        assert!(FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).is_err());
+        drop(artifact);
+        assert!(!original.exists());
+        assert!(!moved.exists());
+
+        let mut artifact = FixtureArtifact::new_witnessed(
+            &run,
+            crate::local_files::Directory::owned_parent(&temp).unwrap(),
+        ).unwrap();
+        let mut source = fs::OpenOptions::new().write(true).create_new(true)
+            .open(artifact.path()).unwrap();
+        artifact.record_source(&source).unwrap();
+        std::io::Write::write_all(&mut source, b"owned marker").unwrap();
+        drop(source);
+        artifact.finish_setup().unwrap();
+        assert!(fs::rename(&original, &moved).is_err());
+        assert_eq!(fs::read(artifact.path()).unwrap(), b"owned marker");
+        let other = original.join("independent.txt");
+        fs::write(&other, b"independent marker").unwrap();
+        drop(artifact);
+        assert!(!original.join("saved.txt").exists());
+        assert_eq!(fs::read(&other).unwrap(), b"independent marker");
+        fs::remove_file(other).unwrap();
+        fs::remove_dir(original).unwrap();
     }
 
     fn fixture() -> Flow { parse_flow(include_str!("../examples/smoke_flow.json")).unwrap() }
@@ -904,3 +1067,6 @@ mod tests {
         assert!(data.contains("set-value"));
     }
 }
+
+#[path = "world.rs"]
+pub(crate) mod world;

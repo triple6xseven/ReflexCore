@@ -49,6 +49,24 @@ handles UIA worker timeouts and crashes. A failed comparison, an unavailable
 readback and a cancelled action are separate Rust outcomes. Notepad's outer
 PowerShell task still coalesces some verifier errors into a generic task failure.
 
+## Selected object preview
+
+The Agent composer calls `handoff --preview-selection` with a single JSON field, `brief`. It returns `reflexcore.selection.preview.v1` with `unsupported` or `selection_required`. Supported requests bind an exact skill, version, tool and verifier. The existing `--preview-inspection` and `--check-folder` remain folder-only.
+
+`shelf.preview_webp_png` uses whole English and Russian phrases. The resolver accepts no paths or flags. Studio supplies one explicit Shelf transfer and the current output options. It drops a late proposal after an edit and calls the existing [Batch preview](../src/batch.rs). The `shelf_webp_png_destination_v1` contract requires a current owner, revision and item, verified source bytes and a vacant destination. Studio independently checks the exact proposed output. A preview has no write approval. The existing **Convert to PNG** action requires fresh native validation against its proof. MCP discovery supplies no Shelf authority.
+
+## Folder skill discovery
+
+The [registry](../src/skill_registry.rs) exposes a versioned semantic description for three existing folder inspections. The vocabulary and input constraints are attached to a registered operation. Examples, candidates and model text confer no permissions. The selected-folder adapter must implement the operation and its verifier.
+
+`handoff --preview-inspection` takes one JSON line containing only `brief`. It matches a complete request against the [bounded vocabulary](../src/skill_registry/semantic.rs). A unique supported match returns `selection_required` and a skill ID, version, tool and verifier. Unmatched requests return `unsupported`. Studio can still use its existing preview handlers.
+
+After explicit selection, `handoff --check-folder` requires `brief`, `folder`, `skill`, `version` and `verifier` on stdin. Keep stdin open until the result. The worker resolves the request again and requires the same contract before opening the folder. It pins the directory chain, checks direct file identities, sizes and timestamps, compares bytes for eligible duplicate candidates, and reads the inventory again. Cancellation, changed input or incomplete coverage cannot produce a verified partial result.
+
+The single-result `reflexcore.folder.inspection.v1` receipt carries `decision_source=registered_phrase`, an empty `model_requests` list, the registered binding and the verified groups. The separate model route retains `decision_source=local_model`. Neither route changes weights. This scope does not include free-form planning, permissions for writes or automatic composition.
+
+Run [the native check](../tasks/Test-FolderDiscovery.py) against the release executable and [the Studio check](../tasks/Test-StudioFolderCheck.ps1) with `-RuntimeRoot` on an interactive Windows desktop. Both create isolated files with independent expected results. The WPF check uses a pasted local path and does not automate the modal picker.
+
 ## Receipts, retained experience and other components
 
 `reflexcore.skill.evidence.v1` carries the run ID, skill ID/version, adapter
@@ -293,6 +311,8 @@ In Studio open Agent → Skill Library → Compose text. Choose an editor, desti
 
 The queue supervisor crash fixture waits for two independently verified publications and the worker sidecar, then terminates the supervisor before it can write terminal history. Two recovery passes preserve both artifacts and leave one interrupted receipt with unknown verification and no publication count. No pending or running manifest remains. This qualifies the crash interval without changing queue semantics.
 
+For approved editor compositions, [recovery readback](QUEUE.md#review-an-interrupted-composition) checks each planned copy with a complete preparation record against the original attempt, approved request, file identity and bytes. Any historical worker result, restart observation and interrupted task outcome are separate facts. None authorizes a replay. Older receipts remain readable.
+
 The six-step Notepad composition succeeded once through Studio's supervised queue in 3703 ms and once directly in 2621 ms. Both checks independently reopened the owned Notepad source and two derived copies. The earlier direct foreground refusal remains a recorded negative result. No focus retries or changes to ownership, user-input priority or consent were introduced. Opt in using tasks/Test-Handoff.ps1 -NotepadFocus or tasks/Test-TextComposition.ps1 -AllowInput -Chain -Editor notepad on the interactive desktop.
 
 The live CLI/queue comparison and the independent end-to-end manual-versus-graph baseline are documented separately in BENCHMARKS.md. The latter verified 30/30 attempts per arm under the same authority and durability checks. A second kill test stopped the supervisor after it had replaced the running manifest with the staged verified receipt, just before the atomic history move. Recovery preserved both publications, discarded uncommitted verification, and emitted one interrupted receipt. The fault injection is compiled only in the owned test fixture.
@@ -302,3 +322,185 @@ Phase C closed at `2b92bff` with successful Windows run 46078707512. The roadmap
 ### Queued Notepad Unicode regression
 
 The composition verifier consumes the exact Unicode fixture produced by the editor. A source encoding regression had changed the expected text and caused a valid edit and save to fail independent verification. The fix preserves strict ordinal equality and the existing Windows foreground policy. Use the queued Notepad and MCP composition fixtures described in [integration](INTEGRATION.md) to check the source and each derived file.
+
+## Phase D independent effect qualification
+
+Run the release binary from the project root on an unlocked Windows desktop.
+Pipe the descriptor to `learning discover`, then pipe that command's JSON
+candidate to `learning qualify`. Qualification accepts at most 4,096 bytes
+and checks the entire candidate contract against the current registry before
+opening any fixture. The registry determines the adapter, operation,
+capabilities, verifier and permitted fixture. The candidate cannot supply
+paths, selectors, input text, action sequences or prior receipts.
+
+Each invocation generates one qualification run and two fresh trial IDs.
+The native UIA sessions bind to owned, non-activating WinForms processes.
+One writes the exact synthetic expected text and one writes the exact
+negative control. Independent bounded disk reads require both contents
+to match their intended cases. Missing files, unreadable files, unintended
+contents, cancellation and incompatible bindings abort the qualification.
+Temporary files and fixture processes are cleaned up when the run exits.
+
+The typed response carries the SHA-256 of the runtime's JSON serialization of
+the candidate, the fresh run and both trial IDs, verifier identity and the
+two disk-readback records. A response is emitted only after both observations
+validate in the current run. The command accepts no external evidence and
+grants no registration, permission, queue or execution authority. Discovery
+observations are descriptive and do not authenticate a candidate. The next
+admission checkpoint must use runtime-owned qualification evidence tied to
+the proposed contract and a separate explicit operator approval.
+
+On the local Windows host, `tasks/Test-SkillQualification.ps1` passed three
+consecutive paired trials using CPU-only execution. Wall time was
+1,617–1,759 ms, root CPU time was 15.6–93.8 ms, and sampled root private
+memory was 1,515,520–1,609,728 bytes. Root process metrics exclude the UIA
+worker and WinForms child, and these runs do not characterize tail latency.
+Run `tasks/Test-SkillDiscovery.ps1` for the existing unattended descriptor
+regressions.
+
+## Phase D controlled admission
+
+The bounded catalog slot is `document-preview.saved-text`. It associates
+the existing `artifact.verify_saved_text` operation with the owned
+WinForms document preview fixture. Built-in operations and editor bindings
+retain their identities. The slot does not accept external code, artifacts,
+paths, selectors, adapter names or arbitrary capabilities.
+
+From a qualified runtime root on an interactive Windows desktop, run:
+
+```powershell
+.	arget
+elease
+eflexcore.exe learning admission review
+.	arget
+elease
+eflexcore.exe learning admission inspect
+.	arget
+elease
+eflexcore.exe learning admission reuse
+.	arget
+elease
+eflexcore.exe learning admission revoke
+```
+
+Review discovers the fixture, validates the typed contract and runs the
+matching and negative control probes. The runtime retains pending evidence
+in the same process. It prints the immutable proposal, exact contract,
+candidate and proposal fingerprints, versions, capabilities, verifier,
+compatibility identity and both readback records. Enter the displayed
+`approve <fingerprint>` or `reject <fingerprint>` in that console. The
+decision window is 180 seconds. Closing the review discards the proposal.
+A JSON receipt or a hash supplied through redirected input conveys no
+authority. Studio's Skill Flow workspace surfaces the persisted decision
+and trial evidence. Pending review and decision take place in the console.
+
+The single slot stores its latest terminal decision in
+`data/skill-admission.sqlite3`. SQLite uses an immediate transaction and
+full synchronous durability. An approval compares the prior record inside
+the transaction before committing. The schema, file type, payload size and
+proposal are checked on read. Reopening a writable operator command can
+recover a hot journal. The legacy registry continues to load if inspection
+of the optional slot fails. A changed contract is incompatible and a changed
+effect-implementation identity is stale. Neither permits reuse. Revocation
+preserves the decision record and disables the slot. A subsequent review
+starts a fresh discovery and qualification.
+
+Reuse requires separate confirmation of the admitted proposal and a fresh
+run ID. It opens only the same synthetic fixture and independently reopens
+its bounded output. Admission does not authorize queue submissions, normal
+application automation, capability expansion or foreground input. The
+runtime assumes custody of its installation, console and database by the
+operator account. Someone who controls that account, its process, files or
+local administration can alter those inputs or impersonate the operator.
+Fingerprints bind identity and detect inconsistent state within that trust
+boundary.
+
+## Phase E skill experience
+
+The first compatible experience producer is independently verified reuse of
+the admitted `document-preview.saved-text` binding. Review, discovery,
+qualification and rejected permission checks produce no reuse statistics.
+A terminal report can only finalize the fresh row the runtime opened after
+the Phase D authorization. There is no receipt import or approval path
+through the experience table, Studio or MCP.
+
+The comparison uses the registry skill and version, binding and adapter
+version, capability and verifier contracts, and a fingerprint of the
+fixture, native effect and ownership code. The environment records Windows
+version and build, process architecture, the owned WinForms fixture
+profile, and whether its local NTFS scratch volume is the system volume.
+An unknown environment or a mismatch is history only. Another environment
+or an incompatible implementation requires fresh verification before that
+scope accrues experience. A stale Phase D proposal or changed binding
+requires revocation and fresh review and qualification under Phase D. A
+different known scratch-volume class alone partitions the history and only
+accrues new samples after separately permitted, independently checked reuse.
+The report shows per-scope counts and why history
+was excluded. Registry order, planning cost and documentation are outside
+the comparison. The executable SHA-256 and optional build-declared source
+commit are provenance fields, not compatibility keys. A source commit is
+available when the release build supplies `REFLEXCORE_SOURCE_COMMIT` or
+`GITHUB_SHA`. Missing build provenance stays unknown.
+
+The existing `data/private/goal-memory-v1.sqlite3` gains one versioned
+table. Its additive initialization and terminal updates are transactional.
+At most 256 attempts are retained, with at most 12 individual observations
+returned by `learning memory`. Running attempts are pending with unknown
+effect. A new permitted reuse or the explicit local
+`learning memory recover` command acquires the existing admission
+transaction before marking abandoned attempts interrupted. A late
+delivery cannot overwrite a terminal attempt or recreate an evicted one.
+A cancellation or an unverified effect cannot count as a match. A mismatch
+means the trusted bounded disk verifier rejected the artifact. A process
+exit before terminal commit preserves only the pending attempt, even if
+the fixture saved its synthetic output.
+
+Old routes, motion and game results remain available under their original
+contracts. They lack the full admitted binding and environment identity
+required for migration into verified experience. The table does not
+rewrite or delete those records. Reverting the runtime leaves the new table
+dormant. For a database rollback, stop its writers and use a consistent
+SQLite backup from before upgrade; restoring a whole database also rolls
+back newer legacy rows. Keep rollback and admissions as separate decisions.
+An operator or administrator able to rewrite the private database can
+change historical statistics. Those records never authorize reuse.
+
+`learning memory` prints current scope, compatible terminal counts, pending
+recovery, history exclusions and run provenance. The existing registry
+inspection and Studio Skill Flow show the bounded aggregate without local
+identifiers. These counts describe the retained fixture attempts only.
+
+## Phase F declarative Skill SDK
+
+A local bundle is read-only input to validation. Its typed ports, exact
+capabilities, compatibility contract and dependency graph must match the
+supported SDK schema and a trusted native profile. The two profiles are a
+matching owned fixture probe and a matching probe with an independent
+negative control. Bundles supply no paths to output artifacts, selectors,
+scripts or executable code.
+
+The Phase D state machine and SQLite admission lock are reused. The proposal
+binds the exact resolved package and transitive dependency fingerprints to
+fresh in-process qualification. The admitted slot is separate from built-in
+operations and the original fixture slot. A changed dependency or profile
+cannot use the previous admission. Each run requires the exact bundle and
+new authorization, and uses a fresh independent verifier. Revocation is
+available with the bundle offline. Recovery retains observations without
+granting approval.
+
+The normal Phase E store records SDK experience with the resolved contract
+and existing binding, implementation, verifier and known environment
+identity. The declared provenance is retained for review. Git commit hashes
+that describe the running executable are captured separately from effect
+implementation identity. Use the [developer guide](SKILL-SDK.md) for schema,
+example packages, CLI, isolation and rollback.
+
+### Read-only adapter evidence
+
+An isolated Windows run verified a real WinForms save through
+`artifact.verify_saved_text@1`. The Notepad adapter reopened an independently
+prepared UTF-16 fixture under the same registered skill and verifier versions.
+The incompatible Notepad background binding was refused. The real Notepad
+editor attempt stopped at the foreground guard, so this run does not qualify
+live saving through that editor. No experience was promoted. The geometry
+refresh fixture still has one captured desktop adapter.
