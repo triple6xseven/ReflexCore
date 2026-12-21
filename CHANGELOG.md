@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **Strategy Games** keeps damage progress observed during a reserve deployment and tracks cover separately from moving spell targets in the private Game X lab.
 - **Strategy Games** can send the first hero behind the advancing wave before healing in the private Game X lab. When the entry is busy, it checks again after the healing decision.
 
 - **Strategy Games** can compare the health bars of several deployed heroes in one frame. In the private Game X lab, Live view reports ability presses and how many cards visibly dimmed afterward.

@@ -635,6 +635,7 @@ impl Survey {
                 .advance
                 .as_mut()
                 .map_or([0; 6], |a| a.observe(px, source.stamp));
+            let screened = self.advance.as_ref().map_or(0, |a| a.screened);
             let lanes = self.advance.as_ref().map_or([[0; 6]; 3], |a| a.lanes());
             let alternate = self.advance.as_ref().map_or(0, |a| a.alternate(front[0]));
             let heal = self.advance.as_ref().map_or(0, |a| a.healing());
@@ -647,7 +648,7 @@ impl Survey {
             };
             let effect = self.effect.observe(badge, step == 4);
             return Some(format!(
-                r#"{{{base},"change":{shifts:?},"effect":{effect},"shortcut":{shortcut},"front":{front:?},"lanes":{lanes:?},"heal":{heal},"alternate":{alternate}}}"#
+                r#"{{{base},"change":{shifts:?},"effect":{effect},"shortcut":{shortcut},"front":{front:?},"screened":{screened},"lanes":{lanes:?},"heal":{heal},"alternate":{alternate}}}"#
             ));
         }
         if !matches!(step, 1 | 2) {

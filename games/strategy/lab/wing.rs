@@ -936,6 +936,7 @@ pub(super) struct Advance {
     landings: [[u16; 2]; 3],
     active: [Option<Front>; 3],
     cover: [Option<(usize, u16)>; 3],
+    pub(super) screened: u16,
     tracks: [cast::Track; 3],
     casts: [[u16; 6]; 3],
     bars: [ability::Guard; 4],
@@ -957,6 +958,7 @@ impl Advance {
             }),
             active: [None; 3],
             cover: [None; 3],
+            screened: 0,
             tracks: [cast::Track::default(); 3],
             casts: [[0; 6]; 3],
             bars: std::array::from_fn(|_| ability::Guard::default()),
@@ -1000,6 +1002,8 @@ impl Advance {
     pub(super) fn observe(&mut self, px: &[u8], stamp: u64) -> [u16; 6] {
         let reset = stamp <= self.last || stamp - self.last > 4_500_000;
         self.last = stamp;
+        let mut best = (0, false);
+        let mut screened = 0;
         for (lane, bands) in self.bands.iter_mut().enumerate() {
             let previous = if reset { None } else { self.active[lane] };
             let mut levels = [0; STRIP.len()];
@@ -1018,16 +1022,28 @@ impl Advance {
                     }
                 }),
             );
-            self.cover[lane] = vanguard::screen(
-                &levels,
-                bands[4].signal[3],
+            let prior = if reset { None } else { self.cover[lane] };
+            let edge = &bands[4].signal;
+            self.cover[lane] = vanguard::screen(&levels, edge[3], self.radius != 0, prior);
+            // Spell coverage can alternate between clusters. A hero needs
+            // the same sheltered approach across observations instead.
+            if let Some(strength) = vanguard::backing(
+                prior,
+                self.cover[lane],
+                edge[2].max(edge[3]),
                 self.radius != 0,
-                if reset { None } else { self.cover[lane] },
-            );
+            ) {
+                let key = (strength, self.screened == lane as u16 + 1);
+                if key > best {
+                    best = key;
+                    screened = lane as u16 + 1;
+                }
+            }
             let spot = self.active[lane]
                 .and_then(|f| bands.iter().find(|b| b.center == f.center).map(|b| b.spot));
             self.tracks[lane].observe(spot, stamp);
         }
+        self.screened = screened;
         let (casts, [boost, heal]) = cast::targets(&self.active, &self.tracks, self.radius);
         self.casts = casts;
         self.healing = heal;

@@ -505,6 +505,50 @@ try {
             try {Send-Vanguard $push 6;throw 'Repeated hero'}
             catch {if ($_.Exception.Message -cne 'Unbound hero') {throw}}
         }
+        # A confirmed meter rise may precede the last stock read. Hold
+        # the two clocks apart and alternate the best spell target.
+        & {
+            $battle=$battle.Clone()
+            $report=$report.Clone()
+            $battle.clock=@{ElapsedMilliseconds=33575}
+            $battle.reserveStart=@{damage=9;at=31745;seq=10}
+            $battle.damage=12
+            $battle.meterFrame=11
+            $battle.sameMeter=$true
+            $report.seq=12
+            function Observe-VillageDamage {
+                if($report.seq -eq 14){$battle.meterFrame=14}
+            }
+            $block='ok'
+            function Read-Survey([int]$step) {
+                if($step -ne 3 -or $report.seq -gt 15){throw 'Lost reserve progress'}
+                $battle.clock.ElapsedMilliseconds+=120
+                $lane=1+$report.seq%2
+                $cover=switch($block){
+                    'swap' {$lane}
+                    'missing' {0}
+                    'outside' {3}
+                    'type' {'2'}
+                    default {2}
+                }
+                return @{seq=$report.seq;front=@($lane,42,335,184,340,185);screened=$cover;alternate=3-$lane}
+            }
+            $p=Read-PushWindow
+            if($battle.reserveStart -or $p.kind -ne 1 -or $p.lane -ne 2 -or $report.seq -ne 14){throw 'Wrong cover behind the reserve'}
+            foreach($block in 'gap','future','no-update','weak','swap','missing','outside','type'){
+                $battle.clock.ElapsedMilliseconds=33575
+                $battle.reserveStart=@{damage=9;at=31745;seq=10}
+                $battle.meterFrame=11
+                $battle.sameMeter=$true
+                $report.seq=12
+                if($block -eq 'gap'){$battle.reserveStart.at=20000}
+                if($block -eq 'future'){$battle.reserveStart.seq=13}
+                if($block -eq 'no-update'){$battle.sameMeter=$false}
+                if($block -eq 'weak'){$battle.reserveStart.damage=12}
+                try { $null=Read-PushWindow;throw "Stale opening for $block" }
+                catch { if($_.Exception.Message -cne 'Lost reserve progress'){throw} }
+            }
+        }
         # A rising approach can win the race with healing. Probe failure
         # never sends a key. Health and identity vetoes survive the spell.
         & {

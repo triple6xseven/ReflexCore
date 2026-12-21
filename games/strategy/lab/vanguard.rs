@@ -368,6 +368,30 @@ pub(super) fn screen(
     Some((k, levels[k]))
 }
 
+// A spell can follow activity near the core. For a hero, rank only
+// persistent middle bands, by the weaker of the two margins over the
+// boundary. The owner still verifies cover before and after selection.
+pub(super) fn backing(
+    before: Option<(usize, u16)>,
+    now: Option<(usize, u16)>,
+    edge: u16,
+    measured: bool,
+) -> Option<u16> {
+    let (a, old) = before?;
+    let (b, new) = now?;
+    let (depth, side) = STRIP[b];
+    let level = old.min(new);
+    if !matches!(STRIP[a].0, 34 | 56)
+        || !matches!(depth, 34 | 56)
+        || depth < STRIP[a].0
+        || side != STRIP[a].1
+        || compare(depth, level, edge, measured) != Advice::Follow
+    {
+        return None;
+    }
+    Some(level - edge)
+}
+
 impl Advance {
     // Preselection and placement need cover between the entry and the core.
     // Keep a still-supported band even when a brighter fight moves elsewhere.
@@ -731,6 +755,19 @@ mod tests {
     }
 
     #[test]
+    fn coverage_requires_two_quiet_matches_on_the_same_side() {
+        let start = Some((1, 38));
+        let next = Some((2, 34));
+        assert_eq!(backing(start, next, 10, false), Some(24));
+        assert_eq!(backing(start, next, 11, false), None);
+        assert_eq!(backing(start, next, 11, true), Some(23));
+        assert_eq!(backing(start, next, 12, true), None);
+        assert_eq!(backing(next, start, 0, true), None);
+        assert_eq!(backing(start, Some((9, 64)), 0, true), None);
+        assert_eq!(backing(None, next, 0, true), None);
+    }
+
+    #[test]
     fn a_flash_can_veto_but_cannot_authorize_a_release() {
         let mut px = vec![0; super::super::super::BYTES];
         let mut a = Advance::new(
@@ -762,10 +799,12 @@ mod tests {
             }
             if i == 3 {
                 assert_eq!(a.corridors(&a.approaches(true)), [[4, 34, 1]]);
+                assert_eq!(a.screened, 1);
                 assert_eq!(a.cleanup(0), Some([1, 34, 1]));
                 assert_eq!(a.cleanup(4), Some([0; 3]));
             }
         }
+        assert_eq!(a.screened, 0);
         assert_eq!(a.corridors(&a.approaches(true)), [[1, 34, 1]]);
         assert_eq!(a.cleanup(1), Some([0; 3]));
         a.observe(&px, 10_000_000);
