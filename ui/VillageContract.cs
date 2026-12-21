@@ -15,7 +15,7 @@ internal sealed class VillageContract
     bool searching, ready, revised, watching, final;
     bool reconnecting, resumed;
     int air, reported, pulses;
-    int tracking, nextHero, shortcuts, lastSwitch = -1;
+    int tracking, nextHero, lastSwitch = -1;
     int vanguardLane, followLane, finishMode;
     bool assessed, canRedirect;
     int abilityLane;
@@ -47,6 +47,38 @@ internal sealed class VillageContract
 
     // History replays both routes. A live owner accepts only its requested route.
     internal VillageContract(GameXAction? request = null) => this.request = request;
+
+    // Roles 1..6 are lead, escort, cleanup, boost, heal and hero. An old
+    // controller can only report the first three matching number keys.
+    readonly int[] keyByRole = new int[6];
+    internal static string KeyName(int key) => key <= 3 ? key.ToString() : ((char)key).ToString();
+
+    bool ConfirmSelection(int[] v)
+    {
+        if (v.Length is not (1 or 2) || v[0] is < 1 or > 6) return false;
+        int role = v[0], key = v[v.Length - 1];
+        if (v.Length == 1 && role > 3 || v.Length == 2 && role == key && role <= 3) return false;
+        if (key is not (>= 1 and <= 3) &&
+            (key is < 'A' or > 'Z' || "QWERASDFGH".IndexOf((char)key) < 0)) return false;
+        int prior = keyByRole[role - 1];
+        if (prior != 0 ? prior != key || role != 1 : keyByRole.Contains(key)) return false;
+        int bit = 1 << (role - 1);
+        if (role <= 5 && ((air & bit) == 0 || (reported & bit) != 0)) return false;
+        bool valid = role switch
+        {
+            1 => spent < stock && spent != lastSwitch,
+            2 => spent < stock,
+            3 => assessed && spent == stock && vanguardLane == 0,
+            4 => !assessed,
+            5 => assessed && spent == stock && (reported & 4) == 0,
+            6 => vanguardLane > 0 && (reported & 16) != 0 && (reported & 4) == 0,
+            _ => false
+        };
+        if (!valid) return false;
+        if (role == 1) lastSwitch = spent;
+        keyByRole[role - 1] = key;
+        return true;
+    }
 
     internal GameXUpdate Read(string kind, int[] v)
     {
@@ -143,13 +175,12 @@ internal sealed class VillageContract
             // Live card selection only. No stock or plan change until
             // the normal deployment / charge readback arrives.
             case "shortcut" when request != null && ready && !watching && air != 0 &&
-                spent > 0 && changes == 0 && Args(3) && v[0] > 0 &&
-                (v[0] == 1 ? spent < stock && spent != lastSwitch :
-                    (shortcuts & (1 << v[0])) == 0 && (reported & (1 << (v[0]-1))) == 0 &&
-                    (v[0] == 2 ? spent < stock : assessed && spent == stock && vanguardLane == 0)):
-                if (v[0] == 1) lastSwitch = spent;
-                shortcuts |= 1 << v[0];
-                return Event($"Key {v[0]} · Selection confirmed");
+                spent > 0 && changes == 0 && ConfirmSelection(v):
+                string card = v[0] switch
+                {
+                    1 => "Lead", 2 => "Balloons", 3 => "Archers", 4 => "Rage", 5 => "Heal", _ => "Hero"
+                };
+                return Event($"Key {KeyName(v[v.Length - 1])} · {card} selected");
             case "tracking" when request != null && ready && !watching && spent > 0 && changes == 0 &&
                 Args(4) && v[0] >= 3 && (air & (1 << v[0])) != 0 && ((tracking | reported) & (1 << v[0])) == 0:
                 tracking |= 1 << v[0];

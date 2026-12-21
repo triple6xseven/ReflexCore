@@ -25,15 +25,15 @@ internal sealed class VillageRecord
     string heroNote = "";
     string abilityNote = "";
     string finishNote = "";
-    // Only the three confirmed shortcuts are kept with this live attempt.
+    // Only confirmed, on-card shortcuts are kept with this live attempt.
     // No raw input, timestamps or keyboard data enter the saved history.
-    readonly int[] selections = new int[3];
+    readonly int[] selections = new int[6], keyCodes = new int[6];
 
     string Switches => string.Join(" · ", selections.Select((n, i) => n switch
     {
         0 => "",
-        1 => $"Key {i + 1}",
-        _ => $"Key {i + 1} ×{n}"
+        1 => $"Key {VillageContract.KeyName(keyCodes[i])}",
+        _ => $"Key {VillageContract.KeyName(keyCodes[i])} ×{n}"
     }).Where(key => key.Length != 0));
 
     internal string SupportStatus
@@ -85,7 +85,9 @@ internal sealed class VillageRecord
         if (update.Kind is "phase" or "pulse" or "push" or "tracking") return;
         if (update.Kind == "shortcut")
         {
-            selections[update.Numbers[0] - 1]++;
+            int slot = update.Numbers[0] - 1;
+            keyCodes[slot] = update.Numbers[update.Numbers.Length - 1];
+            selections[slot]++;
             return;
         }
         if (update.Kind == "guard")

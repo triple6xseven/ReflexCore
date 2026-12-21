@@ -205,7 +205,8 @@ public sealed partial class StudioWindow
             {
                 var fps = caps[cap.SelectedIndex];
                 capture = new VisionPreview(projectRoot, selected, fps, widths[scale.SelectedIndex],
-                    frameLifetimeMilliseconds, Dispatcher, PresentLatest, (data, pixels) => detector?.Submit(data, pixels));
+                    frameLifetimeMilliseconds, Dispatcher, PresentLatest, (data, pixels) => detector?.Submit(data, pixels),
+                    CaptureLight);
                 ResetDetector();
                 state.Text = "Starting " + capture.Session.Backend + " for " + selected.Label + ".";
             }

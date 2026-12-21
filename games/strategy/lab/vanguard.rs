@@ -57,7 +57,7 @@ enum Hold {
     Ambiguous,
 }
 
-fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card), Hold> {
+fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card, u8), Hold> {
     let mut anchors = group.iter().enumerate().filter(|(_, s)| crest(&s.face));
     let (hero, slot) = anchors.next().ok_or(Hold::Ambiguous)?;
     if anchors.next().is_some() {
@@ -113,7 +113,12 @@ fn read(px: &[u8], group: &[Slot; 4]) -> Result<(Stance, Card), Hold> {
             });
         }
     }
-    Ok(result)
+    let key = if result.0 == Stance::Ready {
+        slot.shortcut(px)
+    } else {
+        0
+    };
+    Ok((result.0, result.1, key))
 }
 
 // Re-sample the original card at the offset that best preserves its
@@ -308,14 +313,14 @@ impl Advance {
 
 impl Deck {
     pub(in super::super) fn vanguard(&self, seq: u64, px: &[u8], advance: &mut Advance) -> String {
-        let (state, c, issue) = match self
+        let (state, c, shortcut, issue) = match self
             .heroes
             .as_ref()
             .ok_or(Hold::Ambiguous)
             .and_then(|g| read(px, g))
         {
-            Ok((state, c)) => (state, c, 0),
-            Err(issue) => (Stance::Unclear, Card::default(), issue as u8),
+            Ok((state, c, key)) => (state, c, key, 0),
+            Err(issue) => (Stance::Unclear, Card::default(), 0, issue as u8),
         };
         let health = advance
             .bar
@@ -324,7 +329,7 @@ impl Deck {
         let corridors = advance.corridors(&routes);
         let alternate = relief(&routes, advance.radius != 0);
         format!(
-            r#"{{"seq":{seq},"stance":{},"issue":{issue},"x":{},"y":{},"alternate":{alternate},"health":{health:?},"corridors":{corridors:?}}}"#,
+            r#"{{"seq":{seq},"stance":{},"issue":{issue},"shortcut":{shortcut},"x":{},"y":{},"alternate":{alternate},"health":{health:?},"corridors":{corridors:?}}}"#,
             state as u8,
             c.x,
             c.bottom.saturating_sub(c.width / 2),

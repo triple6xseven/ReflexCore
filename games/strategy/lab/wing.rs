@@ -106,42 +106,69 @@ pub(super) fn roster(px: &[u8]) -> u8 {
     flags
 }
 
-// The numeric shortcuts are optional. Match the small lower-right legend,
-// independently of the portrait and stock label. Ignore uncertain or dim ink.
+// Required and permitted white strokes in the visible lower-right key label.
+// Values are row masks, least significant bit on the left. Stroke widths
+// vary with pixel alignment. Any other pattern keeps pointer selection.
+#[rustfmt::skip]
+const LETTERS: [(u8, [u8; 8], [u8; 8]); 10] = [
+    (b'Q', [126, 231, 227, 227, 251, 127, 126, 126], [127, 247, 243, 243, 251, 127, 126, 126]),
+    (b'W', [193, 219, 219, 127, 119, 119, 0, 0], [217, 219, 251, 127, 119, 119, 2, 2]),
+    (b'E', [63, 7, 7, 63, 7, 63, 63, 63], [63, 15, 63, 63, 15, 63, 63, 63]),
+    (b'R', [63, 51, 51, 63, 31, 59, 51, 51], [63, 51, 51, 63, 31, 59, 51, 51]),
+    (b'A', [62, 62, 54, 118, 127, 127, 99, 99], [62, 62, 118, 118, 127, 127, 99, 99]),
+    (b'S', [31, 3, 3, 31, 24, 28, 7, 7], [63, 7, 7, 63, 60, 62, 15, 15]),
+    (b'D', [127, 243, 195, 195, 243, 127, 127, 127], [127, 243, 227, 243, 243, 127, 127, 127]),
+    (b'F', [31, 3, 3, 15, 3, 3, 3, 3], [31, 3, 3, 15, 3, 3, 3, 3]),
+    (b'G', [30, 7, 3, 123, 115, 127, 124, 124], [62, 7, 3, 123, 115, 127, 126, 126]),
+    (b'H', [99, 99, 127, 127, 99, 99, 99, 99], [115, 115, 127, 127, 115, 115, 115, 115]),
+];
+
 fn legend(px: &[u8], c: Card) -> u8 {
-    if !(36..=44).contains(&c.width) || c.x + 26 >= W {
+    if !(36..=44).contains(&c.width) || c.x + 27 >= W {
         return 0;
     }
     let read = |cut: u8| {
-        let white = |x: usize, y: usize| pixel(px, x, y).iter().all(|v| *v >= cut);
+        let bands: [u16; 8] = std::array::from_fn(|j| {
+            (0..16).fold(0, |row, i| {
+                let on = pixel(px, c.x + 11 + i, 527 + j)
+                    .into_iter()
+                    .all(|v| v >= cut);
+                row | (u16::from(on) << i)
+            })
+        });
         let mut found = 0;
-        for x in c.x + 11..=c.x + 17 {
-            let at = |i: usize, j: usize| white(x + i, 527 + j);
+        for offset in 0..=8 {
+            let rows = bands.map(|r| (r >> offset) as u8);
+            let at = |i: u8, j: usize| rows[j] & (1u8 << i) != 0;
             let stem = (1..=7).all(|y| at(1, y) && !at(3, y))
                 && (2..=6).all(|y| !at(0, y) && at(2, y))
                 && at(0, 1);
-            let flat = |y: usize| (0..5).filter(|&i| at(i, y)).count() >= 5;
+            let flat = |y: usize| rows[y] & 31 == 31;
             let turn = flat(0) && !at(0, 1) && !at(1, 1) && at(4, 1) && at(3, 3);
             let two = turn && at(0, 4) && !at(4, 4) && flat(6) && flat(7);
             let three =
                 turn && !at(0, 4) && !at(1, 4) && at(4, 4) && at(0, 6) && at(1, 6) && !at(4, 7);
-            let digit = match (stem, two, three) {
-                (true, false, false) => 1,
-                (false, true, false) => 2,
-                (false, false, true) => 3,
-                (false, false, false) => continue,
-                _ => return 0,
-            };
-            if found != 0 && found != digit {
-                return 0;
+            let letters = LETTERS.iter().filter_map(|(key, low, high)| {
+                (0..8)
+                    .all(|i| rows[i] & low[i] == low[i] && rows[i] & !high[i] == 0)
+                    .then_some(*key)
+            });
+            for key in [stem.then_some(1), two.then_some(2), three.then_some(3)]
+                .into_iter()
+                .flatten()
+                .chain(letters)
+            {
+                if found != 0 && found != key {
+                    return 0;
+                }
+                found = key;
             }
-            found = digit;
         }
         found
     };
-    let digit = read(184);
-    if digit != 0 && digit == read(172) {
-        digit
+    let key = read(184);
+    if key != 0 && key == read(172) {
+        key
     } else {
         0
     }
@@ -172,11 +199,60 @@ fn shortcuts_need_a_clear_lower_legend() {
     }
 }
 
+#[test]
+fn shortcuts_follow_the_visible_label_and_fail_closed_when_it_changes() {
+    let c = cell(236, 44);
+    let mut px = vec![0; super::BYTES];
+    let write = |p: &mut [u8], x: usize, rows: [u8; 8]| {
+        for (dy, row) in rows.into_iter().enumerate() {
+            for dx in 0..8 {
+                let i = 4 * (W * (527 + dy) + x + dx);
+                p[i..i + 3].fill(if row & (1 << dx) != 0 { 241 } else { 0 });
+            }
+        }
+    };
+    for &(key, first, last) in &LETTERS {
+        write(&mut px, c.x + 12, first);
+        let old = Slot::bind(&px, c);
+        assert_eq!(old.shortcut(&px), key);
+        write(&mut px, c.x + 12, last);
+        assert_eq!(old.shortcut(&px), key);
+        write(&mut px, c.x + 12, [0; 8]);
+        assert_eq!(old.shortcut(&px), 0);
+    }
+    write(&mut px, c.x + 11, [193, 219, 219, 127, 119, 119, 0, 0]);
+    let first = Slot::bind(&px, c);
+    assert_eq!(first.key, b'W');
+    write(&mut px, c.x + 11, [63, 7, 7, 63, 56, 60, 15, 15]);
+    let other = Slot::bind(&px, c);
+    assert_eq!(first.shortcut(&px), 0);
+    assert_eq!(other.shortcut(&px), b'S');
+    let deck = |air| Deck {
+        air: Some(air),
+        ..Deck::default()
+    };
+    assert_eq!(deck(other).confirm(&deck(first)).lead_shortcut(&px), 0);
+    assert_eq!(deck(other).confirm(&deck(other)).lead_shortcut(&px), b'S');
+    let side = cell(c.x + 44, 44);
+    write(&mut px, side.x + 11, [63, 7, 7, 63, 56, 60, 15, 15]);
+    let mut repeated = deck(other);
+    repeated.bind_unique_keys(&px, &[c, side]);
+    assert_eq!(repeated.lead_shortcut(&px), 0);
+    let mut missing = deck(other);
+    missing.bind_unique_keys(&px, &[side]);
+    assert_eq!(missing.lead_shortcut(&px), 0);
+    let mut unique = deck(other);
+    unique.bind_unique_keys(&px, &[c]);
+    assert_eq!(unique.lead_shortcut(&px), b'S');
+    write(&mut px, c.x + 19, [63, 51, 51, 63, 31, 59, 51, 51]);
+    assert_eq!(legend(&px, c), 0);
+}
+
 #[derive(Clone, Copy)]
 struct Slot {
     origin: Card,
     face: Thumb,
-    digit: u8,
+    key: u8,
 }
 
 fn cell(sx: usize, pitch: usize) -> Card {
@@ -225,12 +301,12 @@ impl Slot {
         Self {
             origin,
             face: field_portrait(px, origin),
-            digit: legend(px, origin),
+            key: legend(px, origin),
         }
     }
-    fn shortcut(&self, px: &[u8], expected: u8) -> u8 {
-        if self.digit == expected && expected != 0 && legend(px, self.origin) == expected {
-            expected
+    fn shortcut(&self, px: &[u8]) -> u8 {
+        if self.key != 0 && legend(px, self.origin) == self.key {
+            self.key
         } else {
             0
         }
@@ -240,8 +316,8 @@ impl Slot {
             && self.origin.width.abs_diff(other.origin.width) <= 3
             && distance(&self.face, &other.face) < 59
     }
-    fn describe(&self, seq: u64, px: &[u8], finish: Option<[u16; 3]>, digit: u8) -> String {
-        let shortcut = self.shortcut(px, digit);
+    fn describe(&self, seq: u64, px: &[u8], finish: Option<[u16; 3]>) -> String {
+        let shortcut = self.shortcut(px);
         let c = self.origin;
         let live = locate(px, &self.face, c.width, Some(c));
         let selected = selection(px, c).max(selection(px, live));
@@ -463,7 +539,29 @@ impl Deck {
             }
         }
         deck.heroes = hero_strip(px, &r.rails, &deck, pitch);
+        deck.bind_unique_keys(px, &slots);
         deck
+    }
+    // Include cards this plan never plays. An inferred slot between missing
+    // rails may help identify a portrait but cannot grant keyboard input.
+    fn bind_unique_keys(&mut self, px: &[u8], slots: &[Card]) {
+        let mut labels = [0usize; 256];
+        for &card in slots {
+            let code = usize::from(legend(px, card));
+            if code != 0 {
+                labels[code] = if labels[code] == 0 { card.x } else { W };
+            }
+        }
+        for slot in self
+            .air
+            .iter_mut()
+            .chain(self.extra.iter_mut().flatten())
+            .chain(self.heroes.iter_mut().flatten())
+        {
+            if labels[usize::from(slot.key)] != slot.origin.x {
+                slot.key = 0;
+            }
+        }
     }
     pub(super) fn confirm(mut self, previous: &Self) -> Self {
         if !self
@@ -477,8 +575,8 @@ impl Deck {
             .chain(self.extra.iter_mut().zip(previous.extra))
         {
             if let (Some(a), Some(b)) = (slot.as_mut(), old) {
-                if a.digit != b.digit {
-                    a.digit = 0;
+                if a.key != b.key {
+                    a.key = 0;
                 }
             }
             if !slot.zip(old).is_some_and(|(a, b)| a.agrees(&b)) {
@@ -492,11 +590,17 @@ impl Deck {
                 .is_some_and(|(current, old)| current.iter().zip(old).all(|(a, b)| a.agrees(&b)))
         {
             self.heroes = None;
+        } else if let (Some(next), Some(old)) = (&mut self.heroes, &previous.heroes) {
+            for (a, b) in next.iter_mut().zip(old) {
+                if a.key != b.key {
+                    a.key = 0;
+                }
+            }
         }
         self
     }
     pub(super) fn lead_shortcut(&self, px: &[u8]) -> u8 {
-        self.air.map_or(0, |s| s.shortcut(px, 1))
+        self.air.map_or(0, |s| s.shortcut(px))
     }
     pub(super) fn has_heroes(&self) -> bool {
         self.heroes.is_some()
@@ -517,16 +621,12 @@ impl Deck {
         px: &[u8],
         finish: Option<[u16; 3]>,
     ) -> Option<String> {
-        Some(self.extra.get((step - FIRST) as usize)?.as_ref()?.describe(
-            seq,
-            px,
-            finish,
-            match step {
-                8 => 2,
-                9 => 3,
-                _ => 0,
-            },
-        ))
+        Some(
+            self.extra
+                .get((step - FIRST) as usize)?
+                .as_ref()?
+                .describe(seq, px, finish),
+        )
     }
 }
 

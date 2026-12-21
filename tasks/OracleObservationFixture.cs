@@ -53,6 +53,44 @@ static partial class OracleObservationFixture
         return lights.Length;
     }
 
+    // Exercise the real pointer artwork without touching the live cursor or
+    // capturing the desktop. Read back only our own transparent drawing.
+    static void CheckPointerArt()
+    {
+        var glow = typeof(StudioWindow).Assembly.GetType("ReflexCore.Studio.OracleGlow", true);
+        var paint = glow.GetMethod("PaintCursor", BindingFlags.Static | BindingFlags.NonPublic);
+        int spot = (int)glow.GetField("Spot", BindingFlags.Static | BindingFlags.NonPublic).GetRawConstantValue();
+        int side = 2 * spot;
+        byte[] Draw(Vector wake, double pulse, bool down)
+        {
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen()) paint.Invoke(null, new object[] { dc, wake, pulse, down });
+            var image = new RenderTargetBitmap(side, side, 96, 96, PixelFormats.Pbgra32);
+            image.Render(visual);
+            var pixels = new byte[4 * side * side];
+            image.CopyPixels(pixels, 4 * side, 0);
+            return pixels;
+        }
+        int Alpha(byte[] p, int dx, int dy) => p[4 * (side * (spot + dy) + spot + dx) + 3];
+        var rest = Draw(default, 0, false);
+        var move = Draw(new Vector(-22, 0), 0, false);
+        var down = Draw(default, 0, true);
+        var fade = Draw(default, .5, false);
+        Require(Alpha(rest, 0, 0) < 60 && Alpha(rest, 14, 0) > 90 &&
+            Alpha(rest, spot - 1, 0) == 0, "Missing transparent pointer halo");
+        Require(Alpha(move, -32, 0) > Alpha(move, 32, 0) + 20, "Lost pointer direction");
+        Require(Alpha(down, 11, 0) > Alpha(rest, 11, 0) + 40 &&
+            Alpha(fade, 42, 0) > Alpha(rest, 42, 0) + 40, "Missing pointer press or fading ring");
+    }
+
+    static bool Band(IntPtr source, bool pinned)
+    {
+        var surfaces = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
+            .Where(s => s.RootVisual is DrawingVisual).ToArray();
+        bool Match(IntPtr hwnd) => ((GetWindowLong(hwnd, -20) & 8) != 0) == pinned;
+        return Match(source) && surfaces.Length is 4 or 5 && surfaces.All(s => Match(s.Handle));
+    }
+
     sealed class Surface : Forms.Form
     {
         // Publish each test frame atomically. Capturing a background erase
@@ -149,6 +187,8 @@ static partial class OracleObservationFixture
             if (!command.IsCompleted) return;
             switch (command.GetAwaiter().GetResult())
             {
+                case "pin": field.TopMost = true; break;
+                case "unpin": field.TopMost = false; break;
                 case "labels": field.Stage = 1; break;
                 case "blank": field.Stage = 0; break;
                 case "routes": field.Stage = 10; field.ClientSize = new System.Drawing.Size(960, 540); break;
@@ -325,6 +365,17 @@ static partial class OracleObservationFixture
             await CheckFields(window, child, read, Click, firstMs);
             Stopped();
             return;
+        }
+        CheckPointerArt();
+        if (lights)
+        {
+            var surface = Owned().Window;
+            child.StandardInput.WriteLine("pin");
+            await Until(() => Band(surface, true) && Match(33, 166, 119), "Missing light on topmost capture");
+            CheckLight();
+            child.StandardInput.WriteLine("unpin");
+            await Until(() => Band(surface, false) && Match(33, 166, 119), "Light remained pinned");
+            CheckLight();
         }
         await Until(() => Named<TextBlock>("Observation resources").Text.Contains("MiB"), "Missing resource measurement");
         var history = Named<TextBlock>("Observation timeline");
@@ -864,7 +915,7 @@ static partial class OracleObservationFixture
         Require(list.SelectedIndex == -1 && !start.IsEnabled, "Lost source was still offered for Start");
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
-            sunsetGlow = lights, classic = true, exposedEdges,
+            sunsetGlow = lights, classic = true, pointerArt = true, topmost = lights, exposedEdges,
             timingChecked, priorWait, laterWait, earlyWait,
             navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, responseChecked, reopenedLimit, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
