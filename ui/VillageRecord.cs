@@ -25,16 +25,29 @@ internal sealed class VillageRecord
     string heroNote = "";
     string abilityNote = "";
     string finishNote = "";
+    // Only the three confirmed shortcuts are kept with this live attempt.
+    // No raw input, timestamps or keyboard data enter the saved history.
+    readonly int[] selections = new int[3];
+
+    string Switches => string.Join(" · ", selections.Select((n, i) => n switch
+    {
+        0 => "",
+        1 => $"Key {i + 1}",
+        _ => $"Key {i + 1} ×{n}"
+    }).Where(key => key.Length != 0));
 
     internal string SupportStatus
     {
         get
         {
-            if (deck == 0 || charges.All(n => n < 0)) return "";
+            var keys = Switches;
+            if (deck == 0 || charges.All(n => n < 0))
+                return keys.Length == 0 ? "" : "Selected · " + keys;
             string[] names = { "Balloons", "Archers", "Rage", "Heal" };
             return "Confirmed · " + string.Join(" · ", names.Select((name, i) =>
                 charges[i] < 0 ? "" : name + " " + (charges[i] == 0 ? "—" : charges[i].ToString(CultureInfo.InvariantCulture)))
-                .Where(s => s.Length > 0)) + spellNote + heroNote + finishNote + abilityNote;
+                .Where(s => s.Length > 0)) + (keys.Length > 0 ? Environment.NewLine + "Selected · " + keys : "") +
+                spellNote + heroNote + finishNote + abilityNote;
         }
     }
 
@@ -69,7 +82,12 @@ internal sealed class VillageRecord
 
     internal void Observe(GameXUpdate update, long ms)
     {
-        if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "shortcut") return;
+        if (update.Kind is "phase" or "pulse" or "push" or "tracking") return;
+        if (update.Kind == "shortcut")
+        {
+            selections[update.Numbers[0] - 1]++;
+            return;
+        }
         if (update.Kind == "guard")
         {
             // Replace the watching message. Keep the decision visible with

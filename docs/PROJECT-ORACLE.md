@@ -72,6 +72,10 @@ Studio separates the last visible meter from the result panel. If Windows misses
 
 If scaling obscures a word, the reader checks the return button on the source pixel grid of the same frame. A [narrow window replay](BENCHMARKS.md#a-narrow-window-with-an-18-result) shows how a missed score can persist even when the last meter reading was accurate.
 
+If both edges of the percent sign appear twice, the reader checks the source dimensions and compares the duplicated columns byte for byte before checking the sign. This only affects the sign. The number still needs its own reading.
+
+The **Selected** line lists the troop shortcuts that switched the active card during this attempt. **Confirmed** counts observed changes in supply. A selected card may still have its full supply. The key summary clears at the next attempt and stays out of saved history.
+
 ### What happens after the reserve lands?
 
 The controller compares the damage meter and movement across fresh frames before deciding whether to reinforce, change direction or wait. Every observation checks for operator takeover. The stop check reads the session start time directly from script scope. A local damage reading cannot change that threshold.

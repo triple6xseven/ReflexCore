@@ -494,7 +494,7 @@ try{
         $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
         $session=New-Request Random
         $contract.GetProperty('NativeOnly',$instance).SetValue($session,$true)
-        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','aid 1 2',$(if($case -eq 'no-cast'){'aid 3 0 5'}else{'aid 3 1'}),
+        $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','shortcut 2','aid 1 2','shortcut 1',$(if($case -eq 'no-cast'){'aid 3 0 5'}else{'aid 3 1'}),
             'deployed 13 4','response 1 4 21','deployed 17 0','meter 21','push 2 2 2','tracking 4',
             $(if($case -eq 'no-result'){'aid 4 0 6'}else{'aid 4 1'}))
         if($case -eq 'no-result'){$events+='vanguard 2 4'}
@@ -506,9 +506,15 @@ try{
             if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
         }
         $detail=$vm.GetProperty('SupportStatus',$instance).GetValue($row)
+        if($detail -notlike '*Selected*Key 1*Key 2*' -or $detail -like '*Key 3*'){
+            throw 'Lost or invented a confirmed shortcut.'
+        }
         if(($case -eq 'no-cast' -and $detail -notlike '*Lost the moving group*') -or
            ($case -eq 'no-result' -and $detail -notlike '*Order sent*No retry*')){throw 'Wrong spell outcome.'}
         $vm.GetMethod('Save',$instance).Invoke($row,@($vp,$(if($case -eq 'stopped'){5}else{0})))
+        if(([IO.File]::ReadAllText($vp)).Contains('shortcut') -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -like '*Key 1*'){
+            throw 'Saved a live shortcut.'
+        }
         if(($case -eq 'no-result' -and $detail -notlike '*Hero held*Boundary too active*') -or
            ($case -ne 'no-result' -and $detail -notlike '*Hero order*Health appeared*Activity moved deeper*')){
             throw 'Wrong hero feedback.'

@@ -155,6 +155,25 @@ if ([PracticeHud]::FinalPercent($px) -ne 18) { throw 'Lost a narrow score after 
 $glyphs[11][-1]=32764
 Draw-Total 18 0 11 162
 if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Discarded a dense trailing stroke' }
+# At a narrower source width, the same source column can appear twice
+# at both ends of a 12-column sign. A shifted or partial match must fail.
+$glyphs[12]=@(0,0,$glyphs[10][0])+$glyphs[10]+$glyphs[10][-1]
+$prefix=$glyphs[1].Count+$glyphs[8].Count+2
+$shift=485-2-$prefix-480+[int](($prefix+$glyphs[12].Count)/2)
+Draw-Total 18 $shift 12
+if ([PracticeHud]::FinalPercent($px,882) -ne 18 -or [PracticeHud]::FinalPercent($px) -ne -1 -or
+    [PracticeHud]::FinalPercent($px,900) -ne -1) { throw 'Source grid does not explain the sign' }
+foreach ($x in 485,498) {
+    $pos=4*(960*80+$x)
+    $px[$pos]=$px[$pos] -bxor 1
+    if ([PracticeHud]::FinalPercent($px,882) -ne -1) { throw 'Nonidentical edge columns' }
+    $px[$pos]=$px[$pos] -bxor 1
+}
+$glyphs[12][8]=0
+$glyphs[12][9]=0
+$glyphs[12][7]=0
+Draw-Total 18 $shift 12
+if ([PracticeHud]::FinalPercent($px,882) -ne -1) { throw 'Accepted a split sign' }
 Draw-Total 100
 if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Clipped a three-digit score' }
 Draw-Total 16 6
