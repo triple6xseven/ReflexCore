@@ -5,6 +5,7 @@ new Float:practice_start[PRACTICE_LIMIT][3];
 new practice_site[PRACTICE_LIMIT], practice_count, practice_trial;
 new Float:practice_at;
 new bool:practice_placed;
+new practice_userid, practice_serial;
 
 public approach_practice()
 {
@@ -25,6 +26,8 @@ public approach_practice()
     }
     fclose(file);
     if(practice_count!=PRACTICE_LIMIT || !join_reflex(_:CS_TEAM_T,0)) return PLUGIN_HANDLED;
+    practice_userid=g_reflex_userid;
+    practice_serial=g_reflex_serial;
     server_cmd("yb add 2 0 2 1 Practice-CT");
     practice_next_round();
     set_task(0.1,"approach_practice_tick",13420,"",0,"b");
@@ -33,7 +36,7 @@ public approach_practice()
 
 practice_next_round()
 {
-    g_hold=true;
+    if(owned_reflex()) g_hold[g_reflex]=true;
     practice_at=get_gametime();
     practice_placed=false;
     server_cmd("sv_restart 1");
@@ -41,15 +44,20 @@ practice_next_round()
 
 public approach_practice_tick()
 {
+    if(!owned_reflex() || g_reflex_userid!=practice_userid || g_reflex_serial!=practice_serial ||
+        !lobby_is_local() || learning_mode()==LEARN_OFF){
+        remove_task(13420);
+        return;
+    }
     new Float:now=get_gametime();
-    if(!practice_placed && !g_frozen && now-practice_at>=2.4 && owned_reflex() && is_user_alive(g_reflex)){
+    if(!practice_placed && !g_frozen && now-practice_at>=2.4 && is_user_alive(g_reflex)){
         new Float:origin[3];
         copy_point(origin,practice_start[practice_trial]);
         origin[2]+=4.0;
         engfunc(EngFunc_SetOrigin,g_reflex,origin);
         engfunc(EngFunc_DropToFloor,g_reflex);
-        actor_order("objective");
-        g_site_choice=practice_site[practice_trial];
+        actor_order(g_reflex,"objective");
+        set_site_objective(g_reflex,g_reflex_userid,g_player_life[g_reflex],practice_site[practice_trial]);
         practice_placed=true;
         practice_at=now;
         log_message("RC_PRACTICE_START %d %d %d",practice_trial+1,g_round,g_player_life[g_reflex]);
@@ -59,7 +67,7 @@ public approach_practice_tick()
     if(g_lr_in_flight) cancel_approach(lr_goal_changed);
     log_message("RC_PRACTICE_TERMINAL %d placed=%d",practice_trial+1,_:practice_placed);
     if(++practice_trial>=practice_count){
-        g_hold=true;
+        if(owned_reflex()) g_hold[g_reflex]=true;
         log_message("RC_PRACTICE_COMPLETE %d",practice_trial);
         remove_task(13420);
     }else practice_next_round();

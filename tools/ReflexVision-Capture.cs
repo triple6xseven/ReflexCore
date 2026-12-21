@@ -152,9 +152,7 @@ namespace ReflexCore.Vision
         {
             get
             {
-                return !desktopCompatibility && windowCapture != null &&
-                    (windowCapture.State == VisionCaptureState.Live || windowCapture.State == VisionCaptureState.NoNewFrame) &&
-                    FrameInfo != null && windowCapture.Generation == FrameInfo.Generation;
+                return !desktopCompatibility && windowCapture != null && windowCapture.CanPresent(FrameInfo);
             }
         }
         internal bool FocusGame()
@@ -201,7 +199,7 @@ namespace ReflexCore.Vision
                 FrameInfo = frame;
                 sequence = frame.Sequence;
             });
-            if (!available) return Pause(windowCapture.Status);
+            if (!available || !windowCapture.CanPresent(FrameInfo)) return Pause(windowCapture.Status);
             LastPause = null;
             return output;
         }

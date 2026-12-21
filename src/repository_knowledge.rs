@@ -70,7 +70,19 @@ fn path(value: &str) -> bool {
             || matches!(
                 value,
                 "AGENTS.md" | "Cargo.toml" | "Cargo.lock" | "CHANGELOG.md"
-            ))
+            )
+            || matches!(
+                value,
+                "packaging/Build-WindowsRelease.ps1"
+                    | "browser/chrome/png-watch.js"
+                    | "tests/managed_console.py"
+                    | "tests/shared_provider.py"
+                    | "games/cs16-practice/reflexcore_lobby_actor.inc"
+                    | "games/cs16-practice/reflexcore_lobby_navigation.inc"
+            )
+            || value
+                .strip_prefix("ui/")
+                .is_some_and(|file| file.ends_with(".cs") && !file.contains('/')))
 }
 
 impl Record {
@@ -100,7 +112,7 @@ impl Record {
             && self.tested_commit.as_deref().is_none_or(oid)
             && path(&self.reference)
             && !self.dependencies.is_empty()
-            && self.dependencies.len() <= 6
+            && self.dependencies.len() <= 8
             && self.dependencies.iter().all(|p| path(p))
             && plain(&self.created, 10)
             && plain(&self.validated, 10)

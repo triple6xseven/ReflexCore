@@ -102,6 +102,16 @@ checks stay intact.
 
 ## B. Focused Reasoning
 
+### Reviewed visual fields
+
+[Oracle](PROJECT-ORACLE.md#find-a-field) uses a separate read-only [Focused request](../src/world/tracking/reconcile/planning/fields.rs). Studio writes one UTF-8 line of at most 4,096 bytes to `cognitive focused --reviewed-fields` and keeps the pipe open. The reply uses `reflexcore.cognitive.reviewed-fields.v1` and the SHA-256 of that exact line without the line feed. A unique request ID, session, generation, sequence, capture clock, model, goal and reviewed labels are bound together. The association digest prevents accidental cross-request attribution. It cannot prove the authenticity of arbitrary caller-supplied pixels.
+
+Only the selected objective and one to six field names with their units reach the model. The runtime sorts candidate names before asking so reordering the same labels leaves the model input unchanged. The local schema offers those exact names and a four-word refusal that cannot match a valid one-to-three-word label. The native reader checks the response and resolves the chosen label back to the original visual order. A refusal has no field. The Studio wire contract is unchanged.
+
+The request asks for a 1,024-token context. The validator accepts at most 896 reported input and 32 output tokens, with one generation of at most 45 seconds within a 50-second operation. Model identity, completion and token counts are checked before accepting a choice. Only Studio can associate that choice with a still-visible number. A well-formed response can still choose the wrong field.
+
+### Owned fixture qualification
+
 The frozen semantic workload passed on the installed
 `qwen3-vl:4b-instruct` under the final operation and verdict contract.
 Qualification covers the owned fixture and fixed English cases, and
@@ -147,6 +157,63 @@ cargo test --locked
 cargo test --locked live_focused_refuses_replaced_evidence_without_a_second_call -- --ignored
 python tasks/Test-FocusedReasoning.py --model qwen3-vl:4b-instruct
 ```
+
+### Asynchronous controller verification
+
+```powershell
+$env:REFLEXCORE_FOCUSED_TRANSPORT = 'native'
+reflexcore cognitive focused example-inspect --model qwen3-vl:2b-instruct --refresh --async-controller
+```
+
+This opt-in path runs one admitted provider request on a worker while the
+owned fixture controller continues to verify the current window generation,
+observation sequence and saved artifact. Its loop targets a 25 ms pause between
+checks. Readback uses the registered `artifact.verify_saved_text@1` skill
+through the WinForms adapter. A replacement or mismatched readback cancels the
+client and discards the reply. Existing provider-terminal accounting applies
+if the server cannot confirm completion.
+
+The closed intent still passes through the current evidence and Goal planner.
+With `--refresh`, that planner may reacquire the same owned evidence once if
+the observation expired during inference. The optional report records verified
+reads while the worker was pending, cumulative verification time, maximum check time and maximum interval
+between check starts. This path reads the owned fixture and returns a report
+under inspection authority. The installed 2B model completed this one case
+after a separately confirmed preload. Broader model qualification still uses
+the held-out cases described above. See [the measured pass](BENCHMARKS.md#asynchronous-focused-controller-pilot).
+
+### Owned copy execution pilot
+
+~~~powershell
+reflexcore cognitive focused example-copy --deterministic-copy
+~~~
+
+Both the explicit deterministic command and the earlier
+`--model <id> --execute-owned-copy` spelling now select the same typed
+copy goal. The explicitly authorized case already determines the desired
+effect. The latter spelling retains the requested model name for diagnosis
+and reports zero model calls. Semantic Focused commands without the effect
+flag retain their existing read-only proposal and provider accounting.
+
+One fresh observation and the existing Goal route must agree with the
+original session, generation, verifier and facts. World State also binds the
+source to the NTFS file identity witnessed at exclusive creation. Equal bytes
+at the same path cannot restore authority after replacement. The registered
+composition pins the same identity, stages a fixed text copy, and checks
+current evidence and the working root's Stop signal before exclusive
+publication. It reopens stage and output independently and verifies the
+source again. The report retains the publication count if verification
+subsequently fails. A hard exit before stdout can interrupt receipt delivery,
+so the absence of a terminal report cannot prove no file was published.
+The direct fixture has a working-directory-scoped Stop signal. Studio
+approval remains the entry point for user files.
+
+A verified run records a fixture nonce. The exact result is under
+`%TEMP%/ReflexCore-save-<fixture_run>/focused-copy.txt` for direct comparison.
+Cleanup removes the original only by its witnessed handle and preserves a
+foreign replacement. The run leaves the disposable output for independent checks.
+See the historical model-selected experiment and the typed comparison in
+[Benchmarks](BENCHMARKS.md#focused-owned-copy-and-independent-effect).
 
 ### Local provider and budget
 
@@ -195,7 +262,7 @@ respectively. Both later encountered a separate Handoff fixture compile error.
 The [merged main run](https://github.com/triple6xseven/ReflexCore/actions/runs/47186275309)
 passed the Rust step in 8.20 s and completed the workflow.
 
-The three tests call the [legacy backend fixture](../src/world/tracking/reconcile/planning/focused.rs#L442)
+The three tests call the [legacy backend fixture](../src/world/tracking/reconcile/planning/focused.rs)
 and serve synthetic replies on loopback. The Rust and
 [PowerShell transport](../src/world/tracking/reconcile/planning/focused_transport.ps1)
 blobs are identical between the failed SHA and merged main `5ef7b84`. The
@@ -205,15 +272,16 @@ for those individual phases. It cannot identify a slow startup, a slow
 catalogue or generation exchange, or delayed child teardown as the cause.
 No live model or inference performance was measured by these fixtures.
 
-Track this as [RC-AUD-035](audit/FINDINGS.json). For the next diagnostic run,
-capture bounded, test-only elapsed times for spawning the child, mock
-`/api/tags` and `/api/generate` receipt, the cancellation witness and child
-exit/readback. Keep the fixtures isolated and give mock accept, read and join
-paths an explicit shutdown bound. Exercise a known startup delay and a
-separately witnessed response stall so the logs distinguish those failures
-from cancellation after request receipt. Compare both ordinary and contended
-Windows runs and retain any failures in the results. Keep the production
-50 s router and 45 s provider bounds and the no-retry behavior.
+The [Windows tests](../src/world/tracking/reconcile/planning/focused.rs) and their [loopback fixture](../src/world/tracking/reconcile/planning/focused_fixture.rs) now record elapsed microseconds at launch, process creation, full receipt of each request, cancellation or deadline, exit and output readback. A deliberate startup delay must expire before any connection. The stalled generation and cancellation cases must both reach the mock and close the client socket. The mock bounds connection acceptance, reads, writes and completion.
+
+Run `cargo test --locked --release --bin reflexcore focused::tests:: -- --test-threads=1 --nocapture` on Windows, then use six test threads. The values below come from one local run per setting. Times are in milliseconds from launch. Wait time for the test-only Windows PowerShell slot is separate and precedes the request deadline.
+
+| Test threads | Passed | Delayed start deadline | Stalled POST / deadline | Cancelled POST / cancellation | Longest slot wait |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 11 | 303.751 | 959.326 / 3014.417 | 966.869 / 973.837 | 0 |
+| 6 | 11 | 303.176 | 907.49 / 3003.322 | 994.93 / 1001.422 | 14953.452 |
+
+Both runs use local synthetic responses. The measurements distinguish the failure stages in [RC-AUD-035](audit/FINDINGS.json). They cannot explain the earlier hosted failure retrospectively. The slot applies only to tests that launch Windows PowerShell. Production retains the 50 s router limit, 45 s provider limit and no retries.
 
 ### Evidence after inference
 
@@ -238,6 +306,16 @@ redirect refusal and malformed or excessive outputs. A live Windows lifecycle
 test checks replacement using a synthetic model intent. The optional live
 Ollama run evaluates actual completions with no model requirement for ordinary
 CI. [Measurements](BENCHMARKS.md#085-focused-reasoning).
+
+### Independent work during read-only inference
+
+Focused inspection holds the shared Flow lock while launching and binding the
+unique discovery window. It releases that lock before capturing or requesting
+inference. The owned process and window identity, generation and freshness are
+still checked when using the result. A second flow requesting the same discovery
+fixture is refused. Unrelated deterministic flows can use their own fixtures.
+The effect-authorized Focused command holds the lock for its whole operation.
+Provider reservations, queue cancellation and foreground-input rules are unchanged.
 
 ## Next checkpoint C. Deep Reasoning
 

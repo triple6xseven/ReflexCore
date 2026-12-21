@@ -1,31 +1,45 @@
-// Offline module test. Site 0 and site 1 stand for independently priced paths.
-#include "reflexcore_lobby.sma"
+// The same production search runs over a five-node graph without engine natives.
+#include <float>
+#define PLAYER_LIMIT 2
+#define NAV_LIMIT 5
+#define NAV_NONE -1
+new g_nav_count=NAV_LIMIT, Float:g_nav_node[NAV_LIMIT][3], bool:g_nav_links[NAV_LIMIT][NAV_LIMIT];
+bool:nav_walk(const Float:point[3],const Float:goal[3],trace,actor) {
+    return trace==0 && actor>0 && point[0]==goal[0];
+}
+Float:get_distance_f(const Float:a[3],const Float:b[3]) {
+    return a[0]==b[0] ? 0.0 : 1.0;
+}
+#include "reflexcore_lobby_path.inc"
 
-main()
-{
-    // Ordinary patrol still varies equally useful routes. A planted objective
-    // uses the shorter route even when both sites are within the patrol band.
-    if(site_by_cost(1000.0,1200.0,3,false)!=1) return __LINE__;
-    if(site_by_cost(1000.0,1200.0,3,true)!=0) return __LINE__;
-    if(site_by_cost(1200.0,1000.0,2,true)!=1) return __LINE__;
-    if(site_by_cost(600.0,600.0,3,true)!=1) return __LINE__;
-    if(site_by_cost(999999.0,1600.0,2,true)!=1) return __LINE__;
-    if(site_by_cost(1600.0,999999.0,3,true)!=0) return __LINE__;
-    if(site_by_cost(999999.0,999999.0,3,true)!=1) return __LINE__;
-    if(site_by_cost(0.0,250.0,3,true)!=0) return __LINE__;
-    nav_reset();
-    nav_remember_failure(10,11,1.0);
-    nav_remember_failure(11,12,2.0);
-    nav_clear_path();
-    if(!nav_recent_failure(10,11,4.0) || !nav_recent_failure(11,12,4.0)) return __LINE__;
-    if(nav_recent_failure(11,10,4.0) || nav_recent_failure(10,11,5.0)) return __LINE__;
-    g_short_rail=12;
-    g_short_crate=13;
-    g_short_floor=14;
-    if(!nav_is_short_drop(12,13) || !nav_is_short_drop(13,14)) return __LINE__;
-    if(!nav_is_one_way_reverse(13,12) || !nav_is_one_way_reverse(14,13)) return __LINE__;
-    if(nav_is_short_drop(13,12) || nav_is_one_way_reverse(12,13)) return __LINE__;
-    nav_reset();
-    if(nav_recent_failure(11,12,4.0)) return __LINE__;
+next_node(actor,Float:now) {
+    new Float:cost[NAV_LIMIT], parents[NAV_LIMIT];
+    nav_goal_costs(g_nav_node[4],0,cost,parents,actor,now);
+    return parents[0];
+}
+
+main() {
+    // All three detours are equal. A tie falls to the earlier node.
+    g_nav_node[1][0]=1.0; g_nav_node[2][0]=2.0;
+    g_nav_node[3][0]=3.0; g_nav_node[4][0]=4.0;
+    for(new n=1;n<=3;n++) g_nav_links[0][n]=g_nav_links[n][4]=true;
+    if(next_node(1,0.5)!=1) return __LINE__;
+    nav_remember_failure(1,0,1,1.0);
+    if(next_node(1,1.1)!=2 || nav_recent_failure(1,1,0,1.1)) return __LINE__;
+    nav_remember_failure(1,0,2,2.0);
+    if(next_node(1,2.1)!=3) return __LINE__;
+    if(next_node(2,2.1)!=1 || next_node(1,-1.0)!=1) return __LINE__;
+    nav_remember_failure(1,NAV_NONE,3,2.2);
+    if(next_node(1,2.3)!=3 || !nav_recent_failure(1,NAV_NONE,3,2.3)) return __LINE__;
+    if(next_node(1,5.0)!=1 || !nav_recent_failure(1,0,2,5.0)) return __LINE__;
+    nav_remember_failure(1,0,1,5.1);
+    nav_remember_failure(1,0,2,5.2);
+    nav_remember_failure(1,0,3,5.3);
+    if(next_node(1,5.4)!=NAV_NONE || !nav_recent_failure(1,NAV_NONE,3,5.4)) return __LINE__;
+    nav_remember_failure(1,4,0,5.5);
+    if(nav_recent_failure(1,NAV_NONE,3,5.6) || next_node(1,5.6)!=NAV_NONE) return __LINE__;
+    nav_remember_failure(2,0,1,5.8);
+    nav_forget_failures(1);
+    if(next_node(1,6.0)!=1 || next_node(2,6.0)!=2) return __LINE__;
     return 0;
 }

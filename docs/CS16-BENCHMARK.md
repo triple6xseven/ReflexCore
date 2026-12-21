@@ -2,6 +2,16 @@
 
 Use this benchmark on a GoldSrc Counter-Strike 1.6 local practice match. It scores the game's server log for one numeric userid and produces JSON suitable for comparing runs. Log names, Steam IDs, chat and local paths stay in the input file. Keep the raw log and demo local.
 
+## Directed retry checks
+
+The route planner keeps up to four failed directed transitions per actor for four seconds. A failed initial attachment does not block travel to that node from another node. Starting a new route clears that actor's entries. The separate player control path ignores this history.
+
+In the [five-node fixture](../games/cs16-practice/fixtures/test_retake_selection.sma), the single-entry control returned to the first failed detour after a second failure. With four entries the same search chose the third route. The fixture checks expiry, repeated failures, replacement, reverse edges, exhausted choices and two different actors. It uses an offline Pawn VM and synthetic links.
+
+### Earlier controlled route study
+
+[The original report](https://github.com/triple6xseven/ReflexCore/blob/666618f66f1a325ee7edde9314ccd508a0102c5b/docs/CS16-BENCHMARK.md#owned-short-side-ct-and-raised-c4-comparison) records one same-actor defuse in 2,756 samples versus an explosion in 2,879 baseline samples. The distant Follow comparison stopped early. The active defense setup failed before a verified plant. Those observations belong to the historical branch. The current planner does not use its surveyed shortcut or its post-plant controller. No live result or win rate is inferred from the five-node check.
+
 ## Capture and score
 
 1. Start a private local match. In the server or listen-server console run `log on`. For a fresh run use `sv_restart 1`. Record the numeric userid reported by the game's `status` command. Userids can change on reconnect.
@@ -52,7 +62,9 @@ The local Rust adapter waits for a live Terrorist carrying C4, reads the current
 The CLI equivalent, from the project root with the same isolated practice plugin enabled:
 
 ```powershell
-.	argeteleaseeflexcore.exe cs16 practice <mailbox> auto --allow-offline --stationary-opponent
+.	arget
+elease
+eflexcore.exe cs16 practice <mailbox> auto --allow-offline --stationary-opponent
 ```
 
 Automatic mode currently covers the plant objective on supported GoldSrc BSP v30 demolition maps. Ladders, jumps, crouching passages, moving geometry, point-only bombsites, hostage/assassination objectives and full adversarial matches across arbitrary maps require additional adapters or movement skills. The existing `de_reflex_lab` match remains the verified win baseline. Separate a successful route plan, a verified plant and a verified match win in all measurements.
@@ -105,14 +117,8 @@ The harness temporarily loads the explicitly supplied plugin and restores the pr
 
 For interactive play with a human and an independent bot on Dust II, use the [local team lobby](CS16-LOCAL-TEAM.md).
 
-## Owned short-side CT and raised-C4 comparison
+## Practice configuration qualification
 
-Candidate `4b0be220ed3ae556177e864c83a4ad16efcf2831` was compared with installed baseline `eb4d9ab4139a79a8daa541e3880b09a86a262821` on Dust II BSP SHA-256 `15945389528d113562ede0a2c80647ebfa799079ed1c05a25379bcf84e4e9286`. Both short-side trials admitted the normal B plant and a grounded CT sample on either side of the plant event. The fixture released the actor before measuring the route. No site or hidden opponent position was supplied to the actor.
+The owned Windows GoldSrc fixture checks a verified server and fresh player on loopback. A separate observer reads both inventories after round start, depletes the grenade supply, and observes refill for the same player and teammate in the same round. The observer reads the 540-second timer message separately from the configuration requests. This measures stock and replenishment under engine inventory limits. It does not measure grenade aim, technique, late purchasing, or a full spectator session.
 
-- Candidate: 2,756 independent pose samples. Grounded rail and crate landings occurred after 15.112 and 16.401 seconds. The same CT reached B, used its kit and received engine defuse credit. The terminal round event was recorded after 43.546 seconds. The actor first tried A, then changed approach after a real route failure.
-- Baseline: 2,879 pose samples. Neither the rail landing nor a timely B approach was observed. The C4 exploded. Each arm charged 71 seconds including preparation and teardown.
-- Raised C4: after a legitimate drop onto the surveyed B crate, the candidate rose 44.95 units. The engine credited the pickup to the tracked T, and a deferred check confirmed possession in the same life. This was a staged start with no forced actor movement or pickup. A prior attempt had an owner re-pickup during setup. A later witness read the inventory too early and retained the engine event separately.
-- Distant Follow: the first isolated route comparison stopped because the shared leader point moved outside its frozen tolerance before the actor traversed the connector.
-- Active defense: the first B setup failed before a verified plant. These measurements do not qualify T post-plant handling, a retake against active opponents, the reverse traversal, or a win-rate change.
-
-For a matched follow-up, observe the actor from natural starts with active opponents and retain all failures. Track actual dynamic paths, camera direction, admitted combat events and attributable round outcomes. The candidate remains separate from the installed grenade-supply release.
+A separate real Studio service run started from the disconnected main menu. The explicit Join restart offer, normal exit, replacement process, matching UDP endpoint and fresh server player record all agreed. The F8 target file lifecycle passed in that run. Windows withheld foreground from the fixture, so physical F8 dispatch remains open. See [local team controls](CS16-LOCAL-TEAM.md) for the supported path.
