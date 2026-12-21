@@ -28,32 +28,22 @@ export function disclosureRequest(request) {
   const parsed = new URL(url);
   if (parsed.username || parsed.password) return unavailable();
 
-  function clear(state) {
-    if (globalThis[stateKey] !== state) return;
+  function retire(state) {
+    if (globalThis[stateKey] !== state || !state.pageHide) return;
     clearTimeout(state.timer);
     window.removeEventListener("pagehide", state.pageHide);
-    delete globalThis[stateKey];
-  }
-
-  function expire(state) {
-    if (globalThis[stateKey] !== state) return;
-    clearTimeout(state.timer);
-    window.removeEventListener("pagehide", state.pageHide);
-    state.invalid = true;
-    state.controls = null;
-    state.ancestors = [];
-    state.visibleMatch = null;
-    state.absentNeedle = null;
-    // Keep only this ineligible session record. Otherwise a delayed path
-    // observation could restart at the root and resolve the wrong label.
+    // Retain a path tombstone so delayed observations cannot restart at the root.
+    if (state.pathMode) {
+      const { session, url, pathMode, discoveryMode } = state;
+      globalThis[stateKey] = { session, url, pathMode, discoveryMode, invalid: true };
+    } else delete globalThis[stateKey];
   }
 
   let state = globalThis[stateKey];
   if (operation === "stop") {
     if (state?.session !== session || state.url !== url ||
         state.pathMode !== pathMode || state.discoveryMode !== discoveryMode) return false;
-    if (pathMode) expire(state);
-    else clear(state);
+    retire(state);
     return true;
   }
   if (document.visibilityState !== "visible") return unavailable();
@@ -104,7 +94,7 @@ export function disclosureRequest(request) {
   }
 
   function nativeDetails(node) {
-    if (node.localName !== "summary") return null;
+    if (node.localName !== "summary" || node.closest("[aria-disabled=true i]")) return null;
     const details = node.parentElement;
     // Grouped native details can close their peers, so they are not actionable.
     return details instanceof HTMLDetailsElement && details.firstElementChild === node &&
@@ -134,7 +124,6 @@ export function disclosureRequest(request) {
       const details = nativeDetails(node);
       if (!details) continue;
       const owner = pathMode ? (details.parentElement?.closest("details") ?? null) : null;
-      if (pathMode && node.closest("[aria-disabled=true]")) continue;
       if (pathMode && owner !== scope) {
         // Discovery may only learn that an observed container has a potential
         // immediate native child, never the child's hidden label or contents.
@@ -178,7 +167,7 @@ export function disclosureRequest(request) {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (++visited > maxElements) return { status: "incomplete" };
       const details = nativeDetails(node);
-      if (!details || node.closest("[aria-disabled=true]") || !visible(node)) continue;
+      if (!details || !visible(node)) continue;
       const owner = details.parentElement?.closest("details") ?? null;
       const parent = owner ? seen.get(owner) : null;
       // This second check rejects collapsed (and unsupported) scopes before
@@ -243,12 +232,13 @@ export function disclosureRequest(request) {
   }
 
   function start() {
+    if (state) retire(state);
     const next = {
       session, url, pathMode, discoveryMode, controls: null, until: performance.now() + 60_000,
       openedId: null, ancestors: [], invalid: false, preflightStatus: null, visibleMatch: null,
       absentNeedle: null, fallbackMutated: false,
     };
-    next.pageHide = () => pathMode ? expire(next) : clear(next);
+    next.pageHide = () => retire(next);
     next.timer = setTimeout(next.pageHide, 60_000);
     window.addEventListener("pagehide", next.pageHide, { once: true });
     globalThis[stateKey] = next;
@@ -257,8 +247,7 @@ export function disclosureRequest(request) {
 
   function hasTime(state) {
     if (performance.now() < state.until) return true;
-    if (pathMode) expire(state);
-    else clear(state);
+    retire(state);
     return false;
   }
 
@@ -273,7 +262,7 @@ export function disclosureRequest(request) {
     // Re-prove global absence until the first scoped write; after that, new
     // labels are expected and are only evaluated inside the bound route.
     if (scanVisible(state.absentNeedle).status === "absent" && hasTime(state)) return true;
-    expire(state);
+    retire(state);
     return false;
   }
 
@@ -283,7 +272,6 @@ export function disclosureRequest(request) {
 
   if (operation === "begin") {
     if (!pathMode || state?.session === session) return false;
-    if (state) clear(state);
     start();
     return true;
   }
@@ -325,10 +313,7 @@ export function disclosureRequest(request) {
   if (operation === "observe") {
     // A delayed path observation never starts a new root run, even if a
     // different popup replaced this session after an advance.
-    if (!pathMode) {
-      if (state) clear(state);
-      state = start();
-    }
+    if (!pathMode) state = start();
     // A repeat observation at the same stage cannot replenish its write budget.
     // Only advance consumes an existing stage and permits a fresh observation.
     if (!liveState(state) || state.controls !== null || !fallbackIsFresh(state)) return empty;

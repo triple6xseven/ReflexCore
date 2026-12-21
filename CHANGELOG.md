@@ -1,5 +1,15 @@
 ## Unreleased
 
+- **Chrome extension** can open and verify a section by label on a trusted local page. Choose a nested path for up to three sections. Ambiguous labels stop the action. Disabled sections stay closed.
+
+- **Branch review** lists every remote-tracking branch outside the selected history with `Compare-IntegrationBranches.ps1 -Remote origin`. The detailed comparison distinguishes ancestry from equivalent patches and flags commits omitted by `git cherry`.
+
+- **Studio previews** can show the first fresh picture even if a heartbeat reaches the window first. Oracle and ReflexVision distinguish a broken packet from a closed source.
+- **File Intelligence** opens existing snapshots for search, Agent, content and Delta reads. Stale requests and inaccessible folder selections leave a missing index alone.
+- **Media Hunter** keeps a verified save usable when Stop arrives after publication. If the order is unclear after restart, Studio asks you to check the destination.
+- **Reflex Batch** releases its unfinished PNG on NTFS even if Windows terminates the converter. A completed publication survives. Existing files are never replaced.
+- **Goal Agent** preserves cancellation and uncertain outcomes when a Flow report, progress event or queue receipt cannot be saved.
+
 - **Project Oracle and ReflexVision** share the Studio preview code. If the capture helper exits during a resize or graphics reset, Studio clears the picture and offers a restart. Each viewer keeps its own source selection, expiry limit and controls.
 
 - **Strategy Games** gives a moving group time to clear a brief burst on the edge before choosing a hero. The decision needs three new matching views and an updated damage reading.

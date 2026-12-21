@@ -25,7 +25,7 @@ function New-FlowText([string]$name,[string]$value){
         @{action='assert-value';name=$name;value=$value;retries=0}
     )}|ConvertTo-Json -Compress -Depth 4
 }
-function Invoke-Owned([string]$Arguments,[string]$Rejection=''){
+function Invoke-Owned([string]$Arguments,[string]$Rejection='',[string]$Job=''){
     $start=[Diagnostics.ProcessStartInfo]::new($exe,$Arguments)
     $start.WorkingDirectory=$dir
     $start.UseShellExecute=$false
@@ -34,6 +34,8 @@ function Invoke-Owned([string]$Arguments,[string]$Rejection=''){
     $start.RedirectStandardError=$true
     $start.EnvironmentVariables['REFLEX_LEARNING_MODE']='observe'
     $start.EnvironmentVariables['REFLEXCORE_FILE_INTELLIGENCE_DISABLED']='1'
+    if($Job){$start.EnvironmentVariables['REFLEXCORE_QUEUE_MANIFEST']="$Job.job"}
+    else{$start.EnvironmentVariables.Remove('REFLEXCORE_QUEUE_MANIFEST')}
     $p=[Diagnostics.Process]::Start($start)
     try{
         $stdout=$p.StandardOutput.ReadToEndAsync()
@@ -45,6 +47,9 @@ function Invoke-Owned([string]$Arguments,[string]$Rejection=''){
             [void]$p.WaitForExit(8)
         }
         $log=$stdout.Result+$stderr.Result
+        if($Job -and (!$log.Contains('Error: EffectUnknown') -or $log.Contains('GOAL VERIFIED'))){
+            throw 'The command lost the original fault or announced success'
+        }
         if($Rejection){
             if($p.ExitCode -eq 0 -or !$log.Contains($Rejection)){throw "Expected refusal $Rejection. $log"}
         }elseif($p.ExitCode -ne 0){throw "Native fixture failed. $log"}
@@ -100,6 +105,48 @@ try{
     $form.Show()
     [Windows.Forms.Application]::DoEvents()
 
+    # One successful inspect supplies no independent effect proof. Even if
+    # the diagnostic sink is unavailable the agent must retain uncertainty.
+    $flow=[ordered]@{schema='reflexcore.flow.v1';name='inspect';window=$window;steps=@(
+        @{action='inspect';path='0';retries=0}
+    )}|ConvertTo-Json -Compress -Depth 4
+    $single=[ordered]@{schema='reflexcore.goal.v1';name='report';initial_state='idle';goal_state='complete';skills=@(
+        @{id='inspect';from='idle';to='complete';flow='tasks/inspect.json'}
+    )}|ConvertTo-Json -Compress -Depth 4
+    [IO.File]::WriteAllText("$dir\tasks\inspect.json",$flow,$utf8)
+    [IO.File]::WriteAllText("$dir\inspect.json",$single,$utf8)
+    $sink="$dir\data\flow_last_run.json"
+    [void][IO.Directory]::CreateDirectory($sink)
+    Invoke-Owned 'agent run inspect.json --execute' 'Flow report unavailable.'
+    $terminal=@(Get-ChildItem -LiteralPath "$dir\data\agent\events" -Filter '*-00001.json')
+    if($terminal.Count -ne 1){throw 'Expected one terminal event for one inspect'}
+    $observed=Get-Content -LiteralPath $terminal[0].FullName -Raw|ConvertFrom-Json
+    if($observed.phase -cne 'unverified' -or $observed.completed_skills -ne 0 -or $observed.total_skills -ne 1){
+        throw 'A report failure changed the outcome of an unverified Flow'
+    }
+    # Keep the report blocked. Check the real receipt once, then force a
+    # second failure at publication with an occupied destination.
+    $running=Join-Path $dir 'data\bridge\running'
+    [void][IO.Directory]::CreateDirectory($running)
+    $job="20261220000000000-$id"
+    [IO.File]::WriteAllText("$running\$job.job",'fixture',$utf8)
+    Invoke-Owned 'agent run inspect.json --execute' 'Flow report unavailable.' $job
+    $receipt=Get-Content -LiteralPath "$running\$job.receipt.json" -Raw|ConvertFrom-Json
+    if($receipt.task_id -cne $job -or $receipt.reason -cne 'effect_unknown' -or
+       $receipt.outcome -cne 'unverified' -or $receipt.verification -cne 'unknown'){
+        throw 'Goal event and receipt disagree'
+    }
+    $other='20261220000000001-'+[guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText("$running\$other.job",'fixture',$utf8)
+    $blocked="$running\$other.receipt.json"
+    [void][IO.Directory]::CreateDirectory($blocked)
+    Invoke-Owned 'agent run inspect.json --execute' 'Goal receipt unavailable.' $other
+    if(!(Test-Path -LiteralPath $blocked -PathType Container) -or
+       (Get-ChildItem -LiteralPath $running -Filter '*.tmp') -or (Get-ChildItem -LiteralPath $blocked)){
+        throw 'The failed publication changed the destination or left a staged receipt'
+    }
+    [IO.Directory]::Delete($sink)
+
     $hwnd='0x'+$form.Handle.ToInt64().ToString('X')
     $selector="--hwnd=$hwnd --name=$($last.AccessibleName)"
     Invoke-Owned "act $selector --action=set-value --value=unexpected --execute --max-nodes=3"
@@ -151,7 +198,7 @@ if rows != expected:
     if($LASTEXITCODE){throw 'Independent Python sqlite3 check failed'}
     [ordered]@{native=(Get-FileHash $exe).Hash;bounded_visits=$limited.nodes_scanned;full_visits=$full.nodes_scanned;
         enumerated=$limited.nodes_enumerated;path_enumerated=$direct.nodes_enumerated;root_only=$rootOnly.nodes_enumerated;
-        oversized_refusals=3;early_effects=0;observed=[IO.File]::ReadAllText($trace);verified_digests=2}|ConvertTo-Json
+        report_fault=$observed.phase;receipt_fault=$receipt.reason;blocked_receipt=$true;oversized_refusals=3;early_effects=0;observed=[IO.File]::ReadAllText($trace);verified_digests=2}|ConvertTo-Json
 }finally{
     $form.Dispose()
     $owned=Get-Item -LiteralPath $dir

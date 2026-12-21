@@ -1,5 +1,5 @@
 use super::{
-    check_preview, decode_preview, search_preview_request, store, windows, Json, Result,
+    check_preview, decode_preview, search_preview_request, store, Json, Result,
     MAX_PREVIEW_BYTES, PREVIEW_TIMEOUT,
 };
 use std::fs::File;
@@ -101,10 +101,8 @@ fn run_search(
     let mut delivery = Ok(());
     let result = (|| {
         let query = decode_preview(input)?;
-        let path = store::path()?;
-        let (directory, _database_pin, mut db) = store::open(&path)?;
-        windows::canonical_scope(&directory)?;
-        search_preview_request(&mut db, query, disconnected, deadline, &mut |page: Json| {
+        let mut reader = store::Index::required()?;
+        search_preview_request(&mut reader.db, query, disconnected, deadline, &mut |page: Json| {
             let body = serde_json::to_vec(&page)?;
             if body.len() <= MAX_PREVIEW_BYTES {
                 delivery = writer.send(Frame { tag: b'P', body }, disconnected, deadline);

@@ -919,6 +919,45 @@
       "record_ids": [
         "model-console-ownership-01"
       ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-native-queue",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "queue",
+        "ui/LivingQueue.cs"
+      ],
+      "record_ids": [
+        "studio-native-queue-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-shared-motion",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "ambient",
+        "ui/LivingMotion.cs"
+      ],
+      "record_ids": [
+        "studio-shared-motion-01"
+      ]
+    },
+    {
+      "component": "bridge",
+      "topic": "studio-typed-skill-flow",
+      "shard": "studio-01",
+      "keys": [
+        "studio",
+        "composition",
+        "ui/LivingSkills.cs"
+      ],
+      "record_ids": [
+        "studio-typed-skill-flow-01"
+      ]
     }
   ]
 }

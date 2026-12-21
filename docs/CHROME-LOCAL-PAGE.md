@@ -120,6 +120,7 @@ This experimental Windows workflow ships in Beta 1. Keep Studio and the matching
 1. Review an image as above. **Save image…** still saves immediately. **Queue image…** approves one background transfer to the name you choose. It can finish after Studio closes. The queue checks the original directory identity again before fetching.
 2. Open **Agent → Media Hunter queue**. **Refresh queue** shows up to 50 recent requests. **Pause** lets the current file finish and holds pending jobs across restarts. **Resume** starts approved pending work. **Stop queue** cancels pending jobs and asks the current background save to stop before publication. A completed publication still gets checked. The manual save has its own cancellation control.
 3. After an interruption choose **Check interrupted**. It checks the original directory, volume and file ID, byte count, SHA-256 and decoded image dimensions with a new reader. It never requests the URL, publishes a partial or deletes anything. A matching name or even identical bytes in a replacement file cannot establish success. **Interrupted** before publication requires a new review. **Unconfirmed** means inspect the destination before trying again. A receipt records an observation at the time of verification.
+   If Stop arrives after publication, a live worker can finish verifying the exact saved image. That receipt can still supply a preview or a Shelf item. If the worker was lost and the journal cannot establish which operation finished first, Studio shows **Unconfirmed** and withholds the image from those actions.
 4. **Show widget** opens a separate queue view near the bottom right. Drag or resize it and choose a compact or expanded view. The widget can remain open after Studio closes. Hiding it has no effect on work. Stop background jobs explicitly before an update.
 
 Use **Open Agent** in the widget and choose **Media Hunter queue → Open Chrome tools** to return to pairing, image review or the current approved selection. Navigation alone never starts a download. **Hide** closes the widget and leaves approved work running. **Stop** cancels background work and revokes auto collection. The widget uses the Studio theme selected when it opens.
@@ -279,15 +280,11 @@ and whitespace, opens that one section, then verifies the same control and its
 open state against a fresh DOM scan. If the section is already open, it only
 verifies the state. Ambiguous, incomplete or changed observations stop the task.
 
-This is a bounded semantic action, not an unrestricted web agent. It does not
-navigate, submit forms, execute page instructions, or collect the contents of
-the revealed section. A page may react to its own native toggle event; only use
-the task on a trusted local page. No browser permission was added.
-
-The design separates (1) observation and current-document binding, (2) a pure
-decision policy for an operator-supplied goal, and (3) verification of the
-effect. Future actions can be evaluated against the same split, with an explicit
-allowlist and independent success criteria rather than arbitrary browser calls.
+Use this only on a trusted local page. Its own code can react to opening a
+section. The extension skips disabled sections, including controls under an
+`aria-disabled="true"` ancestor. It rechecks availability before each change.
+It does not navigate, submit forms, run page instructions or read the revealed
+body text. The task needs no additional browser permissions.
 
 ### Nested disclosure path
 
@@ -334,8 +331,9 @@ content, or recognized the entire rendered page.
 
 ### Verification
 
-Run the pure policy checks with `node --test tasks/Test-DisclosurePolicy.mjs`.
-For a full extension run, provide a current full Chrome for Testing executable:
+Run the policy and popup checks with
+`node --test tasks/Test-DisclosurePolicy.mjs tasks/Test-DisclosurePopup.mjs`.
+To test the toolbar with a local copy of Chrome for Testing, run
 `REFLEXCORE_CHROME_EXECUTABLE=/path/to/chrome node tasks/Test-ChromeDisclosureAgent.mjs`.
 The harness creates disposable browser data and serves reproducible loopback
 fixtures; neither the operator's Chrome profile nor a production site is used.
@@ -347,13 +345,11 @@ run `node tasks/Test-ChromeDisclosurePath.mjs --seed=17041`. It reproduces
 positive paths, partial outcomes, changes between steps and conflicting labels
 without treating simulated layout as real Chrome evidence.
 
-The separate Chrome qualification workflow is scoped to the
-`dot/browser-chrome-qualification` branch. It runs the owned fixtures in a
-disposable Chrome profile on a hosted Windows runner, with an independently
-pinned Chrome for Testing download. A successful result requires the real
-toolbar invocation and an independent DOM readback. A passing simulated run,
-a browser that never reached the toolbar, or success in a different Windows
-workflow is not a browser qualification.
+The Chrome qualification workflow runs on pushes that change the extension,
+workflow, toolbar fixture or policy and popup tests. It checks a pinned Chrome
+for Testing download on Windows, opens the real toolbar in a disposable
+profile and verifies the DOM independently. Simulated layout covers additional
+edge cases and cannot establish toolbar behavior.
 
 ### Comparative disclosure benchmark
 

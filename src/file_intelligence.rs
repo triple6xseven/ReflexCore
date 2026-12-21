@@ -38,6 +38,13 @@ struct Scan {
     root: PathBuf,
 }
 
+impl Scan {
+    fn pin(self) -> Result<local_files::Directory> {
+        windows::scope(&self.root)
+            .map_err(|_| "Select an accessible ordinary folder on a local fixed drive".into())
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ScopeRequest {
@@ -168,7 +175,7 @@ type ScanWork<'work, 'db> = scan_walk::ScanWork<'work, SqlScan<'db>>;
 
 fn scan(
     db: &mut Connection,
-    request: Scan,
+    pinned: local_files::Directory,
     store_dir: &Path,
     cancel: &Arc<AtomicBool>,
     monitor: Option<&Scope>,
@@ -177,7 +184,7 @@ fn scan(
     let result = store::interruptible(
         db,
         move || stopped.load(Ordering::Acquire),
-        |db| scan_snapshot(db, request, store_dir, cancel, monitor),
+        |db| scan_snapshot(db, pinned, store_dir, cancel, monitor),
     );
     if result.is_err() && cancel.load(Ordering::Acquire) {
         return Err("File indexing cancelled".into());
@@ -187,14 +194,12 @@ fn scan(
 
 fn scan_snapshot(
     db: &mut Connection,
-    request: Scan,
+    pinned: local_files::Directory,
     store_dir: &Path,
     cancel: &AtomicBool,
     monitor: Option<&Scope>,
 ) -> Result<Scope> {
     let started = Instant::now();
-    let pinned = windows::scope(&request.root)
-        .map_err(|_| "Select an accessible ordinary folder on a local fixed drive")?;
     let mut root = windows::canonical_scope(&pinned)?;
     if root
         .ancestors()
@@ -897,10 +902,9 @@ impl ShelfSelection {
         {
             return Err(STALE.into());
         }
-        let path = store::existing_path()?.ok_or(STALE)?;
-        let (_parent, _database, mut db) = store::open_read_only(&path)?;
+        let mut reader = store::Index::existing()?.ok_or(STALE)?;
         let selected = inspect_pinned(
-            &mut db,
+            &mut reader.db,
             Inspect {
                 scope: self.scope,
                 generation: self.generation,
@@ -1060,7 +1064,9 @@ fn decode<T: DeserializeOwned>(input: &[u8]) -> Result<T> {
     Ok(serde_json::from_slice(input)?)
 }
 
-fn read_skill(db: &mut Connection, skill: Operation, input: &[u8]) -> Result<Json> {
+fn read_skill(skill: Operation, input: &[u8]) -> Result<Json> {
+    let mut reader = store::Index::required()?;
+    let db = &mut reader.db;
     let mut observation = match skill {
         Operation::SearchFilesystemSnapshot => search(db, decode(input)?),
         Operation::InspectFilesystemEntry => inspect(db, decode(input)?),
@@ -1128,42 +1134,13 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             ),
         };
     let input = read_request()?;
-    let path = store::path()?;
-    let (store_dir, _database_pin, mut db) = store::open(&path)?;
-    let private_dir = windows::canonical_scope(&store_dir)?;
     let output = match operation {
-        "scopes" => {
-            let _: Empty = decode(&input)?;
-            let tx = db.transaction()?;
-            let mut query = tx.prepare(&format!("{SCOPES} ORDER BY id"))?;
-            let mut scopes = query
-                .query_map([], scope_row)?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            for scope in &mut scopes {
-                scope.monitoring = live::preference(&tx, scope.id)?;
-            }
-            json!({"scopes":scopes,"index_bytes":store::size(&path),"cache":"snapshot"})
-        }
-        "scan" => {
-            let request: Scan = decode(&input)?;
-            serde_json::to_value(scan(
-                &mut db,
-                request,
-                &private_dir,
-                &until_input_closes(),
-                None,
-            )?)?
-        }
-        "monitor" => live::configure(&mut db, decode(&input)?)?,
-        "watch" => {
-            let request: ScopeRequest = decode(&input)?;
-            live::watch(&mut db, request.scope, &private_dir, &until_input_closes())?
-        }
-        "search" => read_skill(&mut db, Operation::SearchFilesystemSnapshot, &input)?,
-        "search-preview" => match preview_search(&mut db, &input) {
+        "scan" | "watch" | "monitor" | "remove" => update_index(operation, &input)?,
+        "scopes" => list_scopes(&input)?,
+        "search" => read_skill(Operation::SearchFilesystemSnapshot, &input)?,
+        "search-preview" => match read_preview(&input) {
             Ok(page) => page,
             Err(error) => {
-                drop(db);
                 // The failed caller may still be holding a full stderr pipe.
                 // Do not hand its error to the main function's blocking stderr.
                 let _ = write_search_message(
@@ -1174,11 +1151,74 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
                 std::process::exit(1);
             }
         },
-        "inspect" => read_skill(&mut db, Operation::InspectFilesystemEntry, &input)?,
-        "storage" => read_skill(&mut db, Operation::SummarizeFilesystemStorage, &input)?,
-        "remove" => json!({"removed":remove_scope(&mut db, decode(&input)?)?}),
+        "inspect" => read_skill(Operation::InspectFilesystemEntry, &input)?,
+        "storage" => read_skill(Operation::SummarizeFilesystemStorage, &input)?,
         _ => unreachable!(),
     };
     println!("{output}");
     Ok(())
+}
+
+fn list_scopes(input: &[u8]) -> Result<Json> {
+    let _: Empty = decode(input)?;
+    let Some(mut reader) = store::Index::existing()? else {
+        return Ok(json!({"scopes": [], "index_bytes": 0, "cache": "snapshot"}));
+    };
+    let tx = reader.db.transaction()?;
+    let mut query = tx.prepare(&format!("{SCOPES} ORDER BY id"))?;
+    let mut scopes = query
+        .query_map([], scope_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for scope in &mut scopes {
+        scope.monitoring = live::preference(&tx, scope.id)?;
+    }
+    drop(query);
+    drop(tx);
+    Ok(json!({"scopes":scopes,"index_bytes":reader.bytes(),"cache":"snapshot"}))
+}
+
+fn read_preview(input: &[u8]) -> Result<Json> {
+    let mut reader = store::Index::required()?;
+    preview_search(&mut reader.db, input)
+}
+
+fn update_index(operation: &str, input: &[u8]) -> Result<Json> {
+    Ok(match operation {
+        "scan" => {
+            let request: Scan = decode(input)?;
+            let pinned = request.pin()?;
+            let mut index = store::Index::for_scan()?;
+            serde_json::to_value(scan(
+                &mut index.db,
+                pinned,
+                &index.root,
+                &until_input_closes(),
+                None,
+            )?)?
+        }
+        "remove" => {
+            let request: Remove = decode(input)?;
+            let removed = match store::Index::for_update()? {
+                Some(mut index) => remove_scope(&mut index.db, request)?,
+                None => false,
+            };
+            json!({"removed": removed})
+        }
+        "monitor" | "watch" => {
+            let mut index =
+                store::Index::for_update()?.ok_or("The selected index is unavailable.")?;
+            if operation == "monitor" {
+                live::configure(&mut index.db, decode(input)?)?
+            } else {
+                let request: ScopeRequest = decode(input)?;
+                live::watch(
+                    &mut index.db,
+                    request.scope,
+                    &index.root,
+                    &until_input_closes(),
+                )?
+            }
+        }
+        _ => unreachable!(),
+    })
 }

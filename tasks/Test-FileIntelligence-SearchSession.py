@@ -233,7 +233,55 @@ def cancel_under_pressure(workspace, exe, request, *, terminal=False, deadline=F
                 "partial_frame": partial, "complete_frames": final_tags, "blocked_pipe": pipe}
 
 
+def verify_reader_admission(workspace, exe):
+    """Neither transport may bootstrap a profile after a stale selection."""
+    db = workspace.db
+    fixture.require(not any(workspace.profile.iterdir()), "Expected a new profile")
+    request = {"scope": 1, "generation": 1}
+
+    def unchanged(empty):
+        if not empty:
+            fixture.require(not any(workspace.profile.iterdir()), "Read created the index directory")
+        else:
+            fixture.require(fixture.identity(db, False) == identity and db.stat().st_size == 0
+                            and list(db.parent.iterdir()) == [db], "Read changed an empty index")
+
+    with SearchSession(workspace, exe) as worker:
+        for serial, empty in enumerate((False, True), 1):
+            if empty:
+                db.parent.mkdir(parents=True)
+                db.touch(exist_ok=False)
+                identity = fixture.identity(db, False)
+            page = {"query_id": serial, "query": request}
+            worker.request(page)
+            expect_refusal(worker)
+            unchanged(empty)
+            for verb, body in (("search", request), ("search-preview", page),
+                               ("inspect", dict(request, id=1)), ("storage", {"scope": 1}),
+                               ("delta", dict(request, action="status", baseline=None)),
+                               ("monitor", {"scope": 1, "mode": "paused"}), ("watch", {"scope": 1}),
+                               ("scan", {"unexpected": True}), ("scan", {"root": str(workspace.source / "absent")})):
+                fixture.invoke(workspace, exe, verb, body, success=False)
+                unchanged(empty)
+            removed = fixture.invoke(workspace, exe, "remove", {"scope": 1}, success=not empty)
+            listed = fixture.invoke(workspace, exe, "agent-scopes", {}, success=not empty)
+            if not empty:
+                fixture.require(removed["result"] == {"removed": False} and listed["result"] == {"scopes": []},
+                                "A missing index must have no scope to remove or offer the Agent")
+            unchanged(empty)
+            scopes = fixture.invoke(workspace, exe, "scopes", {}, success=not empty)
+            if not empty:
+                fixture.require(scopes["result"] == {"scopes": [], "index_bytes": 0, "cache": "snapshot"},
+                                "Missing profile did not return the empty scope list")
+            unchanged(empty)
+    workspace.report["checks"]["read_only_admission"] = {
+        "absent_profile_unchanged": True, "empty_file_unchanged": True,
+    }
+    workspace.persist()
+
+
 def qualify(workspace, candidate):
+    verify_reader_admission(workspace, candidate)
     preview.create_source(workspace)
     prior = fixture.source_witness(workspace.source)
     outside = fixture.source_witness(workspace.outside)

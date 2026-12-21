@@ -8,6 +8,7 @@
 #[path = "agent_memory.rs"]
 pub(crate) mod memory;
 
+use crate::task_integrity::{self, Fault};
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Reverse,
@@ -280,7 +281,6 @@ fn print_status() -> Result<()> {
 
 fn execute(goal: &Goal, planned: &[usize], inputs: &mut crate::flow::Inputs,
            mut memory: Option<&mut memory::Memory>, run_id: &str) -> Result<()> {
-    use crate::task_integrity::{self, Fault};
     let started = Instant::now();
     // Resolve every selected input before the first effect. A late refusal cannot
     // leave the first half of a plan applied.
@@ -291,17 +291,29 @@ fn execute(goal: &Goal, planned: &[usize], inputs: &mut crate::flow::Inputs,
         }
     }
     let total = planned.len();
-    let mut completed = 0;
-    let initial = Event {
+    let mut event = Event {
         schema: "reflexcore.agent.event.v1",
         run_id: run_id.to_owned(),
         phase: if total == 0 { "unverified" } else { "running" },
-        completed_skills: completed,
+        completed_skills: 0,
         total_skills: total,
         elapsed_ms: 0,
     };
-    log_event(run_id, &initial, 0)?;
-    let target = goal.guard.as_ref().map(|guard| crate::flow::GoalWindow::bind(&guard.window)).transpose()?;
+    log_event(run_id, &event, 0)?;
+    let mut record = |number, completed, outcome: Result<()>| {
+        event.phase = match task_integrity::fault_of(&outcome) {
+            Some(fault) => fault.outcome(),
+            None if completed == total => "verified",
+            None => "running",
+        };
+        event.completed_skills = completed;
+        event.elapsed_ms = started.elapsed().as_millis();
+        task_integrity::with_evidence(outcome, log_event(run_id, &event, number), "Goal event")
+    };
+    let target = match goal.guard.as_ref().map(|g| crate::flow::GoalWindow::bind(&g.window)).transpose() {
+        Ok(target) => target,
+        Err(error) => return record(1, 0, Err(error)),
+    };
     let guarded = target.as_ref().zip(goal.guard.as_ref());
 
     for (step, &index) in planned.iter().enumerate() {
@@ -334,57 +346,25 @@ fn execute(goal: &Goal, planned: &[usize], inputs: &mut crate::flow::Inputs,
         } else {
             input.execute()
         };
-        let fault = outcome.as_ref().err().map(|error| error.downcast_ref::<crate::task_integrity::Fault>()
-            .copied().unwrap_or(crate::task_integrity::Fault::Infrastructure));
+        let fault = task_integrity::fault_of(&outcome);
         if let (Some(db), Some(digest)) = (memory.as_deref_mut(), input.fingerprint()) {
             if matches!(fault, None | Some(Fault::VerificationFailed))
                 && db.record(goal, index, digest, outcome.is_ok()).is_err() {
                 eprintln!("[ReflexCore] Could not persist skill outcome.");
             }
         }
-        if outcome.is_err() {
-            let event = Event {
-                schema: "reflexcore.agent.event.v1",
-                run_id: run_id.to_owned(),
-                phase: match fault {
-                    Some(crate::task_integrity::Fault::Cancelled | crate::task_integrity::Fault::CancelledUnknown) => "cancelled",
-                    Some(crate::task_integrity::Fault::EffectUnknown) => "unverified",
-                    _ => "failed",
-                },
-                completed_skills: completed,
-                total_skills: total,
-                elapsed_ms: started.elapsed().as_millis(),
-            };
-            log_event(run_id, &event, step + 1)?;
-            return outcome;
-        }
-        completed += 1;
-        let event = Event {
-            schema: "reflexcore.agent.event.v1",
-            run_id: run_id.to_owned(),
-            phase: if completed == total { "verified" } else { "running" },
-            completed_skills: completed,
-            total_skills: total,
-            elapsed_ms: started.elapsed().as_millis(),
-        };
-        log_event(run_id, &event, step + 1)?;
+        record(step + 1, step + usize::from(outcome.is_ok()), outcome)?;
     }
 
     if total == 0 {
-        if let Some((target, guard)) = guarded {
-            if target.observe(&guard.states[&goal.goal_state])? {
-                log_event(run_id, &Event {
-                    phase: "verified",
-                    elapsed_ms: started.elapsed().as_millis(),
-                    ..initial
-                }, 1)?;
-                return Ok(());
-            }
-            return Err(Fault::PreconditionFailed.into());
-        }
-        return Err(Fault::EffectUnknown.into());
+        let Some((target, guard)) = guarded else { return Err(Fault::EffectUnknown.into()) };
+        let observed = match target.observe(&guard.states[&goal.goal_state]) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Fault::PreconditionFailed.into()),
+            Err(error) => Err(error),
+        };
+        return record(1, 0, observed);
     }
-    println!("[ReflexCore] GOAL VERIFIED: {completed}/{total} skills, {} ms", started.elapsed().as_millis());
     Ok(())
 }
 
@@ -416,11 +396,10 @@ pub fn run(args: &[String]) -> Result<()> {
             _ => return Err("Usage: agent verified-demo --execute [--background]".into()),
         };
         let run_id = crate::task_integrity::editor_run_id()?;
-        let result = crate::flow::verified_demo(background, &run_id,None);
-        let fault = result.as_ref().err().map(|error| error.downcast_ref::<crate::task_integrity::Fault>()
-            .copied().unwrap_or(crate::task_integrity::Fault::Infrastructure));
-        crate::task_integrity::write_goal_receipt(&run_id, fault, result.is_ok(), result.as_ref().ok())?;
-        println!("{}", serde_json::to_string(&result?)?);
+        let result = crate::flow::verified_demo(background, &run_id, None);
+        let receipt = task_integrity::write_goal_receipt(&run_id, &result, result.as_ref().ok());
+        let evidence = task_integrity::with_evidence(result, receipt, "Goal receipt")?;
+        println!("{}", serde_json::to_string(&evidence)?);
         return Ok(());
     }
     let (goal, execute_flag) = match command {
@@ -465,11 +444,16 @@ pub fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let run_id = crate::task_integrity::run_id();
+    let started = Instant::now();
     let result = execute(&goal, &planned, &mut inputs, memory.as_mut(), &run_id);
-    let fault = result.as_ref().err().map(|error| error.downcast_ref::<crate::task_integrity::Fault>()
-        .copied().unwrap_or(crate::task_integrity::Fault::Infrastructure));
-    crate::task_integrity::write_receipt(&run_id, fault, result.is_ok())?;
-    result
+    let elapsed = started.elapsed().as_millis();
+    let receipt = task_integrity::write_goal_receipt(&run_id, &result, None);
+    task_integrity::with_evidence(result, receipt, "Goal receipt")?;
+    let total = planned.len();
+    if total != 0 {
+        println!("[ReflexCore] GOAL VERIFIED: {total}/{total} skills, {elapsed} ms");
+    }
+    Ok(())
 }
 
 // Small, verified CS16 skill policy used by Unified Coordinator.

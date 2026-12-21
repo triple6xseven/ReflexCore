@@ -45,6 +45,7 @@ function fixture(i, kind) {
   }
   const html = '<!doctype html><meta charset=utf-8><title>Map</title><h1>Local map</h1>' +
     '<div hidden>' + section(label) + '</div><button>' + label + '</button>' +
+    (kind === "absent" ? section(label, "disabled-match", 'aria-disabled="true"') : '') +
     (kind === "incomplete" ? '<i></i>'.repeat(1210) : '') + visible.join('');
   return { html, goal: label, target };
 }
@@ -166,7 +167,7 @@ function verify(before, after, seen, touches, expectedWrites) {
 
 async function simulated() {
   const { JSDOM } = createRequire(import.meta.url)("jsdom");
-  const fixtures = [...scenarios, "stale"].map((kind, i) => ({ kind, ...fixture(i, kind) }));
+  const fixtures = [...scenarios, "stale", "disabled"].map((kind, i) => ({ kind, ...fixture(i, kind) }));
   fixtures.push(...discoverKinds.map(discoveryFixture), ...visibleExactKinds.map(visibleExactFixture));
   fixtures.push({
     ...visibleExactFixture("visible_exact_ambiguous"),
@@ -212,6 +213,9 @@ async function simulated() {
           const old = w.document.getElementById(target);
           old.replaceWith(old.cloneNode(true));
         }
+        if (kind === "disabled" && operation === "open") {
+          w.document.getElementById(target).parentElement.setAttribute("aria-disabled", "TRUE");
+        }
         const reply = invoke({ operation, id, url: w.location.href, session,
           ...(operationGoal === undefined ? {} : { goal: operationGoal }),
           ...(discovery ? { pathMode: true, discoveryMode: true } : {}) });
@@ -235,7 +239,7 @@ async function simulated() {
           kind === "no_branch_discovery" ? "not_found" : "ambiguous",
           verified: success ? 3 : kind === "partial_discovery" ? 1 : 0, targetVerified: success });
       } else {
-        assert.equal(outcome.status, ({ absent: "not_found", stale: "unconfirmed" })[kind] ?? kind);
+        assert.equal(outcome.status, ({ absent: "not_found", stale: "unconfirmed", disabled: "unconfirmed" })[kind] ?? kind);
       }
       await Promise.resolve();
       verify({ ...before }, { ...state() }, Array.from(w.testChanges), w.testTouches,
