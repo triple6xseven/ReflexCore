@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Local file readers share Windows identity and link checks. File Intelligence retains its existing storage and snapshot verification.
+
 - Goal shares its planner with Flow and World State. A missing claim or uncertain cancellation marker stops later actions. Status reads only published events.
 
 - Media Hunter can reuse a local subject model for up to 16 comparisons. Unload the model explicitly or leave the panel. Saved vectors release the image encoder.

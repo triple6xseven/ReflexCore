@@ -14,9 +14,10 @@ use windows::{
     Win32::{
         Foundation::HANDLE,
         Storage::FileSystem::{
-            FileDispositionInfo, FileIdInfo, FileRenameInfo, GetDriveTypeW,
+            FileDispositionInfo, FileIdInfo, FileRenameInfo, FileStandardInfo, GetDriveTypeW,
             GetFileInformationByHandleEx, GetFinalPathNameByHandleW, SetFileInformationByHandle,
             FILE_DISPOSITION_INFO, FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_RENAME_INFO,
+            FILE_STANDARD_INFO,
         },
     },
 };
@@ -25,6 +26,8 @@ const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const READ_ATTRIBUTES: u32 = 0x80;
 const REPARSE: u32 = 0x400;
+// Reparse, offline, recall on open and recall on data access.
+pub(crate) const UNSAFE_ATTRIBUTES: u32 = REPARSE | 0x1000 | 0x40000 | 0x400000;
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidInput.into()
@@ -357,6 +360,32 @@ impl FileIdentity {
     pub(crate) fn parts(self) -> (u64, [u8; 16]) {
         (self.0, self.1)
     }
+}
+
+pub(crate) fn standard_info(file: &File) -> io::Result<FILE_STANDARD_INFO> {
+    let mut info = FILE_STANDARD_INFO::default();
+    // The buffer matches FileStandardInfo. The caller retains the file handle.
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileStandardInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    }
+    .map_err(io::Error::from)?;
+    Ok(info)
+}
+
+pub(crate) fn unique_link(file: &File) -> io::Result<bool> {
+    Ok(standard_info(file)?.NumberOfLinks == 1)
+}
+
+pub(crate) fn ordinary_single_link(file: &File) -> io::Result<bool> {
+    let metadata = file.metadata()?;
+    Ok(metadata.is_file()
+        && metadata.file_attributes() & UNSAFE_ATTRIBUTES == 0
+        && unique_link(file)?)
 }
 
 pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {

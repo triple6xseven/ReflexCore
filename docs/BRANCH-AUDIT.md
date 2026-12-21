@@ -80,6 +80,19 @@ For the first six rows, stable patch IDs match and each final file version is pr
 
 An empty final diff alone cannot establish that the commits inside an archive were reviewed. The multi-parent archive, active work, draft PRs and experiments with unresolved ownership or behavior stay separate. No reference was deleted.
 
+## December 21 review of the two Dot branches
+
+The [v225 review](https://github.com/triple6xseven/ReflexCore/tree/7e8e96e3c208d352b5163542e21de5f48a3c1ed6/review/v225) remains available at its original revision. The following comparisons use the existing production entry points from [#268](https://github.com/triple6xseven/ReflexCore/pull/268) and the shared Windows file checks at `ad64754`.
+
+| Candidate | Integrated decision and check |
+| --- | --- |
+| `43528bc` | `f8ac006` and `0871c9d` route Flow and Goal reporting through the shared fault owner. A failed write blocks success and preserves all seven typed failures. |
+| `7f93759` | `5fafec6` distinguishes a verified live save after Stop from uncertain recovery. The native late Stop and owner loss cases passed. |
+| `71cbd35` | `33b17bf` owns read admission for both search transports. The Windows session fixture left absent and empty stores unchanged. A reader under output pressure saw 45 items in generation 1 while the next query saw 46 in generation 2. |
+| `37a253f` | `973b8de` keeps the output writer in Batch. Shared file identity and link checks now live in `local_files`. All 14 standalone FIDX tests and 33 selected runtime tests passed without an installed index. |
+
+The historical patch files and the narrower standalone wrapper stay at the review revision. Replay the integrated cases through [the search fixture](../tasks/Test-FileIntelligence-SearchSession.py), [the runtime tests](../src/browser_media/queue/tests.rs) and [the independent FIDX manifest](../experiments/file-intelligence-native/Cargo.toml). The WAL test covers a cooperating writer, with no power-loss claim.
+
 ## December 20 integration review
 
 The protected baseline [b61e7d3](https://github.com/triple6xseven/ReflexCore/commit/b61e7d3273ed151e8b1f0dd7c70bccbb7b46bf6c) includes the [three runtime and tooling fixes](https://github.com/triple6xseven/ReflexCore/pull/263) and [shared Oracle and ReflexVision preview](https://github.com/triple6xseven/ReflexCore/pull/264). The preview shares frame delivery, expiry and recovery. Each selected window retains its own capture lifetime. Read-only inspection grants no control over that window.

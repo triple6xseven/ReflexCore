@@ -109,7 +109,7 @@ fn open(path: PathBuf, access: Access) -> Result<Index> {
             Ok(metadata) if metadata.is_file() => {
                 let file = local_files::open(&checked, false, 7)?;
                 let attrs = windows::observe_handle(name.into(), &file)?;
-                if attrs.directory || !unique_link(&file)? {
+                if attrs.directory || !local_files::unique_link(&file)? {
                     return Err("File index requires private ordinary database files".into());
                 }
             }
@@ -143,7 +143,7 @@ fn open(path: PathBuf, access: Access) -> Result<Index> {
             Err(error) => return Err(error.into()),
         }
     };
-    if !unique_link(&pin)?
+    if !local_files::unique_link(&pin)?
         || !pin.metadata()?.is_file()
         || pin.metadata()?.file_attributes() & windows::UNSAFE_ATTRIBUTES != 0
     {
@@ -276,25 +276,6 @@ fn size(path: &Path) -> u64 {
             (metadata.is_file()).then_some(metadata.len())
         })
         .sum()
-}
-
-pub(super) fn unique_link(file: &File) -> io::Result<bool> {
-    use ::windows::Win32::{
-        Foundation::HANDLE,
-        Storage::FileSystem::{FileStandardInfo, GetFileInformationByHandleEx, FILE_STANDARD_INFO},
-    };
-    use std::os::windows::io::AsRawHandle;
-    let mut info = FILE_STANDARD_INFO::default();
-    unsafe {
-        GetFileInformationByHandleEx(
-            HANDLE(file.as_raw_handle()),
-            FileStandardInfo,
-            std::ptr::from_mut(&mut info).cast(),
-            std::mem::size_of_val(&info) as u32,
-        )
-    }
-    .map_err(io::Error::from)?;
-    Ok(info.NumberOfLinks == 1)
 }
 
 const SCHEMA: &str = "
