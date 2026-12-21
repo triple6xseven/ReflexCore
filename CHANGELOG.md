@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** can compare the health bars of several deployed heroes in one frame. In the private Game X lab, Live view reports ability presses and how many cards visibly dimmed afterward.
+
 - **Strategy Games** tracks the raised portrait against its original appearance. In the private Game X lab, up to three heroes can follow the first one using the keys shown in the current formation. Live view separates a selection, a confirmed health bar and a held order.
 
 - In the private Game X lab, a raised portrait can stay selected without its painted corner looking like a health bar. Spells can follow short, consistent movement even when the tile scale is unclear.

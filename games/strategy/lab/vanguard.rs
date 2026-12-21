@@ -61,16 +61,7 @@ enum Hold {
 // A later member can only follow the cards already seen with health.
 const ORDER: [usize; 4] = [1, 0, 3, 2];
 
-fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8), Hold> {
-    let hero = *ORDER.get(rank).ok_or(Hold::Ambiguous)?;
-    if group
-        .iter()
-        .enumerate()
-        .any(|(i, s)| crest(&s.face) != (i == ORDER[0]))
-    {
-        return Err(Hold::Ambiguous);
-    }
-    let slot = &group[hero];
+fn portrait(px: &[u8], slot: &Slot, hero: usize) -> Result<(Stance, Card), Hold> {
     let c = slot.origin;
     let face = field_portrait(px, c);
     let health = health_strip(px, c);
@@ -88,7 +79,7 @@ fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8),
         if !live.valid()
             || live.x.abs_diff(c.x) > 5
             || live.error >= 95
-            || !same_face(px, slot, &face, live.x, rank == 0)
+            || !same_face(px, slot, &face, live.x, hero == ORDER[0])
         {
             return Err(Hold::Portrait);
         }
@@ -106,6 +97,20 @@ fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8),
         // can shift the best visual match by several pixels.
         (state, if health { c } else { live })
     };
+    Ok(result)
+}
+
+fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8), Hold> {
+    let hero = *ORDER.get(rank).ok_or(Hold::Ambiguous)?;
+    if group
+        .iter()
+        .enumerate()
+        .any(|(i, s)| crest(&s.face) != (i == ORDER[0]))
+    {
+        return Err(Hold::Ambiguous);
+    }
+    let slot = &group[hero];
+    let result = portrait(px, slot, hero)?;
     for (index, neighbor) in group.iter().enumerate() {
         if index == hero {
             continue;
@@ -410,6 +415,41 @@ impl Advance {
 }
 
 impl Deck {
+    // One capture and four independent calibrations. Deployment order
+    // controls admission, never the identity of an active portrait.
+    fn health_rows(&self, px: &[u8], advance: &mut Advance) -> [[usize; 7]; 4] {
+        std::array::from_fn(|rank| {
+            let hero = ORDER[rank];
+            let tracked = self.heroes.as_ref().and_then(|group| {
+                let slot = &group[hero];
+                if !health_strip(px, slot.origin) {
+                    return None;
+                }
+                portrait(px, slot, hero).ok()
+            });
+            let bar = &mut advance.bars[rank];
+            let active = tracked.filter(|&(s, _)| s == Stance::Health);
+            let [peak, now, risk] = bar.observe(px, active.map(|(_, c)| c), advance.last);
+            let Some((state, c)) = tracked else {
+                return [hero + 1, 0, 0, 0, 0, 0, 0];
+            };
+            [
+                hero + 1,
+                state as usize,
+                c.x,
+                c.bottom - c.width / 2,
+                peak,
+                now,
+                risk,
+            ]
+        })
+    }
+
+    pub(in super::super) fn watch(&self, seq: u64, px: &[u8], advance: &mut Advance) -> String {
+        let bars = self.health_rows(px, advance);
+        format!(r#"{{"seq":{seq},"bars":{bars:?}}}"#)
+    }
+
     pub(in super::super) fn vanguard(&self, seq: u64, px: &[u8], advance: &mut Advance) -> String {
         self.hero(seq, px, advance, 0)
     }
@@ -430,19 +470,15 @@ impl Deck {
             Ok((state, c, key)) => (state, c, key, 0),
             Err(issue) => (Stance::Unclear, Card::default(), 0, issue as u8),
         };
-        // Keep the first hero's calibration independent of the selected card.
-        // A later order never supplies a health vote for an ability.
-        let primary = if rank == 0 {
-            (state == Stance::Health).then_some(c)
+        let bars = self.health_rows(px, advance);
+        let health = if rank == 0 && state == Stance::Health {
+            [bars[0][4], bars[0][5], bars[0][6]]
         } else {
-            self.heroes.as_ref().and_then(|g| {
-                let lead = g[ORDER[0]].origin;
-                health_strip(px, lead).then_some(lead)
-            })
+            [0; 3]
         };
-        let observed = advance.bar.observe(px, primary, advance.last);
-        let health = if rank == 0 { observed } else { [0; 3] };
-        let alert = rank != 0 && (observed[2] != 0 || primary.is_none());
+        let alert = bars[..rank.min(bars.len())]
+            .iter()
+            .any(|b| b[1] != Stance::Health as usize || b[6] != 0);
         let index = ORDER.get(rank).map_or(0, |i| i + 1);
         let routes = advance.approaches(matches!(state, Stance::Ready | Stance::Selected));
         let corridors = advance.corridors(&routes);

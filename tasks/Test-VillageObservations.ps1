@@ -512,6 +512,8 @@ try {
             $report=$report.Clone()
             $battle.clock=@{ElapsedMilliseconds=0}
             $saved=$env:REFLEX_GAME_X_ABILITY
+            $savedGroup=$env:REFLEX_GAME_X_FORMATION
+            $env:REFLEX_GAME_X_FORMATION='1'
             $env:REFLEX_GAME_X_ABILITY='1'
             $action='Here'
             try {
@@ -534,7 +536,7 @@ try {
                     & {
                         $report.samples=0
                         function Read-Survey([int]$step) {
-                            if($step -ne 12){throw 'Unexpected ability probe'}
+                            if($step -ne 23){throw 'Unexpected ability probe'}
                             $report.samples++
                             $battle.clock.ElapsedMilliseconds+=120
                             $hp=@(34,24,1)
@@ -542,7 +544,7 @@ try {
                             if($scriptCase -eq 'same' -or ($scriptCase -eq 'healed' -and $report.samples -gt 2)){$hp=@(34,32,0)}
                             if($scriptCase -eq 'moved'){$x=422}
                             if($scriptCase -eq 'faded' -or ($scriptCase -eq 'drop' -and $report.selected -gt 1)){$pose=4;$hp=@(0,0,0)}
-                            return @{seq=$report.seq;x=$x;y=515;stance=$pose;health=$hp;issue=0;alternate=0;corridors=@(@(4,34,1),@(4,34,1))}
+                            return @{seq=$report.seq;bars=@((@(2,$pose,$x,515)+$hp),@(1,0,0,0,0,0,0),@(4,0,0,0,0,0,0),@(3,0,0,0,0,0,0))}
                         }
                         $case=$scriptCase
                         Watch-Ability 1
@@ -554,7 +556,40 @@ try {
                         throw "Ability state $scriptCase $($report.receipts)"
                     }
                 }
-            } finally { $env:REFLEX_GAME_X_ABILITY=$saved }
+                # A non-admitted card is even lower. It must not be used.
+                # Observe the second hero first, then the primary after readback.
+                foreach($limit in 1,2){
+                    $battle.closed=@{12=$true;20=$true}
+                    $battle.clock.ElapsedMilliseconds=0
+                    $battle.heroGuard=@{lane=2;x=414;y=515;at=0;seq=0}
+                    $battle.members=@(@{x=369;y=515;at=0;seq=0})
+                    $report.receipts=@()
+                    $report.order=@()
+                    $report.seq=0
+                    $case='group'
+                    & {
+                        function Read-Survey([int]$step) {
+                            if($step -ne 23){throw 'Expected shared watch'}
+                            $battle.clock.ElapsedMilliseconds+=120
+                            $lead=if($report.order -contains 414){@(2,4,414,515,0,0,0)}else{@(2,3,414,515,34,25,1)}
+                            $other=if($report.order -contains 369){@(1,4,369,515,0,0,0)}else{@(1,3,369,515,35,22,1)}
+                            return @{seq=$report.seq;bars=@($lead,$other,@(4,3,502,515,35,20,1),@(3,0,0,0,0,0,0))}
+                        }
+                        function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
+                            if(!$card -or $keyCode -or $y -ne 515){throw 'Expected portrait only'}
+                            $report.order+=@($x)
+                        }
+                        Watch-Ability $limit
+                        Watch-Ability $limit
+                    }
+                    $want='guard 2 0|guard 2 4 35 22 1|guard 2 5 1'
+                    if($limit -eq 2){$want+='|guard 2 4 34 25 2|guard 2 5 2'}
+                    if(($report.order -join ',') -cne ((@(369,414)|Select-Object -First $limit) -join ',') -or
+                        ($report.receipts -join '|') -cne ($want+'|guard 2 1')){
+                        throw "Wrong group protection $limit ($($report.receipts))"
+                    }
+                }
+            } finally { $env:REFLEX_GAME_X_ABILITY=$saved; $env:REFLEX_GAME_X_FORMATION=$savedGroup }
         }
         # Run the formation through the actual owner. The keys are deliberately
         # reassigned. A missing transition must end the sequence, not skip ahead.
