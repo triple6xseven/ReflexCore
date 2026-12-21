@@ -136,6 +136,7 @@ foreach($bad in 'aid 2 0 0 0 0 2','aid 2 1 1 0 7 7','aid 2 0 0 0 7 2','aid 2 0 1
     Assert-Rejection {Send-Receipt $guard $bad}
 }
 Send-Receipt $guard 'aid 2 0 0 0 7 7'|Out-Null
+Assert-Rejection { Send-Receipt $guard 'guard 2 0' }
 Assert-Rejection { Send-Receipt $guard 'aid 2 1' }
 Send-Receipt $guard 'monitor'|Out-Null
 # Live-only changes must name the initial entry. A fallback from a flat
@@ -154,6 +155,22 @@ foreach($kind in 1,2){
         if($event.GetField('Text',$instance).GetValue($update) -notlike '*Entry 2*1*'){throw 'Missing changed entry'}
         Assert-Rejection {Send-Receipt $recheck 'follow 2 2 0'}
         Send-Receipt $recheck 'follow 1 2 0'|Out-Null
+        Assert-Rejection {Send-Receipt $recheck 'guard 1 0'}
+        Send-Receipt $recheck 'aid 2 0 0 0 1 2'|Out-Null
+        foreach($bad in 'guard 2 0','guard 1 4 34 24','guard 1 5'){
+            Assert-Rejection {Send-Receipt $recheck $bad}
+        }
+        Send-Receipt $recheck 'guard 1 0'|Out-Null
+        foreach($bad in 'guard 1 0','guard 1 4','guard 1 4 34 29','guard 1 4 12 4','guard 1 5','monitor'){
+            Assert-Rejection {Send-Receipt $recheck $bad}
+        }
+        Send-Receipt $recheck 'meter 15'|Out-Null
+        Send-Receipt $recheck 'guard 1 4 34 24'|Out-Null
+        Assert-Rejection {Send-Receipt $recheck 'guard 1 4 34 22'}
+        Assert-Rejection {Send-Receipt $recheck 'guard 1 1'}
+        Send-Receipt $recheck 'guard 1 5'|Out-Null
+        Assert-Rejection {Send-Receipt $recheck 'guard 1 0'}
+        Send-Receipt $recheck 'monitor'|Out-Null
     }else{
         Assert-Rejection {Send-Receipt $recheck 'vanguard 1 0 2'}
         $update=Send-Receipt $recheck 'vanguard 2 14 2'
@@ -170,6 +187,7 @@ foreach($bad in 'aid 2 2 1 2 5 0','aid 2 1 1 0 0 5','aid 2 2 1 0 5 0','aid 2 1 1
     Assert-Rejection {Send-Receipt $back $bad}
 }
 Send-Receipt $back 'aid 2 1 1 0 5 6'|Out-Null
+Assert-Rejection {Send-Receipt $back 'guard 2 0'}
 Assert-Rejection {Send-Receipt $back 'aid 2 1 1 0 5 6'}
 $privateRequest=New-VillageRequest
 Assert-Rejection { Send-Receipt $privateRequest 'deployed 1 16' }

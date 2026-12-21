@@ -3188,8 +3188,9 @@ function Read-PushWindow {
 
 # A single joint observation. The survey matches a portrait and checks the
 # other three anchors even if the opening troops are now grayed out.
-function Read-Vanguard([int]$lane,[bool]$reconsider=$false) {
+function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[bool]$watch=$false) {
  New-Observation
+ if($watch -and !(Confirm-FieldHud)){return}
  Check-PrivateField
  $reading=Read-Survey 12
  $at=$battle.clock.ElapsedMilliseconds
@@ -3202,6 +3203,19 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false) {
     $reading.alternate -lt 0 -or $reading.alternate -gt $reading.corridors.Count -or
     ($reading.stance -and ($reading.x -lt 20 -or $reading.x -gt 940 -or
      $reading.y -lt 464 -or $reading.y -ge 528))){throw 'Invalid hero survey'}
+ # Only the native sensor measures the strip. A stale or inconsistent
+ # health token cannot authorize a second interaction with this portrait.
+ $hp=@(0,0,0)
+ if($env:REFLEX_GAME_X_ABILITY -ceq '1'){
+    $hp=$reading.health
+    if($hp -isnot [array] -or $hp.Count -ne 3){throw 'Missing health sample'}
+    foreach($n in $hp){if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid health sample'}}
+    if($hp[0] -eq 0){
+       if($hp[1] -or $hp[2]){throw 'Missing strip baseline'}
+    }elseif($reading.stance -ne 3 -or $hp[0] -lt 24 -or $hp[0] -gt 46 -or
+       $hp[1] -lt 16 -or $hp[1] -gt $hp[0]+1 -or $hp[2] -notin 0,1 -or
+       ($hp[2] -and 4*$hp[1] -gt 3*$hp[0])){throw 'Inconsistent health sample'}
+ }
  foreach($view in $reading.corridors){
     if($view -isnot [array] -or $view.Count -ne 3){throw 'Missing approach'}
     foreach($n in $view){if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid approach'}}
@@ -3221,7 +3235,7 @@ function Read-Vanguard([int]$lane,[bool]$reconsider=$false) {
     $path=$other
  }
  Observe-VillageDamage
- return @{state=$reading.stance;issue=$reading.issue;lane=$lane;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
+ return @{state=$reading.stance;hp=$hp;issue=$reading.issue;lane=$lane;x=$reading.x;y=$reading.y;advice=$path[0];depth=$path[1];side=$path[2];at=$at;seq=$report.seq}
 }
 
 # Two consecutive agreements before selection and two new ones after it.
@@ -3332,6 +3346,67 @@ function Observe-Vanguard([int]$lane,$sent) {
  # the pair. A retreat rules out that entry even if its activity persists.
  $battle.finishMode=switch($effect){0{7} 2{$lane} 4{3+$lane} default{0}}
  Emit ('follow '+$lane+' '+$effect+' '+[int]$muted)
+ if($confirmed -and !$muted -and $health -ge 3 -and $last.state -eq 3 -and $env:REFLEX_GAME_X_ABILITY -ceq '1'){
+    $battle.heroGuard=$last
+ }
+}
+# Watch the one deployed hero during the existing control budget. One
+# card press is possible. No field tap, fallback selector or repeated order.
+function Watch-Ability([int]$available) {
+ $origin=$battle.heroGuard
+ if(!$origin -or $env:REFLEX_GAME_X_ABILITY -cne '1'){return}
+ $battle.heroGuard=$null
+ if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.confirmed -or
+    $battle.left -or !$battle.plan.heroes -or $battle.plan.deck -ne 31){throw 'Unbound ability'}
+ $lane=$origin.lane
+ $end=[Math]::Min([long]108000, [long]($battle.clock.ElapsedMilliseconds+16000))
+ Emit "guard $lane 0"
+ if($available -lt 1 -or $battle.clock.ElapsedMilliseconds -ge $end){Emit "guard $lane 1";return}
+ $last=$origin
+ $risk=$dim=$samples=0
+ $verified=$pressed=0
+ $reason=1
+ for($k=0;$k -lt 152;$k++){
+    if($cancel.WaitOne(98)){Check-Stop}
+    if($battle.clock.ElapsedMilliseconds -ge $end){break}
+    $v=Read-Vanguard $lane $false $true
+    if(!$v){$reason=2;break}
+    if($v.seq -le $last.seq -or $v.at -le $last.at){throw 'Stale ability reading'}
+    $gap=$v.at-$last.at
+    $last=$v
+    if($v.at -ge $end){break}
+    if($v.state -notin 3,4 -or [Math]::Abs($v.x-$origin.x) -gt 5 -or
+       [Math]::Abs($v.y-$origin.y) -gt 3){$reason=2;break}
+    if($pressed){
+       if($gap -gt 450 -or $v.state -ne 4){$dim=0}
+       if($v.state -eq 4){$dim++}
+       if($dim -ge 3){Emit "guard $lane 5";return}
+       if($v.at-$pressed -gt 1800){break}
+       continue
+    }
+    if($v.state -eq 4){$reason=3;break}
+    $samples+=[int]($v.hp[0] -gt 0)
+    if($gap -gt 450 -or !$v.hp[2]){$risk=0}
+    if(!$v.hp[2]){continue}
+    # Recheck the enrolled peer and foreground. They can take time.
+    # Require another live vote and meter after the check.
+    if(!$verified -or $v.at-$verified -gt 2200){
+       Confirm-Private
+       Check-Peer
+       $verified=$battle.clock.ElapsedMilliseconds
+       $risk=0
+       continue
+    }
+    $risk++
+    if($risk -lt 2 -or !$battle.sameMeter -or $battle.meterFrame -ne $v.seq -or
+       $battle.damage -lt 0 -or $battle.damage -ge 100 -or
+       $battle.clock.ElapsedMilliseconds-$v.at -gt 450){continue}
+    $pressed=$v.at
+    Send-PrivateChoice $v.x $v.y $true
+    Emit ('guard '+$lane+' 4 '+$v.hp[0]+' '+$v.hp[1])
+ }
+ if($pressed){$reason=6}elseif(!$samples -and $reason -eq 1){$reason=2}
+ Emit "guard $lane $reason"
 }
 
 function Report-Vanguard([int]$lane,[int]$reason,[int]$original) {
@@ -3415,9 +3490,11 @@ function Send-AirColumn {
     }
     Use-Support 11 $null 1
     $battle.finishLanes=@(0,0)
+    $battle.heroGuard=$null
     $battle.finishMode=0
     if($heroes){Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
     Use-Support 9 $null 2
+    if($battle.heroGuard){Watch-Ability ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
  }
 }
 function Follow-Reserve {

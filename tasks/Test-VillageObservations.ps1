@@ -396,7 +396,7 @@ try {
                 if ($case -eq 'no-health') {$pose=2}
                 if ($case -eq 'no-motion') {$advice=0;$depth=0}
             }
-            return @{seq=$report.seq;x=414;y=515;stance=$pose;issue=$issue;alternate=$alt;corridors=@(@(4,34,1),@($advice,$depth,$side))}
+            return @{seq=$report.seq;x=414;y=515;stance=$pose;issue=$issue;health=@(0,0,0);alternate=$alt;corridors=@(@(4,34,1),@($advice,$depth,$side))}
         }
         function Send-PrivateChoice($x,$y,$card) {
             if ($card) {
@@ -465,6 +465,57 @@ try {
             $battle.finishMode=0
             try {Send-Vanguard $push 6;throw 'Repeated hero'}
             catch {if ($_.Exception.Message -cne 'Unbound hero') {throw}}
+        }
+        # Reuse the actual commander. Only the observations, time and input
+        # counter are simulated. A press never implies a confirmed effect.
+        & {
+            $battle=$battle.Clone()
+            $report=$report.Clone()
+            $battle.clock=@{ElapsedMilliseconds=0}
+            $saved=$env:REFLEX_GAME_X_ABILITY
+            $env:REFLEX_GAME_X_ABILITY='1'
+            $action='Here'
+            try {
+                foreach($trial in @(
+                    @('drop',1,'4 34 24|guard 2 5'),
+                    @('uncertain',1,'4 34 24|guard 2 6'),
+                    @('healed',0,'1'), @('same',0,'1'), @('no-meter',0,'1'),
+                    @('moved',0,'2'), @('faded',0,'3'), @('expired',0,'1')
+                )){
+                    $case='flat'
+                    $battle.closed=@{}
+                    $battle.clock.ElapsedMilliseconds=0
+                    $battle.heroGuard=$null
+                    $report.sent=$report.selected=$report.seq=0
+                    $report.receipts=@()
+                    Send-Vanguard $push 6
+                    if(!$battle.heroGuard -or $report.sent -ne 1 -or $report.selected -ne 1){throw 'Missing deployed hero'}
+                    $scriptCase=$trial[0]
+                    if($scriptCase -eq 'expired'){$battle.clock.ElapsedMilliseconds=108000}
+                    & {
+                        $report.samples=0
+                        function Read-Survey([int]$step) {
+                            if($step -ne 12){throw 'Unexpected ability probe'}
+                            $report.samples++
+                            $battle.clock.ElapsedMilliseconds+=120
+                            $hp=@(34,24,1)
+                            $pose=3;$x=414
+                            if($scriptCase -eq 'same' -or ($scriptCase -eq 'healed' -and $report.samples -gt 2)){$hp=@(34,32,0)}
+                            if($scriptCase -eq 'moved'){$x=422}
+                            if($scriptCase -eq 'faded' -or ($scriptCase -eq 'drop' -and $report.selected -gt 1)){$pose=4;$hp=@(0,0,0)}
+                            return @{seq=$report.seq;x=$x;y=515;stance=$pose;health=$hp;issue=0;alternate=0;corridors=@(@(4,34,1),@(4,34,1))}
+                        }
+                        $case=$scriptCase
+                        Watch-Ability 1
+                        Watch-Ability 1
+                    }
+                    $want='guard 2 0|guard 2 '+$trial[2]
+                    if($report.sent -ne 1 -or $report.selected -ne 1+$trial[1] -or
+                        ($report.receipts -join '|') -cne ('vanguard 2 0|follow 2 3 0|'+$want)){
+                        throw "Ability state $scriptCase $($report.receipts)"
+                    }
+                }
+            } finally { $env:REFLEX_GAME_X_ABILITY=$saved }
         }
         # Replace only the host's tap budget. Selection, preflight, readback
         # and wire receipts come from the same functions as the live owner.

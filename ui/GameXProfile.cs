@@ -223,6 +223,7 @@ internal static class GameXProfile
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_VANGUARD");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_FINISH");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_KEYS");
+        start.EnvironmentVariables.Remove("REFLEX_GAME_X_ABILITY");
         if (action is GameXAction.Random or GameXAction.Here)
         {
             start.EnvironmentVariables["REFLEX_GAME_X_FLIGHT"] = "1";
@@ -231,6 +232,7 @@ internal static class GameXProfile
             start.EnvironmentVariables["REFLEX_GAME_X_VANGUARD"] = "1";
             start.EnvironmentVariables["REFLEX_GAME_X_FINISH"] = "1";
             start.EnvironmentVariables["REFLEX_GAME_X_KEYS"] = "1";
+            start.EnvironmentVariables["REFLEX_GAME_X_ABILITY"] = "1";
             string examples = VillageRecord.CompletedAirRuns(VillageRecord.Location, profile);
             if (examples.Length > 0) start.EnvironmentVariables["REFLEX_GAME_X_AIR"] = examples;
         }

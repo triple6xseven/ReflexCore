@@ -70,29 +70,39 @@ impl Track {
     }
 }
 
-// Compare single and shared footprints. Never count two overlapping bands
-// within one lane as separate groups. A shared aim must still cover its lead.
-fn aim(groups: &[Option<Front>; 3], lane: usize, radius: u16) -> (Point, u32) {
+// A midpoint between two forecasts can miss the group at cast time.
+// On a measured field the lead must fit at both ends of the short path.
+// The same check applies before a second group earns any coverage credit.
+fn aim(groups: &[Option<Front>; 3], now: &[Track; 3], lane: usize, radius: u16) -> (Point, u32) {
     let lead = groups[lane].unwrap();
-    let mut best = (lead.center, u32::from(lead.level) * 32);
     if radius == 0 {
-        return best;
+        return (lead.center, u32::from(lead.level) * 32);
     }
     let rr = 9 * i32::from(radius).pow(2);
-    for other in groups.iter().flatten() {
-        let center = std::array::from_fn(|i| (lead.center[i] + other.center[i]) / 2);
-        if 4 * separation(center, lead.center) > 3 * rr {
-            continue;
-        }
-        let mut merit = u32::from(lead.level) * 32;
-        for g in groups.iter().flatten() {
-            let d = separation(center, g.center);
-            if d < rr {
-                merit += u32::from(g.level) * (96 - 48 * d / rr) as u32;
+    let at = |i: usize| now[i].samples[2].0;
+    let midpoint = |a: Point, b: Point| std::array::from_fn(|i| (a[i] + b[i]) / 2);
+    let mut best = ([0; 2], 0);
+    for (j, other) in groups.iter().enumerate() {
+        let Some(other) = other else { continue };
+        for center in [
+            midpoint(lead.center, other.center),
+            bounded(midpoint(at(lane), at(j))),
+        ] {
+            if 4 * separation(center, lead.center).max(separation(center, at(lane))) > 3 * rr {
+                continue;
             }
-        }
-        if merit > best.1 || (merit == best.1 && center == lead.center) {
-            best = (center, merit);
+            let mut merit = u32::from(lead.level) * 32;
+            for (i, g) in groups.iter().enumerate() {
+                let Some(g) = g else { continue };
+                let future = separation(center, g.center);
+                let current = separation(center, at(i));
+                if future < rr && current < rr {
+                    merit += u32::from(g.level) * (96 - 16 * (2 * future + current) / rr) as u32;
+                }
+            }
+            if merit > best.1 || (merit == best.1 && center == lead.center) {
+                best = (center, merit);
+            }
         }
     }
     best
@@ -117,8 +127,8 @@ pub(super) fn targets(
     let mut scores = [0; 2];
     let lanes = std::array::from_fn(|i| {
         let Some(f) = fronts[i] else { return [0; 6] };
-        let ([x, y], s) = aim(&boost, i, radius);
-        let ([u, v], t) = aim(&heal, i, radius);
+        let ([x, y], s) = aim(&boost, tracks, i, radius);
+        let ([u, v], t) = aim(&heal, tracks, i, radius);
         for (role, score) in [s, t].into_iter().enumerate() {
             if score > scores[role] {
                 scores[role] = score;
@@ -149,6 +159,41 @@ mod tests {
         track.observe(None, 13_500_000);
         track.observe(Some([590, 160]), 15_000_000);
         assert_eq!(track.project(50, true), [590, 160]);
+    }
+
+    #[test]
+    fn sharing_must_cover_the_current_group_as_well_as_its_projection() {
+        let mut tracks = [Track::default(); 3];
+        for (i, x) in [380, 390, 400].into_iter().enumerate() {
+            tracks[0].observe(Some([x, 240]), 1_000_000 * (i + 1) as u64);
+        }
+        let mut groups = [None; 3];
+        groups[0] = Some(Front {
+            lane: 1,
+            level: 52,
+            center: [400, 240],
+        });
+        groups[1] = Some(Front {
+            lane: 2,
+            level: 50,
+            center: [500, 240],
+        });
+        tracks[1].observe(Some([500, 240]), 3_000_000);
+        let (lanes, _) = targets(&groups, &tracks, 50);
+        for (i, point) in [[400, 240], [500, 240]].into_iter().enumerate() {
+            for k in [2, 4] {
+                let aim = [lanes[i][k], lanes[i][k + 1]];
+                assert!(
+                    separation(aim, point) < 9 * 50 * 50,
+                    "{point:?} outside {aim:?}"
+                );
+                assert!(separation(aim, tracks[i].project(50, k == 4)) < 9 * 50 * 50);
+            }
+        }
+        // Bringing the second front closer offers an aim shared at both times.
+        tracks[1].observe(Some([480, 240]), 4_000_000);
+        let (lanes, _) = targets(&groups, &tracks, 50);
+        assert!(lanes[0][2] > 430 && lanes[0][2] < 450);
     }
 
     #[test]

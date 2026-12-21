@@ -18,6 +18,8 @@ internal sealed class VillageContract
     int tracking, nextHero, shortcuts, lastSwitch = -1;
     int vanguardLane, followLane, finishMode;
     bool assessed, canRedirect;
+    int abilityLane;
+    bool checkingAbility, pressedAbility;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
 
     // Live overlay only. A reduced card count proves consumption. It
@@ -80,6 +82,7 @@ internal sealed class VillageContract
             });
         }
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
+        if (checkingAbility && kind is not ("guard" or "meter")) throw new InvalidDataException();
         if (followLane != 0 && kind is not ("meter" or "follow")) throw new InvalidDataException();
         if (vanguardLane != 0 && (kind == "monitor" || kind == "aid" && v.Length > 0 && v[0] == 2))
             throw new InvalidDataException();
@@ -204,6 +207,7 @@ internal sealed class VillageContract
             case "follow" when request != null && !watching && followLane > 0 &&
                 Args(groups, 4, 1) && v[0] == followLane && (v[1] != 0 || v[2] == 0):
                 finishMode = v[1] switch { 0 => 7, 2 => followLane, 4 => 3 + followLane, _ => 0 };
+                abilityLane = v[1] > 0 && v[2] == 0 ? followLane : 0;
                 followLane = 0;
                 return Event((v[1] switch
                 {
@@ -213,6 +217,35 @@ internal sealed class VillageContract
                     3 => "Health appeared · No further advance seen",
                     _ => "Health appeared · Motion fell back"
                 }) + (v[2] == 1 ? " · Card dimmed" : ""));
+            // The live owner has already placed this hero, checked health
+            // and closed the last pair. A press never implies a power fired.
+            case "guard" when request != null && abilityLane > 0 && !watching &&
+                (reported & 4) != 0 && (Args(groups, 6) || Args(groups, 4, 46, 46)) &&
+                v[0] == abilityLane && (v.Length == 4) == (v[1] == 4):
+                if (v[1] == 0 && !checkingAbility)
+                {
+                    checkingAbility = true;
+                    return Event($"Entry {v[0]} · Watching hero health");
+                }
+                if (!checkingAbility || pressedAbility != (v[1] >= 5))
+                    throw new InvalidDataException();
+                if (v[1] == 4 && v[2] >= 24 && v[3] >= 16 && 4 * v[3] <= 3 * v[2])
+                {
+                    pressedAbility = true;
+                    return Event($"Health strip {v[2]} → {v[3]} px · Ability pressed once");
+                }
+                string result = v[1] switch
+                {
+                    1 => "Ability held · Watch ended",
+                    2 => "Ability held · Unclear health or portrait",
+                    3 => "Ability held · Card already dimmed",
+                    5 => "After press · Card dimmed with health visible",
+                    6 => "After press · Effect unclear, no retry",
+                    _ => throw new InvalidDataException()
+                };
+                checkingAbility = false;
+                abilityLane = 0;
+                return Event(result);
             case "hero" when request != null && !watching && nextHero > 0 &&
                 (reported & 16) != 0 && (reported & 4) == 0 &&
                 Args(4, 2) && v[0] == HeroOrder[nextHero - 1]:

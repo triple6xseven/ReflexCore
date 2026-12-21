@@ -94,7 +94,9 @@ On a supported single-row formation, **Strategy Games** compares releasing one h
 - **Hero order** means the controller sent one placement. It looks for the health bar in three subsequent frames and separately checks whether the strongest activity moves deeper on the same side. A dimmed card with a health bar blocks further use. Unknown equipment stays unknown.
 - **No confirmed health bar** ends the decision without retrying. A higher damage reading cannot substitute for the missing bar. Only the result screen supplies a final score.
 
-The [fixture results](BENCHMARKS.md#one-hero-decision) cover the decision and the observations. They do not measure battle success. No ability, pet or siege deployment is included.
+With a compatible signed profile, **Watching hero health** starts after the last pair. A sustained drop in the visible green strip can trigger one ability press on the deployed card. Live view shows the measured widths and whether the same card dimmed while health was still visible. The observation window lasts up to 16 seconds within the existing input limit. Missing or inconsistent evidence ends the attempt without a repeat.
+
+The [fixture results](BENCHMARKS.md#one-hero-decision) cover the decision and the observations. Eight additional [controller cases](../tasks/Test-VillageObservations.ps1) used simulated input. Two pressed once and six held. These checks do not establish an ability effect or a better battle result. Pets and siege deployment remain outside this decision.
 
 ### Why did the archers change direction?
 

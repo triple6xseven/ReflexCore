@@ -23,6 +23,7 @@ internal sealed class VillageRecord
     string spellNote = "";
     int observedHeroes;
     string heroNote = "";
+    string abilityNote = "";
     string finishNote = "";
 
     internal string SupportStatus
@@ -33,7 +34,7 @@ internal sealed class VillageRecord
             string[] names = { "Balloons", "Archers", "Rage", "Heal" };
             return "Confirmed · " + string.Join(" · ", names.Select((name, i) =>
                 charges[i] < 0 ? "" : name + " " + (charges[i] == 0 ? "—" : charges[i].ToString(CultureInfo.InvariantCulture)))
-                .Where(s => s.Length > 0)) + spellNote + heroNote + finishNote;
+                .Where(s => s.Length > 0)) + spellNote + heroNote + finishNote + abilityNote;
         }
     }
 
@@ -69,6 +70,14 @@ internal sealed class VillageRecord
     internal void Observe(GameXUpdate update, long ms)
     {
         if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "shortcut") return;
+        if (update.Kind == "guard")
+        {
+            // Replace the watching message. Keep the decision visible with
+            // its separate readback. Live observations stay outside RV1.
+            if (update.Numbers[1] >= 5) abilityNote += Environment.NewLine + update.Text;
+            else abilityNote = Environment.NewLine + update.Text;
+            return;
+        }
         if (update.Kind is "vanguard" or "follow")
         {
             // The release reason and subsequent observation belong together.
