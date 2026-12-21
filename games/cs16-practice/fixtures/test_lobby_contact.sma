@@ -6,7 +6,7 @@ enum CsTeams { CS_TEAM_T=1, CS_TEAM_CT=2 };
 new g_userid[PLAYER_COUNT+1],g_player_life[PLAYER_COUNT+1];
 new CsTeams:g_team[PLAYER_COUNT+1],bool:g_alive[PLAYER_COUNT+1];
 new Float:g_origin[PLAYER_COUNT+1][3],bool:g_visible[3][PLAYER_COUNT+1];
-new g_invalid_trace,g_trace_count,g_replace_during_trace,g_change_team_during_trace;
+new g_invalid_trace,g_trace_count,g_replace_during_trace,g_change_team_during_trace,g_displace_candidate;
 
 get_maxplayers() {return PLAYER_COUNT;}
 get_user_userid(id) {return g_userid[id];}
@@ -40,6 +40,7 @@ bool:visible_body(id,const Float:eye[3],Float:point[3],trace,observer) {
         return false;
     }
     g_trace_count++;
+    if(id==4 && g_displace_candidate) g_userid[g_displace_candidate]++;
     if(id==g_replace_during_trace) g_userid[id]++;
     if(id==g_change_team_during_trace) g_team[id]=g_team[observer];
     copy_point(point,g_origin[id]);
@@ -59,6 +60,69 @@ contact_for(observer,Float:target[3],&bool:retained,bool:tracking,prior=0,userid
 bool:validate_for(observer,Float:target[3],userid,life,Float:seen,Float:now) {
     return revalidate_visible_contact(observer,g_team[observer],3,userid,life,g_origin[observer],
         target,observer+10,seen,now,0.15);
+}
+
+// Exercise the actual command guard without creating a game client.
+#include "reflexcore_lobby_view.inc"
+#define IN_ATTACK 1
+#define IN_RELOAD 8192
+#define CSW_C4 6
+#define CSW_AK47 28
+#define CSW_M4A1 22
+new g_pilot_contact,g_pilot_contact_userid,g_pilot_contact_life,g_pilot_buttons,g_pilot_attack_weapon;
+new Float:g_pilot_contact_at,Float:g_pilot_angles[3];
+new CsTeams:g_pilot_team=CS_TEAM_T;
+new g_allocated,g_released,g_weapon,g_clip;
+create_tr2(){g_allocated++;return 12;}
+free_tr2(trace){if(trace==12) g_released++;}
+eye_position(id,Float:eye[3]){copy_point(eye,g_origin[id]);}
+get_user_weapon(id,&clip,&reserve){
+    if(id!=2) return 0;
+    clip=g_clip;reserve=1;
+    return g_weapon;
+}
+#include "reflexcore_lobby_pilot_guard.inc"
+
+cached_command_cases()
+{
+    g_pilot_contact=3;
+    g_pilot_contact_userid=g_userid[3]=16;
+    g_pilot_contact_life=g_player_life[3]=2;
+    g_pilot_contact_at=10.0;
+    g_pilot_buttons=IN_ATTACK;
+    g_pilot_attack_weapon=g_weapon=CSW_AK47;
+    g_clip=3;
+    g_displace_candidate=0;
+    g_visible[2][3]=true;
+    g_origin[2][0]=0.0;
+    g_origin[3][0]=250.0;
+    g_origin[3][1]=0.0;
+    g_pilot_angles[1]=100.0;
+    if(pilot_cached_buttons(2,10.05)!=IN_ATTACK || g_pilot_angles[1]!=0.0) return __LINE__;
+    g_origin[3][1]=250.0;
+    if(pilot_cached_buttons(2,10.06)!=IN_ATTACK || g_pilot_angles[1]<44.0 || g_pilot_angles[1]>46.0) return __LINE__;
+    g_origin[2][0]=125.0;
+    if(pilot_cached_buttons(2,10.07)!=IN_ATTACK || g_pilot_angles[1]<63.0 || g_pilot_angles[1]>64.0) return __LINE__;
+    new Float:yaw=g_pilot_angles[1];
+    g_weapon=CSW_M4A1;
+    g_origin[3][1]=400.0;
+    if(pilot_cached_buttons(2,10.08) || g_pilot_angles[1]!=yaw) return __LINE__;
+    g_weapon=CSW_AK47;
+    if(pilot_cached_buttons(2,10.09) || g_allocated!=4) return __LINE__;
+    g_clip=0;
+    g_pilot_buttons=IN_ATTACK;
+    if(pilot_cached_buttons(2,10.10) || g_pilot_angles[1]!=yaw) return __LINE__;
+    g_clip=1;
+    g_pilot_buttons=IN_ATTACK|IN_RELOAD;
+    g_visible[2][3]=false;
+    if(pilot_cached_buttons(2,10.10)!=IN_RELOAD || g_allocated!=6 || g_released!=6) return __LINE__;
+    g_pilot_contact=0;
+    g_pilot_buttons=IN_ATTACK;
+    g_pilot_attack_weapon=g_weapon=CSW_C4;
+    g_clip=-1;
+    if(pilot_cached_buttons(2,10.11)!=IN_ATTACK || g_pilot_angles[1]!=yaw) return __LINE__;
+    g_weapon=CSW_AK47;
+    return pilot_cached_buttons(2,10.12) || g_allocated!=6 || g_invalid_trace ? __LINE__ : 0;
 }
 
 main()
@@ -128,5 +192,10 @@ main()
     g_change_team_during_trace=0;
     g_team[3]=CS_TEAM_CT;
     if(!validate_for(1,target,15,2,10.0,10.0) || target[0]!=250.0) return __LINE__;
-    return g_invalid_trace ? __LINE__ : 0;
+    // A trace for a closer but hidden candidate can invalidate an earlier selection.
+    g_displace_candidate=3;
+    target[0]=42.0;
+    if(contact_for(1,target,retained,true,3,15,2)!=0 || retained ||
+        g_userid[3]!=16 || target[0]!=42.0) return __LINE__;
+    return cached_command_cases();
 }
