@@ -88,6 +88,8 @@ static partial class OracleObservationFixture
             Alpha(edges, spot - 1, 41) > 85, "Screen light did not stay on all four edges");
     }
 
+    static bool StartPinned => !FieldTrial && !SystemParameters.HighContrast;
+
     static bool Band(IntPtr source, bool pinned)
     {
         var surfaces = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
@@ -101,6 +103,17 @@ static partial class OracleObservationFixture
         // Publish each test frame atomically. Capturing a background erase
         // between the caption and its number is a real observation gap.
         internal Surface() { DoubleBuffered = true; }
+        // An inactive app cannot reliably raise a window after showing it.
+        // Create the test target pinned, then lower it during capture.
+        protected override Forms.CreateParams CreateParams
+        {
+            get
+            {
+                var style = base.CreateParams;
+                if (TopMost) style.ExStyle |= 0x8; // WS_EX_TOPMOST
+                return style;
+            }
+        }
         protected override bool ShowWithoutActivation => true;
         bool alternate;
         internal int Stage;
@@ -183,7 +196,8 @@ static partial class OracleObservationFixture
     static void Paint()
     {
         using var field = new Surface { Text = "Owned observation test", ShowInTaskbar = false,
-            ClientSize = new System.Drawing.Size(336, 240), BackColor = System.Drawing.Color.FromArgb(33, 166, 119) };
+            TopMost = StartPinned, ClientSize = new System.Drawing.Size(336, 240),
+            BackColor = StartPinned ? System.Drawing.Color.FromArgb(86, 135, 205) : System.Drawing.Color.FromArgb(33, 166, 119) };
         var command = Task.Run(() => Console.ReadLine());
         using var timer = new Forms.Timer { Interval = 60 };
         bool idle = false;
@@ -195,10 +209,6 @@ static partial class OracleObservationFixture
             {
                 case "idle": idle = true; break;
                 case "active": idle = false; break;
-                case "pin":
-                    field.TopMost = true;
-                    field.BackColor = System.Drawing.Color.FromArgb(86, 135, 205);
-                    break;
                 case "unpin":
                     field.TopMost = false;
                     field.BackColor = System.Drawing.Color.FromArgb(33, 166, 119);
@@ -369,7 +379,7 @@ static partial class OracleObservationFixture
         Require(read.IsChecked != true, "Text reading was not opt-in");
         var clock = Stopwatch.StartNew();
         Click("Start observation");
-        await Until(() => Match(33, 166, 119), "No initial WPF pixel");
+        await Until(() => StartPinned ? Match(86, 135, 205) : Match(33, 166, 119), "No initial WPF pixel");
         var firstMs = clock.ElapsedMilliseconds;
         bool lights = !SystemParameters.HighContrast;
         void CheckLight() => Require(lights ? LightCount(Owned().Window) is 4 or 5 : LightCount() == 0, "Incorrect capture light count");
@@ -384,23 +394,12 @@ static partial class OracleObservationFixture
         if (lights)
         {
             var surface = Owned().Window;
-            async Task CheckBand(bool pinned)
-            {
-                child.StandardInput.WriteLine(pinned ? "pin" : "unpin");
-                try
-                {
-                    await Until(() => Band(surface, pinned) && (pinned ? Match(86, 135, 205) : Match(33, 166, 119)), "Capture band change failed");
-                }
-                catch (TimeoutException)
-                {
-                    throw new Exception($"Wanted pinned={pinned}, actual={(GetWindowLong(surface, -20) & 8) != 0}, " +
-                        $"lights={LightCount()}, band={Band(surface, pinned)}, pixel={Match(33, 166, 119)}, " +
-                        $"pinPixel={Match(86, 135, 205)}, exited={child.HasExited}, running={stop.IsEnabled}, hasImage={image.Source != null}");
-                }
-                CheckLight();
-            }
-            await CheckBand(true);
-            await CheckBand(false);
+            await Until(() => Band(surface, true), "Source and light were not pinned together");
+            CheckLight();
+            child.StandardInput.WriteLine("unpin");
+            await Until(() => Band(surface, false) && Match(33, 166, 119),
+                "Light did not follow its source back to the normal band with a fresh frame");
+            CheckLight();
         }
         await Until(() => Named<TextBlock>("Observation resources").Text.Contains("MiB"), "Missing resource measurement");
         var history = Named<TextBlock>("Observation timeline");
