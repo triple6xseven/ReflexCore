@@ -1,21 +1,51 @@
 # Getting started on Windows
 
-The [Windows x64 preview](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4) runs on Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. Use a writable folder and an interactive desktop. Windows 11 includes a compatible Framework. The basic Agent demo needs no GPU model, developer tools, Ollama, or game installation.
+**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt) · [Add-ons](#add-ons) · [Installation](#download-and-open)
+
+Windows 11 x64 · Beta 1 · Unsigned prerelease. Compare the checksum before running Setup. Basic tasks work offline without Chrome or a model.
+
+## Add-ons
+
+| Add-on | Download | First step |
+|---|---|---|
+| Media Hunter for Chrome | [Included in Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) | [Load ReflexCore Local Page in Chrome](CHROME-LOCAL-PAGE.md). Already have Beta 1 or Preview 6? Skip the download. |
+| Intelligence Bridge for Codex | [Bridge 0.4.2 ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip) · [Checksum](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) | [Set up the developer plugin](TIP-TOP.md). Requires a development checkout. |
+| CS 1.6 practice | [Windows add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt) | [Follow the Preview 4 guide](CS16-QUICK-START.md). Requires the game. |
 
 ## Download and open
 
-1. Download [Windows Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Setup-win-x64.exe) or [Portable ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip). Verify the file against the [published SHA-256 checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt). Choose the named binary asset for normal use. GitHub's generated source archives contain build inputs.
-2. **Setup** opens the installation wizard. The default is %LOCALAPPDATA%\Programs\ReflexCore. Edit the path or choose **Browse**. Desktop and Start menu shortcuts are selected by default. **Start with Windows** is off. The completion page offers to open Studio. For **Portable**, extract the whole ZIP and open ReflexCore\ReflexCore.exe. If Framework 4.8 is missing, use the signed Prerequisites\net48.exe included with the ZIP.
-3. Open **Overview → Quick tasks → Run Agent Demo**. Read the result in **Queue & History**. The built-in demo can run directly. For a task awaiting approval, select the row and choose **Approve selected**. To try a file result, use **Notepad · Create File** and keep the owned editor in the foreground. The task verifies the saved file by reopening it.
+Use a writable folder and an interactive desktop. Studio requires .NET Framework 4.8 or a newer compatible Framework, included with Windows 11.
+
+1. Download [Windows Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) and [SHA256SUMS.txt](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt) from the [release page](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1). Compare the hash of the EXE with that file. GitHub's automatic source archives contain build inputs.
+2. Run **ReflexCore-Setup-win-x64.exe**. For a first installation, accept `%LOCALAPPDATA%\Programs\ReflexCore` or choose a writable location with **Browse**. To update a managed installation, close Studio, the tray, widgets and any jobs, then select its existing directory. Desktop and Start menu shortcuts are selected by default. **Start with Windows** is off.
+3. Open Studio. Check the title bar for **0.7.1 Beta 1**. The installation folder contains `VERSION.txt` with package version `0.7.1-beta.1-windows.1`. Try a [folder check](#first-tasks-in-beta-1) or choose **Overview → Quick tasks → Run Agent Demo**. For the demo, read the outcome in **Queue & History**.
 4. Use **Cancel Selected** for a pending task. Use **Stop task** or **Ctrl+Alt+P** to request a stop. Check the queue afterward for the recorded outcome.
 
-Check a download from PowerShell in the folder containing it:
+To verify the download, open PowerShell in its folder and compare the output with the published SHA-256.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\ReflexCore-Portable-win-x64.zip
+Get-FileHash -Algorithm SHA256 .\ReflexCore-Setup-win-x64.exe
 ```
 
-For Setup, use `ReflexCore-Setup-win-x64.exe` as the filename. Setup and the portable launcher are unsigned. SmartScreen can warn about reputation. A matching checksum identifies the published artifact. Keep Windows security protections enabled.
+**Beta 1 Setup SHA-256** `12418796b364c1d40b31c6632b55c6f1432894a5f6efdffed2ad03c850865fc9`
+
+If the digest differs, stop and download a fresh copy from the release page. This is an unsigned prerelease. Windows may show a reputation warning. Keep Windows security protections enabled.
+
+The [Preview 4 portable ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip) has [its own checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt) and older controls. For portable use, extract that full archive and open `ReflexCore\ReflexCore.exe`.
+
+## First tasks in Beta 1
+
+These instructions apply to the Windows Beta 1 installer. You can use the first three workflows offline without a model.
+
+| I want to… | Where to start | What to check |
+|---|---|---|
+| Find the biggest files in a small folder | **Agent → Try: Find largest files → Browse… → Check folder** | Every file tied for largest appears with its byte count. The [direct checks](HANDOFF-FOLDER.md#check-one-folder-without-a-model) take 1–16 direct files. No index or model is needed. |
+| Find today's largest log | **File Intelligence → Choose folder… → Start indexing**, then **Agent → Find largest log today → Search and verify** | Choose the current scope. With one verified winner, **Show in Explorer** selects that file. A tie or an old snapshot can prevent selection. |
+| See what changed | **File Intelligence → What changed? → Save checkpoint**. Later use **Refresh scope → Compare changes**. | [Delta](FILE-INTELLIGENCE.md#what-changed) compares two observations of that folder. It saves metadata, so it cannot restore a file. |
+| Collect an image I can use | [Connect Chrome](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) once. Choose **Review Chrome image** in Studio, then **Scan page** in the extension. | Review the item in Studio and choose **Queue image…**. Open **Agent → Media Hunter queue** for progress. Auto collection stays off unless separately approved. |
+| Convert a saved WebP | On a verified queue item choose **Add to Shelf → Add here**. In [Shelf](STUDIO.md#collect-files-on-reflex-shelf) choose **Add to Batch**, then a destination and **Preview conversion**. | Review the names and choose **Convert to PNG**. Only supported static inputs qualify. Existing files are left in place. |
+
+Neither the browser extension nor the developer plugin activates during Setup. Ordinary search, queue controls, Shelf and Batch run without a model. [Image matching by subject](CHROME-LOCAL-PAGE.md#find-saved-images-by-subject) needs separate local assets.
 
 ## Desktop and optional components
 
@@ -24,13 +54,50 @@ For Setup, use `ReflexCore-Setup-win-x64.exe` as the filename. Setup and the por
 - **Local models.** Install [Ollama](https://ollama.com/download/windows) separately to try model-assisted tasks. Use Studio's **Models** page to inspect the local service and choose a supported model appropriate for the machine. See [local model controls](MODEL-CONSOLE-062.md).
 - **Counter-Strike 1.6.** Use the [CS 1.6 Add-on Setup Guide](CS16-QUICK-START.md) to set up a local practice match with the installed game.
 
+## Choose the dependencies you need
+
+- Use the bundled Windows x64 runtime for the Agent demo, queue approvals, file checks and supported deterministic desktop workflows. Setup and the portable archive include the app runtime. Use an interactive desktop for foreground tasks.
+- Add a compatible Windows x86 CS 1.6 client and the matching add-on for the practice match. Automatic SteamCMD setup needs network access and at least 1,350 MiB of free staging space. Reusing the pinned server folder needs at least 1,050 MiB. [CS 1.6 setup and repair](CS16-QUICK-START.md)
+- Install Ollama separately for optional local model features. In **Models**, refresh the local inventory first. The pinned development experiments use installed Ollama GGUF entries. The small `qwen3-vl:2b-instruct` model has been exercised in developer workloads. Memory availability, context and image dimensions affect whether a model run can start. [Model controls](MODEL-CONSOLE-062.md) [Development measurements](BENCHMARKS.md)
+- Development and operator-managed local builds carry their own `SOURCE-REVISION.txt`. Beta 1 is the Setup download. Preview 4 remains available for the historical portable package and CS 1.6 add-on.
+
 ## Troubleshooting and removal
 
-If Studio fails on first launch, check that you extracted the full ZIP and can write to the application folder. Close any existing ReflexCore instance before starting an isolated copy. Check **Diagnostics** after launch. Queue data, results, and packaged companion settings are under the app's `data` folder. Back up any reports and settings you want to keep.
+If Studio fails on first launch, check that the application directory is writable. Close any running instance. For a managed installation, retry the same verified installer in the same folder to replace a missing program file. For a portable copy, check that you extracted the full ZIP. Check **Diagnostics** after launch. Back up reports and settings you want to keep. Queue data, results and packaged Companion settings use the app's `data` folder. Separate local model and browser settings have their own storage.
 
 To remove a managed installation, exit Studio and the tray and open **Settings → Apps → Installed apps → ReflexCore → Uninstall**. Keeping personal data is selected by default. Setup removes its own program files, shortcuts, and startup entry. For a portable copy, exit Studio and the tray, then remove the extracted folder after saving any data you want to keep.
 
 ## Release qualification
+
+For future builds, see [external input checks and outstanding attribution](COMPANION-ASSET-LICENSE.md#windows-package-inputs). These checks apply to source builds.
+
+### Windows Beta 1
+
+[Setup](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1) packages [c58e56b](https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a) as **0.7.1-beta.1-windows.1**. The [Windows runtime](https://github.com/triple6xseven/ReflexCore/actions/runs/50214216235) and [Setup workflow](https://github.com/triple6xseven/ReflexCore/actions/runs/50216391951) passed on this revision. The hosted runner checked fresh installation, upgrade from Preview 6, cancellation, rollback, repair by reinstall and removal. Independent inspection checked the embedded revision, package version, eight external inputs and public download hashes.
+
+Setup includes Studio, Project Oracle, the Chrome extension and the Strategy Games interface. Private lab enrollment and optional model weights are excluded. The bundled README reflects the previous download at build time. Use this page for the current package.
+
+### Windows Preview 6
+
+[Setup](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.6) contains **986 files** in the extracted application. The executable is **281,594,880 bytes**. It was built from [protected main 8af05c8](https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa) after [Windows runtime CI](https://github.com/triple6xseven/ReflexCore/actions/runs/49072074920) passed. The [Windows Setup job](https://github.com/triple6xseven/ReflexCore/actions/runs/49072981139) checked the installer before publication.
+
+| Environment | Evidence |
+|---|---|
+| Hosted Windows Server 2022 | Executed the embedded install and uninstall transactions. Checked a first install, a folder task, cancellation, rollback to Preview 5 after a forced publication failure, upgrade, missing-file repair by reinstall, retained data and complete removal. Shortcuts and startup were off. |
+| Windows 11 x64 | Independently extracted the same Setup. Checked the payload inventory, source and binary identities, Studio navigation, the bundled Chrome folder, direct Agent checks, queue and widget controls, Shelf, Batch, and search, keyword and Delta fixtures. Subject matching used a separate local model. |
+| Public download | Fetched the installer and checksum without credentials and compared their exact bytes with the verified candidate. |
+
+The initial [packaging check](https://github.com/triple6xseven/ReflexCore/actions/runs/49068514628) stopped before installation when Windows PowerShell passed a wrapped folder path to reflection. [PR #193](https://github.com/triple6xseven/ReflexCore/pull/193) bound the test to the exact method signatures. It kept the installer and the rollback checks intact.
+
+These checks cover the underlying installation operations and the tested Windows components. The interactive wizard pages, the Chrome consent prompt on a fresh user profile and every clean PC configuration require separate acceptance. The earlier portable and game add-on downloads have their own version limits.
+
+The README bundled with Setup reflects the source tree just before publication. Its download banner refers to Preview 5 and it includes a Preview 6 quick guide. Use the title bar and VERSION.txt to identify your installed version.
+
+**Optional ReflexVision preview.** In Preview 6 a blocked detector can require a manual restart. A damaged capture stream can leave a stale frame marked live (RC-AUD-009). Stop and reopen the preview if it stops updating. File and image workflows do not require live window capture.
+
+### Windows Preview 5
+
+[Preview 5 Setup](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.5) includes File Intelligence with explicit folder enrollment, scoped automatic updates and scan status. Its [source revision](https://github.com/triple6xseven/ReflexCore/tree/08a0ef4688084552ce7f3afb05f01958d2e78d31) passed [Windows CI](https://github.com/triple6xseven/ReflexCore/actions/runs/48711110131). Qualification verified the installer extraction, native search and isolated Studio controls on Windows. The installer remains unsigned. The native FIDX prototype remains an engineering experiment.
 
 ### Windows Preview 4
 
@@ -82,7 +149,15 @@ Build public installers, portable archives and release assets or create a GitHub
 
 Current packaging requires a clean tracked tree and records the source commit in `ReflexCore/SOURCE-REVISION.txt` inside the ZIP and setup payload.
 
-From the [release source revision](https://github.com/triple6xseven/ReflexCore/tree/10af12f54b92e3c16b8d03e474ff8bc2c2933f36), run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Pass `-Version 0.7.1-alpha.2-windows.3`. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).
+**Preview 6 build procedure.** After Windows runtime passes for the exact commit on protected main, a maintainer can run [Prepare Windows Setup](../.github/workflows/windows-preview.yml) with that commit. It uses a fresh GitHub-hosted Windows runner and the [pinned Preview 5 package](../packaging/Prepare-WindowsPreview.ps1) for the existing redistributables. It builds the Rust and Studio binaries from source, includes the unpacked Chrome extension and local developer plugin sources and produces Setup plus a checksum. The job cannot publish a release.
+
+The [upgrade check](../tasks/Test-SetupUpgrade.ps1) invokes the embedded transactions on generated folders with shortcuts and autostart off. It checks a new install, an Agent folder inspection, cancellation, rollback, upgrade from Preview 5, missing-file repair by reinstall, retained data and complete removal. The wizard, Chrome permission prompt and a normal Windows 11 desktop require separate checks.
+
+For a local build with approved inputs, run [Build-WindowsRelease.ps1](../packaging/Build-WindowsRelease.ps1) in Windows PowerShell 5.1 on Windows x64 with the Rust MSVC and .NET build tools. Pass `-SetupOnly` with `-Godot`, `-AvatarDirectory`, `-Net48` and an empty `-OutputDirectory`. The optional `-GodotNoticeDirectory` accepts the two pinned Godot 4.7.2 notice files for offline builds.
+
+Current source takes its version from Studio and defaults to Windows package 1. For example, Beta 1 produces `0.7.1-beta.1-windows.1`. To increment the package number, pass a matching version such as `-Version 0.7.1-beta.1-windows.2`. To rebuild Preview 6, use its [original source](https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa). Only the published checksum identifies the downloadable installer.
+
+To reproduce the Preview 4 application packages, check out [the published source revision](https://github.com/triple6xseven/ReflexCore/tree/bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53) and run `packaging/Build-WindowsRelease.ps1` with Windows PowerShell 5.1 and the project's normal Rust and .NET build prerequisites. Pass `-Version 0.7.1-alpha.2-windows.4`. Supply the official Godot 4.7.2 executable, the approved distribution copies of the Original and ZXC VRM pairs, a signed .NET 4.8 offline installer and an empty output directory. See [avatar attribution](COMPANION-ASSET-LICENSE.md).
 
 The [CS 1.6 Add-on](CS16-QUICK-START.md) uses the matching Windows package and a Valve-supplied practice server source. Its build inputs are listed in the [dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md).
 

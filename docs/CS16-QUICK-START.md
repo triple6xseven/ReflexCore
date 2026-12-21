@@ -1,13 +1,30 @@
 # Play Counter-Strike 1.6 with ReflexCore
 
-The add-on runs a private practice match with a Reflex teammate. You need your own copy of Counter-Strike 1.6.
+**[Download CS 1.6 Add-on][addon]** · [Matching Preview 4 Setup][studio] · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
-**[Download ReflexCore for Windows][studio]** · **[Download CS 1.6 Add-on][addon]**
+This optional sandbox runs a private practice match with a Reflex teammate. The published add-on targets **Preview 4** and requires your own compatible game. Keep an existing working installation. There is no need to downgrade Studio for Media Hunter.
 
-1. Install **ReflexCore for Windows**. Have Counter-Strike 1.6 installed on this PC.
+1. For a new Preview 4 setup, check both downloads against the checksums above, then install **ReflexCore for Windows**.
 2. Run **CS 1.6 Add-on Setup**, choose your Counter-Strike 1.6 folder, and click **Install add-on**. Setup prepares the practice server automatically.
 3. Open Studio → **CS 1.6 & Control** → **Start local teammate**. Click **Join Studio server**, then choose a team in the game to meet Reflex.
 
+## Join directly when Favorites does not list the match
+
+Wait for **Server running**. Open the console in your own CS client and enter the command shown by Studio. For the default private profile, enter this command.
+
+```text
+connect 127.0.0.1:27164
+```
+
+Choose T or CT to meet Reflex. A browser listing depends on server-query replies and the client browser. The direct connection uses the engine's ordinary client handshake.
+
+## Verify or repair the add-on
+
+1. Close the local match using **Stop local server**, then exit Studio and the game when you are ready.
+2. Run the same **CS 1.6 Add-on Setup**. Use **Check existing installation** to verify the managed files. Use **Install or repair** with the existing destination if Setup reports missing or changed components.
+3. Reopen Studio and start a private match. Wait for **Server running** and join before treating the repair as successful.
+
+If Setup rejects the client or server folder, check the selected folder and the supported Windows x86 game files. Advanced setup accepts the pinned Valve server build described in the dependency inventory. ReflexCore leaves your installed game and personal Steam account under your control. [Dependency inventory](CS16-INTEGRATION-DEPENDENCIES.md)
 <details>
 <summary>Advanced setup with an existing server folder</summary>
 

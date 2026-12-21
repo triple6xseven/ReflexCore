@@ -1,3 +1,4 @@
+mod owned_agent;
 use crate::local_files as scope;
 #[cfg(test)]
 mod tests;
@@ -123,8 +124,34 @@ fn private_bytes(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let file = scope::open_for_readback(path).map_err(|_| Fault::PreconditionFailed)?;
     bounded(file, limit).map_err(|_| Fault::PreconditionFailed)
 }
-fn private_json<T: serde::de::DeserializeOwned>(path: &Path, limit: u64) -> Result<T> {
-    decode(&private_bytes(path, limit)?)
+// Bind the bytes this worker decodes to the exact request claimed by Tray.
+// A queued review cannot acquire RUN authority by changing the manifest.
+fn approved_request(id: &str, manifest: &[u8], bytes: &[u8], proof: &str) -> Result<Request> {
+    let mode = match manifest {
+        b"RUN\nverify-handoff.ps1" => "RUN",
+        b"REVIEW\nverify-handoff.ps1" => "REVIEW",
+        _ => return Err(Fault::PreconditionFailed),
+    };
+    let mut hash = Sha256::new();
+    hash.update(format!("reflexcore.handoff.approval.v1\n{id}\n{mode}\n"));
+    hash.update(bytes);
+    if proof != format!("{:x}", hash.finalize()) {
+        return Err(Fault::PreconditionFailed);
+    }
+    let request: Request = decode(bytes)?;
+    if request.checklist_sha256.is_none() {
+        return Err(Fault::PreconditionFailed);
+    }
+    Ok(request)
+}
+
+fn queued_request(id: &str) -> Result<Request> {
+    let root = std::env::current_dir().map_err(|_| Fault::Infrastructure)?;
+    let proof =
+        std::env::var("REFLEXCORE_HANDOFF_APPROVAL").map_err(|_| Fault::PreconditionFailed)?;
+    let manifest = private_bytes(&root.join(format!("data/bridge/running/{id}.job")), 256)?;
+    let bytes = private_bytes(&root.join(format!("data/private/handoff/{id}.json")), 16384)?;
+    approved_request(id, &manifest, &bytes, &proof)
 }
 fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     serde_json::from_slice(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes))
@@ -282,9 +309,21 @@ fn execute(
         }
     }
     let c: Checklist = decode(&bytes)?;
-    validate(&c)?;
     let root = Directory::local(&req.folder).map_err(|_| Fault::PreconditionFailed)?;
-    let (_out_pin, out) = scope::target(&req.report).map_err(|_| Fault::PreconditionFailed)?;
+    write_report(root, &req.report, c, id, m, summary, start)
+}
+
+fn write_report(
+    root: Directory,
+    report_path: &Path,
+    c: Checklist,
+    id: &str,
+    m: &mut Metrics,
+    summary: &mut Option<serde_json::Value>,
+    start: Instant,
+) -> Result<()> {
+    validate(&c)?;
+    let (_out_pin, out) = scope::target(report_path).map_err(|_| Fault::PreconditionFailed)?;
     if out.try_exists().map_err(|_| Fault::PreconditionFailed)? {
         return Err(Fault::PreconditionFailed);
     }
@@ -325,7 +364,9 @@ fn execute(
     }
     let mut stage = scope::StagedFile::create(tmp).map_err(|_| Fault::Infrastructure)?;
     let identity = scope::file_identity(&stage.file).map_err(|_| Fault::PreconditionFailed)?;
-    stage.file.write_all(&encoded)
+    stage
+        .file
+        .write_all(&encoded)
         .and_then(|_| stage.file.sync_all())
         .map_err(|_| Fault::Infrastructure)?;
     m.write_us = elapsed(start);
@@ -358,7 +399,8 @@ fn execute(
     }
     *summary = Some(
         json!({"ready":ready,"present":counts[0],"missing":counts[1],
-        "mismatched":counts[2],"unreadable":counts[3],"changed":counts[4]}),
+        "mismatched":counts[2],"unreadable":counts[3],"changed":counts[4],
+        "report_sha256":format!("{:x}", Sha256::digest(&encoded))}),
     );
     if incomplete {
         Err(Fault::EffectUnknown)
@@ -409,6 +451,23 @@ pub(crate) fn run(args: &[String]) -> std::result::Result<(), Box<dyn Error>> {
             windows::Win32::System::Console::SetConsoleCtrlHandler(Some(on_console_event), true)
         }?;
     }
+    if args.first().is_some_and(|arg| arg == "--owned-select") {
+        if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+            return Err(Fault::PreconditionFailed.into());
+        }
+        let [_, folder, model] = args else {
+            return Err("Usage: handoff --owned-select <owned-folder> <local-model>".into());
+        };
+        return owned_agent::run(Path::new(folder), model, clock);
+    }
+    if matches!(args, [mode] if matches!(mode.as_str(),
+        "--suggest-checklist" | "--inspect-folder" | "--preview-inspection" | "--preview-selection" | "--check-folder"))
+    {
+        if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+            return Err(Fault::PreconditionFailed.into());
+        }
+        return owned_agent::studio_request(&args[0]);
+    }
     let task = task_integrity::task_id();
     let id = task.clone().unwrap_or_else(task_integrity::run_id);
     let mut m = Metrics::default();
@@ -425,12 +484,7 @@ pub(crate) fn run(args: &[String]) -> std::result::Result<(), Box<dyn Error>> {
     let result = (|| {
         cancel()?;
         let req = match args {
-            [mode] if mode == "--queued" && task.is_some() => private_json(
-                &std::env::current_dir()
-                    .map_err(|_| Fault::Infrastructure)?
-                    .join(format!("data/private/handoff/{id}.json")),
-                16384,
-            )?,
+            [mode] if mode == "--queued" && task.is_some() => queued_request(&id)?,
             [folder, checklist, report] if task.is_none() => Request {
                 folder: folder.into(),
                 checklist: checklist.into(),

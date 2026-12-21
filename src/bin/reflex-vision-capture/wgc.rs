@@ -335,6 +335,22 @@ fn error_code(error: &Error) -> u32 {
     }
 }
 
+fn qpc_100ns(frequency: i64) -> Option<i64> {
+    let mut counter = 0;
+    unsafe { QueryPerformanceCounter(&mut counter).ok()? };
+    (i128::from(counter) * 10_000_000 / i128::from(frequency)).try_into().ok()
+}
+
+// An owned capture delivered compositor timestamps up to 10.52 ms ahead
+// of the receiving clock. Keep the original timestamp. Only the producer
+// can defer a frame, after unmapping and closing it, for at most one
+// requested 60 Hz interval. RVF1 consumers still reject all future times.
+fn defer_by(captured: i64, now: i64) -> Option<Duration> {
+    if captured <= 0 || now <= 0 { return None; }
+    let ticks = captured.saturating_sub(now).max(0);
+    (ticks <= 10_000_000 / 60).then(|| Duration::from_nanos(ticks as u64 * 100))
+}
+
 pub(super) fn run() -> io::Result<()> {
     let out = &mut io::stdout().lock();
     let mut generation = 1;
@@ -362,7 +378,9 @@ pub(super) fn run() -> io::Result<()> {
     let mut reset_attempted = false;
     let mut resume_time = 0;
     let mut frequency = 0;
-    unsafe { let _ = QueryPerformanceFrequency(&mut frequency); }
+    if unsafe { QueryPerformanceFrequency(&mut frequency).is_err() } || frequency <= 0 {
+        return packet(out, UNSUPPORTED, 0, 0, generation, 0, 0, &[]);
+    }
 
     loop {
         let tick = Instant::now();
@@ -378,11 +396,10 @@ pub(super) fn run() -> io::Result<()> {
             paused = true;
         } else {
             if paused {
-                let mut counter = 0;
-                // WGC timestamps are QPC time converted to 100-ns units.
-                if frequency > 0 && unsafe { QueryPerformanceCounter(&mut counter).is_ok() } {
-                    resume_time = (i128::from(counter) * 10_000_000 / i128::from(frequency)) as i64;
-                }
+                let Some(now) = qpc_100ns(frequency) else {
+                    return packet(out, UNSUPPORTED, 0, 0, generation + 1, sequence, 0, &[]);
+                };
+                resume_time = now;
                 generation += 1;
                 paused = false;
                 last_frame_at = tick;
@@ -413,13 +430,25 @@ pub(super) fn run() -> io::Result<()> {
                             let _ = frame.Close();
                             match copy {
                                 Ok((width,height)) => {
+                                    let delay = qpc_100ns(frequency).and_then(|now| defer_by(captured, now));
+                                    let due = match delay {
+                                        None => false,
+                                        Some(Duration::ZERO) => true,
+                                        Some(wait) => {
+                                            std::thread::sleep(wait);
+                                            qpc_100ns(frequency).is_some_and(|now| now >= captured)
+                                                && source.crop(size) == Some(crop)
+                                        }
+                                    };
                                     if !source.owns_window() || capture.closed.load(Ordering::Acquire) {
                                         return packet(out, SOURCE_LOST, 0, 0, generation + 1, sequence, 0, &[]);
                                     }
-                                    sequence += 1;
-                                    packet(out, FRAME, width, height, generation, sequence, captured, &capture.pixels)?;
-                                    last_capture = captured;
-                                    last_frame_at = tick;
+                                    if due && !unsafe { IsIconic(source.hwnd).as_bool() } {
+                                        sequence += 1;
+                                        packet(out, FRAME, width, height, generation, sequence, captured, &capture.pixels)?;
+                                        last_capture = captured;
+                                        last_frame_at = tick;
+                                    }
                                 }
                                 Err(error) => {
                                     let code = error_code(&error);
@@ -461,6 +490,17 @@ pub(super) fn run() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_frame_can_be_deferred_but_never_retimestamped() {
+        assert_eq!(defer_by(0, 5), None);
+        assert_eq!(defer_by(1, 0), None);
+        assert_eq!(defer_by(200, 201), Some(Duration::ZERO));
+        assert_eq!(defer_by(200, 200), Some(Duration::ZERO));
+        assert_eq!(defer_by(105_163, 1), Some(Duration::from_nanos(10_516_200)));
+        assert_eq!(defer_by(166_668, 1), None);
+        assert_eq!(defer_by(i64::MAX, 1), None);
+    }
+
     #[test]
     fn header_is_little_endian_and_bounded() {
         let mut bytes = Vec::new();

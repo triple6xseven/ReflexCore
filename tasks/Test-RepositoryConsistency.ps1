@@ -5,6 +5,11 @@ Push-Location $root
 try {
     $files=@(& git ls-files)
     if($LASTEXITCODE){throw 'Tracked file inventory unavailable'}
+    $applicationVersion=([xml](Get-Content -Raw -LiteralPath 'ui/StudioVersion.props')).Project.PropertyGroup.Version
+    $packageSection=((Get-Content -Raw -LiteralPath 'Cargo.toml') -split '(?m)^\[features\]')[0]
+    if(!$applicationVersion -or $packageSection -cnotmatch ('(?m)^version = "'+[regex]::Escape($applicationVersion)+'"\r?$')){
+        throw 'Studio, StudioHost and the native package must declare the same application version.'
+    }
     $featurePath='docs/FEATURES.md'
     $docs=@($files | Where-Object {$_ -like '*.md'})
     if($docs -cnotcontains $featurePath){$docs+=$featurePath}

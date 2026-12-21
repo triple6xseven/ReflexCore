@@ -208,6 +208,8 @@ namespace ReflexCore.Vision
         private readonly VisionPersonDetector detector;
         private byte[] pixels;
         private long localSequence, lastSequence, minimumSequence, resultSequence;
+        private int localWidth, localHeight;
+        private long localGeneration;
         internal const int MaxResultAgeMs = VisionPersonDetector.MaxResultAgeMilliseconds;
         internal long LastResult { get; private set; }
         internal string Status { get; private set; }
@@ -226,8 +228,14 @@ namespace ReflexCore.Vision
         {
             if (info == null)
             {
-                long timestamp = (long)(Stopwatch.GetTimestamp() * (10000000.0 / Stopwatch.Frequency));
-                info = new VisionFrameInfo(frame.Width, frame.Height, ++localSequence, 1, timestamp);
+                if (!newFrame) return true;
+                if (frame.Width != localWidth || frame.Height != localHeight)
+                {
+                    localWidth = frame.Width;
+                    localHeight = frame.Height;
+                    localGeneration++;
+                }
+                info = new VisionFrameInfo(frame.Width, frame.Height, ++localSequence, localGeneration, VisionFrameInfo.Now100ns());
             }
             var newest = detector.Latest(info.Generation);
             Status = detector.ResultStatus(newest, info.Generation);
@@ -239,9 +247,8 @@ namespace ReflexCore.Vision
                     output.Add(new Detection("person_candidate", new Rectangle((int)box.X, (int)box.Y,
                         (int)box.Width, (int)box.Height), (float)box.Score));
             }
-            if (detector.Status == "Person detector unavailable" || detector.Status == "Person detector is stalled")
-                return false;
-            if (!newFrame) return true;
+            if (detector.Unavailable) return false;
+            if (!newFrame || !detector.CanSubmit(info)) return true;
             lastSequence = info.Sequence;
             int bytes = checked(frame.Width * frame.Height * 4);
             if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
@@ -250,7 +257,7 @@ namespace ReflexCore.Vision
             return true;
         }
 
-        internal void Invalidate() { minimumSequence = lastSequence; LastResult = 0; }
+        internal void Invalidate() { minimumSequence = lastSequence; localWidth = 0; LastResult = 0; }
         public void Dispose() { detector.Dispose(); }
     }
 
@@ -462,7 +469,8 @@ namespace ReflexCore.Vision
                     {
                         if (overlay.Frame != null && UpdatePerson(overlay.Frame, capture.FrameInfo, false))
                             overlay.Invalidate();
-                        if (status.Text != capture.LastPause && capture.LastPause != "Live") status.Text = capture.LastPause;
+                        if (capture.LastPause != "Live" || !capture.FrameInfo.IsFresh(2000))
+                            status.Text = "Showing the last image. No new frame.";
                         return;
                     }
                     if (overlay.Frame != null)

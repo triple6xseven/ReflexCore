@@ -37,58 +37,6 @@ public sealed partial class StudioWindow
         }
         void Tool(string id) => Dispatch(() => actions.GameTool(id));
 
-        var integration = Group("CS 1.6 Integration", "\uE7FC");
-        var integrationState = Heading("Checking integration…", 16);
-        var integrationDetail = Detail("");
-        Space(integration, integrationState, 6);
-        Space(integration, integrationDetail, 8);
-        var integrationActions = new WrapPanel();
-        Space(integration, integrationActions, 2);
-        var download = Add(integrationActions, "Download Integration", () =>
-            Process.Start(new ProcessStartInfo("https://github.com/triple6xseven/ReflexCore/releases")
-                { UseShellExecute = true }));
-        var install = Add(integrationActions, "Open Integration Setup…", () =>
-        {
-            var picker = new OpenFileDialog
-            {
-                Title = "Open the downloaded ReflexCore CS 1.6 Integration Setup",
-                Filter = "ReflexCore Integration Setup|ReflexCore-CS16-Integration-Setup-win-x64.exe",
-                CheckFileExists = true
-            };
-            if (picker.ShowDialog(this) != true) return;
-            if (!String.Equals(Path.GetFileName(picker.FileName), "ReflexCore-CS16-Integration-Setup-win-x64.exe",
-                StringComparison.OrdinalIgnoreCase)) return;
-            try { Process.Start(new ProcessStartInfo(picker.FileName) { UseShellExecute = true }); }
-            catch (Exception ex) when (ex is IOException || ex is Win32Exception ||
-                ex is InvalidOperationException || ex is UnauthorizedAccessException)
-            { integrationDetail.Text = "Could not open Setup. " + ex.Message; }
-        });
-        Button checkIntegration = null;
-        void CheckIntegration()
-        {
-            if (!checkIntegration.IsEnabled) return;
-            checkIntegration.IsEnabled = false;
-            integrationState.Text = "Checking integration…";
-            var script = Path.Combine(projectRoot, "tools", "Get-CS16IntegrationStatus.ps1");
-            RunLocalPlayCommand(Cs16LobbySession.PowerShell,
-                "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File " + Cs16LobbySession.Quote(script),
-                TimeSpan.FromSeconds(18), result =>
-                {
-                    var fields = result.Object();
-                    var status = fields.TryGetValue("state", out var stateValue) ? stateValue as string : null;
-                    integrationState.Text = status == "verified" ? "Integration installed · files verified" :
-                        status == "legacy" ? "Prepared local server" : status == "repair" ? "Integration needs repair" :
-                        status == "missing" ? "Integration missing" : "Integration check unavailable";
-                    integrationDetail.Text = fields.TryGetValue("detail", out var detailValue)
-                        ? detailValue as string ?? "" : "Run the matching Integration Setup and check again.";
-                    download.Visibility = status == "verified" ? Visibility.Collapsed : Visibility.Visible;
-                    install.Content = status == "repair" || status == "verified" ? "Repair Integration…" : "Open Integration Setup…";
-                    checkIntegration.IsEnabled = true;
-                });
-        }
-        checkIntegration = Add(integrationActions, "Check integration", CheckIntegration);
-        integration.Loaded += (_, _) => CheckIntegration();
-
         BuildLocalListen(Group("Connect CS 1.6 · Player control", "\uE7FC"));
         var play = Group("Studio local server", "\uE7FC");
         var state = Heading("Server stopped", 17);
@@ -97,12 +45,48 @@ public sealed partial class StudioWindow
         Space(play, state, 10);
         Space(play, notice, 4);
         var commandFeedback = Detail("");
+        AutomationProperties.SetLiveSetting(commandFeedback, AutomationLiveSetting.Polite);
+        csLobby.ReadPrivateCopyProfile(projectRoot);
         Space(play, commandFeedback, 3);
         var rows = new WrapPanel();
+        var preset = new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 245 };
+        preset.Items.Add("One Reflex teammate");
+        preset.Items.Add("Reflex vs Reflex · 1v1");
+        preset.Items.Add("Reflex vs Reflex · 2v2");
+        preset.Items.Add("Custom Reflex teams");
+        preset.SelectedIndex = 0;
+        AutomationProperties.SetName(preset, "Play preset");
+        Space(play, preset, 8);
+        var teamsPath = Path.Combine(projectRoot, "data", "settings", "cs16-reflex-teams.json");
+        var savedTeams = WidgetSettings.Read(teamsPath);
+        var teams = new WrapPanel { Visibility = Visibility.Collapsed };
+        ComboBox TeamSize(string team, string key)
+        {
+            var label = new Label { Content = team, VerticalAlignment = VerticalAlignment.Center };
+            var count = new ComboBox { MinWidth = 60, Margin = new Thickness(0, 0, 12, 0) };
+            count.Items.Add(1);
+            count.Items.Add(2);
+            count.SelectedIndex = WidgetSettings.Number(savedTeams, key, 1) == 2 ? 1 : 0;
+            label.Target = count;
+            AutomationProperties.SetName(count, team + " Reflex count");
+            teams.Children.Add(label);
+            teams.Children.Add(count);
+            return count;
+        }
+        var teamT = TeamSize("T", "t");
+        var teamCT = TeamSize("CT", "ct");
+        void SaveTeams(object sender, SelectionChangedEventArgs args) => PlayAction(() =>
+            WidgetSettings.Write(teamsPath, FormattableString.Invariant($"{{\"t\":{teamT.SelectedIndex + 1},\"ct\":{teamCT.SelectedIndex + 1}}}")));
+        teamT.SelectionChanged += SaveTeams;
+        teamCT.SelectionChanged += SaveTeams;
+        Space(play, teams, 5);
         var access = new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 245 };
         access.Items.Add("Private on this PC");
         access.Items.Add("Show in LAN browser");
-        access.SelectedIndex = 0;
+        access.Items.Add("Private on this PC (isolated)");
+        var privateServerPreference = Path.Combine(projectRoot, "data", "settings", "cs16-private-server.json");
+        int SavedPrivateProfile() => WidgetSettings.Bool(WidgetSettings.Read(privateServerPreference), "isolated") ? 2 : 0;
+        access.SelectedIndex = SavedPrivateProfile();
         AutomationProperties.SetName(access, "Lobby visibility");
         Space(play, access, 8);
         var accessHint = Detail("");
@@ -112,11 +96,20 @@ public sealed partial class StudioWindow
                 accessHint.Text = "Refresh Find Servers → LAN in CS. If the lobby is missing, use Join Studio server or Copy server address for Favorites.";
             else if (csLobby.JoinAddress.Length > 0)
                 accessHint.Text = "Private servers stay off the LAN list. Use Join Studio server or Copy server address for Favorites.";
+            else if (!csLobby.Active && access.SelectedIndex == 2)
+                accessHint.Text = "Uses Sandboxie Plus to isolate the private server's Steam provider. The ordinary client stays outside.";
             else
                 accessHint.Text = !csLobby.Active && csLobby.State != "failed" && access.SelectedIndex == 1
                     ? "Other players on your private network can join. Start only on a trusted network." : "";
         }
-        access.SelectionChanged += (_, _) => RefreshAccessHint(csLobby.HasLanEndpoint);
+        access.SelectionChanged += (_, _) =>
+        {
+            RefreshAccessHint(csLobby.HasLanEndpoint);
+            if (access.SelectedIndex is 0 or 2)
+                PlayAction(() => WidgetSettings.Write(privateServerPreference,
+                    access.SelectedIndex == 2 ? "{\"isolated\":true}" : "{\"isolated\":false}"));
+        };
+        RefreshAccessHint(csLobby.HasLanEndpoint);
         Space(play, accessHint, 2);
         Space(play, rows, 10);
 
@@ -134,6 +127,13 @@ public sealed partial class StudioWindow
         void RefreshServerActions()
         {
             startServer.IsEnabled = !csLobby.Active;
+            preset.IsEnabled = !csLobby.Active;
+            teams.IsEnabled = !csLobby.Active;
+            teams.Visibility = preset.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+            access.IsEnabled = !csLobby.Active && preset.SelectedIndex == 0;
+            string startLabel = preset.SelectedIndex > 0 ? "Start private Reflex match" : "Start local teammate";
+            startServer.Content = startLabel;
+            AutomationProperties.SetName(startServer, startLabel);
             stopServer.IsEnabled = csLobby.Active && (csLobby.State == "starting" ||
                 csLobby.State == "unresponsive" || csLobby.Ready);
             var stopLabel = csLobby.State == "starting" ? "Cancel startup" : "Stop local server";
@@ -145,7 +145,12 @@ public sealed partial class StudioWindow
         {
             if (csLobby.Active) return;
             commandFeedback.Text = "";
-            csLobby.Start(projectRoot, access.SelectedIndex == 1, devTest);
+            int selected = devTest ? 0 : preset.SelectedIndex;
+            int requestedT = selected == 3 ? teamT.SelectedIndex + 1 : selected;
+            int requestedCT = selected == 3 ? teamCT.SelectedIndex + 1 : selected;
+            bool advertise = access.SelectedIndex == 1;
+            bool isolate = access.SelectedIndex == 2 || (advertise && SavedPrivateProfile() == 2);
+            csLobby.Start(projectRoot, advertise, devTest, isolate, requestedT, requestedCT);
             state.Text = "Server starting…";
             notice.Text = csLobby.Detail;
             RefreshServerActions();
@@ -160,24 +165,43 @@ public sealed partial class StudioWindow
             notice.Text = csLobby.Detail;
             RefreshServerActions();
         }));
+        preset.SelectionChanged += (_, _) =>
+        {
+            if (preset.SelectedIndex > 0 && access.SelectedIndex == 1) access.SelectedIndex = SavedPrivateProfile();
+            RefreshServerActions();
+        };
         var retryPrivate = Add(rows, "Start privately on this PC", () => PlayAction(() =>
         {
-            access.SelectedIndex = 0;
+            access.SelectedIndex = SavedPrivateProfile();
             StartSelectedServer();
         }));
         var networkSettings = Add(rows, "Windows network settings", () => PlayAction(() =>
             Process.Start(new ProcessStartInfo("ms-settings:network-status") { UseShellExecute = true })));
-        string copySession = "";
-        var copyAddress = Add(rows, "Copy server address", () => PlayAction(() =>
+        bool CopyConfiguredEndpoint(bool asCommand)
         {
-            csLobby.Refresh();
-            var address = csLobby.JoinAddress;
-            if (address.Length == 0) throw new InvalidOperationException("No current server address. Wait for Server running and try again.");
-            Clipboard.SetText(address);
-            copySession = "";
-            commandFeedback.Text = "Copied " + address + ". In CS, open Find Servers → Favorites → Add a server. Paste, save and connect.";
-        }));
-        copyAddress.ToolTip = "Copy the address for the game’s Favorites list.";
+            bool lan = access.SelectedIndex == 1;
+            var address = csLobby.ConfiguredCopyAddress(lan);
+            if (address.Length == 0)
+            {
+                commandFeedback.Text = lan ? "No LAN address is configured." : "No valid private lobby address is configured.";
+                return false;
+            }
+            var data = new System.Windows.Forms.DataObject();
+            data.SetData(System.Windows.Forms.DataFormats.UnicodeText, asCommand ? "connect " + address : address);
+            try
+            {
+                System.Windows.Forms.Clipboard.SetDataObject(data, true, 0, 0);
+                commandFeedback.Text = "Copied.";
+                return true;
+            }
+            catch (ExternalException)
+            {
+                commandFeedback.Text = "Clipboard is busy. Try copying again.";
+                return false;
+            }
+        }
+        var copyAddress = Add(rows, "Copy server address", () => CopyConfiguredEndpoint(false));
+        copyAddress.ToolTip = "Copy the selected address for the game’s Favorites list.";
         var clients = new WrapPanel();
         Space(play, clients, 8);
         var joinFeedback = Detail("");
@@ -193,8 +217,22 @@ public sealed partial class StudioWindow
                 joinFeedback.Text = kind == "spectator" ? "Requesting the spectator client…" : "Requesting the game client…";
         }
         var join = Add(clients, "Join Studio server", () => PlayAction(() =>
-            RequestJoin(csLobby.JoinOffer.Length > 0 ? "confirm" : "primary")));
+        {
+            if (csLobby.OwnerMatch)
+            {
+                if (csLobby.JoinAddress.Length > 0 && CopyConfiguredEndpoint(true))
+                    joinFeedback.Text = "Paste the command into the CS console and select T or CT.";
+                return;
+            }
+            RequestJoin(csLobby.JoinOffer.Length > 0 ? "confirm" : "primary");
+        }));
         join.ToolTip = "Join with the ordinary game client. An open game stays in its current match until you choose to leave.";
+        var watch = Add(clients, "Watch match", () => PlayAction(() =>
+        {
+            if (csLobby.OwnerMatch && csLobby.Ready && csLobby.JoinAddress.Length > 0 && CopyConfiguredEndpoint(true))
+                joinFeedback.Text = "Paste the command into the CS console, then select Spectate.";
+        }));
+        watch.Visibility = Visibility.Collapsed;
         var spectator = Add(clients, "Launch Sandboxie spectator", () => PlayAction(() => RequestJoin("spectator")));
         var devLayout = new Cs16DevWindowLayout();
         var devStatus = Detail("");
@@ -215,10 +253,11 @@ public sealed partial class StudioWindow
             devOwnsServer = !csLobby.Active;
             if (devOwnsServer)
             {
-                access.SelectedIndex = 0;
+                if (access.SelectedIndex == 1) access.SelectedIndex = SavedPrivateProfile();
                 StartSelectedServer(devTest: true);
             }
             devSession = csLobby.WorkerSession;
+            devDeadline = DateTime.UtcNow.AddSeconds(65);
             devRequested = devStreamOpened = devPlayerRequested = false;
             using var studio = Process.GetCurrentProcess();
             devLayout.Track("studio", new System.Windows.Interop.WindowInteropHelper(this).Handle, studio.Id,
@@ -249,33 +288,7 @@ public sealed partial class StudioWindow
         Add(layoutActions, "Save layout", () => PlayAction(devLayout.Remember));
         Add(layoutActions, "Restore layout", () => PlayAction(devLayout.Restore));
         Add(layoutActions, "Reset layout", () => PlayAction(devLayout.Reset));
-        void CopyLiveCommand()
-        {
-            var command = csLobby.JoinCommand;
-            if (command.Length == 0) throw new InvalidOperationException("The server has not confirmed a usable address yet. Try again when it is running.");
-            Clipboard.SetText(command);
-            commandFeedback.Text = "Copied " + csLobby.Server("endpoint") + ". Paste the command in the CS console.";
-        }
-        Add(clients, "Copy join command", () => PlayAction(() =>
-        {
-            csLobby.Refresh();
-            if (csLobby.Ready) { CopyLiveCommand(); return; }
-            if (!csLobby.Active)
-            {
-                bool usePrivate = csLobby.PrivateRetryAvailable || access.SelectedIndex == 0;
-                string visibility = usePrivate ? "a private server on this PC" : "a server on the trusted LAN";
-                if (MessageBox.Show(this, "There is no running Studio server. Start " + visibility + " and copy its join command when ready?",
-                    "Copy join command", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                if (usePrivate) access.SelectedIndex = 0;
-                StartSelectedServer();
-            }
-            if (csLobby.State == "starting")
-            {
-                copySession = csLobby.WorkerSession;
-                commandFeedback.Text = "Waiting to copy this server’s verified address…";
-            }
-            else commandFeedback.Text = "No current join address. Wait for Server running and try again.";
-        }));
+        Add(clients, "Copy join command", () => CopyConfiguredEndpoint(true));
         Button configureClient = null;
         configureClient = Add(clients, "Choose client and install keys…", () => PlayAction(() =>
         {
@@ -326,18 +339,19 @@ public sealed partial class StudioWindow
                 refreshCs16Learning?.Invoke();
             }
             RefreshServerActions();
-            copyAddress.Visibility = csLobby.JoinAddress.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
             retryPrivate.Visibility = csLobby.PrivateRetryAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             networkSettings.Visibility = csLobby.LanNetworkSettingsAvailable && access.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
             var lan = csLobby.HasLanEndpoint;
             RefreshAccessHint(lan);
-            access.IsEnabled = !csLobby.Active;
             join.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
             join.Content = csLobby.RestartingClient ? "Waiting for CS to restart…" : csLobby.JoinOffer == "restart" ?
-                "Restart CS and join" : csLobby.JoinOffer.Length > 0 ? "Leave current match and join" : "Join Studio server";
+                "Restart CS and join" : csLobby.JoinOffer.Length > 0 ? "Leave current match and join" :
+                csLobby.OwnerMatch ? "Join Reflex match" : "Join Studio server";
             AutomationProperties.SetName(join, (string)join.Content);
-            spectator.IsEnabled = csLobby.Ready && !csLobby.RestartingClient;
-            dev.IsEnabled = devSession.Length == 0;
+            watch.Visibility = csLobby.OwnerMatch ? Visibility.Visible : Visibility.Collapsed;
+            watch.IsEnabled = csLobby.OwnerMatch && csLobby.Ready;
+            spectator.IsEnabled = csLobby.Ready && !csLobby.OwnerMatch && !csLobby.RestartingClient;
+            dev.IsEnabled = devSession.Length == 0 && preset.SelectedIndex == 0;
             stopDev.IsEnabled = devSession.Length != 0 && !devWaitingToStop;
             if (devSession.Length != 0)
             {
@@ -358,23 +372,33 @@ public sealed partial class StudioWindow
                     devStatus.Text = "The Dev test server ended. " + csLobby.Detail;
                     devSession = "";
                 }
+                else if (!devStreamOpened && DateTime.UtcNow >= devDeadline)
+                {
+                    devStatus.Text = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected"
+                        ? "Player control connected. The Sandboxie spectator camera is still unavailable."
+                        : "No verified spectator camera yet. Join a team in the ordinary client, or check the server status and try again.";
+                    devDeadline = DateTime.UtcNow.AddSeconds(30);
+                }
                 else if (csLobby.Ready)
                 {
                     if (!devRequested)
                     {
-                        if (csLobby.DevCamera("pid").Length == 0) csLobby.Request("join", "devtest");
                         devRequested = true;
+                        if (csLobby.DevCamera("pid").Length == 0) csLobby.Request("join", "devtest");
+                        devStatus.Text = "Waiting for the ReflexCore spectator camera. Join a team in your ordinary CS client.";
                     }
                     int.TryParse(csLobby.DevCamera("pid"), out var cameraPid);
                     long.TryParse(csLobby.DevCamera("created"), out var cameraCreated);
                     bool cameraKnown = cameraPid > 0 && cameraCreated > 0;
                     if (!devStreamOpened && cameraKnown)
+                    {
                         devStreamOpened = attachDevVision?.Invoke(cameraPid, cameraCreated) == true;
-                    int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid);
-                    long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated);
-                    bool playerKnown = playerPid > 0 && playerCreated > 0 && csLobby.FreshActorPacket &&
-                        csLobby.Actor("host_team") is "t" or "ct";
-                    if (!devPlayerRequested && playerKnown)
+                        if (!devStreamOpened)
+                            devStatus.Text = "The spectator camera is ready. Waiting for ReflexVision to open its window.";
+                    }
+                    if (!devPlayerRequested && int.TryParse(csLobby.DevCamera("player_pid"), out var playerPid) &&
+                        long.TryParse(csLobby.DevCamera("player_created"), out var playerCreated) &&
+                        csLobby.FreshActorPacket && csLobby.Actor("host_team") is "t" or "ct")
                     {
                         var player = Array.Find(VisionFrameSession.Enumerate(), item => item.Pid == playerPid &&
                             item.CreationFileTime == playerCreated);
@@ -385,7 +409,7 @@ public sealed partial class StudioWindow
                                 devPlayerRequested = connectDevPlayer?.Invoke(playerPid, playerCreated) == true;
                         }
                     }
-                    bool playerConnected = playerKnown && csLobby.Actor("pilot_link") == "connected";
+                    bool playerConnected = csLobby.FreshActorPacket && csLobby.Actor("pilot_link") == "connected";
                     const string playerReady = "Player control connected. Use your existing F9 binding in CS.";
                     if (devStreamOpened)
                     {
@@ -398,13 +422,9 @@ public sealed partial class StudioWindow
                         };
                         devStatus.Text = playerConnected ? preview + " " + playerReady : preview;
                     }
-                    else
+                    else if (playerConnected)
                     {
-                        string status = csLobby.DevCamera("detail");
-                        if (status.Length == 0)
-                            status = cameraKnown ? "The spectator camera is ready. Waiting for ReflexVision to open its window." :
-                                "Waiting for the ordinary client. Use Join Studio server if needed, then choose T or CT.";
-                        devStatus.Text = playerConnected ? status + " " + playerReady : status;
+                        devStatus.Text = playerReady + " See the server status for Sandboxie.";
                     }
                 }
                 else if (devStreamOpened) devStatus.Text = "Waiting for current server and spectator status.";
@@ -422,13 +442,6 @@ public sealed partial class StudioWindow
                 lastJoinRevision = joinRevision;
                 joinFeedback.Text = joinDetail;
             }
-            if (copySession.Length > 0 && (csLobby.WorkerSession != copySession || csLobby.State != "starting"))
-            {
-                bool ready = csLobby.Ready && csLobby.WorkerSession == copySession;
-                copySession = "";
-                if (ready) PlayAction(CopyLiveCommand);
-                else commandFeedback.Text = "No join command copied. This server did not become ready.";
-            }
             commands.IsEnabled = profiles.IsEnabled = csLobby.Ready &&
                 (csLobby.Actor("team") == "t" || csLobby.Actor("team") == "ct");
             state.Text = csLobby.State switch
@@ -441,11 +454,13 @@ public sealed partial class StudioWindow
                 _ => "Server stopped"
             };
             notice.Text = csLobby.Ready
-                ? (lan ? "LAN server" : "Studio lobby") + "  ·  " + csLobby.Server("endpoint") + "\n" + csLobby.Detail
+                ? (lan ? "LAN server" : csLobby.OwnerMatch ? "Private Reflex match" : "Studio lobby") + "  ·  " + csLobby.Server("endpoint") + "\n" + csLobby.Detail
                 : csLobby.Detail;
             bool live = csLobby.FreshActorPacket;
             var goal = live ? csLobby.Actor("goal") : "";
-            if (goal.Length > 0)
+            if (csLobby.OwnerMatch)
+                actor.Text = csLobby.OwnerMatchRoster;
+            else if (goal.Length > 0)
             {
                 var camera = csLobby.Actor("camera");
                 actor.Text = "Team " + Display(csLobby.Actor("team")) + "  ·  Round " + Display(csLobby.Actor("round")) +
@@ -468,13 +483,26 @@ public sealed partial class StudioWindow
         BuildPlayReplays(diagnostics);
         var advanced = new Expander { Header = "Advanced fixtures and Shared Control" };
         var fixture = new StackPanel { Margin = new Thickness(8) };
-        fixture.Children.Add(Detail("Shared Control is separate from teammate play. Physical input pauses it. Press F12 or Ctrl+Alt+P to stop."));
+        var permission = Detail("Only for private practice with consenting participants. Keep F9 in Manual. Physical input pauses Shared Control. Press F12 or Ctrl+Alt+P to stop.");
+        fixture.Children.Add(permission);
         var fixtureButtons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        Add(fixtureButtons, "Open Shared Control tools", () => Tool("lab"));
+        Add(fixtureButtons, "Open Shared Control tools", () =>
+        {
+            string target = csLobby.PracticeBinding();
+            if (target.Length == 0)
+            {
+                permission.Text = "Join the private Studio server, choose a team and connect your player. Leave F9 in Manual. Shared Control requires consent from everyone present.";
+                return;
+            }
+            permission.Text = "Only the selected private player is eligible. A different player, session or life requires reopening the tool. Press F12 or Ctrl+Alt+P to stop.";
+            Tool("lab:" + target);
+        });
         Add(fixtureButtons, "Open advanced plant fixture", () => Tool("practice"));
         fixture.Children.Add(fixtureButtons);
         advanced.Content = fixture;
         Space(diagnostics, advanced, 12);
+        BuildOwnerServers(Group("Servers", "\uE968"));
+        Space(page, LivingCard(BuildPlayIntegration()), 10);
         var poll = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         poll.Tick += (_, _) => Refresh();
         localPlay.IsVisibleChanged += (_, _) =>

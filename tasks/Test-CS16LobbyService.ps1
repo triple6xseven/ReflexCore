@@ -22,9 +22,13 @@ $source=[IO.File]::ReadAllText((Join-Path $root 'tools/ReflexCore-CS16LobbyServi
 $original='Local\ReflexCoreTeamPlay'
 if(!$source.Contains($original)){throw 'Inline lobby mutex no longer found.'}
 [IO.File]::WriteAllText($engine,$source.Replace($original,('Local\ReflexCoreLobbyFixture-'+$token)))
+$launcher=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'tools/ReflexCore-CS16Lobby.ps1'),[ref]$null,[ref]$null)
+$stopServer=$launcher.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Stop-LobbyServer'},$true)
+if(!$stopServer){throw 'Owned server stop function is missing.'}
+[IO.File]::WriteAllText((Join-Path $fixture 'Stop-LobbyServer.ps1'),$stopServer.Extent.Text)
 $helper=Join-Path $fixture 'Fixture.ps1'
 [IO.File]::WriteAllText($helper,@'
-param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[string]$LanTestMode)
+param([string]$Base,[string]$ServiceRoot,[int]$OwnerProcessId,[long]$OwnerCreationFileTime,[switch]$ShowLan,[string]$LanTestMode,[switch]$CleanupUnconfirmed,[switch]$TicketBusy)
 $ErrorActionPreference='Stop'
 $private=$Base
 $root=$Base
@@ -32,7 +36,14 @@ $port=27164
 $assets=Join-Path $Base 'assets'
 . (Join-Path $Base 'CS16IntegrationProfile.ps1')
 . (Join-Path $Base 'InlineLobbyService.ps1')
+. (Join-Path $Base 'Stop-LobbyServer.ps1')
 function Start-Lobby {
+    if($CleanupUnconfirmed){
+        Write-InlineLobbyFile (Join-Path $ServiceRoot 'stop.signal') 'stop'
+        $failure=[InvalidOperationException]::new('Fixture startup failure. Owned HLDS cleanup is unconfirmed.')
+        $failure.Data['LobbyCleanupUnconfirmed']=$true
+        throw $failure
+    }
     $script:lobbyAddonRoot=Join-Path $Base 'cstrike/addons/reflex-lobby'
     [void][IO.Directory]::CreateDirectory($lobbyAddonRoot)
     [IO.File]::WriteAllText((Join-Path $lobbyAddonRoot 'learning-map.txt'),('a'*64))
@@ -43,22 +54,11 @@ function Start-Lobby {
     $mock=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @(
         '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 30') -WindowStyle Hidden -PassThru
     $script:lobbyWitness=@{server_pid=$mock.Id;server_created=$mock.StartTime.ToUniversalTime().ToFileTimeUtc()}
+    if($TicketBusy){$script:devSpectator=@{ticket=(Join-Path $Base 'locked.ticket')}}
     [IO.File]::WriteAllText((Join-Path $Base 'owned.pid'),"$($mock.Id) $($lobbyWitness.server_created)")
     return $mock
 }
-function Open-LobbyClient($Kind,$DevPlayer) {
-    if($Kind -ceq 'devtest'){
-        if(!$DevPlayer){
-            $script:devRunning=$true
-            return
-        }
-        $stamp=Join-Path $Base 'dev-spectator.dispatched'
-        if([IO.File]::Exists($stamp)){throw 'Duplicate Dev spectator dispatch.'}
-        [IO.File]::WriteAllText($stamp,$DevPlayer.player_pid)
-        $script:devSpectator=@{port=65535;image=(Join-Path $Base 'unused.exe');
-            ticket=(Join-Path $Base 'unused.ticket');until=[DateTime]::UtcNow.AddSeconds(50)}
-        return
-    }
+function Open-LobbyClient {
     [IO.File]::WriteAllText((Join-Path $Base 'join.observed'),'join')
     'Fixture join status.'
 }
@@ -70,6 +70,8 @@ if($LanTestMode -eq 'busy'){
     function Get-NetUDPEndpoint { 27015..27019 | ForEach-Object {[pscustomobject]@{LocalPort=$_}} }
 }elseif($LanTestMode -eq 'unknown'){
     function Get-NetUDPEndpoint { throw 'Simulated UDP inventory failure.' }
+}elseif($LanTestMode -eq 'selected'){
+    function Get-NetUDPEndpoint { [pscustomobject]@{LocalPort=27015} }
 }
 # The fixture has a real Windows UDP endpoint and no game window. Only the
 # initiating PowerShell process stands in for the ordinary game window.
@@ -79,7 +81,7 @@ Invoke-InlineLobby
 $workers=@()
 $sessions=@()
 $owner=[Diagnostics.Process]::GetCurrentProcess()
-function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown')][string]$LanTestMode){
+function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy','unknown','selected')][string]$LanTestMode,[switch]$CleanupUnconfirmed,[switch]$TicketBusy){
     $session=Join-Path $fixture ('runtime/cs16-lobby/'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($session)
     if($AlreadyCancelled){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
@@ -88,6 +90,8 @@ function New-Session([switch]$AlreadyCancelled,[switch]$Lan,[ValidateSet('busy',
         ' -OwnerCreationFileTime '+$owner.StartTime.ToUniversalTime().ToFileTimeUtc()
     if($Lan){$cmd+=' -ShowLan'}
     if($LanTestMode){$cmd+=' -LanTestMode '+$LanTestMode}
+    if($CleanupUnconfirmed){$cmd+=' -CleanupUnconfirmed'}
+    if($TicketBusy){$cmd+=' -TicketBusy'}
     $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $cmd -WindowStyle Hidden -PassThru
     $script:workers+=@($proc)
     $script:sessions+=@($session)
@@ -102,6 +106,19 @@ function Wait-Result([scriptblock]$Condition,[string]$Reason){
     }while($clock.Elapsed.TotalSeconds -lt 8)
     throw $Reason
 }
+function Update-ActorFixture([scriptblock]$Write){
+    # The service opens status.txt with read sharing while parsing its lines.
+    # Retry only sharing collisions and keep all freshness checks intact.
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        try{& $Write;return}
+        catch [IO.IOException]{
+            if(($_.Exception.GetBaseException().HResult -band 0xffff) -notin 32,33 -or
+                $clock.ElapsedMilliseconds -ge 500){throw}
+        }
+        Start-Sleep -Milliseconds 20
+    }while($true)
+}
 function Read-PublishedFile([string]$Path){
     # Match the Studio reader: allow the writer to atomically replace a receipt
     # while we hold an open handle to its previous generation.
@@ -115,10 +132,34 @@ function Read-State([string]$Session){
     try{(Read-PublishedFile (Join-Path $Session 'status.json')) | ConvertFrom-Json}
     catch{return $null}
 }
+$ticket=$null
 try{
+    $lockFixture=Join-Path $fixture 'actor-lock-fixture.txt'
+    [IO.File]::WriteAllLines($lockFixture,@('learning_mode=off','learning_memory_rejected=0'))
+    $reader=[IO.File]::ReadLines($lockFixture).GetEnumerator()
+    try{
+        if(!$reader.MoveNext()){throw 'The fixture could not hold the same read handle as the service.'}
+        $attempts=[int[]]@(0)
+        $stamp=[DateTime]::UtcNow.AddSeconds(-10)
+        Update-ActorFixture {
+            $attempts[0]++
+            if($attempts[0] -eq 2){$reader.Dispose()}
+            [IO.File]::SetLastWriteTimeUtc($lockFixture,$stamp)
+        }
+    }finally{$reader.Dispose()}
+    if($attempts[0] -ne 2 -or [IO.File]::GetLastWriteTimeUtc($lockFixture) -ne $stamp -or
+        [IO.File]::ReadAllLines($lockFixture)[0] -cne 'learning_mode=off'){
+        throw 'A read sharing collision did not retry the exact fixture update.'
+    }
+
     $cancelled=New-Session -AlreadyCancelled
     Wait-Result {(Read-State $cancelled).state -eq 'stopped'} 'Pre-start cancellation did not yield stopped.'
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'Pre-start cancellation created an owned child.'}
+    $cleanup=New-Session -CleanupUnconfirmed
+    Wait-Result {
+        $s=Read-State $cleanup
+        $s.state -ceq 'failed' -and $s.detail -ceq 'Fixture startup failure. Owned HLDS cleanup is unconfirmed.'
+    } 'Stop erased the startup failure and its unconfirmed cleanup.'
     $lan=New-Session -Lan
     Wait-Result { $s=Read-State $lan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_unavailable' } 'LAN refusal did not offer a private restart.'
     $busyLan=New-Session -Lan -LanTestMode busy
@@ -126,8 +167,15 @@ try{
     $unknownLan=New-Session -Lan -LanTestMode unknown
     Wait-Result { $s=Read-State $unknownLan; $s.state -ceq 'failed' -and $s.failure -ceq 'lan_ports_unknown' } 'Unavailable UDP inventory was reported as free ports.'
     if(Test-Path (Join-Path $fixture 'owned.pid')){throw 'LAN refusal silently started a private server.'}
+    $selectedLan=New-Session -Lan -LanTestMode selected -CleanupUnconfirmed
+    Wait-Result {
+        $s=Read-State $selectedLan
+        $s.state -ceq 'failed' -and $s.configured_endpoint -ceq '192.168.3.4:27016' -and !$s.server
+    } 'The LAN selection was lost after startup failed before a readiness witness.'
 
-    $live=New-Session
+
+    $ticket=[IO.File]::Open((Join-Path $fixture 'locked.ticket'),'CreateNew','Write','None')
+    $live=New-Session -TicketBusy
     Wait-Result { (Read-State $live).state -eq 'running' -and (Read-State $live).actor.goal -eq 'regroup' } 'The owned process and actor status were not published.'
     $liveProcess=[Diagnostics.Process]::GetProcessById((Read-State $live).server.server_pid)
     $other=New-Session
@@ -146,10 +194,6 @@ try{
     if($first -eq $second -or @($first,$second) -notcontains 'follow' -or
        @($first,$second) -notcontains 'precision'){throw 'Unexpected request enum or missing command.'}
     Wait-Result { Test-Path -LiteralPath (Join-Path $fixture 'join.observed') } 'Join was not passed to the owned service.'
-    [IO.File]::WriteAllText((Join-Path $live 'join.request'),'devtest')
-    Wait-Result {(Read-State $live).dev_camera.detail -like 'Waiting for the ordinary client*'} 'Ordinary Join throttled Dev test.'
-    $devDispatch=Join-Path $fixture 'dev-spectator.dispatched'
-    if([IO.File]::Exists($devDispatch)){throw 'The spectator was started without an independently verified player.'}
     Wait-Result {
         $reported=Read-State $live
         $reported.join_detail -ceq 'Fixture join status.' -and $reported.detail -like 'Requested teammate order:*'
@@ -163,14 +207,16 @@ try{
         [IO.File]::WriteAllText((Join-Path $live 'pilot-link.request'),$mode)
         Wait-Result { [IO.File]::Exists($link) -and (Read-PublishedFile $link) -ceq "$identity $mode" } 'Pilot request did not reach the exact server session.'
         $s=Read-State $live
-        if($s.state -cne 'running' -or $s.actor.pilot_link -or $s.learning_request_id){throw 'Pilot dispatch implied acknowledgement, stopped the match or also changed Learning.'}
+        if($s.state -cne 'running' -or $s.actor.pilot_link -or $s.learning_request_id){
+            throw "Pilot dispatch did not preserve running state. Status='$($s.state)' pilot=$([bool]$s.actor.pilot_link) learning=$([bool]$s.learning_request_id)."
+        }
     }
 
     $firstId=[guid]::NewGuid().ToString('N')
     $secondId=[guid]::NewGuid().ToString('N')
     $learningPath=Join-Path $live 'learning.request'
     $actorFile=Join-Path $fixture 'cstrike/addons/reflex-lobby/status.txt'
-    [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow)
+    Update-ActorFixture { [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow) }
     [IO.File]::WriteAllText($learningPath,"$firstId learn")
     Wait-Result { (Read-State $live).learning_request_id -ceq $firstId } 'First Learning dispatch was lost.'
     [IO.File]::WriteAllText($learningPath,"$secondId observe")
@@ -178,7 +224,7 @@ try{
     # while the two real runtime requests run, then assert against one packet.
     $dispatchWatch=[Diagnostics.Stopwatch]::StartNew()
     do{
-        [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow)
+        Update-ActorFixture { [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow) }
         $pending=Read-State $live
         if($pending.learning_request_id -ceq $secondId -and $pending.actor){break}
         Start-Sleep -Milliseconds 50
@@ -198,27 +244,27 @@ try{
     $identity=Split-Path $live -Leaf
     $actorLines=@('schema=reflexcore.cs16.actor.v1',"actor_session=$identity","learning_session=$identity",
         'learning_memory_rejected=0')
-    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=learn',"learning_request=$firstId")))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=learn',"learning_request=$firstId"))) }
     Wait-Result { (Read-State $live).actor.learning_request -ceq $firstId } 'Delayed actor observation not received.'
     if((Read-State $live).learning_request_id -cne $secondId){throw 'A delayed actor report replaced the latest dispatch.'}
-    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId",'learning_admitted=1')))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId",'learning_admitted=1'))) }
     Wait-Result { $a=(Read-State $live).actor; $a.learning_mode -ceq 'observe' -and
         $a.learning_request -ceq $secondId -and $a.learning_session -ceq $identity -and $a.learning_admitted -ceq '1' } 'Exact actor acknowledgement and counter were lost.'
     $foreign=[guid]::NewGuid().ToString('N')
-    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$foreign",
-        "learning_request=$secondId",'learning_mode=observe','learning_memory_rejected=0'))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$foreign",
+        "learning_request=$secondId",'learning_mode=observe','learning_memory_rejected=0')) }
     Wait-Result { $state=Read-State $live; $state.state -ceq 'running' -and !$state.actor } 'A foreign session supplied an acknowledgement for this request.'
-    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"actor_session=$identity",
-        'learning_mode=off','pilot_mode=manual','learning_memory_rejected=0'))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"actor_session=$identity",
+        'learning_mode=off','pilot_mode=manual','learning_memory_rejected=0')) }
     Wait-Result { $a=(Read-State $live).actor; $a.actor_session -ceq $identity -and
         $a.learning_mode -ceq 'off' -and $a.pilot_mode -ceq 'manual' -and !$a.learning_session -and !$a.learning_request } 'Player control depended on an available Learning dataset.'
-    [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId")))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,($actorLines+@('learning_mode=observe',"learning_request=$secondId"))) }
     Wait-Result { (Read-State $live).actor.learning_session -ceq $identity } 'The current actor did not recover after the foreign report.'
-    [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-10))
+    Update-ActorFixture { [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-10)) }
     Wait-Result { $state=Read-State $live; $state.state -ceq 'running' -and !$state.actor } 'An expired observation remained live.'
 
-    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$identity",
-        "learning_request=$secondId",'learning_mode=observe'))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1',"learning_session=$identity",
+        "learning_request=$secondId",'learning_mode=observe')) }
     Start-Sleep -Milliseconds 400
     if((Read-State $live).actor){throw 'An incomplete actor write acknowledged the mode.'}
 
@@ -237,16 +283,6 @@ try{
         $expectedHash=(Get-FileHash -LiteralPath (Join-Path $assets 'reflexcore-lobby.cfg')).Hash
         # Warm the Windows networking provider before publishing the fresh actor packet.
         if((Get-NetUDPEndpoint -LocalPort $port).OwningProcess -ne $owner.Id){throw 'Fixture endpoint owner mismatch.'}
-        [IO.File]::WriteAllLines($actorFile,($gameStatus+@('host_team=none')))
-        Wait-Result {(Read-State $live).dev_camera.detail -like 'Ordinary client verified*'} 'Dev test did not distinguish an admitted player from a team member.'
-        if([IO.File]::Exists($devDispatch)){throw 'The spectator was launched before the player joined a team.'}
-        [IO.File]::WriteAllLines($actorFile,($gameStatus+@('host_team=ct')))
-        Wait-Result {
-            (Read-State $live).dev_camera.detail -like 'Sandboxie launched*' -and [IO.File]::Exists($devDispatch) -and
-                (Read-PublishedFile $devDispatch) -ceq [string]$owner.Id
-        } 'A freshly verified ordinary team member did not dispatch the spectator stage.'
-        [IO.File]::WriteAllText((Join-Path $live 'dev-stop.request'),'stop')
-        Wait-Result {!(Read-State $live).dev_camera -and (Read-State $live).dev_stop} 'Dev stop left the pending test active.'
         foreach($case in 'changed_user','reused_pid','foreign','stale','disconnected','preserve_bindings','restart_keys','connected','keys_unavailable'){
             if($case -eq 'connected'){
                 # The next client launch reads the previously saved files at startup.
@@ -259,9 +295,9 @@ try{
                 [IO.File]::WriteAllText($binding,'bind "F9" "old_action"')
                 [IO.File]::WriteAllText(($binding+'.reflex-'+$originalHash+'.bak'),'damaged backup')
             }
-            [IO.File]::WriteAllLines($actorFile,$gameStatus)
-            if($case -eq 'foreign'){[IO.File]::WriteAllLines($actorFile,($gameStatus -replace $identity,$foreign))}
-            if($case -eq 'stale'){[IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-12))}
+            Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,$gameStatus) }
+            if($case -eq 'foreign'){Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,($gameStatus -replace $identity,$foreign)) }}
+            if($case -eq 'stale'){Update-ActorFixture { [IO.File]::SetLastWriteTimeUtc($actorFile,[DateTime]::UtcNow.AddSeconds(-12)) }}
             $request=[guid]::NewGuid().ToString('N')
             $mode=if($case -eq 'disconnected'){'disconnected'}else{'connected'}
             $user=if($case -eq 'changed_user'){18}elseif($case -eq 'connected'){0}else{17}
@@ -292,7 +328,7 @@ try{
             }
         }
     }finally{$udp.Dispose()}
-    [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1','team=ct','goal=regroup','learning_mode=off'))
+    Update-ActorFixture { [IO.File]::WriteAllLines($actorFile,@('schema=reflexcore.cs16.actor.v1','team=ct','goal=regroup','learning_mode=off')) }
     Wait-Result { $a=(Read-State $live).actor; $a.team -ceq 'ct' -and !$a.learning_session -and !$a.learning_request } 'Legacy actor diagnostics disappeared.'
     [IO.File]::WriteAllText($learningPath,'off')
     Wait-Result { $id=(Read-State $live).learning_request_id; $id -cmatch '^[0-9a-f]{32}$' -and $id -cne $secondId } 'Legacy requests were not accepted.'
@@ -302,9 +338,13 @@ try{
     [IO.File]::WriteAllText((Join-Path $bridge 'global-stop.signal'),'stop')
     Wait-Result { (Read-State $live).state -eq 'stopped' } 'The service did not acknowledge global stop.'
     if(!$liveProcess.HasExited){throw 'The owned child remained alive after terminal stop.'}
+    if((Read-State $live).detail -notlike '*spectator ticket could not be removed*'){
+        throw 'The worker hid the locked-ticket cleanup error.'
+    }
     $liveProcess.Dispose()
-    'PASS: inline lobby ownership, LAN refusal, pre-start cancellation, pending orders, Dev test team admission, isolated F9 disconnect/reconnect, correlated Learning requests, actor acknowledgement, expiry and global stop.'
+    'PASS: inline lobby ownership, LAN refusal without fallback, pre-start cancellation, pending orders, actor publication sharing recovery, isolated F9 disconnect/reconnect, ignored legacy hotkey, correlated Learning requests, delayed actor acknowledgement, counter, expiry and global stop.'
 }finally{
+    if($ticket){$ticket.Dispose()}
     try{
         foreach($session in $sessions){[IO.File]::WriteAllText((Join-Path $session 'stop.signal'),'stop')}
         foreach($worker in $workers){

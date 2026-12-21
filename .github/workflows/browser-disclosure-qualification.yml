@@ -1,0 +1,53 @@
+name: Browser disclosure qualification
+
+on:
+  push:
+    paths:
+      - '.github/workflows/browser-disclosure-qualification.yml'
+      - 'browser/chrome/**'
+      - 'tasks/Test-ChromeDisclosureAgent.mjs'
+      - 'tasks/Test-Disclosure*.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  chrome-disclosure:
+    if: github.repository == 'triple6xseven/ReflexCore'
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.24.0'
+      - name: Check disclosure policy and popup cancellation
+        run: node --test tasks/Test-DisclosurePolicy.mjs tasks/Test-DisclosurePopup.mjs
+      - name: Acquire pinned Chrome for Testing (Windows x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Use the full Chrome distribution for extension toolbar support.
+          $url = 'https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/win64/chrome-win64.zip'
+          $expected = '15213afbf51b58d415731ad42d53fac7e2151b534c4325c2b14c5899e9ca9f31'
+          $dir = Join-Path $env:RUNNER_TEMP 'reflexcore-browser-qualification'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $archive = Join-Path $dir 'chrome-win64.zip'
+          curl.exe --fail --silent --show-error --proto '=https' --retry 2 --max-time 120 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw 'Chrome for Testing download failed.' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Chrome for Testing archive SHA-256 mismatch.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $dir
+          $chrome = Join-Path $dir 'chrome-win64/chrome.exe'
+          if (!(Test-Path -LiteralPath $chrome -PathType Leaf)) { throw 'Chrome executable not found.' }
+          "REFLEXCORE_CHROME_EXECUTABLE=$chrome" >> $env:GITHUB_ENV
+      - name: Verify the extension toolbar on owned loopback fixtures
+        shell: pwsh
+        run: |
+          foreach ($seed in 17041, 73622, 104731) {
+            node tasks/Test-ChromeDisclosureAgent.mjs "--seed=$seed"
+            if ($LASTEXITCODE -ne 0) { throw "Chrome fixture seed $seed failed." }
+          }
