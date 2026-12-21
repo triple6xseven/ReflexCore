@@ -695,11 +695,40 @@ internal sealed class WindowTextReader : IDisposable
         if (bgra == null || bgra.Length < bytes) throw new InvalidDataException();
         if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
         Buffer.BlockCopy(bgra, 0, pixels, 0, bytes);
+        Submit(current);
+    }
+
+    // One prepared private image may transfer ownership to a new reader.
+    // Preview frames are borrowed and must still be copied by Update.
+    internal async Task ReadOnceAsync(VisionFrameInfo frame, byte[] owned, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (stopped || submitted != null) throw new InvalidOperationException();
+        if (owned?.Length != VisionFrameInfo.PixelBytes(frame.Width, frame.Height))
+            throw new InvalidDataException();
+        if (!frame.IsFresh(650)) return;
+        pixels = owned;
+        Submit(frame);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        while (!pending.IsCompleted && frame.IsFresh(650))
+        {
+            int remaining = Math.Max(1, 651 - (int)frame.AgeMilliseconds);
+            await Task.WhenAny(pending, Task.Delay(remaining, limit.Token)).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
+        limit.Cancel();
+        token.ThrowIfCancellationRequested();
+        Finish();
+    }
+
+    void Submit(VisionFrameInfo current)
+    {
         submitted = current;
         lastStart = clock.ElapsedMilliseconds;
         if (Result == null) Status = "Reading visible text…";
         // An expired request closes only this observer's kill-on-close job.
-        pending = Task.Run(() => Read(current, pixels));
+        var copy = pixels;
+        pending = Task.Run(() => Read(current, copy));
         if (ReadingReady is Action schedule)
             pending.ContinueWith(_ => schedule(), CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
