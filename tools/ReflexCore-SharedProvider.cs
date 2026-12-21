@@ -54,14 +54,16 @@ namespace ReflexCore.SharedControl
         {
             using(worker) {
                 try {
-                    if(ended && !worker.HasExited) {
-                        var pipe=worker.StandardInput.BaseStream;
-                        pipe.WriteByte((byte)'1');
-                        pipe.Flush();
-                    }
+                    // Only '1' can release the reservation. Send an explicit negative
+                    // receipt on interruption so a second open writer cannot delay it.
+                    var pipe=worker.StandardInput.BaseStream;
+                    pipe.WriteByte(ended ? (byte)'1' : (byte)'0');
+                    pipe.Flush();
                 } finally { worker.StandardInput.Close(); }
-                if(!worker.WaitForExit(5000) || worker.ExitCode!=0)
-                    throw new InvalidOperationException("Managed provider finalization unavailable");
+                if(!worker.WaitForExit(5000))
+                    throw new TimeoutException("Managed provider finalization timed out");
+                if(worker.ExitCode!=0)
+                    throw new InvalidOperationException("Managed provider finalization failed");
             }
         }
 
