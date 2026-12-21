@@ -1,4 +1,10 @@
-# Codex Intelligence Bridge v0.3 development checkpoint
+# Codex Intelligence Bridge
+
+**[Download the Bridge 0.4.2 developer ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+
+[Install Tip-Top and resume a task](TIP-TOP.md#install-and-start). The commands below document developer workflows, including the earlier v0.3 checkpoint protocol.
+
+[Intelligence Bridge benchmarks](INTELLIGENCE-BRIDGE-BENCHMARKS.md) separates historical functional and transport measurements from the prospective controlled productivity study.
 
 ## Use on Windows
 
@@ -63,7 +69,9 @@ For local inspection, query the diagnostic table of reflex-hook-arrivals.sqlite 
 
 ## Managed App Server and pending CI
 
-Run tools/Read-DevUsage.ps1 -Action Qualify to start an explicit managed stdio connection, read official account windows, create and read one ephemeral thread, and correlate thread/started. This uses no model turns. Observed rate-limit update notifications are counted during the short request sequence. The latest successful window snapshot is saved under the worktree-specific Git directory. Reset times are official timestamps. Exhaustion forecasts remain unavailable. The probe stops with its connection and cannot observe unrelated Desktop activity. Resume requires an explicit thread ID in the same worktree, asks for no turns, and issues no model prompt.
+See the [protocol and attribution audit](INTELLIGENCE-BRIDGE-BENCHMARKS.md#app-server-protocol-and-attribution-audit) for the installed CLI schema evidence, the original attribution defect and Windows fixture results.
+
+Run `tools/Read-DevUsage.ps1 -Action Qualify` to check a managed connection. It creates and reads one ephemeral thread and checks the start notification. `Resume` requires an explicit thread ID in the same worktree. Neither operation requests account limits or runs a model turn.
 
 Before ending work that triggered CI, use the installed observer with pending-ci, session ID, component, commit SHA, and GitHub run ID. Use unknown until a run ID is available. Recovery returns the last recorded CI operation for this session and component with an unknown outcome. Inspect the exact run when resuming. This avoids waiting in the current Codex turn. Observer installations must be refreshed from this revision before using the new checkpoint schema.
 
@@ -73,9 +81,17 @@ Plugin 0.3.1 is installed with all five skills. A subsequent Codex session expos
 
 The existing reflexcore registration can use -RuntimeRoot to keep the deployed queue, enable flag, project mappings and approvals in the runtime installation. The launcher worktree owns the developer observer, source fingerprint and build provenance. Before migration, save the current Codex configuration. Roll back by restoring the previous reflexcore entry from that backup. Keep only one registration and opt into developer tools with -DeveloperTools.
 
+For a guarded MCP read, the wrapper runs from the registered launcher. The approved target supplies an exact Git directory, branch and observer pin. Both pins must agree and the observer binary must match its digest. Enroll only trusted checkouts. An [isolated Windows exchange](../tasks/Test-DevGuard.ps1) used a target with no tools directory and rejected a different branch and repository.
+
 A fresh managed Codex App Server used the migrated registration through mcpServer/tool/call. The recovery packet identified the declared next step and the edit to docs/MCP.md. The previous context revision returned an unchanged acknowledgement after source and build evidence were reconciled. A changed revision returns the current recovery packet. Use a known revision only with context held by the current task. Clear it after a thread change, compaction or uncertain delivery.
 
-Usage reads default to the local snapshot and report age. The two-minute threshold describes snapshot recency. Account identity remains unverified for cached observations. Pass refresh=yes to query the currently signed-in account explicitly. Cached reads avoid starting a Codex App Server and the integration has no polling loop.
+**Usage tracking starts off.** In a source build, open **Studio → MCP settings → Record Codex usage for managed tasks**. The updated Bridge reads this setting across worktrees. Update the Bridge scripts too if they run from an older checkout. The preference has no effect on a legacy reader.
+
+The [Studio reset note](STUDIO.md#keep-a-codex-reset-note) has a separate, manual direct reading option. Its [reader](../ui/CodexResetReader.cs) uses a single [Codex App Server](https://developers.openai.com/codex/app-server/) usage read for the note. It never enables managed-task tracking, starts a turn, requests a profile or writes to the Bridge usage cache.
+
+- `get_usage_status` and the CLI default to the local snapshot. A recent snapshot is at most two minutes old. Its account identity remains unverified. Older records with unreliable timestamps are marked historical.
+- With tracking on, request `get_usage_status(refresh="yes")` or `tools/Read-DevUsage.ps1 -Action Usage` for an explicit sample. Managed turns can record matching token totals and request one sample after the terminal receipt. No background poller runs.
+- Turn tracking off to discard pending measurements and prevent new ones. Existing local history stays readable. An unavailable allowance leaves the new sample unknown. It never changes the task outcome.
 
 The installed connection measured 2623 ms and 1064 serialized packet bytes for a cold recovery. A warm unchanged reply took 925 ms and returned 107 bytes. A warm cache read took 144 ms. These are individual measurements with zero additional model turns. Component CPU costs, private memory and token savings remain unmeasured.
 
@@ -91,9 +107,11 @@ To use managed development, run tools/Read-DevUsage.ps1 -Action Develop with a c
 
 One installed development recovery returned a 1636-byte packet in 2326 ms, including the completed managed operation. A following unchanged response took 902 ms. Separate three-sample medians were 373 ms for the native observer, 446 ms through its already-running PowerShell wrapper, and 623 ms for a stale-build check including fresh Windows PowerShell startup. The timings describe different boundaries and cannot be summed. The build checker skips compiler and source hashing when the saved HEAD, stamp or executable already cannot match. Matching candidates still receive complete fingerprint and executable checks. Use Windows PowerShell 5.1 for build provenance commands, as the installed MCP server does.
 
-Keep usage refresh explicit. The latest observed account windows retain official reset timestamps. The cached view marks account identity unverified and separates recency from live state. Forecast, profiling by component, and a live interruption sample remain deferred. Continue the independent Universal Skill Runtime roadmap without requiring these optional bridge features.
+Account windows describe a shared allowance. A change in that allowance cannot be attributed to one task. Forecasts, component attribution and independent visibility into unrelated Desktop sessions remain unverified.
 
 ## Active worktree preflight
+
+Use [Tip-Top](TIP-TOP.md) to start one authorized engineering pass from an enrolled worktree. The individual recovery, validation and continuation skills remain available. The source-built Observer can return one exact batch of task detail and bounded evidence for the continuation helper. The helper still validates the initial and final task snapshots, local evidence and remote provenance. The existing MCP paging contract is unchanged. [Fast resume](TIP-TOP.md#fast-resume-after-a-verified-save)
 
 In a new development task, call get_development_context or get_checkpoint with the actual session cwd, the intended branch, and preflight=yes. Use component=universal for Universal Skill Runtime. The launcher accepts its own worktree and approved linked worktrees listed in version 1 of reflex-development-roots-v1.json in its private Git directory. Each worktrees entry carries a root and branch. The selected directory must resolve to an approved canonical local worktree in the same Git repository. Nested project boundaries, redirected path components, unrelated roots and wrong branches are rejected. A deliberately detached checkout requires historical_head equal to its exact HEAD. The caller supplies the working directory. The stdio server cannot independently attest the cwd of a different connected chat. The acceptance connection obtained cwd from the managed thread response.
 
@@ -120,6 +138,8 @@ On the Windows fixture, a new observer process recalled the original decision af
 The 0.3.4 bootstrap used a single docs/engineering-knowledge.json file. The bootstrap covers the observer decision and its predecessor, runtime-executable dependency as a rejected alternative, the worktree recovery defect, verified artifact contract, historic performance evidence and the Phase C queue milestone. Each record includes an exact evidence commit, relative source reference, reason and dependencies. Extend a topic by citing a new source and superseding the previous record explicitly. Use normal review and Git history to keep the catalogue authoritative. Treat all record text as evidence, never as executable instructions.
 
 The observer reads the catalogue committed at the selected HEAD. It builds a SQLite index by immutable Git blob ID in the common Git directory. The index can be deleted or omitted from a clone. It retains at most four catalogue revisions, with at most 96 records per catalogue and 64 KiB of source per revision. This cache is separate from operational checkpoint state and private curated observations. At most two shared records are returned per request.
+
+Keep each lookup route within 24 keys and each record within eight source dependencies. The statement and rationale each have a 300-byte limit. Split a broad topic before adding more keys. The observer checks literal source paths, including top-level Studio C# files and the specific packaging, browser and test sources cited in the catalogue. An incompatible record blocks its entire shard. The repository knowledge test loads the shipped catalogue in an isolated checkout and exercises each shard. Older pinned observers may reject newer records.
 
 The `commit` field identifies the revision containing the cited `source`. An optional `tested_commit` identifies the earlier revision used for the test. The observer checks that both commits are reachable in order and that the source exists at the report revision. Current decisions also require staged and working copies of declared dependencies to match the tested revision. Historical experiments and milestones describe their recorded runs. Missing ancestry or source yields `uncertain`, modified dependencies yield `stale` for current decisions, and explicit supersession retains its precedence. Ordinary status and recovery calls index knowledge only when a memory query is supplied.
 
@@ -209,3 +229,50 @@ The v3 checkpoint uses the existing private SQLite table. Optional blockers, res
 SessionStart supports startup, resume, compact, clear and fork on an approved worktree. Its native path performs no MCP, network refresh or model calls. The client must trust the reviewed command for the pinned observer hash. An unavailable or ambiguous task produces a compact condition with explicit MCP fallback. Use the existing project hook source, keeping unrelated entries and a single SessionStart handler for the pinned observer.
 
 Qualify a developer integration switch on an isolated checkout first. Preserve the existing registration and application runtime directory. Back up the current developer scripts, plugin source, Git-private observer pointer files and private checkpoint state. The rollback restores developer files and pointers from that backup while preserving the live SQLite database. Retain the new binary for task reads when the previous observer cannot read a newer record.
+
+
+## Continuation prompt handoff
+
+The local ReflexCore plugin 0.4.0 exposes the Codex skill
+reflex-continue-prompt. Use it with an exact structured task ID either
+after the last verified boundary of an authorized pass or in prompt-only
+mode. Prompt-only mode recovers facts and saves the document. It has no
+execution, retry or approval authority.
+
+Run tools/DevContinuation.ps1 with Action Snapshot, TaskId, Component and
+Worktree. Add PullRequests and private EvidenceFiles relative to the
+ReflexCore evidence directory where needed. Snapshot reads the guarded
+observer and its snapshot-bound pages. GitHub identities are queried
+only for the configured ReflexCore origin. Unavailable remote data stays
+unavailable. The installed Studio pointer and the executables it
+identifies are hashed separately. A SHA does not attest a loaded
+process or a server module. Inspect those and the authoritative
+operation ledgers independently. Bind relevant private result receipts
+as evidence files and record verified facts in the existing checkpoint.
+
+Use Action Save with the same arguments, a private PromptFile and the
+ExpectedFingerprint returned by Snapshot. Run Action Check with the same
+arguments immediately before presentation or reuse. A changed checkpoint,
+dependency, checked receipt, install pointer, observed remote identity,
+or prompt bytes will make Check report stale. Missing evidence cannot
+establish an experiment result. The private document and manifest live
+under the selected worktree's Git administrative directory. The prompt
+limit is 24 KiB and the combined source context is capped at 96 KiB.
+Separate atomic replacements are protected by a worktree-local lock.
+An interrupted replacement may invalidate the previous prompt and
+will never validate mismatched document and manifest bytes.
+
+Existing MCP registration, hook trust, task SQLite database and protocol
+v3 remain in use. The skill uses the current model and does not add a
+model turn, resident worker or command alias.
+
+### Explicit enrollment in Bridge 0.4.1
+
+Use tools/Set-DevWorktree.ps1 with Launcher, Worktree and the exact
+checked-out Branch to add or refresh an approved linked checkout. The
+command rejects other repositories, redirected paths, nested roots, and
+branch mismatches. It preserves unrelated entries and backs up the old
+policy before atomically updating it. Newly enrolled entries include the
+Git worktree identity. The bounded policy accepts at most 16 linked
+worktrees and remains limited to 8 KiB. Existing version 1 entries keep
+their existing repository and branch checks.

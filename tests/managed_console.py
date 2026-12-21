@@ -19,10 +19,14 @@ LEASE = "a" * 32
 class Provider(http.server.BaseHTTPRequestHandler):
     def reply(self, body):
         raw = json.dumps(body).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError):
+            if self.path != "/api/ps" or not self.server.lost_reader:
+                raise
 
     def do_GET(self):
         if self.path == "/api/ps":
@@ -48,6 +52,7 @@ def run(binary):
     with tempfile.TemporaryDirectory() as tmp, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server, ExitStack() as cleanup:
         server.requests = []
         server.fail_load = False
+        server.lost_reader = False
         barrier = [None]
         entered = threading.Event()
         release = threading.Event()
@@ -85,6 +90,13 @@ def run(binary):
         # Watch is invoked explicitly under the barrier's control.
         source = source.replace("[void](Start-Process -FilePath $ps -ArgumentList $args -WorkingDirectory $root -WindowStyle Hidden -PassThru)", "$null=$args")
         script.write_text(source.replace(endpoint, f"http://127.0.0.1:{server.server_port}"), encoding="utf-8-sig")
+        # A second installation shares the same user's managed endpoint and ledger.
+        alternate = root / "second-installation"
+        shutil.copytree(scripts, alternate / "tools")
+        alternate_binary = alternate / "target/release/reflexcore.exe"
+        alternate_binary.parent.mkdir(parents=True)
+        shutil.copyfile(binary, alternate_binary)
+        alternate_script = alternate / "tools" / script.name
         # The pipe acknowledgement is independent of the host's default encoding.
         reservation = scripts / "ReflexCore-NeuralReservation.ps1"
         probe = subprocess.run(
@@ -99,12 +111,12 @@ def run(binary):
         lease = local / "ReflexCore/runtime/model-lease.json"
         lease.parent.mkdir(parents=True)
 
-        def command(*args):
+        def command(*args, entry=script):
             return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                    "-File", str(script), *args]
+                    "-File", str(entry), *args]
 
-        def invoke(*args, timeout=15):
-            return subprocess.run(command(*args), env=env, capture_output=True, timeout=timeout)
+        def invoke(*args, timeout=15, entry=script):
+            return subprocess.run(command(*args, entry=entry), env=env, capture_output=True, timeout=timeout)
 
         def start_load():
             return subprocess.Popen(command("-Action", "Load", "-Model", MODEL), env=env,
@@ -132,6 +144,38 @@ def run(binary):
             lease.write_text(json.dumps({"schema":"reflexcore.model.lease.v1","id":LEASE,"model":MODEL,
                                          "until_utc":end.isoformat()}), encoding="utf-8")
 
+        def current():
+            return json.loads(subprocess.check_output(
+                [exe, "neural-campaign", "status"], env=env, timeout=8))
+
+        def recover(ticket):
+            packet = subprocess.check_output(
+                [alternate_binary,"neural-campaign","recover-provider",ticket],env=env,timeout=8)
+            return json.loads(packet)["recovered"]
+
+        def interrupted():
+            arm("residency")
+            server.lost_reader = True
+            with start_load() as load:
+                try:
+                    await_barrier(load, "residency")
+                    observed = current()
+                    assert observed["active"][1] == "reserved", observed
+                    assert observed["provider"]["recovery_ticket"] is None
+                    assert not recover("b"*32)
+                    assert invoke("-Action","Load","-Model",MODEL,entry=alternate_script).returncode != 0
+                    load.kill()
+                    load.communicate(timeout=10)
+                finally:
+                    release.set()
+            until = time.monotonic() + 8
+            while time.monotonic() < until:
+                row = current()
+                if row["active"] and row["active"][1] == "unknown":
+                    return row
+                time.sleep(0.05)
+            raise AssertionError(("owner did not record the interruption", row))
+
         worker = subprocess.Popen([exe,"neural-campaign","shared-pipe","vision",MODEL], env=env,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         try:
@@ -156,24 +200,24 @@ def run(binary):
         with start_load() as load:
             try:
                 await_barrier(load, "residency")
-                invoke("-Action", "Watch", "-LeaseId", LEASE)
+                invoke("-Action", "Watch", "-LeaseId", LEASE, entry=alternate_script)
                 assert [r["keep_alive"] for r in server.requests] == ["15m"], "expired Watch unloaded during residency verification"
-                other = invoke("-Action", "Load", "-Model", MODEL)
+                other = invoke("-Action", "Load", "-Model", MODEL, entry=alternate_script)
                 assert other.returncode != 0 and len(server.requests) == 1, other.stdout
             finally:
                 release.set()
             code, out, err = finish(load)
             assert code == 0 and json.loads(out)["verified_loaded"], (out, err)
-        current = lease.read_bytes()
+        lease_bytes = lease.read_bytes()
         assert invoke("-Action", "Watch", "-LeaseId", LEASE).returncode == 0
-        assert lease.read_bytes() == current and len(server.requests) == 1
+        assert lease.read_bytes() == lease_bytes and len(server.requests) == 1
 
         # Stop records intent and List remains readable while the owner waits for POST.
         arm("load")
         with start_load() as load:
             try:
                 await_barrier(load, "load")
-                assert_pending(invoke("-Action", "Stop", "-Model", MODEL, timeout=8))
+                assert_pending(invoke("-Action", "Stop", "-Model", MODEL, timeout=8, entry=alternate_script))
                 status = invoke("-Action", "List", timeout=8)
                 assert status.returncode == 0 and json.loads(status.stdout)["cancellation_pending"]
                 assert server.requests[-1]["keep_alive"] != 0
@@ -184,12 +228,52 @@ def run(binary):
         assert not lease.exists() and server.requests[-1]["keep_alive"] == 0
         assert not json.loads(invoke("-Action", "List").stdout)["cancellation_pending"]
 
+        result = invoke("-Action", "StopAll")
+        assert result.returncode == 0 and json.loads(result.stdout)["tasks_stop_requested"], result.stderr
+        assert any(request.get("keep_alive") == 0 for request in server.requests[-2:]), server.requests
+        assert (root / "data/bridge/global-stop.signal").is_file()
+        assert not (root / "data/bridge/control.txt").exists()
+
+        # A real successful HTTP completion preceded an interrupted residency
+        # check. Recover only this attempt. Neither recovery nor status may POST.
+        server.requests.clear()
+        before = current()["charges"]
+        prior = interrupted()
+        ticket = prior["provider"]["recovery_ticket"]
+        assert ticket and prior["provider"]["client"] == "console"
+        assert prior["provider"]["model"] == MODEL and len(server.requests) == 1
+        assert not recover("0"*32) and current() == prior
+        assert recover(ticket) and not recover(ticket)
+        assert current()["active"] is None and current()["charges"] == before
+        assert len(server.requests) == 1 and not lease.exists()
+
+        # SQLite may reuse the numeric ID. Neither a stale ticket nor an
+        # automatic admission may guess which older request an ID described.
+        next_hold = interrupted()
+        assert next_hold["provider"]["recovery_ticket"] != ticket
+        assert not recover(ticket) and current() == next_hold
+        assert len(server.requests) == 2 and not lease.exists()
+        with subprocess.Popen(
+            [alternate_binary,"neural-campaign","shared-pipe","vision",MODEL],
+            env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        ) as admitted:
+            try:
+                assert admitted.stdout.readline().strip() == b"reserved"
+                assert current()["provider"]["client"] == "vision"
+                assert not recover(next_hold["provider"]["recovery_ticket"])
+            finally:
+                admitted.communicate(b"1",timeout=8)
+            assert admitted.returncode == 0
+        assert current()["active"] is None and current()["charges"] == before
+        assert len(server.requests) == 2 and not lease.exists()
+        print("Two installations. Two interrupted readbacks. Two POSTs. Exact and automatic recovery.")
+
         server.fail_load = True
         arm("load")
         with start_load() as load:
             try:
                 await_barrier(load, "load")
-                assert_pending(invoke("-Action", "Stop", "-Model", MODEL, timeout=8))
+                assert_pending(invoke("-Action", "Stop", "-Model", MODEL, timeout=8, entry=alternate_script))
             finally:
                 release.set()
             code, out, err = finish(load)
@@ -200,7 +284,10 @@ def run(binary):
         assert invoke("-Action", "Load", "-Model", MODEL).returncode != 0
         probe = subprocess.run([exe, "neural-campaign", "status"], env=env,
                                capture_output=True, timeout=8, check=True)
-        assert json.loads(probe.stdout)["active"][1] == "unknown"
+        status = json.loads(probe.stdout)
+        assert status["active"][1] == "unknown" and status["provider"]["recovery_ticket"] is None
+        assert not recover(ticket) and current()["active"][1] == "unknown"
+        assert not recover("a"*32) and current()["active"][1] == "unknown"
     print("Confirmed admission, continuous lease ownership, bounded Stop/List, and unknown shared termination.")
 
 

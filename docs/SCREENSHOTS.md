@@ -1,6 +1,8 @@
 # Studio screenshots
 
-## Current Studio gallery additions
+## Development Studio gallery
+
+These images were added in [eeab92d](https://github.com/triple6xseven/ReflexCore/commit/eeab92d). They illustrate the development interface. For the public package and its version, use [Windows downloads](WINDOWS-DOWNLOADS.md).
 
 ![ReflexCore Studio — Overview](screenshots/studio-current-overview.png)
 
@@ -9,6 +11,8 @@
 ![ReflexCore Studio — Diagnostics and performance history](screenshots/studio-current-diagnostics.png)
 
 ## Earlier development preview
+
+The [November 29 Studio rollout](STUDIO-LIVING.md) includes Windows captures of Overview and the six-step Skill Flow workspace. The images below come from earlier development builds.
 
 ![Studio Agent page with workflow previews, permission controls and the task queue](screenshots/studio-agent-preview.png)
 

@@ -1,4 +1,5 @@
 #Requires -Version 5.1
+param([string]$Observer=(Join-Path $PSScriptRoot '../target/release/reflex-observer.exe'))
 $ErrorActionPreference='Stop'
 $source=(Resolve-Path (Join-Path $PSScriptRoot '../tools/ReflexCore-DevGuard.ps1')).Path
 . $source
@@ -24,9 +25,53 @@ try{
     $private=Get-DevGit $a @('rev-parse','--absolute-git-dir')
     $policy=@{version=1;worktrees=@(@{root=$b;branch='milestone'})}
     [IO.File]::WriteAllText((Join-Path $private 'reflex-development-roots-v1.json'),($policy|ConvertTo-Json -Depth 4))
+    $configured=& (Join-Path $PSScriptRoot '../tools/Set-DevWorktree.ps1') -Launcher $a -Worktree $b -Branch milestone|ConvertFrom-Json
+    if(!$configured.backup -or !(Test-Path -LiteralPath $configured.backup)){throw 'Enrollment did not retain the previous policy'}
+    Reject { & (Join-Path $PSScriptRoot '../tools/Set-DevWorktree.ps1') -Launcher $a -Worktree $b -Branch wrong }
+    Reject { & (Join-Path $PSScriptRoot '../tools/Set-DevWorktree.ps1') -Launcher $a -Worktree $c -Branch milestone }
     $bound=Resolve-DevTarget $a @{cwd=$b;branch='milestone'}
+    $policyPath=Join-Path $private 'reflex-development-roots-v1.json'
+    $saved=Get-Content -LiteralPath $policyPath -Raw
+    [IO.File]::WriteAllText($policyPath,$saved.Replace($configured.worktree_key,('0'*64)))
+    Reject { Resolve-DevTarget $a @{cwd=$b;branch='milestone'} }
+    [IO.File]::WriteAllText($policyPath,$saved)
     $launcher=Resolve-DevTarget $a @{cwd=$a;branch='launcher'}
     if($bound.private -eq $launcher.private -or $bound.head -cne $launcher.head){throw 'Worktree identity did not separate the shared HEAD'}
+    # Only the launcher has the wrapper. The enrolled target contains the
+    # independently pinned observer and its own Git state, but no scripts.
+    $scripts=Join-Path $a 'tools'
+    [void][IO.Directory]::CreateDirectory($scripts)
+    foreach($part in 'ReflexCore-Mcp.ps1','ReflexCore-DevGuard.ps1','Invoke-DevObserver.ps1',
+                     'ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../tools/$part") -Destination $scripts
+    }
+    $settings=[IO.Directory]::CreateDirectory((Join-Path $a 'data/settings')).FullName
+    [IO.File]::WriteAllText((Join-Path $settings 'mcp.enabled'),'')
+    $expectedHash=(Get-FileHash -LiteralPath $Observer).Hash
+    foreach($pin in $private,$bound.private){
+        $location=[IO.Directory]::CreateDirectory((Join-Path $pin 'reflex-observer')).FullName
+        [IO.File]::WriteAllText((Join-Path $location 'active-v2'),$expectedHash)
+    }
+    Copy-Item -LiteralPath $Observer -Destination (Join-Path $location "$expectedHash.exe")
+    if(Test-Path -LiteralPath (Join-Path $b 'tools')){throw 'The target unexpectedly contains scripts'}
+    $requests=@(
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+        '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+        foreach($binding in @(@{cwd=$b;branch='milestone'},@{cwd=$b;branch='launcher'},@{cwd=$c;branch='milestone'})){
+            @{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=$binding}} |
+                ConvertTo-Json -Depth 6 -Compress
+        }
+    )
+    $messages=@($requests | powershell.exe -NoProfile -File (Join-Path $scripts 'ReflexCore-Mcp.ps1') -DeveloperTools)
+    if($LASTEXITCODE -or $messages.Count -ne 4){throw 'Guarded MCP exchange failed'}
+    $response=($messages[1]|ConvertFrom-Json).result
+    $identity=$response.structuredContent.packet.binding
+    if($response.isError -or $identity.head -cne $bound.head -or $identity.branch -cne 'milestone' -or
+       $identity.tree -cne (Get-DevHash ('\\?\'+$bound.private)) -or
+       !($messages[2]|ConvertFrom-Json).result.isError -or !($messages[3]|ConvertFrom-Json).result.isError){
+        throw 'MCP failed to bind launcher code to the exact approved worktree'
+    }
+    'PASS: guarded MCP reads use the launcher wrapper, target pin and exact checkout identity.'
     Set-Content -LiteralPath (Join-Path $b 'AGENTS.md') 'operator draft'
     Reject { Resolve-DevTarget $a @{cwd=$b;branch='launcher'} }
     Reject { Resolve-DevTarget $a @{cwd=$c;branch='milestone'} }
@@ -51,7 +96,6 @@ try{
     [void][IO.Directory]::CreateDirectory($manifest)
     [IO.File]::WriteAllText((Join-Path $manifest 'plugin.json'),'{"version":"999.0.0"}')
     [void][IO.Directory]::CreateDirectory((Join-Path $a 'tools'))
-    Copy-Item -LiteralPath $source -Destination (Join-Path $a 'tools/ReflexCore-Mcp.cs')
     $pinDir=Join-Path $changed.private 'reflex-observer'
     [void][IO.Directory]::CreateDirectory($pinDir)
     [IO.File]::WriteAllText((Join-Path $pinDir 'active-v2'),'fixture')
@@ -65,3 +109,6 @@ try{
         Remove-Item -LiteralPath $owned -Recurse -Force
     }
 }
+
+# Exercise the same observer through the optional usage boundary in two isolated projects.
+& (Join-Path $PSScriptRoot 'Test-BridgeUsage.ps1') -Observer $Observer

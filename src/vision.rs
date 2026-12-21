@@ -1,3 +1,5 @@
+pub(crate) mod clip;
+
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -43,8 +45,9 @@ fn decode(bytes: &[u8], now: u64) -> Result<Snapshot> {
     if frame.schema != "reflexcore.vision.v1"
         || frame.status != "live"
         || frame.sequence == 0
-        || now.abs_diff(frame.captured_unix_ms) > MAX_AGE_MS
-        || frame.captured_unix_ms > now.saturating_add(100)
+        || frame.captured_unix_ms == 0
+        || frame.captured_unix_ms > now
+        || now - frame.captured_unix_ms > MAX_AGE_MS
         || !(160..=640).contains(&frame.width)
         || !(72..=640).contains(&frame.height)
         || frame.objects.len() > 20
@@ -113,6 +116,18 @@ mod tests {
             .unwrap()
             .objects
             .is_empty());
+    }
+
+    #[test]
+    fn relay_uses_its_own_clock_and_closed_age_interval() {
+        let mut sample = frame();
+        let bytes = serde_json::to_vec(&sample).unwrap();
+        assert!(decode(&bytes, 999).is_err());
+        assert!(decode(&bytes, 1000).is_ok());
+        assert!(decode(&bytes, 1650).is_ok());
+        assert!(decode(&bytes, 1651).is_err());
+        sample["captured_unix_ms"] = json!(0);
+        assert!(decode(&serde_json::to_vec(&sample).unwrap(), 10).is_err());
     }
 
     #[test]

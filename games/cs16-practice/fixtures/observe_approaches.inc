@@ -10,6 +10,7 @@ new Float:practice_start[PRACTICE_LIMIT][3];
 new practice_site[PRACTICE_LIMIT], practice_count, practice_trial;
 new Float:practice_at;
 new bool:practice_placed;
+#include "practice_placement.inc"
 
 public approach_practice()
 {
@@ -37,6 +38,8 @@ public approach_practice()
     }
     fclose(file);
     if(practice_count!=PRACTICE_LIMIT || !join_reflex(_:CS_TEAM_T,0)) return PLUGIN_HANDLED;
+    practice_userid=g_reflex_userid;
+    practice_serial=g_reflex_serial;
     server_cmd("yb add 2 0 2 1 Practice-CT");
     practice_next_round();
     set_task(0.1,"approach_practice_tick",13420,"",0,"b");
@@ -45,32 +48,33 @@ public approach_practice()
 
 practice_next_round()
 {
-    g_hold=true;
-    g_lr_explore=false;
+    if(owned_reflex()) g_hold[g_reflex]=true;
+    practice_at=get_gametime();
+    practice_placed=false;
 #if defined RC_V2_POLICY_FIXTURE
     g_lr_eval_arm=-1;
 #endif
-    practice_at=get_gametime();
-    practice_placed=false;
     server_cmd("sv_restart 1");
 }
 
 public approach_practice_tick()
 {
+    if(!practice_owner() || learning_mode()==LEARN_OFF){
+        remove_task(13420);
+        return;
+    }
     new Float:now=get_gametime();
-    if(!practice_placed && !g_frozen && now-practice_at>=2.4 && owned_reflex() && is_user_alive(g_reflex)){
-        new Float:origin[3];
-        copy_point(origin,practice_start[practice_trial]);
-        origin[2]+=4.0;
-        engfunc(EngFunc_SetOrigin,g_reflex,origin);
-        engfunc(EngFunc_DropToFloor,g_reflex);
-        actor_order("objective");
-        g_site_choice=practice_site[practice_trial];
+    if(!practice_placed && !g_frozen && now-practice_at>=2.4 && is_user_alive(g_reflex)){
+        if(!practice_place(practice_start[practice_trial],practice_site[practice_trial])){
+            // The engine may have applied a partial pose change. Never replay it.
+            remove_task(13420);
+            return;
+        }
 #if defined RC_V2_POLICY_FIXTURE
         g_lr_eval_arm=practice_arm[practice_trial];
         log_message("RC_V2_ARM %s %d %d %d %d %s",g_lr_session,practice_trial+1,g_lr_eval_arm,
             g_round,g_player_life[g_reflex],V2_CANDIDATE);
-#else
+#elseif defined RC_V2_ACQUISITION
         g_lr_explore=(practice_trial % 2)==1;
 #endif
         practice_placed=true;
@@ -79,11 +83,13 @@ public approach_practice_tick()
     }
     new Float:limit=practice_placed ? 9.0 : 7.0;
     if(now-practice_at<limit) return;
+#if defined RC_V2_ACQUISITION
     g_lr_explore=false;
+#endif
     if(g_lr_in_flight) cancel_approach(lr_goal_changed);
     log_message("RC_PRACTICE_TERMINAL %d placed=%d",practice_trial+1,_:practice_placed);
     if(++practice_trial>=practice_count){
-        g_hold=true;
+        if(owned_reflex()) g_hold[g_reflex]=true;
         log_message("RC_PRACTICE_COMPLETE %d",practice_trial);
         remove_task(13420);
     }else practice_next_round();

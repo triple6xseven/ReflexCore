@@ -2,6 +2,16 @@
 
 Use this benchmark on a GoldSrc Counter-Strike 1.6 local practice match. It scores the game's server log for one numeric userid and produces JSON suitable for comparing runs. Log names, Steam IDs, chat and local paths stay in the input file. Keep the raw log and demo local.
 
+## Directed retry checks
+
+The route planner keeps up to four failed directed transitions per actor for four seconds. A failed initial attachment does not block travel to that node from another node. Starting a new route clears that actor's entries. The separate player control path ignores this history.
+
+In the [five-node fixture](../games/cs16-practice/fixtures/test_retake_selection.sma), the single-entry control returned to the first failed detour after a second failure. With four entries the same search chose the third route. The fixture checks expiry, repeated failures, replacement, reverse edges, exhausted choices and two different actors. It uses an offline Pawn VM and synthetic links.
+
+### Earlier controlled route study
+
+[The original report](https://github.com/triple6xseven/ReflexCore/blob/666618f66f1a325ee7edde9314ccd508a0102c5b/docs/CS16-BENCHMARK.md#owned-short-side-ct-and-raised-c4-comparison) records one same-actor defuse in 2,756 samples versus an explosion in 2,879 baseline samples. The distant Follow comparison stopped early. The active defense setup failed before a verified plant. Those observations belong to the historical branch. The current planner does not use its surveyed shortcut or its post-plant controller. No live result or win rate is inferred from the five-node check.
+
 ## Capture and score
 
 1. Start a private local match. In the server or listen-server console run `log on`. For a fresh run use `sv_restart 1`. Record the numeric userid reported by the game's `status` command. Userids can change on reconnect.
@@ -52,7 +62,9 @@ The local Rust adapter waits for a live Terrorist carrying C4, reads the current
 The CLI equivalent, from the project root with the same isolated practice plugin enabled:
 
 ```powershell
-.	argeteleaseeflexcore.exe cs16 practice <mailbox> auto --allow-offline --stationary-opponent
+.	arget
+elease
+eflexcore.exe cs16 practice <mailbox> auto --allow-offline --stationary-opponent
 ```
 
 Automatic mode currently covers the plant objective on supported GoldSrc BSP v30 demolition maps. Ladders, jumps, crouching passages, moving geometry, point-only bombsites, hostage/assassination objectives and full adversarial matches across arbitrary maps require additional adapters or movement skills. The existing `de_reflex_lab` match remains the verified win baseline. Separate a successful route plan, a verified plant and a verified match win in all measurements.
@@ -104,3 +116,9 @@ The harness temporarily loads the explicitly supplied plugin and restores the pr
 -Remember records only corroborated discharge samples and correct friendly or occluded rejections in the existing SQLite database. The fixture uses a separate bounded table and honors Learning Off. Timeout, cancellation and no-discharge timer failures remain in benchmark data. No recorded sample activates a policy or trains weights.
 
 For interactive play with a human and an independent bot on Dust II, use the [local team lobby](CS16-LOCAL-TEAM.md).
+
+## Practice configuration qualification
+
+The owned Windows GoldSrc fixture checks a verified server and fresh player on loopback. A separate observer reads both inventories after round start, depletes the grenade supply, and observes refill for the same player and teammate in the same round. The observer reads the 540-second timer message separately from the configuration requests. This measures stock and replenishment under engine inventory limits. It does not measure grenade aim, technique, late purchasing, or a full spectator session.
+
+A separate real Studio service run started from the disconnected main menu. The explicit Join restart offer, normal exit, replacement process, matching UDP endpoint and fresh server player record all agreed. The F8 target file lifecycle passed in that run. Windows withheld foreground from the fixture, so physical F8 dispatch remains open. See [local team controls](CS16-LOCAL-TEAM.md) for the supported path.

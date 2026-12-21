@@ -1,10 +1,14 @@
-//! Focused semantic advice. The provider only returns a closed intent enum.
+//! Focused semantic advice. The provider may only choose from the offered options.
 use super::*;
+use crate::flow::world::{DiskFinding, EXPECTED};
+use crate::skill_registry::composition::{self, OwnedCopyReceipt};
+use std::time::SystemTime;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const SCHEMA: &str = "reflexcore.cognitive.focused.v1";
 const DEADLINE: u64 = 50_000;
@@ -18,6 +22,13 @@ const MAX_WIRE: usize = 16 * 1024;
 const MAX_PROPOSAL: usize = 256;
 const PORT: u16 = 11434;
 const TRANSPORT: &str = include_str!("focused_transport.ps1");
+
+#[path = "fields.rs"]
+mod fields;
+
+#[cfg(test)]
+#[path = "focused_fixture.rs"]
+mod fixture;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -153,10 +164,14 @@ fn sentence(id: &str) -> Option<(&'static str, &'static str)> {
 #[serde(rename_all = "snake_case")]
 enum Status {
     Proposed,
+    EffectVerified,
+    EffectFailed,
     Refused,
     InvalidProposal,
     Oversize,
     Unavailable,
+    MemoryPressure,
+    SettlementUnknown,
     ModelNotLocal,
     Timeout,
     EvidenceExpired,
@@ -233,10 +248,24 @@ struct FocusedReport {
     usage: Usage,
     provider_limits: ProviderLimits,
     provider: ProviderMeasurements,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    controller: Option<ControllerProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effect: Option<OwnedCopyReceipt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    decision_source: Option<&'static str>,
     validation_us: u64,
     reacquisition_us: u64,
     timings: RoutingTimes,
     foreground_preserved: bool,
+}
+
+#[derive(Default, Serialize)]
+struct ControllerProgress {
+    verified_reads_while_pending: u32,
+    max_tick_us: u64,
+    max_tick_gap_us: u64,
+    verification_us: u64,
 }
 
 impl Budget {
@@ -334,11 +363,20 @@ fn transport_with_evidence(
             Err(_) => return Err(Status::Unavailable),
         }
     } else { port };
-    transport_backend(native,request,port,deadline,cancelled,submission)
+    transport_backend(native, request, port, deadline, |_| cancelled(), submission)
 }
 
-fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, cancelled:impl Fn()->bool, submission:&mut ollama::Submission) -> std::result::Result<Wire, Status> {
-    if cancelled() { return Err(Status::Cancelled); }
+fn transport_backend(
+    native: bool,
+    request: &str,
+    port: u16,
+    deadline: Instant,
+    cancelled: impl Fn(ollama::Submission) -> bool,
+    submission: &mut ollama::Submission,
+) -> std::result::Result<Wire, Status> {
+    if cancelled(*submission) {
+        return Err(Status::Cancelled);
+    }
     if native {
         let _lease = ollama::lease(port).map_err(|_| Status::Unavailable)?;
         let bound = deadline.min(Instant::now() + Duration::from_millis(TIMEOUT));
@@ -346,9 +384,6 @@ fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, canc
             ollama::Interrupted::Cancelled => Status::Cancelled,
             ollama::Interrupted::Timeout => Status::Timeout,
         });
-    }
-    if cancelled() {
-        return Err(Status::Cancelled);
     }
     let _lease = ollama::lease(port).map_err(|_| Status::Unavailable)?;
     let remaining = deadline
@@ -360,13 +395,18 @@ fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, canc
     let root = std::env::var_os("SystemRoot").ok_or(Status::Unavailable)?;
     let shell =
         std::path::PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    #[cfg(test)]
+    fixture::note(port, "launch_start");
     let mut child = Command::new(shell)
         .args([
             "-NoLogo",
             "-NoProfile",
             "-NonInteractive",
             "-Command",
+            #[cfg(not(test))]
             TRANSPORT,
+            #[cfg(test)]
+            fixture::script(),
         ])
         .env("REFLEX_FOCUSED_PORT", port.to_string())
         .env(
@@ -380,6 +420,8 @@ fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, canc
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| Status::Unavailable)?;
+    #[cfg(test)]
+    fixture::note(port, "spawned");
     // The independently running legacy child may have submitted before an interruption.
     *submission = ollama::Submission::Unknown;
     let job = match crate::uia_actions::session::contain(&child) {
@@ -397,10 +439,14 @@ fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, canc
         Ok::<_, std::io::Error>(bytes)
     });
     let result = loop {
-        if cancelled() {
+        if cancelled(*submission) {
+            #[cfg(test)]
+            fixture::note(port, "cancel_seen");
             break Err(Status::Cancelled);
         }
         if Instant::now() >= deadline {
+            #[cfg(test)]
+            fixture::note(port, "deadline_seen");
             break Err(Status::Timeout);
         }
         match child.try_wait() {
@@ -414,29 +460,50 @@ fn transport_backend(native:bool, request:&str, port:u16, deadline:Instant, canc
         let _ = child.wait();
     }
     drop(job);
+    #[cfg(test)]
+    fixture::note(port, "child_retired");
     let bytes = reader
         .join()
         .map_err(|_| Status::Unavailable)?
         .map_err(|_| Status::Unavailable)?;
+    #[cfg(test)]
+    fixture::note(port, "readback");
+    let parsed = if bytes.len() > MAX_WIRE {
+        Err(Status::Oversize)
+    } else {
+        serde_json::from_slice::<Wire>(&bytes).map_err(|_| Status::Unavailable)
+    };
+    if let Ok(wire) = &parsed {
+        let complete = matches!(wire.status, WireStatus::Ok)
+            && wire.sent
+            && wire.reply.as_ref().is_some_and(|reply| {
+                reply.len() == wire.response_bytes && reply.len() <= 8192
+                    && serde_json::from_str::<Value>(request).ok().is_some_and(|packet| {
+                        packet["model"].as_str().is_some_and(|name| ollama::terminal_reply(reply, name))
+                    })
+            });
+        if complete {
+            *submission = ollama::Submission::CompletionReported;
+        } else if result.is_ok() {
+            *submission = if wire.header_ms.is_some() {
+                ollama::Submission::EndpointResponded
+            } else if wire.sent {
+                ollama::Submission::AttemptUnconfirmed
+            } else {
+                ollama::Submission::NotAttempted
+            };
+        }
+    }
     result?;
-    if cancelled() {
+    if cancelled(*submission) {
+        #[cfg(test)]
+        fixture::note(port, "cancel_after_readback");
         return Err(Status::Cancelled);
     }
     if Instant::now() >= deadline {
         return Err(Status::Timeout);
     }
-    if bytes.len() > MAX_WIRE {
-        return Err(Status::Oversize);
-    }
-    let wire: Wire = serde_json::from_slice(&bytes).map_err(|_| Status::Unavailable)?;
-    *submission = if wire.header_ms.is_some() {
-        ollama::Submission::EndpointResponded
-    } else if wire.sent {
-        ollama::Submission::AttemptUnconfirmed
-    } else {
-        ollama::Submission::NotAttempted
-    };
-    Ok(wire)
+    parsed
 }
 
 #[cfg(test)]
@@ -446,14 +513,7 @@ fn transport(
     deadline: Instant,
     cancelled: impl Fn() -> bool,
 ) -> std::result::Result<Wire, Status> {
-    transport_backend(false,request, port, deadline, cancelled, &mut ollama::Submission::default())
-}
-
-fn terminal_or_unsubmitted(wire: &std::result::Result<Wire,Status>, model:&str, submission:ollama::Submission) -> bool {
-    submission == ollama::Submission::NotAttempted ||
-        wire.as_ref().ok().and_then(|w| w.reply.as_ref())
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-            .is_some_and(|v| v["done"] == true && v["model"] == model)
+    transport_backend(false, request, port, deadline, |_| cancelled(), &mut ollama::Submission::default())
 }
 
 fn interpret(
@@ -461,6 +521,14 @@ fn interpret(
     model: &str,
     stats: &mut ProviderMeasurements,
 ) -> std::result::Result<Selection, Status> {
+    checked_response::<SemanticAnswer>(wire, model, stats).map(|answer| answer.operation.into())
+}
+
+fn checked_response<T: serde::de::DeserializeOwned>(
+    wire: Wire,
+    model: &str,
+    stats: &mut ProviderMeasurements,
+) -> std::result::Result<T, Status> {
     stats.generation_requested = Some(wire.sent);
     stats.provider_ms = wire.request_ms;
     stats.response_headers_ms = wire.header_ms;
@@ -485,7 +553,6 @@ fn interpret(
     if completion.model != model || !completion.done {
         return Err(Status::InvalidProposal);
     }
-    stats.generation_submission = ollama::Submission::CompletionReported;
     stats.prompt_eval_ns = completion.prompt_eval_duration;
     if completion.done_reason == "length"
         || completion
@@ -506,9 +573,7 @@ fn interpret(
     if completion.response.len() > MAX_PROPOSAL {
         return Err(Status::Oversize);
     }
-    serde_json::from_str::<SemanticAnswer>(&completion.response)
-        .map(|answer| answer.operation.into())
-        .map_err(|_| Status::InvalidProposal)
+    serde_json::from_str(&completion.response).map_err(|_| Status::InvalidProposal)
 }
 
 fn identify_model(name: &str) -> bool {
@@ -545,24 +610,36 @@ fn explicitly_unsupported(preference: &str) -> bool {
 }
 
 pub(super) fn run(args: &[String]) -> Result<()> {
-    const USAGE: &str = "Usage: cognitive focused <case> --model <local-model> [--refresh] [--profile matching|conflict|capability]";
+    if matches!(args, [cmd] if cmd == "--reviewed-fields") {
+        return fields::run();
+    }
+    const USAGE: &str = "Usage: cognitive focused <case> --model <local-model> [--refresh] [--async-controller] [--profile matching|conflict|capability] [--execute-owned-copy], or cognitive focused example-copy --deterministic-copy";
     let mut args = args.iter().map(String::as_str);
     let (case, preference) = args.next().and_then(sentence).ok_or(USAGE)?;
-    if args.next() != Some("--model") {
-        return Err(USAGE.into());
-    }
-    let model = args
-        .next()
-        .filter(|name| identify_model(name))
-        .ok_or(USAGE)?;
+    let model = match args.next() {
+        Some("--model") => Some(args.next().filter(|name| identify_model(name)).ok_or(USAGE)?),
+        Some("--deterministic-copy") if case == "example-copy" => None,
+        _ => return Err(USAGE.into()),
+    };
     let mut refresh = false;
+    let mut async_controller = false;
     let mut profile = None;
+    let mut execute = model.is_none();
     while let Some(flag) = args.next() {
         match flag {
             "--refresh" if !refresh => refresh = true,
+            "--async-controller" if !async_controller => async_controller = true,
+            "--execute-owned-copy" if !execute => execute = true,
             "--profile" if profile.is_none() => profile = Some(args.next().ok_or(USAGE)?),
             _ => return Err(USAGE.into()),
         }
+    }
+    if execute {
+        if case != "example-copy" || std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
+            return Err(USAGE.into());
+        }
+        refresh = true;
+        async_controller = false;
     }
     let (setup, capabilities) = match profile.unwrap_or("matching") {
         "matching" => (Setup::Matching, CopyCapabilities::OWNED_WINFORMS_PREVIEW),
@@ -570,13 +647,14 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         "capability" => (Setup::Matching, CopyCapabilities::VERIFY_ONLY),
         _ => return Err(USAGE.into()),
     };
+    let started = SystemTime::now();
     let start = Instant::now();
     let foreground = observer::foreground_window();
     let mut report = FocusedReport {
         schema: SCHEMA,
-        authority: "inspection_only",
+        authority: if execute { "owned_fixture_copy" } else { "inspection_only" },
         case,
-        model: model.into(),
+        model: model.unwrap_or("").into(),
         status: Status::Cancelled,
         gate: Decision::CANCELLED,
         revision_used_for_inference: None,
@@ -587,6 +665,9 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         usage: Usage::default(),
         provider_limits: PROVIDER_LIMITS,
         provider: ProviderMeasurements::default(),
+        controller: async_controller.then(ControllerProgress::default),
+        effect: execute.then(OwnedCopyReceipt::default),
+        decision_source: execute.then_some("deterministic_copy"),
         validation_us: 0,
         reacquisition_us: 0,
         timings: RoutingTimes::default(),
@@ -600,8 +681,11 @@ pub(super) fn run(args: &[String]) -> Result<()> {
         report.semantic_choice = Some(Selection::Unsupported);
         report.provider.generation_requested = Some(false);
     } else {
-        let _lock = FlowLock::acquire()?;
+        let fixture_lock = FlowLock::acquire()?;
         if let Some((index, slot, fixture, startup)) = open_fixture(setup)? {
+            // Launch and bind the unique discovery window under the same lock as
+            // other callers. Inspection can then coexist with an unrelated flow.
+            let _execution_lock = execute.then_some(fixture_lock);
             let mut session = Session {
                 index,
                 fixture,
@@ -613,11 +697,13 @@ pub(super) fn run(args: &[String]) -> Result<()> {
                     ..RoutingTimes::default()
                 },
             };
-            report.status = match reason(&mut session, &mut report, preference, model, capabilities)
-            {
+            report.status = match reason(&mut session, &mut report, preference, model, capabilities, started) {
                 Ok(()) => Status::Proposed,
                 Err(status) => status,
             };
+            if report.status == Status::Proposed && execute && report.semantic_choice == Some(Selection::Copy) {
+                report.status = apply_copy(&mut session, &mut report, started);
+            }
             report.usage = session.budget.used;
             report.timings = session.times;
         }
@@ -641,9 +727,15 @@ fn reason(
     session: &mut Session,
     report: &mut FocusedReport,
     preference: &str,
-    model: &str,
+    model: Option<&str>,
     capabilities: CopyCapabilities,
+    started: SystemTime,
 ) -> std::result::Result<(), Status> {
+    let execute = report.effect.is_some();
+    let stopped = || execute && composition::check_global_stop_since(started).is_err();
+    if stopped() {
+        return Err(Status::Cancelled);
+    }
     session.capture(false).map_err(status_from_decision)?;
     let (gate, original) = session
         .assess(0, capabilities)
@@ -652,8 +744,14 @@ fn reason(
     if gate.outcome != Route::ReflexPlan {
         return Err(status_from_decision(gate));
     }
-    // These opt-in cases ask which supported goal to use. A typed goal uses
-    // the existing Reflex command and never reaches this provider branch.
+    // The effect flag and fixed case identify a typed, authorized goal.
+    // A configured model must not introduce a second decision on this path.
+    if execute {
+        report.provider.generation_requested = Some(false);
+        return accept_selection(session, report, &original, Selection::Copy, capabilities, true);
+    }
+    let model = model.ok_or(Status::Refused)?;
+    // The diagnostic cases only ask which supported goal to propose.
     report.gate = Decision::new(Route::ReasoningRequired, Why::SemanticPreference);
     let request = packet(preference, &original, model)?.to_string();
     if request.len() > MAX_PACKET {
@@ -671,18 +769,17 @@ fn reason(
     let deadline = session
         .budget
         .reserve_generation(Instant::now(), task_integrity::cancelled())?;
-    let start = Instant::now();
-    let admission = crate::neural_runtime::campaign::SharedRequest::begin("focused", model)
-        .map_err(|_| Status::Unavailable)?;
-    let wire = transport_with_evidence(
-        &request, PORT, deadline, task_integrity::cancelled,
-        &mut report.provider.generation_submission,
-    );
-    // A generation can have ended even when its semantic answer is invalid.
-    // The full non-stream response must confirm completion for this model.
-    admission.close(terminal_or_unsubmitted(&wire,model,report.provider.generation_submission))
-        .map_err(|_|Status::Unavailable)?;
-    report.provider.client_us = elapsed_us(start.elapsed());
+    let wire = match &mut report.controller {
+        Some(progress) => generate_with_controller(
+            session,
+            &original.revision,
+            progress,
+            |cancel| generate(&request, model, deadline, &mut report.provider, || {
+                cancel.load(Ordering::Relaxed) || task_integrity::cancelled()
+            }),
+        ),
+        None => generate(&request, model, deadline, &mut report.provider, task_integrity::cancelled),
+    };
     let checked = Instant::now();
     let result = (|| {
         session
@@ -690,21 +787,7 @@ fn reason(
             .check(checked, task_integrity::cancelled())
             .map_err(status_from_decision)?;
         let intent = interpret(wire?, model, &mut report.provider)?;
-        if intent == Selection::Unsupported {
-            report.semantic_choice = Some(intent);
-            return Err(Status::Refused);
-        }
-        let candidate = validate_current(
-            session,
-            &original,
-            intent,
-            capabilities,
-            &mut report.refreshed_for_validation,
-            &mut report.reacquisition_us,
-        )?;
-        report.planning = Some(candidate);
-        report.semantic_choice = Some(intent);
-        Ok(())
+        accept_selection(session, report, &original, intent, capabilities, false)
     })();
     report.validation_us = elapsed_us(checked.elapsed()).saturating_sub(report.reacquisition_us);
     // Only this semantic enum was interpreted. No provider-authored plan exists.
@@ -713,11 +796,158 @@ fn reason(
     result
 }
 
+fn accept_selection(
+    session: &mut Session,
+    report: &mut FocusedReport,
+    original: &Evaluation,
+    intent: Selection,
+    capabilities: CopyCapabilities,
+    require_refresh: bool,
+) -> std::result::Result<(), Status> {
+    if intent == Selection::Unsupported {
+        report.semantic_choice = Some(intent);
+        return Err(Status::Refused);
+    }
+    let candidate = validate_current(
+        session,
+        original,
+        intent,
+        capabilities,
+        require_refresh,
+        &mut report.refreshed_for_validation,
+        &mut report.reacquisition_us,
+    )?;
+    report.planning = Some(candidate);
+    report.semantic_choice = Some(intent);
+    Ok(())
+}
+
+fn apply_copy(session: &mut Session, report: &mut FocusedReport, started: SystemTime) -> Status {
+    let candidate = report.planning.as_ref().expect("validated copy candidate");
+    let run = session.fixture.artifact_run.clone();
+    let Some(source_identity) = session.fixture.expected_artifact_identity() else {
+        return Status::EvidenceChanged;
+    };
+    let mut refused = None;
+    let result = composition::execute_owned_copy(
+        &run,
+        EXPECTED,
+        source_identity,
+        started,
+        session.budget.deadline,
+        report.effect.as_mut().expect("owned copy authorization"),
+        || {
+            let accepted = verify_pending_input(session, &candidate.revision).and_then(|()| {
+                let current = candidate.applicability(
+                    &mut session.index,
+                    session.slot,
+                    Instant::now(),
+                );
+                if current == Applicability::CurrentForInspection {
+                    Ok(())
+                } else {
+                    Err(status_from_decision(refusal_for_applicability(current)))
+                }
+            });
+            refused = accepted.err();
+            accepted.map_err(|_| "Copy evidence is no longer applicable".into())
+        },
+    );
+    match (result, refused) {
+        (Ok(()), None) => Status::EffectVerified,
+        (_, Some(status)) => status,
+        (Err(error), None) if matches!(
+            error.downcast_ref::<task_integrity::Fault>(),
+            Some(task_integrity::Fault::PreconditionFailed)
+        ) => Status::EvidenceChanged,
+        (Err(error), None) if matches!(error.downcast_ref::<task_integrity::Fault>(),
+            Some(task_integrity::Fault::Cancelled | task_integrity::Fault::CancelledUnknown)) => Status::Cancelled,
+        _ => Status::EffectFailed,
+    }
+}
+
+fn generate(
+    request: &str,
+    model: &str,
+    deadline: Instant,
+    provider: &mut ProviderMeasurements,
+    cancelled: impl Fn() -> bool,
+) -> std::result::Result<Wire, Status> {
+    let start = Instant::now();
+    let admission = crate::neural_runtime::campaign::SharedRequest::begin("focused", model)
+        .map_err(|_| Status::Unavailable)?;
+    let wire = transport_with_evidence(
+        request, PORT, deadline, cancelled, &mut provider.generation_submission,
+    );
+    // Transport terminal evidence, not model output semantics, releases admission.
+    admission
+        .close(provider.generation_submission.release_proven())
+        .map_err(|_| Status::Unavailable)?;
+    provider.client_us = elapsed_us(start.elapsed());
+    wire
+}
+
+fn verify_pending_input(
+    session: &mut Session,
+    revision: &Revision,
+) -> std::result::Result<(), Status> {
+    session.budget.check(Instant::now(), task_integrity::cancelled()).map_err(status_from_decision)?;
+    session.ownership(revision).map_err(|decision| match decision.reason {
+        Why::GenerationReplaced | Why::Superseded => Status::EvidenceChanged,
+        _ => status_from_decision(decision),
+    })?;
+    // This uses the registered saved-text adapter's independent file readback.
+    // It does not replace the World State frame or grant an execution request.
+    if matches!(session.fixture.disk(), Ok((_, Fact::Known { value: DiskFinding::Match }))) {
+        Ok(())
+    } else {
+        Err(Status::EvidenceChanged)
+    }
+}
+
+fn generate_with_controller(
+    session: &mut Session,
+    revision: &Revision,
+    progress: &mut ControllerProgress,
+    request: impl FnOnce(&AtomicBool) -> std::result::Result<Wire, Status> + Send,
+) -> std::result::Result<Wire, Status> {
+    let cancel = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .spawn_scoped(scope, || request(&cancel))
+            .map_err(|_| Status::Unavailable)?;
+        let mut last_tick = None;
+        let mut controller = Ok(());
+        while !worker.is_finished() {
+            let tick = Instant::now();
+            if let Some(previous) = last_tick {
+                progress.max_tick_gap_us = progress.max_tick_gap_us.max(elapsed_us(tick - previous));
+            }
+            last_tick = Some(tick);
+            controller = verify_pending_input(session, revision);
+            let verification_us = elapsed_us(tick.elapsed());
+            progress.verification_us += verification_us;
+            progress.max_tick_us = progress.max_tick_us.max(verification_us);
+            if controller.is_err() {
+                cancel.store(true, Ordering::Relaxed);
+                break;
+            }
+            progress.verified_reads_while_pending += 1;
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let result = worker.join().map_err(|_| Status::Unavailable)?;
+        controller?;
+        verify_pending_input(session, revision)?;
+        result
+    })
+}
+
 fn validate_current(
     session: &mut Session,
     original: &Evaluation,
     intent: Selection,
     capabilities: CopyCapabilities,
+    require_refresh: bool,
     refreshed: &mut bool,
     reacquisition_us: &mut u64,
 ) -> std::result::Result<Evaluation, Status> {
@@ -731,8 +961,9 @@ fn validate_current(
     let at = Instant::now();
     let applicability = original.applicability(&mut session.index, session.slot, at);
     match applicability {
-        Applicability::CurrentForInspection => (),
-        Applicability::Expired if session.budget.limits.refresh_count == 1 => {
+        Applicability::CurrentForInspection if !require_refresh => (),
+        Applicability::CurrentForInspection | Applicability::Expired
+            if session.budget.limits.refresh_count == 1 => {
             let at = Instant::now();
             let capture = session.capture(true).map_err(status_from_decision);
             *reacquisition_us = elapsed_us(at.elapsed());
@@ -799,7 +1030,8 @@ mod tests {
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        let mut reader = BufReader::new(stream);
+        let port = stream.local_addr().unwrap().port();
+        let mut reader = BufReader::new(stream.take((MAX_PACKET + 8192) as u64));
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
         assert_eq!(line.trim_end(), format!("{method} {path} HTTP/1.1"));
@@ -814,6 +1046,7 @@ mod tests {
                 content = size.trim().parse::<usize>().unwrap();
             }
         }
+        assert_eq!(content > 0, method == "POST", "request body does not match the endpoint");
         if content > 0 {
             assert!(content <= MAX_PACKET);
             let mut body = vec![0; content];
@@ -821,41 +1054,221 @@ mod tests {
             let packet: Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(packet["model"], MODEL);
         }
+        fixture::note(port, if method == "POST" { "generation_received" } else { "catalog_received" });
     }
 
     fn send(stream: &mut TcpStream, status: &str, body: &str) {
         write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
     }
 
-    fn mock(
-        body: Option<String>,
-        delay: Duration,
-    ) -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
-        mock_gated(body,delay,None)
+    enum Reply {
+        Body(String),
+        Delayed(String),
+        Hold(std::sync::mpsc::Receiver<()>),
+        WaitForClose,
     }
 
-    fn mock_gated(body: Option<String>, delay:Duration, hold:Option<std::sync::mpsc::Receiver<()>>) -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    fn mock(reply: Reply) -> (u16, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let active = Arc::new(AtomicBool::new(false));
         let sent = active.clone();
         let handle = std::thread::spawn(move || {
-            let (mut tags, _) = listener.accept().unwrap();
+            let mut tags = fixture::accept(&listener);
             serve(&mut tags, "GET", "/api/tags");
             let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
                 "details":{"format":"gguf","quantization_level":"Q4_K_M"},"capabilities":["completion"]}]});
             send(&mut tags, "200 OK", &catalog.to_string());
             drop(tags);
-            let (mut generate, _) = listener.accept().unwrap();
+            let mut generate = fixture::accept(&listener);
             serve(&mut generate, "POST", "/api/generate");
             sent.store(true, Ordering::Release);
-            if let Some(hold)=hold { hold.recv_timeout(Duration::from_secs(8)).unwrap(); }
-            std::thread::sleep(delay);
-            if let Some(body) = body {
-                send(&mut generate, "200 OK", &body);
+            match reply {
+                Reply::Body(body) => send(&mut generate, "200 OK", &body),
+                Reply::Delayed(body) => {
+                    // Allow several cancellation polls after the server saw the POST.
+                    std::thread::sleep(Duration::from_millis(85));
+                    send(&mut generate, "200 OK", &body)
+                }
+                Reply::Hold(gate) => gate.recv_timeout(Duration::from_secs(8)).unwrap(),
+                Reply::WaitForClose => fixture::expect_close(generate),
             }
         });
         (port, active, handle)
+    }
+
+    #[test]
+    fn managed_calls_separate_preflight_expiry_withdrawal_and_unsettled_replies() {
+        use crate::neural_runtime::campaign::{Ledger, SharedRequest};
+        use ollama::{Submission, managed::{Session as Local, RequestError}};
+        for (detached, terminal) in [(true, true), (true, false), (false, true)] {
+            let root = std::env::temp_dir().join(task_integrity::run_id());
+            let slot = SharedRequest::begin_in(Ledger::open(&root).unwrap(), "focused", MODEL).unwrap();
+            let answer = if terminal {
+                mock_json(r#"{"field":1}"#)
+            } else {
+                json!({"model":"other","done":true}).to_string()
+            };
+            let (port, sent, server) = mock(Reply::Delayed(answer));
+            let mut session = Local::acquire(port).unwrap();
+            let mut state = Submission::default();
+            let output = session.fixture_exchange(
+                slot, &json!({"model":MODEL}).to_string(), Instant::now()+Duration::from_secs(8),
+                || detached && sent.load(Ordering::Acquire),
+                || !sent.load(Ordering::Acquire), &mut state,
+            );
+            fixture::finish(server, port);
+            assert!(sent.load(Ordering::Acquire));
+            let reopened = Ledger::open(&root).unwrap();
+            assert_eq!(reopened.active().unwrap().is_none(), terminal);
+            if terminal {
+                assert_eq!(state, Submission::CompletionReported);
+                if detached {
+                    assert!(matches!(output, Err(RequestError::Cancelled)));
+                } else {
+                    assert!(matches!(output, Ok(Wire { status: WireStatus::Ok, .. })));
+                }
+                SharedRequest::begin_in(reopened, "owned-handoff", MODEL).unwrap().close(true).unwrap();
+            } else {
+                assert!(matches!(output, Err(RequestError::SettlementUnknown)));
+                assert_eq!(state, Submission::EndpointResponded);
+                assert!(SharedRequest::begin_in(reopened, "owned-handoff", MODEL).is_err());
+            }
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn cancelled_catalog_read_never_posts_a_generation() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let signal = stop.clone();
+        let server = std::thread::spawn(move || {
+            let mut tags = fixture::accept(&listener);
+            serve(&mut tags, "GET", "/api/tags");
+            let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
+                "details":{"format":"gguf","quantization_level":"Q4_K_M"}}]});
+            signal.store(true, Ordering::Release);
+            let data = catalog.to_string();
+            // The caller can already have closed the body.
+            let _ = write!(tags, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}", data.len());
+            listener
+        });
+        let mut submission = ollama::Submission::default();
+        let reply = transport_backend(true, &json!({"model":MODEL}).to_string(), port,
+            Instant::now()+Duration::from_secs(8), |_| stop.load(Ordering::Acquire), &mut submission);
+        assert!(matches!(reply, Err(Status::Cancelled)));
+        assert_eq!(submission, ollama::Submission::NotAttempted);
+        let listener = server.join().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        assert!(matches!(listener.accept(), Err(e) if e.kind()==std::io::ErrorKind::WouldBlock));
+    }
+
+    #[test]
+    fn complete_response_releases_both_transports_when_stop_wins() {
+        let _slot = fixture::legacy_slot();
+        use crate::neural_runtime::campaign::{Ledger, SharedRequest};
+        use ollama::Submission;
+        for native in [true, false] {
+            let root = std::env::temp_dir().join(task_integrity::run_id());
+            let admission = SharedRequest::begin_in(Ledger::open(&root).unwrap(), "focused", MODEL).unwrap();
+            let packet = json!({"model": MODEL}).to_string();
+            let (port, received, server) = mock(Reply::Body(mock_json(
+                r#"{"operation":"prepare_separate_copy"}"#,
+            )));
+            let mut submission = Submission::default();
+            let result = transport_backend(
+                native, &packet, port, Instant::now() + Duration::from_secs(8),
+                // Synchronize Stop to the completed witness, without a timing
+                // assumption about response or Windows helper startup.
+                |observed| observed == Submission::CompletionReported,
+                &mut submission,
+            );
+            fixture::finish(server, port);
+            assert!(received.load(Ordering::Acquire));
+            assert!(matches!(result, Err(Status::Cancelled)));
+            assert_eq!(submission, Submission::CompletionReported);
+            admission.close(submission.release_proven()).unwrap();
+            let reopened = Ledger::open(&root).unwrap();
+            assert!(reopened.active().unwrap().is_none());
+            let next = SharedRequest::begin_in(reopened, "focused", MODEL).unwrap();
+            next.close(Submission::NotAttempted.release_proven()).unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
+    #[test]
+    fn invalid_or_duplicate_terminal_fields_never_release_accounting() {
+        let _slot = fixture::legacy_slot();
+        use ollama::Submission;
+        let invalid = [
+            r#"{"model":"fixture:local","done":true,"done":true}"#,
+            r#"{"model":"other","model":"fixture:local","done":true}"#,
+            r#"{"model":"fixture:local","done":false}"#,
+            r#"{"model":"fixture:local"}"#,
+            r#"{"done":true}"#,
+            r#"{"model":"other","done":true}"#,
+            r#"{"model":"fixture:local","done":true"#,
+            r#"{"model":"fixture:local","done":true}{"model":"fixture:local","done":true}"#,
+        ];
+        for (index, body) in invalid.into_iter().enumerate() {
+            assert!(!ollama::terminal_reply(body, MODEL));
+            let (port, _, server) = mock(Reply::Body(body.to_owned()));
+            let mut submission = Submission::default();
+            let wire = transport_backend(
+                index % 2 == 0,
+                &json!({"model": MODEL}).to_string(),
+                port,
+                Instant::now() + Duration::from_secs(8),
+                |_| false,
+                &mut submission,
+            ).unwrap();
+            fixture::finish(server, port);
+            assert_eq!(submission, Submission::EndpointResponded);
+            assert!(!submission.release_proven());
+            assert_eq!(interpret(wire, MODEL, &mut ProviderMeasurements::default()), Err(Status::InvalidProposal));
+        }
+    }
+
+    #[test]
+    fn transport_disconnect_after_headers_is_not_terminal() {
+        let _slot = fixture::legacy_slot();
+        use crate::neural_runtime::campaign::{Ledger, SharedRequest};
+        use ollama::Submission;
+        for native in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let mut tags = fixture::accept(&listener);
+                serve(&mut tags, "GET", "/api/tags");
+                let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
+                    "details":{"format":"gguf"}}]});
+                send(&mut tags, "200 OK", &catalog.to_string());
+                drop(tags);
+                let mut generate = fixture::accept(&listener);
+                serve(&mut generate, "POST", "/api/generate");
+                // Even a full-looking JSON prefix cannot prove a complete HTTP body.
+                let prefix = r#"{"model":"fixture:local","done":true}"#;
+                write!(generate, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{prefix}",
+                    prefix.len() + 8).unwrap();
+            });
+            let root = std::env::temp_dir().join(task_integrity::run_id());
+            let admission = SharedRequest::begin_in(Ledger::open(&root).unwrap(), "focused", MODEL).unwrap();
+            let mut submission = Submission::default();
+            let result = transport_backend(
+                native, &json!({"model": MODEL}).to_string(), port,
+                Instant::now() + Duration::from_secs(8), |_| false, &mut submission,
+            );
+            fixture::finish(server, port);
+            assert!(result.map_or(true, |wire| !matches!(wire.status, WireStatus::Ok)));
+            assert!(!submission.release_proven());
+            admission.close(submission.release_proven()).unwrap();
+            let reopened = Ledger::open(&root).unwrap();
+            assert_eq!(reopened.active().unwrap().unwrap().1, "unknown");
+            assert!(SharedRequest::begin_in(reopened, "focused", MODEL).is_err());
+            std::fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]
@@ -863,24 +1276,24 @@ mod tests {
         let packet = json!({"model": MODEL}).to_string();
         let until = Instant::now() + Duration::from_secs(8);
         let mut submission = ollama::Submission::default();
-        let before_send = ollama::generate(&packet, 1, until, || true, &mut submission);
+        let before_send = ollama::generate(&packet, 1, until, |_| true, &mut submission);
         assert!(matches!(before_send, Err(ollama::Interrupted::Cancelled)));
         assert_eq!(submission, ollama::Submission::NotAttempted);
         let (release,hold)=std::sync::mpsc::channel();
-        let (port, server_received, handle) = mock_gated(None,Duration::ZERO,Some(hold));
+        let (port, server_received, handle) = mock(Reply::Hold(hold));
         use crate::neural_runtime::campaign::{Ledger,SharedRequest};
         let root=std::env::temp_dir().join(task_integrity::run_id());
         let admission=SharedRequest::begin_in(Ledger::open(&root).unwrap(),"focused",MODEL).unwrap();
         let result = transport_backend(true,
-            &packet, port, until, || server_received.load(Ordering::Acquire), &mut submission,
+            &packet, port, until, |_| server_received.load(Ordering::Acquire), &mut submission,
         );
         assert!(matches!(result, Err(Status::Cancelled)));
         assert_eq!(submission, ollama::Submission::AttemptUnconfirmed);
-        admission.close(terminal_or_unsubmitted(&Err(Status::Cancelled),MODEL,submission)).unwrap();
+        admission.close(submission.release_proven()).unwrap();
         assert!(!handle.is_finished());
         assert!(SharedRequest::begin_in(Ledger::open(&root).unwrap(),"console",MODEL).is_err());
         release.send(()).unwrap();
-        handle.join().unwrap();
+        fixture::finish(handle, port);
         assert_eq!(Ledger::open(&root).unwrap().active().unwrap().unwrap().1,"unknown");
         std::fs::remove_dir_all(root).unwrap();
         assert!(server_received.load(Ordering::Acquire));
@@ -890,17 +1303,17 @@ mod tests {
     fn native_completion_evidence_is_separate_from_semantic_validation() {
         let mut reply: Value = serde_json::from_str(&mock_json(r#"{"operation":"unrecognized"}"#)).unwrap();
         reply["prompt_eval_duration"] = json!(123);
-        let (port, _, handle) = mock(Some(reply.to_string()), Duration::ZERO);
+        let (port, _, handle) = mock(Reply::Body(reply.to_string()));
         let mut stats = ProviderMeasurements::default();
         let wire = ollama::generate(
             &json!({"model": MODEL}).to_string(), port, Instant::now() + Duration::from_secs(5),
-            || false, &mut stats.generation_submission,
+            |_| false, &mut stats.generation_submission,
         ).ok().unwrap();
-        assert_eq!(stats.generation_submission, ollama::Submission::EndpointResponded);
+        assert_eq!(stats.generation_submission, ollama::Submission::CompletionReported);
         assert_eq!(interpret(wire, MODEL, &mut stats), Err(Status::InvalidProposal));
         assert_eq!(stats.generation_submission, ollama::Submission::CompletionReported);
         assert_eq!(stats.prompt_eval_ns, Some(123));
-        handle.join().unwrap();
+        fixture::finish(handle, port);
     }
 
     #[test]
@@ -982,6 +1395,7 @@ mod tests {
 
     #[test]
     fn focused_transport_valid_reply_and_response_byte_limit() {
+        let _slot = fixture::legacy_slot();
         let request = json!({"model":MODEL}).to_string();
         for (body, expected) in [
             (
@@ -990,7 +1404,7 @@ mod tests {
             ),
             ("0".repeat(8193), Err(Status::Oversize)),
         ] {
-            let (port, active, handle) = mock(Some(body), Duration::ZERO);
+            let (port, active, handle) = mock(Reply::Body(body));
             let wire = transport(
                 &request,
                 port,
@@ -999,7 +1413,7 @@ mod tests {
             )
             .unwrap();
             assert!(active.load(Ordering::Acquire));
-            handle.join().unwrap();
+            fixture::finish(handle, port);
             assert_eq!(
                 interpret(wire, MODEL, &mut ProviderMeasurements::default()),
                 expected
@@ -1009,12 +1423,13 @@ mod tests {
 
     #[test]
     fn focused_transport_refuses_redirect_remote_tags_and_absent_service() {
+        let _slot = fixture::legacy_slot();
         let payload = json!({"model":MODEL}).to_string();
         for remote_tag in [false, true] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
             let server = std::thread::spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
+                let mut stream = fixture::accept(&listener);
                 serve(&mut stream, "GET", "/api/tags");
                 if remote_tag {
                     let catalog = json!({"models":[{"name":MODEL,"digest":"a".repeat(64),
@@ -1028,7 +1443,7 @@ mod tests {
                 let deadline = Instant::now() + Duration::from_millis(300);
                 while Instant::now() < deadline {
                     assert!(
-                        listener.accept().is_err(),
+                        matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
                         "unexpected redirected or generation request"
                     );
                     std::thread::sleep(Duration::from_millis(10));
@@ -1050,7 +1465,7 @@ mod tests {
                     Status::Unavailable
                 })
             );
-            server.join().unwrap();
+            fixture::finish(server, port);
         }
         let closed = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = closed.local_addr().unwrap().port();
@@ -1070,18 +1485,38 @@ mod tests {
     }
 
     #[test]
+    fn legacy_delayed_start_times_out_before_any_request() {
+        let _slot = fixture::legacy_slot();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        fixture::delay_next_start();
+        let outcome = transport(
+            &json!({"model":MODEL}).to_string(),
+            port,
+            Instant::now() + Duration::from_millis(300),
+            || false,
+        );
+        assert_eq!(outcome.err(), Some(Status::Timeout));
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        fixture::note(port, "no_request");
+    }
+
+    #[test]
     fn focused_transport_cancellation_and_timeout_close_client() {
+        let _slot = fixture::legacy_slot();
         let request = json!({"model":MODEL}).to_string();
-        let (port, active, handle) = mock(None, Duration::from_millis(2500));
+        let (port, active, handle) = mock(Reply::WaitForClose);
         let response = transport(
             &request,
             port,
             Instant::now() + Duration::from_secs(8),
             || active.load(Ordering::Acquire),
         );
+        assert!(active.load(Ordering::Acquire));
         assert_eq!(response.err(), Some(Status::Cancelled));
-        handle.join().unwrap();
-        let (port, active, handle) = mock(None, Duration::from_secs(4));
+        fixture::finish(handle, port);
+        let (port, active, handle) = mock(Reply::WaitForClose);
         let response = transport(
             &request,
             port,
@@ -1095,13 +1530,98 @@ mod tests {
                 .err(),
             Some(Status::Timeout)
         );
-        handle.join().unwrap();
+        fixture::finish(handle, port);
     }
 }
 
 #[cfg(test)]
 mod focused_revalidation_tests {
     use super::*;
+    use crate::flow::world::CONTROL;
+
+    #[test]
+    #[ignore = "requires an unlocked Windows desktop"]
+    fn live_controller_rejects_changed_disk_evidence_while_advice_is_pending() {
+        let _lock = FlowLock::acquire().unwrap();
+        let (index, slot, fixture, _) = open_fixture(Setup::Matching).unwrap().unwrap();
+        let mut session = Session {
+            index,
+            fixture,
+            slot,
+            goal: Goal::DeriveCopy,
+            budget: Budget::focused(Instant::now(), true),
+            times: RoutingTimes::default(),
+        };
+        session.capture(false).unwrap();
+        let (_, initial) = session.assess(0, CopyCapabilities::OWNED_WINFORMS_PREVIEW).unwrap();
+        assert_eq!(verify_pending_input(&mut session, &initial.revision), Ok(()));
+        let artifact = session.fixture.artifact.path().to_owned();
+        let cancelled = AtomicBool::new(false);
+        let mut progress = ControllerProgress::default();
+        let result = generate_with_controller(&mut session, &initial.revision, &mut progress, |cancel| {
+            std::fs::write(artifact, CONTROL).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline {
+                if cancel.load(Ordering::Relaxed) {
+                    cancelled.store(true, Ordering::Relaxed);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(Status::Unavailable)
+        });
+        assert_eq!(result.err(), Some(Status::EvidenceChanged));
+        assert!(cancelled.load(Ordering::Relaxed));
+        assert_eq!(session.budget.used.refreshes_started, 0);
+    }
+
+    #[test]
+    #[ignore = "requires an unlocked Windows desktop"]
+    fn live_focused_refuses_byte_identical_replacement_and_preserves_it() {
+        let _lock = FlowLock::acquire().unwrap();
+        let (index, slot, fixture, _) = open_fixture(Setup::Matching).unwrap().unwrap();
+        let mut session = Session {
+            index,
+            fixture,
+            slot,
+            goal: Goal::DeriveCopy,
+            budget: Budget::focused(Instant::now(), true),
+            times: RoutingTimes::default(),
+        };
+        session.capture(false).unwrap();
+        let capabilities = CopyCapabilities::OWNED_WINFORMS_PREVIEW;
+        let (_, prior) = session.assess(0, capabilities).unwrap();
+        let source = session.fixture.artifact.path();
+        let displaced = source.with_file_name("original-fixture.txt");
+        std::fs::rename(&source, &displaced).unwrap();
+        std::fs::write(&source, EXPECTED).unwrap();
+        assert_eq!(std::fs::read(&source).unwrap(), std::fs::read(&displaced).unwrap());
+        assert_eq!(verify_pending_input(&mut session, &prior.revision), Err(Status::EvidenceChanged));
+
+        let mut receipt = OwnedCopyReceipt::default();
+        let publish = composition::execute_owned_copy(
+            &session.fixture.artifact_run,
+            EXPECTED,
+            session.fixture.expected_artifact_identity().unwrap(),
+            SystemTime::now(),
+            Instant::now() + Duration::from_secs(5),
+            &mut receipt,
+            || panic!("a replaced source must not reach the publication gate"),
+        );
+        assert!(matches!(
+            publish.unwrap_err().downcast_ref::<task_integrity::Fault>(),
+            Some(task_integrity::Fault::PreconditionFailed)
+        ));
+        assert!(!source.with_file_name("focused-copy.txt").exists());
+        drop(session);
+
+        // Independent opens occur after the fixture's cleanup has run.
+        assert_eq!(std::fs::read(&source).unwrap(), EXPECTED.as_bytes());
+        assert_eq!(std::fs::read(&displaced).unwrap(), EXPECTED.as_bytes());
+        std::fs::remove_file(&source).unwrap();
+        std::fs::remove_file(displaced).unwrap();
+        std::fs::remove_dir(source.parent().unwrap()).unwrap();
+    }
 
     #[test]
     #[ignore = "requires an unlocked Windows desktop"]
@@ -1137,6 +1657,7 @@ mod focused_revalidation_tests {
                 &original,
                 Selection::Copy,
                 capabilities,
+                false,
                 &mut false,
                 &mut 0
             )
