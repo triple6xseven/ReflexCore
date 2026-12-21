@@ -256,8 +256,42 @@ public static class Lifecycle
         }
     }
 
+    static void CheckOraclePacket()
+    {
+        var frame = new VisionFrameInfo(2, 1, 7, 3, 11);
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        {
+            frame.WriteLive(writer, new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+            var packet = stream.ToArray();
+            Check(packet.Length == 48 && BitConverter.ToUInt32(packet, 0) == 0x31465652 &&
+                BitConverter.ToInt32(packet, 4) == 0 && BitConverter.ToInt32(packet, 8) == 2 &&
+                BitConverter.ToInt32(packet, 12) == 1 && BitConverter.ToInt64(packet, 16) == 3 &&
+                BitConverter.ToInt64(packet, 24) == 7 && BitConverter.ToInt64(packet, 32) == 11 &&
+                BitConverter.ToUInt64(packet, 40) == 0x0807060504030201UL, "Oracle live packet");
+            Action<VisionFrameInfo, int> refuse = (info, length) =>
+            {
+                try { info.WriteLive(writer, new byte[length]); }
+                catch (InvalidDataException)
+                {
+                    Check(stream.Length == 48, "Partial Oracle header");
+                    return;
+                }
+                throw new InvalidDataException("Invalid Oracle frame accepted");
+            };
+            refuse(frame, 7);
+            refuse(frame, 9);
+            refuse(new VisionFrameInfo(1281, 1, 7, 3, 11), 1281 * 4);
+            refuse(new VisionFrameInfo(1, 2161, 7, 3, 11), 2161 * 4);
+            refuse(new VisionFrameInfo(2, 1, 0, 3, 11), 8);
+            refuse(new VisionFrameInfo(2, 1, 7, -1, 11), 8);
+            refuse(new VisionFrameInfo(2, 1, 7, 3, long.MaxValue), 8);
+        }
+    }
+
     public static void Run(string root)
     {
+        CheckOraclePacket();
         var modes = new[] { "borrow", "reset-eof", "geometry-eof", "geometry-stall", "heartbeat", "reset",
             "lost", "magic", "sequence", "generation", "time", "future", "size", "gap",
             "clean-eof", "prefix-eof", "header-eof", "pixels-eof" };

@@ -1,5 +1,15 @@
 ## Unreleased
 
+- Oracle and ReflexVision share a Rust observation library. Expired frames skip OCR buffer growth. The reset note prepares both views in one buffer.
+
+- Dev preview and Stop require the same live spectator and an unambiguous game session.
+
+- The lab route selector remembers several blocked turns per actor and rejects movement from a stale command.
+
+- The repository observer can retrieve earlier intent and Companion studies by ID. Missing evidence remains uncertain.
+
+- The Ultra title ribbon uses a hardware shader when supported. Other rendering modes keep the existing fallback. The capture picker respects Stop before accepting a source.
+
 - Shared Control explicitly reports unresolved requests when stopping. The live strategy reader keeps its 12 ms frame budget.
 
 - Local file readers share Windows identity and link checks. File Intelligence retains its existing storage and snapshot verification.
