@@ -1,13 +1,16 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$Server,
+    [string]$Server,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [switch]$AllowOwnedFixture,
     [ValidateRange(1024,65535)][int]$Port=27174,
+    [switch]$AcquisitionStudy,
     [switch]$RecoveryDevelopment,
     [string]$EvaluationLedger,
-    [string]$LearningRunner
+    [string]$LearningRunner,
+    [switch]$CompileOnly,
+    [string]$Compiler
 )
 $ErrorActionPreference='Stop'
 if(!$AllowOwnedFixture){throw 'Use -AllowOwnedFixture with the prepared offline server.'}
@@ -16,12 +19,57 @@ $evaluating=[bool]$EvaluationLedger
 if($RecoveryDevelopment -and $evaluating){throw 'Use either the recovery development study or the v2 panel.'}
 $planned=if($RecoveryDevelopment){16}elseif($evaluating){36}else{24}
 $deadline=if($RecoveryDevelopment){300}elseif($evaluating){720}else{420}
+if($AcquisitionStudy -and ($RecoveryDevelopment -or $evaluating)){throw 'Choose only one study fixture.'}
+if($CompileOnly -and ($evaluating -or $LearningRunner)){throw 'Compile-only cannot read an evaluation ledger or run an export.'}
+if($LearningRunner -and !$evaluating){throw 'Use -LearningRunner only for a v2 evaluation.'}
 if($evaluating -and (!$LearningRunner -or !(Test-Path -LiteralPath $LearningRunner -PathType Leaf))){
     throw 'Evaluation requires the verified v2 runtime executable.'
 }
-if(Get-Process hl,cstrike -ErrorAction SilentlyContinue){throw 'Defer practice while an interactive game client is active.'}
 $root=Split-Path $PSScriptRoot -Parent
 $assets=Join-Path $root 'games/cs16-practice'
+$fixtures=Join-Path $assets 'fixtures'
+$sourceName=if($RecoveryDevelopment){'observe_recovery.sma'}elseif($evaluating){'observe_policy.sma'}elseif($AcquisitionStudy){'observe_acquisition.sma'}else{'observe_approaches.sma'}
+function Build-ApproachFixture([string]$CompilerPath,[string]$ModulePath) {
+    $compilerRoot=Split-Path $CompilerPath -Parent
+    $pawn=Join-Path $fixtures $sourceName
+    $arguments=@(('"'+$pawn+'"'),('"-i'+(Join-Path $compilerRoot 'include')+'"'),('"-i'+$assets+'"'),('"-i'+$fixtures+'"'),('"-o'+$ModulePath+'"'))
+    if($evaluating){$arguments+=('"-i'+(Resolve-Path -LiteralPath $EvidenceDirectory).ProviderPath+'"')}
+    $build=Start-Process -FilePath $CompilerPath -ArgumentList $arguments -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
+    try {
+        if(!$CompileOnly){$null=Record-Resources 'setup-pawn-compile' @($build.Id)}
+        $buildBudget=[int][Math]::Max(0,[Math]::Min(20000,($deadline-$clock.Elapsed.TotalSeconds)*1000))
+        if(!$build.WaitForExit($buildBudget) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $ModulePath -PathType Leaf)){
+            throw 'The practice fixture did not compile.'
+        }
+    } finally {
+        if(!$build.HasExited){$build.Kill();[void]$build.WaitForExit(3000)}
+        $build.Dispose()
+    }
+    (Get-FileHash -LiteralPath $ModulePath).Hash.ToLowerInvariant()
+}
+
+# Compilation neither reserves a campaign nor needs a server, a map or an open port.
+if($CompileOnly){
+    if(!$Compiler){
+        if(!$Server){throw 'Use -Compiler with amxxpc.exe or specify the owned server.'}
+        $Compiler=Join-Path (Split-Path (Resolve-Path -LiteralPath $Server).ProviderPath -Parent) 'cstrike/addons/amxmodx/scripting/amxxpc.exe'
+    }
+    $Compiler=(Resolve-Path -LiteralPath $Compiler).ProviderPath
+    if((Split-Path $Compiler -Leaf) -ine 'amxxpc.exe'){throw 'Choose the AMX Mod X compiler.'}
+    $dir=New-Item -ItemType Directory -Path (Join-Path $EvidenceDirectory ('compile-'+[guid]::NewGuid().ToString('N')))
+    $module=Join-Path $dir.FullName 'reflexcore_lobby.amxx'
+    $receipt=[ordered]@{
+        schema='reflexcore.cs16.practice-build.v1'; state='compiled_only'; source=$sourceName
+        compiler_sha256=(Get-FileHash -LiteralPath $Compiler).Hash
+        fixture_module_sha256=(Build-ApproachFixture $Compiler $module)
+    }
+    $json=$receipt | ConvertTo-Json
+    [IO.File]::WriteAllText((Join-Path $dir.FullName 'build.json'),$json,[Text.UTF8Encoding]::new($false))
+    $json
+    return
+}
+if(!$Server -or $Compiler){throw 'Capture needs -Server. Use -Compiler only with -CompileOnly.'}
+if(Get-Process hl,cstrike -ErrorAction SilentlyContinue){throw 'Defer practice while an interactive game client is active.'}
 . (Join-Path $PSScriptRoot 'CS16PracticeResources.ps1')
 $serverPath=(Resolve-Path -LiteralPath $Server).ProviderPath
 if((Split-Path $serverPath -Leaf) -ine 'hlds.exe'){throw 'Choose the owned HLDS executable.'}
@@ -129,7 +177,7 @@ try{
         $receipt=& $LearningRunner cs16 learning export-v2-evaluation $EvaluationLedger $EvidenceDirectory $session
         if($LASTEXITCODE -ne 0){throw 'A retained and compatible v2 fit is required before evaluation.'}
         $binding=$receipt|ConvertFrom-Json
-        if($binding.session -cne $session -or $binding.state -cne 'evaluation_export_saved' -or
+        if($binding.active -isnot [bool] -or $binding.active -or $binding.session -cne $session -or $binding.state -cne 'evaluation_export_saved' -or
            $binding.candidate -cnotmatch '^[0-9a-f]{64}$'){throw 'Invalid evaluation export receipt.'}
         $data.candidate=$binding.candidate
         $orders=@('012','021','102','120','201','210')
@@ -148,56 +196,28 @@ try{
         $withheld+=@($poolB[11..16]|ForEach-Object {'1 '+$_})
         if(@($starts+$withheld | Select-Object -Unique).Count -ne 36){throw 'Practice and withheld starts must be distinct.'}
         [IO.File]::WriteAllLines((Join-Path $EvidenceDirectory 'withheld-starts.txt'),[string[]]$withheld,[Text.Encoding]::ASCII)
-        Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-LEARNING.md') -Destination $protocol
+        if($AcquisitionStudy){Copy-Item -LiteralPath (Join-Path $root 'docs/CS16-LEARNING.md') -Destination $protocol}
     }
     [IO.File]::WriteAllLines((Join-Path $lobby 'practice-starts.txt'),[string[]]$starts,[Text.Encoding]::ASCII)
-    $data.protocol_sha256=(Get-FileHash -LiteralPath $protocol).Hash
-    $data.opponent_sha256=(Get-FileHash -LiteralPath $yapb).Hash
+    if($AcquisitionStudy -or $RecoveryDevelopment -or $evaluating){
+        $data.protocol_sha256=(Get-FileHash -LiteralPath $protocol).Hash
+        $data.opponent_sha256=(Get-FileHash -LiteralPath $yapb).Hash
+    }
     $data.starts_sha256=(Get-FileHash (Join-Path $lobby 'practice-starts.txt')).Hash
     if(!$RecoveryDevelopment){
         $data.withheld_starts_sha256=(Get-FileHash (Join-Path (Split-Path $report) 'withheld-starts.txt')).Hash
     }
-    $data.parent_controller_sha256=(Get-FileHash -LiteralPath (Join-Path $game 'addons/amxmodx/plugins/reflexcore_lobby.amxx')).Hash
-    $data.exploration=if($RecoveryDevelopment){'paired deterministic development only'}elseif($evaluating){'off'}else{'alternate odd zero-based starts, at most 128 extra engine units'}
-    $stageSources=[IO.Directory]::CreateDirectory((Join-Path $stage 'src')).FullName
-    foreach($part in 'actor','learning','navigation'){Copy-Item -LiteralPath (Join-Path $assets ("reflexcore_lobby_$part.inc")) -Destination $stageSources}
-    $source=[IO.File]::ReadAllText((Join-Path $assets 'reflexcore_lobby.sma'))
+    if($AcquisitionStudy -or $RecoveryDevelopment -or $evaluating){
+        $data.parent_controller_sha256=(Get-FileHash -LiteralPath (Join-Path $game 'addons/amxmodx/plugins/reflexcore_lobby.amxx')).Hash
+        $data.exploration=if($RecoveryDevelopment){'paired deterministic development only'}elseif($evaluating){'off'}else{'alternate odd zero-based starts, at most 128 extra engine units'}
+    }
     if($evaluating){
-        Copy-Item -LiteralPath (Join-Path $assets 'fixtures/score_approach_v2.inc'),(Join-Path $EvidenceDirectory 'reflexcore_v2_export.inc') -Destination $stageSources
-        $source='#define RC_V2_POLICY_FIXTURE'+[Environment]::NewLine+$source
         [IO.File]::WriteAllText((Join-Path $lobby 'learning-controller.txt'),$data.parent_controller_sha256.ToLowerInvariant(),[Text.Encoding]::ASCII)
     }
-    $command='rc_approach_practice'
-    $entry='approach_practice'
-    $observer='observe_approaches.inc'
-    if($RecoveryDevelopment){
-        Copy-Item -LiteralPath (Join-Path $assets 'fixtures/recovery_options.inc') -Destination $stageSources
-        $source='#define RC_RECOVERY_DEVELOPMENT'+[Environment]::NewLine+$source
-        $command='rc_recovery_practice'
-        $entry='recovery_practice'
-        $observer='observe_recovery.inc'
-    }
-    $hook='register_srvcmd("rc_lobby_probe","probe_lobby");'
-    if(!$source.Contains($hook)){throw 'Missing fixture registration point.'}
-    $source=$source.Replace($hook,$hook+('register_srvcmd("{0}","{1}");' -f $command,$entry))+
-        [Environment]::NewLine+[IO.File]::ReadAllText((Join-Path $assets ("fixtures/"+$observer)))
-    $pawn=Join-Path $stageSources 'reflexcore_lobby.sma'
-    [IO.File]::WriteAllText($pawn,$source,[Text.UTF8Encoding]::new($false))
+    $command=if($RecoveryDevelopment){'rc_recovery_practice'}else{'rc_approach_practice'}
     $compiler=Join-Path $newGame 'addons/amxmodx/scripting/amxxpc.exe'
     $module=Join-Path $newGame 'addons/amxmodx/plugins/reflexcore_lobby.amxx'
-    $compilerRoot=Split-Path $compiler -Parent
-    $args=@(('"'+$pawn+'"'),('"-i'+(Join-Path $compilerRoot 'include')+'"'),('"-i'+$stageSources+'"'),('"-o'+$module+'"'))
-    $build=Start-Process -FilePath $compiler -ArgumentList $args -WorkingDirectory $compilerRoot -WindowStyle Hidden -PassThru
-    try{
-        $null=Record-Resources 'setup-pawn-compile' @($build.Id)
-        if(!$build.WaitForExit(20000) -or $build.ExitCode -ne 0 -or !(Test-Path -LiteralPath $module)){
-            throw 'The campaign fixture did not compile.'
-        }
-    }finally{
-        if(!$build.HasExited){$build.Kill();[void]$build.WaitForExit(3000)}
-        $build.Dispose()
-    }
-    $data.fixture_module_sha256=(Get-FileHash -LiteralPath $module).Hash.ToLowerInvariant()
+    $data.fixture_module_sha256=Build-ApproachFixture $compiler $module
     $sha=[Security.Cryptography.SHA256]::Create()
     try{$routes=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes(($routeHashes -join ':'))))).Replace('-','').ToLowerInvariant()}
     finally{$sha.Dispose()}
@@ -219,13 +239,13 @@ try{
     $log=Join-Path $serverStage 'qconsole.log'
     $listenerVerified=$false
     $nextResourceSample=0
+    $complete=$false
     $data.state='running'
     Save-Report
     do{
         Start-Sleep -Milliseconds 850
         if(Test-Path -LiteralPath (Join-Path (Split-Path $report) 'stop.signal')){throw 'The practice collector was stopped.'}
         if($process.HasExited){throw 'The owned practice server exited.'}
-        if(Get-Process hl,cstrike -ErrorAction SilentlyContinue){throw 'Stopped practice for an interactive game client.'}
         Check-Headroom
         if($clock.Elapsed.TotalSeconds -ge $nextResourceSample){
             Assert-PracticeAdmission (Record-Resources 'fixture' @($process.Id))
@@ -250,11 +270,11 @@ try{
         if($RecoveryDevelopment){
             $data.placed=[regex]::Matches($text,("RC_RD_OPEN "+$session+" \d+ ")).Count
             $data.terminal=[regex]::Matches($text,("RC_RD_END "+$session+" \d+ ")).Count
-            $complete=$text -match ("RC_RD_COMPLETE "+$session+" "+$planned+"\s")
+            $complete=$text -match ("RC_RD_COMPLETE "+$session+" "+$planned+"(?:\s|$)")
         }else{
             $data.placed=[regex]::Matches($text,'RC_PRACTICE_START \d+ \d+ \d+').Count
             $data.terminal=[regex]::Matches($text,'RC_PRACTICE_TERMINAL \d+ placed=').Count
-            $complete=$text -match ("RC_PRACTICE_COMPLETE "+$planned)
+            $complete=$text -match ("RC_PRACTICE_COMPLETE "+$planned+"(?:\s|$)")
         }
         $data.damage_events=[regex]::Matches($text,'"ReflexCore<[^"\r\n]+" attacked ').Count
         $data.plants=[regex]::Matches($text,'"ReflexCore<[^"\r\n]+" triggered "Planted_The_Bomb"').Count

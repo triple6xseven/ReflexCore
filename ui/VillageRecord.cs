@@ -1,0 +1,226 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace ReflexCore.Studio;
+
+// Private numeric replay of the selected plan only. No screenshots, player
+// names, coordinates, prompts or inferred outcomes for unplayed alternatives.
+internal sealed class VillageRecord
+{
+    const int Limit = 96;
+    readonly Guid run;
+    readonly DateTime began;
+    readonly string profile;
+    readonly List<string> frames = new();
+    int exit, stock, deployed, observed = -1, stars = -1, final = -1, combinations;
+    bool opened, unclear;
+    int deck, timing, groups;
+    readonly int[] charges = { -1, -1, -1, -1 };
+    string spellNote = "";
+    int observedHeroes;
+    string heroNote = "";
+    string finishNote = "";
+
+    internal string SupportStatus
+    {
+        get
+        {
+            if (deck == 0 || charges.All(n => n < 0)) return "";
+            string[] names = { "Balloons", "Archers", "Rage", "Heal" };
+            return "Confirmed · " + string.Join(" · ", names.Select((name, i) =>
+                charges[i] < 0 ? "" : name + " " + (charges[i] == 0 ? "—" : charges[i].ToString(CultureInfo.InvariantCulture)))
+                .Where(s => s.Length > 0)) + spellNote + heroNote + finishNote;
+        }
+    }
+
+    internal VillageRecord(Guid run, DateTime began, string profile)
+    {
+        this.run = run;
+        this.began = began;
+        this.profile = profile;
+    }
+
+    int lane, reserve, beforeRelease = -1, later = -1;
+    long released = -1, elapsed;
+
+    // Derived only from the selected run. The HUD emits increases, not a
+    // heartbeat. Silence cannot establish a stall or credit a particular unit.
+    internal string ReserveStatus
+    {
+        get
+        {
+            if (reserve == 0) return "";
+            int changed = deployed - (stock - reserve);
+            string label = $"Reserve · Entry {lane} · {changed}/{reserve} observed";
+            if (released < 0) return label;
+            if (beforeRelease < 0) return label + " · No prior meter reading";
+            if (later < 0) return label + $" · Last meter at release {beforeRelease}%";
+            return label + FormattableString.Invariant(
+                $" · Meter {beforeRelease}% → {later}% · First rise seen {elapsed / 1000.0:0.0}s after release");
+        }
+    }
+
+    internal static string Location => Path.Combine(Path.GetDirectoryName(PracticeRecord.Location), "private-villages.v1");
+
+    internal void Observe(GameXUpdate update, long ms)
+    {
+        if (update.Kind is "phase" or "pulse" or "push" or "tracking") return;
+        if (update.Kind is "vanguard" or "follow")
+        {
+            // The release reason and subsequent observation belong together.
+            // Neither is a charge, an attributed hit or a final score in RV1.
+            if (update.Kind == "vanguard") heroNote = Environment.NewLine + update.Text;
+            else heroNote += Environment.NewLine + update.Text;
+            return;
+        }
+        // Only live health transitions count. An individual role has no
+        // charge count and cannot be represented as an RV1 support card.
+        if (update.Kind == "hero")
+        {
+            if (update.Numbers[1] == 1) observedHeroes++;
+            heroNote = Environment.NewLine + $"Hero health bars · {observedHeroes}/4" +
+                (update.Numbers[1] == 1 ? "" : " · " + update.Text);
+            return;
+        }
+        void Add(string kind, int[] values) => frames.Add(ms.ToString(CultureInfo.InvariantCulture) + ":" + kind +
+            (values.Length > 0 ? "," + string.Join(",", values.Select(n => n.ToString(CultureInfo.InvariantCulture))) : ""));
+        // The reason belongs to the live attempt. Older readers expect
+        // exactly two values per saved card. Never store a projected point.
+        if (update.Kind == "aid" && update.Numbers.Length is 3 or 6)
+        {
+            if (update.Numbers.Length == 6) finishNote = Environment.NewLine + update.Text;
+            else spellNote = Environment.NewLine + update.Text;
+            Add("aid", new[] { update.Numbers[0], update.Numbers[1] });
+        }
+        else Add(update.Kind, update.Numbers);
+        if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
+        switch (update.Kind)
+        {
+            case "army": case "onField":
+                opened = update.Kind == "onField";
+                stock = update.Numbers[0];
+                break;
+            case "label": unclear = true; break;
+            case "approach":
+                groups = update.Numbers[0];
+                combinations = update.Numbers[2];
+                break;
+            case "flight":
+                deck = update.Numbers[0];
+                timing = update.Numbers[1];
+                break;
+            case "aid": charges[update.Numbers[0] - 1] = update.Numbers[1]; break;
+            case "response":
+                lane = update.Numbers[0];
+                reserve = update.Numbers[1];
+                break;
+            case "deployed":
+                unclear = false;
+                deployed = update.Numbers[0];
+                if (reserve > 0 && deployed == stock)
+                {
+                    beforeRelease = observed;
+                    released = ms;
+                }
+                break;
+            case "meter":
+                observed = update.Numbers[0];
+                if (released >= 0 && ms > released && beforeRelease >= 0 && later < 0 && observed > beforeRelease)
+                {
+                    later = observed;
+                    elapsed = ms - released;
+                }
+                break;
+            case "villageScore": stars = update.Numbers[0]; final = update.Numbers[1]; break;
+        }
+    }
+
+    static string Encode(VillageRecord r) =>
+        FormattableString.Invariant($"RV1 {r.run:N} {r.began.Ticks} {r.profile} {r.exit} ") + string.Join(";", r.frames);
+
+    static int Number(string s)
+    {
+        if (!int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out int n)) throw new InvalidDataException();
+        return n;
+    }
+
+    static VillageRecord Decode(string line)
+    {
+        var p = line.Split(' ');
+        if (p.Length != 6 || p[0] != "RV1" || !Guid.TryParseExact(p[1], "N", out var id) || id == Guid.Empty ||
+            !long.TryParse(p[2], NumberStyles.None, CultureInfo.InvariantCulture, out long ticks) || ticks <= 0 ||
+            ticks > DateTime.MaxValue.Ticks || !Regex.IsMatch(p[3], "^[A-F0-9]{24}$")) throw new InvalidDataException();
+        var record = new VillageRecord(id, new DateTime(ticks, DateTimeKind.Utc), p[3]) { exit = Number(p[4]) };
+        if (record.exit > 99 || p[5].Length > 55000) throw new InvalidDataException();
+        var check = new VillageContract();
+        int last = 0;
+        var events = p[5].Split(';');
+        if (events.Length > 320) throw new InvalidDataException();
+        foreach (var packet in events)
+        {
+            var fields = packet.Split(':');
+            if (fields.Length != 2 || packet.Length > 170) throw new InvalidDataException();
+            int ms = Number(fields[0]);
+            var v = fields[1].Split(',');
+            if (ms < last || ms > 430000 || v[0] is "done" or "blocked" ||
+                record.exit != 0 && v[0] == "villageScore") throw new InvalidDataException();
+            var update = check.Read(v[0], v.Skip(1).Select(Number).ToArray());
+            if (update != null) record.Observe(update, ms);
+            last = ms;
+        }
+        if (record.exit == 0) check.Read("done", Array.Empty<int>());
+        if (Encode(record) != line) throw new InvalidDataException();
+        return record;
+    }
+
+    static List<VillageRecord> Read(string path) => PracticeHistory.Read(path, Limit * 56000, Limit, Decode, r => r.run);
+
+    // A changed profile starts a new comparison. Never feed an interrupted
+    // run, inferred count, missing cast or live-only meter to the planner.
+    internal static string CompletedAirRuns(string path, string expectedProfile)
+    {
+        try
+        {
+            return string.Join(";", Read(path).Where(r =>
+                r.profile == expectedProfile && r.exit == 0 && r.final >= 0 &&
+                r.stock == r.deployed && !r.unclear && (r.deck & 15) == 15 && r.charges[2] == 1)
+                .Select(r => FormattableString.Invariant($"{r.deck},{r.stock},{r.groups},{r.timing},{r.final}")));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return "";
+        }
+    }
+
+    internal void Save(string path, int issue)
+    {
+        exit = issue;
+        if (issue != 0) frames.RemoveAll(s => s.Contains(":villageScore,"));
+        if (frames.Count == 0) return;
+        var recent = Read(path);
+        if (recent.Any(e => e.run == run)) throw new InvalidDataException();
+        recent.Insert(0, this);
+        PracticeHistory.Publish(path, recent.Take(Limit).ToList(), Read, Encode);
+    }
+
+    internal static string Summary(string path)
+    {
+        var recent = Read(path);
+        if (recent.Count == 0) return "";
+        return string.Join(Environment.NewLine, recent.Take(3).Select(r =>
+        {
+            string result = r.exit != 0 ? $"GX-{r.exit:00}" : r.final >= 0 ? $"{r.stars}/3 stars · {r.final}%" : "No final score";
+            string hud = r.observed < 0 || r.final >= 0 ? "" : $" · Last seen {r.observed}%";
+            string plan = r.combinations == 0 ? "No plan" : $"{r.combinations:N0} candidates · Confirmed drop {r.deployed}/{r.stock}";
+            if (r.opened) plan = "Current field · " + plan;
+            if (r.unclear) plan += " · Count uncertain";
+            string response = r.reserve == 0 ? "" : Environment.NewLine + r.ReserveStatus;
+            string support = r.SupportStatus == "" ? "" : Environment.NewLine + r.SupportStatus;
+            return $"{r.began.ToLocalTime():dd MMM, HH:mm}   {plan} · {result}{hud}{response}{support}";
+        }));
+    }
+}

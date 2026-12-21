@@ -1,20 +1,24 @@
 # ReflexCore engineering entry point
 
-The development baseline is qualified main. The integration branch records the earlier 0.8 consolidation. Use [ROADMAP](ROADMAP.md) for scope, [the original 1.0 proposal](architecture/REFLEXCORE-1.0.md) for intended boundaries and [the branch audit](BRANCH-AUDIT.md) for ancestry and dispositions. The blueprint is the unmodified document from `756871d`. Features in the blueprint require their own acceptance. The previous Windows preview came from `c972406`.
+The development baseline is qualified main. The integration branch records the earlier 0.8 consolidation. Use [ROADMAP](ROADMAP.md) for scope, [the original 1.0 proposal](architecture/REFLEXCORE-1.0.md) for intended boundaries and [the branch audit](BRANCH-AUDIT.md) for ancestry and dispositions. The proposal preserves the historical design from `756871d` beneath its current status note. Features in the blueprint require their own acceptance.
 
 ## Current status
 
-[Windows Preview 2](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.2) was built from 14121041cfcb00734d149a76b61ee044aa5a83df.
+[Browser Intelligence](CHROME-LOCAL-PAGE.md) enters through Studio Agent and the unpacked Chrome extension. Window observations and local heading effects use separate pipes and authorizations. The bounded window summary is outside the saved-text skill admission contract. No automatic download, filesystem indexing or remote MCP access follows from a browser pairing. [One-page image collection](CHROME-LOCAL-PAGE.md#automatically-collect-images-from-one-page) requires a separate folder and origin grant in Studio and a fresh toolbar action. The native queue shares the same publication and recovery logic with manual downloads.
+
+The [Beta 1 Windows installer](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1) was built from [`c58e56b`](https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a). [Release qualification](WINDOWS-DOWNLOADS.md#windows-beta-1) links the exact CI, package and verification scope. [Windows Preview 4](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4) remains available for the earlier portable and game add-on downloads from `bdfbc188b185ca1ab50e5ea7aa9f20bf57ed3b53`. The [technical overview](TECHNICAL-OVERVIEW.md) explains the present execution path and the research program.
 
 For the public package and a separate candidate qualification record, see [Getting Started on Windows](WINDOWS-DOWNLOADS.md#release-qualification). The release page, development branch, installed runtime stamp and installed Codex plugin each identify a distinct artifact.
 
-The maintained development scope is 0.8 stabilization through qualified main. The Rust package and downloadable Windows preview use the 0.7.1-alpha.2 version family. The development plugin manifest is 0.3.7. A local installation has its own build provenance and plugin identity. Check those through the bridge before relying on a capability.
+The maintained development scope is architecture stabilization through qualified main. Read the [Rust manifest](../Cargo.toml) for the source version and the [Windows download guide](WINDOWS-DOWNLOADS.md#release-qualification) for the qualified package; neither identifies the installed runtime. The separate [Bridge 0.4.2 release](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2) remains experimental. A local installation has its own build provenance and plugin identity. Use the [capability catalogue](FEATURES.md) to trace entry points and check local identities before relying on a capability.
 
 Available workflows include Studio and CLI handoff checks, supervised extension renaming, verified text composition on a matched runtime, and MCP development recovery. Background WinForms uses owned fixtures. Notepad requires the correct foreground owner and explicit consent. Companion, Shared Control and ReflexVision have separate operator controls. GoldSrc and learning experiments are opt-in; historical results apply to their named fixtures.
 
 Use [Studio](STUDIO.md), [downloads and installation](WINDOWS-DOWNLOADS.md), [the security policy](REPOSITORY-SECURITY.md) and [the roadmap](ROADMAP.md) for operator use, release provenance, publication and future scope.
 
 ## Component map
+
+- [Local file checks](../src/local_files.rs) read Windows identities and link information by handle. Batch owns output publication. Handoff and File Intelligence keep their own selection rules. The standalone FIDX reader rejects missing or zero file identity and checks for pending deletion and directories before accepting a single link. [Integration evidence](BRANCH-AUDIT.md#december-21-review-of-the-two-dot-branches).
 
 - Native execution owns UIA isolation, identity, cancellation and independent verification. The opt-in session worker and process baseline descend from `efa3436` and instrumentation from `53bb69b`. [Runtime](COGNITIVE-RUNTIME.md) and [measurements](BENCHMARKS.md).
 - Phase C at `2b92bff` adds an approved composition queue, typed execution and terminal readback. Rust owns effects and receipts, Studio and MCP submit to the queue. The shell never promotes an interrupted publication to verified. [Contracts and reproductions](UNIVERSAL-SKILL-RUNTIME.md), [queue](QUEUE.md).
@@ -30,7 +34,7 @@ Rust serializes IDs, versions, typed inputs, effects, capability sets, restricti
 - Composition v1 binds editor.create_document, artifact.verify_saved_text, artifact.derive_text and artifact.verify_derived. Four or six steps consume only verified predecessor artifacts. Explicit create/read/derive/publish authority is required. See `src/skill_registry/composition.rs`, `tasks/Test-TextComposition.ps1` and the terminal crash cases in `tasks/Test-Handoff.ps1`.
 - `motion.probe@1`, `motion.fixed@1`, `motion.calibrated@1` and `cs16.advance@1` are experimental motion operations. Probe observes response, fixed and calibrated pulses verify settled position, the GoldSrc pulse requires the owned practice adapter and fresh displacement. Registry tests cover capability refusal. Their outcomes apply only to the named fixture.
 
-The five Codex skills are instructions shipped together with the plugin. Version follows the plugin manifest. Each requires the operator's configured local MCP.
+The Codex skills are instructions shipped together with the plugin. Version follows the plugin manifest. Bridge recovery uses the enrolled MCP connection or the verified native observer fallback.
 
 | Skill | When to invoke and example | Evidence and restriction |
 | --- | --- | --- |
@@ -39,6 +43,7 @@ The five Codex skills are instructions shipped together with the plugin. Version
 | reflex-validate | Check the release used by the current change | get_validation_evidence with cwd and branch. Verify binary and fixture evidence independently. |
 | release-check | Check a configured release folder | list_projects, submit_saved_handoff or submit_handoff_check, get_task_result. Studio approval precedes execution. |
 | offline-lab-evidence | Explain a published offline run | list_lab_runs, list_combat_runs, get_combat_run, compare_combat_runs. Reads compatible observations only. |
+| tip-top / reflex-continue-prompt | Resume a verified task or prepare a continuation | [Tip-Top](TIP-TOP.md) has explicit continuation, status and prompt-only modes. A rehearsal or saved plan cannot authorize a repeated effect. |
 
 ## Qualification and release
 
@@ -46,7 +51,7 @@ On Windows run `cargo test --locked`, `cargo build --release --locked`, and `dot
 
 ## Continuation
 
-Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. The corrected read-only discovery checkpoint is in main and passed the integrated Windows workflow. Promotion of any discovered binding still requires independent fixture validation and approval. The SDK boundary is local declarative packages over the owned fixture. The World State Engine and any executable third-party extension surface are future work.
+Recover the active objective, operation status and CI by exact SHA from the approved integration worktree. Consult the roadmap when no declaration is available. Promotion of a discovered binding still requires independent fixture validation and approval. The SDK boundary is local declarative packages over the owned fixture. [World State](WORLD-STATE.md) exposes observation, tracking, reconciliation and diagnostic planning. The proposed plan alone carries no execution authority.
 
 ## Historical 0.8 consolidation evidence
 

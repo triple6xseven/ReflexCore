@@ -6,6 +6,8 @@ Six whole-interface presets are supplied, using Manrope, Inter, Exo 2, Onest, Ou
 
 The [font catalogue](../ui/Fonts/catalog.json) records the upstream source, original and bundled SHA-256 hashes, font license and exact notice URL per family. Unmodified upstream notice texts are in [Fonts/Licenses](../ui/Fonts/Licenses). The static derivatives have project-specific internal family names to respect reserved names. The gallery shows the upstream family names for identification. Fifty families come from the pinned official Google Fonts repository. Fira Mono uses the unmodified upstream Regular face and appears in the Terminal category. Iosevka comes from its official v34.9.2 release. The maintenance script requires fontTools, while Studio and packaging run offline with the committed assets.
 
+Importing the maintenance module or requesting its help does not fetch or write font assets. For an explicit refresh, run `python tools/Import-StudioFontCollection.py` from the repository root, or add `--output-dir <directory>` to stage the generated files separately.
+
 Coverage was checked against the binary character maps for English, Russian (including Ё), Ukrainian (including Ґ, Є, І and Ї) and Polish (including Ł, Ź and Ż), in both cases. Native coverage counts are 51, 28, 27 and 49 respectively. The card labels show native coverage. Segoe UI and the Windows WPF fallback cover missing glyphs.
 
 The Studio build copies 19,197,384 bytes of static fonts beside its assembly. The notice texts total 225,124 bytes. The Windows release builder stages the fonts once alongside the assembly and retains the catalogue and the full notices in the common payload used by Setup and Portable. No new installer was built during Studio verification.

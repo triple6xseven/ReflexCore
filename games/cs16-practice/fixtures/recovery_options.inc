@@ -4,31 +4,38 @@ new g_rd_suffix[NAV_LIMIT], g_rd_suffix_count, g_rd_last;
 new Float:g_rd_origin[3], Float:g_rd_target[3], Float:g_rd_goal[3], Float:g_rd_at;
 new bool:g_rd_dispatched;
 
-recovery_prepare(const Float:origin[3],Float:now,trace)
+bool:recovery_bound(actor)
+{
+    return g_rd_stage>0 && actor==g_reflex && practice_owner() && !g_frozen &&
+        g_round==g_rd_round && g_reflex_userid==g_rd_userid && is_user_alive(actor) &&
+        g_player_life[actor]==g_rd_life && route_matches(actor,g_rd_userid,g_rd_life);
+}
+
+recovery_prepare(actor,const Float:origin[3],Float:now,trace)
 {
     g_rd_suffix_count=0;
     if(g_rd_stage==2){
         g_rd_stage=3;
         return;
     }
-    if(g_rd_stage!=1 || g_nav_cursor<2 || !equal(g_goal,"objective") ||
-        !equal(g_reason,"approach_site")) return;
+    if(g_rd_stage!=1 || g_actor_route[actor][route_cursor]<2 || !recovery_approaching(actor)) return;
     // The trigger is an unsupported current segment or a sustained stall,
     // with an existing route suffix to preserve. Initial planning is excluded.
-    new blocked=g_nav_path[g_nav_cursor-1], next=g_nav_path[g_nav_cursor-2];
-    if(now-g_nav_progress<=1.35 && nav_walk(origin,g_nav_node[blocked],trace)) return;
+    new blocked=g_actor_path[actor][g_actor_route[actor][route_cursor]-1], next=g_actor_path[actor][g_actor_route[actor][route_cursor]-2];
+    if(now-g_actor_route[actor][route_progress]<=1.35 && nav_walk(origin,g_nav_node[blocked],trace,actor)) return;
     g_rd_recoveries++;
     if(nav_plane_distance(origin,g_nav_node[next])<=32.0 || nav_at(origin,g_nav_node[next],32.0) ||
-        !nav_walk(origin,g_nav_node[next],trace)) return;
-    g_rd_last=g_nav_last_node;
-    g_rd_suffix_count=g_nav_cursor-1;
-    for(new i=0;i<g_rd_suffix_count;i++) g_rd_suffix[i]=g_nav_path[i];
+        !nav_walk(origin,g_nav_node[next],trace,actor)) return;
+    g_rd_last=g_actor_route[actor][route_last_node];
+    g_rd_suffix_count=g_actor_route[actor][route_cursor]-1;
+    for(new i=0;i<g_rd_suffix_count;i++) g_rd_suffix[i]=g_actor_path[actor][i];
 }
 
-recovery_route(const Float:origin[3],const Float:goal[3],Float:now,bool:planned)
+recovery_route(actor,const Float:origin[3],const Float:goal[3],Float:now,bool:planned)
 {
-    if(!g_rd_suffix_count || !planned || g_rd_stage!=1 || g_frozen) return;
-    new base=g_nav_path[g_nav_cursor-1], repair=g_rd_suffix[g_rd_suffix_count-1];
+    if(!g_rd_suffix_count || !planned || g_rd_stage!=1 || !g_actor_route[actor][route_cursor] ||
+        !recovery_approaching(actor)) return;
+    new base=g_actor_path[actor][g_actor_route[actor][route_cursor]-1], repair=g_rd_suffix[g_rd_suffix_count-1];
     if(base==repair || nav_plane_distance(origin,g_nav_node[base])<=32.0) return;
     new Float:base_distance=nav_plane_distance(origin,g_nav_node[base]);
     new Float:repair_distance=nav_plane_distance(origin,g_nav_node[repair]);
@@ -40,9 +47,9 @@ recovery_route(const Float:origin[3],const Float:goal[3],Float:now,bool:planned)
 
     new chosen=g_rd_arm ? repair : base;
     if(g_rd_arm){
-        for(new i=0;i<g_rd_suffix_count;i++) g_nav_path[i]=g_rd_suffix[i];
-        g_nav_last_node=g_rd_last;
-        g_nav_cursor=g_nav_count_path=g_rd_suffix_count;
+        for(new i=0;i<g_rd_suffix_count;i++) g_actor_path[actor][i]=g_rd_suffix[i];
+        g_actor_route[actor][route_last_node]=g_rd_last;
+        g_actor_route[actor][route_cursor]=g_actor_route[actor][route_count]=g_rd_suffix_count;
     }
     g_rd_stage=2;
     g_rd_at=now;
@@ -56,13 +63,12 @@ recovery_route(const Float:origin[3],const Float:goal[3],Float:now,bool:planned)
         g_nav_node[repair][0],g_nav_node[repair][1],g_nav_node[repair][2]);
 }
 
-recovery_motor(const Float:origin[3],Float:speed)
+recovery_motor(actor,const Float:origin[3],Float:speed)
 {
     if(g_rd_stage!=2 || g_rd_dispatched || speed<=0.0 ||
-        g_round!=g_rd_round || g_player_life[g_reflex]!=g_rd_life ||
-        g_reflex_userid!=g_rd_userid || !equal(g_goal,"objective") || g_contact ||
-        !g_nav_cursor || get_distance_f(g_nav_dest,g_rd_goal)>35.0 ||
-        get_distance_f(g_nav_node[g_nav_path[g_nav_cursor-1]],g_rd_target)>1.0) return;
+        !recovery_approaching(actor) ||
+        !g_actor_route[actor][route_cursor] || get_distance_f(g_actor_route[actor][route_destination],g_rd_goal)>35.0 ||
+        get_distance_f(g_nav_node[g_actor_path[actor][g_actor_route[actor][route_cursor]-1]],g_rd_target)>1.0) return;
     g_rd_dispatched=true;
     log_message("RC_RD_MOTOR %s %d %d %d %d %.3f %.3f %.3f",
         g_lr_session,g_rd_trial,g_rd_round,g_rd_life,g_rd_userid,origin[0],origin[1],origin[2]);

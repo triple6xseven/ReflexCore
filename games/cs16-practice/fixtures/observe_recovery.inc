@@ -1,8 +1,15 @@
 // Independent observer for the development fixture. Only the initial pose is provisioned.
+#include "practice_placement.inc"
 const RD_LIMIT=16;
 new Float:rd_spawn[RD_LIMIT][3], rd_site[RD_LIMIT], rd_arm[RD_LIMIT];
 new rd_index, bool:rd_started, bool:rd_placed;
 new Float:rd_at;
+
+bool:recovery_approaching(actor)
+{
+    return equal(g_goal[actor],"objective") && equal(g_reason[actor],"approach_site") &&
+        !g_actor_contact[actor][contact_target];
+}
 
 public recovery_practice()
 {
@@ -22,6 +29,8 @@ public recovery_practice()
     }
     fclose(file);
     if(count!=RD_LIMIT || !join_reflex(_:CS_TEAM_T,0)) return PLUGIN_HANDLED;
+    practice_userid=g_reflex_userid;
+    practice_serial=g_reflex_serial;
     rd_started=true;
     server_cmd("yb add 2 0 2 1 Practice-CT");
     recovery_round();
@@ -31,7 +40,7 @@ public recovery_practice()
 
 recovery_round()
 {
-    g_hold=true;
+    if(practice_owner()) g_hold[g_reflex]=true;
     g_rd_stage=0;
     g_rd_recoveries=0;
     rd_placed=false;
@@ -41,14 +50,18 @@ recovery_round()
 
 public recovery_observer()
 {
+    if(!practice_owner()){
+        g_rd_stage=0;
+        remove_task(13420);
+        return;
+    }
     new Float:now=get_gametime(),Float:point[3];
     if(!rd_placed && !g_frozen && now-rd_at>=2.4 && owned_reflex() && is_user_alive(g_reflex)){
-        copy_point(point,rd_spawn[rd_index]);
-        point[2]+=4.0;
-        engfunc(EngFunc_SetOrigin,g_reflex,point);
-        engfunc(EngFunc_DropToFloor,g_reflex);
-        actor_order("objective");
-        g_site_choice=rd_site[rd_index];
+        if(!practice_place(rd_spawn[rd_index],rd_site[rd_index])){
+            // The engine may have applied a partial pose change. Never replay it.
+            remove_task(13420);
+            return;
+        }
         rd_placed=true;
         rd_at=now;
         g_rd_trial=rd_index+1;
@@ -63,11 +76,7 @@ public recovery_observer()
 
     new outcome;
     if(rd_placed && g_rd_stage>=2){
-        new bool:same=g_round==g_rd_round && owned_reflex() &&
-            g_reflex_userid==g_rd_userid && is_user_alive(g_reflex) &&
-            g_player_life[g_reflex]==g_rd_life;
-        if(!same || g_rd_stage==3 || !equal(g_goal,"objective") ||
-            !equal(g_reason,"approach_site") || g_contact || g_frozen) outcome=2;
+        if(!recovery_bound(g_reflex) || g_rd_stage==3 || !recovery_approaching(g_reflex)) outcome=2;
         else{
             pev(g_reflex,pev_origin,point);
             new ms=max(0,floatround((now-g_rd_at)*1000.0));
@@ -86,7 +95,7 @@ public recovery_observer()
     log_message("RC_RD_END %s %d %d %d",g_lr_session,rd_index+1,outcome,g_rd_recoveries);
     if(++rd_index>=RD_LIMIT){
         g_rd_stage=0;
-        g_hold=true;
+        if(practice_owner()) g_hold[g_reflex]=true;
         log_message("RC_RD_COMPLETE %s %d",g_lr_session,rd_index);
         remove_task(13420);
     }else recovery_round();
