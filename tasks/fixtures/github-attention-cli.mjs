@@ -12,6 +12,11 @@ export const marker = "ghp_" + "Z".repeat(36);
 export const unrelatedLink = "https://not-github.invalid/test-only";
 export const head = "7".repeat(40);
 
+// Any appearance of the fixture host is a leak, even without the original scheme or path.
+export function assertNoFixtureHost(output) {
+  assert.doesNotMatch(output, /not-github\.invalid/iu);
+}
+
 export async function sandbox(t) {
   const path = await mkdtemp(join(await realpath(tmpdir()), "reflex-attention-"));
   t.after(() => rm(path, { recursive: true, force: true }));
@@ -30,7 +35,7 @@ export function runCli(args, { pulls = [item()], ...options } = {}) {
   });
   assert.ifError(result.error);
   assert.ok(!(result.stdout + result.stderr).includes(marker));
-  assert.ok(!(result.stdout + result.stderr).includes(unrelatedLink));
+  assertNoFixtureHost(result.stdout + result.stderr);
   return {
     ...result,
     gets: [...result.stderr.matchAll(/^fixture GET (.+)$/gmu)].map(match => match[1]),

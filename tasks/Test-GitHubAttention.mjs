@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { assertNoFixtureHost } from "./fixtures/github-attention-cli.mjs";
 import { readAttention } from "../tools/github-attention-client.mjs";
 import { summarizePull } from "../tools/github-attention-policy.mjs";
 
@@ -174,7 +175,7 @@ test("PR and runtime links are constructed from authorized repository identity, 
   const output = summary(pull({ title: "malicious metadata", html_url: hostileLink }), [ci]);
   assert.equal(output.url, web + "/pull/" + number);
   assert.equal(output.ci.url, web + "/actions/runs/" + ci.id);
-  assert.ok(!JSON.stringify(output).includes(hostileLink));
+  assertNoFixtureHost(JSON.stringify(output));
 });
 
 test("collection obtains a bounded GET list, reads exact-head CI and confirms the current PR", async t => {
@@ -237,7 +238,7 @@ test("reads only computed bounded page URLs even when the API Link header points
   assert.deepEqual(calls.filter(c => c.path === workflows).map(c => c.url.searchParams.get("page")), ["1", "2"]);
   assert.equal(output.rows[0].ci.state, "queued");
   assert.equal(output.rows[0].ci.runId, newer.id);
-  assert.ok(!JSON.stringify(output).includes(hostileLink));
+  assertNoFixtureHost(JSON.stringify(output));
 });
 
 test("aborts an unresponsive request within the configured deadline instead of reporting success", async t => {
@@ -266,9 +267,10 @@ test("rejects redirected and transport-failed responses without forwarding crede
     assert.notEqual(result.source.state, "ok");
     assert.ok(!result.rows.some(row => row.ci.state === "green"));
     const rendered = JSON.stringify(result);
-    assert.ok(!rendered.includes(hostileLink));
+    assertNoFixtureHost(rendered);
     assert.ok(!rendered.includes(fakeToken));
   }
+  assertNoFixtureHost(stderr.join("\n"));
   assert.ok(!stderr.join("\n").includes(fakeToken));
 });
 
@@ -289,5 +291,5 @@ test("CLI help never reads GitHub and CLI failure output never prints the fake t
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /offline fetch called/u);
   assert.ok(!(failed.stdout + failed.stderr).includes(fakeToken));
-  assert.ok(!(failed.stdout + failed.stderr).includes(hostileLink));
+  assertNoFixtureHost(failed.stdout + failed.stderr);
 });
