@@ -14,6 +14,7 @@ if(!$Fixture){
         [IO.Directory]::Delete((Split-Path $game -Parent))
         [IO.Directory]::Delete($testRoot)
     }
+    & (Join-Path $PSScriptRoot 'Test-CS16SpectatorOwner.ps1')
     return
 }
 $root=Split-Path $PSScriptRoot -Parent

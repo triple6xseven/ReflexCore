@@ -99,6 +99,7 @@ COMMANDS:
   browser media-thumbnail  Preview a retained verified download by exact queue selection (Windows, JSON stdin)
   browser queue-png | media-status | media-priority | cancel-media | recover-png | pause-media | resume-media | stop-media | run-media | auto-enable | auto-filters | auto-update | auto-disable
   browser media-rank  (local model, selected verified image receipts only)
+  browser media-rank-session  (bounded Studio pipe, same receipt checks)
   browser media-forget-vectors  Clear the verified per-user image vector cache only (Windows)
   handoff <folder> <checklist.json> <new-report.json>  Verify a handoff folder
   batch webp-png    Preview or convert a selected static WebP into a new PNG (Windows, JSON stdin)

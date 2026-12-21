@@ -4,9 +4,15 @@ ReflexVision provides a live preview for windowed Counter-Strike 1.6. The separa
 
 [Project Oracle](PROJECT-ORACLE.md) and the game preview use the same [Studio capture owner](../ui/VisionPreview.cs). Each start binds one selected window, process creation time, helper and dispatcher subscription. Only fresh pixels from that session reach its observer. Oracle checks the measured client dimensions before OCR. The game viewer can mirror its own bitmap to a detached window. The pickers, detectors and permissions remain independent.
 
+The [shared Rust library](../src/lib.rs) supplies the capture header to the Windows helper and World State. Oracle and the [standalone reader](../games/strategy/reader.rs) use the same spatial observer. Cargo runs the observer cases once under `--lib` and the separate framing check under `--test strategy_observer`. The standalone reader retains its FS01/FR01 protocol. It has no capture or input authority.
+
 ## Codex limit note
 
 [Studio](STUDIO.md#keep-a-codex-reset-note) offers two sources. The original, local menu reader samples the visible lower-left corner of the foreground Codex desktop client at native screen resolution. At a 1280-pixel preview width, small timer digits could disappear. The shortcut prepares narrow profile, alert and usage strips for the existing [local label reader](../ui/WindowTextReader.cs). It checks the owning process, foreground, geometry, occlusion and final pixels before accepting the observation. This path requires no model or cloud service.
+
+The [strip filters](../ui/CodexUsage.cs) write both views into one private BGRA buffer. The one-shot reader takes ownership of that buffer. Live previews still copy borrowed pixels. The foreground check compares only the selected source strips, with the same grayscale tolerance and no intermediate images.
+
+In a local Windows Release comparison, all 32 generated buffers and 256 visibility decisions matched. Two process pairs in A/B and B/A order used four warmups and 23 measured calls per process. Per-thread allocations for preparing the two views fell from 2,144,072 to 1,072,024 bytes. Checking the same regions fell from 1,072,048 bytes to zero measured bytes. Preparation p50/p95 moved from 3.24/5.12 to 0.54/4.48 ms. These measurements exclude capture, OCR and note publication. The first debug reader request exceeded 650 ms. Both subsequent debug reads and both Release reads of generated blank frames completed within the deadline. None of these tests used an account or established recognition accuracy.
 
 The optional [direct reader](../ui/CodexResetReader.cs) binds the bundled client to the Windows Codex package family. A shortcut samples only the 204 × 44 DIP footer for an optional display name. The Studio button needs one Codex desktop client and reads no pixels. One private stdio exchange requests `account/rateLimits/read` with a 12-second cancellation deadline. Only a source-bound Codex bucket with known window lengths and future reset times can update the note. The reader distinguishes accounts using a shortened digest of the returned account identifier. It sends no profile request. If the client omits the identifier, direct reading stops.
 
@@ -83,11 +89,11 @@ The source baseline for these checks is `3f28978`. Experimental stages remain se
 | UP-01 delivery · P0 | `VisionFrameSession.WithLatest` ran a slow consumer under the reader lock. A 25 ms hold blocked publication. A periodic WPF timer also missed updates. | A synchronous buffer loan and coalesced dispatcher notification pass the held-pixel, latest-frame, disposal and bitmap readback checks. |
 | RC-AUD-048 · UP-01 matching · P0 | A cancelled comparison could still show a result and write vectors. The header omitted the matching handler. Cache serialization also ran after the last owner check. | [Matching lifecycle](CHROME-LOCAL-PAGE.md#find-saved-images-by-subject). Exercise local and header Stop, held worker exit, no late publication, normal retry and selection changes. |
 | RC-AUD-049 · UP-02 · P0 | The Rust World State fixture accepted inconsistent transitions and had no header-time witness. | [Frame evidence](#world-state-frame-evidence) binds the subsequent readback to a single source, session, frame and deadline. Malformed-input tests are distinct from live WGC qualification. |
-| UP-03 and UP-04 · P0 | `browser_media/queue/subjects/model.rs` loads assets per process. Potential savings from warm reuse are a hypothesis. | Keep the pinned encoders and crop. Compare the same eight images and queries, measure process lifetime and eviction, and refuse a replacement asset before promoting reuse. |
+| UP-03 and UP-04 · P0 | [Native CLIP](../src/vision/clip.rs) accepts bounded decoded image data and short descriptions. The media adapter owns selection, file checks, caching and delivery. | [Short-lived CPU sessions](CHROME-LOCAL-PAGE.md#refining-a-subject-search) retain the pinned models, crop and scoring rules. [Paired checks on eight photographs](BENCHMARKS.md#media-hunter-refinements) preserved all 32 multilingual rankings. No live-window inference or input authority follows from this change. |
 
 The Windows two-window paint fixture passed foreground ownership, occlusion exclusion, resize generation, minimize/restore and source loss. On Windows build 26300, ten controlled updates at a 30 FPS cap yielded 18.75 updates/s with a frame-reader age of 16.47 ms p50 and 17.29 ms p95. This sample measures the reader for a synthetic paint workload. Game performance, Sandboxie identity and background game rendering require separate qualification. [Window capture interop](https://learn.microsoft.com/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow) and [frame-pool documentation](https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/screen-capture).
 
-A repeat run on the same host yielded 25.30 controlled updates/s, 7.52 ms p50 and 24.62 ms p95. An isolated GoldSrc window delivered 150 nonblank 480Ã—360 frames in five seconds at a 30 FPS cap while showing a connection screen. The frame contents stayed static. These samples do not establish active match capture with a separate game client in the foreground.
+A repeat run on the same host yielded 25.30 controlled updates/s, 7.52 ms p50 and 24.62 ms p95. An isolated GoldSrc window delivered 150 nonblank 480×360 frames in five seconds at a 30 FPS cap while showing a connection screen. The frame contents stayed static. These samples do not establish active match capture with a separate game client in the foreground.
 
 A subsequent owned Dust II test captured a menu-free Sandboxie spectator while a separate direct client held foreground. The spectator was identified by its process and server role. The 15 FPS cap delivered 93 frames in 6.5 seconds, 14.29 FPS, with capture-to-reader ages of 32.56 ms p50 and 45.30 ms p95. Detection was off. These figures measure capture and reading in that short run. The separate WinForms fixture measures occlusion exclusion and source replacement. The match sample did not measure total game and detector load.
 
@@ -284,8 +290,14 @@ or model routing.
 
 The helper carries the compositor's QPC timestamp from
 `Direct3D11CaptureFrame.SystemRelativeTime` through RVF1 in 100 ns units.
-World State samples QPC after reading the payload and verifying window
-ownership. Its integer conversion to 100 ns truncates less than one unit.
+The native helper and World State share the 40-byte RVF1 header and payload
+bounds. Studio uses one frame descriptor for capture and Oracle OCR. Writers
+check the exact BGRA byte count before emitting a live header.
+World State samples QPC when the header arrives and checks time again after
+reading the payload and verifying window ownership. A future or expired
+frame is drained without growing the OCR pixel buffer. This preserves the
+next packet boundary and the original freshness and ordering checks.
+Integer conversion to 100 ns truncates less than one unit.
 Windows documents a cross-thread ordering uncertainty of one QPC tick.
 [WGC frame timestamp](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime),
 [WinRT TimeSpan units](https://learn.microsoft.com/en-us/uwp/api/windows.foundation.timespan#fields),

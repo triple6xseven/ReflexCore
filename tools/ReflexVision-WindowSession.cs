@@ -42,6 +42,31 @@ namespace ReflexCore.Vision
         public readonly long Sequence, Generation, Captured100ns;
         internal readonly object Capture;
         private readonly bool validStamp;
+        internal const uint Magic = 0x31465652; // RVF1
+        internal const int MaxWidth = 1280, MaxHeight = 2160;
+
+        internal static int PixelBytes(int width, int height)
+        {
+            if (width < 1 || width > MaxWidth || height < 1 || height > MaxHeight)
+                throw new InvalidDataException();
+            return width * height * 4;
+        }
+
+        // Oracle sends the same live envelope that the capture helper supplies.
+        internal void WriteLive(BinaryWriter writer, byte[] pixels)
+        {
+            if (!validStamp || Generation <= 0 || Sequence <= 0 ||
+                pixels == null || pixels.Length != PixelBytes(Width, Height))
+                throw new InvalidDataException();
+            writer.Write(Magic);
+            writer.Write((uint)VisionCaptureState.Live);
+            writer.Write(Width);
+            writer.Write(Height);
+            writer.Write(Generation);
+            writer.Write(Sequence);
+            writer.Write(Captured100ns);
+            writer.Write(pixels);
+        }
 
         internal VisionFrameInfo(int width, int height, long sequence, long generation, long captured)
             : this(width, height, sequence, generation, captured, null) {}
@@ -90,8 +115,6 @@ namespace ReflexCore.Vision
     // when the reader laps the borrower. Never overwrite a buffer still in use.
     public sealed class VisionFrameSession : IDisposable
     {
-        private const uint Magic = 0x31465652; // RVF1
-        private const int MaxWidth = 1280, MaxHeight = 2160;
         private readonly object gate = new object();
         private readonly VisionWindowSource source;
         private readonly Process child;
@@ -203,7 +226,7 @@ namespace ReflexCore.Vision
         {
             if (source == null) throw new ArgumentNullException("source");
             if (fps < 1 || fps > 60) throw new ArgumentOutOfRangeException("fps");
-            if (width < 160 || width > MaxWidth) throw new ArgumentOutOfRangeException("width");
+            if (width < 160 || width > VisionFrameInfo.MaxWidth) throw new ArgumentOutOfRangeException("width");
             this.source = source;
             RequestedFps = fps;
             string tool = Path.GetFullPath(Path.Combine(project, "target", "release", "reflex-vision-capture.exe"));
@@ -344,7 +367,7 @@ namespace ReflexCore.Vision
                     for (;;)
                     {
                         if (!TryFill(input, prefix)) { FinishReader(false); return; }
-                        if (BitConverter.ToUInt32(prefix, 0) != Magic) throw new InvalidDataException();
+                        if (BitConverter.ToUInt32(prefix, 0) != VisionFrameInfo.Magic) throw new InvalidDataException();
                         uint code = input.ReadUInt32();
                         int width = input.ReadInt32(), height = input.ReadInt32();
                         long nextGeneration = input.ReadInt64(), sequence = input.ReadInt64(), captured = input.ReadInt64();
@@ -354,8 +377,8 @@ namespace ReflexCore.Vision
                         int writing = 0;
                         if (code == (uint)VisionCaptureState.Live)
                         {
-                            if (width < 1 || width > MaxWidth || height < 1 || height > MaxHeight ||
-                                sequence <= lastSequence || captured <= lastCapture || captured > VisionFrameInfo.Now100ns())
+                            int needed = VisionFrameInfo.PixelBytes(width, height);
+                            if (sequence <= lastSequence || captured <= lastCapture || captured > VisionFrameInfo.Now100ns())
                                 throw new InvalidDataException();
                             lock (gate)
                             {
@@ -367,7 +390,6 @@ namespace ReflexCore.Vision
                             }
                             // Only this reader can publish. Until then a new
                             // borrower can take only latest, never writing.
-                            int needed = width * height * 4;
                             var spare = slots[writing];
                             if (spare == null || spare.Length != needed) slots[writing] = spare = new byte[needed];
                             if (!TryFill(input, spare)) throw new EndOfStreamException();

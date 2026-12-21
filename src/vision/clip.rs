@@ -1,6 +1,10 @@
-//! Fixed CPU encoder pair. No runtime download, custom ops or caller paths.
-//! The parent and all four original files stay pinned while a model is used.
-use super::*;
+//! Local CLIP with an immutable model package and thread-bound CPU encoders.
+//! Callers supply admitted pixels and text. This module cannot select media,
+//! open a browser, write a cache or authorize an effect.
+use crate::local_files::{self as scope, UNSAFE_ATTRIBUTES};
+use std::{
+    collections::HashMap, fs::File, io::Read, os::windows::fs::MetadataExt, path::Path, rc::Rc,
+};
 use windows::{
     core::{Interface, HSTRING},
     Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
@@ -10,7 +14,10 @@ use windows::{
     },
 };
 
-pub(super) const VERSION: &str = "clip-b32-6b7c523-multilingual-58edf8c-center-rgb-v1-f32";
+mod pixels;
+pub(crate) use pixels::Pixels;
+type Checked<T> = Result<T, &'static str>;
+pub(crate) const VERSION: &str = "clip-b32-6b7c523-multilingual-58edf8c-center-rgb-v1-f32";
 const MISSING: &str =
     "Subject matching unavailable. Install or repair the verified local image model.";
 const RUNTIME: &str = "Windows ML could not evaluate this subject. No match was assumed.";
@@ -40,17 +47,34 @@ const ASSETS: [(&str, u64, &str); 4] = [
     ),
 ];
 
-pub(super) struct Package {
+struct Pin {
+    file: File,
+    identity: scope::FileIdentity,
+}
+
+fn check_file(file: &File, bytes: u64) -> Checked<scope::FileIdentity> {
+    let info = file.metadata().map_err(|_| MISSING)?;
+    if !info.is_file() || info.len() != bytes || info.file_attributes() & UNSAFE_ATTRIBUTES != 0 {
+        return Err(MISSING);
+    }
+    scope::file_identity(file).map_err(|_| MISSING)
+}
+
+pub(crate) struct Package {
+    text: Option<Encoder>,
+    visual: Option<Encoder>,
+    recent: Option<(Vec<i64>, Option<Vec<i64>>, Query)>,
     dir: scope::Directory,
-    _pins: Vec<File>,
-    vocab: String,
+    pins: Vec<Pin>,
+    vocab: HashMap<Box<str>, i64>,
     projection: Vec<f32>,
-    apartment: Apartment,
+    apartment: Rc<Apartment>,
 }
 
 impl Package {
-    pub(super) fn open(home: &Path, stop: &watch::Receiver<()>) -> Checked<Self> {
-        let path = home
+    pub(crate) fn open(check: impl Fn() -> Checked<()>) -> Checked<Self> {
+        let home = std::env::var_os("LOCALAPPDATA").ok_or(MISSING)?;
+        let path = Path::new(&home)
             .join("ReflexCore")
             .join("Models")
             .join("media-clip-multi-v1");
@@ -61,24 +85,12 @@ impl Package {
         let mut vocab = String::new();
         let mut projection = Vec::new();
         for (name, bytes, sha) in ASSETS {
-            active(stop)?;
-            let item = dir.path.join(name);
-            let pin = scope::open(&item, false, 1).map_err(|_| MISSING)?;
-            let info = pin.metadata().map_err(|_| MISSING)?;
-            if !info.is_file()
-                || info.len() != bytes
-                || info.file_attributes() & UNSAFE_ATTRIBUTES != 0
-            {
-                return Err(MISSING);
-            }
-            let id = scope::file_identity(&pin).map_err(|_| MISSING)?;
-            let file = scope::open_for_readback(&item).map_err(|_| MISSING)?;
-            let mut reader = Witness {
-                bytes,
-                sha256: sha.into(),
-            }
-            .verify_while(file, id, || active(stop))
-            .map_err(|error| if error == CANCEL { CANCEL } else { MISSING })?;
+            check()?;
+            // Keep the exact read handle open. Its sharing denies writes,
+            // deletion and replacement until all dependent sessions close.
+            let mut reader = scope::open_for_readback(&dir.path.join(name)).map_err(|_| MISSING)?;
+            let identity = check_file(&reader, bytes)?;
+            scope::verify_sha256(&mut reader, bytes, sha, MISSING, &check)?;
             if name == "vocab.txt" {
                 reader.read_to_string(&mut vocab).map_err(|_| MISSING)?;
             } else if name == "model.safetensors" {
@@ -94,59 +106,135 @@ impl Package {
                     .map(|p| f32::from_le_bytes([p[0], p[1], p[2], p[3]]))
                     .collect();
             }
-            pins.push(pin);
+            pins.push(Pin {
+                file: reader,
+                identity,
+            });
         }
-        // One package per rank worker. The windows crate caches agile
-        // factories across both loads. Ending the apartment with the text
-        // session can unload WinML before the visual factory is reused.
+        check()?;
+        let vocab = vocab
+            .lines()
+            .enumerate()
+            .map(|(i, w)| (Box::<str>::from(w), i as i64))
+            .collect();
+        check()?;
+        // Never cycle the MTA between graphs. The WinRT factory cache may
+        // outlive either graph individually. A retired worker exits.
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| RUNTIME)?;
         Ok(Self {
+            text: None,
+            visual: None,
+            recent: None,
             dir,
-            _pins: pins,
+            pins,
             vocab,
             projection,
-            apartment: Apartment(std::marker::PhantomData),
+            apartment: Rc::new(Apartment(std::marker::PhantomData)),
         })
     }
 
-    pub(super) fn queries(
-        &self,
+    pub(crate) fn recheck(&self) -> Checked<()> {
+        self.dir
+            .check_index_path(UNSAFE_ATTRIBUTES)
+            .map_err(|_| MISSING)?;
+        let current = scope::Directory::owned_parent(&self.dir.path).map_err(|_| MISSING)?;
+        current
+            .check_index_path(UNSAFE_ATTRIBUTES)
+            .map_err(|_| MISSING)?;
+        let binding = |dir: &scope::Directory| {
+            dir.index_handle()
+                .and_then(scope::object_identity)
+                .map_err(|_| MISSING)
+        };
+        if binding(&current)? != binding(&self.dir)? || self.pins.len() != ASSETS.len() {
+            return Err(MISSING);
+        }
+        for ((name, len, _), pin) in ASSETS.into_iter().zip(&self.pins) {
+            let at_path =
+                scope::open_for_readback(&current.path.join(name)).map_err(|_| MISSING)?;
+            if check_file(&pin.file, len)? != pin.identity
+                || check_file(&at_path, len)? != pin.identity
+            {
+                return Err(MISSING);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn queries(
+        &mut self,
         include: &str,
         exclude: Option<&str>,
-        stop: &watch::Receiver<()>,
-    ) -> Checked<Query> {
-        // Drop the cased vocabulary before loading the text graph.
-        let vocab = self
-            .vocab
-            .lines()
-            .enumerate()
-            .map(|(i, w)| (w, i as i64))
-            .collect::<std::collections::HashMap<_, _>>();
-        let tokens = tokenize(include, &vocab)?;
-        let exclude = exclude.map(|s| tokenize(s, &vocab)).transpose()?;
+        keep: bool,
+        check: impl Fn() -> Checked<()>,
+    ) -> Checked<(Query, bool)> {
+        let tokens = tokenize(include, &self.vocab)?;
+        let exclude = exclude.map(|s| tokenize(s, &self.vocab)).transpose()?;
         if exclude.as_ref() == Some(&tokens) {
             return Err("Use different subjects to include and exclude.");
         }
-        drop(vocab);
-        active(stop)?;
-        let model = Encoder::open(&self.apartment, &self.dir.path.join(TEXT))?;
-        active(stop)?;
+        check()?;
+        if let Some((yes, no, value)) = &self.recent {
+            if *yes == tokens && *no == exclude {
+                return Ok((value.clone(), true));
+            }
+        }
+        if !keep {
+            self.vocab = HashMap::new();
+        }
+        if self.text.is_none() {
+            self.text = Some(Encoder::open(&self.apartment, &self.dir.path.join(TEXT))?);
+        }
+        check()?;
+        let model = self.text.as_ref().ok_or(RUNTIME)?;
         let include = model.text(&tokens, &self.projection)?;
-        active(stop)?;
-        let exclude = exclude
-            .map(|ids| model.text(&ids, &self.projection))
+        check()?;
+        let negative = exclude
+            .as_deref()
+            .map(|ids| model.text(ids, &self.projection))
             .transpose()?;
-        Ok(Query { include, exclude })
+        let query = Query {
+            include,
+            exclude: negative,
+        };
+        check()?;
+        if keep {
+            self.recent = Some((tokens, exclude, query.clone()));
+        } else {
+            self.text = None;
+        }
+        Ok((query, false))
     }
 
-    pub(super) fn visual(&self) -> Checked<Encoder<'_>> {
-        Encoder::open(&self.apartment, &self.dir.path.join(VISION))
+    pub(crate) fn release_visual(&mut self) {
+        self.visual = None;
+    }
+
+    pub(crate) fn release_text(&mut self) {
+        self.text = None;
+        self.recent = None;
+    }
+
+    pub(crate) fn image(
+        &mut self,
+        pixels: &Pixels,
+        check: impl Fn() -> Checked<()>,
+    ) -> Checked<Vec<f32>> {
+        check()?;
+        if self.visual.is_none() {
+            self.visual = Some(Encoder::open(&self.apartment, &self.dir.path.join(VISION))?);
+        }
+        check()?;
+        self.visual.as_ref().ok_or(RUNTIME)?.image(&pixels.0)
     }
 }
 
 // Cased WordPiece for short, plain descriptions. Never replace unknown
 // words with a generic token or silently truncate a longer request.
-fn tokenize(text: &str, vocab: &std::collections::HashMap<&str, i64>) -> Checked<Vec<i64>> {
+fn tokenize<K: std::borrow::Borrow<str> + std::hash::Hash + Eq>(
+    text: &str,
+    vocab: &HashMap<K, i64>,
+) -> Checked<Vec<i64>> {
     if text.trim().is_empty() || text.chars().count() > 96 || text.chars().any(|c| c.is_control()) {
         return Err(UNSUPPORTED);
     }
@@ -194,19 +282,19 @@ impl Drop for Apartment {
     }
 }
 
-pub(super) struct Encoder<'a> {
+struct Encoder {
     session: LearningModelSession,
-    _apartment: &'a Apartment,
+    _apartment: Rc<Apartment>,
 }
 
-impl Drop for Encoder<'_> {
+impl Drop for Encoder {
     fn drop(&mut self) {
         let _ = self.session.Close();
     }
 }
 
-impl<'a> Encoder<'a> {
-    fn open(apartment: &'a Apartment, path: &Path) -> Checked<Self> {
+impl Encoder {
+    fn open(apartment: &Rc<Apartment>, path: &Path) -> Checked<Self> {
         let path = HSTRING::from(path.to_str().ok_or(MISSING)?);
         let create = || -> windows::core::Result<LearningModelSession> {
             let model = LearningModel::LoadFromFilePath(&path)?;
@@ -217,7 +305,7 @@ impl<'a> Encoder<'a> {
         };
         Ok(Self {
             session: create().map_err(|_| RUNTIME)?,
-            _apartment: apartment,
+            _apartment: apartment.clone(),
         })
     }
 
@@ -283,7 +371,7 @@ impl<'a> Encoder<'a> {
         )
     }
 
-    pub(super) fn image(&self, pixels: &[f32]) -> Checked<Vec<f32>> {
+    fn image(&self, pixels: &[f32]) -> Checked<Vec<f32>> {
         if pixels.len() != 3 * 224 * 224 {
             return Err(RUNTIME);
         }
@@ -309,17 +397,18 @@ fn normalize(mut v: Vec<f32>) -> Checked<Vec<f32>> {
     Ok(v)
 }
 
-pub(super) fn unit(v: &[f32]) -> bool {
+pub(crate) fn unit(v: &[f32]) -> bool {
     v.len() == 512 && (dot(v, v) - 1.).abs() < 0.001
 }
 
-pub(super) struct Query {
+#[derive(Clone)]
+pub(crate) struct Query {
     include: Vec<f32>,
     exclude: Option<Vec<f32>>,
 }
 
 impl Query {
-    pub(super) fn score(&self, image: &[f32]) -> (f32, Option<f32>) {
+    pub(crate) fn score(&self, image: &[f32]) -> (f32, Option<f32>) {
         let similarity = |text: &[f32]| dot(image, text).clamp(-1., 1.);
         (
             similarity(&self.include),

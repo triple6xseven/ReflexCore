@@ -14,9 +14,10 @@ use windows::{
     Win32::{
         Foundation::HANDLE,
         Storage::FileSystem::{
-            FileDispositionInfo, FileIdInfo, FileRenameInfo, GetDriveTypeW,
+            FileDispositionInfo, FileIdInfo, FileRenameInfo, FileStandardInfo, GetDriveTypeW,
             GetFileInformationByHandleEx, GetFinalPathNameByHandleW, SetFileInformationByHandle,
             FILE_DISPOSITION_INFO, FILE_ID_INFO, FILE_NAME_NORMALIZED, FILE_RENAME_INFO,
+            FILE_STANDARD_INFO,
         },
     },
 };
@@ -25,6 +26,8 @@ const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const READ_ATTRIBUTES: u32 = 0x80;
 const REPARSE: u32 = 0x400;
+// Reparse, offline, recall on open and recall on data access.
+pub(crate) const UNSAFE_ATTRIBUTES: u32 = REPARSE | 0x1000 | 0x40000 | 0x400000;
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidInput.into()
@@ -294,6 +297,37 @@ pub(crate) fn open_directory(path: &Path, protect_rename: bool) -> io::Result<Fi
     Ok(file)
 }
 
+/// Check a bounded, already pinned input without accepting a path or reopening it.
+/// The caller binds identity and maps any read or digest mismatch to its own error.
+pub(crate) fn verify_sha256(
+    file: &mut File,
+    bytes: u64,
+    digest: &str,
+    failure: &'static str,
+    check: impl Fn() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek};
+    let mut hash = Sha256::new();
+    let mut buf = [0; 32768];
+    let mut left = usize::try_from(bytes).map_err(|_| failure)?;
+    while left > 0 {
+        check()?;
+        let count = left.min(buf.len());
+        file.read_exact(&mut buf[..count]).map_err(|_| failure)?;
+        hash.update(&buf[..count]);
+        left -= count;
+    }
+    check()?;
+    if file.read(&mut [0]).map_err(|_| failure)? != 0
+        || format!("{:x}", hash.finalize()) != digest
+    {
+        return Err(failure);
+    }
+    file.rewind().map_err(|_| failure)?;
+    Ok(())
+}
+
 pub(super) fn open(path: &Path, read: bool, share: u32) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options
@@ -326,6 +360,32 @@ impl FileIdentity {
     pub(crate) fn parts(self) -> (u64, [u8; 16]) {
         (self.0, self.1)
     }
+}
+
+pub(crate) fn standard_info(file: &File) -> io::Result<FILE_STANDARD_INFO> {
+    let mut info = FILE_STANDARD_INFO::default();
+    // The buffer matches FileStandardInfo. The caller retains the file handle.
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileStandardInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        )
+    }
+    .map_err(io::Error::from)?;
+    Ok(info)
+}
+
+pub(crate) fn unique_link(file: &File) -> io::Result<bool> {
+    Ok(standard_info(file)?.NumberOfLinks == 1)
+}
+
+pub(crate) fn ordinary_single_link(file: &File) -> io::Result<bool> {
+    let metadata = file.metadata()?;
+    Ok(metadata.is_file()
+        && metadata.file_attributes() & UNSAFE_ATTRIBUTES == 0
+        && unique_link(file)?)
 }
 
 pub(crate) fn file_identity(file: &File) -> io::Result<FileIdentity> {

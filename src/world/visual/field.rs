@@ -16,10 +16,7 @@ use field_context::{Context, Scene};
 pub(super) use field_progress::read_missing_value;
 use serde::Serialize;
 
-#[path = "../../../games/strategy/lib.rs"]
-mod strategy;
-
-use strategy::{sensor::Source, Phase};
+use reflexcore::strategy::{self, sensor::Source, Phase};
 
 #[derive(Default)]
 pub(super) struct Study {
@@ -290,7 +287,7 @@ impl Study {
                 return None;
             }
             context.advance(&mut self.clock, packet, delta, evidence.sample_rows > 0);
-            let bar = evidence.bar.as_ref()?;
+            let bar = evidence.measured_bar()?;
             slots = context.quantities(bar, labels, delta, packet);
             stack = context.capacity(labels);
             stack.map(|(_, count)| count)
@@ -325,7 +322,7 @@ impl Study {
         // Hand off only a measured HUD strip from the final timed preview.
         // No route, coordinate, guessed role or assumed starting score crosses.
         if let (Some(bar), Some(stock)) = (
-            evidence.bar.as_ref(),
+            evidence.measured_bar(),
             estimates
                 .as_ref()
                 .filter(|p| !p.limited)

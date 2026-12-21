@@ -135,6 +135,11 @@ try{
             $sample=& $exe find auto $route.component $id | ConvertFrom-Json
             Require (!$LASTEXITCODE -and $sample.knowledge.Count -eq 1 -and $sample.knowledge[0].id -ceq $id) "Unreadable knowledge shard $($group.Name)"
         }
+        # This fixture has the directory but none of the original evidence commits.
+        foreach($id in 'neural-intent-export-agreement-02','smollm2-sanity-negative-01'){
+            $sample=& $exe find auto universal $id | ConvertFrom-Json
+            Require (!$LASTEXITCODE -and $sample.knowledge.Count -eq 1 -and $sample.knowledge[0].id -ceq $id -and $sample.knowledge[0].status -ceq 'uncertain') "Unbound result $id"
+        }
         $sample=& $exe find auto universal 'src/world/visual/field_slots.rs' | ConvertFrom-Json
         Require (!$LASTEXITCODE -and $sample.knowledge[0].id -ceq 'scout-meter-timing-01') 'Scout source did not resolve to the timing contract'
     } finally {Pop-Location}
