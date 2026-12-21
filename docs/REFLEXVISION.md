@@ -284,8 +284,14 @@ or model routing.
 
 The helper carries the compositor's QPC timestamp from
 `Direct3D11CaptureFrame.SystemRelativeTime` through RVF1 in 100 ns units.
-World State samples QPC after reading the payload and verifying window
-ownership. Its integer conversion to 100 ns truncates less than one unit.
+The native helper and World State share the 40-byte RVF1 header and payload
+bounds. Studio uses one frame descriptor for capture and Oracle OCR. Writers
+check the exact BGRA byte count before emitting a live header.
+World State samples QPC when the header arrives and checks time again after
+reading the payload and verifying window ownership. A future or expired
+frame is drained without growing the OCR pixel buffer. This preserves the
+next packet boundary and the original freshness and ordering checks.
+Integer conversion to 100 ns truncates less than one unit.
 Windows documents a cross-thread ordering uncertainty of one QPC tick.
 [WGC frame timestamp](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime),
 [WinRT TimeSpan units](https://learn.microsoft.com/en-us/uwp/api/windows.foundation.timespan#fields),

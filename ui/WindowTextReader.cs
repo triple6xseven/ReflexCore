@@ -691,8 +691,8 @@ internal sealed class WindowTextReader : IDisposable
         // may accelerate a read but must never delay an ordinary route refresh.
         if (submitted != null && elapsed < (compare ? 300 : 500) &&
             (!confirming || elapsed < 250 || submitted.AgeMilliseconds < 350)) return;
-        if (bgra.Length < checked(current.Stride * current.Height)) throw new InvalidDataException();
-        int bytes = current.Stride * current.Height;
+        int bytes = VisionFrameInfo.PixelBytes(current.Width, current.Height);
+        if (bgra == null || bgra.Length < bytes) throw new InvalidDataException();
         if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];
         Buffer.BlockCopy(bgra, 0, pixels, 0, bytes);
         submitted = current;
@@ -717,14 +717,7 @@ internal sealed class WindowTextReader : IDisposable
             var input = new BinaryWriter(worker.Child.StandardInput.BaseStream);
             input.Write(Encoding.ASCII.GetBytes((compare ? "ROW2" : "ROW1") + source));
             input.Write(light);
-            input.Write(0x31465652);
-            input.Write(0);
-            input.Write(frame.Width);
-            input.Write(frame.Height);
-            input.Write(frame.Generation);
-            input.Write(frame.Sequence);
-            input.Write(frame.Captured100ns);
-            input.Write(copy);
+            frame.WriteLive(input, copy);
             input.Flush();
             var reader = new BinaryReader(worker.Child.StandardOutput.BaseStream);
             int length = reader.ReadInt32();
