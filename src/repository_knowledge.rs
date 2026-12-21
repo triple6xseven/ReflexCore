@@ -83,6 +83,7 @@ fn path(value: &str) -> bool {
                     | "tests/shared_provider.py"
                     | "games/cs16-practice/reflexcore_lobby_actor.inc"
                     | "games/cs16-practice/reflexcore_lobby_navigation.inc"
+                    | "games/cs16-practice/fixtures/recovery_options.inc"
             )
             || value
                 .strip_prefix("ui/")
@@ -95,6 +96,8 @@ fn overlay_dependencies_are_limited_to_the_reviewed_sources() {
     assert!(path("packaging/ReflexCore-ShellRegistration.cs"));
     assert!(!path("companion3d/other.gd"));
     assert!(!path("packaging/other.cs"));
+    assert!(path("games/cs16-practice/fixtures/recovery_options.inc"));
+    assert!(!path("games/cs16-practice/fixtures/other.inc"));
     assert!(!path("companion3d/../companion3d/companion.gd"));
 }
 
