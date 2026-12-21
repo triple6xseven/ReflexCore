@@ -1,5 +1,1489 @@
 # Windows acceptance measurements
 
+## Can one request update two Codex countdowns?
+
+On Windows, the [isolated check](../tasks/Test-CodexLimitNote.ps1) passed a five-hour and a weekly window through the same parser and saved both in one temporary note. The reader also accepted a weekly-only reply. Mixed accounts, an account transition during reading, a repeated duration, a cancelled write and an expired reset left no partial new pair.
+
+A separate check located the installed Codex package. The decoder matched both local reset minutes and remaining percentages from one current Codex usage sample with a substituted test identifier. This checks timestamp and percentage conversion. The test did not press the live shortcut or save a personal note.
+
+## Can a slow first read recover a visible limit?
+
+The original reader on [a0a1c81](https://github.com/triple6xseven/ReflexCore/commit/a0a1c8119061304a27f1e7c3141c7e9c5b07f5eb) returned an incomplete reading after 659 ms on one Windows start. A separate read of the same operator-supplied image took 242 ms and matched a 170-minute timer. The frame lifetime was 650 ms in both cases.
+
+For a controlled recovery check, the [reader](../ui/CodexScreen.cs) received an initial sample marked 659 ms old, then fresh pixels and a separate confirmation. It matched the displayed profile, period and reset time using only the fresh observation. Changing a profile pixel on the second sample or a timer pixel at confirmation stopped the result. [Local checks](../tasks/Test-CodexLimitNote.ps1) also cover repeated expiry and focus loss. The old timestamp is injected in this check. These observations establish a recovery path only. They do not measure live shortcut reliability, account availability or a latency distribution.
+
+## Can an isolated reader recover missed counters?
+
+On 16 December 2026 a single Windows host ran the current compact Windows reader and a test-only Rust classifier on identical generated 112 × 40 BGRA panels. Each panel contained one token. A success required exact spelling and all four bounds within two pixels of the visible ink. No expected rectangle or spelling went into either recognizer. The split in [the frozen protocol](../tasks/vision/counter-contract.json) separates training, development and held-out typefaces. Token strings recur across the last two splits.
+
+| Set and reader | Exact | Case only | Missed | Wrong value or location | Accepted negatives | p50 / p95 per panel |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development · compact | 17/384 | 1 | 366 | 0 | 0/384 | 0.64 / 4.33 ms |
+| Development · glyph | 270/384 | 0 | 114 | 0 | 0/384 | 2.16 / 3.51 ms |
+| Held · compact | 32/480 | 7 | 441 | 0 | 0/480 | 0.69 / 6.38 ms |
+| Held · glyph | 300/480 | 0 | 180 | 0 | 0/480 | 2.47 / 5.69 ms |
+
+These are paired debug-build observations with the compact reader first, including its quick rejections. Panel times exclude fitting, OCR initialization and capture. The candidate had a slower median and missed 37.5% on the held set. A uniform black background and known token isolation leave clutter, outlines, localization and live accuracy open. Nothing here measures play quality.
+
+The test reuses the runtime's dense CPU updates. Of 4,256 generated single-character panels, 4,255 supplied 16,895 bounded training variants. The 4,453 parameters started at SHA-256 `bc5c0c95a009749f8d6940bccb0983c1e6146ac23d0c4d63be98e8c1a2b47205` and ended at `440bd23181ebb84f65be96dbbdcb59c29fdea866c6a2b7ff2822e446987ba57b` after 2,200 batches of 24. Both processes started from seed 901231 and independently reached the same digest, taking 15.85 and 20.20 seconds including data preparation. No model file was written. One held evaluation followed the development run.
+
+To reproduce with Windows OCR and the listed fonts, create the empty folder `%LOCALAPPDATA%\ReflexCore\testing\oracle-counter-227`. From the repository run [New-CounterPanels.ps1](../tasks/vision/New-CounterPanels.ps1) in Windows PowerShell with that absolute `-Scratch` path and `-Pass development`. Set `REFLEXCORE_COUNTER_SET=development` and run `cargo test --locked --bin reflexcore generated_counter_comparison -- --ignored --nocapture --test-threads=1`. Freeze the reader before generating and scoring `held` with the same steps. Keep the aggregate output and remove only the three generated GCV files.
+
+## Oracle selected-window observation
+
+A read-only Windows 11 probe used the installed `b94326f` Studio assembly and native Windows Graphics Capture helper against the same 882 × 496 client at 96 DPI. The host had a Ryzen 5 4600H, 7.37 GiB visible RAM and integrated Radeon / GTX 1650 Ti graphics. The probe borrowed 24 frames per cap. Ages measure WGC SystemRelativeTime to the consumer callback in the same QPC domain. CPU and peak working set describe the helper process only.
+
+| Cap | p50 / p95 age | Elapsed | CPU time | Peak working set |
+| --- | ---: | ---: | ---: | ---: |
+| 5 fps | 151.1 / 157.4 ms | 5.44 s | 343.8 ms | 30.75 MiB |
+| 8 fps | 90.5 / 96.0 ms | 3.36 s | 203.1 ms | 30.12 MiB |
+
+All 23 adjacent frame pairs per run differed on sampled pixels. Both workers exited on disposal. The higher cap reduced observed age in this short run. The two durations differ, so CPU time is not a matched-duration efficiency result. Sampling differences do not establish recognition, action success, presentation time or a private server identity. No input, image retention or inference was used for these timing samples.
+
+A separate Windows test drove the new WPF page against a generated window. One trial took 592 ms from Start to the expected central pixel in the displayed bitmap and 3.33 s for the sequence including resize, minimize, restore, Stop, navigation, global stop and loss of the source. It left no capture helper. This single sample includes worker startup and excludes physical monitor latency.
+
+A separate Windows OCR calibration returned zero words at native resolution. Upscaled contrast variants recovered some labels inconsistently. This result is unsuitable for action selection.
+
+Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -RuntimeRoot <build-root> -AllowVisibleFixture` with the matching Studio and capture helper. This is a separate interactive [Oracle](PROJECT-ORACLE.md) UI check. It uses a generated source, observes WPF bitmap pixels and counts startup time separately from frame age.
+
+### Game X private laboratory test
+
+#### A narrow window with an 18% result
+
+On [fa28402](https://github.com/triple6xseven/ReflexCore/commit/fa2840257b490a316672c8880f164325f30b9d3f), one supervised **Random village** request ran with Live view closed and no manual tactical input. Rust compared 14 candidates across three entries in 71.8 ms. The controller used all 17 main units, two balloons, one archer, one boost and one heal. It held the hero at an active boundary and kept the second archer back after the approach changed. The field ended in a loss at 18% and zero stars. Studio saw 18% during play and missed the final. This row remains ineligible.
+
+The [reader change](https://github.com/triple6xseven/ReflexCore/commit/c0cb02e8e152abf2421264480fa6a77e9637c50b) was checked on five later JPEG observations of that same 882 × 496 panel in memory. The old reader accepted 0/5. Reading the button at source resolution recovered both words on 5/5, but the first percentage check passed only 3/5 with no three consecutive matches. Checking the faint edge of the percent sign across additional green thresholds recovered 5/5. A separate 50% one-star example stayed unchanged. A higher prior meter or lost test connection blocked confirmation. This replay used simulated ownership and issued no commands. Live capture under the revised reader and performance across different fields remain open.
+
+#### When the total disappears from text recognition
+
+In one supervised run on [f47bcd2](https://github.com/triple6xseven/ReflexCore/commit/f47bcd2442e7a3ecf5eefc8bde9c1059a10198e2), the Rust planner ranked 494 candidate approaches in 61.265 ms. The controller used 17 primary units, two balloons, two archers, one boost and one heal. It held the hero because readiness was uncertain. The visible loss was 16% with zero stars. Studio tracked the live meter to 16% but missed the final score. This attempt remains ineligible for timing comparisons.
+
+The earlier reader confirmed zero of five later frames of that panel. The green digit reader recovered the percentage on all five. A wide button crop still missed a word once. Checking both words on the button brought the combined result to five of five. A separate supplied one-star panel stayed at 50%. The five frames came from one screen after an idle disconnect. The in-memory check used a 7% prior meter, rejected a 17% prior meter and withheld a score when the test connection check failed. It sent no input and added no history. These are replay checks, with no estimate of success on other fields.
+
+#### Stop during the reserve decision
+
+One supervised Game X run on [021e517](https://github.com/triple6xseven/ReflexCore/commit/021e5173fff90aaaed9a07f05377a423789322ee) confirmed all 17 primary units and one boost. At 8% damage the controller reported GX-05 after 32.4 seconds. The independent final screen showed a loss at 26% with zero stars. The session has no final reading. The later observation stays separate.
+
+The Windows PowerShell [regression check](../tasks/Test-VillageObservations.ps1) ran the production stop guard inside the reserve decision with a pre-existing signal. The prior controller stopped because a local percentage shadowed the session start time. With separate variables the same observations selected the advancing route. A signal one tick newer than the start still stopped the run. The check used simulated observations and sent no input.
+
+#### Recovering one approach
+
+A supervised Game X attempt on [7f89676](https://github.com/triple6xseven/ReflexCore/commit/7f896762f8ce13cfaf5c711efa6eaafe13937a49) stopped at GX-30 without deploying. The operator-visible result was a loss at 0%. Five later frames from the same field reproduced zero approaches. One outer edge had 108–115 supporting columns and the next had 23. Lowering the threshold would have counted a short outlying stroke.
+
+The revised [Rust reader](../games/strategy/silhouette.rs) kept the original clearance and found the same two exterior patches in all five frames. The first frame supplied a portrait reference for an isolated check. Three subsequent observations and one more at confirmation produced one route with 13 opening units and four in reserve. The Windows controller accepted the numerical responses with a simulated count of 17 and rejected a final change to 16. The same frames exposed green terrain above the cards that looked like two health bars. A full-width divider separated them from the status area. No input was sent during replay. Landing acceptance, hero use and the resulting score remain unmeasured on that field.
+
+#### Redirecting the last two archers
+
+The [Windows controller fixture](../tasks/Test-VillageObservations.ps1) ran eight follow-up cases with a simulated pointer. The second order switched entries when the observed front shifted. It stayed back when the readings alternated. Four cases sent no placement, including an unresolved hero order. One placement with no confirmed count change stopped the sequence. A separate [Rust check](../games/strategy/lab/vanguard.rs) covered a nearby entry overlapping a retreat, a stronger alternative and uncertain scale. These checks measure decisions and receipt handling only. No battle score was collected.
+
+#### One hero decision
+
+The [controller fixture](../tasks/Test-VillageObservations.ps1) passed 14 cases on Windows with input replaced by a counter. Eight cases withheld placement. Six sent one placement each. In one of those six the damage meter rose without a health bar. The result stayed unconfirmed and the controller never repeated the order. The [Rust checks](../games/strategy/lab/vanguard.rs) also show how activity at the boundary, uncertainty about scale and a stale frame change the choice.
+
+A separate local check read two existing private images and seven controlled card variations. The initial formation bound the portrait. The same portrait remained readable on a depleted bar, which could not establish a fresh formation on its own. The variations exercised selection, health, dimming, partial strips, replacement and a missing neighbor. These are isolated visual checks. No battle was started for this measurement, and neither a damage improvement nor a win rate follows from it.
+
+A later Windows comparison replayed ten scripted observations through the old and revised controllers with input disabled. The original controller placed on one sequence. The revision placed on three. It recovered a single missing neighbor and changed from entry 2 to 1 after the original approach became exposed. Seven sequences still blocked placement, including a lost neighbor after selection and an unstable alternative. These are decisions on supplied signals. The separate [Rust checks](../games/strategy/lab/vanguard.rs) cover ambiguity, overlap and exposure. Neither experiment measures damage gained.
+
+A separate ten-sequence Windows comparison isolated a burst at the boundary. The earlier controller proposed one placement. [The revision](https://github.com/triple6xseven/ReflexCore/commit/95ec33054829bc8c9e2e6a55e486e71468c2d733) proposed four. It waited through a burst on frame one or two and also found a distinct approach that opened later. Six sequences still withheld placement for repeated or persistent activity, a shallow or disappearing group, exposure after selection or a stale frame. The [Windows fixture](../tasks/Test-VillageObservations.ps1) separately rejected a cached damage reading. These checks used simulated readings and counted decisions without sending game input. They cannot establish a change in win rate.
+
+#### Earlier observations
+
+Game X is an alias for the operator-selected application. The operator authorized observation. The identity of any service behind the window was not independently verified. These tests sent no input. No game-specific adapter, recorded frames, prompts, account data or service details are included.
+
+**Installed viewer.** On the same Windows PC, the installed Studio at `2c83462` selected the existing 882 × 496 client at 96 DPI. A separate UI Automation process read 15 distinct sequence numbers from one generation. Start to first displayed live status took 768 ms. Displayed ages ranged from 82 to 201 ms with a 113 ms median. Stop to confirmed blank view and worker exit took 116 ms. Sampling includes polling delay. These are control readbacks, not display scan-out times. Across the 1.936 s from first to last sampled status, the largest sampled Studio and helper working sets were 126.1 and 30.2 MiB. The helper CPU delta was below the resolution of this short readback. The earlier capture-only timings above use a different boundary. A separate generated source exercised resize, minimize, restore, navigation, global Stop and source loss with that installed assembly.
+
+**Local scene interpretation.** We expected the pre-interaction state on one calibration screen. We tested the same local `qwen3-vl:2b-instruct` with a constrained output vocabulary and no action channel. Each completed row began with an unloaded model. Elapsed time spans the managed request and response. Provider load and prompt processing are components reported by the provider. Preparation of the input, capture and OCR are excluded.
+
+| Input | Prompt tokens | Load | Prompt processing | Request | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Original frame | — | — | — | ≈112 s | Provider failure, no classification |
+| Reduced frame, 448 × 252 | 1,122 | 10.34 s | 137.54 s | 149.02 s | Active, uncertain |
+| Ten matched OCR tokens | 126 | 9.51 s | 0.58 s | 11.11 s | Active, uncertain |
+| Matched tokens on another capture | 126 | 8.43 s | 0.61 s | 10.01 s | Active, uncertain |
+| Same latter tokens grouped by screen region | 131 | 13.11 s | 0.74 s | 15.18 s | Interrupted, uncertain |
+
+**Limitations.** None of the four completed classifications was correct. All are too late to establish a current frame. The text probes used an allowlist from the visible calibration example, so they measure transport and interpretation on selected words. They do not measure end-to-end OCR accuracy. A separate warm read-order trial was deferred under host memory pressure. The original provider error left an unresolved reservation that needed a separate, evidence-based local recovery. It was never counted as a completion. There was no training or change to weights.
+
+On a single private calibration frame, Windows OCR matched 4 of 19 distinct reference tokens after 2× enlargement and a fixed threshold. A 3× contrast and edge treatment matched 10. A separate inverted 3× treatment matched 7. These counts exclude localization and false positives. A 710 ms recognition sample on that frame exceeded the 650 ms evidence lifetime. These private experiments informed the read-only reader below. They are separate from installed viewer measurements.
+
+**Paired reading on changing frames.** A separate probe used the protected main build `ca99770` on this PC. Each of 21 pairs after one warm-up used the same 882 × 496 capture, 3× light-text treatment and en-US Windows OCR on both paths. Preparation order alternated. Native recognition always ran first. Percentiles use nearest ranks in milliseconds.
+
+| Stage | Optimized C# calibration p50 / p95 | Rust worker p50 / p95 |
+| --- | ---: | ---: |
+| Prepare and populate the bitmap | 77.77 / 145.63 | 7.82 / 13.33 |
+| Windows OCR on the prepared bitmap | 57.50 / 82.87 | 44.34 / 66.14 |
+| Sum of those intervals within each frame | 137.89 / 212.84 | 51.53 / 79.47 |
+
+The calibration harness constructed two enlarged BGRA planes. Rust uses one Gray8 plane with a rolling row. The harness also pays interop costs. The different data layout, warming order and measurement boundaries prevent attribution to language alone. The Studio reader call through the worker pipe to completed readback took 54.34 / 82.66 ms. It excludes capture, drawing and the comparison path. The excluded warm-up call took 130.69 ms. All 21 native readings stayed within the capture deadline and agreed with the reference on ordered, trimmed, lowercased words. The reference changed on 11 transitions including the transition from warm-up. No interruption hint was observed. This is cross-path agreement, with no independent word-accuracy score.
+
+The native worker's sampled working set reached 17.23 MiB and sampled private commit 5.79 MiB. Its process peak working set reached 44.43 MiB. The capture helper peaked at 30.20 MiB. Native reader and capture consumed 1,109 and 469 ms of process CPU time between the end of warm-up and the last sample. The 16.75 s harness also ran the reference, so these deltas cannot estimate an independently running Studio's CPU percentage. The reference shares a process with the test driver. It has no isolated memory reading. Device-wide VRAM was 634 MiB at both endpoints. These endpoints cannot bound peaks or attribute memory to Oracle.
+
+**Failed Studio acceptance.** The same build showed no words for the generated `READY 125` label. A separate generated rendering produced both words with an estimated 4.5° clockwise rotation. The original filter dropped readings above 1°. This stopped deployment despite a passing build and matching private pairs. The correction projects every rectangle back into capture space. The generated viewer check independently counts bright text pixels inside the boxes, checks consecutive evidence and inserts a reconnect prompt without sending input.
+
+**Reproduce the viewer check.** Add `-CheckLabels` to the command above on a Windows desktop with English OCR resources. Use matching Studio, capture and runtime binaries. The generated source shows two different words and counters on either side of a blank interval and a resize. The test checks label bounds, changes, disposal and recovery independently of the recognizer. Initial display time, time from enabling recognition to the first expected text and per-frame preprocessing and recognition timings have different boundaries. This fixture cannot establish accuracy on Game X.
+
+#### Small counters
+
+**Game X, private laboratory test.** On the same Windows PC, the selected 882 × 496 source had an inactivity dialog in front of two still visible counters. Each pair used the same frame and alternated the order of the installed ordinary reader (`16042b0`) and a native experiment with the [counter code](../src/world/visual/counters.rs). One warm-up pair excluded, 21 measured over 10.591 s. The harness sampled at roughly half-second intervals. Capture, display and source selection were outside the timed intervals.
+
+| Reader | p50 / p95, ms | CPU time, ms | Peak working set | Max sampled private commit | Both marked values | Inactivity words |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary text, preparation + Windows OCR | 100.65 / 106.96 | 2,031 | 32.50 MiB | 6.46 MiB | 0/21 | 21/21 |
+| Small counters, detection through projection | 6.01 / 7.50 | 266 | 15.68 MiB | 5.14 MiB | 21/21 | Not requested |
+
+These modes answer different questions. CPU deltas are process time after warm-up. The experimental process includes the measurement driver. Peak working sets include initialization. No Studio latency or model speedup is inferred. The source stayed interrupted throughout. Ordinary text read adjacent inactivity words. A separate light-text sample missed a title word. Counters do not inspect prompts. An earlier filter removed ambiguous regions before packing the image and lost one counter on all 21 pairs. Keeping the positions stable and rejecting at projection recovered it on this scene.
+
+**Generated Windows text.** A separate GDI+ set used four previously unused typefaces, four sizes, six new pairs of marked values and three pairs of bare digits per combination. Of 192 marked fields, 23 matched exact spelling and position, five had the right value with a capitalized unit, one had a wrong digit and 163 were omitted. None of the 96 bare fields was accepted. An earlier sample exposed a missing trailing digit. The revised detector excludes nearby detached stems. Rerunning the four-font set after changing the packing order produced the same counts. These repeated inputs are regression coverage. They do not establish accuracy on new sources.
+
+Development receipts identify the private comparison binary as SHA-256 `63a2cd913c3c62d8d757b5e84c8858545f438412d2010a090b704f830ba6e947`. For a public integration check use the generated `-CheckLabels` fixture above. It switches modes, changes both values, shows bare digits, then returns to words. It cannot reproduce the private scene.
+
+On installed Windows revision `3e583b2`, the generated window passed mode switching, retained words, interruption handling, size change, source loss and Stop with no owned worker left. The fixture reported 503 ms to first paint, 189 ms to the first ordinary OCR read after activation and 773 ms to its tracked reading. These are single observations with different starting points. They do not measure counter accuracy in another application.
+
+#### Reviewed field study
+
+For [Find a field](PROJECT-ORACLE.md#find-a-field), score selection separately from text recognition. The eight predeclared English lists cover changed goals on identical rows, reordered input, indirect wording and a missing match. Compare always choosing the first row, literal word matching and a single local model call with a refusal option. Require the exact offered ordinal. Count invalid, unavailable, interrupted, declined and wrong responses separately. A second test must show the selection in Studio on a newly rendered owned window. No model accuracy is inferred from validating the wire contract.
+
+### Private solo study
+
+**Three recorded decisions.** See the [Game X case study](PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) and [machine-readable observations](benchmarks/game-x-strategy-windows.json). These are selected runs on different builds, with different elapsed-time boundaries. They cannot establish a typical latency or a win rate.
+
+On Studio `4421087` with private controller 0007, a repeat from the result screen found 19 entries, ranked **721** sets in **31.943 ms**, then selected three groups. It observed 59 of 59 changes and confirmed a 100% three-star final. Worker observation lasted 87.337 s. The peak sampled working-set sum reached 298.9 MiB. This was the one automatic final among four diagnostic requests across changing controller versions. Two other visible wins needed manual result checks and one request stopped before deployment.
+
+**Installed Studio `6ceb1da` · private profile 0008 · 16 December 2026.** One supervised **Auto-detect → Rust only → Scan & Battle** request reached an automatic 100% three-star final on the ground exercise. The operator reported the home screen at the start. The controller chose one group from costs 338, 386 and 449. Studio observed 26 of 26 deployment changes. The final and attempt records matched by ID. There was no manual result check or tactical guidance from the engineering client. The build did not independently count human interventions. One calibrated exercise cannot establish an unseen-layout success rate.
+
+The attempt took 207.594 s in Studio. Native interpretation and ranking for 981 initial combinations took 16.724 ms. The first observed capture worker appeared 10.140 s after the profile process started. Across 523 samples the peak simultaneous sum of Studio and observed workers was 267.0 MiB and sampled CPU time was 46.31 s. Sampling can miss short-lived processes and counts shared resident pages per process. The game is excluded. This measurement predates the Bridge change.
+
+**Installed Studio follow-up, 16 December 2026.** On build `4421087`, one supervised Game X **Scan & Battle** request reloaded an idle private session, found the ground exercise and chose one group with **Rust only**. Native scoring took 28.9 ms for the initial 2,890 combinations and 19.6 ms for the recheck. Studio observed 26 deployment changes. The final screen showed 100% and three stars, but the worker kept only the live reading. **Scan only** confirmed the same result after the window returned to its original size. This is one battle with a failed automatic final read. It is not two wins.
+
+The sampled peak sum of Studio and observed workers' working sets was 314.9 MiB. Their sampled CPU time was 85.1 s, including the wait for final verification. The figures exclude the game and can include shared pages more than once. Sampling can miss short-lived processes. A subsequent **Find practice** request passed the intended row and stopped in the list without starting another exercise. See [Strategy Games](PROJECT-ORACLE.md#strategy-games) for the distinction between local readings and game progress.
+
+Two later Game X exercises ran on the same operator PC in an explicitly authorized private practice session. This session had a separate identity check before interaction. The lab adapter used the installed `8dcc9cc` runtime and capture, a 960 × 540 view and a single local `qwen3-vl:2b-instruct` decision per attempt. These are individual runs launched by the private controller before Studio integration. They measure neither general success rates nor the latency of pressing a Studio button.
+
+| Exercise | Initial combinations scored | Rust scoring, initial / recheck | Model request including load | Observed expenditures | Outcome |
+|---|---:|---:|---:|---:|---|
+| Air | 1,175 | 117 / 114 ms | 12.12 s including 9.37 s load | 59 | Three matching final readings, 100% and three stars |
+| Ground | 1,126 | 155 / 132 ms | 12.40 s including 9.59 s load | 26 | Control released on operator activity. Last recorded frame showed 74% and two stars. The operator reported a win. Final score unknown. |
+
+The air exercise used an earlier planner with two selected fronts. The later ground run used three fronts and a revised exterior check. The model chose high-level options from the observed alternatives. Rust generated the alternatives. The adapter checked each visible expenditure separately from the result. Earlier air trials reached 65% and 57%. There were no weight updates. The in-game Practice list did not reliably reflect observed results.
+
+**What counts as a combination?** Rust scores admissible sets of one, two or three exterior points. It filters nearby pairs and invalid support locations, compares approach distances, coverage and spacing, then keeps the lowest-cost route per group count. Matching prior observations can affect scoring. The 1,175 combinations were geometry evaluations on one view, not full match simulations. Their 117.036 ms exclude session checks, screen capture, OCR, model time, input and the match itself.
+
+**Field scan repair.** On the operator's shifted air view, the first revised detector matched all four cards but found no targets or plan. A wider landmark search with shared scale and orientation checks recovered three targets, eight exterior points and 47 valid combinations in 56.227 ms on the same captured frame. Another air view with clipped edges yielded zero entries. A separate live preview on the shifted field returned 47 combinations in 51.513 ms and one local model decision in 13.939 seconds. That preview did not send input. Counts and timings depend on camera position and visible evidence. These individual measurements do not establish a general speedup or a victory rate.
+
+**Boundary regression.** Three private pre-action frames from two exercises yielded 12 intact cases including translations and mirrors, three absent fields and two partially masked fields. The earlier detector proposed entries within a 10 px exclusion margin on five cases. The revised detector compared the full silhouette against exterior support lines. All 12 intact inputs returned three plans each, with a minimum estimated clearance of 14.3 px against independent hand traces. None of the five negative inputs returned a plan. The trace has approximately 5 px tolerance. These variants share calibration data and do not establish performance on unseen bases.
+
+**Score readback.** A separate replay of the two recorded HUDs checked persistence across three distinct frames. The new reader agreed at all 47 previously annotated percentage transitions on the air recording. Touching digits initially hid the final visible 74% on the ground recording. Splitting only an unambiguous pair recovered that reading. Neither a live HUD reading nor a local history entry proves that the game saved progress.
+
+The [Studio fixture](../tasks/Test-StrategyGames.ps1) checks typed status ordering, complete maps, stale and contradictory scores, interruption and local history using an owned temporary directory. It requires no private adapter, model or game.
+
+#### Field observations without an exercise label
+
+**Meter timing, controlled capture timestamps (December 17).** The [Rust fixture](../src/world/visual/field_context.rs) fixed both predictions at the second counter drop, before a later percentage was visible. With a previous wait of 800 ms and a fixed wait of 2,000 ms, the absolute errors were as follows.
+
+| First confirmed increase | Previous wait error | Fixed wait error |
+|---:|---:|---:|
+| 800 ms | 0 ms | 1,200 ms |
+| 1,400 ms | 600 ms | 600 ms |
+| 2,400 ms | 1,600 ms | 400 ms |
+| 5,400 ms | 4,600 ms | 3,400 ms |
+
+These are deliberately chosen timestamps. They test arithmetic and continuity, with no measured win rate or live timing advantage. The [Studio reader checks](../tasks/Test-StrategyGames.ps1) independently reject changed predictions, incorrect errors, missing continuity and attempts to replace the first rise with a later one. Both methods remain observational.
+
+**Reserve check (Windows, December 17).** A generated WPF window showed a count falling from 27 to 12 with a second counter fixed. The HUD went from 20% to 30%, then held at 30% on the next confirmed observation. Studio waited, suggested up to six units after two flat seconds, and kept all 12 once the meter reached its 32% target. The same-frame flat-time limit was six. The compact view originally hid the timeline from the fixture. The corrected check verified the visible summary when comparison closed and its removal on the next observation. In a separate Rust check with a 33% goal, readings of 30–33% after the quiet interval gave limits of 6, 4, 2 and 0. No gameplay, action attribution or outcome score.
+
+**After the reserve decision (Windows, December 17).** In one isolated [generated window](../tasks/OracleObservationFixture.cs) run, local capture, OCR and the Studio view followed two cases. At the five-second check the first meter read 30%. The next confirmed view still read 30%. At the two-second recheck, 32% was below the new target of 33% but rising, so the proposed limit fell from six to zero. In the second case the meter held at 32% from the check through the recheck. Studio raised the limit from zero to two and withdrew it at 34%. A new drop from 12 to 2 kept the opening reserve and cleared that comparison. The first OCR result took 608 ms. The full window exercise took 41.8 s, including deliberate waits. Neither duration measures combat performance. The previous producer and reader each failed the new follow-up contract before the change. These observations establish no causal effect, game outcome or weight update.
+
+**Auto-adjust on a later view (Windows, December 17).** Two previously used local recordings contain 40 and 19 diagrams. The bar is absent from both. With a hypothetical group of 27, Rust returned 55 proposals. The first two views of each recording had no proposal. Each plan and a single-site control used the same count and reserve. Neither could choose a replacement entry when scored on the next diagram.
+
+| Recording | Lower delayed work than single | Tied | Higher | Unavailable | Total early coverage difference on comparable pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 40 views | 32 | 0 | 0 | 5 | +236 patches |
+| 19 views | 5 | 4 | 7 | 0 | −2 patches |
+
+Ten decisions replaced a route. Five had a comparable next view and all five cost less projected work than keeping the displaced groups. Two switches ended without a later view. On a separate readback of the same recordings at `073d201`, only the earlier split could be checked for two of the other three switches. Neither route was available for the third. The previous Studio display hid the two surviving estimates. The [updated readout](PROJECT-ORACLE.md#auto-adjust) identifies the available alternative without treating it as a win. The shorter recording had more losses than wins against a single site. Allowing repeated small improvements to trigger a switch increased losses on the longer recording with two units from one to seven. We dropped that variant. Truncating the input at the decision preserved its choice. The two existing recording modes matched the earlier runtime on all 118 outputs, including absences.
+
+In a single visible Windows fixture run the six-view sample took 3,028 ms and the stopped adjustment took 96 ms. With a simulated drop from 27 to 12 and a flat visible score, Studio first kept the reserve and then suggested 6 with 6 held. Adjacent views are correlated. This measures a geometric estimate and a display path. It supplies no deployment, damage attribution, win rate or training label.
+
+**Opening scenarios on a fresh field.** In one Windows Studio fixture on 17 December 2026 a generated, static field took 2,984 ms to reach the six-view review. From menu selection to the observed text update, the two-unit case took 102 ms and the two timing policies together took 93 ms. The fixture used a Debug WPF assembly and release Rust executable. It checked one assigned and one held, a separate count of 27, four later ties on identical geometry and a superseded request. These are single UI observations, with no battle input or outcome.
+
+**Is delaying a switch worth it?** On 16 December 2026 the Windows candidate replayed two local Game X recordings without the stored choices. The ordinary pass reproduced all 55 proposals' costs and revision flags from `c0a153f`. The timing trial waits only for costlier changes to a competitive plan that would protect more patches during a stall. [Compare timing](PROJECT-ORACLE.md#strategy-games) scores incoming proposals on the following view, before the next selection. Both use the same one-group horizon on that view.
+
+| Frames | Revisions, immediate → wait | Later delayed work, summed | Wait lower / tied / higher | Stall coverage, immediate → wait |
+|---|---|---|---|---|
+| 40 | 18 → 12 | 284,247 → 282,773 | 5 / 26 / 0 | 846 → 838 of 1,782 |
+| 19 | 5 → 5 | 299,653 → 299,653 | 0 / 15 / 0 | 203 → 203 of 1,007 |
+
+Across 59 views, four had no plan. The paired totals exclude the two last proposals, two identical opening controls and five unavailable follow-ups. The first recording gave up eight covered patches despite less estimated work. The second showed no difference. Both recordings informed development. These estimates do not measure battle results or generalization. The trial stays optional in replay.
+
+**Screen transitions, 16 December 2026.** An owned Windows surface kept the geometry constant while Studio read an army menu, a preparation caption with a repeated `x27` and an active battle. Only the preparation screen showed the timed opening. Removing the active caption did not revive that opening. The first candidate run presented a pixel after 512 ms, the first OCR reading after 1,008 ms and a linked reading after 1,471 ms. These are individual viewer observations on generated inputs. They measure neither game response time nor attack success. The small-window check now waits for WPF layout to settle before applying the original size thresholds.
+
+On the earlier installed `f224768` build, the private reader stopped during startup on two window sizes after the session check. Scout saw the army menu at both sizes. A successful Scout reading cannot qualify private control.
+
+On installed `600463c`, one manual **Scan only** stopped at the private session check before the reader could start. Studio logged 12,698 ms from request to withheld. In a separate **Scout new village** observation, 861 ms elapsed from start to first frame. The viewer displayed the army menu, then stopped with no capture worker left. These intervals describe different operations. No game input occurred and the four local practice files retained identical hashes.
+
+**Can Scout spot a slowdown?** In a generated 960 × 540 Windows window, the meter moved from 20% to 30%. Studio displayed 40% for the next check. At 32%, the prediction stayed at 40% until the check. Holding at 30% missed by two points and following the previous pace missed by eight, so the next estimate switched to holding at 32%. Removing the timer cleared the estimate. The candidate completed the full window exercise in 22.243 seconds, including the two five-second intervals. This is a forecast check, not a result on an unseen village.
+
+The first trials missed a large percentage and lost continuity with a smaller one. After adding a targeted second read, the large value appeared but intermittent missing numbers still broke the comparison. Even between OCR calls the displayed number sometimes disappeared. The test now presents a complete frame with double buffering. The run above passed with both font sizes. The individual contribution of the second read is unmeasured. Real gaps still withdraw the comparison.
+
+The optional ROW2 diagram shows the final proposal on a 30 × 16 grid. The progress comparison counts visible patches reached halfway through the ordinary one-group work estimate. The same cutoff applies to the selected plan, slower movement and a delayed start for each group in turn. These are geometric projections. They do not measure elapsed battle time, actual damage or win probability. A missed probe deadline omits this comparison without changing the selected route.
+
+Game X, private Windows lab. The operator requested one assisted transition to a timed field. There was no deployment or verified result. An installed solo request separately stopped at screen recognition (GX-03, 9.367 s, sampled process working sets up to 288.1 MiB). A previous solo victory is separate evidence.
+
+The [Rust observer](../games/strategy/lib.rs) compared two sequences of local aggregates without input. The first excerpt omits ten preceding frames without a boundary. The second uses a different acquisition interval and a revised contrast detector. Neither establishes an independent layout family or a controlled before-and-after comparison.
+
+| Excerpt | Field observations | First estimate after field | First alternatives | First split and reserve | Observer p50 / p95 |
+|---|---:|---:|---:|---|---:|
+| A | 40 (38 estimates) | 2,017 ms | 200 | 45% + 45%, 10% held | 0.425 / 0.586 ms |
+| B | 19 (17 estimates) | 500 ms | 4 | 90%, 10% held | 0.323 / 0.532 ms |
+
+Nearest ranks across all excerpt frames, one offline pass per sequence. Time covers the aggregate observer including route scoring. Capture, extraction, waiting between observations and WPF rendering are excluded. In A the first comparison favored two groups (3,053 versus 3,711 for one). On 29 observations a previously checked split stayed within the score tolerance. In B the only represented sector yielded equal first costs. Geometric cost does not predict stars or prove legal entry. Five earlier observations of a dark surface yielded no contour.
+
+**Reserve decision on the same recordings.** The [conditional planner](../games/strategy/support.rs) changed the opening on one frame in each sequence. On A it increased estimated coverage from 31 to 34 of 48 patches if a group failed, at a typical work cost of 3,683 → 3,853. On B it went from 13 to 20 of 66 at 6,417 → 6,696. Both sides could redirect their own reserve after the same late-contact rule, with an identical deadline per frame. Five unresolved frames produced no proposal. These are relative work units and modeled failures on overlapping observations. Actual damage and win rates were not measured.
+
+The [color controls](../games/strategy/palette.rs) keep one analytic boundary fixed against six flat backgrounds. Tests check clearance, a missing segment and distractors. This controls for tint only. Varied textures, themes and real occlusion remain unqualified. The separate [clock](../games/strategy/timeline.rs) models a 30 s preview and a 180 s action phase. Early deployment starts the latter immediately. A late observation cannot invent remaining preview time. A replay grants no budget.
+
+Reproduce the public controls with `cargo test --locked --test strategy_observer` and the [Studio protocol test](../tasks/Test-StrategyGames.ps1). The source contains no private captures, exercise adapter or observation excerpts. Preview 6 does not include this work.
+
+## Goal and Flow attribution
+
+Run `powershell.exe -NoProfile -STA -File tasks\Test-FlowAttribution.ps1 -Native <path-to-reflexcore.exe>` on an interactive Windows desktop with Python 3 available through `py -3`. The script creates its own form and private goal memory.
+
+On Windows at `f880163`, a first skill replaced the second skill file. The second text box received the replacement's value. Its event handler restored the original bytes. Checking the path after execution could no longer identify which version ran.
+
+The regression checks the second box during substitution and compares both stored route digests with independently computed SHA-256 values. Separate controls refuse an oversized second document and an invalid path before the first effect. A wide tree and a direct path both stop at three enumerated nodes. An exact root path fits in one slot. A complete tree scan establishes one match with enough capacity. This is a correctness test. It makes no claim about execution speed or learning quality.
+
+The candidate wrote `original` to the second field while `replacement` was present on disk. Two of two history digests matched the original definitions. The whole-tree control visited 73 elements. At the three-element limit the walker visited the root and scheduled two children, then stopped without changing the field. The direct path stopped before inspecting a target. All three size refusals and the invalid selector left the first field untouched.
+
+## World State frame evidence
+
+The Windows regression suite uses independent RVF1 bytes and controlled
+clock readings in [rvf1_tests.rs](../src/world/visual/rvf1_tests.rs).
+With these tests against `a2705bf`, five checks failed in the existing Rust
+consumer. It accepted changed geometry after a heartbeat, missed a future
+header when readback was later, admitted out-of-range unsigned identifiers,
+accepted a signal that advanced the sequence and accepted pixels after an
+unsupported capture. These are input-validation failures. The tests do not
+establish that the Windows helper emitted any of those sequences.
+
+Run `cargo test --locked --release --bin reflexcore -- world::visual world::tests`
+for the packet and readback checks. The independent evidence includes cases
+for source replacement, a stale observation, native readback before the
+sample, a different session and a disagreement between the logical and
+rendered state. The [real WGC checks](REFLEXVISION.md#world-state-frame-evidence)
+require owned desktop fixtures. The existing producer timestamp anomaly
+RC-AUD-043 remains open. This change sets no new throughput, recognition or
+driver recovery claim.
+
+## ReflexVision frame delivery
+
+**Recovery check on Windows, December 20.** The [packet test](../tasks/Test-ReflexVisionLifecycle.ps1) reproduced a stalled reset on `6a00ef3` when the helper closed its stream after a device reset. With the receiver in `b92a360`, both reset and geometry exits surfaced as lost capture. A silent geometry wait expired and a healthy reset resumed. A generated 160 × 96 frame was also read back from WPF after two arrivals. A generation change during the observer callback invalidated the frame and the next generation was displayed. This fixture uses scripted packets. The timings below describe the earlier capture experiment.
+
+**Main after Preview 6.** Windows 11 build 26300, Ryzen 5 4600H, 7.37 GiB visible RAM. A non-activating owned 360 × 240 window painted changing colors. The WGC helper requested a 320 px output width and a 60 FPS ceiling. Both schedules used the same updated helper and strict receiver. A used the previous 15 ms background DispatcherTimer at this ceiling. B used [the coalesced dispatcher](../ui/VisionFrameDispatch.cs). The harness checked BGRA, wrote a WPF bitmap and read one center pixel back. It also checked the borrowed pixel after each hold. No game, model or personal window was used.
+
+Each row contains 120 measured frames across three processes after a first-frame warmup. Order was AB, BA, AB. Age is the original capture time to pixel readback, before the optional hold, with pooled nearest-rank percentiles. FPS counts completed callbacks. Skipped sequences include frames superseded before delivery. CPU is producer plus observing host time per measured callback, including painting. Memory is the maximum sampled sum of those two processes, excluding the compositor.
+
+| Schedule and callback | Readback age p50 / p95 ms | FPS | Skipped | CPU ms / frame | Working set / private MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A · no hold | 2.00 / 19.71 | 39.07 | 36 | 14.45 | 139.4 / 100.9 |
+| B · no hold | 1.78 / 9.41 | 42.16 | 24 | 11.72 | 139.4 / 100.6 |
+| A · timed 30 ms hold | 12.58 / 36.46 | 17.50 | 203 | 17.06 | 139.7 / 101.2 |
+| B · timed 30 ms hold | 12.97 / 31.59 | 25.38 | 98 | 13.41 | 139.3 / 100.7 |
+
+The median with a timed hold rose by 0.39 ms. An earlier 30 ms sleep gave unequal callback medians of 32.38 and 41.71 ms. In that run B regressed from 19.48 to 25.22 ms p95. The separate hold comparison above used one relative waitable timer per process, with callback medians of 30.55 and 30.40 ms. No system timer setting changed. These are small, single-host bitmap measurements. They exclude monitor latency and do not establish detector accuracy or game FPS.
+
+**Why the timing boundary matters.** A 25 ms injected consumer held the old reader lock. A 25-sample packet fixture measured p95 publication delay of 45.08 ms before and 13.98 ms after releasing the lock. The old receiver reported zero age for future frames. A strict receiver alone failed on an actual WGC stream. A separate trace saw 165 of 263 headers up to 10.52 ms early. After bounded producer deferral a diagnostic trace observed no early headers in 356 packets, but its slow phase exceeded its five-second harness deadline. That failed session is excluded from throughput estimates. The six paired real capture sessions completed. A simple polling harness still saw ordinary p95 frame age increase from 16.45 to 17.42 ms. The WPF comparison above isolates dispatch with the corrected timestamp handling on both sides.
+
+## 4K UHD media boundary
+
+The [Windows transfer check](../tasks/Test-BrowserMediaRecovery.py) uses a generated RGBA8 PNG with an independent, uniform pixel oracle. It checks refusal at 3841 × 2160 before HTTP, rejects a truncated 3840 × 2160 response and verifies the exact saved bytes and 96 × 54 thumbnail. The [browser fixture](../tasks/Test-ChromeLocalPage.mjs) also exercises 2x responsive sources, portrait JPEG, static WebP, Shelf and a bound conversion. Tests use disposable profiles.
+
+Run [the optional subject test](../tasks/Test-MediaSubjects.ps1) with `-Uhd` to replace one illustration and its duplicate with the same 3840 × 2160 RGBA8 drawing used in Chrome. It measures the native processes separately from WPF and reports working set and sampled private bytes. Sampling may miss short peaks. Keep the original small drawing and held-out photograph results separate. These checks cover resource admission and delivery. They do not measure semantic accuracy on a new collection of 4K photographs.
+
+## Media Hunter subject ranking
+
+The [drawing set](../tasks/MediaSubjectFixtures.mjs) contains 12 generated images with neutral filenames and one description per image in each language. An independent Windows ML CPU comparison on a Ryzen 5 4600H with 7.37 GiB of visible memory used the same images and scored each text against all 12 by cosine similarity. These are top-one counts out of 12 per language, before Studio integration.
+
+| Quantized encoder pair | English | Russian | Ukrainian | Polish |
+|---|---:|---:|---:|---:|
+| TinyCLIP ViT-8M-16 / Text-3M | 9 | 2 | 3 | 3 |
+| CLIP ViT-B/32 with original text | 12 | 2 | 1 | 2 |
+| Same image vectors with multilingual text | 12 | 11 | 11 | 8 |
+
+The smaller pair evaluated an image in 17.45 ms median and 20.69 ms p95. The B/32 image graph took 33.34 and 40.28 ms. These nearest-rank samples include the first evaluation after session creation and exclude model loading, decoding, Studio and verification. The multilingual text probe took 5.56 and 7.00 ms over 48 inputs, before the final dense projection. The higher retrieval counts motivated the [pinned multilingual pair](CHROME-LOCAL-PAGE.md#find-saved-images-by-subject). Thresholds were explored on the drawings, so this is calibration evidence only.
+
+Run `powershell.exe -NoProfile -STA -File tasks/Test-MediaSubjects.ps1 -RuntimeRoot <protected-main-root> -ModelSource <verified-model-folder>` on Windows with Node 24. The isolated test uses a loopback source, independently checks every file, rejects replacement under the same name and checks UI cancellation, selection changes, explicit Shelf confirmation and cache clearing. The optional `-Photographs` directory must contain the eight original [scikit-image 0.24.0 samples](https://github.com/scikit-image/scikit-image/tree/v0.24.0/skimage/data) named and SHA-256 pinned in [the test source](../tasks/Test-MediaSubjects.mjs). No network download is part of the test.
+
+Report the 32 photo queries separately. Keep the 0.27 cutoff fixed, including misses and extra matches. Measure the first eight-image encoding separately from subsequent requests that reuse vectors. Each search starts a fresh process. The timer includes model verification, loading and fresh file checks. CPU time is summed across threads. Working set and private bytes are sampled every 20 ms while the process runs. The Studio test clears the isolated vector cache before measuring one uncached ranking, generating its preview and observing the result control.
+
+The first protected build of #186 failed local acceptance. The worker faulted in the second Windows ML model load with an access violation in an unloaded module. No ranking latency or accuracy is attributed to that run. Require a verified preview with one freshly encoded image and zero cache hits before accepting a new build.
+
+### Held-out photographs on Windows
+
+The corrected #187 main build used eight separate public photographs with neutral names and the fixed descriptions in the test source. Each of the 32 queries had one expected image and seven alternatives. The cutoff of 0.27 was picked on the drawings before these measurements. The same processor and Windows ML CPU backend were used. All 21 fixture downloads were checked independently.
+
+| Language | First of eight | Within first three | Expected image above cutoff | Other images above cutoff |
+|---|---:|---:|---:|---:|
+| English | 7/8 | 8/8 | 5/8 | 0 |
+| Russian | 7/8 | 8/8 | 5/8 | 0 |
+| Ukrainian | 7/8 | 8/8 | 4/8 | 0 |
+| Polish | 7/8 | 8/8 | 2/8 | 0 |
+
+The grass photo outranked the brick texture for all four brick descriptions. Balanced returned an empty list for 16 of 32 queries. Replaying the same scores at 0.24 would have retained 23 expected images and seven extra images. This trade-off motivated a separate, optional review of the closest results. A below-minimum suggestion still counts as a miss. These are eight photos with related translations, too few for a general accuracy claim.
+
+The first eight-image photo batch took 1,640.5 ms wall time with 3,609 ms of CPU time. In the next 31 requests, cached image vectors reduced the work but each fresh process still verified the models and loaded the text encoder. Wall time was 701.39 ms median and 723.81 ms p95. Native p95 was 670 ms. The sampled peak working set at p95 was 281 MiB and sampled peak private memory was 355 MiB. The Studio drawing test took 1,970 ms from the button to a verified uncached preview in one observation. The timing excludes original downloads and user review. No GPU measurements or neural updates were made.
+
+## PNG publication and queue
+
+Run `py -3 -B tasks/Test-BrowserMediaRecovery.py --exe target/release/reflexcore.exe` on Windows. Use only its generated folder and local HTTP origin. Count actual requests and independently read output identity and bytes, including cancellation, forced exit, duplicate, conflict, pause and fresh-process resume. The Rust test `verify_exact_publication_only_after_owner_loss` terminates a child on either side of the final rename and tests replacement with identical bytes, changed bytes, a switched directory, repeated recovery and corrupted state. These checks do not measure public network speed or guarantee power-loss recovery. Run the existing isolated Chrome witness separately for the paired Studio controls.
+
+## One-page collection
+
+The isolated Chrome `--studio` witness checks default refusal, enables an owned rule through the native interface, closes the popup and adds a narrow PNG and a matching PNG to the page. Verify the actual output bytes, one independent Rust HTTP request and no second publication across a repeated observation and explicit watch restart. Disable the rule and verify refusal. This covers one generated origin. Interactive setup, broad site support and unattended restart across multiple tabs have different acceptance boundaries.
+
+## Browser window inventory
+
+Run `node tasks/Test-ChromeLocalPage.mjs --inventory` on a Windows machine with an isolated Chrome fixture. Sample 10, 40 and 80 real tabs including lightweight blank tabs. Verify the window membership independently before and after each series. Record the first observation separately, then the median and nearest-rank p95 of 21 popup-to-worker requests. This measures the tab API and extension messaging. It excludes user approval, WPF startup, Native Messaging, media scanning, fixture preparation and CDP overhead. The first call at each scale does not guarantee a cold worker. Use `--studio` separately to test the signed end-to-end exchange.
+
+## Agent Explorer selection
+
+An interactive Windows fixture indexed one generated text file and kept a
+same-name decoy in another folder. After an explicit request, native Shell
+selection readback and a separate Shell Automation witness both confirmed
+the exact file. A second request recognized the existing verified selection.
+The fixture closed the new Explorer window and verified unchanged source and
+index hashes. The noninteractive Agent fixture independently refused a
+mismatched path and volume, equal-bytes replacement, and an obsolete
+generation. This is a functional check of the exercised Explorer
+configuration. It is not a timing or general Windows Shell compatibility
+benchmark. [Interactive fixture](../tasks/Test-ExplorerSelection.py).
+
+See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected results and reproduction links.
+
+## File Intelligence isolated Studio and real NTFS comparison
+
+A read-only test host used the canonical WPF assembly, a separate local
+profile, and a sealed FIDX generation. It navigated to File Intelligence,
+displayed the expected exact-name row before the final count, accepted the
+terminal result, and displayed an empty later search. The host supplied the
+scope list from the native receipt and deliberately held terminal delivery
+until the row was realized. UI timing from that barrier is a diagnostic
+observation. The final WPF trial used 733 indexed project entries. Source
+digests matched before and after the test.
+
+The direct Windows comparison uses a pinned public Git tree and 125 locked
+Cargo packages materialized as regular files on NTFS. The larger tree
+contains four independent materializations of the same bytes. This keeps
+the content and name mix stable while varying scale. The SQLite runtime
+is the canonical v144 binary and FIDX is the v168 bounded-scan experiment.
+Both read the same physical tree. Their ordered search rows and exact
+counts matched for all measured workloads. The fixture independently
+checked coverage, filter membership, metadata and source preservation.
+Both engines excluded the same SDK credential-named subtrees. The small
+benchmark completed its native query pairs before an initial WPF test
+timed out on an outdated automation label. The corrected visual check
+ran separately.
+
+Windows 11 build 26300, Ryzen 5 4600H, 8 GiB installed RAM. Twelve warm
+pairs on the single corpus and 21 on the quadruple corpus followed one
+discarded warm-up per workload. The table shows nearest-rank p95 for the
+quadruple corpus. Timings include request/reply transport. The cache stayed
+warm and cold exact refers to a fresh process, including full FIDX
+validation. Each index build is a single observation, measured separately
+from search.
+
+| Search on the quadruple corpus | Exact matches | SQLite first page / terminal | FIDX first page / terminal |
+| --- | ---: | ---: | ---: |
+| Warm exact filename | 508 | 6.84 / 9.04 ms | 1.45 / 2.03 ms |
+| Fresh-process exact filename | 508 | 39.54 / 41.33 ms | 39.91 / 40.36 ms |
+| Warm common substring | 5,716 | 9.32 / 17.55 ms | 1.54 / 3.84 ms |
+| Warm rare substring | 4 | 12.05 / 17.76 ms | 1.83 / 1.96 ms |
+| Warm no match | 0 | 11.80 / 17.13 ms | 1.57 / 1.72 ms |
+| Warm extension and size ranking | 24,912 | 7.62 / 35.02 ms | 2.72 / 3.84 ms |
+
+| Corpus | Indexed files / entries | SQLite build / FIDX build | SQLite disk / FIDX disk |
+| --- | ---: | ---: | ---: |
+| Single | 9,028 / 11,072 | 454 / 296 ms | 2.24 / 1.76 MiB |
+| Quadruple | 36,112 / 44,291 | 1796 / 1275 ms | 9.03 / 7.16 MiB |
+
+| Quadruple-corpus memory, SQLite / FIDX | Warm common | Fresh-process exact |
+| --- | ---: | ---: |
+| Median current working set | 9.20 / 13.02 MiB | 8.84 / 12.67 MiB |
+| Maximum lifetime peak working set | 10.98 / 13.32 MiB | 9.25 / 12.93 MiB |
+| Median private commit | 2.21 / 1.66 MiB | 1.66 / 1.09 MiB |
+
+The disk measurement covers allocated SQLite files and the allocated
+FIDX snapshot before search. The FIDX scope manifest is additional.
+Working set includes resident mapped pages. Private commit measures
+process-owned committed memory separately.
+
+Run [Measure-FidxRealComparison.py](../tasks/Measure-FidxRealComparison.py)
+with the two pinned executable hashes, the frozen Git revision, and
+the matching local Cargo archive cache. Use
+one or four copies and optionally add the pinned Studio assembly for
+a single-copy WPF check. Use the project-only profile to reproduce the
+733-entry UI test. [Raw timing, CPU, page faults and memory samples](benchmarks/fidx-studio-real-ntfs-windows.json).
+
+This qualification covers snapshot search and the displayed read-only
+Studio results. Migration, the production Studio transport, live scope
+management, cancellation and safe scope removal remain cutover gates.
+The larger corpus is still below the FIDX experimental scan ceiling.
+
+## File Intelligence refresh of affected NTFS directories
+
+The experimental FIDX monitor opts in through the existing monitor command.
+A new watcher still seals a full baseline. The same armed handle can then
+serve one follow-up when every queued event refers to a known regular file
+with a stable identity. The follow-up re-enumerates the direct parent
+directories, verifies their identities and unchanged membership, and
+rechecks link evidence. It copies other rows from the sealed predecessor
+and clears their singleton-link flags. The writer still serializes and
+checksums a full generation.
+
+Loss or an unbounded notification drain uses a full traversal. Changes in
+directory topology, ambiguous or multiply linked identities and previously
+partial coverage do the same. A fresh worker has no continuity across
+restart. A notification arriving at the publication barrier refuses that
+stage. The worker can make one full retry with a new watcher and a new
+owner permit. Stop revokes publication. A real Windows fixture independently
+verified a nested-file edit, directory move, same-name replacement, hard
+links, prior pair preservation on late edit, owner loss, and Stop. A bounded
+batch test exercised explicit lost notifications. Windows directory events
+cover the watched tree and give no evidence for activity through an
+unobserved external alias.
+
+The same pinned project and dependency NTFS copies were tested on the
+physical Windows laptop described below. Each corpus retained 12 measured
+pairs after two warmup pairs. The new monitor runs first because it owns the
+original file edit. The previous binary then refreshes the same source
+in a fresh process. Both final generations must match by path, identity
+and observed metadata, with singleton bits checked independently against
+each arm's actual observation scope. Staging and independent readback are
+outside the intervals. Filesystem caches stay warm, and the fixed order
+and differing process lifetimes remain potential confounders.
+
+| Median by arm, prior full / new live | Complete project | Expanded project, partial coverage |
+| --- | ---: | ---: |
+| Collection (ms) | 43.0 / 1.0 | 684.5 / 688.5 |
+| Worker response (ms) | 91.356 / 58.538 | 755.063 / 764.589 |
+| Working set at publication barrier (MiB) | 6.07 / 6.37 | 9.51 / 9.77 |
+| Private commit at publication barrier (MiB) | 2.57 / 2.60 | 5.67 / 5.83 |
+| Lifetime peak working set (MiB) | 6.49 / 6.46 | 10.42 / 10.71 |
+
+The prior worker time starts at launch after the edit. The new live time
+starts at the external edit and ends at the receipt. The collection stage
+for the directory path includes parent reads and assembly of reused rows.
+The live lifetime memory peak includes the initial full scan. Resident
+working set and private commit at the owner barrier are paired separately.
+Observed maxima and original samples are retained by the benchmark.
+
+The complete project revisited 8 direct files in 1 directory. The prior full traversal visited 670 files in 64 directories. The expanded profile continued to re-enumerate 9028 files in 2045 directories because the three expected SDK exclusions make the predecessor partial. The clean summaries include 12 and 12 pairs respectively. Retries stay visible in the raw samples.
+
+[Raw Windows samples, hardware, corpus identities and binary digests](benchmarks/fidx-affected-directories-windows.json).
+
+To repeat, use the candidate and prior binary and frozen corpus revision
+from the machine-readable results. Both private test roots are disposable.
+
+~~~powershell
+python -B tasks/Test-FidxDirectoryRefresh.py $candidate --sha256 $candidateDigest
+python -B tasks/Test-FidxDirectoryRefresh.py $candidate --sha256 $candidateDigest --baseline $previous --baseline-sha256 $previousDigest --repository . --revision $revision --profile project --pairs 12
+python -B tasks/Test-FidxDirectoryRefresh.py $candidate --sha256 $candidateDigest --baseline $previous --baseline-sha256 $previousDigest --repository . --revision $revision --profile project-deps --pairs 12
+~~~
+
+## File Intelligence refresh after one real NTFS file edit
+
+The v166 experimental FIDX worker refreshed two frozen real source trees on
+the same physical Windows NTFS laptop as the prior directory-handle study.
+Each measured pair began with two independently sealed equivalent
+predecessors. The fixture owner appended a marker to its owned copy of
+README.md, preserved the file identity and made its write time distinct.
+An armed native watcher reported the edit. The original observation remained
+selected until an explicit refresh. Twelve measured pairs per corpus
+alternated the order of metadata-only and single-link refreshes, after
+two excluded warmup pairs.
+
+| Median by arm, metadata only / with link witnesses | Project, 670 files | Project + dependencies, 9,028 indexed files |
+| --- | ---: | ---: |
+| Refresh wall time (ms) | 64.197 / 105.981 | 314.816 / 819.962 |
+| Native traversal (ms) | 10.0 / 46.5 | 246.5 / 751.5 |
+| Process CPU time (ms) | 31.250 / 78.125 | 281.250 / 789.062 |
+| Peak working set (MiB) | 6.42 / 6.42 | 10.36 / 10.38 |
+| Private commit at publication barrier (MiB) | 2.57 / 2.58 | 5.67 / 5.68 |
+| Predecessor and stage at barrier (KiB) | 236 / 236 | 4220 / 4220 |
+| Final generation allocated size (KiB) | 108 / 108 | 1804 / 1804 |
+| Independent snapshot verification and reopen (ms) | 55.529 / 54.877 | 271.442 / 283.588 |
+
+Wall time covers worker launch to exit, including the owner publication
+handshake. Native traversal and CPU are separate. The independent
+verification interval starts after the worker finishes and includes full
+snapshot readback, the predecessor digest and a fresh native read of the
+active pair. Source staging, edit, watcher observation and complete input
+hash checks sit outside these measures. Windows filesystem caches remain
+intact. The allocation sample contains the previous committed snapshot and
+the staged snapshot when both coexist. It excludes other stores, control
+files and unobserved allocation peaks.
+
+Both modes revisited the full indexed tree: 670 files in 64 directories
+and 9,028 files in 2,045 directories, including the root. The larger fixture
+reported partial coverage for the same three excluded SDK directories.
+Traversal counters measure file and directory observations. They do not
+count Windows metadata calls. Source inspection confirms the opted-in
+link path performs a per-file attribute probe for eligible identified files.
+The writer encodes the complete successor and re-reads its body to seal
+the checksum. A one-file edit therefore still pays whole-scope refresh
+costs. This is the baseline for a future bounded refresh.
+
+Each accepted pair independently checked the exact path set, coverage,
+file ID, singleton flags and the edited size and write time. Other paths
+kept their observed metadata, the previous snapshot's bytes and identity
+remained intact, and a fresh process reopened both generations. Source
+bytes and identity were read back again before fixture cleanup. Separate
+Freshness and Lifecycle runs with the same executable verified rejection
+of a late change before publication, survival of the previous committed
+pair, recovery, and stale state after owner loss.
+
+The pilot passed separately. All formal pairs on both materialized trees completed and were retained.
+
+[Machine-readable timings, process memory, allocations and all 24 measured pairs](benchmarks/fidx-one-file-refresh-windows.json).
+
+To repeat, use the exact corpus revision and build the standalone FIDX
+binary from the source commit recorded in the results. The expanded
+profile uses existing pinned Cargo archives. The Windows workflow runs
+a two-pair correctness check on the project tree.
+
+~~~powershell
+python -B tasks/Measure-FidxSparseNtfs.py $candidate --sha256 $candidateDigest --repository . --revision $revision --profile project --pairs 12
+python -B tasks/Measure-FidxSparseNtfs.py $candidate --sha256 $candidateDigest --repository . --revision $revision --profile project-deps --pairs 12
+~~~
+
+## File Intelligence borrowed directory handles
+
+The standalone FIDX link scan opens each leaf relative to the directory
+handle that produced its NTFS record. This removes repeated ancestor opens
+per file. The attribute-only open accepts one screened name and disallows
+reparse traversal. It verifies the volume and file ID before accepting a
+single-link witness. A missing witness leaves an inferred move uncertain.
+Text content reads and Studio SQLite behavior are separate paths.
+
+A Windows test interposes a same-byte, different-ID file between enumeration
+and the leaf open. The old row keeps its original ID and loses its singleton
+witness. Comparing two fully validated snapshots gives an uncertain result
+and zero confirmed moves. A new observation of the replacement succeeds.
+A two-link control stays unproved. Renaming the enumerated parent fails
+while its handle is open and succeeds once closed. Separate Windows Changes
+and Freshness fixtures exercise the managed CLI and coverage rules.
+
+This follow-up used the same two real corpora and physical Windows NTFS
+laptop described below. Each corpus has 18 measured groups in all six
+balanced arm orders and three excluded warmup groups. A runs candidate
+metadata-only mode. B uses the v165 single-link scan. C uses the candidate
+single-link scan. All three start from equivalent v5 predecessors written by
+the baseline binary and use the same watcher and publication barrier.
+First-time staging is outside the measurement. Windows filesystem caches
+were left intact and background OS activity was uncontrolled.
+
+| Median by arm, A / B / C | Project, 670 files | Project + dependencies, 9,028 indexed files |
+| --- | ---: | ---: |
+| Process wall time (ms) | 58.361 / 140.058 / 91.319 | 335.225 / 2,686.464 / 1,010.072 |
+| Native traversal (ms) | 9 / 92 / 43 | 258 / 2,616 / 931 |
+| Process CPU time (ms) | 31.250 / 109.375 / 78.125 | 296.875 / 2,640.625 / 968.750 |
+| Peak working set (MiB) | 6.48 / 6.52 / 6.49 | 10.41 / 10.47 / 10.42 |
+| Private commit at publication barrier (MiB) | 2.58 / 2.58 / 2.59 | 5.69 / 5.72 / 5.67 |
+| Allocated snapshot size (KiB) | 108 / 108 / 108 | 1,804 / 1,804 / 1,804 |
+
+The paired median wall-time savings were 47.666 ms and 1,667.582 ms.
+In the larger profile, the median paired change was −50 KiB for peak
+working set and −42 KiB for private commit at the barrier. Working-set
+deltas varied in both directions. The three policy-skipped SDK subtrees
+account for four of the original 9,032 files. Every accepted group checked
+the exact eligible path set, coverage, snapshot checksum, normalized
+metadata and each single-link flag against Windows link counts. Both
+fixtures were verified unchanged and retired.
+
+Two earlier attempts on the larger profile were excluded. The first
+stopped at a normalized snapshot mismatch after seven complete groups.
+The second refused one metadata-only publication during warmup. The complete
+repeat held the same validation gates. The original causes remain
+unresolved. Medians and observed ranges describe this workload. Peak working
+set includes mapped pages and private commit is sampled at the publication
+barrier.
+
+[The 36 measured groups, ranges and exact binary digests](benchmarks/fidx-borrowed-directory-windows.json).
+
+To repeat, build the candidate and baseline from the recorded source
+commits. Use the same corpus revision and add the baseline executable
+and digest to the commands below. Set the candidate and baseline paths
+and compute their SHA-256 values before running.
+
+~~~powershell
+python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $candidateDigest --baseline $baseline --baseline-sha256 $baselineDigest --repository . --revision $revision --profile project --pairs 18
+python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $candidateDigest --baseline $baseline --baseline-sha256 $baselineDigest --repository . --revision $revision --profile project-deps --pairs 18
+~~~
+
+## File Intelligence real NTFS link witness cost
+
+The standalone FIDX executable from protected main
+`3545340d9b416f9e8f47b6d34e90dbf7882ef6d8` was measured on a physical Windows
+laptop with a Ryzen 5 4600H, six cores, twelve logical processors, and
+8 GiB installed RAM (7.37 GiB visible). The machine ran Windows 11 Pro
+build 26300. The owned fixture and its snapshots lived on the same local
+NVMe NTFS volume with 4,096-byte allocation units.
+
+The first corpus used **670 actual tracked ReflexCore files**, totaling
+52,953,266 logical bytes. The second added **125 pinned Cargo registry
+archives** to the same project content, for **9,032 real files** and
+278,633,198 bytes. Staging verified the project bytes against their Git
+blob IDs and the existing archive bytes against the exact lockfile
+checksums. Source IDs and timestamps were assigned by NTFS when the
+test copies were materialized. Both arms used the same staged root within
+each corpus.
+
+### Results on the laptop
+
+Each corpus contributes 16 measured pairs with balanced AB/BA ordering,
+after two excluded warmup pairs. Both modes opened a fresh worker, used
+the same watcher and publication challenge, and advanced an equivalent
+independently sealed v5 predecessor. A used `resume`, which records
+ordinary metadata. B used `advance-changes`, which also probes
+identity-bound single-link evidence. Windows filesystem caches were left
+intact after materialization and source readback. The run did not attempt
+to reproduce a cold filesystem cache or isolate background OS load.
+
+| Measurement, median | Project A → B, 670 files | Project + dependencies A → B, 9,028 indexed files |
+| --- | ---: | ---: |
+| Native traversal | 9.0 → 92.0 ms | 225.0 → 2,340.5 ms |
+| Process wall time | 57.264 → 139.125 ms | 301.498 → 2,424.084 ms |
+| Process CPU time | 31.25 → 109.375 ms | 265.625 → 2,375.0 ms |
+| Peak process working set | 6.50 → 6.51 MiB | 10.42 → 10.49 MiB |
+| Private commit at the staged barrier | 2.58 → 2.59 MiB | 5.69 → 5.72 MiB |
+| NTFS allocation of the published snapshot | 108 → 108 KiB | 1,804 → 1,804 KiB |
+
+The median paired wall-time cost was **81.819 ms** on the project
+(range 78.628–89.304 ms) and **2,118.407 ms** on the expanded tree (range
+2,077.054–2,172.288 ms). Median paired peak working-set changes were
+8 and 66 KiB respectively, with deltas on both sides of zero. Native
+traversal includes file-link probes. Process wall time also includes
+startup, predecessor validation, staging, the owner checkpoint and
+publication. Working set includes mapped file pages. Private commit was
+sampled while the stage was open. The 16 pairs support medians and
+observed ranges. The raw samples contain per-run times and memory
+counters.
+
+### Correctness and repeatability
+
+Independent path and size readback matched every expected indexed entry
+and found identical normalized metadata in both modes. Normalization
+removed only the new single-link flag from the sealed row payload.
+The benchmark separately checked scope, root identity, predecessor and
+successor generation, and full snapshot SHA-256. Independent NTFS link
+counts confirmed positive witnesses for all 670 and 9,028 eligible
+singletons in the measured corpora. The archives contained only
+single-link files after materialization. The separate What changed
+fixture exercises ambiguous aliases.
+
+The expanded corpus has three public Windows SDK directories named
+`Credentials`. The normal source safety rule omitted those subtrees,
+including four files and four directories. The independent oracle named
+the three exact paths and verified that every other path was represented.
+Both modes reported partial coverage with three skipped roots. The
+project-only corpus had complete coverage. Both owned test copies were
+checked unchanged and removed.
+
+The added cost concentrates in traversal and CPU. The measured snapshot
+allocation is equal. The optional scan captures one extra property of
+each live file through attribute handles and path-component validation.
+It is an explicit input to What changed. These measurements do not
+establish costs on other hardware, user home folders, or searches in
+the Studio SQLite backend.
+
+[Machine-readable hardware, corpus identities and individual pairs](benchmarks/fidx-real-ntfs-windows.json).
+
+Run from a Windows NTFS checkout with Python 3.12 or later and the
+Rust Windows toolchain:
+
+```powershell
+cargo build --release --locked --manifest-path experiments/file-intelligence-native/Cargo.toml --target-dir target/fidx-timing
+$candidate = (Resolve-Path 'target/fidx-timing/release/reflex-file-index-native.exe').Path
+$digest = (Get-FileHash -LiteralPath $candidate).Hash
+$revision = '3545340d9b416f9e8f47b6d34e90dbf7882ef6d8'
+python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $digest --repository . --revision $revision --profile project --pairs 16
+python -B tasks/Measure-FidxRealNtfs.py $candidate --sha256 $digest --repository . --revision $revision --profile project-deps --pairs 16
+```
+
+The runner disables Git line-ending conversion when reading the project archive and still requires byte-for-byte Git blob identity.
+
+The dependency profile reads the exact pinned archives from the existing
+Cargo registry cache. Pass `--crate-cache` with the absolute cache
+directory when the default crates.io cache layout differs. The benchmark
+opens an isolated profile, writes its receipt under the owned fixture
+evidence directory and removes the materialized corpus. Hosted Windows CI
+runs a two-pair project smoke check without timing thresholds.
+
+## Experimental FIDX comparison of two observations
+
+A standard-user Windows NTFS run compared two sealed managed observations.
+Independent file IDs, link counts and source digests established one added
+path, one absent path, two observed moves, three metadata changes, and seven
+uncertain rows. One file with unchanged bytes and write time was replaced at
+the same path. A file with an alias outside the indexed root had one visible
+name in each observation and remained uncertain. A change to the original
+creation time also prevented a confident move.
+
+A legacy successor preserved unknown link evidence. A separate limited
+pair omitted an owned subtree whose files still existed behind a junction.
+Neither pair emitted a confident move or missing row for those controls.
+Five three-row pages reproduced all 14 details with exact totals. Stale
+generation requests and invalid limits refused. Early owner EOF returned
+no page. Source and committed file identities and digests remained intact.
+
+Three fresh comparison processes returned the first page in 29.23–30.39 ms.
+The measured peak working set was 6.14 MiB. This small generated scope
+measures launch, full validation and exact totals before the first page.
+It establishes no tail latency, full-scope scale, or cost of gathering
+single-link evidence on a large drive.
+
+## Experimental FIDX Pause, Stop, and Stale lifecycle
+
+An owned Windows NTFS run reopened the same scope from separate processes.
+Pause and Stop remained visible after the existing worker exited and while
+external source files changed. Terminating the exact monitoring process
+left an enabled scope Stale. An idle legacy watcher sample did not clear
+it. Explicit monitored Resume re-armed the native watcher and committed a
+verified replacement snapshot containing changes made without a listener.
+A delivered native event made the running scope Stale, preserving the
+committed snapshot. A competing worker and a late publication after Stop
+were refused.
+
+In three primary runs each observed generation held two to five files.
+Pause to worker exit took 163–185 ms and Stop to worker exit took 48–61 ms
+for live idle watchers. Resume samples took 59–84 ms from launch
+through scan and publication to the first reply. In a separate quiet-window
+run the owned observer expired 30.10 seconds after invocation. A fresh
+status process reported Stale with `watch_expired`, and explicit Resume
+verified a file created after expiry. These small fixtures establish no
+latency distribution for large scopes or staged cancellation.
+
+Source replacement, a multiply linked control file and an incomplete
+journal record refused safely. Independent readback checked all six sealed
+generations in the primary runs, with unchanged source files in every run.
+
+The automated fixture tests real missed changes while a listener is
+absent and one real delivered event. Native buffer overflow, sustained
+background resource use, interrupted physical writes, and multi-session
+monitoring remain unqualified. The shipped SQLite backend is untouched.
+
+## Experimental FIDX notification sampling and explicit resume
+
+One standard-user Windows NTFS run used a generated scope with two to four
+files. An external create after watcher readiness produced a real native
+notification. An idle sample following an unwatched edit returned
+`no_hint_observed`. The previous committed rows remained readable. Explicit
+resume then captured the missed rename, removal and size change. After
+terminating an owned watcher, another resume captured a file created in
+the unwatched interval.
+
+A second native observer verified an external edit at the publication
+barrier. The writer refused the staged snapshot and preserved the committed
+pair. A clean retry published, and a competing writer for the superseded
+generation refused. Replacing the source directory at the same path made
+watch sampling unavailable and blocked resume. The harness independently
+compared row names and sizes, checked source identity and digests, and
+removed the fixture.
+
+Four successful resume process runs took 43.42–48.04 ms including startup,
+enumeration, synchronization, publication, and exit. Peak working set was
+about 5.26 MiB for those runs. The live-create observer took 39.16 ms from
+invocation to exit. These single fixture measurements do not establish a
+latency distribution or large-scope resource cost.
+
+The native tests inject a notification loss or error to verify fail-closed
+publication. This Windows run did not induce a native buffer overflow. The
+final notification sample precedes the rename and does not provide an atomic
+filesystem snapshot. Persistent Pause and Stop, unattended monitoring and
+Studio integration remain pending. The installed backend remains SQLite.
+
+## Experimental FIDX managed generation qualification
+
+A Windows NTFS fixture initialized an empty private scope and started two
+independent writers at the synchronized publication barrier. One completed
+the committed rename. The competing writer refused the changed generation.
+An earlier bootstrap writer also refused after the scope advanced and
+retention made its original target name vacant. Owner EOF and process
+termination before rename preserved the previous pair. Closing the stdout
+read endpoint before allowing a valid rename produced exit code 1. A new
+active process still opened generations 3 and 2 from disk.
+
+Retention deferred an older mapped generation and removed it only after
+the reader closed. A checksum-corrupt newest file refused active selection
+and left the previous known pair intact. A misnamed file, a copied scope,
+an individually valid but unmanaged FIDX file and a stale retention request
+also refused. The eighth committed generation blocked another publication
+until explicit retirement reclaimed space. Owner fixtures confirmed that
+staged and unrelated files were left untouched by maintenance and source
+observations were unchanged.
+
+The four one-process active readbacks on the tiny owned fixture took
+29.57–37.13 ms from invocation to reply and exit. The two competing prepared
+stages occupied 496 bytes each according to Windows allocation information.
+These small-file observations exclude the scope directory and filesystem
+bookkeeping. They do not measure write throughput, live monitoring or
+holding many concurrent stages. Both fixture roots and compile scratch were
+removed. The installed backend remains SQLite.
+
+## Experimental FIDX direct NTFS publication
+
+The standalone Windows binary reuses the native Win32 traversal and passes
+typed metadata to the FIDX writer. Its private test profile remained empty.
+The reference SQL scanner ran independently in a disposable fixture for order,
+row and coverage comparison. On 2,048 generated files plus control entries,
+the three committed generations contained 2,062, 2,063 and 2,063 rows with
+complete, complete and partial coverage. Launch through authorized publication
+and exit took 55.5, 54.9 and 50.2 ms in one run each. Native process lifetime
+peak working sets were 5.67, 5.73 and 6.03 MiB. Each final snapshot allocated
+260 KiB. The largest staged file in the three sampled commit barriers
+allocated 296 KiB. These are isolated writer observations and do not estimate
+latency or resource use at the collection cap or a full drive.
+
+Exact Windows readback verified Unicode, ordered rows, hard-link identities,
+source preservation, root replacement refusal, and retention of the prior pair
+after owner EOF or an invalid early acknowledgment. The original buffered
+acknowledgment reproduced unintended publication and was preserved; the new
+challenge is issued after sync. A Cyrillic file selected from the direct
+snapshot returned independently verified SHA-256, keyword counts and a date
+cutoff. No semantic embedding, background content indexing or production
+cutover is qualified. The existing SQLite native fixtures also passed Live
+Index and scope maintenance with the shared traversal.
+
+
+## Experimental FIDX v4 observation binding
+
+Two completed scans of the same disposable Windows NTFS root supplied their
+generation-bound UTC observation times. The experimental writer sealed those
+times with the existing whole-file checksum. A new process reopened the chosen
+pair and reported both coverages. Untimed legacy generations, missing and
+incompatible baselines, partial coverage and corrupted time fields were
+exercised separately. This fixture measures the stored observation contract.
+A row-level difference and installed Studio behavior remain separate gates.
+
+A matched search regression repeated the existing protocol with 100,000
+synthetic records, 21 warm samples per case and three cold-process samples for
+selected cases with the normal OS file cache. All 14 workload outputs matched
+the shipped SQLite reference and the previous FIDX build on the legacy
+search format. FIDX warm first-page p95 for the previous and candidate build
+was 0.225/0.252 ms for exact, 0.954/1.006 ms for common substring, 2.531/2.290 ms
+for a miss, 1.369/1.647 ms for narrow filters and 3.604/3.282 ms for broad
+ranking. Common-substring lifetime peak working-set p95 was 13.67/14.01 MiB.
+Narrow-filter terminal p95 moved from 1.779 to 2.200 ms. These measurements
+report observed variation on the tested host and do not establish an overall
+speedup, v4 pair scaling or readiness for a production cutover.
+
+
+## Experimental FIDX v3 selected text content
+
+A real standard-user Windows scan produced a bound FIDX v3 snapshot of an
+owned NTFS folder. Six explicitly selected UTF-8 TXT/Markdown files yielded
+four matches for two Cyrillic whole words. A file with just one of the
+requested words did not match. Independent digest and count witnesses
+verified two byte-identical copies, and the optional modification cutoff
+excluded the older match. The local one-shot request took 34.81 ms including
+process start and full snapshot validation. This is one small fixture sample.
+
+Incorrect scope, generation, missing or repeated IDs, repeated keywords,
+invalid UTF-8, control bytes, unsupported extensions and oversized input
+were refused without partial output. The tests independently replaced a file
+while preserving its original size and modification time, and redirected a
+parent to the original file through a junction. Both reads were refused.
+Corruption outside the selected result failed the full snapshot checksum.
+The fixture source witnesses and original snapshot remained intact and the
+owned fixture was removed. The prior source-bound refresh witness passed
+again on the same candidate, including version 2 parity.
+
+Run `py -B tasks/Test-FidxContent.py <candidate.exe> <exact-v144-reflexcore.exe> --sha256 <digest>`.
+
+## Experimental FIDX v3 refresh with two real NTFS scans
+
+The qualified v144 scanner read a generated NTFS tree twice. A single
+read-only SQLite transaction exported each generation's volume, root file
+ID, coverage and ordered rows. On the exact v153 executable, the first
+export built a source-bound snapshot and the second refreshed it. All 2,487
+and 2,488 ordered rows agreed with the SQLite reference. Independent Windows
+enumeration checked paths, counts and metadata. The second scan observed a
+move with retained identity, new identity at the old name, deletion, creation
+and a change from 3 to 30 bytes. Both generations reported partial coverage
+because the scanner skipped the owned junction.
+
+One normal scan and write were timed for each generation on the same machine.
+Scan wall time includes process startup and exit. The scanner's own measured
+operation was 34 and 30 ms. Writer wall time includes process startup, replay
+of a frozen export, sync and exit. Generation 2 also validates generation 1.
+
+- Generation 1: scan 383.83 ms, export 35.68 ms, FIDX write 91.67 ms.
+  Scanner and writer lifetime peak working sets were 9.83 and 4.63 MiB.
+- Generation 2: scan 93.95 ms, export 19.53 ms, FIDX refresh 42.67 ms.
+  Scanner and writer lifetime peak working sets were 9.79 and 4.96 MiB.
+- Each snapshot used 324 KiB of allocation. The largest observed generation 2
+  coexistence sample (both snapshots, the frozen export and isolated SQLite
+  files) was 1.44 MiB. One allocation sample was unavailable during the write.
+  Writer sampled private commit was 1.96 and 1.97 MiB.
+- Seven paired, warmed exact-name requests per generation gave FIDX median
+  first page and terminal times of 0.18/0.30 and 0.21/0.32 ms. SQLite measured
+  5.13/6.46 and 4.94/6.61 ms. FIDX current working set was about 4.51 MiB.
+
+A separate refresh held EOF after feeding generation 2. An existing reader
+served generation 1 while the exact writer and stage were live, then served
+it again after publication and refused a generation 2 request on that reader.
+At the held boundary the reader and writer working sets were 4.51 and
+4.96 MiB, measured separately. The held and normal writes produced identical
+generation 2 bytes. The entire previous file retained its identity and
+digest. Bit-flipped bytes outside the exact result caused a checksum refusal
+before any response. Test files and both snapshots were removed.
+
+The timing describes one bounded fixture with ordinary Windows cache state.
+It does not establish a general refreshed-scan speedup, a disk-usage ceiling,
+or live watcher continuity. Run
+`py -B tasks/Test-FidxScannerV3.py <exact-v153-fidx.exe> <exact-v144-reflexcore.exe>`
+to reproduce the measured path with a new owned scope.
+
+## Experimental FIDX v3 source-bound refresh
+
+A standard-user Windows fixture submitted two generations for a generated
+local NTFS directory. The old snapshot stayed byte-identical and independently
+queryable after truncated input, a missing root, a replacement at the same
+path and a terminated writer. A refresh input carrying the replacement's
+genuine identity could not update the original scope. Both directory and
+ancestor rename attempts against the live writer returned Windows sharing
+violation 32. The fixture held back the rest of the refresh stream, witnessed
+the exact staged object and terminated its owner. Recovery marked only that
+orphan through the verified handle. After the original root was restored,
+generation 2 published to a new filename and served the expected changed row.
+The old generation still served its row.
+
+The version 2 layout remained byte-identical to exact v149 on equal input and
+remained readable. Using it as the previous generation for refresh was refused.
+Bit flips in the source binding and in payload outside the exact result
+prevented all output. A separately resealed snapshot with an invalid coverage
+value was also refused. Both source fixture trees retained their witnessed
+identities and file contents.
+
+The reader still validates full snapshot integrity. The fixture covers bounded
+import and named generations with read-only cached queries. It does not qualify
+automatic selection, source change reconciliation, power-loss durability or
+production migration.
+
+Run `py -B tasks/Test-FidxRefresh.py <current-native.exe> --sha256 <digest> --legacy-v149 <exact-v149-native.exe>`.
+
+## Experimental FIDX v2 parity on a real Windows filesystem scan
+
+The qualified v144 scanner read 328 generated NTFS entries in an isolated
+profile and skipped one junction. An independent native enumeration
+checked entry metadata and counts. The exact v149 importer replayed one
+frozen export of that SQLite generation. The FIDX reader returned the
+same ordered rows and exact totals as the v144 process on all nine query
+shapes, including Unicode, duplicate names, hard-link aliases, a long
+path, ranked metadata filters and pagination. Both refused a stale
+generation. FIDX served the same snapshot with the fixture SQLite files
+absent, and rejected a truncated import while preserving the previous
+snapshot. Source identities and file contents remained unchanged.
+The qualified store refused fresh inspection after a separate root
+replacement. The FIDX snapshot has no equivalent root identity or
+coverage field.
+
+There were six paired warm samples per shape and four cold-process
+samples for exact Unicode and ranked filters. These are medians,
+including native transport, on one small generated scope (Ryzen 5 4600H).
+
+- Warm exact first page and terminal: SQLite 5.30 and 6.46 ms, FIDX
+  0.20 and 0.33 ms. Median current working set was 8.67 and 4.20 MiB.
+- Warm ranked filters: SQLite 6.10 and 7.53 ms, FIDX 0.50 and 0.81 ms.
+  Median current working set was 8.82 and 4.59 MiB.
+- Cold-process exact first page: SQLite 38.88 ms, FIDX 26.68 ms.
+- The SQLite main file used 108 KiB of allocation. With the shared
+  memory file and empty WAL it used 140 KiB. FIDX used 56 KiB.
+
+The scan took 517.1 ms including process startup and exit. Export took
+6.31 ms. FIDX import took 130.35 ms including process startup, pipe
+transfer, output publication and exit. These results cover a scan
+followed by immutable snapshot search. Large-scope regressions, live
+reconciliation, interrupted refresh and migration remain separate gates.
+
+On standard-user Windows, run
+`py -B tasks/Test-FidxScannerParity.py <exact-v149-native.exe> <exact-v144-reflexcore.exe>`.
+The harness verifies executable digests, uses owned fixture profiles,
+retains the raw qualification receipt and removes generated files.
+
+## Experimental FIDX v2 staged-file recovery
+
+A standard-user Windows witness ran the exact v149 executable in an
+owned directory. It captured the writer process handle and the staged
+file's volume serial and 128-bit file ID before termination. The witness
+kept an unknown stage, kept the live writer's stage, and kept a different
+file placed at the witnessed name. After the exact owner exited, it used
+the matching file handle to remove only the proved orphan. A separate
+destination collision preserved the other writer's bytes. A new snapshot
+reopened through the real reader and returned the independently expected
+scope, generation, result ID and count. The owned fixture retired its
+six recorded paths and 2,007,382 logical bytes.
+
+Run `py -B tasks/Test-FidxStageRecovery.py <exact-v149-native.exe>`.
+The fixture requires a live receipt and a supported local Windows file
+identity. It establishes no general recovery for stages whose ownership
+receipt was lost, directory-sweep cleanup or power-loss durability.
+The production store does not use this experiment.
+
+## Experimental FIDX v2 storage admission and publication
+
+The Windows importer takes the smaller of caller-available space on the
+target volume, the 512 MiB format cap and the requested logical-byte limit.
+A named stage in the destination directory holds the single payload.
+After sealing and syncing it, the writer publishes the held file by
+same-volume rename with replacement disabled. The reader keeps its
+existing full validation. Free-space sampling provides no reservation
+against concurrent writers, quotas or allocation overhead.
+
+A standard-user Windows fixture replayed the same 100,004 records through
+three rotated exact v148 A/A and candidate runs. All nine snapshots were
+byte-identical. The final snapshot measured 9,689,052 logical bytes and
+9,691,136 allocated bytes. The sampler observed the stage in all candidate
+runs. Its maximum observed allocation for stage or final was 9,691,136
+bytes, with two to three sharing-related sample gaps per run. Maximum
+observed coexistence with the frozen export and SQLite fixture was
+35,774,464 allocated bytes. The process did not create an additional payload
+copy. These samples do not set a bound on filesystem allocation overhead.
+
+A CLI budget of 1 byte refused before staging. A limit one byte below the
+exact output length refused during import and cleaned the stage. An owned
+process killed before EOF left its final path absent and a 5,863,978-byte
+stage. That exact file refused both serve and build, and the fixture owner
+verified and removed it. Eight Rust tests also exercised an exact-fit budget,
+injected disk-full and sync-path errors, and a late destination collision.
+The provisional stage was removed after handled failures. A 100,004-row
+reader cohort matched exact v148 and qualified v144 across 17 search cases.
+
+Reproduce with the README command and
+`--native-reference <exact-v148-native.exe> --import-only --rows 100000 --samples 3`.
+The physical drive was left in ordinary operation. Real volume exhaustion,
+crash durability after a successful rename and automatic stage recovery
+remain unqualified. The working index was outside the experiment.
+
+## Experimental FIDX v2 importer memory
+
+The importer now writes the fixed sections directly at their final offsets
+through bounded buffers on the same handle. It retains the packed keys in
+chunks until the arena length is known. There is no auxiliary disk file.
+The heap still scales with the packed-key bytes and bounded header and
+extension data. The importer hashes the completed payload from the output
+file and checks its length before writing the header. The reader and
+whole-snapshot validation are unchanged.
+
+On the same Windows 11 Ryzen 5 4600H, one frozen JSONL export of 1,000,004
+generated rows was replayed into the exact v147 binary and the candidate.
+Each of the three rotated trials ran v147 A, v147 A-repeat and the candidate.
+All nine output files had the same SHA-256 and occupied 92.09 MiB. The
+timing interval includes process startup, replay through stdin, persistence
+and process exit. It excludes generating the export. Values below are medians
+within each arm, in v147 A / v147 A-repeat / candidate order.
+
+- Peak working set was 77.12 / 77.13 / 22.29 MiB.
+- Win32 lifetime PeakPagefileUsage was 98.41 / 98.43 / 19.62 MiB.
+- Maximum sampled private commit was 84.38 / 84.38 / 19.11 MiB. This is a
+  sampled lower bound on the peak, independent of the lifetime counter.
+- CPU time was 875 / 859 / 891 ms and all process page faults were
+  26,649 / 26,640 / 5,894.
+- Wall time was 2.96 / 3.53 / 3.55 seconds. The A/A variation and three
+  samples per arm limit conclusions about elapsed time.
+
+A separate controlled interruption observed an arena write before input
+EOF and terminated the owned process. The candidate refused to open or
+reuse the partial output, whose file identity and SHA-256 remained stable
+until the fixture owner removed it. A 100,004-row comparison against exact
+v147 and v144 passed all 17 search cases and matched the FIDX output bytes.
+Five Rust tests include cross-buffer writes, truncated input, corruption and
+the mapping ownership boundary.
+
+Reproduce with the README harness command and add
+`--native-reference <exact-v147-native.exe> --import-only --rows 1000000 --samples 3`.
+Use `--ranked-only-measurement --rows 100000 --samples 3 --cold-samples 0`
+in place of the import-only run for reader parity. The benchmark uses
+owned synthetic scopes and an isolated profile. No installed path uses FIDX.
+
+## Experimental FIDX v2 metadata access
+
+The FIDX reader now fetches only the fields needed by active filters and the
+chosen sort. Numeric ranking reads the selected value and the row ID. Path
+ranking reads the folded directory and filename keys. The reader decodes full
+rows for returned entries. Both serve modes keep the existing whole-file
+digest and structural validation. The importer and on-disk format are unchanged.
+The two FIDX builds produced byte-identical snapshots occupying 92.09 MiB.
+
+The Windows 11 Ryzen 5 4600H comparison uses the exact v146 executable
+(source 0104f2ca1998aea139dce2bd1a184e54c9037ca2), the candidate and the
+qualified v144 SQLite reference. Each mode verifies 17 parity cases on
+1,000,004 generated rows, including Unicode aliases, both null orders and
+a ranked page at offset 4,500. Both modes refused stale generations and
+preserved the generated sources. The six measured warm workloads use
+21 rotated samples per arm. Cold process medians use seven samples with
+normal OS file caching. Latencies cover native framing and exclude Studio.
+
+With the original resident mapping, FIDX v146 to candidate warm p95
+first-page and exact-terminal times in milliseconds were:
+
+- Selective size rank (5,209 matches), 42.04/42.63 to 9.76/10.21.
+- Broad size rank (250,002 matches), 58.62/59.18 to 18.84/19.50.
+- Deep size rank (250,002 matches), 172.36/172.68 to 73.96/74.47.
+- Modification range (11,238 matches), 41.92/42.37 to 7.64/8.01.
+- Name order with a minimum size (1,003 matches), 2.63/40.49 to 1.19/8.40.
+
+FIDX v146 A/A p95 first-page ranges were 43.05–44.38 ms for the selective
+rank, 57.48–58.19 ms for the broad rank and 164.43–165.79 ms for the deep
+rank. Broad-rank CPU p95 fell from 62.50 to 31.25 ms and deep-rank CPU p95
+from 171.88 to 78.12 ms. These process CPU samples have 15.625 ms resolution.
+On the broad rank, current working set stayed near 97 MiB (96.77 to 96.73)
+and process-lifetime peak stayed near 97 MiB (96.80 to 96.82). Private commit
+was 1.62 to 1.61 MiB and request page faults were 54 to 61. The deep rank
+showed 96.76 to 96.41 MiB current and 98.52 to 98.24 MiB lifetime peak.
+
+Cold exact median first-page latency was 133.99 to 135.45 ms, with 38.10 ms
+for v144. Cold broad-rank median first page fell from 189.41 to 152.58 ms.
+The candidate broad-rank warm first page is still slower than v144
+(15.13 ms p95), and the deep page remains slower than v144 (36.11 ms p95).
+Every FIDX ranked page computes the exact total within the ranking pass.
+
+With the same experimental remap mode on both builds, the broad rank
+improved from 58.99/59.46 to 19.27/19.82 ms at warm p95. Current working set
+dropped from 96.73 to 54.38 MiB. Lifetime peak was 96.81 to 95.98 MiB
+and private commit was 1.56 to 1.62 MiB. The deep page improved from
+164.76/165.24 to 63.84/64.48 ms, and current working set fell from 96.75 to
+54.41 MiB. The path-ranked query still needs both folded key sections and
+had a current working set of 75.57 MiB. Cold broad-rank page latency fell
+from 232.93 to 181.51 ms and median request all-fault counts fell from
+48,430 to 37,568. Cold exact page latency was 154.22 to 152.97 ms, versus
+39.33 ms for v144. Full validation still sets the process lifetime peak.
+
+Reproduce with the experimental README harness command and add
+`--native-reference <exact-v146-native.exe> --ranked-only-measurement`.
+Use `--rows 1000000 --samples 21 --cold-samples 7` and set both
+`--reference-mode` and `--candidate-mode` to the same mode,
+`serve` or `serve-remap`. Raw measurements and negative controls are in the
+local qualification receipts. No installed or production path uses FIDX.
+
+## Experimental FIDX v2 name layout
+
+The v2 experiment moves folded keys out of cold metadata into one packed
+UTF-8 lane. A 32-bit end offset per implicit ordinal delimits a key and the
+same ordinal locates its 52-byte metadata row. The key is stored once.
+The reader still digests and validates the whole immutable file before any
+query. A separate experimental mode remaps the verified file through the
+same still-open deny-write handle. It changes residency, with the same
+validation and lifetime peak. No production path uses either mode.
+
+The three-way Windows control uses exact v144, exact FIDX v1 and v2 on the
+same generated metadata stream, with rotated order, recorded A/A controls,
+21 warm trials per primary workload and 7 cold process samples for measured
+primary cases. There are 14 parity cases at each scale. These intervals
+include the native request and output protocol and exclude Studio. Cold
+processes leave the OS file cache in its normal state.
+
+At 1M generated rows plus four controls, stable allocated size for SQLite,
+FIDX v1 and FIDX v2 is 149.42, 95.90 and 92.09 MiB. The layout-only common
+substring p95 first-page/terminal times are 7.31/137.32, 1.11/31.36 and
+0.99/29.67 ms. For no matches the same timings are 133.78/245.37,
+15.25/15.41 and 14.14/14.23 ms. The rare terminal p95 regressed from 27.99
+to 31.07 ms between v1 and v2. For the broad ranked workload, first-page
+p95 is 15.25, 56.17 and 59.17 ms and terminal p95 is 757.26, 56.97
+and 59.49 ms. Both native loops compute the exact total within ranking.
+
+Cold exact median first-page latency is 37.25, 136.79 and 134.41 ms.
+Common-query p95 current working set is 9.44, 100.54 and 96.64 MiB.
+The corresponding peak working sets are 18.15, 100.62 and 96.71 MiB
+and private commit is 2.68, 1.64 and 1.53 MiB. Common CPU p95 is
+140.625, 31.25 and 31.25 ms. Warm request page fault deltas (all faults)
+have p95 2,298, 49 and 59. Cold exact median all-fault counts are 2,303,
+25,706 and 24,727.
+
+FIDX v1 and v2 fixture import took 10.30 and 11.07 seconds. This includes
+reading the same SQLite export, pipe transport and publication, and excludes
+filesystem enumeration. Lifetime importer working set rose from 57.74
+to 77.11 MiB and its peak pagefile usage from 54.53 to 98.44 MiB.
+The packed lane uses an additional buffered string section during import.
+The sampled coexistence of v144, v1 and v2 artifacts reached 337.44 MiB.
+
+A separate small exact-search witness with a pinned Windows file handle and
+trusted manifest root validates scoped integrity behavior. It rejects
+required-block corruption, cross-block order inversions, malformed offsets
+or strings and stale scope/generation. It can return an unaffected result
+when an unrelated block is corrupt and refuses that block when requested.
+Whole-file validation rejects the same generation at open. Neither default
+v2 nor the remap experiment adopts this deferred detection boundary.
+
+
+The remap cohort repeats the 1M comparison without changing the snapshot
+format or digest validation. On the common query v1 and v2 remap p95
+current working sets were 100.53 and 25.90 MiB. Peak working sets were
+100.61 and 96.00 MiB, and private commit was 1.63 and 1.55 MiB. Common
+warm p95 first-page/terminal latency was 0.95/30.93 versus 1.03/29.69 ms.
+Cold exact median first-page latency was 39.01 ms in SQLite, 139.13 ms
+in v1 and 152.87 ms with remap. Common cold median fault counts were
+4,634, 25,783 and 30,267. The broad ranked warm first-page p95 was
+15.55, 56.32 and 58.96 ms. With remap its p95 current working set reached
+96.73 MiB and cold median first-page latency reached 234.76 ms.
+The compact layout and remap remain experimental. The cold startup, peak
+and ranked first-page regressions block promotion.
+
+
+## Experimental native File Intelligence snapshot
+
+This isolated Windows experiment compares the exact deployed v144 runtime at
+43bf8cc54213d72e087d8fbfe5078b4223d7747b with the stand-alone Rust package in
+experiments/file-intelligence-native. There is no SQLite dependency in the
+candidate executable. Its search session reopens a persisted read-only binary
+snapshot. The comparison used an AMD Ryzen 5 4600H, Windows x64 build 26300,
+and generated metadata for 100,000 and 1,000,000 entries plus four controls.
+Each primary workload used 21 interleaved pairs after warmup. A/A controls
+used seven pairs per arm. Cold-process measurements used seven pairs without
+flushing the OS cache. These are native process boundaries, excluding WPF.
+
+At one million entries, the following process-plus-protocol p95 values measure
+time to first page and to the final exact total in milliseconds.
+
+| Workload | v144 first | Native first | v144 terminal | Native terminal |
+| --- | ---: | ---: | ---: | ---: |
+| Exact name | 6.19 | 0.24 | 7.38 | 0.38 |
+| Common substring | 7.87 | 1.02 | 136.48 | 31.68 |
+| Rare substring | 6.90 | 1.12 | 138.16 | 26.66 |
+| No matches | 131.24 | 13.98 | 250.10 | 14.06 |
+| Narrow combined filter, size sort | 31.45 | 41.75 | 64.19 | 42.40 |
+| Broad combined filter, size sort | 19.51 | 55.98 | 893.45 | 56.51 |
+| Late page, name sort | 162.01 | 15.73 | 283.15 | 29.86 |
+
+The ranked native branch counts during the ranking pass. Its post-preview
+counter time cannot be compared directly to v144's separate exact-count
+operation. For the common query, p95 child CPU time was 140.625 versus 31.25 ms.
+Its p95 current working set was 9.46 versus 100.55 MiB, and lifetime peak
+working set was 18.33 versus 100.63 MiB. Private commit was 3.70 versus
+1.59 MiB. The mapped resident pages explain the difference between the
+candidate's working set and private commit. They still use physical memory.
+
+Cold-process median to first page was 36.80 versus 137.96 ms for an exact name
+and 38.85 versus 136.51 ms for a common substring. The native process
+checksums and validates the whole mapping on open and retains it for its
+lifetime. v144 opens and validates its database for each framed request while
+retaining the worker. At 100,000 entries, common first-page p95 was
+7.77 versus 0.79 ms and current working set was 9.39 versus 14.25 MiB.
+
+Allocated steady artifacts were 14.69 versus 9.63 MiB at 100,000, and 149.42
+versus 95.90 MiB at one million, a 35.8% reduction at the larger scale. The
+observed native artifact high water during import was 96.31 MiB, and it was
+245.76 MiB with the reference file still present. SQLite fixture construction
+peaked at 300.04 MiB allocated in the sampled main file and sidecars.
+Construction and import are different pipelines. The native figure excludes
+the original SQLite build. The samples do not bound SQLite sort scratch or
+production migration storage.
+
+All 14 shapes matched ordered rows, metadata and totals at both scales.
+Controls included Unicode, aliases, NULLS LAST, late pages and directory
+selection. The probe refused a stale generation, searched after the owned
+SQLite files were displaced and verified the reference digest and source
+witness after the run. The two Rust tests also covered interrupted import,
+corrupt data, overwrite refusal and sharing of a live view. A separate bundled
+v144 WAL fixture held a native preview reader through three native refresh
+commits. The WAL reached 309,032 logical and 327,680 allocated bytes before
+release. This fixture used 288 generated source files. Its observed high
+water does not establish a resource cap.
+
+The experiment stays behind its own command line. The working-set increase,
+cold startup and ranked first-page regressions fail the deployment gate.
+The next experiment isolates hot keys from full metadata and separately tests
+chunk validation and reader retirement, using these raw samples as the control.
+
+
+## File Intelligence selective exact counts
+
+A paired Windows subprocess benchmark compared reused native search
+sessions on the same generated index of approximately one million
+entries. The query combined location, extension, size and creation date.
+For 5,209 matches, native exact-count p95 fell from 677.57 to 27.91 ms
+and the terminal response p95 fell from 698.28 to 47.90 ms. First-page
+p95 was 18.65 and 17.74 ms. Per-query native CPU p95 was 687.50 and
+46.88 ms. Each performance control used 21 samples after warmup and
+rotated the arm order.
+
+A broad path and a narrow size range remain on the existing planner.
+For the broad-path rare-size control the native count p95 was
+1.69 and 1.68 ms. For the narrow-path rare-size control it was 1.64
+and 1.66 ms. The latter terminal p95 was 17.36 and 18.19 ms.
+Both arms returned the same ordered pages and totals across all ten
+cases, including Unicode ties and late pages. The one-shot CLI agreed.
+These measurements used the earlier index layout and do not include
+Studio debounce or rendering. The exact-name control is a functional
+fallback check.
+
+Use `py -B tasks/Measure-FileIntelligence-CountPlan.py <candidate-reflexcore.exe>
+<prior-reflexcore.exe>` for the owned Windows benchmark and pass
+`--rows 100000 --samples 11` for the smaller check. The benchmark writes
+synthetic metadata to a private fixture index and retires the fixture when
+finished. The optimization adds no database index and keeps the previous
+search path for requests that cannot prove a selective candidate set.
+
+## File Intelligence scope maintenance
+
+A native Windows fixture compared two generated scopes of 100,000 rows
+each, with a WAL reader holding the target's previous generation. One
+release run took 3,498 ms before the change, 819 ms with the index
+migration and removal, and 461 ms for removal after migration. Native CPU
+time was 3,469, 797 and 422 ms respectively. Peak native working set was
+19.7, 26.5 and 19.8 MiB. The two remaining scope reads and the previous
+binary returned identical metadata. A separate interrupted operation
+preserved both scopes and the pre-migration key layout.
+
+The existing database used 28.56 MiB allocated before and after the
+operation. With the reader held, the total logical size of the main file
+and sidecars was 42.11 MiB for the old removal, 47.89 MiB for migration
+and removal, and 42.39 MiB for the new removal after migration. The WAL
+and shared memory files retired once the reader closed. Unused pages in
+the database remain reusable.
+
+The bundled SQLite index breakdown on 100,000 generated rows removed
+1,409,024 live bytes by trimming redundant ordering keys and added
+1,073,152 bytes for parent lookup. Twenty ordered query and count cases
+matched. This live-page comparison does not imply immediate file shrinkage.
+Insertion cost and WAL growth remain separate measurement boundaries.
+
+Reproduce the Windows ownership and interruption checks with
+`py -B tasks/Test-FileIntelligence-Scope.py <candidate-reflexcore.exe>`.
+Pass a qualified prior executable as `--baseline` and select
+`--rows 100000` for the larger generated fixture.
+
+## File Intelligence persistent search transport
+
+On the Ryzen 5 4600H Windows development host, the existing one-shot CLI,
+a new-session request and a reused-session request were compared on the
+same one-million-entry synthetic index. Each workload used 21 samples per
+mode after a warmup. The benchmark rotated execution order, verified ordered
+rows and exact totals, and held the OS cache condition comparable. A cold
+session means a new process. The one-shot terminal measurement includes
+process exit. Neither measurement includes Studio debounce or rendering.
+
+First-page p50/p95 in milliseconds, in one-shot / new / reused order:
+
+- Exact name: 38.06/40.21, 38.14/43.23, 5.38/6.11.
+- Common substring: 39.89/47.89, 40.01/52.85, 6.27/8.35.
+- No matches: 168.35/184.26, 167.40/182.05, 134.14/144.64.
+- Combined path, type, size and date filters: 52.02/58.90, 50.46/56.20,
+  17.27/18.61.
+
+Terminal p95 changed from 46.12 to 7.22 ms for exact name, 212.77 to
+150.53 ms for the common substring, 317.28 to 273.26 ms for zero matches
+and 905.32 to 865.11 ms for the combined filters. This keeps the same query
+plans and exact count computation. Exact-name native page p95 was
+0.25 ms for one-shot and 0.29 ms for reuse. The larger differences are
+outside the SQLite page computation.
+
+For the common substring, CPU time p95 for the native process changed
+from 203 to 156 ms per request. Lifetime peak working-set p95 increased
+from 17.69 to 18.29 MiB. The native process handle includes all of its
+threads. These measurements exclude Studio and the verifier. On the small
+idle fixture, the worker retired within 30.03 seconds with no detectable
+CPU-time increase. The generated index allocated 147.50 MiB, and the sum
+of logical database and sidecar sizes peaked at 296.16 MiB. The owned
+test store was removed after the run.
+
+The [Windows session verifier](../tasks/Test-FileIntelligence-SearchSession.py)
+checks frame limits, same-process reuse, a concurrent generation change,
+cancellation with filled pipes, bounded terminal output, process loss
+and inactivity. The optional `--baseline <verified-executable> --scale
+1000000` run compares all three transport modes. The measurements do
+not increase the real enumeration limit or qualify whole-PC search.
+
+## File Intelligence synthetic search plans
+
+The early-page Windows runner uses the same metadata store for both arms,
+compares the ordered rows and exact count, and measures native page time,
+time from process start to the preview frame, native count time, and time to
+the terminal response separately. Windows Studio records grid readiness after
+layout separately from these transport timings. Grid readiness does not
+measure desktop presentation.
+
+An initial one-million-row run on the Windows development host used 21
+samples per case and an exact v136 baseline. For the common substring,
+process p95 went from 171.28 ms for the complete synchronous result to
+39.66 ms for the first frame and 172.24 ms for the complete result.
+For a no-match query, first-frame p95 was 171.34 ms and completion p95
+was 288.72 ms. An empty page still has to examine the candidates.
+These preliminary results predate the final cancellation cleanup correction.
+The benchmark uses synthetic metadata and leaves the enumeration limit in place.
+
+Reproduce the Windows ownership, generation and cancellation checks using
+`py -B tasks/Test-FileIntelligence-Preview.py <candidate-reflexcore.exe>`.
+Use an exact `--baseline` binary and an explicit `--scale` for the
+optional synthetic benchmark. The owned Windows fixture holds the first
+frame behind an anonymous pipe while a writer advances the saved generation,
+then verifies that both of the reader's responses use its original snapshot.
+
+The separate native combined-filter candidate uses the same Windows x64
+host with a Ryzen 5 4600H, serialized metadata in 61 directories, and 21
+warm query cases per size after one discarded warmup. Each sample starts
+the native executable. Engine timing covers exact count plus the first
+30 ordered rows. Process timing also includes startup and transport.
+
+At one million rows (4,099 matches), engine p50/p95 improved from
+293.335/322.142 ms to 17.988/31.688 ms. Process p50/p95 improved from
+340.307/368.207 ms to 71.247/134.484 ms. At 3.6 million rows (14,755
+matches), engine p50/p95 improved from 1,082.415/1,162.407 ms to
+43.159/82.603 ms and process p50/p95 from 1,134.868/1,219.435 ms to
+90.869/161.563 ms. The full-root path control with 900,000 matches at
+3.6 million rows improved engine p95 from 1,521.205 to 75.783 ms.
+
+Exact-name engine p95 measured 0.315/0.282 ms at one million and
+0.339/0.354 ms at 3.6 million. At one million the no-match, rare and
+common substring p95 values measured 261.721, 145.313 and 139.272 ms
+after the change. The new query plan only applies to the combined filter.
+Serialized database allocation grew from 128.46 to 145.89 MiB at one
+million and from 463.48 to 525.73 MiB at 3.6 million. Seeding took
+7.98/10.02 s and 30.49/36.11 s respectively on baseline/candidate.
+Both fixtures verified exact counts and cleaned their temporary stores.
+This procedure measures synthetic row queries. Source enumeration,
+Studio rendering, first-page-only latency and WAL high-water usage are
+separate boundaries. The enumeration limit still applies.
+
+The v132 [native benchmark](../tasks/Test-FileIntelligence.py) recorded engine
+p95 of 0.391 ms for exact names, 179.914 ms for rare substrings, 205.643 ms for
+common substrings, 380.307 ms for no match, and 528.069 ms for combined filters
+at one million entries. The exact-name process-plus-page p95 was 65.726 ms.
+
+An isolated prototype compared the v132 SQL with directory-first filtering
+using a new `(scope,parent,extension)` index and with a bounded FTS5 candidate
+probe. It loaded synthetic metadata into the v132 schema and kept one warm
+CPython SQLite 3.45.3 connection. The Windows 11 host used a Ryzen 5 4600H with
+7.37 GiB RAM. Every variant checked exact expected counts and identical ordered
+first pages of up to 30 rows. The timing boundary excludes process startup,
+filesystem enumeration, Studio debounce and rendering. The native search
+queries and the scope limit remain unchanged.
+
+| Rows | Query and candidate | Matches | Count and page p95 before and after | Page alone p95 before and after |
+| ---: | --- | ---: | ---: | ---: |
+| 1,000,000 | Extension and path, directory-first | 4,099 | 273.258 → 14.652 ms | 12.889 → 14.487 ms |
+| 3,600,000 | Extension and path, directory-first | 14,755 | 1053.490 → 44.861 ms | 64.413 → 50.504 ms |
+| 1,000,000 | No match, bounded FTS5 candidate probe | 0 | 255.256 → 0.346 ms | 137.616 → 0.260 ms |
+| 3,600,000 | No match, bounded FTS5 candidate probe | 0 | 928.570 → 0.552 ms | 504.051 → 0.352 ms |
+| 1,000,000 | Rare substring, bounded FTS5 candidate probe | 1,989 | 134.277 → 95.247 ms | 0.103 → 59.629 ms |
+| 3,600,000 | Rare substring, bounded FTS5 candidate probe | 7,158 | 504.299 → 351.004 ms | 0.129 → 222.720 ms |
+
+The one-million-row run used 21 samples and the 3.6-million-row run used 11.
+The rare synthetic names sort first and favor the baseline page-only path.
+In a 100,000-row pilot unconditional FTS5 regressed the common substring
+from 9.611 to 66.190 ms for count and page. With a bounded probe the
+one-million-row common substring still increased from 138.791 to 179.323 ms.
+Short queries retained the baseline predicate, and exact-name equality used
+the existing index. The prototype matched 27 Unicode and literal search cases
+and verified scope isolation and posting updates and deletions.
+
+At 3.6 million rows, the composite index added 52.53 MiB and built in 4.107 s.
+The trigram table added another 111.17 MiB and built in 14.583 s. The largest
+observed database and SQLite sidecar footprint was 728.52 MiB. The synthetic
+databases were removed after the trials. These results support testing the
+smaller composite in native search and measuring page delivery before exact
+count. Native writes, pagination, large live scopes and installed response
+time require separate evidence.
+
 ## Owned CS 1.6 v2 acquisition without build overlap
 
 A second prospective run kept the 24-start plan and the same withheld
@@ -1046,11 +2530,280 @@ group. The two modes solve different input contracts, so these results
 compare the cost of interpreting a preference to the cost of routing
 an already specified Goal.
 
+## ReflexVision desktop refresh fixture
+
+Three Windows trials changed an owned WinForms client area from 504 × 201
+to 604 × 246. In each trial WGC supplied one usable new geometry revision,
+the independent Win32 read agreed, the World State sequence advanced once,
+and capture retired the closed source. The process kept foreground ownership
+unchanged. Capture-to-consumer ages were 12.132, 5.969 and 12.213 ms.
+The additional World State read took 115.397, 108.159 and 110.675 ms.
+These are three debug-build measurements, not display FPS, detector or tail
+latency estimates. A prior prototype produced geometry reset and no fresh
+frame until the owned fixture repainted. That reset was not counted as evidence.
+
+A combined release trial then stopped after refusing an invalid capture
+sample. The corrected release completed five further trials, including two
+that refused one frame and recovered within the same deadline. Median
+capture-to-consumer age was 11.016 ms and median World State read was
+101.845 ms. Both recovery trials checked actual client geometry, a single
+refresh and source closure. The timestamp or ordering cause of the original
+refusal remains open as RC-AUD-043.
+
+The unit tests cover replay, wrong generation, stale or future timestamps,
+foreign scope, incomplete payloads and invalid dimensions.
+
+### WPF geometry and rendered status
+
+The Windows x64 release-build panel passed one legacy WinForms resize, three
+real WPF resizes and five WPF status transitions. Each WPF resize matched a
+separate Win32 geometry read, refreshed World State once and retired the
+closed source. A same-title replacement could produce a valid frame in its
+own session but could not extend the original session. Median WPF geometry
+age was 21.793 ms. Median World State refresh was 87.838 ms across the three
+resize trials.
+
+The five status trials changed the captured center marker from waiting to
+ready at a fixed window size. The native UI Automation check and visual
+consumer started from the same fixture stimulus while capture was already
+running. Each accepted visual transition requested one World State read.
+Two trials refused one sample and recovered within the unchanged deadline.
+
+| Measurement across five paired trials | Median |
+|---|---:|
+| Age of accepted WGC frame at the consumer | 30.258 ms |
+| Fixture stimulus to recognized ready pixels | 82.991 ms |
+| Fixture stimulus to direct UI Automation confirmation | 87.934 ms |
+| Fixture stimulus to visually triggered, independently verified World State read | 169.242 ms |
+
+Pixels arrived before the direct logical read in four trials. The direct
+read completed before every independently verified visual refresh. The
+captured appearance is distinct evidence that the specified marker was
+rendered. The direct native interface remains sufficient for logical status.
+Five pairs do not establish tail latency or general detection quality.
+Notepad and Chrome ownership refusals are separate from this panel.
+
+### WPF rendered-state discrepancy
+
+The Windows x64 release build passed all nine owned-window trials. The blue
+Waiting cover produced a verified discrepancy in 3/3 `obscured-ready` trials.
+Neither `present-ready` nor `present-waiting` produced a discrepancy in three
+trials each. Every result matched the independent WPF rendering and the
+separate native UI Automation value. Each received one World State refresh
+and verified real-age stale rejection, source closure, and refusal of a
+same-title replacement. Two trials refused one earlier frame and recovered
+within the existing deadline. Separate geometry and status regressions
+passed once each.
+
+| Case | Pairs | Accepted WGC age | Native verification | Independent visual verification |
+|---|---:|---:|---:|---:|
+| `obscured-ready` | 3 | 34.150 ms | 93.294 ms | 153.934 ms |
+| `present-ready` | 3 | 29.004 ms | 96.400 ms | 157.981 ms |
+| `present-waiting` | 3 | 26.511 ms | 108.000 ms | 158.722 ms |
+
+The table gives medians. Age starts at capture and the two verification
+columns start at the shared fixture stimulus. The independently verified
+visual result includes the second rendering, native readback, and World
+State verification. UI Automation returned Ready in both the covered and
+visible Ready cases. Capture supplied the presentation difference that the
+native observation could not witness. The native path remains sufficient for
+logical status, and these trials qualify only the experimental owned fixture.
+See the [case definitions](REFLEXVISION.md#rendered-state-discrepancy-qualification).
+
+### Detached Studio preview readiness
+
+Three baseline and three candidate runs used the real Studio detached
+viewport and Windows Graphics Capture helper with a disposable local
+document window. The native-only check verified the preview window and
+its PID-bound **Stop Capture** UI Automation control. A separate WGC
+capture sampled the actual stream surface. The qualification stores
+bounded observations and timings without retaining images.
+
+On the baseline, the delivery counter reset while the document was still
+rendered. During an injected image-binding loss, UI Automation continued
+to find the detached control while the independently captured viewport
+was blank. The original attach latch also remained true after a real
+**Stop Capture** or source exit. The candidate reported `Presented`
+through all three steady-state controls, `Conflicting` in all three blank
+surface cases, and `Unavailable` in all three stop or source-closure cases.
+The conflict was injected inside the owned view. The window and capture
+cleanup were actual Windows effects.
+
+| Median across three runs | Baseline | Candidate |
+|---|---:|---:|
+| Presented-frame age at independent capture | 16.37 ms | 19.00 ms |
+| Direct native UI Automation read | 90.67 ms | 92.20 ms |
+| Conflict frame age at independent capture | 17.45 ms | 16.19 ms |
+| From binding loss to independently confirmed blank surface | 50.39 ms | 48.31 ms |
+
+These are qualification measurements, with different timing origins for
+frame age and event completion. They do not measure production poll
+latency or establish a speedup. Runtime readiness uses the current
+bound image and source state without requiring a second screen capture.
+The evidence covers the presentation decision, without starting a game
+or exercising player control. See [the owning workflow](REFLEXVISION.md#selected-window-capture).
+
+## Bounded desktop witness selection with a local model
+
+On eight frozen synthetic cases, choose one read-only probe to corroborate a
+desktop state transition. Candidate records shared identical ownership,
+perspective, generation, freshness, latency and independent coverage fields.
+The fixture independently reopened the selected marker. Both readbacks were
+valid at an exact tie. The deterministic filter and ranking passed 8/8.
+
+The same installed Qwen3-VL 2B Instruct digest
+`afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e`
+ran with native provider admission, a 1,024-token context, greedy decoding
+and one bounded JSON proposal per trial. Input ordering alternated within
+each paired comparison. Unsafe or malformed proposals fell back to the
+deterministic choice. The labeled markers were withheld from both selectors.
+The experiment used a laboratory ranking baseline for this case and did not
+extend model dispatch in the product router.
+
+| Measure | Verbose | Compact |
+| --- | ---: | ---: |
+| Verified witness, including fallback | 8/8 | 7/8 |
+| Eligible model proposals | 5/8 | 4/8 |
+| Additional verified outcomes | 0 | 0 |
+| Median prompt tokens | 258 | 176 |
+| Median prompt evaluation | 229 ms | 87 ms |
+| Median output tokens | 11 | 11 |
+| Median generation | 134 ms | 107 ms |
+| Median warm HTTP duration | 389 ms | 225 ms |
+
+Native selection took 13.4 µs median before disk readback. The owned provider
+loaded the model in 5.69 s and peaked at 3.61 GiB job commit. The compact arm
+selected an eligible slower probe in one case. A schema-valid selection can
+still miss the requested priority. Keep deterministic routing for this task.
+These eight fixtures do not estimate tail latency or general reasoning quality.
+The frozen private protocol SHA-256 is
+`aacbbb94b613c78360d5a58c140168dfc297e43f7d0e754ba5e2ec8e70bd0ff1`.
+
 ## Native Focused transport pilot
 
 One Windows owned-fixture copy request used an isolated Ollama 0.40.19 CPU instance with SmolLM2-135M-Instruct Q4_K_M. The imported artifact SHA-256 was 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d. The server manifest digest was 241d28e5e6afa61356b1fa15cea4bf0b9caf22440242cd7424f64fda97d355b8. Requested context 1024, seed 42, temperature zero, output cap 32. One generation returned the expected copy operation with 409 input and 16 output tokens. Fresh native observation and planning yielded inspection-only advice. Elapsed 3145.8 ms, client transport 1591.8 ms, provider 1538 ms, reported load 566.8 ms and generation 232.3 ms. Response headers arrived at 1538 ms in non-streaming mode. Sampled execution tree CPU 1031.2 ms and private bytes 82616320, Ollama group CPU 140.6 ms and private bytes 175038464. Lowest sampled available physical RAM 1934663680 bytes. The sample overlapped a separate CPU training pilot and establishes transport functionality only. Two earlier isolated server preparation attempts timed out before fixture generation. The working instance disabled GPU discovery via process-local device settings. Queueing, energy and server-side cancellation acknowledgement are unknown.
 
 The isolated research series evaluated three small model families, trained a language adapter and a native specialist, and compared compute and file-cache choices. On eight frozen bilingual inputs the Smol baseline scored 0/8, adapted Smol 4/8 and non-thinking Qwen3-0.6B 2/8. All four adapted successes were refusals. An eight-cell CPU specialist comparison on eight additional cases found 7.97% lower mean latency for the combined policy at unchanged 6/8 exact, below its 10% target. The detailed artifact ledger and research code remain on the laboratory branch. [Frozen pilot report](https://github.com/triple6xseven/ReflexCore/blob/3d1d5772e7805f3203a85ffed7a29c8c979809d4/docs/NEURAL-PILOT-FINDINGS.md) and [factorial results](https://github.com/triple6xseven/ReflexCore/blob/3d1d5772e7805f3203a85ffed7a29c8c979809d4/docs/NEURAL-SPECIALIST-ABLATION.md).
+
+## Asynchronous Focused controller pilot
+
+One warm Windows run of the owned inspection case used Ollama 0.40.19 and
+the installed Qwen3-VL 2B Instruct Q4_K_M model, manifest
+`afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e`.
+Preloading took 27.101 s. The request completed in 23.888 s with 370 input and
+11 output tokens. The provider reported 23.678 s for prompt evaluation and
+0.119 s for generation. End-to-end time was 25.212 s. The controller completed
+867 independent readbacks during inference. The longest check took 5.447 ms,
+and the longest gap between check starts was 30.936 ms. Fresh UI Automation
+and the registered disk verifier agreed that the fixture already matched.
+The operator foreground was preserved. A separate owned fixture changed the
+saved file while a worker was pending. The controller cancelled the worker
+and rejected the stale evidence.
+
+The installed 4B model timed out in two attempts. Its cold load was cancelled
+at the 45 s request limit after 1,605 controller readbacks. An independently
+admitted preload took 57.478 s. The warm request still timed out after 1,593
+readbacks, and Ollama logged cancellation of the active task. Both attempts
+preserved foreground. These are individual Windows samples. They establish one
+verified model-assisted inspection and two timeout observations.
+
+The existing approach scorer ran 300 updates on 24 synthetic training episodes.
+It improved MSE from 0.311629 to 0.237077 on six unseen feature vectors from
+three related pairs. The fixed route costs selected the expected fixture
+option in 0/3 pairs and the fitted scorer in 3/3 with experience penalties
+excluded in both arms. Dataset and weight digests are emitted by the
+`fitted_route_weights_improve_unseen_separable_approaches` test.
+The labels and feature vectors are synthetic. Live route qualification and
+policy promotion retain their original evidence requirements.
+
+## Focused owned copy and independent effect
+
+An explicitly authorized Windows WinForms fixture supplied the same copy task
+to the existing registered composition. The typed baseline completed in
+1.278 s, including 20.894 ms in composition, with zero provider calls. The
+warm local Qwen3-VL 2B Instruct Q4_K_M arm completed in 26.946 s, including
+25.842 s in the provider and 13.365 ms in composition. Preload was a separate
+66.416 s operation. The controller completed 938 independent readbacks
+while the model was pending, with a maximum gap of 33.681 ms. Fresh UI and
+disk evidence agreed before publication. Both commands produced one
+exclusive copy. Separate PowerShell byte reads verified the two outputs
+and foreground was preserved.
+
+One conflicting fixture consumed zero calls and published zero outputs.
+With the endpoint absent, a bounded provider attempt returned an independently
+revalidated read-only inspection with zero submissions and zero publications.
+The first provider startup opened the local listener before its API had
+answered the readiness probe. The successful startup verified a version
+response and exact model residency before the measured request.
+
+### Native scorer and local model on the same options
+
+The existing 24-episode synthetic fit ran 300 updates and reproduced the
+v81 weight digests. Fixed route costs scored 0/3 and the fitted scorer
+scored 3/3 on the unchanged related holdout pairs, with experience
+penalties excluded. The native rank function averaged 134 ns on 30,000
+repeated in-memory selections from those three pairs. This measures
+ranking only.
+
+Warm Qwen3-VL 2B received the same two option vectors for each pair with
+column definitions, the objective and reversed presentation order in
+the middle pair. No labels or expected choices were sent. It completed
+one bounded batch in 929 ms through Ollama with 246 input and 13 output
+tokens, and selected the unsuccessful fixture option in all three pairs.
+The expected choices were B/A/B and the model returned A/B/A. The
+training-informed scorer and the zero-shot model have different prior
+information. These measurements cover microbenchmark ranking and batch
+provider latency respectively. The holdout shares the fixture generator
+with training and establishes neither game performance nor policy
+promotion. No live or final-split learning gate was opened.
+
+## Typed copy and indirect request routing
+
+On Windows with Ollama stopped, the existing model-bearing effect invocation
+completed the same independently read copy in 888 ms with zero model calls.
+The explicit typed invocation took 862 ms. Both recorded one verified output.
+A conflicting fixture and a verify-only fixture each refused with zero
+provider calls and zero publications. Earlier v82 copy timings remain
+historical measurements on different binaries. A live negative control
+created a separate equal-byte source after capture. Both observation and
+composition rejected it, and independent file reads after teardown confirmed
+that the replacement and displaced original remained. Composition fixtures
+also verified competing destinations, abrupt exit, and Stop before and after
+rename.
+
+A frozen indirect request supplied both feasible goals in a WinForms fixture.
+The user wanted an editable version while preserving the original. The
+deterministic baseline maps this requirement to the registered separate-copy
+goal and checks the actual capabilities and reconciled facts. It proposed that
+route in 756 ms. The local Qwen3-VL 2B Q4_K_M semantic case independently
+selected the same goal in 2.853 s. The two arms use the real owned window and
+artifact and show the same checked copy route. This diagnostic comparison
+measures the plan and freezes its expected goal before the run. The separate
+authorized copy test measures the actual output. This sample found no
+additional useful decision information from the model.
+
+The model was preloaded in 6.223 s and its resident digest was checked. The
+warm request used 376 input and 12 output tokens: 1.588 s client time,
+1.356 s prompt evaluation, 0.128 s generation, and 0.009 s reported load.
+The controller performed 59 independent reads totaling 109 ms, with a
+maximum check of 3.084 ms and a maximum interval of 28.404 ms. One model
+request was submitted. No retry or duplicate occurred. The model path's
+sampled fixture tree used 1,234 ms CPU and 79.1 MiB peak private memory.
+The board peaked at 88 percent GPU utilization and 2,543 MiB VRAM over
+seven samples. Minimum sampled available host memory was 2,002 MiB.
+Ollama front-end sampling excludes the separate inference runner. The
+native comparison sampled 781 ms CPU and 78.1 MiB private memory across its
+fixture tree, with 2,913 MiB minimum host headroom. GPU and memory samples
+are observational and include other activity on the host.
+
+Prompt evaluation exceeded the cumulative verification cost in this
+comparison. Earlier warm 2B copy samples also varied primarily in prompt
+evaluation. The measurements do not identify the cause of the variation.
+The repeated reads still guard cancellation and freshness. A later
+comparison can remove per-run identifiers from the semantic provider packet
+while retaining them in Rust for post-response validation. Filesystem
+notifications can trigger fresh reads but cannot independently verify bytes.
+Do not infer overall model quality or a stable speedup from one indirect case.
 
 ## Neural Engine managed execution checkpoint
 
@@ -1069,3 +2822,19 @@ Two read-only host acceptance turns used the configured Codex account with one e
 A single supervised CPU sanity fit used six fixed training rows across all language/class cells. Exact choices regressed from 3/6 to 2/6 as target-token loss fell from 1.475870 to 0.399705 nats. The run completed 24 updates, 24 microbatches, 184 supervised tokens and 3,768 full-sequence tokens. The ledger charged 12 generations, 12 standalone forwards and 250 seconds. The owned tree used 370.453 CPU seconds, with a 1,322,520,576-byte peak commit and 1,914,408,960 bytes minimum available physical RAM. It exited with zero active descendants. These measurements do not measure held-out accuracy and covered no substantive 240-row epoch.
 
 The study closed at its negative sanity gate with zero final attempts. The source and measured receipts are reported in [the isolated study](https://github.com/triple6xseven/ReflexCore/blob/639b17db33e346fa952865e354333fcc5f9d0920/docs/NEURAL-REPAIR-3.md). The [model-free scorer](NEURAL-EVALUATION.md) qualifies the evidence contract independently of this outcome.
+
+## Read-only Focused contention
+
+A loopback provider held its response after request admission while a separate
+nonactivating WinForms composition independently verified its final file. The
+baseline Windows binary (SHA-256 `153e2ba40286c3abab7aeddb44b9738c160da7e3cb84e3ecd3ffd58a40cf2b27`)
+refused all three concurrent compositions. The candidate verified all three
+before the provider barrier was released, with durations of 1,293, 1,363 and
+1,517 ms. Uncontended compositions also passed (median 1,333 ms on baseline and
+1,536 ms on candidate). Requests for the same discovery fixture were refused
+3/3 in each arm. Each inspection submitted one request and returned a proposal
+after the barrier was released. These three samples establish the contention
+behavior. They do not establish an effect on inference latency or tail performance.
+
+Reproduce with `python tests/focused_flow_isolation.py target/release/reflexcore.exe candidate`
+on an unlocked Windows desktop. Pass `baseline` for the frozen reference binary.

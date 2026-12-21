@@ -2,6 +2,8 @@
 
 Public ReflexCore source is released under the repository MIT license. The rights holder authorized redistribution of the adapted zxcLagLab visual interface, original theme collection and six generated theme artworks in this MIT release. Attribution is to the zxcLagLab and ReflexCore projects. The UI port is documented in [Studio](STUDIO.md). Theme artwork retains its pixels and has been stripped of authoring metadata. System fonts are selected by family name. Network drivers and packet processing are outside this UI port.
 
+For the Windows package, check the [renderer, avatars and .NET prerequisite](COMPANION-ASSET-LICENSE.md#windows-package-inputs). The interface permission above has a separate scope from the Companion artwork.
+
 The Rust dependency graph is locked in Cargo.lock. SQLite is built through the bundled libsqlite3-sys configuration. The source archive contains no dependency binaries or model weights. Dependency licenses below are Cargo metadata declarations, including alternatives where present. Binary distributors must carry the applicable notices. See the selected crate version on crates.io for license texts.
 
 | Dependency | Version | Declared license |
@@ -58,4 +60,4 @@ The Rust dependency graph is locked in Cargo.lock. SQLite is built through the b
 | [windows-threading](https://crates.io/crates/windows-threading/0.2.1) | 0.2.1 | MIT OR Apache-2.0 |
 | [zmij](https://crates.io/crates/zmij/1.0.23) | 1.0.23 | MIT |
 
-Windows, Notepad, .NET Framework, Node.js, and optional Ollama are installed separately. Local model downloads use the Ollama library. Each distribution has its own license. The Qwen 2B and 4B tags used here are listed in the [Ollama registry](https://ollama.com/library/qwen3-vl/tags). Upstream research licenses and decisions are in [the research matrix](COMPETITOR-RESEARCH.md).
+Windows, Notepad, Node.js and optional Ollama are installed separately. Windows Setup includes the .NET Framework 4.8 offline prerequisite. Local model downloads use the Ollama library. Each distribution has its own license. The Qwen 2B and 4B tags used here are listed in the [Ollama registry](https://ollama.com/library/qwen3-vl/tags). Upstream research licenses and decisions are in [the research matrix](COMPETITOR-RESEARCH.md).

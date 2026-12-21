@@ -41,6 +41,9 @@ stock bool:learning_read_line(const path[], value[], max_len) {
 }
 
 stock learning_mode() {
+#if defined REFLEXCORE_OWNER_BOTS_BUILD
+    if(!lobby_is_local()) return LEARN_OFF;
+#endif
     new Float:now = get_gametime();
     if (now >= g_lr_last_read) {
         g_lr_last_read = now + 0.75;

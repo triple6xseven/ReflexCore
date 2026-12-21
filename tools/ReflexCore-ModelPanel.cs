@@ -120,7 +120,7 @@ namespace ReflexCore.Control
             loadButton=MakeModelButton("Load model",()=>Call("Load",true),true);commands.Controls.Add(loadButton);
             stopButton=MakeModelButton("Unload model",()=>Call("Stop",true));commands.Controls.Add(stopButton);
             refreshButton=MakeModelButton("Refresh",()=>Call("List",false));commands.Controls.Add(refreshButton);
-            benchmarkButton=MakeModelButton("Test Qwen ×3",()=>Call("Benchmark",false));commands.Controls.Add(benchmarkButton);
+            benchmarkButton=MakeModelButton("Test text ×3",()=>Call("Benchmark",false));commands.Controls.Add(benchmarkButton);
             allButton=MakeModelButton("Stop all",()=>{
                 if(MessageBox.Show("Stop ReflexCore tasks and unload all local Ollama models?\nThis also unloads models in use by other Ollama clients.","ReflexCore — Confirm Stop All",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes)EmergencyStop();
             },false,true);commands.Controls.Add(allButton);
@@ -255,7 +255,7 @@ namespace ReflexCore.Control
             string model=SelectedModel();if(requiresModel&&model.Length==0){stage.Text="Select an installed local model.";return;}
             int span=(int)minutes.Value;
             Busy(true);int myOperation=++operation;
-            stage.Text=action=="Load"?"Loading the model…":action=="StopAll"?"Stopping ReflexCore tasks and unloading models…":action=="Benchmark"?"Running the Qwen benchmark with one warmup and three JSON checks…":"Checking Ollama…";
+            stage.Text=action=="Load"?"Loading the model…":action=="StopAll"?"Stopping ReflexCore tasks and unloading models…":action=="Benchmark"?"Testing the saved model with one warmup and three text checks…":"Checking Ollama…";
             Task.Run(delegate{
                 string response="";string error="";
                 try{
@@ -290,8 +290,16 @@ namespace ReflexCore.Control
                             try{
                                 var b=json.Deserialize<Dictionary<string,object>>(response);
                                 if(Convert.ToString(b["schema"])!="reflexcore.model.benchmark.v1")throw new Exception();
-                                stage.Text="Qwen fixed JSON: verified "+b["success"]+"/"+b["runs"]+" · p50 "+b["p50_ms"]+" ms · p95 "+b["p95_ms"]+" ms (text only)";
-                            }catch{stage.Text="Qwen benchmark result unavailable; see Diagnostics.";}
+                                object blocker;
+                                b.TryGetValue("blocked",out blocker);
+                                if(Object.Equals(b["cancelled"],true))stage.Text="Text test stopped. No further requests will run.";
+                                else if(Convert.ToString(blocker)=="admission")stage.Text="Model slot unavailable. Check pending work and available memory.";
+                                else if(Convert.ToString(blocker)=="not-local")stage.Text="Choose an installed local GGUF model and save its settings.";
+                                else if(Convert.ToString(blocker)=="deadline")stage.Text="The text test reached its time limit. Check model readiness.";
+                                else if(blocker!=null)stage.Text="No verified local completion. Check the provider before retrying.";
+                                else stage.Text=Convert.ToString(b["model"])+" · verified "+b["success"]+"/"+b["runs"]+" text replies"+
+                                    (b["p95_ms"]==null?"":" · p50 "+b["p50_ms"]+" ms · p95 "+b["p95_ms"]+" ms");
+                            }catch{stage.Text="Text test unavailable. See Diagnostics.";}
                         }else if(action=="List"){
                             try{
                                 var obj=json.Deserialize<Dictionary<string,object>>(response);

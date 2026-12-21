@@ -22,7 +22,7 @@ fn entity() -> Entity {
     }
 }
 
-fn frame(stream: &Stream, when: Instant, sequence: u64) -> Frame {
+pub(super) fn frame(stream: &Stream, when: Instant, sequence: u64) -> Frame {
     let facts = facts();
     Frame {
         source: compatibility(),

@@ -14,7 +14,7 @@ This stop applies to supervised tasks and the modules listening for the signal i
 | --- | --- |
 | Notepad skill and VisionLoop input demo | The verified foreground Windows Notepad editor for the task, with its unique document token and expected UI Automation editor. Visible input requires opt-in. |
 | ReflexVision for CS 1.6 | A selected foreground window owned by process `hl` or `cstrike`. The preview startup probe checks a local listen server owned by that PID with one human player. This grants capture only. |
-| Shared Control gameplay input | The supported foreground game or verified Citadel fixture under the existing consent and foreground checks. Only configured gameplay keys are allowed. |
+| Legacy Shared Control | [Selected private practice player](STUDIO.md#shared-control-in-private-practice) in Manual mode. F12 or Ctrl+Alt+P stops the action. Physical input pauses playback. A changed session ends the grant. Cleanup still releases held input. |
 | Managed CS 1.6 practice | The configured isolated loopback test server and the run-owned actor through the practice adapter. |
 
 App names returned by a model do not expand these permissions. The allowlist lives in the adapters and does not accept arbitrary executable names from Studio.

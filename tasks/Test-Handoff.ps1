@@ -1,9 +1,41 @@
 ﻿[CmdletBinding()]
-param([switch]$WorldStateQualification,[switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
-      [ValidateRange(1,30)][int]$WarmRuns=5,[string]$MetricsFile,[switch]$RequireOllamaStopped)
+param([switch]$WorldStateQualification,[switch]$CrashComposition,[switch]$CrashDuringTerminalMove,[switch]$CompareComposition,[switch]$CompareManualComposition,[switch]$NotepadFocus,[switch]$Benchmark,[switch]$Mcp,[string]$CompareMcpReaders,[switch]$Composition,[switch]$BackgroundCompositionOnly,[ValidateRange(1,30)][int]$Sessions=4,
+      [ValidateRange(1,30)][int]$WarmRuns=5,[string]$MetricsFile,[switch]$RequireOllamaStopped,
+      [ValidateSet('intact','absent','partial','foreign-same-bytes','changed','legacy','busy','swapped','torn','no-receipt','wrong-attempt','alias')][string]$CrashEffect='intact')
 $ErrorActionPreference='Stop'
+if($PSBoundParameters.ContainsKey('CrashEffect') -and !($CrashComposition -or $CrashDuringTerminalMove)){
+    throw 'CrashEffect requires a composition crash fixture'
+}
+if($CrashEffect -eq 'no-receipt' -and $CrashDuringTerminalMove){throw 'Use the worker boundary to simulate missing completion'}
+if($CrashEffect -in 'partial','swapped','torn' -and $WorldStateQualification){throw 'Partial readback requires two planned outputs'}
 if($BackgroundCompositionOnly -and !($Mcp -and $Composition)){throw 'BackgroundCompositionOnly requires -Mcp -Composition'}
 $root=Split-Path $PSScriptRoot -Parent
+# A separate MCP launcher compiles its own queue reader. Check those bytes
+# before exercising the reviewed sources. Never run code from the supplied directory.
+$readerFiles=@('ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-Queue.cs')
+if($PSBoundParameters.ContainsKey('CompareMcpReaders')){
+    if(!$Mcp -or $CompareMcpReaders -notmatch '^[A-Za-z]:[\\/]' -or $CompareMcpReaders.Substring(2).Contains(':')){
+        throw 'Use -Mcp -CompareMcpReaders with an absolute local launcher folder.'
+    }
+    $readerRoot=[IO.Path]::GetFullPath($CompareMcpReaders)
+    $tools=Join-Path $readerRoot 'tools'
+    foreach($part in $readerRoot,$tools){
+        $folderInfo=Get-Item -LiteralPath $part -Force
+        if(!$folderInfo.PSIsContainer -or ($folderInfo.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+            throw 'MCP reader comparison needs a regular launcher directory.'
+        }
+    }
+    foreach($name in $readerFiles){
+        $inputFile=Get-Item -LiteralPath (Join-Path $tools $name) -Force
+        $reference=Get-Item -LiteralPath (Join-Path $root "tools/$name")
+        if($inputFile.PSIsContainer -or ($inputFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+           $inputFile.Length -ne $reference.Length -or
+           (Get-FileHash -LiteralPath $inputFile.FullName).Hash -cne (Get-FileHash -LiteralPath $reference.FullName).Hash){
+            throw "MCP reader mismatch in $name. Check the launcher and runtime revisions before connecting."
+        }
+    }
+    Write-Host 'The four MCP queue reader files matched on disk. Check a fresh process separately.'
+}
 $temp=[IO.Path]::GetTempPath()
 $fixture=Join-Path $temp ('ReflexHandoff-'+[guid]::NewGuid().ToString('N'))
 $folder=Join-Path $fixture 'folder'
@@ -11,6 +43,25 @@ $list=Join-Path $fixture 'checklist.json'
 $bridge=Join-Path $fixture 'data/bridge'
 $observations=New-Object System.Collections.ArrayList
 function Require($condition,$reason){if(!$condition){throw $reason}}
+function Read-CrashOutput([string]$Name) {
+    $path=Join-Path $folder $Name
+    try {
+        $attributes=[IO.File]::GetAttributes($path)
+        Require (!(($attributes -band [IO.FileAttributes]::ReparsePoint) -or ($attributes -band [IO.FileAttributes]::Directory))) 'Crash output is not an ordinary file'
+        $reader=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    } catch {
+        if($_.Exception.GetBaseException() -is [IO.FileNotFoundException]){return $null}
+        throw
+    }
+    try {
+        return [ReflexQueueFixtureOutput]::Read($reader)
+    } finally {$reader.Dispose()}
+}
+function Write-CrashMetrics($observation) {
+    if(!$MetricsFile){return}
+    $writer=[IO.StreamWriter]::new([IO.File]::Open($MetricsFile,'CreateNew','Write','None'))
+    try{$writer.Write(($observation | ConvertTo-Json -Depth 6))}finally{$writer.Dispose()}
+}
 function Check-Offline {
     if($RequireOllamaStopped){Require (!(Get-Process -Name ollama -ErrorAction SilentlyContinue)) 'Ollama server must be stopped for this measurement'}
 }
@@ -93,10 +144,10 @@ try{
     foreach($f in 'tasks/compose-text.ps1','tools/ReflexCore-Fixture.ps1','tools/ReflexCore-VisionHost.cs','tools/ReflexCore-VisionLoop.ps1','tools/ReflexCore-NotepadReceipt.ps1','tools/ReflexCore-SkillMemory.ps1','tools/ReflexCore-QueuedWorker.ps1','tools/ReflexCore-ExtensionRename.cs','tasks/rename-extensions.ps1','tasks/verify-handoff.ps1','target/release/reflexcore.exe'){
         Copy-Item -LiteralPath (Join-Path $root $f) -Destination (Join-Path $fixture $f)
     }
-    $sources=@('Queue','Supervisor','Tray','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
+    $sources=@('Queue','Supervisor','Tray','ExtensionRename','ResourceCounters','Companion','CompanionHost','MenuStyle')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
     $assembly=Join-Path $fixture 'QueueFixture.dll'
     $references=@('System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Management.dll','System.Web.Extensions.dll')
-    if($CrashDuringTerminalMove){
+    if($CrashDuringTerminalMove -or $Mcp){
         $compilerParameters=New-Object CodeDom.Compiler.CompilerParameters
         $compilerParameters.CompilerOptions='/define:REFLEX_QUEUE_COMMIT_FIXTURE'
         $compilerParameters.OutputAssembly=$assembly
@@ -111,13 +162,52 @@ try{
         Add-Type -Path $sources -OutputAssembly $assembly -ReferencedAssemblies $references
     }
     $null=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($assembly))
-    $workflowSources=@('ExtensionRename','HandoffDraft','FolderWorkflow')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
+    $workflowSources=@('HandoffDraft','FolderWorkflow')|ForEach-Object{Join-Path $root ("tools/ReflexCore-"+$_+".cs")}
     Add-Type -Path $workflowSources -ReferencedAssemblies @($assembly,'System.Web.Extensions.dll')
     $store=[ReflexCore.Bridge.QueueStore]::new($fixture)
     $type=[ReflexCore.Bridge.TrayHost].Assembly.GetType('ReflexCore.Bridge.TrayWindow',$true)
     $constructor=$type.GetConstructor([type[]]@([string],[bool]))
     $pump=$type.GetMethod('Pump',[Reflection.BindingFlags]'Instance,NonPublic')
     if($CrashComposition -or $CrashDuringTerminalMove){
+        Require ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($folder)).DriveFormat -ceq 'NTFS') 'Crash readback requires NTFS'
+        foreach($parent in $fixture,$folder){
+            Require (!([IO.File]::GetAttributes($parent) -band [IO.FileAttributes]::ReparsePoint)) 'Crash output root was redirected'
+        }
+        Add-Type -TypeDefinition @"
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
+
+public sealed class ReflexQueueFixtureOutput {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileId {
+        public ulong Volume, Low, High;
+    }
+
+    [DllImport("kernel32.dll", SetLastError=true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, out FileId id, int size);
+
+    public string Identity { get; private set; }
+    public string Sha256 { get; private set; }
+
+    public static ReflexQueueFixtureOutput Read(FileStream file) {
+        FileId id;
+        if(!GetFileInformationByHandleEx(file.SafeFileHandle,18,out id,Marshal.SizeOf(typeof(FileId))) ||
+           (id.Low==0 && id.High==0))
+            throw new IOException("NTFS identity unavailable");
+        if(file.Length>4096)throw new IOException("Fixture output exceeds its readback bound");
+        using(var sha=SHA256.Create()){
+            return new ReflexQueueFixtureOutput {
+                Identity=String.Format("{0:x16}:{1:x16}{2:x16}",id.Volume,id.High,id.Low),
+                Sha256=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")
+            };
+        }
+    }
+}
+"@
         $childScript=@'
 $ErrorActionPreference='Stop'
 $root=$env:REFLEX_C_CRASH_FIXTURE
@@ -188,23 +278,218 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                 Require ($staged.run_id -ceq $proof.run_id -and $staged.verification -ceq 'verified') 'Staged terminal evidence does not match the attempt'
             }
             Require (@(Get-ChildItem -LiteralPath (Join-Path $bridge 'queue-history') -Filter "$id.*").Count -eq 0) 'Receipt already committed'
-            Require ([IO.File]::ReadAllText((Join-Path $folder 'first.txt')) -ceq 'ReflexCore verified 010 draft') 'First published output differs'
-            $outputNames=@('first.txt')
-            if(!$WorldStateQualification){
-                Require ([IO.File]::ReadAllText((Join-Path $folder 'second.txt')) -ceq 'ReflexCore verified 010 draft final') 'Second published output differs'
-                $outputNames+='second.txt'
+            $expectedText=[ordered]@{'first.txt'='ReflexCore verified 010 draft'}
+            if(!$WorldStateQualification){$expectedText['second.txt']='ReflexCore verified 010 draft final'}
+            $outputs=@{}
+            foreach($name in $expectedText.Keys){
+                $sha=[Security.Cryptography.SHA256]::Create()
+                try{$digest=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($expectedText[$name]))).Replace('-','')}
+                finally{$sha.Dispose()}
+                $outputs[$name]=Read-CrashOutput $name
+                Require ($outputs[$name] -and $outputs[$name].Sha256 -ceq $digest) "Published bytes differ: $name"
             }
-            $outputs=@($outputNames | ForEach-Object { Get-FileHash -LiteralPath (Join-Path $folder $_) })
+
             $supervisor.Kill()
             Require ($supervisor.WaitForExit(5000)) 'Supervisor remained running'
-            $store.Recover()
-            $store.Recover()
+            $marker=[IO.Path]::ChangeExtension($claim,'spent')
+            $records=[IO.File]::ReadAllLines($marker)
+            $seals=@()
+            if($records.Count -gt 0 -or $CrashEffect -ne 'legacy'){
+                $authorization=Get-Content ([IO.Path]::ChangeExtension($claim,'claim.json')) -Raw|ConvertFrom-Json
+                Require ($records.Count -eq $expectedOutputs) 'Expected a separate private seal per output'
+                for($i=0;$i -lt $records.Count;$i++){
+                    $prefix="out1 $($proof.run_id) $($authorization.digest) $($i+1) "
+                    Require ($records[$i].StartsWith($prefix,[StringComparison]::Ordinal)) 'Misbound private seal'
+                    $token=$records[$i].Substring($prefix.Length)
+                    Require ($token -cmatch '^[0-9a-f]{128}$' -and !(Get-Content $worker -Raw).Contains($token)) 'Missing or public seal'
+                    $seals+=$token
+                }
+            }else{'Legacy worker marker observed.'}
+            # These changes model the current state at restart. Absence now does not undo a past publication.
+            switch($CrashEffect){
+                'absent' {foreach($name in $expectedText.Keys){[IO.File]::Delete((Join-Path $folder $name))}}
+                'partial' {[IO.File]::Delete((Join-Path $folder 'second.txt'))}
+                'changed' {[IO.File]::AppendAllText((Join-Path $folder 'first.txt'),' changed')}
+                'legacy' { [IO.File]::WriteAllText($marker,'') }
+                'no-receipt' { [IO.File]::Delete($worker) }
+                'alias' {
+                    $null=New-Item -ItemType HardLink -Path (Join-Path $folder 'alias.txt') -Target (Join-Path $folder 'first.txt')
+                }
+                'wrong-attempt' {
+                    $otherRun='0'*$proof.run_id.Length
+                    [IO.File]::WriteAllLines($marker,[string[]]@($records|ForEach-Object {$_.Replace($proof.run_id,$otherRun)}))
+                }
+                'torn' {
+                    $records[1]=$records[1].Substring(0,$records[1].Length-40)
+                    $seals[1]='-'
+                    [IO.File]::WriteAllLines($marker,$records)
+                }
+                'swapped' {
+                    $records[0]=$records[0].Replace($seals[0],$seals[1])
+                    $records[1]=$records[1].Replace($seals[1],$seals[0])
+                    [array]::Reverse($seals)
+                    [IO.File]::WriteAllLines($marker,$records)
+                }
+                'foreign-same-bytes' {
+                    $first=Join-Path $folder 'first.txt'
+                    [IO.File]::Move($first,(Join-Path $folder 'retired-first.txt'))
+                    [IO.File]::WriteAllBytes($first,[Text.Encoding]::UTF8.GetBytes($expectedText['first.txt']))
+                }
+            }
+            $before=@{}
+            foreach($name in $expectedText.Keys){$before[$name]=Read-CrashOutput $name}
+
+            $archive=Join-Path $bridge "queue-history/recovery/$id.json"
+            $terminal=Join-Path $bridge "queue-history/$id.interrupted"
+            $interruptedRecoveryHash=$null
+            if($CrashDuringTerminalMove -and $CrashEffect -eq 'intact'){
+                $other=$store.Submit('verify-handoff',$false)
+                [IO.File]::Move((Join-Path $bridge "pending/$other.job"),(Join-Path $bridge "running/$other.job"))
+                $claimHash=(Get-FileHash -LiteralPath $claim).Hash
+                $spend=[IO.File]::Open([IO.Path]::ChangeExtension($claim,'spent'),'Open','Read','None')
+                try{
+                    [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+                    Require ((Test-Path -LiteralPath $claim) -and !(Test-Path -LiteralPath $terminal) -and
+                        !(Test-Path -LiteralPath $archive) -and $store.Requested($claim,'cancel')) 'Consumed attempt still in use was discarded'
+                }finally{$spend.Dispose()}
+                $locked=[IO.File]::Open($claim,'Open','Read','None')
+                try{
+                    [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+                    Require (!(Test-Path -LiteralPath $terminal) -and !(Test-Path -LiteralPath $archive) -and
+                        $store.Requested($claim,'cancel') -and (Test-Path -LiteralPath $worker)) 'Locked evidence was discarded or left without Stop'
+                    $otherRow=$store.Snapshot()|Where-Object Id -ceq $other
+                    Require ($otherRow.State -ceq 'interrupted') 'A locked claim blocked unrelated recovery'
+                }finally{$locked.Dispose()}
+                Require ((Get-FileHash -LiteralPath $claim).Hash -ceq $claimHash) 'Deferred recovery rewrote the locked claim'
+
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($archive))
+                [IO.File]::WriteAllText($archive,'unrelated fixture occupant')
+                [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+                Require ([IO.File]::ReadAllText($archive) -ceq 'unrelated fixture occupant' -and
+                    !(Test-Path -LiteralPath $terminal) -and $store.Requested($claim,'cancel') -and
+                    (Get-FileHash -LiteralPath $claim).Hash -ceq $claimHash) 'Conflicting recovery output was overwritten or lost the claim'
+                [IO.File]::WriteAllBytes($archive,[byte[]]@(0xC0,0xAF))
+                [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+                Require ((Get-FileHash -LiteralPath $claim).Hash -ceq $claimHash -and
+                    !(Test-Path -LiteralPath $terminal) -and (Get-Item -LiteralPath $archive).Length -eq 2) 'Malformed recovery bytes discarded a running claim'
+                [IO.File]::Delete($archive)
+
+                [ReflexCore.Bridge.QueueStore]::BeforeFixtureTerminalMove=[Action[string]]{throw 'Fixture interrupted recovery before moving history'}
+                try {
+                    [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+                    throw 'Recovery did not reach the history boundary'
+                } catch {
+                    if($_.Exception.GetBaseException().Message -cne 'Fixture interrupted recovery before moving history'){throw}
+                } finally {
+                    [ReflexCore.Bridge.QueueStore]::BeforeFixtureTerminalMove=$null
+                }
+                Require ((Test-Path -LiteralPath $archive) -and (Test-Path -LiteralPath $claim) -and
+                    !(Test-Path -LiteralPath $terminal)) 'Recovery did not commit evidence before rewriting history'
+                $interruptedRecoveryHash=(Get-FileHash -LiteralPath $archive).Hash
+            }
+            $held=$null
+            try{
+                if($CrashEffect -eq 'busy' -or $interruptedRecoveryHash){
+                    $held=[IO.File]::Open((Join-Path $folder 'first.txt'),'Open','Read','None')
+                }
+                [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+            } finally {if($held){$held.Dispose()}}
+            $archivePresent=Test-Path -LiteralPath $archive -PathType Leaf
+            $archiveHash=if($archivePresent){(Get-FileHash -LiteralPath $archive).Hash}
+            $terminalHash=(Get-FileHash -LiteralPath $terminal).Hash
+            [ReflexCore.Bridge.TrayHost]::RecoverQueue($store)
+
             $recovered=@($store.Snapshot()|Where-Object Id -CEQ $id)
             Require ($recovered.Count -eq 1 -and $recovered[0].State -ceq 'interrupted') 'Expected one interrupted record'
             Require ($recovered[0].Receipt.verification -ceq 'unknown' -and $null -eq $recovered[0].Receipt.published_outputs) 'Recovery promoted uncommitted worker evidence'
-            Require (!(Test-Path -LiteralPath $claim) -and !(Test-Path -LiteralPath (Join-Path $bridge "pending/$id.job"))) 'Ambiguous job remains runnable'
-            foreach($item in $outputs){Require ((Get-FileHash -LiteralPath $item.Path).Hash -ceq $item.Hash) 'Recovery changed published artifacts'}
-            'PASS: killed the real queue supervisor after worker readback. Repeated recovery preserved the published outputs and recorded one interrupted receipt.'
+            $notRunnable=!(Test-Path -LiteralPath $claim) -and !(Test-Path -LiteralPath (Join-Path $bridge "pending/$id.job"))
+            Require $notRunnable 'Ambiguous job remains runnable'
+            Require ((Get-FileHash -LiteralPath $terminal).Hash -ceq $terminalHash) 'Repeated recovery rewrote terminal history'
+
+            $effect=@(foreach($name in $expectedText.Keys){
+                $current=Read-CrashOutput $name
+                Require (($null -eq $before[$name] -and $null -eq $current) -or
+                    ($before[$name] -and $current -and $current.Identity -ceq $before[$name].Identity -and
+                    $current.Sha256 -ceq $before[$name].Sha256)) "Recovery changed output state: $name"
+                $original=$outputs[$name]
+                $state=if(!$current){'absent'}elseif($current.Identity -cne $original.Identity){'foreign'}
+                    elseif($current.Sha256 -cne $original.Sha256){'changed'}else{'intact'}
+                if($state -eq 'foreign'){Require ($current.Sha256 -ceq $original.Sha256) "Replacement bytes differ: $name"}
+                [ordered]@{name=$name;state=$state;original_id=$original.Identity;observed_id=$current.Identity;
+                    expected_sha256=$original.Sha256;observed_sha256=$current.Sha256}
+            })
+            $expectedStates=switch($CrashEffect){
+                {$_ -in 'intact','busy','legacy','swapped','alias','wrong-attempt','torn','no-receipt'} {foreach($name in $expectedText.Keys){'intact'}}
+                'changed' {
+                    'changed'
+                    if(!$WorldStateQualification){'intact'}
+                }
+                'absent' {foreach($name in $expectedText.Keys){'absent'}}
+                'partial' {'intact';'absent'}
+                'foreign-same-bytes' {
+                    'foreign'
+                    if(!$WorldStateQualification){'intact'}
+                }
+            }
+            Require (($effect.state -join ',') -ceq ($expectedStates -join ',')) 'Independent readback did not witness the selected effect control'
+            $phase=if($CrashDuringTerminalMove){'staged'}elseif($CrashEffect -eq 'no-receipt'){'prepared'}else{'worker'}
+            $historical=if($CrashDuringTerminalMove){$staged}else{$proof}
+            $archiveMatches=$false
+            if($archivePresent){
+                $saved=Get-Content -Raw -LiteralPath $archive | ConvertFrom-Json
+                $version=if($CrashEffect -in 'legacy','wrong-attempt'){'v1'}else{'v2'}
+                $archiveMatches=$saved.schema -ceq "reflexcore.queue.interruption.$version" -and $saved.phase -ceq $phase
+                if($version -ceq 'v2'){
+                    $archiveMatches=$archiveMatches -and $saved.task_id -ceq $id -and $saved.run_id -ceq $proof.run_id
+                }
+                if($phase -ceq 'prepared'){
+                    Require (!$saved.receipt) 'An observed file was presented as a worker completion'
+                }else{
+                    foreach($field in 'schema','task_id','run_id','stage','outcome','verification','reason','goal','editor','version','completed_steps','published_outputs'){
+                        $archiveMatches=$archiveMatches -and $saved.receipt.$field -ceq $historical.$field
+                    }
+                }
+                Require ((Get-FileHash -LiteralPath $archive).Hash -ceq $archiveHash) 'Repeated recovery rewrote the interruption evidence'
+                if($interruptedRecoveryHash){
+                    Require ($archiveHash -ceq $interruptedRecoveryHash) 'Resuming interrupted recovery changed its first evidence'
+                }
+            }
+            $summary=$store.InterruptedOutputSummary($id)
+            $seen=@()
+            if($archivePresent -and $CrashEffect -in 'legacy','wrong-attempt'){
+                Require (!$saved.PSObject.Properties['readback'] -and !$summary) 'Old receipts must not imply output identity'
+            }elseif($archivePresent){
+                $seen=@($saved.readback.states)
+                $checks=@(foreach($row in $effect){
+                    if($CrashEffect -in 'busy','alias' -and $row.name -eq 'first.txt'){'unknown'}
+                    elseif($CrashEffect -eq 'torn' -and $row.name -eq 'second.txt'){'unknown'}
+                    elseif($CrashEffect -eq 'swapped'){'replaced'}
+                    else{switch($row.state){'intact'{'matched'} 'absent'{'missing'} 'foreign'{'replaced'} 'changed'{'changed'}}}
+                })
+                Require (($seen -join ',') -ceq ($checks -join ',') -and $saved.readback.proofs -ceq ($seals -join '.')) 'Runtime readback disagrees with the independent observation'
+                Require ($summary -and $summary.Contains('No steps repeated') -and
+                    !$summary.Contains($folder) -and !$summary.Contains(($seals -join '.'))) 'Missing or unsafe Studio summary'
+                foreach($check in $checks){
+                    $phrase=@{matched='Original file and contents matched';missing='Missing at the saved location';changed='Original file, changed contents';replaced='Identity did not match';unknown='Could not verify'}[$check]
+                    Require ($summary.Contains($phrase)) 'Inspector text differs from the checked state'
+                }
+            }
+            Require (!(Test-Path -LiteralPath $marker)) 'Consumed proof remained in the running queue'
+            foreach($token in $seals){
+                if($token -ne '-'){Require (!(Get-Content -Raw -LiteralPath $terminal).Contains($token)) 'Private proof reached the terminal result'}
+            }
+            # Save the independent witness even when a baseline loses its historical receipt.
+            Write-CrashMetrics ([ordered]@{
+                schema='reflexcore.queue.recovery-fixture.v1';task_id=$id;run_id=$proof.run_id;phase=$phase
+                observed_at_restart=$seen;summary_verified=[bool]$summary
+                selected_control=$CrashEffect;terminal_state=$recovered[0].State;terminal_verification=$recovered[0].Receipt.verification
+                preserved_evidence=$archiveMatches;no_runnable_claim=$notRunnable;repeat_authorized=$false;effects=$effect
+                interrupted_recovery_evidence_preserved=[bool]$interruptedRecoveryHash
+                blocked_evidence_deferred=[bool]$interruptedRecoveryHash
+            })
+            Require $archiveMatches 'Recovery lost or changed the bound interrupted attempt evidence'
+            Require ($store.DeleteHistory($id,'interrupted') -and !(Test-Path -LiteralPath $archive)) 'Removing history did not retire the associated historical evidence'
+            "PASS: $phase interruption kept the available attempt evidence separate from the terminal result. Independent output readback matched $CrashEffect and nothing was replayed."
         } finally {
             if(!$supervisor.HasExited){$supervisor.Kill();[void]$supervisor.WaitForExit(5000)}
             $supervisor.Dispose()
@@ -351,7 +636,31 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
     [IO.File]::WriteAllText((Join-Path $folder $unicode),'test')
     $good=(Get-FileHash -LiteralPath (Join-Path $folder $unicode)).Hash
     if($Mcp){
-        foreach($f in 'ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-Queue.cs'){
+        # No worker may see a partial digest, even when the owner clicks Run next.
+        $manual=$type.GetMethod('StartPending',[Reflection.BindingFlags]'Instance,NonPublic')
+        $job=[ReflexCore.Bridge.CompositionInput]::new()
+        $job.version=1;$job.goal='editor.derive_copy';$job.editor='winforms-background'
+        $job.destination=Join-Path $folder 'blocked-copy.txt';$job.suffix=' draft'
+        $stagedId=$store.SubmitComposition($job)
+        $probe=[pscustomobject]@{observed=$false}
+        [ReflexCore.Bridge.QueueStore]::BeforeApprovalPublication=[Action[string]]{
+            param($publishing)
+            $final=$store.Marker($stagedId,'approve')
+            $stage=@([IO.Directory]::GetFiles((Split-Path $final),"$stagedId.approve.*.tmp"))
+            Require ($publishing -ceq $stagedId -and $stage.Count -eq 1 -and !(Test-Path -LiteralPath $final)) 'Partially written approval became visible'
+            [void]$manual.Invoke($tray,@($true))
+            Require (Test-Path -LiteralPath (Join-Path $bridge "pending/$stagedId.job")) 'Tray claimed an unpublished approval'
+            $probe.observed=$true
+        }
+        try{
+            Require ($store.ApproveComposition($stagedId,$store.ReviewComposition($stagedId))) 'Approval failed to publish'
+        }finally{[ReflexCore.Bridge.QueueStore]::BeforeApprovalPublication=$null}
+        Require ($probe.observed -and [IO.File]::ReadAllText($store.Marker($stagedId,'approve')) -cmatch '^[0-9a-f]{64}$') 'Incomplete approval'
+        Require ($store.Request($stagedId,'cancel')) 'Could not stop the staged request'
+        $stopped=Terminal-Job $stagedId
+        Require ($stopped.outcome -ceq 'cancelled' -and !(Test-Path -LiteralPath $job.destination)) 'Publication fixture executed'
+        Write-Host 'Composition review marker appeared only after close. Manual run preserved the pending task.'
+        foreach($f in $readerFiles){
             Copy-Item -LiteralPath (Join-Path $root "tools/$f") -Destination (Join-Path $fixture "tools/$f")
         }
         $settings=Join-Path $fixture 'data/settings'
@@ -393,11 +702,15 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $historyDir=Join-Path $bridge 'queue-history'
             [void][IO.Directory]::CreateDirectory($pendingDir)
             [void][IO.Directory]::CreateDirectory($runningDir)
-            $inert=@(1..101|ForEach-Object {'20260101000000000-'+('{0:x32}' -f $_)})
+            $inert=@(1..100|ForEach-Object {'20260101000000000-'+('{0:x32}' -f $_)})
             foreach($id in $inert){
                 [IO.File]::WriteAllText((Join-Path $pendingDir "$id.job"),"REVIEW`nverify-handoff.ps1")
             }
-            $exact=$inert[100]
+            Checklist @(@{path='absent'})
+            $proposal=[ReflexCore.Bridge.FolderResultLink]::new()
+            $proposal.folder=$folder;$proposal.checklist=$list;$proposal.report=Join-Path $fixture 'not-run.json'
+            $exact=$store.SubmitFolderCheck($proposal,$false)
+            Require (!$proposal.checklist_sha256) 'Submission changed the caller draft'
             $pendingPath=Join-Path $pendingDir "$exact.job"
             $runningPath=Join-Path $runningDir "$exact.job"
             $terminalPath=Join-Path $historyDir "$exact.cancelled"
@@ -414,7 +727,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                         !(Test-Path -LiteralPath $marker)) 'MCP wrote a contended cancellation'
                 }finally{$lock.ReleaseMutex()}
             }finally{$lock.Dispose()}
-            Require ($store.Request($exact,'approve')) 'Fixture could not record approval'
+            Require ($store.ApproveHandoff($exact,$store.ReviewHandoff($exact))) 'Fixture could not record approval'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'queued') 'Approval status was lost'
             [IO.File]::Copy($pendingPath,$runningPath)
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).isError -and
@@ -490,6 +803,8 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                     $review=$store.ReviewComposition($id)
                     Require (!$store.ApproveComposition($id,($review+' '))) 'Accepted changed review'
                     Require ($store.ApproveComposition($id,$review)) 'Could not approve reviewed request'
+                    $waiting=(Invoke-Tool 'get_task_result' @{task_id=$id}).structuredContent
+                    Require ($waiting.state -ceq 'queued' -and $waiting.next_action -ceq 'wait_for_status') 'MCP repeated a completed approval'
                     $r=Terminal-Job $id -Attempt
                     Require ($r.verification -ceq 'verified' -and $r.editor -ceq $mode -and $r.goal -ceq $req.goal) ('Composition failed: '+$r.reason)
                     $actual=(Invoke-Tool 'get_task_result' @{task_id=$id}).structuredContent.receipt
@@ -536,7 +851,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $savedId=$saved.structuredContent.task_id
             $pending=Invoke-Tool 'get_task_result' @{task_id=$savedId}
             Require ($pending.structuredContent.state -eq 'pending_approval' -and $pending.structuredContent.next_action -eq 'approve_in_studio') 'Missing approval state'
-            Require ($store.Request($savedId,'approve')) 'Saved workflow could not be approved'
+            Require ($store.ApproveHandoff($savedId,$store.ReviewHandoff($savedId))) 'Saved workflow could not be approved'
             $savedReceipt=Terminal-Job $savedId
             $savedResult=Invoke-Tool 'get_task_result' @{task_id=$savedId}
             Require ($savedResult.structuredContent.folder_verdict -eq 'needs_attention') 'Saved workflow lost folder verdict'
@@ -546,7 +861,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $changed=(Invoke-Tool 'submit_saved_handoff' @{project='reflexcore';preset='release'}).structuredContent
             $changedId=$changed.task_id
             [IO.File]::AppendAllText((Join-Path $presetRoot 'reflexcore.release.json'),' ')
-            Require ($store.Request($changedId,'approve')) 'Changed-checklist job could not be approved for rejection'
+            Require ($store.ApproveHandoff($changedId,$store.ReviewHandoff($changedId))) 'Changed-checklist job could not be approved for rejection'
             $changedReceipt=Terminal-Job $changedId
             Require ($changedReceipt.verification -ne 'verified' -and !(Test-Path -LiteralPath ($store.ReadFolderResult($changedId).report))) 'Edited checklist was accepted after approval'
 
@@ -588,10 +903,35 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             Require ($job.state -eq 'pending_approval') 'MCP did not request approval'
             [void]$pump.Invoke($tray,@())
             Require (!(Test-Path (Join-Path $fixture $argsForCheck.report))) 'MCP executed without approval'
-            Require ($store.Request($id,'approve')) 'Could not approve MCP task'
+            # Keep the original MCP report path empty across both sides of the review boundary.
+            [void]$manual.Invoke($tray,@($true))
+            $pendingFile=Join-Path $bridge "pending/$id.job"
+            Require ((Test-Path -LiteralPath $pendingFile) -and !$store.Request($id,'approve')) 'Run next or generic approval admitted an MCP check'
+            $reviewed=$store.ReviewHandoff($id)
+            $payload=Join-Path $fixture "data/private/handoff/$id.json"
+            $linkFile=Join-Path $fixture "data/private/folder-results/$id.json"
+            $original=[IO.File]::ReadAllText($payload)
+            $previousLink=[IO.File]::ReadAllText($linkFile)
+            $changed=$original.Replace('mcp-report.json','changed.json')
+            Require ($null -ne $reviewed -and $changed -cne $original) 'No exact original review'
+            [IO.File]::WriteAllText($payload,$changed)
+            Require ($null -eq $store.ReviewHandoff($id)) 'Displayed folder data differed from private input'
+            [IO.File]::WriteAllText($linkFile,$previousLink.Replace('mcp-report.json','changed.json'))
+            Require (!$store.ApproveHandoff($id,$reviewed)) 'Stale review approved a changed request'
+            $edited=$store.ReviewHandoff($id)
+            Require ($store.ApproveHandoff($id,$edited)) 'Exact approval rejected'
+            [IO.File]::WriteAllText($payload,$original)
+            [IO.File]::WriteAllText($linkFile,$previousLink)
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$id}).structuredContent.state -ceq 'pending_approval') 'MCP trusted a stale marker'
+            $refused=Terminal-Job $id
+            Require ($refused.outcome -ceq 'failed' -and !(Test-Path (Join-Path $fixture 'changed.json')) -and
+                !(Test-Path (Join-Path $fixture $argsForCheck.report))) 'Changed handoff ran'
+            $id=(Invoke-Tool 'submit_handoff_check' $argsForCheck).structuredContent.task_id
+            Require ($store.ApproveHandoff($id,$store.ReviewHandoff($id))) 'Could not approve MCP task'
             $receipt=Terminal-Job $id
             $result=(Invoke-Tool 'get_task_result' @{task_id=$id}).content[0].text|ConvertFrom-Json
             Require ($receipt.verification -eq 'verified' -and $result.receipt.run_id -eq $id -and $result.receipt.handoff.missing -eq 1 -and $result.receipt.metrics.model_calls -eq 0) 'Wrong MCP handoff receipt'
+            Require (!$result.receipt.handoff.report_sha256) 'MCP exposed the report fingerprint'
             Evaluate (Join-Path $fixture $argsForCheck.report) $receipt @(@{path='absent'}) @('missing') 'Needs attention'
             $argsForCheck.report='mcp-cancelled.json'
             $cancelJob=(Invoke-Tool 'submit_handoff_check' $argsForCheck).content[0].text|ConvertFrom-Json
@@ -663,6 +1003,14 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
         $link=$store.ReadFolderResult($task)
         $valid=[ReflexCore.Control.FolderWorkflow]::MatchesReport($link.report,$row.Receipt)
         Require $valid 'Local report did not match its receipt'
+        Require ($row.Receipt.handoff.report_sha256 -ceq (Get-FileHash $link.report).Hash.ToLowerInvariant()) 'Report digest mismatch'
+        $reportBytes=[IO.File]::ReadAllBytes($link.report)
+        try{
+            $altered=[Text.Encoding]::UTF8.GetString($reportBytes).Replace('README.md','CHANGE.md')
+            Require ($altered.Contains('CHANGE.md')) 'Report fixture path missing'
+            [IO.File]::WriteAllText($link.report,$altered)
+            Require (![ReflexCore.Control.FolderWorkflow]::MatchesReport($link.report,$row.Receipt)) 'Same counts hid a changed report'
+        }finally{[IO.File]::WriteAllBytes($link.report,$reportBytes)}
         Require (([ReflexCore.Control.FolderWorkflow]::CanContinue($row.Receipt,$link,$valid)) -eq $ready) 'Readiness gate failed'
         Require ($row.Receipt.handoff.present -eq [int]$ready -and $row.Receipt.handoff.missing -eq [int](!$ready)) 'Wrong card summary'
         if($ready){

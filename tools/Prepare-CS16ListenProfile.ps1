@@ -15,14 +15,14 @@ trap {
 # Resolve the hashing cmdlet from this child host's own installation.
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $runtime=Split-Path $PSScriptRoot -Parent
-$settingsDir=Join-Path $runtime 'data/settings'
-$settings=Get-Content -LiteralPath (Join-Path $settingsDir 'cs16-practice.json') -Raw | ConvertFrom-Json
-. (Join-Path $PSScriptRoot 'CS16ClientBindings.ps1')
+. (Join-Path $PSScriptRoot 'CS16IntegrationProfile.ps1')
+$profile=Get-LobbyConfiguration $runtime -Verify
+$settings=$profile.Settings
 $clientChoices=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 if(!$Client -and $RememberClient){throw 'Choose the primary client before saving its location.'}
 $preferred=if($Client){$Client}else{$settings.client_exe}
 $Client=Resolve-LobbyClient $clientChoices $preferred
-$build=Get-Content -LiteralPath (Join-Path $settingsDir 'cs16-lobby-build.json') -Raw | ConvertFrom-Json
+$build=$profile.Build
 if($build.schema -cne 'reflexcore.cs16.lobby-build.v1' -or $build.pilot_protocol -ne 1 -or
    $build.plugin_sha256 -notmatch '^[a-f0-9]{64}$' -or $build.routes.Count -ne 4){
     throw 'Install the qualified host-pilot package in Studio first.'
