@@ -1,5 +1,8 @@
 #define PLUGIN_HANDLED 1
-#define PLAYER_LIMIT 6
+#if !defined EXPECTED_OWNER_LIMIT
+    #define EXPECTED_OWNER_LIMIT 4
+#endif
+#define PLAYER_LIMIT (EXPECTED_OWNER_LIMIT+2)
 #define FIRST_SLOT 3
 #define SECOND_SLOT 4
 #define REFLEXCORE_OWNER_BOTS_BUILD
@@ -23,6 +26,7 @@ new bool:g_live_bot[PLAYER_LIMIT+1], bool:g_fake_flag[PLAYER_LIMIT+1], bool:g_re
 new bool:g_connect_works=true, bool:g_join_works=true, bool:g_create_works=true;
 new bool:g_replace_during_connect, bool:g_reenter_console, bool:g_allocate_distinct_userids;
 new g_fail_create_call, g_fail_team_call, g_failed_kick_userid, g_flip_team_call;
+new g_fill_seat_call, g_lose_route_call;
 new g_preset_admitted, g_preset_rolled_back, g_preset_rollback_incomplete;
 
 stock equal(const a[],const b[]){
@@ -54,7 +58,7 @@ stock read_argv(index,arg[],limit){assign_text(arg,index==1 ? g_action : g_argum
 stock server_print(const format[],any:...){
     if(equal(format,"[ReflexCore] Preset admitted: %d T and %d CT Reflex bots.")) g_preset_admitted++;
     if(equal(format,"[ReflexCore] Preset refused. Its admissions were rolled back.")) g_preset_rolled_back++;
-    if(equal(format,"[ReflexCore] Preset refused. Rollback incomplete; check status and retry remove."))
+    if(equal(format,"[ReflexCore] Preset refused. Rollback incomplete. Check status and retry remove."))
         g_preset_rollback_incomplete++;
     return format[0];
 }
@@ -150,6 +154,8 @@ stock engclient_cmd(id,const command[],const value[]){
             g_joining_state[id]=0;
             g_fake_flag[id]=false;
             if(g_create_calls==g_flip_team_call) g_team[FIRST_SLOT]=_:CS_TEAM_CT;
+            if(g_create_calls==g_fill_seat_call) g_occupied++;
+            if(g_create_calls==g_lose_route_call) g_correct_map=false;
         }
     }
 }
@@ -355,8 +361,8 @@ main()
         g_live_userid[SECOND_SLOT]!=102 || g_live_serial[SECOND_SLOT]!=second_serial) return __LINE__;
     exercise("disable");
     if(g_owner_bots_enabled || owned_actor(SECOND_SLOT) || g_kick_calls!=kick_before+3) return __LINE__;
-    // With six engine seats, four Reflex bots fit while preserving human capacity.
-    g_maxplayers=6;
+    // A free human seat must remain even when the roster has reached its own cap.
+    g_maxplayers=PLAYER_LIMIT;
     g_occupied=0;
     exercise("enable");
     create_before=g_create_calls;
@@ -372,7 +378,8 @@ main()
         serials[slot]=g_live_serial[slot];
     }
     exercise("add_ct");
-    if(g_create_calls!=create_before+4 || g_order_calls!=order_before+4 || g_kick_calls!=kick_before) return __LINE__;
+    if(g_create_calls!=create_before+EXPECTED_OWNER_LIMIT || g_order_calls!=order_before+EXPECTED_OWNER_LIMIT ||
+        g_kick_calls!=kick_before) return __LINE__;
     exercise("remove","203");
     if(g_kick_calls!=kick_before+1 || !g_no_control_before_kick || g_slot_busy[5] || owner_bots_actor_userid(5)) return __LINE__;
     for(new slot=FIRST_SLOT;slot<=g_maxplayers;slot++){
@@ -381,8 +388,9 @@ main()
             g_player_life[slot]!=lives[slot] || g_live_serial[slot]!=serials[slot]) return __LINE__;
     }
     exercise("disable");
-    if(g_owner_bots_enabled || g_kick_calls!=kick_before+4 || get_playersnum(1)) return __LINE__;
+    if(g_owner_bots_enabled || g_kick_calls!=kick_before+EXPECTED_OWNER_LIMIT || get_playersnum(1)) return __LINE__;
     // Presets leave unrelated engine clients in place and use the same authority.
+    g_maxplayers=6;
     g_occupied=1;
     g_allocate_distinct_userids=true;
     g_next_userid=301;
@@ -446,6 +454,20 @@ main()
     g_failed_kick_userid=0;
     exercise("remove");
     if(owner_bots_slot_reserved() || get_playersnum(1)!=1) return __LINE__;
+
+    // Engine callbacks can change the admission conditions while a bot is joining.
+    kick_before=g_kick_calls;
+    g_occupied=g_maxplayers-2;
+    g_fill_seat_call=g_create_calls+1;
+    exercise("add_ct");
+    if(g_order_calls!=order_before || g_kick_calls!=kick_before+1 ||
+        get_playersnum(1)!=g_maxplayers-1 || owned_actor(FIRST_SLOT)) return __LINE__;
+
+    g_occupied=1;
+    g_lose_route_call=g_create_calls+2;
+    exercise("preset","duel");
+    if(g_preset_admitted!=2 || g_preset_rolled_back!=3 || g_order_calls!=order_before ||
+        g_kick_calls!=kick_before+3 || get_playersnum(1)!=1) return __LINE__;
 
     owner_bots_round_end();
     return g_frozen ? 0 : __LINE__;
