@@ -41,7 +41,9 @@ fn measure(px: &[u8], c: Card) -> Option<Fill> {
             continue;
         };
         let len = (start..=end).take_while(on).count();
-        if len < c.width / 2 || (start + len..=end).any(|x| on(&x)) {
+        // A 16 px minimum is part of the controller and Studio contract.
+        // Establishing a bar still requires three near-full readings.
+        if len < 16 || (start + len..=end).any(|x| on(&x)) {
             continue;
         }
         let fill = Fill {
@@ -72,6 +74,33 @@ pub(super) struct Guard {
 }
 
 impl Guard {
+    // Only the ability watch can continue following a bar too short to
+    // establish a deployment. Require the calibrated left edge and
+    // a fresh, aligned sample. A gap or a missing portrait ends continuity.
+    pub(super) fn continuing(&self, px: &[u8], c: Card, stamp: u64) -> bool {
+        let Some(full) = self.full else {
+            return false;
+        };
+        (400_000..=4_500_000).contains(&stamp.saturating_sub(self.time))
+            && measure(px, c).is_some_and(|fill| {
+                fill.aligned(full)
+                    && full.left.abs_diff(fill.left) <= 1
+                    && fill.len < full.len
+                    && self.sample.is_some_and(|old| fill.aligned(old))
+            })
+    }
+
+    // Three dim frames must still identify the same shrinking bar.
+    // They never establish a baseline or authorize another press.
+    pub(super) fn dim(&mut self, px: &[u8], c: Card, stamp: u64) {
+        if self.full.is_some() {
+            self.observe(px, Some(c), stamp);
+            self.low = 0;
+        } else {
+            *self = Self::default();
+        }
+    }
+
     pub(super) fn observe(&mut self, px: &[u8], card: Option<Card>, stamp: u64) -> [usize; 3] {
         let Some((c, fill)) = card.and_then(|c| measure(px, c).map(|fill| (c, fill))) else {
             *self = Self::default();
@@ -151,6 +180,53 @@ mod tests {
         patch(&mut px, 488, 390, 35, bright);
         patch(&mut px, 489, 390, 35, bright);
         assert!(measure(&px, c).is_none());
+    }
+
+    #[test]
+    fn only_a_calibrated_portrait_can_follow_a_short_fill() {
+        let c = super::super::cell(407, 44);
+        let mut px = vec![0; BYTES];
+        patch(&mut px, 477, 0, W, [156; 3]);
+        let bar = |px: &mut [u8], left, n| {
+            for y in 482..=483 {
+                patch(px, y, 387, 42, [12; 3]);
+                patch(px, y, left, n, [30, 200, 60]);
+            }
+        };
+        let mut g = Guard::default();
+        let step = 1_200_000;
+        bar(&mut px, 390, 18);
+        assert!(!g.continuing(&px, c, step));
+        assert!(!super::super::health_strip(&px, c));
+        bar(&mut px, 390, 35);
+        for i in 1..=4 {
+            g.observe(&px, Some(c), i * step);
+        }
+        bar(&mut px, 390, 18);
+        assert!(!g.continuing(&px, c, 4 * step));
+        assert!(!g.continuing(&px, c, 8 * step));
+        bar(&mut px, 393, 18);
+        assert!(!g.continuing(&px, c, 5 * step));
+        bar(&mut px, 390, 15);
+        assert!(!g.continuing(&px, c, 5 * step));
+        for (i, n) in [20, 19, 18].into_iter().enumerate() {
+            bar(&mut px, 390, n);
+            let now = (5 + i as u64) * step;
+            assert!(g.continuing(&px, c, now));
+            assert_eq!(g.observe(&px, Some(c), now), [35, n, usize::from(i == 2)]);
+        }
+        for i in 8..=10 {
+            assert!(g.continuing(&px, c, i * step));
+            g.dim(&px, c, i * step);
+            assert_eq!(g.low, 0);
+        }
+        g.observe(&px, None, 11 * step);
+        assert!(!g.continuing(&px, c, 12 * step));
+        bar(&mut px, 390, 35);
+        for i in 12..=16 {
+            g.dim(&px, c, i * step);
+        }
+        assert!(g.full.is_none());
     }
 
     #[test]

@@ -3573,6 +3573,7 @@ function Watch-Ability([int]$available) {
  $reason=1
  $used=@($false,$false,$false,$false)
  $votes=@(0,0,0,0)
+ $previous=@(0,0,0,0)
  $pending=-1
  for($k=0;$k -lt 152;$k++){
     if($cancel.WaitOne(98)){Check-Stop}
@@ -3597,6 +3598,7 @@ function Watch-Ability([int]$available) {
     }
     $best=-1
     $count=0
+    $falling=$false
     for($i=0;$i -lt $members.Count;$i++){
        $row=$v.bars[$i]
        if($row[1] -eq 4){$used[$i]=$true}
@@ -3604,12 +3606,17 @@ function Watch-Ability([int]$available) {
        $count++
        if($gap -gt 450 -or !$row[6]){$votes[$i]=0}
        $samples+=[int]($row[4] -gt 0)
+       # Check the owner on a measured decline, before a fast drop
+       # leaves too few risk frames. A flat bar does not poll the peer.
+       if($row[4] -and $row[5]+1 -lt $row[4] -and
+          (!$previous[$i] -or $row[5] -lt $previous[$i])){$falling=$true}
+       $previous[$i]=$row[5]
        if(!$row[6]){continue}
        $votes[$i]++
        if($best -lt 0 -or $row[5]*$v.bars[$best][4] -lt $v.bars[$best][5]*$row[4]){$best=$i}
     }
     if(!$count){$reason=3;break}
-    if($best -lt 0){continue}
+    if($best -lt 0 -and !$falling){continue}
     if(!$verified -or $v.at-$verified -gt 2200){
        Confirm-Private
        Check-Peer
@@ -3617,7 +3624,7 @@ function Watch-Ability([int]$available) {
        $votes=@(0,0,0,0)
        continue
     }
-    if($votes[$best] -lt 2 -or !$battle.sameMeter -or $battle.meterFrame -ne $v.seq -or
+    if($best -lt 0 -or $votes[$best] -lt 2 -or !$battle.sameMeter -or $battle.meterFrame -ne $v.seq -or
        $battle.damage -lt 0 -or $battle.damage -ge 100 -or
        $battle.clock.ElapsedMilliseconds-$v.at -gt 450){continue}
     $row=$v.bars[$best]

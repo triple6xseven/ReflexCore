@@ -704,6 +704,8 @@ try {
             try {
                 foreach($trial in @(
                     @('drop',1,'4 34 24|guard 2 5'),
+                    @('fast-fall',1,'4 34 17|guard 2 5'),
+                    @('brief-fall',0,'1'), @('stale-peer',0,'1'),
                     @('uncertain',1,'4 34 24|guard 2 6'),
                     @('healed',0,'1'), @('same',0,'1'), @('no-meter',0,'1'),
                     @('moved',0,'2'), @('faded',0,'3'), @('expired',0,'1')
@@ -720,6 +722,8 @@ try {
                     if($scriptCase -eq 'expired'){$battle.clock.ElapsedMilliseconds=108000}
                     & {
                         $report.samples=0
+                        $report.checks=@()
+                        function Check-Peer { $report.checks+=$report.samples }
                         function Read-Survey([int]$step) {
                             if($step -ne 23){throw 'Unexpected ability probe'}
                             $report.samples++
@@ -727,13 +731,29 @@ try {
                             $hp=@(34,24,1)
                             $pose=3;$x=414
                             if($scriptCase -eq 'same' -or ($scriptCase -eq 'healed' -and $report.samples -gt 2)){$hp=@(34,32,0)}
+                            if($scriptCase -in 'fast-fall','brief-fall','stale-peer'){
+                                # Rust has already seen three aligned low samples
+                                # when it first raises risk. Keep only two such
+                                # frames before the last 16 pixels disappear.
+                                $offset=if($scriptCase -eq 'stale-peer'){21}else{0}
+                                $i=$report.samples-$offset
+                                $hp=@(34,30,0)
+                                if($i -eq 2){$hp=@(34,21,1)}
+                                if($i -eq 3 -and $scriptCase -ne 'brief-fall'){$hp=@(34,17,1)}
+                                if($i -gt 3){$hp=@(0,0,0);$pose=0;$x=0}
+                                if($report.selected -gt 1){$hp=@(0,0,0);$pose=4;$x=414}
+                            }
                             if($scriptCase -eq 'moved'){$x=422}
                             if($scriptCase -eq 'faded' -or ($scriptCase -eq 'drop' -and $report.selected -gt 1)){$pose=4;$hp=@(0,0,0)}
-                            return @{seq=$report.seq;bars=@((@(2,$pose,$x,515)+$hp),@(1,0,0,0,0,0,0),@(4,0,0,0,0,0,0),@(3,0,0,0,0,0,0))}
+                            $y=if($pose){515}else{0}
+                            return @{seq=$report.seq;bars=@((@(2,$pose,$x,$y)+$hp),@(1,0,0,0,0,0,0),@(4,0,0,0,0,0,0),@(3,0,0,0,0,0,0))}
                         }
                         $case=$scriptCase
                         Watch-Ability 1
                         Watch-Ability 1
+                    }
+                    if($scriptCase -eq 'fast-fall' -and ($report.checks -join ',') -cne '1'){
+                        throw 'Expected one owner check before the risk vote'
                     }
                     $want='guard 2 0|guard 2 '+$trial[2]
                     if($report.sent -ne 1 -or $report.selected -ne 1+$trial[1] -or
