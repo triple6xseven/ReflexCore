@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Group independent branch reviews with -Stacks and inspect a bounded sample of current PRs using the read-only GitHub attention command.
+
 - Companion ignores incomplete release markers during a middle drag. Studio explains how to restore a missing capture helper.
 
 - **Practice controls** share visible contact checks and view projection. The selector checks the selected identity again before publishing a position. Stale cached attacks are revoked.

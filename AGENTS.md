@@ -8,7 +8,7 @@ Start with the route that matches the change; the linked guides are not a requir
 | --- | --- |
 | Where is this feature implemented, and which guide owns it? | [Capability catalogue](docs/FEATURES.md) and its [documentation owners](docs/FEATURES.md#documentation-ownership). |
 | Which components interact? What work is planned? | [Component map](docs/INTEGRATION.md#component-map) for boundaries; [roadmap](docs/ROADMAP.md) for milestones. |
-| Is a branch ready to merge now? | Compare its current head with the latest `origin/main`, open PRs and exact-head checks. The [branch audit](docs/BRANCH-AUDIT.md) records earlier reviews against named revisions, not a live merge queue. |
+| Is a branch ready to merge now? | Start with [the grouped branch list](docs/BRANCH-AUDIT.md#check-the-current-branches). Check the current PR head, base, reviews and CI before merging. |
 
 For queue changes run tasks/Test-Queue.ps1. With a release build and an interactive desktop, add -AllowInput for actual UIA and Notepad verification. Add -VisualCancellation with the local default vision model installed to exercise stop during inference.
 
