@@ -24,6 +24,16 @@ internal sealed class VillageContract
     bool checkingAbility, pressedAbility, groupedWatch;
     int eligiblePowers, pendingPower;
     bool airLine;
+    int scannedSites, scannedRoutes, scanIssue;
+    static string SurveyReason(int issue) => issue switch
+    {
+        1 => "Checking the field across three scans",
+        2 => "Matching the leading card to its slot",
+        3 => "Looking for repeated landing points",
+        4 => "Waiting for a complete troop allocation",
+        5 => "The entry or formation changed on the last scan",
+        _ => throw new InvalidDataException()
+    };
     static readonly int[] StandardOrder = { 2, 1, 4, 3 };
     static readonly int[] SupportFirst = { 4, 2, 1, 3 };
     int[] HeroOrder => airLine ? SupportFirst : StandardOrder;
@@ -109,6 +119,9 @@ internal sealed class VillageContract
                 27 => "Could not verify the current army and its leading stack.",
                 28 => "The private village reader is missing or changed.",
                 29 => "Search timed out. If a fresh field appears, choose Fight here.",
+                30 when scanIssue > 0 => SurveyReason(scanIssue) + " · Keep the field still and retry Fight here.",
+                30 when scannedRoutes > 0 => $"Compared {scannedRoutes:N0} routes. No stable formation yet. Retry Fight here.",
+                30 when scannedSites > 0 => $"Found {scannedSites} entries. Waiting for the same field and army across scans.",
                 30 => "No clear entry outside the red boundary. Zoom out to show the edges, then use Fight here.",
                 31 => "Cannot read the first troop count. Keep the full troop bar in view and retry Fight here.",
                 32 => "The stack selection was not visible. No further input sent.",
@@ -155,12 +168,19 @@ internal sealed class VillageContract
             case "search" when stock > 0 && !searching && Args():
                 searching = true;
                 return Event("Looking for a new village in the private simulation…");
+            case "survey" when searching && !ready && Args(5) && v[0] > 0 && scannedSites > 0:
+                scanIssue = v[0];
+                return Event(SurveyReason(scanIssue));
             case "survey" when request == GameXAction.Random && searching && !ready &&
                 Args(6, 6) && v[0] > 0 && v[0] <= v[1]:
+                scanIssue = 0;
                 return Event($"Comparing routes  ·  Same main entry in {v[0]}/{v[1]} recent scans");
             case "survey" when searching && !ready && Args(4, 64, 60):
+                scannedSites = v[1];
+                scanIssue = scannedRoutes = 0;
                 return Event($"Reading the field  ·  Zoom steps {v[0]}  ·  {v[1]} entries  ·  Stack {(v[2] == 0 ? "—" : v[2].ToString())}");
             case "scanInfo" when searching && !ready && Args(90, 440, 260, 255, 100, 1000000):
+                scannedRoutes = v[5];
                 return Event($"Field  ·  {v[1]} boundary rows  ·  {v[0]} px card spacing  ·  {v[5]:N0} candidates");
             case "approach" when searching && !ready && Args(3, 64, 1000000, 500000, 59, 60) &&
                 v[0] > 0 && v[1] >= v[0] && v[2] > 0 && v[3] > 0 && v[4] + v[0] <= stock && v[5] == stock:

@@ -2768,12 +2768,17 @@ function Send-PrivateChoice([int]$x,[int]$y,[bool]$card,[int]$keyCode=0) {
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Land($geometry,$script:mark,$report.Age(),960,540,$x,$y))
  }
 }
-function Test-WiderField($reading,[int]$samples) {
+function Test-WiderField($reading,[int]$samples,[bool]$dense=$false) {
  # A single measured approach can support a complete plan. Give the
  # observer its three views before changing the camera. A missing plan
  # on the following view still allows the normal bounded zoom recovery.
  if($reading.pitch -lt 29){return $false}
- if($reading.points -ge 3 -and $reading.edge -ge 125){return $false}
+ # A busy edge can still fail to repeat. After a sustained failure to
+ # bind geometry, allow one wider view before the scouting clock closes.
+ # A late split, missing card or a plan under review cannot move the map.
+ if($reading.points -ge 3 -and $reading.edge -ge 125){
+    return $dense -and $reading.card -and !$reading.plan -and $reading.issue -in @(1,3)
+ }
  if($reading.card -and $reading.points -gt 0 -and $reading.edge -ge 116){
     if($samples -le 3 -or ($reading.plan -and $reading.compared -gt 0)){return $false}
  }
@@ -2875,7 +2880,7 @@ function Read-NewVillage {
  $clock=$battle.clock
  $phase.state=30
  $stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=$true
- $note=-1;$waitingFor=30;$hits=0
+ $note=-1;$waitingFor=30;$hits=0;$lastEntries=0;$misses=0;$lastIssue=-1000
  $study=@{start=-1;note=-1}
  while($clock.ElapsedMilliseconds -lt 24000){
    if($cancel.WaitOne(92)){Check-Stop}
@@ -2898,16 +2903,24 @@ function Read-NewVillage {
    $phase.state=30
    $reading=Read-Survey 1
    $stable++
+   if($reading.plan){$misses=0}
+   elseif($reading.issue -in @(1,3)){$misses++}else{$misses=0}
    if($stable -lt 2){continue}
    if($clock.ElapsedMilliseconds-$note -gt 1000 -or $note -lt 0){
       Emit ('survey '+$zoom+' '+$reading.points+' '+[math]::Max(0,$candidate))
       Emit ('scanInfo '+$reading.pitch+' '+$reading.edge+' '+$reading.fit+' '+$reading.gap+' '+$reading.stroke+' '+[int]$reading.compared)
+      $lastEntries=$reading.points
+      if($lastEntries -gt 0 -and $reading.issue -in 1..4){
+         $issue=[int]$reading.issue
+         Emit "survey $issue"
+      }
       $note=$clock.ElapsedMilliseconds
    }
    # The first zoom is conditional. Only use the wheel on a recognised
    # battle HUD and intact row. Never widen after selecting a unit.
    if($canWiden -and $zoom -lt 4 -and $clock.ElapsedMilliseconds -gt 850 -and
-      (Test-WiderField $reading $stable)){
+      (Test-WiderField $reading $stable ($zoom -eq 0 -and $hits -ge 2 -and $misses -ge 6 -and
+          $stable -ge 6 -and $study.start -lt 0 -and $clock.ElapsedMilliseconds -ge 8200 -and $clock.ElapsedMilliseconds -lt 14500))){
        $anchor=$report.snapshot.Clone()
        Confirm-Private
        Check-Peer
@@ -2918,7 +2931,7 @@ function Read-NewVillage {
        if($cancel.WaitOne(700)){Check-Stop}
        New-Observation
        $canWiden=$report.Difference($anchor,160,79,640,304,5,111) -gt 110
-       $hits=0;$stable=0
+       $hits=0;$stable=0;$misses=0
        $study.start=-1
        continue
    }
@@ -2938,7 +2951,14 @@ function Read-NewVillage {
    New-Observation
    if(!(Confirm-FieldHud)){$hits=0;$stable=0;continue}
    $view=Read-Survey 2
-   if(!$view.plan){$hits=0;continue}
+   if(!$view.plan){
+      if($view.issue -in 1..5 -and $lastEntries -gt 0 -and $clock.ElapsedMilliseconds-$lastIssue -ge 1000){
+          Emit ('survey '+[int]$view.issue)
+          $lastIssue=$clock.ElapsedMilliseconds
+      }
+      $hits=0
+      continue
+   }
    if([math]::Abs($lastCard-$view.x) -gt 5 -or !$view.card -or (Read-Stack $view) -ne $battle.stock){$phase.state=31;throw 'New inventory'}
    $routes=@($view.plan)
    if($routes.Count -lt 1 -or $routes.Count -gt 3 -or $view.map.Count -ne 16 -or $view.compared -lt 1){throw 'No complete plan'}

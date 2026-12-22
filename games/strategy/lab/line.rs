@@ -1,5 +1,5 @@
 //! A bounded opening for one confirmed air roster. Landing sites come
-//! directly from two field scans. Texture peaks can affect spacing, never
+//! directly from three field scans. Texture peaks can affect spacing, never
 //! admit a point. They are hypotheses, not classified buildings.
 use super::{adjacent, strategy::Site, Entry};
 
@@ -31,12 +31,13 @@ pub(super) fn valid(p: &Site, prior: &[Site]) -> bool {
 struct Spot {
     site: Site,
     target: Option<usize>,
+    travel: i32,
 }
 
 // Project onto either slope of the isometric edge. Compare both sides of
-// each slope and prefer a spread near the original forecast. Never connect
+// each slope and prefer short approaches to distinct peaks. Never connect
 // two opposite sides, interpolate missing ground or extrapolate a corner.
-fn spread(candidates: &[Spot], preferred: Site) -> Option<Vec<Spot>> {
+fn spread(candidates: &[Spot]) -> Option<Vec<Spot>> {
     let mut best = Vec::new();
     let mut score = i32::MIN;
     for (a, b) in [(3, 4), (3, -4), (-3, 4), (-3, -4)] {
@@ -78,12 +79,11 @@ fn spread(candidates: &[Spot], preferred: Site) -> Option<Vec<Spot>> {
                     targets += 1;
                 }
                 row.push(next);
-                let nearest = row.iter().map(|p| dist(&p.site, &preferred)).min().unwrap();
+                let travel = row.iter().map(|p| p.travel).sum::<i32>() / row.len() as i32;
                 // Prefer covering a new likely objective over adding more
                 // points with the same first contact. Cap the frontage.
-                let value = 220 * targets as i32 + 60 * row.len() as i32 + span / 4
-                    - (hi - lo)
-                    - (nearest / 480).min(510);
+                let value =
+                    220 * targets as i32 + 60 * row.len() as i32 + span / 4 - (hi - lo) - travel;
                 if value > score {
                     best = row.clone();
                     score = value;
@@ -92,18 +92,17 @@ fn spread(candidates: &[Spot], preferred: Site) -> Option<Vec<Spot>> {
         }
     }
     if best.is_empty() {
-        best.push(*candidates.iter().find(|c| c.site == preferred)?);
+        best.push(*candidates.iter().min_by_key(|s| (s.travel, s.site))?);
     }
     Some(best)
 }
 
 pub(super) fn plan(
-    routes: &mut Vec<Entry>,
     sites: &[Site],
     prior: &[Site],
+    older: &[Site],
     grid: [[u32; 3]; 16],
-) -> Option<Opening> {
-    let preferred = routes.first()?.point;
+) -> Option<(Vec<Entry>, Opening)> {
     let mut peaks = Vec::new();
     for (y, row) in grid.iter().enumerate() {
         let mut mask = row[0];
@@ -115,19 +114,23 @@ pub(super) fn plan(
     }
     let candidates: Vec<_> = sites
         .iter()
-        .filter(|p| valid(p, prior))
+        .filter(|p| valid(p, prior) && valid(p, older))
         .map(|&site| {
-            let target = peaks
+            let nearest = peaks
                 .iter()
                 .enumerate()
                 .map(|(i, p)| (dist(&site, p), i))
                 .min()
-                .filter(|&(d, _)| d <= 9 * 180 * 180)
-                .map(|(_, i)| i);
-            Spot { site, target }
+                .filter(|&(d, _)| d <= 9 * 180 * 180);
+            Spot {
+                site,
+                target: nearest.map(|(_, i)| i),
+                // Bound travel below the value of one additional objective.
+                travel: nearest.map_or(190, |(d, _)| d / 1600),
+            }
         })
         .collect();
-    let row = spread(&candidates, preferred)?;
+    let row = spread(&candidates)?;
     let mid = row.len() / 2;
     let mut anchors = vec![mid];
     for i in [0, row.len() - 1] {
@@ -139,7 +142,7 @@ pub(super) fn plan(
             anchors.push(i);
         }
     }
-    *routes = anchors
+    let mut routes: Vec<_> = anchors
         .iter()
         .map(|&i| Entry {
             point: row[i].site,
@@ -197,12 +200,15 @@ pub(super) fn plan(
         return None;
     }
     let ends = Some([0, row.len() - 1].map(|i| [row[i].site[0], row[i].site[1]]));
-    Some(Opening {
-        drops,
-        ends,
-        points: visits.iter().filter(|&&v| v > 0).count(),
-        targets,
-    })
+    Some((
+        routes,
+        Opening {
+            drops,
+            ends,
+            points: visits.iter().filter(|&&v| v > 0).count(),
+            targets,
+        },
+    ))
 }
 
 #[test]
@@ -231,11 +237,7 @@ fn the_full_line_uses_only_repeated_exterior_sites_and_returns_to_center() {
     let mut grid = [[0; 3]; 16];
     grid[5][0] = 1 << 11;
     grid[8][0] = 1 << 16;
-    let mut routes = vec![Entry {
-        point: edge(4),
-        units: 13,
-    }];
-    let result = plan(&mut routes, &now, &confirmed, grid).unwrap();
+    let (routes, result) = plan(&now, &confirmed, &confirmed, grid).unwrap();
     assert_eq!(
         (result.drops.len(), result.points, result.targets),
         (17, 5, 2)
@@ -259,11 +261,10 @@ fn the_full_line_uses_only_repeated_exterior_sites_and_returns_to_center() {
 fn no_line_between_two_opposing_edges() {
     let p = [232, 200, 268, 200, 98, 19];
     let far = [744, 200, 708, 200, 98, 19];
-    let mut r = vec![Entry {
-        point: p,
-        units: 14,
-    }];
-    let o = plan(&mut r, &[p, far], &[p, far], [[0; 3]; 16]).unwrap();
+    let sites = [p, far];
+    let (r, o) = plan(&sites, &sites, &sites, [[0; 3]; 16]).unwrap();
+    assert!(plan(&sites, &sites, &[], [[0; 3]; 16]).is_none());
+    assert!(plan(&sites, &[p], &[far], [[0; 3]; 16]).is_none());
     assert_eq!(o.drops, vec![[232, 200]; 17]);
     assert_eq!(r[0].units, 17);
 }

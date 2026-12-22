@@ -90,6 +90,16 @@ static partial class OracleObservationFixture
         var down = Draw("PaintCursor", 0d, true);
         var fade = Draw("PaintCursor", .55, false);
         var edges = Draw("PaintEdges", new Rect(0, 0, side, side), 18d);
+        var sun = Draw("Paint", new Rect(20, 20, side - 40, side - 40), 1d);
+        Require(Alpha(sun, 0, 0) == 0 && Alpha(sun, 0, -40) is > 100 and < 230 &&
+            Alpha(sun, 0, -40) > Alpha(sun, 0, -47), "Sun acquired an opaque stroke or lost its falloff");
+        foreach (var art in new[] { sun, edges, rest, down, fade })
+            for (int i = 0; i < art.Length; i += 4)
+            {
+                int b = art[i], g = art[i + 1], r = art[i + 2], alpha = art[i + 3];
+                if (alpha >= 48 && (r - g) * 255 > alpha * 70 && (r - b) * 255 > alpha * 50)
+                    throw new Exception("Red pixels in Sun, advanced lighting or cursor");
+            }
         Require(Alpha(rest, 0, 0) <= 8 && Alpha(rest, 13, 0) is > 36 and < 90 &&
             Alpha(rest, 3, 0) > 40 && Alpha(rest, 13, 0) >= Alpha(rest, 21, 0) &&
             Alpha(rest, 21, 0) > Alpha(rest, 33, 0) && Alpha(rest, 39, 0) == 0,

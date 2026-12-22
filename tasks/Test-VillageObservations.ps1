@@ -20,6 +20,14 @@ $view.compared = 3
 if (Test-WiderField $view 5) { throw 'Moved away from a complete single-entry plan' }
 $view.points = 0
 if (!(Test-WiderField $view 2)) { throw 'Lost recovery on an empty field' }
+$view.points=16;$view.edge=337;$view.compared=700;$view.issue=3
+if(Test-WiderField $view 12 $true){throw 'Moved a complete dense plan'}
+$view.plan=$null
+if((Test-WiderField $view 12) -or !(Test-WiderField $view 12 $true)){throw 'Dense edge recovery was not bounded'}
+foreach($viewIssue in 2,4,5){
+    $view.issue=$viewIssue
+    if(Test-WiderField $view 12 $true){throw 'Moved the camera for an unrelated issue'}
+}
 $view.pitch = 0
 if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
 & {

@@ -611,6 +611,7 @@ struct Survey {
     advance: Option<wing::Advance>,
     model: Observer,
     last_sites: Vec<strategy::Site>,
+    older_sites: Vec<strategy::Site>,
     original: Option<Thumb>,
     sealed: Option<(Card, Vec<Motion>)>,
     effect: StockEffect,
@@ -756,40 +757,62 @@ impl Survey {
         };
         let previous = std::mem::replace(&mut self.last_deck, deck);
         let prior = std::mem::replace(&mut self.last_sites, sites);
+        // The fixed air formation assigns its own units. The optional
+        // finite split runs last in the 12 ms forecast and may expire
+        // even on a stable field. Do not make it an input to a different
+        // formation. Require the complete shared observation either way.
+        let deck = deck.confirm(&previous);
+        let flags = deck.flags();
+        let older = std::mem::replace(&mut self.older_sites, prior);
+        let prior = &self.older_sites;
         let options = forecast.as_ref().and_then(|f| f.capacity.as_ref());
-        let Some((cap, mut entries)) =
-            options.and_then(|cap| assign(&self.last_sites, &prior, &e, cap).map(|e| (cap, e)))
-        else {
-            self.review = EntryReview::default();
-            return Some(format!(
-                r#"{{{base},"tracked":{},"estimates":{},"compared":{},"capacity":{}}}"#,
+        let waiting = |issue: u8| {
+            format!(
+                r#"{{{base},"tracked":{},"estimates":{},"compared":{},"capacity":{},"issue":{issue}}}"#,
                 e.tracked,
                 e.estimates(),
                 e.compared(),
                 options.is_some()
-            ));
+            )
         };
-        let deck = deck.confirm(&previous);
-        let flags = deck.flags();
-        let mut held = cap.held;
-        let open = if flags == 31 && stock == line::STOCK {
-            held = 0;
-            line::plan(&mut entries, &self.last_sites, &prior, e.overlay())?
+        let result = if e.phase != strategy::Phase::Estimates || e.compared() == 0 {
+            Err(1)
+        } else if !card.valid() || !e.bar.as_ref().is_some_and(near_rail) {
+            Err(2)
+        } else if flags == 31 && stock == line::STOCK {
+            line::plan(&self.last_sites, prior, &older, e.overlay())
+                .map(|(entries, open)| (entries, open, 0))
+                .ok_or(3)
+        } else if let Some(cap) = options {
+            assign(&self.last_sites, prior, &e, cap)
+                .map(|mut entries| {
+                    if flags & 7 == 7 && stock >= 8 {
+                        wing::funnel(&mut entries, &self.last_sites, prior);
+                    }
+                    (entries, line::Opening::default(), cap.held)
+                })
+                .ok_or(3)
         } else {
-            if flags & 7 == 7 && stock >= 8 {
-                wing::funnel(&mut entries, &self.last_sites, &prior);
+            Err(4)
+        };
+        let (entries, open, held) = match result {
+            Ok(plan) => plan,
+            Err(issue) => {
+                self.review = EntryReview::default();
+                return Some(waiting(issue));
             }
-            line::Opening::default()
         };
         let main = entries.first()?.point;
         if step == 2
-            && (self.roster.is_some() || open.ends.is_some())
+            && (self.roster.is_some()
+                || open.ends.is_some()
+                || self.review.recent.back().is_some_and(|p| p.1.is_some()))
             && !self
                 .review
                 .confirms(source.stamp, &main, deck.has_heroes(), open.ends)
         {
             self.review = EntryReview::default();
-            return Some(format!(r#"{{{base},"compared":{}}}"#, e.compared()));
+            return Some(waiting(5));
         }
         let votes = self
             .review

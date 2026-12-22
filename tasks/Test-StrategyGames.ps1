@@ -39,6 +39,23 @@ function New-VillageRequest {
     }
     return $req
 }
+# A dense scan that missed a formation must not be reported as a missing edge.
+foreach($kind in 0,1,2,3,4,5){
+    $trial=New-Request Here
+    $contract.GetProperty('NativeOnly',$instance).SetValue($trial,$true)
+    foreach($part in 'phase 1','phase 2','phase 3','phase 4','onField 17'){
+        Send-Receipt $trial $part | Out-Null
+    }
+    Assert-Rejection { Send-Receipt $trial 'survey 1' }
+    Send-Receipt $trial 'survey 0 16 17'|Out-Null
+    Send-Receipt $trial 'scanInfo 45 374 81 49 32 700'|Out-Null
+    Assert-Rejection { Send-Receipt $trial 'survey 6' }
+    if($kind){ Send-Receipt $trial "survey $kind"|Out-Null }
+    $failure=Send-Receipt $trial 'blocked 30'
+    $why=$event.GetField('Text',$instance).GetValue($failure)
+    if($why -like '*Zoom out*' -or ($kind -eq 0 -and $why -notlike '*700*') -or
+       ($kind -eq 4 -and $why -notlike '*allocation*')){throw 'Wrong dense field diagnosis'}
+}
 # A request for an open field must never be treated as permission to
 # navigate home, reconnect, or buy a new match.
 $here=New-Request Here

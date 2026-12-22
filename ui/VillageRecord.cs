@@ -16,6 +16,7 @@ internal sealed class VillageRecord
     readonly DateTime began;
     readonly string profile;
     readonly List<string> frames = new();
+    int scanEntries = -1, scanRoutes;
     int exit, stock, deployed, observed = -1, stars = -1, final = -1, combinations;
     bool opened, unclear;
     int deck, timing, groups;
@@ -89,7 +90,7 @@ internal sealed class VillageRecord
     {
         if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "escort") return;
         // The rolling review is live only. Keep RV1 readable by older builds.
-        if (update.Kind == "survey" && update.Numbers.Length == 2) return;
+        if (update.Kind == "survey" && update.Numbers.Length != 3) return;
         if (update.Kind == "shortcut")
         {
             int slot = update.Numbers[0] - 1;
@@ -188,6 +189,8 @@ internal sealed class VillageRecord
                 opened = update.Kind == "onField";
                 stock = update.Numbers[0];
                 break;
+            case "survey": scanEntries = update.Numbers[1]; scanRoutes = 0; break;
+            case "scanInfo": scanRoutes = update.Numbers[5]; break;
             case "label": unclear = true; break;
             case "approach":
                 groups = update.Numbers[0];
@@ -301,6 +304,10 @@ internal sealed class VillageRecord
             string result = r.exit != 0 ? $"GX-{r.exit:00}" : r.final >= 0 ? $"{r.stars}/3 stars · {r.final}%" : "No final score";
             string hud = r.observed < 0 || r.final >= 0 ? "" : $" · Last seen {r.observed}%";
             string plan = r.combinations == 0 ? "No plan" : $"{r.combinations:N0} candidates · Confirmed drop {r.deployed}/{r.stock}";
+            if (r.exit == 30 && r.combinations == 0 && r.scanEntries >= 0)
+                plan = r.scanEntries == 0 ? "No exterior entry" : r.scanRoutes == 0
+                    ? $"{r.scanEntries} entries · Awaiting stable scans"
+                    : $"{r.scanEntries} entries · {r.scanRoutes:N0} candidates · No confirmed formation";
             if (r.opened) plan = "Current field · " + plan;
             if (r.unclear) plan += " · Count uncertain";
             if (r.exit == 0 && (r.deck & 7) == 7 && r.charges[1] < 0) plan += " · Support incomplete";

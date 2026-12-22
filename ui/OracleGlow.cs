@@ -121,7 +121,7 @@ internal sealed class OracleGlow : IDisposable
             {
                 if (advanced) PaintEdges(dc, new Rect(0,0,86,50), 11);
                 Paint(dc, face, .62);
-                var sun = new LinearGradientBrush(Color.FromRgb(255,215,97), Color.FromRgb(255,38,148), 90);
+                var sun = new LinearGradientBrush(Color.FromRgb(255,215,97), Color.FromRgb(205,117,255), 90);
                 dc.DrawEllipse(sun, null, new Point(43,26), 10, 10);
                 var shade = new SolidColorBrush(Color.FromRgb(22,16,49));
                 for (int i = 0; i < 4; i++) dc.DrawRectangle(shade, null, new Rect(32,26+3*i,22,1+i*.25));
@@ -139,16 +139,17 @@ internal sealed class OracleGlow : IDisposable
         return new DrawingImage(scene);
     }
 
-    // One continuous sunset across all four corners, with a bright horizon.
+    // Sun is a translucent wash from indigo to gold. Only the Classic
+    // sample has a solid contour. Do not mask the OS capture indicator.
     internal static void Paint(DrawingContext dc, Rect rect, double scale)
     {
         var ink = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
         void Stop(byte r, byte g, byte b, double offset) =>
             ink.GradientStops.Add(new GradientStop(Color.FromRgb(r,g,b), offset));
         Stop(114, 100, 255, 0);
-        Stop(217, 58, 255, .26);
-        Stop(255, 53, 146, .56);
-        Stop(255, 116, 65, .82);
+        Stop(168, 96, 255, .31);
+        Stop(222, 132, 255, .56);
+        Stop(251, 204, 175, .84);
         Stop(255, 219, 118, 1);
         ink.Freeze();
         void Line(double width, double opacity)
@@ -160,13 +161,12 @@ internal sealed class OracleGlow : IDisposable
         // Build a smooth falloff in physical pixels. Adjacent strokes overlap,
         // so only add the missing opacity at each distance from the rim.
         double previous = 0;
-        for (int d = Rim - 1; d >= 2; --d)
+        for (int d = Rim - 1; d >= 1; --d)
         {
             double opacity = .92 * Math.Exp(-d / 4.2) * (1 - Math.Pow((double)d / Rim, 3));
             Line(d * 2, (opacity - previous) / (1 - previous));
             previous = opacity;
         }
-        Line(2.6, 1);
     }
 
     // A soft violet bloom around the real hardware pointer. Keep the
@@ -249,15 +249,15 @@ internal sealed class OracleGlow : IDisposable
         }
         double side = depth / display.Width, edge = depth / display.Height;
         Pool(.10, 0, .34, edge, 106, 85, 255, 164);
-        Pool(.58, 0, .39, edge * .75, 179, 44, 255, 118);
-        Pool(.96, 0, .32, edge, 255, 42, 159, 144);
+        Pool(.58, 0, .39, edge * .75, 166, 78, 255, 118);
+        Pool(.96, 0, .32, edge, 200, 104, 255, 144);
         Pool(0, .28, side, .61, 114, 78, 255, 148);
-        Pool(0, .94, side, .54, 255, 46, 151, 156);
-        Pool(1, .30, side, .55, 213, 59, 255, 148);
-        Pool(1, .88, side, .55, 255, 82, 116, 154);
-        Pool(.14, 1, .38, edge, 253, 38, 151, 148);
-        Pool(.53, 1, .32, edge, 255, 166, 68, 148);
-        Pool(.90, 1, .32, edge * .86, 255, 76, 110, 150);
+        Pool(0, .94, side, .54, 224, 138, 255, 156);
+        Pool(1, .30, side, .55, 169, 92, 255, 148);
+        Pool(1, .88, side, .55, 241, 187, 220, 154);
+        Pool(.14, 1, .38, edge, 226, 145, 251, 148);
+        Pool(.53, 1, .32, edge, 255, 216, 112, 148);
+        Pool(.90, 1, .32, edge * .86, 255, 206, 147, 150);
     }
 
     void Refresh(object sender, EventArgs e)
