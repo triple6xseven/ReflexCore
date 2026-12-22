@@ -100,7 +100,11 @@ A [failed attempt and its replay](BENCHMARKS.md#recovering-one-approach) illustr
 
 ### When does the hero join?
 
-On a supported single-row formation, **Strategy Games** checks whether the main wave gives the first hero cover. With the updated private profile, up to three more can follow. Each must have a visible keyboard binding. The controller checks the route again after selection and waits for a new health bar before considering another hero. A skin can change a portrait. A match to a card seen earlier in this attempt establishes continuity only. The controller assumes no hero name, attack type or ability. **Random village** and **Fight here** use the same decision. **Live view** mirrors it. Closing the separate viewer does not change how the controller reads the field.
+**Army first, then heroes** is the default for the current private single-row formation. **Random village** and **Fight here** use the same order. ReflexCore waits for the main troop counter to reach zero, then sends up to four matched heroes through the entry just used by the reserve, or the main entry if there was no confirmed reserve route. It needs no damage increase or estimate of cover. A moving boundary cannot cancel a valid card. The game controls where the heroes walk.
+
+**Live view** shows the entry, card selection and health readback separately. Missing health after an order stops the sequence without a second press. Skins can change a portrait. Continuity within one attempt does not establish a hero's name, equipment or attack type.
+
+Earlier profiles can still show the following movement decisions.
 
 - **Cover now** means the main wave is already moving inside the chosen entry as damage rises. The controller counts progress seen while the last troops deploy, then checks the meter again. A change of spell target can leave a protected entry open. The controller checks the first hero before healing, then confirms cover again after selection. If the quick scan finds a busy approach, it lets healing go first and checks the field again. A possible deployment, unclear identity or an attempted selection rules out a second attempt.
 - **Waiting for fresh cover** means no hero key has been sent. If the approach stays busy after healing, Studio can watch for up to 12 seconds. It needs a new rise in damage and an advancing group with a quiet entry. An uncertain card ends the wait.

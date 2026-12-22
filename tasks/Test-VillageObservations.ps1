@@ -839,6 +839,60 @@ try {
                 }
             } finally { $env:REFLEX_GAME_X_ABILITY=$saved; $env:REFLEX_GAME_X_FORMATION=$savedGroup }
         }
+        # Run the real owner with a scripted troop counter and an exposed
+        # edge, no meter and no moving front. Only the cards can authorize
+        # a hero. The last confirmed reserve entry wins over the main lane.
+        & {
+            $saved=@($env:REFLEX_GAME_X_FORMATION,$env:REFLEX_GAME_X_ABILITY,$env:REFLEX_GAME_X_TACTICS,$env:REFLEX_GAME_X_VANGUARD)
+            try {
+                $env:REFLEX_GAME_X_FORMATION=$env:REFLEX_GAME_X_ABILITY=$env:REFLEX_GAME_X_TACTICS=$env:REFLEX_GAME_X_VANGUARD='1'
+                . ([scriptblock]::Create((Section 'function Send-AirColumn' 'function Follow-Reserve').Replace('[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','24')))
+                function Read-PushWindow {throw 'Waited for movement'}
+                function Observe-VillageDamage {}
+                function New-Observation {$report.seq++}
+                function Use-Support($step) {if($step -eq 11){$report.heal=$report.sent}}
+                function Send-Lead($entry,$count) {$battle.left-=$count;$battle.confirmed=$battle.left}
+                function Follow-Reserve {
+                    if($battle.left -ne 2){throw 'Missing main army'}
+                    $battle.confirmed=$battle.left=0
+                    $battle.lastLane=2
+                }
+                function Watch-Ability {}
+                function Read-Survey([int]$step) {
+                    $k=[array]::IndexOf(@(12,20,21,22),$step)
+                    if($k -lt 0){throw 'Wrong card'}
+                    $battle.clock.ElapsedMilliseconds+=98
+                    $stance=if($report.sent -gt $k -and $case -ne 'no-bar'){3}elseif($report.selected -gt $k -and $case -ne 'no-lift'){2}else{1}
+                    if($case -eq 'already'){$stance=3}
+                    return @{seq=$report.seq;x=@(414,369,502,458)[$k];y=515;stance=$stance;issue=0;alternate=0
+                      hero=@(2,1,4,3)[$k];alert=$false;health=@(0,0,0);shortcut=@(87,81,82,69)[$k]
+                      corridors=@(@(0,0,1),@(1,12,1))}
+                }
+                function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
+                    if($battle.left -or $battle.confirmed){throw 'Hero ahead of troops'}
+                    if($card){
+                        if($report.sent -ne $report.selected -or $keyCode -ne @(87,81,82,69)[$report.sent]){throw 'Wrong key'}
+                        $report.selected++
+                    }else{
+                        if($x -ne 241 -or $y -ne 151 -or $report.selected -ne $report.sent+1){throw 'Not behind reserve'}
+                        $report.sent++
+                    }
+                }
+                foreach($sample in @(@('Random','clear',4,4),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',1,1),@('Here','already',0,0))){
+                    $action=$sample[0];$case=$sample[1]
+                    $battle=@{sealed=$true;left=17;confirmed=17;damage=-1;anchor=$anchor;generation=3;clock=@{ElapsedMilliseconds=12000}
+                        plan=@{plan=@(@(639,283,12),@(241,151,3));choice=@(0,0,0);heroes=$true;deck=31}}
+                    $report=@{generation=3;seq=10;snapshot=$anchor;sent=0;selected=0;receipts=@()}
+                    Send-AirColumn
+                    if($report.selected -ne $sample[2] -or $report.sent -ne $sample[3] -or
+                       $report.heal -ne $sample[3] -or $report.receipts -cnotcontains 'push 2 0 4'){
+                       throw "Wrong army order $action $case ($($report.receipts))"
+                    }
+                }
+            } finally {
+                $env:REFLEX_GAME_X_FORMATION,$env:REFLEX_GAME_X_ABILITY,$env:REFLEX_GAME_X_TACTICS,$env:REFLEX_GAME_X_VANGUARD=$saved
+            }
+        }
         # Run the formation through the actual owner. The keys are deliberately
         # reassigned. A missing transition must end the sequence, not skip ahead.
         & {

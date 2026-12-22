@@ -3398,10 +3398,45 @@ function Wait-ForEscort([int]$lane,$hold) {
  return $hold
 }
 
+# The reserve already used this sealed entry. Check the bound portrait
+# on fresh frames. Combat motion and a changing damage meter cannot
+# veto this formation or nominate another location.
+function Get-ArmyCard([int]$lane,$selected,[int]$rank) {
+ if(!$battle.sealed -or $lane -ne $battle.armyLane -or $battle.confirmed -or $battle.left -or
+    $action -cnotin 'Random','Here'){throw 'Unbound army entry'}
+ $prior=$null
+ $reason=if($selected){8}else{1}
+ $start=$battle.clock.ElapsedMilliseconds
+ for($i=0;$i -lt 12;$i++){
+    if($i -and $cancel.WaitOne(65)){Check-Stop}
+    $v=Read-Vanguard $lane $false $rank
+    $now=$battle.clock.ElapsedMilliseconds
+    if($now-$start -gt 1800 -or $now -gt 96000 -or $now-$v.at -gt 450){return @{reason=9}}
+    if($v.state -in 3,4){return @{reason=(Get-CardHold $v)}}
+    if(!$v.state){
+       $reason=Get-CardHold $v
+       if($v.issue -notin 1,4){break}
+       $prior=$null
+       continue
+    }
+    if($selected){
+       if($v.seq -le $selected.seq -or [Math]::Abs($selected.x-$v.x) -gt 5){return @{reason=7}}
+       if($v.state -ne 2){$prior=$null;$reason=8;continue}
+    }elseif($v.state -ne 1){return @{reason=1}}
+    if($prior -and $v.seq -gt $prior.seq -and $v.at -gt $prior.at -and $v.at-$prior.at -le 450 -and
+       [Math]::Abs($v.x-$prior.x) -le 4 -and ($selected -or $v.shortcut -eq $prior.shortcut)){
+       return @{reason=0;card=$v}
+    }
+    $prior=$v
+ }
+ return @{reason=$reason}
+}
+
 # Two consecutive agreements before selection and two new ones after it.
 # A quiet boundary alone is not a reason to commit. A stale prediction
 # cannot be used if the group retreats or the entry becomes busy.
 function Get-VanguardWindow([int]$lane,$selected,[bool]$reconsider=$false,[int]$rank=0,[switch]$Opening) {
+ if($battle.armyLane){return Get-ArmyCard $lane $selected $rank}
  $prior=$edge=$null
  $misses=$streak=0
  $reason=if($selected){8}else{3}
@@ -3495,6 +3530,7 @@ function Observe-Vanguard([int]$lane,$sent) {
     if($health -ge 3){$confirmed=$true}
     if($v.state -eq 4){$dim++}else{$dim=0}
     if($confirmed -and $dim -ge 3){$muted=$true}
+    if($confirmed -and $battle.armyLane){break}
     # A stable change in the position of motion is observable. Who caused
     # damage is not. Never attribute a meter change to this dispatch.
     if($health -lt 3 -or $v.at-$sent.at -lt 450 -or $v.advice -notin 3,4 -or
@@ -3520,7 +3556,7 @@ function Observe-Vanguard([int]$lane,$sent) {
 # The binding order does not prescribe keys, coordinates or a firing time.
 function Send-Reinforcements([int]$available) {
  $origin=$battle.heroGuard
- if(!$origin -or $origin.hp[2] -or $battle.finishMode -gt 3 -or
+ if(!$origin -or (!$battle.armyLane -and $origin.hp[2]) -or $battle.finishMode -gt 3 -or
     $env:REFLEX_GAME_X_FORMATION -cne '1' -or $env:REFLEX_GAME_X_KEYS -cne '1'){return}
  if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.left -or
     $battle.confirmed -or !$battle.plan.heroes -or $battle.plan.deck -ne 31){throw 'Unbound formation'}
@@ -3556,7 +3592,7 @@ function Send-Reinforcements([int]$available) {
        if($v.at-$selected.card.at -gt 1700){break}
        if($v.at-$last.at -gt 450){$hits=0}
        $last=$v
-       if($v.alert -or $v.advice -eq 1 -or $v.state -eq 4){$stop=$true}
+       if($v.state -eq 4 -or (!$battle.armyLane -and ($v.alert -or $v.advice -eq 1))){$stop=$true}
        if($v.state -notin 3,4 -or [Math]::Abs($v.x-$selected.card.x) -gt 5){$hits=0;continue}
        $hits++
        if($hits -ge 3){break}
@@ -3700,7 +3736,8 @@ function Report-Vanguard([int]$lane,[int]$reason,[int]$original) {
 }
 function Send-Vanguard($decision,[int]$available,$probe=$null) {
  $lane=[int]$decision.lane
- if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count -or $decision.kind -notin 1,2 -or
+ if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count -or
+    ($decision.kind -notin 1,2 -and !($decision.kind -eq 3 -and $lane -eq $battle.armyLane)) -or
     $battle.plan.heroes -ne $true -or $battle.plan.deck -ne 31 -or
     $battle.confirmed -ne 0 -or $battle.left -ne 0 -or $battle.closed.ContainsKey(12)){throw 'Unbound hero'}
  $entry=$battle.plan.plan[$lane-1]
@@ -3797,6 +3834,8 @@ function Test-ScoreContinuity {
 }
 function Send-AirColumn {
  $battle.reserveStart=$null
+ $battle.armyLane=0
+ $battle.lastLane=1
  $routes=$battle.plan.plan
  $main=$routes[0]
  $timing=$battle.plan.choice
@@ -3835,7 +3874,12 @@ function Send-AirColumn {
     $decision=$null
     $heroes=$false
     if($env:REFLEX_GAME_X_TACTICS -ceq '1' -and !$battle.confirmed){
-       if($battle.clock.ElapsedMilliseconds -lt 90000){
+       if($battle.sealed -and $battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31 -and
+          $action -cin 'Random','Here' -and $env:REFLEX_GAME_X_VANGUARD -ceq '1' -and
+          $env:REFLEX_GAME_X_FORMATION -ceq '1' -and $env:REFLEX_GAME_X_KEYS -ceq '1'){
+          $battle.armyLane=$battle.lastLane
+          $decision=@{kind=3;lane=$battle.armyLane}
+       }elseif($battle.clock.ElapsedMilliseconds -lt 90000){
           try{$decision=Read-PushWindow}
           catch {
              if($phase.state -ne 34 -or $_.Exception.Message -cne 'View changed'){throw}
@@ -3854,8 +3898,12 @@ function Send-AirColumn {
     $battle.finishLanes=@(0,0)
     $battle.heroGuard=$null
     $battle.finishMode=0
-    if($heroes){Send-FrontSupport $decision}else{Use-Support 11 $null 1}
+    if($battle.armyLane){
+       Emit "push $($battle.armyLane) 0 4"
+       Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())
+    }elseif($heroes){Send-FrontSupport $decision}else{Use-Support 11 $null 1}
     if($battle.heroGuard){Send-Reinforcements ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
+    if($battle.armyLane){Use-Support 11 $null 1}
     Use-Support 9 $null 2
     if($battle.heroGuard){Watch-Ability ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
  }
@@ -3894,8 +3942,10 @@ function Follow-Reserve {
    }
  }
  $progress=if($battle.damage -lt 0){101}else{$battle.damage}
- if($battle.confirmed -eq $battle.left){Emit ('response '+($lead+1)+' '+$battle.left+' '+$progress)}
+ $announced=$battle.confirmed -eq $battle.left
+ if($announced){Emit ('response '+($lead+1)+' '+$battle.left+' '+$progress)}
  Send-Formation $battle.plan.plan[$lead] $battle.left -Reserve
+ if($announced -and !$battle.confirmed -and !$battle.left){$battle.lastLane=$lead+1}
 }
 function Read-VillageTotal([byte[]]$pixels){
  # The green glyph mask can lose the percent sign over a dark backdrop.
