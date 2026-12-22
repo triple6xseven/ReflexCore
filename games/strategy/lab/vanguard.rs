@@ -183,11 +183,21 @@ fn same_face(px: &[u8], slot: &Slot, face: &Thumb, found: usize, lead: bool) -> 
     if found.abs_diff(c.x) > 3 {
         return false;
     }
+    // Wide selections grow around the same center, while the compact
+    // frame moves up. Score both against the same original portrait.
+    let rise = top - rim;
+    let (width, first, last) = if (54..=60).contains(&c.width) {
+        let bottom = c.bottom + rise / 2;
+        (c.width + rise, bottom, bottom + 2)
+    } else {
+        (c.width, c.bottom - rise, c.bottom)
+    };
     (c.x - 1..=c.x + 1)
         .flat_map(|x| {
-            (0..=top - rim).map(move |rise| Card {
+            (first..=last.min(super::super::H - 1)).map(move |bottom| Card {
                 x,
-                bottom: c.bottom - rise,
+                bottom,
+                width,
                 ..c
             })
         })
@@ -266,7 +276,10 @@ impl Header {
             offset..=offset
         };
         range.filter_map(|r| self.paint.get(r)).any(|&row| {
-            let mask = row | (row << 1) | (row >> 1);
+            let mut mask = row | (row << 1) | (row >> 1);
+            if rim.is_some() && (54..=60).contains(&c.width) {
+                mask |= (row << 2) | (row >> 2) | (row << 3) | (row >> 3);
+            }
             mask & run == run
         }) && [y - 1, y + 1].into_iter().any(|v| {
             // A diagonal edge can touch at either end of this run.
@@ -278,10 +291,16 @@ impl Header {
     fn start(&self, px: &[u8], c: Card) -> usize {
         let start = super::status_start(px, c);
         // An animation can obscure a few samples of the continuous divider.
-        // Reconfirm the exact previously measured row in all six regions.
+        // Require the original row and check the outside edges again.
         if self.divider != 0 && start == (c.bottom - c.width * 5 / 4).saturating_sub(9) {
             let top = c.bottom - c.width * 5 / 4;
-            let mut rows = (start + 1..=top - 3).filter(|&y| super::divider_at(px, y, 28));
+            let mut rows = (start + 1..=top - 3).filter(|&y| {
+                if (54..=60).contains(&c.width) {
+                    super::hero_divider(px, y)
+                } else {
+                    super::divider_at(px, y, 28)
+                }
+            });
             if rows.next() == Some(self.divider) && rows.next().is_none() {
                 return self.divider;
             }
@@ -294,14 +313,20 @@ impl Header {
 // Both the top and the side must move together. A line in the terrain or
 // a flash in a different slot cannot register this portrait.
 fn raised_rim(px: &[u8], c: Card, first: usize, top: usize, registered: usize) -> Option<usize> {
-    if !(32..=52).contains(&c.width) {
+    let wide = (54..=60).contains(&c.width);
+    if !wide && !(32..=52).contains(&c.width) {
         return None;
     }
     let white = |x, y, limit| pixel(px, x, y).into_iter().all(|v| v > limit);
     let half = c.width / 3;
     let mut rows =
         (first + 1..=top).filter(|&y| (c.x - half..=c.x + half).all(|x| white(x, y, 198)));
-    let rim = rows.next()?;
+    let mut rim = rows.next()?;
+    // A scaled selection can have two adjacent bright rows. Only the
+    // bottom of a single band bounds the moving artwork.
+    if wide && rows.clone().next() == Some(rim + 1) {
+        rim = rows.next()?;
+    }
     if rows.next().is_some() || !(1..=7).contains(&(top - rim)) {
         return None;
     }
@@ -310,6 +335,13 @@ fn raised_rim(px: &[u8], c: Card, first: usize, top: usize, registered: usize) -
         (edge - radius..=edge + radius)
             .any(|x| (rim + 3..=rim + 17).filter(|&y| white(x, y, limit)).count() >= required)
     };
+    if wide {
+        return (registered != 0
+            && first == registered
+            && wall(right, 5, 190, 12)
+            && wall(c.x - c.width / 2, 5, 190, 12))
+        .then_some(rim);
+    }
     if first > top.saturating_sub(9) && wall(right, 3, 198, 12) {
         return Some(rim);
     }
@@ -1141,6 +1173,63 @@ mod tests {
             paint(&mut px, y, 398, 32, green);
         }
         assert!(health_strip(&px, c));
+    }
+
+    #[test]
+    fn wide_hero_tracks_the_measured_frame_without_hiding_health() {
+        let c = super::super::cell(479, 61);
+        let mut px = vec![0; super::super::super::BYTES];
+        let paint = |p: &mut [u8], y: usize, x: usize, n: usize, rgb: [u8; 3]| {
+            for u in x..x + n {
+                let i = (y * W + u) * 4;
+                p[i..i + 3].copy_from_slice(&rgb);
+            }
+        };
+        let red = [32, 51, 221];
+        paint(&mut px, 454, 0, W, [150; 3]);
+        let mut before = px.clone();
+        for y in 464..470 {
+            paint(&mut before, y, 476, 12, red);
+        }
+        let header = Header::bind(&before, c);
+        assert_eq!(header.divider, 455);
+        paint(&mut px, 454, 328, 92, [0; 3]);
+        for y in 457..=458 {
+            paint(&mut px, y, 459, 41, [245; 3]);
+        }
+        for y in 461..479 {
+            for x in [448, 510] {
+                paint(&mut px, y, x, 1, [245; 3]);
+            }
+        }
+        for y in 460..465 {
+            paint(&mut px, y, 473, 12, red);
+        }
+        assert_eq!(header.start(&px, c), 455);
+        assert!(!partial_strip(&px, c, header));
+        assert!(partial_strip(&px, c, Header::default()));
+        let mut single = px.clone();
+        paint(&mut single, 457, 459, 41, [0; 3]);
+        assert!(!partial_strip(&single, c, header));
+        paint(&mut single, 458, 472, 1, [0; 3]);
+        assert!(partial_strip(&single, c, header));
+        for (y, x, n, color) in [
+            (454, 640, 32, [0; 3]),
+            (454, 320, 320, [0; 3]),
+            (455, 478, 6, red),
+            (456, 476, 7, [30, 210, 58]),
+            (460, 466, 6, red),
+            (461, 476, 7, [30, 210, 58]),
+            (459, 459, 41, [245; 3]),
+        ] {
+            let mut changed = px.clone();
+            paint(&mut changed, y, x, n, color);
+            assert!(partial_strip(&changed, c, header), "{y} {x}");
+        }
+        for y in 461..479 {
+            paint(&mut px, y, 510, 1, [0; 3]);
+        }
+        assert!(partial_strip(&px, c, header));
     }
 
     #[test]

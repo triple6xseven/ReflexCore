@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **Strategy Games** follows raised hero portraits and reads support counts on the wide army bar. It checks the selection frame against the original slot before sending a deployment.
 - **Random village** separates the multiplier from the number on the third army card. A stray stroke could make eight units look like eighteen and stop the search at My Army (GX-27).
 - **Random goblins** keeps tracking the damage meter when hero equipment partially covers the middle of the army bar. Opening a field still requires the complete divider.
 - **Strategy Games** adds Random goblins for compatible private profiles. It picks a visible solo target and keeps its timing history separate from ordinary searches.

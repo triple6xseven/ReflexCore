@@ -465,18 +465,23 @@ public sealed class PracticeHud {
         int far=Math.Min(956,cx+width*3/4);
         for(int p=far;p>cx+width/4;p--){
            int rail=0;
-           for(int dy=3;dy<11;dy++)if(On(px,p,y+dy,190))rail++;
-           if(rail<7)continue;
+           // At default scale the rounded corner starts below the
+           // first white row. Follow the side past the digit instead
+           // of mistaking a tall one for the end of the card.
+           bool wide=width>=52 && width<=65;
+           int from=wide?5:3,until=wide?15:11,need=wide?8:7;
+           for(int dy=from;dy<until;dy++)if(On(px,p,y+dy,190))rail++;
+           if(rail<need)continue;
            while(p>cx+width/4 && On(px,p-1,y+9,190) && On(px,p-1,y+8,190))p--;
            b=Math.Min(b,p-3);
            for(int left=Math.Max(1,cx-width*3/4);left<cx-width/4;left++){
               int vertical=0;
-              for(int dy=3;dy<11;dy++)if(On(px,left,y+dy,190))vertical++;
-              if(vertical<7)continue;
+              for(int dy=from;dy<until;dy++)if(On(px,left,y+dy,190))vertical++;
+              if(vertical<need)continue;
               int measured=p-left;
               if(Math.Abs(measured-width)<=width/4 && measured>=25 && measured<=90){
                  registered=true;
-                 a=left+2;b=p-3;width=measured;
+                 a=left+2;b=p-(wide?4:3);width=measured;
                  top=y+1;low=Math.Min(low,top+measured/5+5);
               }
               break;
