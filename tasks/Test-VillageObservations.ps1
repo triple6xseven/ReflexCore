@@ -253,6 +253,31 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
         $x++
     }
 }
+# At default scale the multiplier of the third troop ends one pixel
+# later than the first. Its two tips can turn a single 8 into 18.
+& {
+    $eight = @(126,191,223,153,255,251,114)
+    [Array]::Clear($px,0,$px.Length)
+    foreach ($y in 174..215) {
+        foreach ($x in 434..481) {
+            $px[4*(960*$y+$x)+2]=200
+            $px[4*(960*$y+$x+138)]=200
+        }
+    }
+    Draw-Ink 575 164 $eight
+    if ([PracticeHud]::ArmyStock($px) -ne -1) { throw 'No army multiplier' }
+    Draw-Ink 567 165 @(99,119,62,28,62,119,99)
+    if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Third army slot' }
+    Draw-Ink 574 164 @(67)
+    if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Trailing multiplier stroke' }
+    for ($y=164;$y -lt 172;$y++) { [Array]::Clear($px,4*(960*$y+574),48) }
+    Draw-Ink 575 164 (@(3,255,255) + $eight)
+    if ([PracticeHud]::ArmyStock($px) -ne -1) { throw 'Truncated two-digit stock' }
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 429 165 @(99,119,62,28,62,119,99)
+    Draw-Ink 436 164 $eight
+    if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'First army slot' }
+}
 foreach ($amount in 1,2) {
     [Array]::Clear($px,0,$px.Length)
     Draw-Ink 232 484 @(108,56,56,108,76)

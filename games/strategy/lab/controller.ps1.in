@@ -398,13 +398,17 @@ public sealed class PracticeHud {
           if(Math.Min(Math.Abs(i-j),Math.Abs(i+j-6))<=1 && On(px,429+dx+i,165+j,cut))cross++;
        }
        if(cross<14)continue;
-       int right=436+dx;
-       for(int x=436+dx;x<456+dx;x++){
+       // The last tip of the scaled third multiplier reaches column
+       // 574. Keep the left edge fixed and scan the full number to
+       // the right so a real leading digit cannot be cropped away.
+       int left=third?575:436;
+       int right=left;
+       for(int x=left;x<456+dx;x++){
           int hit=0;for(int y=164;y<172;y++)if(On(px,x,y,cut))hit++;
           if(hit>0)right=x;
           if(x-right>=2 && x>=445+dx)break;
        }
-       int[] f=Digits(px,436+dx,164,right-435-dx,8,cut);
+       int[] f=Digits(px,left,164,right-left+1,8,cut);
        if(third && f[0]!=8)continue;
        if(f[0]<2||f[0]>60||f[1]>24||f[2]<2)continue;
        if(value!=-1&&value!=f[0])return -1;
