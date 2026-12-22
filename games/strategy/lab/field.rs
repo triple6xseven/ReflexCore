@@ -9,6 +9,7 @@ mod strategy;
 // the public observer's deliberately lossy diagram to mouse coordinates.
 #[path = "../silhouette.rs"]
 mod boundary;
+mod line;
 mod wing;
 use std::io::{self, Read, Write};
 use std::time::Instant;
@@ -165,11 +166,7 @@ fn assign(
         let point = sites
             .iter()
             .find(|p| cap.matches_site(evidence, group, p))?;
-        if !(195..=765).contains(&point[0])
-            || !(58..=422).contains(&point[1])
-            || point[4] < 95
-            || point[5] < 15
-            || !prior.iter().any(|q| adjacent(q, point))
+        if !line::valid(point, prior)
             || result
                 .iter()
                 .any(|e| e.point[0].abs_diff(point[0]) + e.point[1].abs_diff(point[1]) < 60)
@@ -528,18 +525,32 @@ fn open_field_requires_the_first_complete_troop_cell() {
     assert!(first_troop(&px, &r).is_none());
 }
 
+type Ends = Option<[[u16; 2]; 2]>;
+
 // A vote is one independently ranked main entry, never another order.
 // Keep only a handful of sites from the current view. An old coordinate
 // cannot be dispatched, even if it won every previous comparison.
 #[derive(Default)]
 struct EntryReview {
-    recent: std::collections::VecDeque<strategy::Site>,
+    recent: std::collections::VecDeque<(strategy::Site, Ends)>,
     last: u64,
     heroes: bool,
 }
 
 impl EntryReview {
-    fn observe(&mut self, now: u64, site: strategy::Site, heroes: bool) -> [usize; 2] {
+    fn matches(latest: &(strategy::Site, Ends), site: &strategy::Site, ends: Ends) -> bool {
+        adjacent(&latest.0, site)
+            && match (latest.1, ends) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a
+                    .iter()
+                    .flatten()
+                    .zip(b.iter().flatten())
+                    .all(|(p, q)| p.abs_diff(*q) <= 12),
+                _ => false,
+            }
+    }
+    fn observe(&mut self, now: u64, site: strategy::Site, heroes: bool, ends: Ends) -> [usize; 2] {
         if !(1..=8_000_000).contains(&now.saturating_sub(self.last)) {
             self.recent.clear();
         }
@@ -548,15 +559,22 @@ impl EntryReview {
         if self.recent.len() == 6 {
             self.recent.pop_front();
         }
-        self.recent.push_back(site);
-        let same = self.recent.iter().filter(|p| adjacent(p, &site)).count();
+        self.recent.push_back((site, ends));
+        let same = self
+            .recent
+            .iter()
+            .filter(|p| Self::matches(p, &site, ends))
+            .count();
         [same, self.recent.len()]
     }
 
-    fn confirms(&self, now: u64, site: &strategy::Site, heroes: bool) -> bool {
+    fn confirms(&self, now: u64, site: &strategy::Site, heroes: bool, ends: Ends) -> bool {
         (1..=8_000_000).contains(&now.saturating_sub(self.last))
             && (!self.heroes || heroes)
-            && self.recent.back().is_some_and(|p| adjacent(p, site))
+            && self
+                .recent
+                .back()
+                .is_some_and(|p| Self::matches(p, site, ends))
     }
 }
 
@@ -566,14 +584,19 @@ fn fresh_entry_has_to_win_again_before_sealing() {
     let b = [481, 240, 450, 241, 97, 20];
     let mut review = EntryReview::default();
     for i in 1..=7 {
-        review.observe(i * 2_000_000, a, true);
+        review.observe(i * 2_000_000, a, true, None);
     }
-    assert_eq!(review.observe(16_000_000, b, true), [1, 6]);
-    assert!(!review.confirms(17_000_000, &a, true));
-    assert!(!review.confirms(17_000_000, &b, false));
-    assert!(review.confirms(17_000_000, &b, true));
-    assert!(!review.confirms(25_000_000, &b, true));
-    assert_eq!(review.observe(25_000_000, a, false), [1, 1]);
+    assert_eq!(review.observe(16_000_000, b, true, None), [1, 6]);
+    assert!(!review.confirms(17_000_000, &a, true, None));
+    assert!(!review.confirms(17_000_000, &b, false, None));
+    assert!(review.confirms(17_000_000, &b, true, None));
+    assert!(!review.confirms(25_000_000, &b, true, None));
+    assert_eq!(review.observe(25_000_000, a, false, None), [1, 1]);
+    let span = Some([[201, 210], [253, 182]]);
+    assert!(!review.confirms(26_000_000, &a, true, span));
+    assert_eq!(review.observe(26_000_000, a, true, span), [1, 2]);
+    assert!(!review.confirms(27_000_000, &a, true, Some([[218, 210], [253, 182]])));
+    assert!(review.confirms(27_000_000, &a, true, span));
 }
 
 #[derive(Default)]
@@ -748,21 +771,34 @@ impl Survey {
         };
         let deck = deck.confirm(&previous);
         let flags = deck.flags();
-        if flags & 7 == 7 && stock >= 8 {
-            wing::funnel(&mut entries, &self.last_sites, &prior);
-        }
+        let mut held = cap.held;
+        let open = if flags == 31 && stock == line::STOCK {
+            held = 0;
+            line::plan(&mut entries, &self.last_sites, &prior, e.overlay())?
+        } else {
+            if flags & 7 == 7 && stock >= 8 {
+                wing::funnel(&mut entries, &self.last_sites, &prior);
+            }
+            line::Opening::default()
+        };
         let main = entries.first()?.point;
         if step == 2
-            && self.roster.is_some()
-            && !self.review.confirms(source.stamp, &main, deck.has_heroes())
+            && (self.roster.is_some() || open.ends.is_some())
+            && !self
+                .review
+                .confirms(source.stamp, &main, deck.has_heroes(), open.ends)
         {
             self.review = EntryReview::default();
             return Some(format!(r#"{{{base},"compared":{}}}"#, e.compared()));
         }
-        let votes = self.review.observe(source.stamp, main, deck.has_heroes());
+        let votes = self
+            .review
+            .observe(source.stamp, main, deck.has_heroes(), open.ends);
         if step == 2 {
             if flags & 7 == 7 {
-                self.advance = Some(wing::Advance::new(px, &entries, radius));
+                let mut advance = wing::Advance::new(px, &entries, radius);
+                advance.line = open.ends.is_some();
+                self.advance = Some(advance);
             }
             self.deck = deck;
         }
@@ -781,9 +817,11 @@ impl Survey {
             self.sealed = Some((card, windows));
         }
         Some(format!(
-            r#"{{{base},"plan":{routes:?},"votes":{votes:?},"deck":{flags},"heroes":{},"radius":{radius},"choice":{choice:?},"reserve":{},"compared":{},"us":{us},"map":{map:?}}}"#,
+            r#"{{{base},"plan":{routes:?},"votes":{votes:?},"deck":{flags},"heroes":{},"radius":{radius},"choice":{choice:?},"reserve":{held},"drops":{:?},"widths":[{},{}],"compared":{},"us":{us},"map":{map:?}}}"#,
             deck.has_heroes(),
-            cap.held,
+            open.drops,
+            open.points,
+            open.targets,
             e.compared()
         ))
     }

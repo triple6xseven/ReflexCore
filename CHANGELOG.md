@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **Strategy Games** spreads the matched 17-unit air stack along one measured edge with no reserve. The first hero behind the line is the support card. Live view shows landing points and estimated first targets. Random village spends longer comparing the edge before committing.
 - **Random village** compares recent routes before deploying troops. Live view shows how often the latest entry was chosen. **Fight here** skips the extra wait.
 - **Strategy Games** checks each hero separately when a skin or selection animation obscures the first card. It tracks the raised portrait border and health bar independently. The final score reader rechecks narrow displays for duplicate columns in the digits.
 - **Strategy Games** shows all four hero outcomes in screen order. After the lead, ReflexCore uses the visible shortcut for the card with a mode picker and clicks the other two portraits directly. Each selection needs two fresh readings before placement. The ability watch compares a raised health bar with the deployed portrait even if a flash briefly obscures it.

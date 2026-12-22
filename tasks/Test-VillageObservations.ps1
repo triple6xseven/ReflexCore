@@ -38,6 +38,16 @@ if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
     if((Test-EntryReview $review $sample 6200) -or !(Test-EntryReview $review $sample 19000)){
        throw 'Incomplete roster overran the field budget'
     }
+    $sample.drops=,@(220,210)
+    $sample.widths=@(4,3)
+    $sample.heroes=$true
+    if((Test-EntryReview $review $sample 9300) -or !(Test-EntryReview $review $sample 9400)){
+        throw 'Full air line did not compare both ends for long enough'
+    }
+    $sample.widths=@(1,1)
+    if((Test-EntryReview $review $sample 9400) -or !(Test-EntryReview $review $sample 12600)){
+        throw 'An isolated point should get extra scans'
+    }
     $action='Here'
     if(!(Test-EntryReview $review $sample 100)){throw 'Delayed a manually opened field'}
 }
@@ -970,6 +980,46 @@ try {
                        $report.receipts -cnotcontains 'hero 3 2 0')){throw 'Unconfirmed orders must not enable abilities'}
                     if($case -eq 'gaps' -and (($report.watch -join ',') -cne '369,458' -or
                        $report.receipts -cnotcontains 'hero 4 2 82')){throw 'Mixed readbacks must retain their own slots'}
+                }
+                $order=@(502,414,369,458)
+                $action='Random'
+                $case='line'
+                function Follow-Reserve {throw 'Held part of the full line'}
+                function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
+                    if($battle.left -or $battle.confirmed){throw 'Hero ahead of line'}
+                    if($card){
+                        $n=$report.sent+$skip
+                        if($x -ne $order[$n] -or $keyCode -ne @(82,0,0,0)[$n]){throw 'Wrong support order'}
+                        $report.selected++
+                    }else{
+                        if($x -ne 639 -or $y -ne 283 -or $report.selected -ne $report.sent+1){throw 'Lost the center'}
+                        $report.sent++
+                    }
+                }
+                function Read-Survey([int]$step) {
+                    $k=[array]::IndexOf(@(12,20,21,22),$step)
+                    $battle.clock.ElapsedMilliseconds+=98
+                    $stance=if($report.sent+$skip -gt $k -and $k -ge $skip){3}elseif($report.selected+$skip -gt $k -and $k -ge $skip){2}else{1}
+                    $label=if($skip -and !$k){0}else{@(82,87,81,69)[$k]}
+                    return @{seq=$report.seq;x=$order[$k];y=515;stance=$stance;issue=0;alternate=0
+                      hero=@(4,2,1,3)[$k];alert=$false;health=@(0,0,0);shortcut=$label
+                      corridors=@(@(0,0,1),@(1,12,1))}
+                }
+                foreach($skip in 0,1){
+                    $drops=@(for($i=0;$i -lt 17;$i++){if($i%2){,@(610,341)}else{,@(639,283)}})
+                    $battle=@{sealed=$true;stock=17;left=17;confirmed=17;damage=-1;anchor=$anchor;generation=3;clock=@{ElapsedMilliseconds=12000}
+                        plan=@{plan=@(@(639,283,9),@(610,341,8));choice=@(0,0,0);heroes=$true;deck=31;reserve=0;drops=$drops;widths=@(2,2)}}
+                    $battle.line=Test-AirLine $battle.plan $battle.stock
+                    $report=@{generation=3;seq=10;snapshot=$anchor;sent=0;selected=0;receipts=@()}
+                    Send-AirColumn
+                    if($report.sent -ne 4-$skip -or $report.receipts -cnotcontains 'push 1 0 5' -or
+                       (!$skip -and $report.receipts -cnotcontains 'shortcut 6 82') -or
+                       ($skip -and $report.receipts -cnotcontains 'vanguard 1 11')){
+                       throw "Wrong center deployment $skip ($($report.receipts))"
+                    }
+                    $drops[16]=@(610,341)
+                    try{Test-AirLine $battle.plan 17;throw 'Accepted a detached handoff'}
+                    catch{if($_.Exception.Message -cne 'Missing center handoff'){throw}}
                 }
             } finally {
                 $env:REFLEX_GAME_X_FORMATION,$env:REFLEX_GAME_X_ABILITY,$env:REFLEX_GAME_X_TACTICS,$env:REFLEX_GAME_X_VANGUARD=$saved

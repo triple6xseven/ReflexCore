@@ -23,9 +23,12 @@ internal sealed class VillageContract
     int abilityLane, reinforcement;
     bool checkingAbility, pressedAbility, groupedWatch;
     int eligiblePowers, pendingPower;
-    static readonly int[] HeroOrder = { 2, 1, 4, 3 };
-    internal static int FirstHero => HeroOrder[0];
-    internal static int HeroSlot(int number) => 5 + Array.IndexOf(HeroOrder, number);
+    bool airLine;
+    static readonly int[] StandardOrder = { 2, 1, 4, 3 };
+    static readonly int[] SupportFirst = { 4, 2, 1, 3 };
+    int[] HeroOrder => airLine ? SupportFirst : StandardOrder;
+    internal static int FirstHero(bool line) => (line ? SupportFirst : StandardOrder)[0];
+    internal static int HeroSlot(bool line, int number) => 5 + Array.IndexOf(line ? SupportFirst : StandardOrder, number);
 
     // Live overlay only. A reduced card count proves consumption. It
     // cannot establish pixel coverage, buffs, healing or damage credit.
@@ -179,12 +182,18 @@ internal sealed class VillageContract
                 diagram = null;
                 return board;
             case "flight" when ready && !watching && spent == 0 && changes == 0 && air == 0 &&
-                stock >= 8 && Args(31, 1, 96, 96) && (v[0] & 7) == 7 && v[2] + v[3] <= 96 &&
+                stock >= 8 && (Args(31, 1, 96, 96) ||
+                    request != null && stock == 17 && reserve == 0 && Args(31, 1, 96, 96, 9, 9) &&
+                    v[0] == 31 && v[4] >= groups && v[4] <= header[1] && v[5] <= v[4]) &&
+                (v[0] & 7) == 7 && v[2] + v[3] <= 96 &&
                 ((v[0] & 8) != 0 || v[1] + v[2] + v[3] == 0):
                 air = v[0];
                 var timing = (air & 8) == 0 ? "No boost identified" :
                     (v[1] == 0 ? "Early boost" : "Later boost") + $" · {v[2] + v[3]} comparable results";
-                return Event($"Air formation · {timing}");
+                airLine = v.Length == 6;
+                if (!airLine) return Event($"Air formation · {timing}");
+                string spread = v[4] == 1 ? "Only one clear landing" : $"Air line · {v[4]} landing points";
+                return Event($"{spread} · {v[5]} possible first targets · {timing}");
             // Live card selection only. No stock or plan change until
             // the normal deployment / charge readback arrives.
             case "shortcut" when request != null && ready && !watching && air != 0 &&
@@ -202,12 +211,13 @@ internal sealed class VillageContract
             // asserts neither a rising damage meter nor a motion estimate.
             case "push" when request != null && ready && !watching && !assessed && spent == stock &&
                 changes == 0 && air == 31 && ((tracking | reported) & 20) == 0 &&
-                Args(groups, 0, 4) && v[2] == 4 && v[0] == lastArmyEntry:
+                Args(groups, 0, 5) && v[2] == (airLine ? 5 : 4) && v[0] == lastArmyEntry:
                 assessed = armyFirst = heroFirst = true;
                 vanguardLane = v[0];
-                return Event($"Army deployed · Heroes next at entry {v[0]}");
+                return Event(airLine ? "Full wave deployed · Support hero first at the center" :
+                    $"Army deployed · Heroes next at entry {v[0]}");
             case "push" when request != null && ready && !watching && !assessed && spent == stock &&
-                changes == 0 && air != 0 && Args(groups, 2, 3) &&
+                changes == 0 && air != 0 && Args(groups, 2, 3) && (!airLine || v[2] == 0) &&
                 (v[2] != 3 || v[1] == 1 && ((tracking | reported) & 16) == 0) &&
                 (v[1] == 0 ? v[0] == 0 && v[2] == 0 :
                     v[0] > 0 && damage >= 0 && (v[1] == 1 ? damage > 0 : groups > 1) &&
@@ -238,6 +248,7 @@ internal sealed class VillageContract
                 (Args(groups, 11) && v[0] == vanguardLane ||
                  Args(groups, 16, groups) && v[2] == vanguardLane && v[0] > 0 &&
                  (v[0] == vanguardLane ? v[1] > 11 : canRedirect)):
+                if (airLine && v[1] == 0 && keyByRole[5] == 0) throw new InvalidDataException();
                 if (escortMeter >= 0 && v[1] == 0 && (keyByRole[5] == 0 || damage <= escortMeter || damage >= 100))
                     throw new InvalidDataException();
                 string approach = v[0] != vanguardLane
@@ -253,7 +264,7 @@ internal sealed class VillageContract
                 }
                 // An isolated portrait hold in the army-first sequence
                 // leaves the next card available, never the lead's power.
-                if (armyFirst && v[1] is 13 or 14 or 15) reinforcement = 1;
+                if (armyFirst && (v[1] is 13 or 14 or 15 || airLine && v[1] == 11)) reinforcement = 1;
                 return Event($"Hero held · {approach} · " + (v[1] switch
                 {
                     1 => "Portrait or readiness unclear",
@@ -266,6 +277,7 @@ internal sealed class VillageContract
                     8 => "Selection unclear · No retry",
                     9 => "Time or input limit",
                     10 => "Dimmed card with health · No ability input",
+                    11 when airLine => "Mode shortcut unclear",
                     12 => "Neighboring cards no longer match",
                     13 => "Tracked portrait changed",
                     14 => "Possible short health bar",
@@ -450,7 +462,7 @@ internal sealed class VillageContract
                 changes = 0;
                 spent = v[0];
                 return Event($"Stack decreased by {spent} of {stock}  ·  {v[1]} remaining");
-            case "response" when spent > 0 && changes == 0 && !watching && !revised && Args(3, stock, 101) &&
+            case "response" when !airLine && spent > 0 && changes == 0 && !watching && !revised && Args(3, stock, 101) &&
                 v[0] > 0 && v[0] <= groups && v[1] == stock - spent && v[1] > 0:
                 revised = true;
                 lastArmyEntry = v[0];

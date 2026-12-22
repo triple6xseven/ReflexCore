@@ -59,7 +59,19 @@ enum Hold {
 
 // Card numbers are indices in the four verified portraits, never hotkeys.
 // An earlier order may have an unreadable bar. The owner tracks each separately.
-const ORDER: [usize; 4] = [1, 0, 3, 2];
+const CREST: usize = 1;
+
+impl Advance {
+    fn order(&self) -> [usize; 4] {
+        // The support portrait follows the entire line first. Changing
+        // the order cannot move the crest or grant a different power.
+        if self.line {
+            [3, 1, 0, 2]
+        } else {
+            [1, 0, 3, 2]
+        }
+    }
+}
 
 fn portrait(px: &[u8], slot: &Slot, hero: usize, health: bool) -> Result<(Stance, Card), Hold> {
     let c = slot.origin;
@@ -78,7 +90,7 @@ fn portrait(px: &[u8], slot: &Slot, hero: usize, health: bool) -> Result<(Stance
         if !live.valid()
             || live.x.abs_diff(c.x) > 5
             || live.error >= 95
-            || !same_face(px, slot, &face, live.x, hero == ORDER[0])
+            || !same_face(px, slot, &face, live.x, hero == CREST)
         {
             return Err(Hold::Portrait);
         }
@@ -99,12 +111,17 @@ fn portrait(px: &[u8], slot: &Slot, hero: usize, health: bool) -> Result<(Stance
     Ok(result)
 }
 
-fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8), Hold> {
-    let hero = *ORDER.get(rank).ok_or(Hold::Ambiguous)?;
+fn read(
+    px: &[u8],
+    group: &[Slot; 4],
+    rank: usize,
+    order: [usize; 4],
+) -> Result<(Stance, Card, u8), Hold> {
+    let hero = *order.get(rank).ok_or(Hold::Ambiguous)?;
     if group
         .iter()
         .enumerate()
-        .any(|(i, s)| crest(&s.face) != (i == ORDER[0]))
+        .any(|(i, s)| crest(&s.face) != (i == CREST))
     {
         return Err(Hold::Ambiguous);
     }
@@ -117,7 +134,7 @@ fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8),
         // A spent slot's animation or fading bar says nothing about the
         // next bound portrait. Only its own health can authorize a power.
         // Still reject an unexpected deployment further down the order.
-        if ORDER[..rank].contains(&index) {
+        if order[..rank].contains(&index) {
             continue;
         }
         let c = neighbor.origin;
@@ -132,7 +149,7 @@ fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8),
         }
         if !hero_face(index, colors)
             || distance(&neighbor.face, &face) >= 85
-            || crest(&face) != (index == ORDER[0])
+            || crest(&face) != (index == CREST)
         {
             return Err(if result.0 == Stance::Ready {
                 Hold::Neighbor
@@ -467,7 +484,7 @@ impl Deck {
     // controls admission, never the identity of an active portrait.
     fn health_rows(&self, px: &[u8], advance: &mut Advance, watching: bool) -> [[usize; 7]; 4] {
         std::array::from_fn(|rank| {
-            let hero = ORDER[rank];
+            let hero = advance.order()[rank];
             // An equipped hero changes face after landing. Bind its raised
             // strip to two previous selection frames on this exact slot.
             if let Some(group) = &self.heroes {
@@ -570,7 +587,7 @@ impl Deck {
             .heroes
             .as_ref()
             .ok_or(Hold::Ambiguous)
-            .and_then(|g| read(px, g, rank))
+            .and_then(|g| read(px, g, rank, advance.order()))
         {
             Ok((state, c, key)) => (state, c, key, 0),
             Err(issue) => (Stance::Unclear, Card::default(), 0, issue as u8),
@@ -593,7 +610,7 @@ impl Deck {
             (Some(group), Some(row))
                 if advance.selected[rank].1 == 2 && row[1] == Stance::Health as usize =>
             {
-                (Stance::Health, group[ORDER[rank]].origin, 0, 0)
+                (Stance::Health, group[advance.order()[rank]].origin, 0, 0)
             }
             _ => (state, c, shortcut, issue),
         };
@@ -605,7 +622,7 @@ impl Deck {
         let alert = bars[..rank.min(bars.len())]
             .iter()
             .any(|b| b[1] != Stance::Health as usize || b[6] != 0);
-        let index = ORDER.get(rank).map_or(0, |i| i + 1);
+        let index = advance.order().get(rank).map_or(0, |i| i + 1);
         let routes = advance.approaches(matches!(state, Stance::Ready | Stance::Selected));
         let corridors = advance.corridors(&routes);
         let alternate = relief(&routes, advance.radius != 0);
