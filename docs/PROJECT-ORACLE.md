@@ -72,6 +72,8 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
+**Random village** requests one ordinary match in the private simulator. Studio times the search separately. With the updated private profile it can keep waiting while the loading screen remains visible. If the search times out and an untouched field opens later, use **Fight here** to check that field without starting another search. Move the pointer or press Esc to take over.
+
 ### How does an attempt qualify for comparison?
 
 Studio separates the last visible meter from the result panel. If Windows misses a small green number, the [reader](../games/strategy/lab/controller.ps1.in) checks the centered digits and percent sign independently. A score needs consistent stars, a complete return button and three agreeing observations on the same connection. An uncertain result stays out of timing comparisons. [One loss and the optical replay](BENCHMARKS.md#when-the-total-disappears-from-text-recognition) illustrate this distinction.

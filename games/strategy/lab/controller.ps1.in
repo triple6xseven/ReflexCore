@@ -2749,12 +2749,61 @@ function Test-WiderField($reading,[int]$samples) {
  }
  return $true
 }
+# The private search has no battle clock and sends no input. Beyond the
+# normal deadline, only a recent run of matching load screens can wait.
+function Test-PrivateSearchView {
+ # Two light cloud banks, the dark outlined search line and a red
+ # portrait above the bright two-line return control. No single color
+ # or timeout is sufficient, and this predicate cannot authorize input.
+ $line=$report.Bright(387,282,186,19,205)
+ $buttonInk=$report.Bright(14,486,79,44,205)
+ return $report.Bright(165,114,80,64,205) -ge 3700 -and
+    $report.Bright(706,318,80,64,205) -ge 3700 -and
+    $line -ge 450 -and $line -le 3160 -and $buttonInk -ge 90 -and $buttonInk -le 1950 -and
+    $report.Red(18,448,67,34) -ge 95
+}
+function Wait-PrivateSearch($wait) {
+ $phase.state=29
+ $gen=$report.generation
+ $seen=0;$last=-1
+ while($wait.ElapsedMilliseconds -lt 150000){
+    if($cancel.WaitOne(145)){Check-Stop}
+    Check-Stop
+    $before=$report.seq
+    $fresh=$report.Next($gen,800)
+    Check-Stop
+    $now=$wait.ElapsedMilliseconds
+    if($now -ge 150000 -or $gen -ne $report.generation -or
+       $report.width -ne 960 -or $report.height -ne 540){break}
+    if($now -ge 50000 -and ($seen -lt 3 -or $now-$last -gt 3000)){break}
+    if(!$fresh){continue}
+    if($report.seq -le $before){break}
+    if(Confirm-FieldHud){
+       if($now -ge 50000){
+          # A late field must also pass the ordinary, unstarted field
+          # checks used by Fight here. Never search a second time.
+          if(!(Confirm-OpenField)){break}
+          Confirm-Private
+          Check-Peer
+          New-Observation
+          if($report.generation -ne $gen -or !(Confirm-OpenField) -or $wait.ElapsedMilliseconds -ge 150000){break}
+       }
+       $battle.clock=[Diagnostics.Stopwatch]::StartNew()
+       return
+    }
+    if($now -ge 44000 -and (Test-PrivateSearchView)){
+       if($now-$last -gt 3000){$seen=0}
+       $seen++;$last=$now
+    }
+ }
+ throw 'No stable field before the deadline'
+}
 function Read-NewVillage {
  $clock=$battle.clock
- $phase.state=29
- $first=-1;$stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=$true
- $note=-1;$waitingFor=29;$hits=0
- while($clock.ElapsedMilliseconds -lt 50000){
+ $phase.state=30
+ $stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=$true
+ $note=-1;$waitingFor=30;$hits=0
+ while($clock.ElapsedMilliseconds -lt 24000){
    if($cancel.WaitOne(92)){Check-Stop}
    # Loading can temporarily stop WGC updates. There is no input in
    # this interval. Keep the same capture owner and generation. Never
@@ -2764,15 +2813,13 @@ function Read-NewVillage {
    if(!$report.Next($report.generation,800)){
       Check-Stop
       $stable=0;$hits=0;$lastCard=0
-      if($first -ge 0 -and $clock.ElapsedMilliseconds-$first -gt 24000){break}
       continue
    }
    Check-Stop
    if($report.width -ne 960 -or $report.height -ne 540){throw 'Field resized'}
    $phase.state=$waitingFor
-   if($first -ge 0 -and $clock.ElapsedMilliseconds-$first -gt 24000){break}
+   if($clock.ElapsedMilliseconds -ge 24000){break}
    if(!(Confirm-FieldHud)){$stable=0;$hits=0;continue}
-   if($first -lt 0){$first=$clock.ElapsedMilliseconds}
    $waitingFor=30
    $phase.state=30
    $reading=Read-Survey 1
@@ -2785,7 +2832,7 @@ function Read-NewVillage {
    }
    # The first zoom is conditional. Only use the wheel on a recognised
    # battle HUD and intact row. Never widen after selecting a unit.
-   if($canWiden -and $zoom -lt 4 -and $clock.ElapsedMilliseconds-$first -gt 850 -and
+   if($canWiden -and $zoom -lt 4 -and $clock.ElapsedMilliseconds -gt 850 -and
       (Test-WiderField $reading $stable)){
        $anchor=$report.snapshot.Clone()
        Confirm-Private
@@ -4028,9 +4075,10 @@ function Open-NewField {
    New-Observation
    if($report.Difference($snapshot,426,160,63,64,1,55) -gt 25 -or
       $report.Difference($snapshot,724,428,174,55,1,65) -gt 42){throw 'Review changed'}
-   $battle.clock=[Diagnostics.Stopwatch]::StartNew()
+   $wait=[Diagnostics.Stopwatch]::StartNew()
    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
    Emit 'search'
+   Wait-PrivateSearch $wait
 }
 function Start-PrivateVillage {
  $battle=@{lastFrame=0;stock=0;checked=0;damage=-1;meterFrame=0;lastPct=-1;nextMeter=0}

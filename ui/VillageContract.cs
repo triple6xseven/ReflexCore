@@ -102,7 +102,7 @@ internal sealed class VillageContract
                 26 => "Show Battle with Find a Match on the left, or open My Army. On a field, use Fight here.",
                 27 => "Could not verify the current army and its leading stack.",
                 28 => "The private village reader is missing or changed.",
-                29 => "The field did not appear before the search deadline.",
+                29 => "Search timed out. If a fresh field appears, choose Fight here.",
                 30 => "No clear entry outside the red boundary. Zoom out to show the edges, then use Fight here.",
                 31 => "Cannot read the first troop count. Keep the full troop bar in view and retry Fight here.",
                 32 => "The stack selection was not visible. No further input sent.",

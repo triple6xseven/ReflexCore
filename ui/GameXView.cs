@@ -721,7 +721,7 @@ public sealed partial class StudioWindow
             var record = village ? new VillageRecord(id, requested, operation.Profile) : null;
             var clock = operation.Clock;
             Buttons();
-            long lastEvent = -1, lastScan = -1;
+            long lastEvent = -1, lastScan = -1, searchStarted = -1;
             bool watchingVillage = false;
             earlier.Text = "";
             signal.Text = "Waiting for a session update";
@@ -737,7 +737,13 @@ public sealed partial class StudioWindow
                     }
                     RefreshZones();
                     stop.Content = $"Stop  {clock.Elapsed.Minutes}:{clock.Elapsed.Seconds:00}";
-                    if (watchingVillage && lastEvent >= 0)
+                    if (searchStarted >= 0)
+                    {
+                        long seconds = (clock.ElapsedMilliseconds - searchStarted) / 1000;
+                        signal.Text = $"Waiting for the field  ·  {seconds}s";
+                        timing.Text = $"Search  ·  {seconds}s  ·  No orders sent to the field";
+                    }
+                    else if (watchingVillage && lastEvent >= 0)
                         signal.Text = $"No more orders  ·  Last update {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago";
                     else if (lastEvent >= 0)
                         signal.Text = $"Last event   {(clock.ElapsedMilliseconds - lastEvent) / 1000}s ago" +
@@ -771,6 +777,9 @@ public sealed partial class StudioWindow
                 if (update.Kind == "phase" && update.Numbers[0] == 4)
                     glow ??= studio.CaptureLight(source);
                 lastEvent = clock.ElapsedMilliseconds;
+                if (village && update.Kind == "search") searchStarted = lastEvent;
+                if (searchStarted >= 0 && update.Kind is "survey" or "scanInfo" or "approach" or "blocked" or "done")
+                    searchStarted = -1;
                 record?.Observe(update, lastEvent);
                 if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
                 if (update.Kind == "widen") lastScan = -1;
