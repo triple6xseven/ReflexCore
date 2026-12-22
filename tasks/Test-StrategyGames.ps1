@@ -597,6 +597,20 @@ try{
     if($restored -notmatch '2/3 stars.*71%' -or $restored -notmatch '4/4 observed.+24%.+27%.+1[.]2s after release'){
         throw 'Final result and first rise after the confirmed reserve must remain separate.'
     }
+    # Each portrait stays in its screen position, even before a spell receipt.
+    $cards=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
+    $squadView=New-Request Random
+    $contract.GetProperty('NativeOnly',$instance).SetValue($squadView,$true)
+    $events=$dialog[0..22]+@('flight 31 0 0 0','deployed 17 0','push 1 0 4','shortcut 6 87','vanguard 1 0',
+        'follow 1 1 0','hero 1 0 0 13','hero 4 1 0','hero 3 2 0')
+    foreach($part in $events){
+        $change=Send-Receipt $squadView $part
+        if($change){$vm.GetMethod('Observe',$instance).Invoke($cards,@($change,$clock))}
+    }
+    $panel=$vm.GetProperty('SupportStatus',$instance).GetValue($cards)
+    if($panel -notlike '*Key W*Hero orders 3/4*Health bars 2/4*1 Held*2 Health*3 Sent*4 Health*Hero 1 skipped*'){
+        throw 'Lost a portrait or attributed a skipped slot to a later hero.'
+    }
     $attached=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $cur=New-Request Here
     $contract.GetProperty('NativeOnly',$instance).SetValue($cur,$true)

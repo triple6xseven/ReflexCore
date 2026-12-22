@@ -22,6 +22,7 @@ internal sealed class VillageRecord
     readonly int[] charges = { -1, -1, -1, -1 };
     string spellNote = "";
     int observedHeroes, heroOrders;
+    readonly string[] heroCards = { "—", "—", "—", "—" };
     string lastSkipped = "";
     string heroNote = "";
     string abilityNote = "";
@@ -43,13 +44,14 @@ internal sealed class VillageRecord
         get
         {
             var keys = Switches;
+            var notes = spellNote + heroNote + finishNote + abilityNote;
             if (deck == 0 || charges.All(n => n < 0))
-                return keys.Length == 0 ? "" : "Selected · " + keys;
+                return keys.Length == 0 ? notes.TrimStart() : "Selected · " + keys + notes;
             string[] names = { "Balloons", "Archers", "Rage", "Heal" };
             return "Confirmed · " + string.Join(" · ", names.Select((name, i) =>
                 charges[i] < 0 ? "" : name + " " + (charges[i] == 0 ? "—" : charges[i].ToString(CultureInfo.InvariantCulture)))
                 .Where(s => s.Length > 0)) + (keys.Length > 0 ? Environment.NewLine + "Selected · " + keys : "") +
-                spellNote + heroNote + finishNote + abilityNote;
+                notes;
         }
     }
 
@@ -120,6 +122,7 @@ internal sealed class VillageRecord
             {
                 heroOrders++;
                 if (update.Numbers[1] > 0) observedHeroes++;
+                heroCards[VillageContract.FirstHero - 1] = update.Numbers[1] > 0 ? "Health" : "Sent";
                 heroNote += Environment.NewLine + update.Text;
             }
             return;
@@ -137,7 +140,15 @@ internal sealed class VillageRecord
             if (update.Numbers[1] != 0) heroOrders++;
             else lastSkipped = Environment.NewLine + update.Text;
             if (update.Numbers[1] == 1) observedHeroes++;
-            heroNote = Environment.NewLine + $"Hero orders {heroOrders}/4 · Health bars {observedHeroes}/4" + lastSkipped;
+            // Keep each outcome in HUD order, even after a later card changes.
+            heroCards[update.Numbers[0] - 1] = update.Numbers[1] switch
+            {
+                1 => "Health",
+                2 => "Sent",
+                _ => "Held"
+            };
+            heroNote = Environment.NewLine + $"Hero orders {heroOrders}/4 · Health bars {observedHeroes}/4" +
+                Environment.NewLine + string.Join(" · ", heroCards.Select((s, i) => $"{i + 1} {s}")) + lastSkipped;
             return;
         }
         void Add(string kind, int[] values) => frames.Add(ms.ToString(CultureInfo.InvariantCulture) + ":" + kind +

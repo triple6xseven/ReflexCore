@@ -1,7 +1,7 @@
 //! A health strip is local to one verified portrait in one capture session.
 //! Measure its visible length in pixels. Equipment and ability type stay unknown.
 use super::super::H;
-use super::{bar_green, status_start, Card, W};
+use super::{bar_green, status_start, Card, Thumb, W};
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 struct Fill {
@@ -108,6 +108,26 @@ fn raised(px: &[u8], c: Card) -> Option<Fill> {
     found
 }
 
+// A deployed hero can show a different portrait from its roster card.
+// Remember a lit, calibrated band only for short-lived visual readback.
+// This reference cannot set or restore the health tracker's votes.
+#[derive(Clone, Copy)]
+pub(super) struct LitPortrait {
+    face: Thumb,
+    band: Fill,
+    stamp: u64,
+}
+
+impl LitPortrait {
+    pub(super) fn reference(&self, px: &[u8], c: Card, stamp: u64) -> Option<&Thumb> {
+        if !(400_000..=18_000_000).contains(&stamp.saturating_sub(self.stamp)) {
+            return None;
+        }
+        let fill = raised(px, c)?;
+        (fill.aligned(self.band) && fill.len <= self.band.len + 1).then_some(&self.face)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Guard {
     full: Option<Fill>,
@@ -118,6 +138,14 @@ pub(super) struct Guard {
 }
 
 impl Guard {
+    pub(super) fn lit(&self, face: Thumb) -> Option<LitPortrait> {
+        Some(LitPortrait {
+            face,
+            band: self.full?,
+            stamp: self.time,
+        })
+    }
+
     // Only a slot observed in its raised selection twice can reach this
     // path. Do not initialize a gauge from a short or displaced segment.
     pub(super) fn elevated(&mut self, px: &[u8], c: Card, stamp: u64) -> Option<[usize; 3]> {
@@ -244,7 +272,20 @@ mod tests {
                 Some([33, 22, usize::from(i == 6)])
             );
         }
+        // One unreadable frame can interrupt health tracking while the
+        // subsequent readback still has to match this exact portrait band.
+        let face = [[30, 60, 170]; 64];
+        assert!(Guard::default().lit(face).is_none());
+        let lit = guard.lit(face).unwrap();
+        guard.observe(&px, None, 8_400_000);
+        assert!(guard.lit(face).is_none());
+        assert_eq!(lit.reference(&px, c, 9_600_000), Some(&face));
+        assert!(lit.reference(&px, c, 7_200_000).is_none());
+        assert!(lit.reference(&px, c, 25_200_001).is_none());
+        let other = super::super::cell(458, 44);
+        assert!(lit.reference(&px, other, 9_600_000).is_none());
         patch(&mut px, 472, 409, 1, [12; 3]);
+        assert!(lit.reference(&px, c, 9_600_000).is_none());
         assert!(raised(&px, c).is_none());
     }
 

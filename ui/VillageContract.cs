@@ -24,6 +24,7 @@ internal sealed class VillageContract
     bool checkingAbility, pressedAbility, groupedWatch;
     int eligiblePowers, pendingPower;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
+    internal static int FirstHero => HeroOrder[0];
     internal static int HeroSlot(int number) => 5 + Array.IndexOf(HeroOrder, number);
 
     // Live overlay only. A reduced card count proves consumption. It

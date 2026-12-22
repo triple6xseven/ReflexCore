@@ -190,7 +190,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("Uses visible card keys when recognized, otherwise the mouse. Move it or press Esc to take over.", 12));
+            top.Children.Add(Detail("Uses card shortcuts and clicks hero portraits. Move the mouse or press Esc to take over.", 12));
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
