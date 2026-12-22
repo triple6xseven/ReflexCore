@@ -112,7 +112,13 @@ foreach ($bad in @(
 $hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
 $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
 $gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
-Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray }"
+$cardScan = Section 'public static ushort CardScan(' '  // Select one unspent card.'
+Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray $cardScan }"
+# Compile only the keyboard mapping. This fixture never dispatches input.
+$bindings=@{1=2;2=3;3=4;81=16;87=17;69=18;82=19;65=30;83=31;68=32;70=33;71=34;72=35}
+foreach($binding in -1..256){
+    if([ReadOnlyCapture]::CardScan($binding) -ne [int]$bindings[$binding]){throw "Wrong physical binding $binding"}
+}
 
 # Generate small labels on a blank surface. No game images or private bindings.
 $px = New-Object byte[] (960*540*4)
@@ -892,9 +898,10 @@ try {
                     if($k -lt 0){throw 'Wrong card'}
                     $battle.clock.ElapsedMilliseconds+=98
                     $visible=$case -ne 'no-bar' -and !($case -eq 'gaps' -and $k -in 0,2)
-                    $stance=if($report.sent -gt $k -and $visible){3}elseif($report.selected -gt $k -and $case -ne 'no-lift'){2}else{1}
+                    $slot=if($case -eq 'no-mode' -and $k -eq 3){2}else{$k}
+                    $stance=if($report.sent -gt $slot -and $visible){3}elseif($report.selected -gt $slot -and $case -ne 'no-lift'){2}else{1}
                     if($case -eq 'already'){$stance=3}
-                    $label=if($case -eq 'card' -and $k -eq 1){0}else{@(87,81,82,69)[$k]}
+                    $label=if($case -eq 'card'){@(87,0,70,69)[$k]}elseif($case -eq 'no-mode' -and $k -eq 2){0}else{@(87,81,82,69)[$k]}
                     return @{seq=$report.seq;x=@(414,369,502,458)[$k];y=515;stance=$stance;issue=0;alternate=0
                       hero=@(2,1,4,3)[$k];alert=$false;health=@(0,0,0);shortcut=$label
                       corridors=@(@(0,0,1),@(1,12,1))}
@@ -902,16 +909,16 @@ try {
                 function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
                     if($battle.left -or $battle.confirmed){throw 'Hero ahead of troops'}
                     if($card){
-                        $wanted=if(!$report.sent){87}else{0}
-                        if($report.sent -ne $report.selected -or $keyCode -ne $wanted -or
-                           $x -ne @(414,369,502,458)[$report.sent]){throw 'Wrong key or portrait'}
+                        $target=if($case -eq 'no-mode'){@(414,369,458)[$report.sent]}else{@(414,369,502,458)[$report.sent]}
+                        $wanted=if(!$report.sent){87}elseif($target -ne 502){0}elseif($case -eq 'card'){70}else{82}
+                        if($report.sent -ne $report.selected -or $keyCode -ne $wanted -or $x -ne $target){throw 'Wrong key or portrait'}
                         $report.selected++
                     }else{
                         if($x -ne 241 -or $y -ne 151 -or $report.selected -ne $report.sent+1){throw 'Not behind reserve'}
                         $report.sent++
                     }
                 }
-                foreach($sample in @(@('Random','clear',4,4),@('Random','card',4,4),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',4,4),@('Here','gaps',4,4),@('Here','already',0,0))){
+                foreach($sample in @(@('Random','clear',4,4),@('Random','card',4,4),@('Random','no-mode',3,3),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',4,4),@('Here','gaps',4,4),@('Here','already',0,0))){
                     $action=$sample[0];$case=$sample[1]
                     $battle=@{sealed=$true;left=17;confirmed=17;damage=-1;anchor=$anchor;generation=3;clock=@{ElapsedMilliseconds=12000}
                         plan=@{plan=@(@(639,283,12),@(241,151,3));choice=@(0,0,0);heroes=$true;deck=31}}
@@ -921,15 +928,16 @@ try {
                        $report.heal -ne $sample[3] -or $report.receipts -cnotcontains 'push 2 0 4'){
                        throw "Wrong army order $action $case ($($report.receipts))"
                     }
-                    if($case -in 'clear','card'){
-                        foreach($number in 1,4,3){
-                            if($report.receipts -cnotcontains "hero $number 1 0"){throw 'Missing direct card'}
+                    if($case -in 'clear','card','no-mode'){
+                        $mode=if($case -eq 'no-mode'){'hero 4 0 0 11'}elseif($case -eq 'card'){'hero 4 1 70'}else{'hero 4 1 82'}
+                        foreach($expected in 'hero 1 1 0',$mode,'hero 3 1 0'){
+                            if($report.receipts -cnotcontains $expected){throw "Missing mixed selection $expected"}
                         }
                     }
                     if($case -eq 'no-bar' -and ($report.watch -or $report.receipts -cnotcontains 'follow 2 0 0' -or
                        $report.receipts -cnotcontains 'hero 3 2 0')){throw 'Unconfirmed orders must not enable abilities'}
                     if($case -eq 'gaps' -and (($report.watch -join ',') -cne '369,458' -or
-                       $report.receipts -cnotcontains 'hero 4 2 0')){throw 'Mixed readbacks must retain their own slots'}
+                       $report.receipts -cnotcontains 'hero 4 2 82')){throw 'Mixed readbacks must retain their own slots'}
                 }
             } finally {
                 $env:REFLEX_GAME_X_FORMATION,$env:REFLEX_GAME_X_ABILITY,$env:REFLEX_GAME_X_TACTICS,$env:REFLEX_GAME_X_VANGUARD=$saved

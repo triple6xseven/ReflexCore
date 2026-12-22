@@ -84,8 +84,21 @@ fn raised(px: &[u8], c: Card) -> Option<Fill> {
             .count()
     };
     let mut found = None;
+    let span = half * 5 / 3;
     for row in top - 16..=top - 9 {
-        if dark(row - 1, 105) < half * 5 / 3 || dark(row + 4, 65) < half * 5 / 3 {
+        if dark(row - 1, 105) < span {
+            continue;
+        }
+        // Some skins replace the roster art and blend the bottom rail
+        // into the portrait. Require a second upper rail and dark cores
+        // on both sides before accepting that blended lower edge.
+        let lower = dark(row + 4, 65);
+        if lower < span
+            && (lower * 5 < half * 4
+                || dark(row + 4, 105) < span
+                || dark(row - 1, 65) * 5 < half * 4
+                || dark(row - 2, 105) < span)
+        {
             continue;
         }
         let filled = |&x: &usize| (row..row + 4).all(|y| bar_green(px, x, y));
@@ -286,6 +299,28 @@ mod tests {
         assert!(lit.reference(&px, other, 9_600_000).is_none());
         patch(&mut px, 472, 409, 1, [12; 3]);
         assert!(lit.reference(&px, c, 9_600_000).is_none());
+        assert!(raised(&px, c).is_none());
+    }
+
+    #[test]
+    fn blended_rail_needs_two_upper_rows_and_a_dark_core() {
+        let c = super::super::cell(369, 44);
+        let mut px = vec![156; BYTES];
+        for row in 474..478 {
+            patch(&mut px, row, 354, 31, [32, 215, 72]);
+        }
+        patch(&mut px, 473, 352, 35, [78; 3]);
+        patch(&mut px, 473, 360, 17, [35; 3]);
+        patch(&mut px, 478, 354, 31, [78; 3]);
+        patch(&mut px, 478, 361, 15, [35; 3]);
+        assert!(raised(&px, c).is_none());
+        patch(&mut px, 472, 352, 35, [78; 3]);
+        let mut guard = Guard::default();
+        for i in 1..=4 {
+            let expected = if i == 4 { [31, 31, 0] } else { [0; 3] };
+            assert_eq!(guard.elevated(&px, c, i * 1_200_000), Some(expected));
+        }
+        patch(&mut px, 478, 361, 15, [78; 3]);
         assert!(raised(&px, c).is_none());
     }
 
