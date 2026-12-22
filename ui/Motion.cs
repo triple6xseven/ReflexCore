@@ -22,14 +22,22 @@ sealed class HostedWheel : IDisposable
     bool running;
     int appliedOffset;
     readonly Action<int> navigate;
-    public HostedWheel(Forms.Control root,Func<bool> enabled,Action<int> navigate)
+    readonly Func<bool> switchLastPage;
+    public HostedWheel(Forms.Control root,Func<bool> enabled,Action<int> navigate,Func<bool> switchLastPage)
     {
-        this.root=root;this.enabled=enabled;this.navigate=navigate;
+        this.root=root;this.enabled=enabled;this.navigate=navigate;this.switchLastPage=switchLastPage;
         ComponentDispatcher.ThreadFilterMessage+=Wheel;
     }
     void Wheel(ref MSG message,ref bool handled)
     {
         if(handled)return;
+        // Handle the down message once, before a menu, text box or hosted
+        // WinForms child consumes it. Only the active Studio can switch.
+        if (message.message is 0x0207 or 0x0209 or 0x00a7 or 0x00a9) // middle down or double-click
+        {
+            handled = switchLastPage();
+            return;
+        }
         if(message.message==0x020b) // WM_XBUTTONDOWN on a hosted child HWND
         {
             for(var control=Forms.Control.FromChildHandle(message.hwnd);control!=null;control=control.Parent)

@@ -39,6 +39,15 @@ function New-VillageRequest {
     }
     return $req
 }
+# An identity failure happens before the first image, regardless of scenery.
+$boot=New-Request Random
+$contract.GetProperty('NativeOnly',$instance).SetValue($boot,$true)
+Send-Receipt $boot 'phase 1'|Out-Null
+Send-Receipt $boot 'phase 2'|Out-Null
+$fail=Send-Receipt $boot 'blocked 0'
+if($event.GetField('Text',$instance).GetValue($fail) -notlike '*controller and runtime*'){
+    throw 'Startup failure confused with a field recognition failure.'
+}
 # A dense scan that missed a formation must not be reported as a missing edge.
 foreach($kind in 0,1,2,3,4,5){
     $trial=New-Request Here
@@ -652,11 +661,18 @@ try{
     foreach($bad in 'flight 31 0 0 0 1 1','flight 31 0 0 0 8 2','flight 31 0 0 0 4 5'){
         Assert-Rejection {Send-Receipt $front $bad}
     }
-    foreach($part in 'flight 31 0 0 0 5 3','deployed 5 12','deployed 17 0','push 1 0 5',
+    foreach($part in 'flight 31 0 0 0 5 3','deployed 5 12','reframe','deployed 17 0','push 1 0 5',
         'shortcut 6 82','vanguard 1 0','follow 1 1 0','hero 2 1 0','hero 1 0 0 13','hero 3 2 0',
-        'shortcut 4 65','aid 3 1','shortcut 2','aid 1 2','aid 4 0','aid 2 0'){
+        'shortcut 4 65','aid 3 1','shortcut 2','aid 1 2','aid 4 1 320 165 55 320 12','relief 4 1 614 239 55 312 12','aid 2 0'){
+        if($part -like 'aid 4 1 *'){Assert-Rejection {Send-Receipt $front 'relief 4 1 614 239 55 312 12'}}
+        if($part -like 'relief *'){
+            foreach($bad in 'relief 4 1 330 155 55 312 12','relief 4 1 614 239 35 312 12','relief 4 0 1'){
+                Assert-Rejection {Send-Receipt $front $bad}
+            }
+        }
+        if($part -eq 'aid 2 0'){Assert-Rejection {Send-Receipt $front 'relief 4 0 5'}}
         if($part -eq 'deployed 17 0'){
-            foreach($early in 'response 1 12 0','shortcut 2','aid 1 2','shortcut 4 65','tracking 3','aid 3 1'){
+            foreach($early in 'response 1 12 0','reframe','shortcut 2','aid 1 2','shortcut 4 65','tracking 3','aid 3 1'){
                 Assert-Rejection {Send-Receipt $front $early}
             }
         }
@@ -669,10 +685,13 @@ try{
     if($vm.GetProperty('SupportStatus',$instance).GetValue($row) -notlike '*Key R*1 Held*2 Health*3 Sent*4 Health*'){
         throw 'Line changed the visible position of the support hero'
     }
+    if($vm.GetProperty('SupportStatus',$instance).GetValue($row) -notlike '*Heal 2*'){throw 'Missing second Heal'}
     $linePath=[IO.Path]::Combine($root,'line.v1')
     try {
         $vm.GetMethod('Save',$instance).Invoke($row,@($linePath,34))
         if([IO.File]::ReadAllText($linePath) -notmatch 'flight,31,0,0,0;'){throw 'Lost the original RV1 flight format'}
+        if([IO.File]::ReadAllText($linePath) -match 'reframe|relief' -or
+           [IO.File]::ReadAllText($linePath) -notmatch 'aid,4,1;'){throw 'Changed the RV1 charge format'}
     } finally { if([IO.File]::Exists($linePath)){[IO.File]::Delete($linePath)} }
     # Each portrait stays in its screen position, even before a spell receipt.
     $cards=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))

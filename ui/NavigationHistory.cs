@@ -5,7 +5,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace ReflexCore.Studio;
@@ -13,12 +12,10 @@ namespace ReflexCore.Studio;
 public sealed partial class StudioWindow
 {
     int alternatePage = -1;
-    Button historyButton;
 
     Button BuildHistoryButton()
     {
         var button = LivingButton("←", () => VisitHistory(-1));
-        historyButton = button;
         AutomationProperties.SetName(button, "Navigation history");
         button.Margin = new Thickness(8, 6, 8, 6);
         button.HorizontalAlignment = HorizontalAlignment.Left;
@@ -80,20 +77,17 @@ public sealed partial class StudioWindow
             VisitHistory(e.ChangedButton==MouseButton.XButton1 ? -1 : 1);
             e.Handled=true;
         }
-        else if(e.ChangedButton==MouseButton.Middle && alternatePage>=0)
-        {
-            for(var node=e.OriginalSource as DependencyObject; node!=null; node=VisualTreeHelper.GetParent(node))
-            {
-                if(node==historyButton) break;
-                if(node is Control && !(node is ScrollViewer) && !(node is Window)) return;
-                if(!(node is Visual)) return;
-            }
-            int target=alternatePage;
-            int index=history.LastIndexOf(target, Math.Max(0,historyIndex-1));
-            if(index<0 || historyIndex+1<history.Count && history[historyIndex+1]==target)
-                index=history.IndexOf(target,historyIndex+1);
-            if(index>=0) NavigateToCursor(index); else SelectPage(target);
-            e.Handled=true;
-        }
+    }
+
+    bool SwitchLastPage()
+    {
+        if (!IsActive || alternatePage < 0 || alternatePage == active) return false;
+        int target = alternatePage;
+        int index = history.LastIndexOf(target, Math.Max(0, historyIndex - 1));
+        if (index < 0 || historyIndex + 1 < history.Count && history[historyIndex + 1] == target)
+            index = history.IndexOf(target, historyIndex + 1);
+        if (index >= 0) NavigateToCursor(index);
+        else SelectPage(target);
+        return true;
     }
 }

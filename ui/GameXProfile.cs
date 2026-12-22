@@ -347,6 +347,8 @@ internal sealed class GameXContract
             if (kind == "blocked" || phase == 4)
             {
                 var status = village.Read(kind, v);
+                if (kind == "blocked" && phase == 2 && v[0] == 94)
+                    status.Text = "The private reader did not start. Check the installed controller and runtime before scanning.";
                 Complete = kind is "blocked" or "done";
                 return status;
             }

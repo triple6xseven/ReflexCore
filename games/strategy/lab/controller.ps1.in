@@ -734,6 +734,10 @@ public class ReadOnlyCapture {
  // A changed centre can be a battle, not a new camera. Count textured
  // patches still registered at the original scale in all four sectors.
  public static int[] Stationary(byte[] first,byte[] now){
+    return Stationary(first,now,0,0);
+ }
+ public static int[] Stationary(byte[] first,byte[] now,int panX,int panY){
+    if(panX < -PanX || panX > PanX || panY < -PanY || panY > PanY)throw new ArgumentException();
     if(first==null || now==null || first.Length!=960*540*4 || now.Length!=first.Length)throw new ArgumentException();
     int[] seen=new int[4];
     for(int y=86;y<=398;y+=16) for(int x=207;x<=751;x+=16){
@@ -749,7 +753,7 @@ public class ReadOnlyCapture {
       int quadrant=(x<480?0:1)+(y<240?0:2);
       bool match=false;
       for(int dy=-1;dy<=1 && !match;dy++)for(int dx=-1;dx<=1;dx++){
-        int offset=(dy*960+dx)*4;
+        int offset=((dy+panY)*960+dx+panX)*4;
         int changed=0,error=0;
         for(int j=-6;j<=6 && changed<=11 && error<=2400;j+=2)for(int i=-6;i<=6;i+=2){
           int p=anchor+(i+j*960)*4,q=p+offset;
@@ -768,6 +772,57 @@ public class ReadOnlyCapture {
     int total=0;
     for(int i=0;i<4;i++){if(sectors[i]<7)return false;total+=sectors[i];}
     return total>=68;
+ }
+ // Recover only a translation of the original field. Widely spaced
+ // patches nominate a displacement. All four sectors then have to pass
+ // the full registration check at that displacement. Never move the HUD.
+ const int PanX=32, PanY=22, PanWidth=PanX*2+1;
+ static bool Cropped(byte[] a,byte[] b,int p,int q){
+    int error=0;
+    for(int y=-4;y<=4;y+=4)for(int x=-4;x<=4;x+=4){
+       int i=4*(x+y*960),j=p+i,k=q+i;
+       error+=Math.Abs(a[j]-b[k])+Math.Abs(a[j+1]-b[k+1])+Math.Abs(a[j+2]-b[k+2]);
+       if(error>315)return false;
+    }
+    return true;
+ }
+ public static int[] FieldShift(byte[] first,byte[] now){
+    if(first==null || now==null || first.Length!=960*540*4 || now.Length!=first.Length)throw new ArgumentException();
+    int[] votes=new int[PanWidth*(2*PanY+1)];
+    for(int y=86;y<=398;y+=32)for(int x=207;x<=751;x+=32){
+       int p=(y*960+x)*4;
+       int lo=256,hi=0;
+       for(int j=-4;j<=4;j+=4)for(int i=-4;i<=4;i+=4){
+          int k=p+(i+j*960)*4,v=(first[k]+2*first[k+1]+first[k+2])/4;
+          lo=Math.Min(lo,v);hi=Math.Max(hi,v);
+       }
+       if(hi-lo<80)continue;
+       int index=0;
+       for(int dy=-PanY;dy<=PanY;dy++)for(int dx=-PanX;dx<=PanX;dx++,index++){
+          int q=p+(dy*960+dx)*4;
+          if(Math.Abs(first[p+1]-now[q+1])<=32 && Cropped(first,now,p,q))votes[index]++;
+       }
+    }
+    int top=0;
+    for(int i=1;i<votes.Length;i++)if(votes[i]>votes[top])top=i;
+    if(votes[top]<14)return null;
+    int x0=top%PanWidth,y0=top/PanWidth;
+    for(int i=0;i<votes.Length;i++)
+       if((Math.Abs(i%PanWidth-x0)>1 || Math.Abs(i/PanWidth-y0)>1) && votes[i]*2>=votes[top])return null;
+    int dx0=x0-PanX,dy0=y0-PanY;
+    if(!SameField(Stationary(first,now,dx0,dy0)))return null;
+    return new int[]{dx0,dy0};
+ }
+ public static byte[] FieldView(byte[] frame,int dx,int dy){
+    if(frame==null || frame.Length!=960*540*4 || dx < -PanX || dx > PanX || dy < -PanY || dy > PanY)
+       throw new ArgumentException();
+    if(dx==0 && dy==0)return frame;
+    byte[] view=(byte[])frame.Clone();
+    for(int y=50;y<438;y++){
+       int p=y*960+152;
+       Buffer.BlockCopy(frame,4*(p+dy*960+dx),view,4*p,4*656);
+    }
+    return view;
  }
  public int[] Outcome(){
     if(width!=960||height!=540||snapshot==null)return new int[0];
@@ -2708,7 +2763,10 @@ function Read-Survey([int]$step) {
  $pipe.Write([int]$step);$pipe.Write([long]$report.seq)
  $pipe.Write([long](10000000.0*$report.captureTick/[Diagnostics.Stopwatch]::Frequency))
  $pipe.Write([int](1000.0*$report.Age()));$pipe.Write([int]$battle.stock)
- $pipe.Write([byte[]]$report.snapshot);$pipe.Flush()
+ # Keep portraits, the HUD and every independent readback on the original
+ # capture. Only the field passed to the observer follows the anchor.
+ $view=[ReadOnlyCapture]::FieldView($report.snapshot,[int]$battle.panX,[int]$battle.panY)
+ $pipe.Write([byte[]]$view);$pipe.Flush()
  $pending=$proc.StandardOutput.ReadLineAsync()
  if(!$pending.Wait(1700) -or !$pending.Result -or $pending.Result.Length -gt 3200){throw 'Survey stopped'}
  $item=$pending.Result|ConvertFrom-Json
@@ -2734,18 +2792,37 @@ function Read-Stack($item) {
  return -1
 }
 function Check-PrivateField([switch]$Dispatch) {
- # A shake may invalidate one observation. Never replace the registered
- # anchor. Recovery is only legal before a fresh survey, not between
- # recognizing a card and sending an order on that frame.
+ # Only recover a pan against the original reference. Never rebase an
+ # order onto a new view between its selection and dispatch.
  Check-Stop
  $stable=0
- $previous=0
+ $dx=[int]$battle.panX
+ $dy=[int]$battle.panY
  for($sample=0;$sample -le 8;$sample++){
     if(!$battle.sealed -or $report.generation -ne $battle.generation){break}
-    if((Confirm-FieldHud) -and [ReadOnlyCapture]::SameField([ReadOnlyCapture]::Stationary($battle.anchor,$report.snapshot))){
+    $hud=Confirm-FieldHud
+    if($hud -and [ReadOnlyCapture]::SameField([ReadOnlyCapture]::Stationary($battle.anchor,$report.snapshot,$dx,$dy))){
        $stable++
-       if(!$sample -or $stable -ge 2){return}
-    }else{$stable=0}
+       if(!$sample -or $stable -ge 2){
+          $battle.panX=$dx
+          $battle.panY=$dy
+          if(($dx -or $dy) -and $battle.liveLine -and !$battle.shiftReported){
+             $battle.shiftReported=$true
+             Emit 'reframe'
+          }
+          return
+       }
+    }else{
+       $stable=0
+       if(!$Dispatch -and $hud -and $battle.line -and $action -cin 'Random','Here'){
+          $offset=[ReadOnlyCapture]::FieldShift($battle.anchor,$report.snapshot)
+          if($offset){
+             $dx=$offset[0]
+             $dy=$offset[1]
+             $stable=1
+          }
+       }
+    }
     if($Dispatch -or $sample -eq 8){break}
     if(!$sample){$wait=[Diagnostics.Stopwatch]::StartNew()}
     $previous=$report.seq
@@ -2765,6 +2842,9 @@ function Send-PrivateChoice([int]$x,[int]$y,[bool]$card,[int]$keyCode=0) {
  }elseif($card){
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::VillageCard($geometry,$script:mark,$report.Age(),$x,$y))
  }else{
+    $x+=[int]$battle.panX
+    $y+=[int]$battle.panY
+    if($x -lt 192 -or $x -gt 768 -or $y -lt 54 -or $y -gt 426){$phase.state=34;throw 'View changed'}
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Land($geometry,$script:mark,$report.Age(),960,540,$x,$y))
  }
 }
@@ -3138,6 +3218,8 @@ function Read-Front([int]$step,[switch]$AfterSelection) {
  $watch=[Diagnostics.Stopwatch]::StartNew()
  $duration=if($AfterSelection -and $step -eq 11){2400}else{1350}
  $tries=if($AfterSelection){22}else{10}
+ $exclude=if($step -eq 11 -and $AfterSelection){$battle.primaryHeal}
+ if($exclude){$tries=5}
  $i=if($step -eq 10){2}else{4}
  for($try=0;$try -lt $tries -and $watch.ElapsedMilliseconds -lt $duration;$try++){
     if($try -gt 0 -and $cancel.WaitOne(85)){Check-Stop}
@@ -3165,6 +3247,14 @@ function Read-Front([int]$step,[switch]$AfterSelection) {
        $lane=[int]$v[0]
        if($current.ContainsKey($lane)){throw 'Ambiguous lane'}
        $f=@{lane=$lane;x=[int]$v[$i];y=[int]$v[$i+1];at=$now;level=[int]$v[1]}
+       # Both votes must describe a different group, outside the
+       # first projected area. Unknown zoom uses the largest radius.
+       if($exclude){
+          $radius=if($exclude.radius){$exclude.radius}else{130}
+          $dx=3*($f.x-$exclude.x)
+          $dy=4*($f.y-$exclude.y)
+          if($lane -eq $exclude.lane -or $dx*$dx+$dy*$dy -le 36*$radius*$radius){continue}
+       }
        $current[$lane]=$f
        $last=$prior[$lane]
        if($AfterSelection -and (!$last -or $now-$last.at -gt 450 -or
@@ -3238,6 +3328,13 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
  if($stock -lt 1 -or $stock -gt 8){return 3}
  $check=Read-SupportCard $step
  if(!$check -or [math]::Abs($check.x-$card.x) -gt 4 -or (Read-Stack $check) -ne $stock){return 3}
+ if($step -eq 11){
+    $limit=1
+    if($battle.liveLine -and !$battle.left -and $battle.plan.deck -eq 31 -and $stock -eq 2 -and
+       $battle.plan.plan.Count -gt 1 -and $available -ge 5 -and $env:REFLEX_GAME_X_HUD -ceq '1'){
+       $limit=2
+    }
+ }
  $battle.closed[$step]=$true
  if($pair){
     $proposal=Read-Finish $battle.finishMode $stock $card.x
@@ -3297,7 +3394,16 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
       # Stock is confirmed. The effect itself remains a time-limited
       # projection. Keep the original dispatch time, not the OCR time.
       $seconds=if($step -eq 10){18}else{12}
-      $battle.zone=@{x=$place.x;y=$place.y;radius=[int]$battle.plan.radius;at=$sentAt;seconds=$seconds}
+      $battle.zone=@{x=$place.x;y=$place.y;lane=$place.lane;radius=[int]$battle.plan.radius;at=$sentAt;seconds=$seconds}
+      if($step -eq 11 -and !$n -and $limit -eq 2){
+         # Report the confirmed primary charge immediately. An ambiguous
+         # second read can never spend it again or erase its confirmation.
+         $age=$battle.clock.ElapsedMilliseconds-$sentAt
+         if($age -lt 0 -or $age -ge 12000){return 0}
+         $battle.primaryHeal=$battle.zone
+         Emit "aid 4 1 $($place.x) $($place.y) $($battle.zone.radius) $age 12"
+         $battle.zone=$null
+      }
    }
    if($env:REFLEX_GAME_X_FLIGHT -cne '1'){Emit ('reinforced '+$battle.support)}
    Observe-VillageDamage
@@ -3310,6 +3416,11 @@ function Use-Support([int]$step,$entry,[int]$limit) {
  $battle.zone=$null
  $reason=Send-Support $step $entry $limit ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())
  if($env:REFLEX_GAME_X_FLIGHT -ceq '1'){
+    $receiptKind='aid'
+    if($step -eq 11 -and $battle.primaryHeal){
+       $receiptKind='relief'
+       $was++
+    }
     $fields=@($($step-7),$($battle.support-$was))
     if($env:REFLEX_GAME_X_HUD -ceq '1' -and $step -ge 10 -and $reason -and $was -eq $battle.support){
        # Preserve the difference between withheld input and a dispatched
@@ -3326,7 +3437,7 @@ function Use-Support([int]$step,$entry,[int]$limit) {
           $fields+=@($zone.x,$zone.y,$zone.radius,$age,$zone.seconds)
        }
     }
-    Emit ('aid '+($fields -join ' '))
+    Emit ($receiptKind+' '+($fields -join ' '))
  }
 }
 function Send-Lead($entry,[int]$count) {
@@ -4012,6 +4123,7 @@ function Send-AirColumn {
     $summary='flight '+$battle.plan.deck+' '+($timing -join ' ')
     if($battle.line){$summary+=' '+($battle.plan.widths -join ' ')}
     Emit $summary
+    $battle.liveLine=$battle.line
  }
  $battle.closed=@{}
  $battle.support=0

@@ -436,6 +436,48 @@ function Assert-ViewStop([switch]$Dispatch) {
     catch { if ($phase.state -eq 34 -and $_.Exception.Message -ceq 'View changed') { return }; throw }
     throw 'Changed field accepted'
 }
+# A stable pan changes the field coordinates once. Neither the card bar
+# nor the anchor moves with it. No pan is accepted at dispatch time.
+& {
+    $action='Random'
+    $battle=@{sealed=$true;line=$true;liveLine=$true;generation=3;anchor=$anchor;clock=[Diagnostics.Stopwatch]::StartNew()}
+    function Emit($message) {if($message -cne 'reframe' -or $report.aligned){throw 'Duplicate alignment'};$report.aligned=$true}
+    $capture=$px.Clone()
+    for($y=50;$y -lt 438;$y++){
+        [Buffer]::BlockCopy($anchor,4*($y*960+152),$capture,4*(($y-11)*960+171),4*656)
+    }
+    $report=@{generation=3;seq=1;snapshot=$capture}
+    $next=$capture.Clone()
+    function New-Observation {$report.seq++;$report.snapshot=$next}
+    Assert-ViewStop -Dispatch
+    if($report.seq -ne 1 -or $battle.panX){throw 'Changed target mid-dispatch'}
+    Check-PrivateField
+    if(!$report.aligned -or $battle.panX -ne 19 -or $battle.panY -ne -11 -or $report.seq -ne 2){throw 'Unregistered camera pan'}
+    $view=[ReadOnlyCapture]::FieldView($report.snapshot,$battle.panX,$battle.panY)
+    if(![ReadOnlyCapture]::SameField([ReadOnlyCapture]::Stationary($anchor,$view)) -or
+       [Convert]::ToBase64String($px,960*4*465,960*4) -cne [Convert]::ToBase64String($view,960*4*465,960*4)){
+        throw 'Field compensation moved the HUD'
+    }
+    $land=Section 'function Send-PrivateChoice(' 'function Test-WiderField('
+    $land=$land.Replace('Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Land($geometry,$script:mark,$report.Age(),960,540,$x,$y))','$report.land=@($x,$y)')
+    . ([scriptblock]::Create($land))
+    Send-PrivateChoice 433 225 $false
+    if(($report.land -join ',') -cne '452,214'){throw 'Shift not applied exactly once'}
+    try{Send-PrivateChoice 760 225 $false;throw 'Accepted a clipped entry'}
+    catch{if($_.Exception.Message -cne 'View changed'){throw}}
+    $report.snapshot=$anchor
+    Assert-ViewStop -Dispatch
+    $next=$anchor
+    Check-PrivateField
+    if($battle.panX -or $battle.panY -or ![Object]::ReferenceEquals($battle.anchor,$anchor)){throw 'Camera drifted'}
+    $report.snapshot=$capture
+    $next=$px
+    Assert-ViewStop
+    if($battle.panX -or $battle.panY){throw 'Reused a one-frame shift'}
+    $battle.line=$false
+    $report.snapshot=$next=$capture
+    Assert-ViewStop
+}
 $originalKeys=$env:REFLEX_GAME_X_KEYS
 try {
     $env:REFLEX_GAME_X_KEYS='1'
@@ -482,6 +524,46 @@ try {
             ($case -eq 'drop' -and $reason -ne 0) -or $battle.support -ne [int]($case -eq 'drop') -or
             [bool]$battle.zone -ne ($case -eq 'drop')) { throw "Wrong outcome for $case" }
         if ((Send-Support 11 $null 1 4) -ne 1 -or $report.selected -ne 1) { throw 'Role reopened' }
+    }
+    # One verified primary charge, then a different group or no second tap.
+    & {
+        $priorFlight=$env:REFLEX_GAME_X_FLIGHT
+        $priorHud=$env:REFLEX_GAME_X_HUD
+        try {
+            $env:REFLEX_GAME_X_HUD=$env:REFLEX_GAME_X_FLIGHT='1'
+            $code=(Section 'function Use-Support(' 'function Send-Lead(').Replace('[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','8')
+            . ([scriptblock]::Create($code))
+            function Emit($message) {$report.receipts+=@($message)}
+            function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
+                if($card){$report.selected++;return}
+                if($x -ne @(320,614)[$report.sent]){throw 'Wrong group for paired heal'}
+                $report.sent++
+            }
+            function Read-Survey($step) {
+                if($step -eq 11){
+                    return @{aligned=$true;card=$true;x=595;y=514;stroke=100*$report.selected
+                        stock=2-$report.sent;dim=$report.sent -eq 2 -and $case -ne 'unclear';shortcut=83}
+                }
+                $a=@(1,21,280,150,320,165)
+                $b=@(2,27,630,260,614,239)
+                if($case -eq 'near'){$b[4]=356;$b[5]=176}
+                if($case -eq 'single'){$b=@(0,0,0,0,0,0)}
+                return @{lanes=@($a,$b);front=$b;heal=1}
+            }
+            foreach($case in 'apart','near','single','unclear'){
+                $battle=@{left=0;confirmed=0;stock=17;sealed=$true;liveLine=$true;closed=@{};support=0
+                    generation=3;anchor=$anchor;clock=[Diagnostics.Stopwatch]::StartNew()
+                    plan=@{deck=31;plan=@(1,2);radius=55}}
+                $report=@{generation=3;seq=10;snapshot=$anchor;sent=0;selected=0;receipts=@()}
+                Use-Support 11 $null 1
+                $outcome=switch($case){'apart'{'relief 4 1 614 239 55 * 12'} 'unclear'{'relief 4 0 6'} default{'relief 4 0 5'}}
+                if($report.sent -ne 1+[int]($case -in 'apart','unclear') -or $report.selected -ne 1 -or
+                   $battle.support -ne 1+[int]($case -eq 'apart') -or $report.receipts.Count -ne 3 -or
+                   $report.receipts[1] -notlike 'aid 4 1 320 165 55 * 12' -or $report.receipts[2] -notlike $outcome){
+                    throw "Wrong paired heal $case ($($report.receipts))"
+                }
+            }
+        }finally{$env:REFLEX_GAME_X_FLIGHT=$priorFlight;$env:REFLEX_GAME_X_HUD=$priorHud}
     }
     & {
         . ([scriptblock]::Create((Section 'function Read-PushWindow' 'function Send-AirColumn')))

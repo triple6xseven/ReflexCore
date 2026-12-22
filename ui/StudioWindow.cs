@@ -56,7 +56,7 @@ public sealed partial class StudioWindow : Window
     readonly ComboBox category = new();
     readonly Sw motionSwitch = new(false);
     readonly Sw captionSwitch = new(false);
-    readonly Sw glowSwitch = new(true), advancedGlow = new(false), pointerGlow = new(true);
+    readonly Sw glowSwitch = new(true), advancedGlow = new(true), pointerGlow = new(true);
     readonly Sw wallpaperSwitch = new(true);
 
     public StudioWindow(Forms.TabControl pages, string initialTheme, Action<string> save, Action stop, Func<string> readStage)
@@ -75,21 +75,21 @@ public sealed partial class StudioWindow : Window
         var iconPath = System.IO.Path.Combine(projectRoot ?? "", "assets", "reflexcore.ico");
         if (System.IO.File.Exists(iconPath))
             Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(System.IO.Path.GetFullPath(iconPath)));
-        Width=Math.Min(1440,SystemParameters.WorkArea.Width); Height=Math.Min(880,SystemParameters.WorkArea.Height); MinWidth=820; MinHeight=590;
+        Width=Math.Min(1440,SystemParameters.WorkArea.Width); Height=Math.Min(928,SystemParameters.WorkArea.Height); MinWidth=820; MinHeight=590;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        current=Theme.All.FirstOrDefault(t=>t.Name==initialTheme) ?? Theme.All[0];
+        current=Theme.All.FirstOrDefault(t=>t.Name==initialTheme) ?? Theme.All.First(t=>t.Name=="Nord");
         var appearanceSettings = WidgetSettings.Read(Path.Combine(WidgetSettings.Folder, "studio-appearance.json"));
-        animate = Fx.Fun = WidgetSettings.Bool(appearanceSettings, "theme_animations");
+        animate = Fx.Fun = WidgetSettings.Bool(appearanceSettings, "theme_animations", true);
         motionSwitch.Put(animate);
         captionSwitch.Put(WidgetSettings.Bool(appearanceSettings, "themed_title_bar", true));
         glowSwitch.Put(WidgetSettings.Bool(appearanceSettings, "oracle_glow", true));
-        advancedGlow.Put(WidgetSettings.Bool(appearanceSettings, "oracle_glow_advanced", false));
+        advancedGlow.Put(WidgetSettings.Bool(appearanceSettings, "oracle_glow_advanced", true));
         pointerGlow.Put(WidgetSettings.Bool(appearanceSettings, "oracle_glow_pointer", true));
         LoadLiving(); LoadOperationalLog(); InitStudioButtons(); InitSurfaceStyles();
         InitializeLimitNote();
         BuildShell(); ApplyTheme(current,false);
         native.Child=pages;
-        var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory);
+        var hostedWheel=new HostedWheel(pages,()=>smooth && DecorativeActive,VisitHistory,SwitchLastPage);
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
         pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus(); if(active==LogsPage)RefreshLogs();};
         SourceInitialized+=(_,_)=>{
@@ -193,7 +193,7 @@ public sealed partial class StudioWindow : Window
         DockPanel.SetDock(back,Dock.Bottom);
         sidebarLayout.Children.Add(back);
 
-        var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
+        var railScroll=new ScrollViewer { Content=rail, VerticalScrollBarVisibility=ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
         railScroll.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=Resources["LivingScroll"];
         var railInlay=living.QuietCurrent();
         railInlay.Height=0;

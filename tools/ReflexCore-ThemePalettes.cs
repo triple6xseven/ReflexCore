@@ -102,7 +102,7 @@ namespace ReflexCore.Control
                 if (File.Exists(SettingsPath) && new FileInfo(SettingsPath).Length <= 160)
                     return Find(File.ReadAllText(SettingsPath, Encoding.UTF8).Trim().Trim('\uFEFF'));
             } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            return Find("Emerald Current");
+            return Find("Nord");
         }
         internal static void Save(ReflexImportedTheme selected)
         {

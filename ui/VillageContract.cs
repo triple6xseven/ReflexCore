@@ -23,7 +23,8 @@ internal sealed class VillageContract
     int abilityLane, reinforcement;
     bool checkingAbility, pressedAbility, groupedWatch;
     int eligiblePowers, pendingPower;
-    bool airLine;
+    bool airLine, reframed, secondHeal;
+    Area firstHeal;
     bool LineSupport => assessed && spent == stock && vanguardLane == 0 &&
         followLane == 0 && (reported & (4 | 16)) == 0;
     int scannedSites, scannedRoutes, scanIssue;
@@ -56,6 +57,11 @@ internal sealed class VillageContract
             Y = v[3];
             Radius = v[4];
             remaining = 1000 * v[6] - v[5];
+        }
+        internal bool Separate(int x, int y)
+        {
+            int dx = 3 * (x - X), dy = 4 * (y - Y), r = Radius == 0 ? 130 : Radius;
+            return dx * dx + dy * dy > 36 * r * r;
         }
         internal int Seconds(long now) => (int)Math.Max(0, Math.Ceiling(remaining / 1000.0 -
             Math.Max(0, now - received) / (double)System.Diagnostics.Stopwatch.Frequency));
@@ -140,6 +146,11 @@ internal sealed class VillageContract
         }
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
         if (watching && kind is not ("meter" or "pulse" or "villageScore" or "done")) throw new InvalidDataException();
+        if (kind == "reframe" && request != null && airLine && ready && !reframed && Args())
+        {
+            reframed = true;
+            return Event("Camera shift · Realigned to the original field");
+        }
         if (checkingAbility && kind is not ("guard" or "meter")) throw new InvalidDataException();
         if (followLane != 0 && kind is not ("meter" or "follow")) throw new InvalidDataException();
         if (heroFirst && kind is not ("meter" or "vanguard") &&
@@ -453,6 +464,23 @@ internal sealed class VillageContract
                     _ => "Stronger motion inside a quiet edge"
                 };
                 return Event($"Archers · {entry} · {outcome}");
+            // The first decrease is in RV1. A distinct second charge is
+            // live-only, like the individual heroes and their health.
+            case "relief" when request != null && ready && airLine && !watching && !secondHeal &&
+                assessed && spent == stock && changes == 0 && firstHeal != null && (reported & 4) == 0 &&
+                (Args(4, 0, 6) && v[0] == 4 && v[2] is 4 or 5 or 6 ||
+                 Args(4, 1, 752, 405, 130, 11999, 12) && v[0] == 4 && v[1] == 1 && v[2] >= 208 &&
+                 v[3] >= 70 && v[4] == firstHeal.Radius && v[6] == 12 && firstHeal.Separate(v[2], v[3])):
+                secondHeal = true;
+                if (v[1] == 0) return Event(v[2] switch
+                {
+                    4 => "Second Heal held · Selection changed",
+                    5 => "Second Heal held · No separate group",
+                    _ => "Second Heal sent · Count unclear, no retry"
+                });
+                var relief = Event("Second Heal confirmed · Separate group");
+                relief.Zone = new Area(v);
+                return relief;
             case "aid" when ready && !watching && air != 0 &&
                 (Args(4, 2) || request != null && Args(4, 0, 6) && v[0] >= 3 && v[2] > 0 ||
                     Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&
@@ -479,6 +507,7 @@ internal sealed class VillageContract
                 if (v.Length == 7)
                 {
                     aid.Zone = new Area(v);
+                    if (airLine && v[0] == 4) firstHeal = aid.Zone;
                     aid.Numbers = new[] { v[0], v[1] };
                 }
                 return aid;
