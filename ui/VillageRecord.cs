@@ -18,7 +18,7 @@ internal sealed class VillageRecord
     readonly List<string> frames = new();
     int scanEntries = -1, scanRoutes;
     int exit, stock, deployed, observed = -1, stars = -1, final = -1, combinations;
-    bool opened, unclear;
+    bool opened, unclear, campaign;
     int deck, timing, groups;
     readonly int[] charges = { -1, -1, -1, -1 };
     string spellNote = "";
@@ -84,12 +84,12 @@ internal sealed class VillageRecord
         }
     }
 
-    internal static string Location => Path.Combine(Path.GetDirectoryName(PracticeRecord.Location), "private-villages.v1");
+    internal static string Location => Path.Combine(Path.GetDirectoryName(PracticeRecord.Location), "private-villages.v2");
 
     internal void Observe(GameXUpdate update, long ms)
     {
         if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "escort" or "reframe") return;
-        // RV1 has room for a single verified Heal. Leave the primary
+        // History retains a single verified Heal. Leave the primary
         // receipt intact and show any second observation in this session.
         if (update.Kind == "relief")
         {
@@ -97,7 +97,7 @@ internal sealed class VillageRecord
             spellNote += Environment.NewLine + update.Text;
             return;
         }
-        // The rolling review is live only. Keep RV1 readable by older builds.
+        // The rolling review is live only. Keep the recorded packet compact.
         if (update.Kind == "survey" && update.Numbers.Length != 3) return;
         if (update.Kind == "shortcut")
         {
@@ -109,7 +109,7 @@ internal sealed class VillageRecord
         if (update.Kind == "guard")
         {
             // Replace the watching message. Keep the decision visible with
-            // its separate readback. Live observations stay outside RV1.
+            // its separate readback. Live observations stay outside history.
             if (update.Numbers.Length is 3 or 5)
             {
                 if (update.Numbers[1] == 4) abilityPresses++;
@@ -126,7 +126,7 @@ internal sealed class VillageRecord
         if (update.Kind is "vanguard" or "follow")
         {
             // The release reason and subsequent observation belong together.
-            // Neither is a charge, an attributed hit or a final score in RV1.
+            // Neither is a charge, an attributed hit or a saved final score.
             if (update.Kind == "vanguard")
             {
                 heroNote = Environment.NewLine + update.Text;
@@ -146,7 +146,7 @@ internal sealed class VillageRecord
             return;
         }
         // Only live health transitions count. An individual role has no
-        // charge count and cannot be represented as an RV1 support card.
+        // charge count and cannot be represented as a support card in history.
         if (update.Kind == "hero")
         {
             if (update.Numbers.Length == 3 && update.Numbers[2] != 0)
@@ -179,7 +179,7 @@ internal sealed class VillageRecord
             else spellNote = Environment.NewLine + update.Text;
             Add("aid", new[] { update.Numbers[0], update.Numbers[1] });
         }
-        // Keep the GX-34 detail live. RV1 can replay a normal monitor
+        // Keep the GX-34 detail live. History can replay a normal monitor
         // and can distinguish an incomplete formation by the missing pair.
         else if (update.Kind == "monitor") Add("monitor", Array.Empty<int>());
         else if (update.Kind == "flight" && update.Numbers.Length == 6)
@@ -193,6 +193,7 @@ internal sealed class VillageRecord
         if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
         switch (update.Kind)
         {
+            case "campaign": campaign = true; break;
             case "army": case "onField":
                 opened = update.Kind == "onField";
                 stock = update.Numbers[0];
@@ -234,8 +235,10 @@ internal sealed class VillageRecord
         }
     }
 
-    static string Encode(VillageRecord r) =>
-        FormattableString.Invariant($"RV1 {r.run:N} {r.began.Ticks} {r.profile} {r.exit} ") + string.Join(";", r.frames);
+    static string Encode(VillageRecord r) => EncodeRow(r, "RV2");
+
+    static string EncodeRow(VillageRecord r, string format) =>
+        FormattableString.Invariant($"{format} {r.run:N} {r.began.Ticks} {r.profile} {r.exit} ") + string.Join(";", r.frames);
 
     static int Number(string s)
     {
@@ -243,10 +246,11 @@ internal sealed class VillageRecord
         return n;
     }
 
-    static VillageRecord Decode(string line)
+    static VillageRecord Decode(string line, bool legacy)
     {
         var p = line.Split(' ');
-        if (p.Length != 6 || p[0] != "RV1" || !Guid.TryParseExact(p[1], "N", out var id) || id == Guid.Empty ||
+        string format = legacy ? "RV1" : "RV2";
+        if (p.Length != 6 || p[0] != format || !Guid.TryParseExact(p[1], "N", out var id) || id == Guid.Empty ||
             !long.TryParse(p[2], NumberStyles.None, CultureInfo.InvariantCulture, out long ticks) || ticks <= 0 ||
             ticks > DateTime.MaxValue.Ticks || !Regex.IsMatch(p[3], "^[A-F0-9]{24}$")) throw new InvalidDataException();
         var record = new VillageRecord(id, new DateTime(ticks, DateTimeKind.Utc), p[3]) { exit = Number(p[4]) };
@@ -264,24 +268,41 @@ internal sealed class VillageRecord
             if (ms < last || ms > 430000 || v[0] is "done" or "blocked" ||
                 record.exit != 0 && v[0] == "villageScore") throw new InvalidDataException();
             var update = check.Read(v[0], v.Skip(1).Select(Number).ToArray());
+            if (legacy && (v[0] == "campaign" || v[0] == "aid" && update.Numbers[1] > 2))
+                throw new InvalidDataException();
             if (update != null) record.Observe(update, ms);
             last = ms;
         }
         if (record.exit == 0) check.Read("done", Array.Empty<int>());
-        if (Encode(record) != line) throw new InvalidDataException();
+        if (EncodeRow(record, format) != line) throw new InvalidDataException();
         return record;
     }
 
-    static List<VillageRecord> Read(string path) => PracticeHistory.Read(path, Limit * 56000, Limit, Decode, r => r.run);
+    static List<VillageRecord> Read(string path) =>
+        PracticeHistory.Read(path, Limit * 56000, Limit, row => Decode(row, false), r => r.run);
+
+    // Campaign markers and six-unit escorts are outside the RV1 contract.
+    // Leave the previous file intact for rollback. Never copy or re-save it.
+    static List<VillageRecord> Recent(string path)
+    {
+        var current = Read(path);
+        if (Path.GetFileName(path) != "private-villages.v2") return current;
+        var earlier = PracticeHistory.Read(Path.ChangeExtension(path, "v1"), Limit * 56000, Limit,
+            row => Decode(row, true), r => r.run);
+        return current.Concat(earlier).OrderByDescending(r => r.began).Take(Limit).ToList();
+    }
 
     // A changed profile starts a new comparison. Never feed an interrupted
     // run, inferred count, missing cast or live-only meter to the planner.
-    internal static string CompletedAirRuns(string path, string expectedProfile)
+    internal static string CompletedAirRuns(string path, string expectedProfile) =>
+        MatchedAirRuns(path, expectedProfile, false);
+
+    internal static string MatchedAirRuns(string path, string expectedProfile, bool campaign)
     {
         try
         {
-            return string.Join(";", Read(path).Where(r =>
-                r.profile == expectedProfile && r.exit == 0 && r.final >= 0 &&
+            return string.Join(";", Recent(path).Where(r =>
+                r.campaign == campaign && r.profile == expectedProfile && r.exit == 0 && r.final >= 0 &&
                 r.stock == r.deployed && !r.unclear && (r.deck & 15) == 15 && r.charges[2] == 1 &&
                 r.charges[1] >= 0)
                 .Select(r => FormattableString.Invariant($"{r.deck},{r.stock},{r.groups},{r.timing},{r.final}")));
@@ -305,7 +326,7 @@ internal sealed class VillageRecord
 
     internal static string Summary(string path)
     {
-        var recent = Read(path);
+        var recent = Recent(path);
         if (recent.Count == 0) return "";
         return string.Join(Environment.NewLine, recent.Take(3).Select(r =>
         {
@@ -318,6 +339,11 @@ internal sealed class VillageRecord
                     27 => "Army not confirmed",
                     28 => "Field reader unavailable",
                     31 => "Troop counter unreadable",
+                    38 => "Fresh field not confirmed",
+                    40 => "Single Player not visible",
+                    41 => "No available marker",
+                    42 => "Map selection not confirmed",
+                    43 => "Solo field not visible",
                     94 => "Controller stopped",
                     _ => "No plan"
                 };
@@ -325,7 +351,8 @@ internal sealed class VillageRecord
                 plan = r.scanEntries == 0 ? "No exterior entry" : r.scanRoutes == 0
                     ? $"{r.scanEntries} entries · Awaiting stable scans"
                     : $"{r.scanEntries} entries · {r.scanRoutes:N0} candidates · No confirmed formation";
-            if (r.opened) plan = "Current field · " + plan;
+            if (r.campaign) plan = "Random goblins · " + plan;
+            else if (r.opened) plan = "Current field · " + plan;
             if (r.unclear) plan += " · Count uncertain";
             if (r.exit == 0 && (r.deck & 7) == 7 && r.charges[1] < 0) plan += " · Support incomplete";
             string response = r.reserve == 0 ? "" : Environment.NewLine + r.ReserveStatus;

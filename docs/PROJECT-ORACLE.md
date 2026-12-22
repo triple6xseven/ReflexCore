@@ -74,7 +74,7 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 **Random village** requests one ordinary match in the private simulator. Studio times the search separately. With the updated private profile it can keep waiting while the loading screen remains visible. If the search times out and an untouched field opens later, use **Fight here** to check that field without starting another search. Move the pointer or press Esc to take over.
 
-Before sending troops, **Random village** compares up to six recent scans. **Live view** shows how many agree on the approach. For the matched 17-unit air line, agreement includes both ends of the line. The review takes at least 6.4 seconds from the first usable plan and allows up to 9.6 seconds for a narrow edge or uncertain lineup. Other groups get 2.4 to 4.6 seconds. All extra waiting ends at 19 seconds on the field. A new scan must confirm the approach. **Fight here** skips the extra wait because the timer may already be running.
+Before sending troops, **Random village** compares up to six recent scans. **Live view** shows how many agree on the approach. For the matched 17-unit air line, agreement includes both ends of the line. The review takes at least 6.4 seconds from the first usable plan and allows up to 9.6 seconds for a narrow edge or uncertain lineup. Other groups get 2.4 to 4.6 seconds. All extra waiting ends at 19 seconds on the field. A new scan must confirm the approach. On a timed field **Fight here** skips the extra wait. On an untimed field it can widen the view and compare fresh approaches for at least 2.7 seconds when the scan budget permits.
 
 ### How does an attempt qualify for comparison?
 
@@ -102,7 +102,7 @@ A [failed attempt and its replay](BENCHMARKS.md#recovering-one-approach) illustr
 
 ### When does the hero join?
 
-**Army first, then heroes** applies to both **Random village** and **Fight here**. The private 17-unit air formation commits the entire stack without a reserve. Rust compares stretches of the visible edge and tries to separate units likely to converge on the same first target. **Live view** reports the number of landing points and possible targets. These targets are estimates from texture, so several can belong to one building. If only one landing is clear, the wave uses it. No points are filled in between observed sites.
+**Army first, then heroes** also applies to **Random goblins** on a recognized air formation. The private 17-unit air formation commits the entire stack without a reserve. Rust compares stretches of the visible edge and tries to separate units likely to converge on the same first target. **Live view** reports the number of landing points and possible targets. These targets are estimates from texture, so several can belong to one building. If only one landing is clear, the wave uses it. No points are filled in between observed sites.
 
 **If a plan is missing**, check the last scan in **Recent private villages**. No exterior entry means the current edge has no clear landing. If entries and comparisons are present, keep the field still and the full leading card visible. The confirmed air line uses the same edge across three scans. It can finish without waiting for an unused reserve split. A final fresh observation must still confirm the center, both ends and the leading stack. **Fight here** retries the visible field without starting another search.
 
@@ -154,7 +154,8 @@ After the reserve, a rising meter and continued movement favor the active approa
 Select the enrolled window in **Studio → Strategy Games**. Open **Live view** before starting to see entry groups, the field boundary and the latest counter.
 
 - **Random village** starts one ordinary search from home, the Battle menu or My Army. This uses simulated gold. The controller does not choose ranked play or skip opponents.
-- **Fight here** uses the ordinary field already on screen. Choose it during preparation or while the untouched field still shows zero damage. Leave the first troop card fully visible. This requires the signed `OpenField/1` profile. A missing field stops the request without starting a search.
+- **Random goblins** opens Single Player from home or uses the visible campaign map. It picks one of the visible, unselected orange circles and looks for the Attack button under that marker. If no eligible marker is visible, move the map and try again. This requires the signed `Campaign/1` profile.
+- **Fight here** uses the field you already opened. On a fresh solo map, leave **End Battle**, the **0%** damage meter and the troop bar visible. A timer is optional. This requires `OpenField/1`. Neither solo route starts an ordinary search.
 - **Stop**, Esc or moving the pointer takes control back. Neither action starts another match.
 
 Both actions use the local Rust planner. The **Rust only** switch belongs to **Practice**. The first stack is read again before orders are sent. A changed label can advance a bounded wave, but only a numeric observation updates the confirmed total. A missing confirmation can stop the attempt with `GX-33`. A final score requires a separate result screen. See the [private adapter](../games/strategy/lab/README.md) for limits.

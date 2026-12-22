@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **Strategy Games** adds Random goblins for compatible private profiles. It picks a visible solo target and keeps its timing history separate from ordinary searches.
 - **Strategy Games** can read an open single-player map at 0% without a countdown. Fight here checks the troop bar height, identifies the main group in a supported mixed air army and follows the measured wave with recognized heroes.
 - **Studio** opens new profiles in Nord with Ultra, Sun and Advanced glow. The taller layout keeps the sidebar clear. Middle-click over a control to switch between the last two pages.
 - **Strategy Games** checks small camera shifts against the original field and can use a second healing charge on a separate group. Failed starts and unreadable armies have distinct history messages.

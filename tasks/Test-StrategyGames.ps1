@@ -80,6 +80,19 @@ foreach($bad in 'navigation 1','army 17','search','reconnect','onField 1','onFie
     Assert-Rejection { Send-Receipt $here $bad }
 }
 Assert-Rejection { Send-Receipt $random 'onField 17' }
+# A campaign may only enter the verified solo field after a visible
+# selection. Ordinary search, reconnect and re-selection stay distinct.
+$solo=New-Request Goblins
+$contract.GetProperty('NativeOnly',$instance).SetValue($solo,$true)
+foreach($p in 1..4){Send-Receipt $solo "phase $p"|Out-Null}
+foreach($bad in 'navigation 1','army 8','onField 8','search','campaign 0 0','campaign 2 3','campaign 13 1'){
+    Assert-Rejection {Send-Receipt $solo $bad}
+}
+foreach($q in $random,$here){Assert-Rejection {Send-Receipt $q 'campaign 3 2'}}
+Send-Receipt $solo 'campaign 3 2'|Out-Null
+foreach($bad in 'campaign 3 1','reconnect','navigation 1','army 8','search'){Assert-Rejection {Send-Receipt $solo $bad}}
+Send-Receipt $solo 'onField 8'|Out-Null
+Assert-Rejection {Send-Receipt $solo 'search'}
 Send-Receipt $here 'onField 17'|Out-Null
 Assert-Rejection { Send-Receipt $here 'onField 17' }
 Assert-Rejection { Send-Receipt $here 'search' }
@@ -628,7 +641,7 @@ $policyPath=[IO.Path]::Combine($root,'policy.v1')
 [void][IO.Directory]::CreateDirectory($root)
 try{
     $vm=$asm.GetType('ReflexCore.Studio.VillageRecord',$true)
-    $vp=[IO.Path]::Combine($root,'private-villages.v1')
+    $vp=[IO.Path]::Combine($root,'private-villages.v2')
     $vr=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $vc=New-Request Random
     $contract.GetProperty('NativeOnly',$instance).SetValue($vc,$true)
@@ -648,6 +661,12 @@ try{
     if($restored -notmatch '2/3 stars.*71%' -or $restored -notmatch '4/4 observed.+24%.+27%.+1[.]2s after release'){
         throw 'Final result and first rise after the confirmed reserve must remain separate.'
     }
+    # An installed rollback can still read its own untouched RV1 history.
+    $legacy=[IO.Path]::ChangeExtension($vp,'v1')
+    $prior=[IO.File]::ReadAllText($vp).Replace('RV2 ','RV1 ')
+    [IO.File]::WriteAllText($legacy,$prior)
+    [IO.File]::Delete($vp)
+    if($vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -cne $restored){throw 'Legacy summary lost'}
     # A wide formation starts on the open field. It has a boost but no Heal.
     $wide=New-Request Here
     $contract.GetProperty('NativeOnly',$instance).SetValue($wide,$true)
@@ -659,6 +678,9 @@ try{
         Send-Receipt $wide $part | Out-Null
     }
     Assert-Rejection {Send-Receipt $wide 'tracking 4'}
+    foreach($bad in 'aid 1 7','aid 3 6','aid 2 6'){Assert-Rejection {Send-Receipt $wide $bad}}
+    Send-Receipt $wide 'aid 1 6'|Out-Null
+    Assert-Rejection {Send-Receipt $wide 'aid 1 1'}
     # A full line reports its spread live and keeps the mode picker first.
     $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $front=New-Request Random
@@ -753,9 +775,9 @@ try{
         $learn.Invoke($null,@($vp,('F'*24))) -or [IO.File]::ReadAllText($vp).Contains(':monitor,')){
         throw 'Lost the observed score, changed RV1 or reused incomplete tactics.'
     }
-    foreach($case in @('no-cast','no-result','stopped','complete')){
+    foreach($case in @('no-cast','no-result','stopped','complete','campaign')){
         $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
-        $session=New-Request Random
+        $session=if($case -eq 'campaign'){New-Request Goblins}else{New-Request Random}
         $contract.GetProperty('NativeOnly',$instance).SetValue($session,$true)
         $events=$dialog[0..22]+@('flight 31 1 1 0','deployed 4 13','shortcut 2 1','aid 1 2','shortcut 1 2',
             'shortcut 4 65',$(if($case -eq 'no-cast'){'aid 3 0 5'}else{'aid 3 1'}),
@@ -765,6 +787,11 @@ try{
         else{$events+=@('shortcut 6 87','vanguard 2 0','follow 2 2 0')}
         $events+=@('shortcut 3 70',$(if($case -eq 'no-result'){'aid 2 0 0 0 0 2'}else{'aid 2 2 2 1 2 0'}),'monitor','meter 24','pulse 1 1')
         if($case -ne 'no-result'){$events+='villageScore 1 53'}
+        if($case -eq 'campaign'){
+            $events[4]='campaign 3 2'
+            $events[5]='onField 17'
+            $events[-1]='villageScore 1 57'
+        }
         foreach($part in $events){
             $change=Send-Receipt $session $part
             if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
@@ -790,10 +817,17 @@ try{
         }
         if([IO.File]::ReadAllText($vp) -match ':(pulse|hero|tracking|push|vanguard|follow),|:aid,[234],\d+,'){throw 'Live details leaked into history.'}
     }
+    $campaignRuns=$vm.GetMethod('MatchedAirRuns',$static)
     if($learn.Invoke($null,@($vp,('F'*24))) -cne '31,17,2,1,53' -or
+       $campaignRuns.Invoke($null,@($vp,('F'*24),$true)) -cne '31,17,2,1,57' -or
+       $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Random goblins*57%*' -or
        $learn.Invoke($null,@($vp,('B'*24))) -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Rage 1*'){
         throw 'Training comparison crossed a result or profile boundary.'
     }
+    if([IO.File]::ReadAllText($legacy) -cne $prior -or [IO.File]::ReadAllText($vp) -match 'RV1 '){
+        throw 'Overwrote or duplicated a legacy row.'
+    }
+    [IO.File]::Delete($legacy)
     [IO.File]::Delete($vp)
     for($i=0;$i -lt 21;$i++){
         $item=[Activator]::CreateInstance($state,$true)
