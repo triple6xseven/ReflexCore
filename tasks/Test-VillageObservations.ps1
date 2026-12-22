@@ -902,7 +902,7 @@ try {
                 function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
                     if($battle.left -or $battle.confirmed){throw 'Hero ahead of troops'}
                     if($card){
-                        $wanted=if($case -eq 'card' -and $report.sent -eq 1){0}else{@(87,81,82,69)[$report.sent]}
+                        $wanted=if(!$report.sent){87}else{0}
                         if($report.sent -ne $report.selected -or $keyCode -ne $wanted -or
                            $x -ne @(414,369,502,458)[$report.sent]){throw 'Wrong key or portrait'}
                         $report.selected++
@@ -921,11 +921,15 @@ try {
                        $report.heal -ne $sample[3] -or $report.receipts -cnotcontains 'push 2 0 4'){
                        throw "Wrong army order $action $case ($($report.receipts))"
                     }
-                    if($case -eq 'card' -and $report.receipts -cnotcontains 'hero 1 1 0'){throw 'Missing direct card'}
+                    if($case -in 'clear','card'){
+                        foreach($number in 1,4,3){
+                            if($report.receipts -cnotcontains "hero $number 1 0"){throw 'Missing direct card'}
+                        }
+                    }
                     if($case -eq 'no-bar' -and ($report.watch -or $report.receipts -cnotcontains 'follow 2 0 0' -or
-                       $report.receipts -cnotcontains 'hero 3 2 69')){throw 'Unconfirmed orders must not enable abilities'}
+                       $report.receipts -cnotcontains 'hero 3 2 0')){throw 'Unconfirmed orders must not enable abilities'}
                     if($case -eq 'gaps' -and (($report.watch -join ',') -cne '369,458' -or
-                       $report.receipts -cnotcontains 'hero 4 2 82')){throw 'Mixed readbacks must retain their own slots'}
+                       $report.receipts -cnotcontains 'hero 4 2 0')){throw 'Mixed readbacks must retain their own slots'}
                 }
             } finally {
                 $env:REFLEX_GAME_X_FORMATION,$env:REFLEX_GAME_X_ABILITY,$env:REFLEX_GAME_X_TACTICS,$env:REFLEX_GAME_X_VANGUARD=$saved

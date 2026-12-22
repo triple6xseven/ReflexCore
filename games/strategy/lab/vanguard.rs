@@ -456,11 +456,34 @@ impl Deck {
                 let slot = &group[hero];
                 let c = slot.origin;
                 if advance.selected[rank].1 == 2 && selection(px, c) < 65 {
-                    let dim = dimmed(&slot.face, &field_portrait(px, c));
+                    let face = field_portrait(px, c);
+                    let dim = dimmed(&slot.face, &face);
+                    if watching {
+                        if let Some(old) = advance.lit[rank]
+                            .as_ref()
+                            .and_then(|lit| lit.reference(px, c, advance.last))
+                        {
+                            if dimmed(old, &face) {
+                                advance.bars[rank] = Default::default();
+                                return [
+                                    hero + 1,
+                                    Stance::DimWithHealth as usize,
+                                    c.x,
+                                    c.bottom - c.width / 2,
+                                    0,
+                                    0,
+                                    0,
+                                ];
+                            }
+                        }
+                    }
                     if !dim {
                         if let Some([peak, now, risk]) =
                             advance.bars[rank].elevated(px, c, advance.last)
                         {
+                            if let Some(lit) = advance.bars[rank].lit(face) {
+                                advance.lit[rank] = Some(lit);
+                            }
                             return [
                                 hero + 1,
                                 Stance::Health as usize,
@@ -673,6 +696,47 @@ impl Advance {
 mod tests {
     use super::super::{Entry, W};
     use super::*;
+
+    #[test]
+    fn raised_ability_checks_the_deployed_face_after_a_flash() {
+        let c = super::super::cell(414, 44);
+        let mut px = vec![20; super::super::super::BYTES];
+        let mut a = Advance::new(&px, &[], 0);
+        let mut deck = Deck::default();
+        deck.heroes = Some([369, 414, 458, 502].map(|x| Slot {
+            origin: super::super::cell(x, 44),
+            face: [[80; 3]; 64], // The roster portrait cannot confirm dimming.
+            key: 0,
+            header: Header::default(),
+        }));
+        let paint = |px: &mut [u8], range: std::ops::Range<usize>, color: [u8; 3]| {
+            for y in range {
+                for x in 397..430 {
+                    let i = (y * W + x) * 4;
+                    px[i..i + 3].copy_from_slice(&color);
+                }
+            }
+        };
+        paint(&mut px, 471..475, [32, 215, 72]);
+        paint(&mut px, 494..515, [60, 90, 240]);
+        a.selected[0] = (1, 2);
+        for i in 1..=4 {
+            a.last = i * 1_200_000;
+            assert_eq!(deck.health_rows(&px, &mut a, true)[0][1], 3);
+        }
+        paint(&mut px, 471..475, [20; 3]);
+        a.last += 1_200_000;
+        assert_eq!(deck.health_rows(&px, &mut a, true)[0][1], 0);
+        paint(&mut px, 494..515, [120; 3]);
+        paint(&mut px, 471..475, [32, 215, 72]);
+        for _ in 0..3 {
+            a.last += 1_200_000;
+            assert_eq!(
+                deck.health_rows(&px, &mut a, true)[0],
+                [2, 4, c.x, 514, 0, 0, 0]
+            );
+        }
+    }
 
     #[test]
     fn separate_inside_activity_from_the_sealed_landing() {

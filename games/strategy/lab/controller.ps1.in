@@ -3595,10 +3595,11 @@ function Send-Reinforcements([int]$available) {
     Confirm-Private
     Check-Peer
     $ready=Get-VanguardWindow $lane $null $false $rank
-    $code=if(!$ready.reason){Read-CardKey $ready.card}else{0}
+    # A visible binding does not mean that the client accepts consecutive
+    # hero shortcuts. After the lead, select each fresh portrait directly
+    # on the sealed army path. Never try both methods for the same card.
+    $code=if(!$army -and !$ready.reason){Read-CardKey $ready.card}else{0}
     if($battle.clock.ElapsedMilliseconds -ge $end){Emit "hero $number 0 0";break}
-    # A missing shortcut is not a missing card. Only the sealed army can
-    # select the measured portrait directly, once, before any key is sent.
     if($ready.reason -or (!$army -and !$code)){
        if(!$army){Emit "hero $number 0 0";break}
        Emit "hero $number 0 0 $($ready.reason)"
