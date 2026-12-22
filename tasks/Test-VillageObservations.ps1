@@ -909,6 +909,33 @@ try {
                 }
             } finally { $env:REFLEX_GAME_X_ABILITY=$saved; $env:REFLEX_GAME_X_FORMATION=$savedGroup }
         }
+        # Reacquire the counter after a support selection. Only a stable
+        # reading can send the single switch. A gap after it cannot replay it.
+        & {
+            . ([scriptblock]::Create((Section 'function Select-LeadCard' 'function Observe-VillageDamage')))
+            function Get-CurrentStack {
+                $report.seq++
+                $stock=if($case -eq 'changed' -or ($case -eq 'lost' -and $report.sent)){14}
+                    elseif($report.seq -in 1,4){-1}else{15}
+                return @{card=$true;stock=$stock;stroke=80*$report.sent;x=239;y=513}
+            }
+            function Read-Stack($card) {return $card.stock}
+            function Read-CardKey {return 1}
+            function Send-PrivateChoice {if($report.seq -ne 3){throw 'Early or repeated switch'};$report.sent++}
+            function Report-CardKey {$report.verified++}
+            foreach($case in 'gap','changed','lost'){
+                $phase=@{state=0};$battle=@{left=15;reselect=$true};$report=@{seq=0;sent=0;verified=0}
+                try{Select-LeadCard}
+                catch{
+                    if($case -eq 'changed' -and !$report.sent -and $_.Exception.Message -ceq 'Changed inventory'){continue}
+                    if($case -eq 'lost' -and $report.sent -eq 1 -and !$report.verified -and $_.Exception.Message -ceq 'No active card'){continue}
+                    throw
+                }
+                if($case -ne 'gap' -or $report.seq -ne 6 -or $report.sent -ne 1 -or $report.verified -ne 1){
+                    throw 'Accepted an unstable switch'
+                }
+            }
+        }
         # Run the real owner with a scripted troop counter and an exposed
         # edge, no meter and no moving front. Only the cards can authorize
         # a hero. The last confirmed reserve entry wins over the main lane.
@@ -993,6 +1020,14 @@ try {
                 $action='Random'
                 $case='line'
                 function Follow-Reserve {throw 'Held part of the full line'}
+                function Send-Lead($entry,$count) {
+                    if($count -ne 17 -or $battle.left -ne 17){throw 'Split the measured line'}
+                    $battle.confirmed=$battle.left=0
+                }
+                function Use-Support($step) {
+                    if($battle.left -or $battle.confirmed -or $report.sent -ne 4-$skip){throw 'Interrupted the line or heroes'}
+                    $report.order+=@($step)
+                }
                 function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
                     if($battle.left -or $battle.confirmed){throw 'Hero ahead of line'}
                     if($card){
@@ -1016,10 +1051,12 @@ try {
                 foreach($skip in 0,1){
                     $drops=@(for($i=0;$i -lt 17;$i++){if($i%2){,@(610,341)}else{,@(639,283)}})
                     $battle=@{sealed=$true;stock=17;left=17;confirmed=17;damage=-1;anchor=$anchor;generation=3;clock=@{ElapsedMilliseconds=12000}
-                        plan=@{plan=@(@(639,283,9),@(610,341,8));choice=@(0,0,0);heroes=$true;deck=31;reserve=0;drops=$drops;widths=@(2,2)}}
+                        plan=@{plan=@(@(639,283,9),@(610,341,8));choice=@($skip,0,0);heroes=$true;deck=31;reserve=0;drops=$drops;widths=@(2,2)}}
                     $battle.line=Test-AirLine $battle.plan $battle.stock
-                    $report=@{generation=3;seq=10;snapshot=$anchor;sent=0;selected=0;receipts=@()}
+                    $report=@{generation=3;seq=10;snapshot=$anchor;sent=0;selected=0;receipts=@();order=@()}
                     Send-AirColumn
+                    $expected=if($skip){'8,10,11,9'}else{'10,8,11,9'}
+                    if(($report.order -join ',') -cne $expected){throw 'Lost support timing after heroes'}
                     if($report.sent -ne 4-$skip -or $report.receipts -cnotcontains 'push 1 0 5' -or
                        (!$skip -and $report.receipts -cnotcontains 'shortcut 6 82') -or
                        ($skip -and $report.receipts -cnotcontains 'vanguard 1 11')){
