@@ -216,6 +216,25 @@ foreach ($n in 0,1,7,10,16,18,29,30,46,50,78,99) {
     Draw-Total $n
     if ([PracticeHud]::FinalPercent($px) -ne $n) { throw "Centered score $n" }
 }
+# Independently project a condensed 4, a regular 5 and the percent sign
+# from a narrower source. A duplicate in the digits, not the sign, is decisive.
+& {
+    [Array]::Clear($px,0,$px.Length)
+    $columns=@(foreach($i in 0..9){$glyphs[4][[int][Math]::Floor(($i+0.5)*12/10)]})
+    $columns+=@(0)+$glyphs[5]+0+$glyphs[10]
+    $start=[int][Math]::Floor(461.5*882/960)
+    foreach($x in 461..498){
+        $col=$columns[[int][Math]::Floor(($x+0.5)*882/960)-$start]
+        foreach($row in 0..14){
+            if($col -band (1 -shl $row)){$px[4*(960*(79+$row)+$x)+1]=208}
+        }
+    }
+    if([PracticeHud]::FinalPercent($px,882) -ne 45 -or [PracticeHud]::FinalPercent($px) -ne -1){
+        throw 'Final digits require the correct source grid'
+    }
+    $px[4*(960*80+473)]=1
+    if([PracticeHud]::FinalPercent($px,882) -ne -1){throw 'Unequal digit columns were collapsed'}
+}
 # A faint extra column can shift the sign. Never discard a dense stroke.
 $glyphs[11]=@(0)+$glyphs[10][1..11]+12288
 Draw-Total 18 0 11 162
@@ -899,35 +918,48 @@ try {
                     $battle.clock.ElapsedMilliseconds+=98
                     $visible=$case -ne 'no-bar' -and !($case -eq 'gaps' -and $k -in 0,2)
                     $slot=if($case -eq 'no-mode' -and $k -eq 3){2}else{$k}
-                    $stance=if($report.sent -gt $slot -and $visible){3}elseif($report.selected -gt $slot -and $case -ne 'no-lift'){2}else{1}
+                    $omitted=[int]($case -eq 'fragment' -and $k -gt 0)
+                    $stance=if($report.sent+$omitted -gt $slot -and $visible){3}elseif($report.selected -gt $slot -and $case -ne 'no-lift'){2}else{1}
                     if($case -eq 'already'){$stance=3}
+                    $issue=0
+                    if($k -eq 0 -and $stance -eq 2){
+                        $report.lift++
+                        if($case -eq 'fragment' -or ($case -eq 'flash' -and $report.lift -eq 2)){
+                            $issue=3
+                            $stance=0
+                        }
+                    }
                     $label=if($case -eq 'card'){@(87,0,70,69)[$k]}elseif($case -eq 'no-mode' -and $k -eq 2){0}else{@(87,81,82,69)[$k]}
-                    return @{seq=$report.seq;x=@(414,369,502,458)[$k];y=515;stance=$stance;issue=0;alternate=0
+                    return @{seq=$report.seq;x=@(414,369,502,458)[$k];y=515;stance=$stance;issue=$issue;alternate=0
                       hero=@(2,1,4,3)[$k];alert=$false;health=@(0,0,0);shortcut=$label
                       corridors=@(@(0,0,1),@(1,12,1))}
                 }
                 function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
                     if($battle.left -or $battle.confirmed){throw 'Hero ahead of troops'}
+                    $prior=$report.sent+[int]($case -eq 'fragment' -and $report.selected -gt 0)
                     if($card){
-                        $target=if($case -eq 'no-mode'){@(414,369,458)[$report.sent]}else{@(414,369,502,458)[$report.sent]}
-                        $wanted=if(!$report.sent){87}elseif($target -ne 502){0}elseif($case -eq 'card'){70}else{82}
-                        if($report.sent -ne $report.selected -or $keyCode -ne $wanted -or $x -ne $target){throw 'Wrong key or portrait'}
+                        $target=if($case -eq 'no-mode'){@(414,369,458)[$prior]}else{@(414,369,502,458)[$prior]}
+                        $wanted=if(!$prior){87}elseif($target -ne 502){0}elseif($case -eq 'card'){70}else{82}
+                        if($prior -ne $report.selected -or $keyCode -ne $wanted -or $x -ne $target){throw 'Wrong key or portrait'}
                         $report.selected++
                     }else{
-                        if($x -ne 241 -or $y -ne 151 -or $report.selected -ne $report.sent+1){throw 'Not behind reserve'}
+                        if($x -ne 241 -or $y -ne 151 -or $report.selected -ne $prior+1){throw 'Not behind reserve'}
                         $report.sent++
                     }
                 }
-                foreach($sample in @(@('Random','clear',4,4),@('Random','card',4,4),@('Random','no-mode',3,3),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',4,4),@('Here','gaps',4,4),@('Here','already',0,0))){
+                foreach($sample in @(@('Random','clear',4,4),@('Random','card',4,4),@('Random','no-mode',3,3),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',4,4),@('Here','gaps',4,4),@('Here','already',0,0),@('Here','flash',4,4),@('Random','fragment',4,3))){
                     $action=$sample[0];$case=$sample[1]
                     $battle=@{sealed=$true;left=17;confirmed=17;damage=-1;anchor=$anchor;generation=3;clock=@{ElapsedMilliseconds=12000}
                         plan=@{plan=@(@(639,283,12),@(241,151,3));choice=@(0,0,0);heroes=$true;deck=31}}
-                    $report=@{generation=3;seq=10;snapshot=$anchor;sent=0;selected=0;receipts=@()}
+                    $report=@{generation=3;seq=10;snapshot=$anchor;sent=0;selected=0;lift=0;receipts=@()}
                     Send-AirColumn
                     if($report.selected -ne $sample[2] -or $report.sent -ne $sample[3] -or
                        $report.heal -ne $sample[3] -or $report.receipts -cnotcontains 'push 2 0 4'){
                        throw "Wrong army order $action $case ($($report.receipts))"
                     }
+                    if($case -eq 'flash' -and $report.lift -ne 4){throw 'Expected two new votes after a transient fragment'}
+                    if($case -eq 'fragment' -and (($report.watch -join ',') -cne '369,502,458' -or
+                       $report.receipts -cnotcontains 'vanguard 2 14 2')){throw 'The held hero must not block or join its peers'}
                     if($case -in 'clear','card','no-mode'){
                         $mode=if($case -eq 'no-mode'){'hero 4 0 0 11'}elseif($case -eq 'card'){'hero 4 1 70'}else{'hero 4 1 82'}
                         foreach($expected in 'hero 1 1 0',$mode,'hero 3 1 0'){

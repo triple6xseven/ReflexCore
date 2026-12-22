@@ -251,6 +251,9 @@ internal sealed class VillageContract
                     return Event(armyFirst ? $"Hero order · {approach} · Behind the army" :
                         $"Hero order · {approach} · Quiet edge, motion inside");
                 }
+                // An isolated portrait hold in the army-first sequence
+                // leaves the next card available, never the lead's power.
+                if (armyFirst && v[1] is 13 or 14 or 15) reinforcement = 1;
                 return Event($"Hero held · {approach} · " + (v[1] switch
                 {
                     1 => "Portrait or readiness unclear",

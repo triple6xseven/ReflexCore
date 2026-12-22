@@ -222,6 +222,9 @@ public sealed class PracticeHud {
  static int[] ReadNumber(byte[] image,int left,int top,int width,int h,int cut,int tens){
     if(image.Length!=960*540*4 || left<0 || left+width>960 || top<0 || top+h>540 ||
        width<3 || width>45 || h<6 || h>18)return new int[]{-1,1000,0};
+    return ReadRun(image,left,top,width,h,cut,tens);
+ }
+ static int[] ReadRun(byte[] image,int left,int top,int width,int h,int cut,int tens){
     int[] costs=new int[100];for(int i=0;i<costs.Length;i++)costs[i]=1000;
     // Search all complete, plausible runs. A separated pair of strokes can
     // be a single glyph. Two touching glyphs can also share an edge.
@@ -294,9 +297,26 @@ public sealed class PracticeHud {
     }
     return true;
  }
+ // Recheck borderline digits only if Nearest demonstrably copied columns.
+ // An independent reading must agree with the original winner.
+ static int[] RecheckNumber(byte[] px,int left,int row,int width,int cut,int sourceWidth,int[] d,ref byte[] band){
+    if(sourceWidth<768 || sourceWidth>=960 || width>45 || d[0]<0 || d[1]>20 || d[2]==0 ||
+       (d[1]<=16 && d[2]>=4))return d;
+    int kept=0;
+    for(int x=left;x<left+width;x++){
+       if(x>left && DoubledColumn(px,x-1,sourceWidth))continue;
+       if(band==null)band=new byte[960*13*4];
+       for(int y=0;y<13;y++)Buffer.BlockCopy(px,4*((row+y)*960+x),band,4*(y*960+kept),4);
+       kept++;
+    }
+    if(kept<3 || kept==width)return d;
+    int[] retry=ReadRun(band,0,0,kept,13,cut,9);
+    return retry[0]==d[0]?retry:d;
+ }
  public static int FinalPercent(byte[] px,int sourceWidth) {
     if(px==null || px.Length!=960*540*4)return -1;
     int seen=0,value=-1;
+    byte[] band=null;
     foreach(int cut in new[]{-144,-152,-160,-168,-176,-184}){
        int left=521,right=-1,top=102,bottom=-1,suffix=-1;
        for(int x=440;x<=520;x++){
@@ -321,6 +341,7 @@ public sealed class PracticeHud {
           if(edge>2 || Glyph(px,suffix-1,row,right-suffix+1,13,cut,10)>18)continue;
        }
        int[] d=ReadNumber(px,left,row,suffix-left,13,cut,9);
+       d=RecheckNumber(px,left,row,suffix-left,cut,sourceWidth,d,ref band);
        if(d[0]<0 || d[1]>16 || d[2]<4)continue;
        if(seen!=0 && value!=d[0])return -1;
        value=d[0];seen++;
@@ -3443,7 +3464,12 @@ function Get-ArmyCard([int]$lane,$selected,[int]$rank) {
     if($v.state -in 3,4){return @{reason=(Get-CardHold $v)}}
     if(!$v.state){
        $reason=Get-CardHold $v
-       if($v.issue -notin 1,4){break}
+       # A rising border can briefly expose the painted top of this
+       # portrait. Discard both votes. Never retry a choice or ignore a
+       # live gauge, a persistent fragment or a changed neighbor.
+       $lifting=$selected -and $v.issue -eq 3 -and $i -lt 3 -and
+          $v.seq -gt $selected.seq -and $now-$start -le 450
+       if(!$lifting -and $v.issue -notin 1,4){break}
        $prior=$null
        continue
     }
@@ -3829,24 +3855,34 @@ function Send-Vanguard($decision,[int]$available,$probe=$null) {
        $env:REFLEX_GAME_X_KEYS -ceq '1' -and $action -cin 'Random','Here'){
        $ready=Wait-ForEscort $lane $ready
     }
-    if($ready.reason){Report-Vanguard $lane $ready.reason $lane;return}
  }
- if($ready.card.lane -ne $lane){
-    $lane=$ready.card.lane
-    $entry=$battle.plan.plan[$lane-1]
-    if($entry.Count -ne 3){throw 'Missing alternate entry'}
+ $hold=$ready.reason
+ if(!$hold){
+    if($ready.card.lane -ne $lane){
+       $lane=$ready.card.lane
+       $entry=$battle.plan.plan[$lane-1]
+       if($entry.Count -ne 3){throw 'Missing alternate entry'}
+    }
+    $code=Read-CardKey $ready.card
+    Send-PrivateChoice $ready.card.x $ready.card.y $true $code
+    $selected=Get-VanguardWindow $lane $ready.card
+    $hold=$selected.reason
  }
- $code=Read-CardKey $ready.card
- Send-PrivateChoice $ready.card.x $ready.card.y $true $code
- $selected=Get-VanguardWindow $lane $ready.card
- if($selected.reason){Report-Vanguard $lane $selected.reason $decision.lane;return}
+ if($hold){
+    # A missing portrait, fragment or outline on this card alone does
+    # not block the rest. No order or ability belongs to the held slot.
+    if($battle.armyLane -and $hold -in 13,14,15){
+       $battle.armyCards=@($null,$null,$null,$null)
+    }
+    Report-Vanguard $lane $hold $decision.lane
+    return
+ }
  if($code){Report-CardKey 6 $code}
  Send-PrivateChoice $entry[0] $entry[1] $false
  Report-Vanguard $lane 0 $decision.lane
  Observe-Vanguard $lane $selected.card
  if($battle.armyLane){
-    # Only a verified selection followed by one entry dispatch opens
-    # the next card. This array is never used to retry a deployment.
+    # Only a verified health transition can populate the watch slot.
     $battle.armyCards=@($battle.heroGuard,$null,$null,$null)
  }
 }

@@ -1,6 +1,7 @@
 ## Unreleased
 
 - **Random village** compares recent routes before deploying troops. Live view shows how often the latest entry was chosen. **Fight here** skips the extra wait.
+- **Strategy Games** checks each hero separately when a skin or selection animation obscures the first card. It tracks the raised portrait border and health bar independently. The final score reader rechecks narrow displays for duplicate columns in the digits.
 - **Strategy Games** shows all four hero outcomes in screen order. After the lead, ReflexCore uses the visible shortcut for the card with a mode picker and clicks the other two portraits directly. Each selection needs two fresh readings before placement. The ability watch compares a raised health bar with the deployed portrait even if a flash briefly obscures it.
 - **Strategy Games** now sends the army first, then up to four recognized heroes through the same entry in the private simulator. Each hero needs a confirmed selection. If a health bar disappears, the next hero can still deploy. Only confirmed bars enable abilities.
 - **Strategy Games** shows how long a private search has taken. The first field starts the battle clock, so a slow search leaves time for support and the final result.

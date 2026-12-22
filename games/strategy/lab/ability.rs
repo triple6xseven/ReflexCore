@@ -65,8 +65,8 @@ fn measure(px: &[u8], c: Card) -> Option<Fill> {
 }
 
 // The equipped portrait lifts a framed gauge above the troop strip.
-// In that band grass can pass a color test. Require dark rails on both
-// sides of a four-row gauge and the same left edge on each green row.
+// In that band grass can pass a color test. Require a framed four-row
+// gauge and the same registered left edge throughout the decline.
 fn raised(px: &[u8], c: Card) -> Option<Fill> {
     if !(36..=44).contains(&c.width) || c.bottom < c.width * 2 || c.bottom >= H {
         return None;
@@ -93,12 +93,34 @@ fn raised(px: &[u8], c: Card) -> Option<Fill> {
         // into the portrait. Require a second upper rail and dark cores
         // on both sides before accepting that blended lower edge.
         let lower = dark(row + 4, 65);
-        if lower < span
-            && (lower * 5 < half * 4
-                || dark(row + 4, 105) < span
-                || dark(row - 1, 65) * 5 < half * 4
-                || dark(row - 2, 105) < span)
-        {
+        let blended = || {
+            lower * 5 >= half * 4
+                && dark(row + 4, 105) >= span
+                && dark(row - 1, 65) * 5 >= half * 4
+                && dark(row - 2, 105) >= span
+        };
+        // A bright portrait can completely replace the lower rail.
+        // Require two solid upper rails, the dark end cap on every
+        // fill row, a sharp lower edge and no spill into either neighbor.
+        let capped = || {
+            let span = 2 * half + 1;
+            left >= 5
+                && end + 5 < W
+                && dark(row - 2, 65) == span
+                && dark(row - 1, 65) == span
+                && !(left..=end).any(|x| bar_green(px, x, row + 4))
+                && (row..row + 4).all(|y| {
+                    dark(y, 65) >= 2
+                        && (end + 1..=end + 5)
+                            .filter(|&x| super::pixel(px, x, y).into_iter().all(|v| v < 65))
+                            .count()
+                            >= 2
+                        && !(left - 5..left)
+                            .chain(end + 1..=end + 5)
+                            .any(|x| bar_green(px, x, y))
+                })
+        };
+        if lower < span && !blended() && !capped() {
             continue;
         }
         let filled = |&x: &usize| (row..row + 4).all(|y| bar_green(px, x, y));
@@ -322,6 +344,49 @@ mod tests {
         }
         patch(&mut px, 478, 361, 15, [78; 3]);
         assert!(raised(&px, c).is_none());
+    }
+
+    #[test]
+    fn bright_portrait_needs_a_closed_gauge_after_selection() {
+        let c = super::super::cell(457, 44);
+        let mut px = vec![156; BYTES];
+        let green = [32, 215, 72];
+        for y in 472..474 {
+            patch(&mut px, y, 440, 35, [28; 3]);
+        }
+        for y in 474..478 {
+            patch(&mut px, y, 442, 30, green);
+            patch(&mut px, y, 440, 2, [28; 3]);
+            patch(&mut px, y, 475, 2, [28; 3]);
+        }
+        let mut guard = Guard::default();
+        for i in 1..=4 {
+            let expected = if i == 4 { [30, 30, 0] } else { [0; 3] };
+            assert_eq!(guard.elevated(&px, c, i * 1_200_000), Some(expected));
+        }
+        for (x, y, color) in [
+            (460, 472, [156; 3]),
+            (475, 476, [156; 3]),
+            (440, 475, [156; 3]),
+            (439, 474, green),
+            (479, 475, green),
+            (455, 478, green),
+            (451, 476, [30; 3]),
+        ] {
+            let mut other = px.clone();
+            patch(&mut other, y, x, 1, color);
+            assert!(raised(&other, c).is_none(), "{x} {y}");
+        }
+        for y in 474..478 {
+            patch(&mut px, y, 462, 10, [35; 3]);
+        }
+        assert!(Guard::default().elevated(&px, c, 1_200_000).is_none());
+        for i in 5..=7 {
+            assert_eq!(
+                guard.elevated(&px, c, i * 1_200_000),
+                Some([30, 20, usize::from(i == 7)])
+            );
+        }
     }
 
     #[test]

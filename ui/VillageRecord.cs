@@ -117,7 +117,15 @@ internal sealed class VillageRecord
         {
             // The release reason and subsequent observation belong together.
             // Neither is a charge, an attributed hit or a final score in RV1.
-            if (update.Kind == "vanguard") heroNote = Environment.NewLine + update.Text;
+            if (update.Kind == "vanguard")
+            {
+                heroNote = Environment.NewLine + update.Text;
+                if (update.Numbers[1] != 0)
+                {
+                    heroCards[VillageContract.FirstHero - 1] = "Held";
+                    lastSkipped = heroNote;
+                }
+            }
             else
             {
                 heroOrders++;
