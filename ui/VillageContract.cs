@@ -24,6 +24,7 @@ internal sealed class VillageContract
     bool checkingAbility, pressedAbility, groupedWatch;
     int eligiblePowers, pendingPower;
     static readonly int[] HeroOrder = { 2, 1, 4, 3 };
+    internal static int HeroSlot(int number) => 5 + Array.IndexOf(HeroOrder, number);
 
     // Live overlay only. A reduced card count proves consumption. It
     // cannot establish pixel coverage, buffs, healing or damage credit.
@@ -150,6 +151,9 @@ internal sealed class VillageContract
             case "search" when stock > 0 && !searching && Args():
                 searching = true;
                 return Event("Looking for a new village in the private simulation…");
+            case "survey" when request == GameXAction.Random && searching && !ready &&
+                Args(6, 6) && v[0] > 0 && v[0] <= v[1]:
+                return Event($"Comparing routes  ·  Same main entry in {v[0]}/{v[1]} recent scans");
             case "survey" when searching && !ready && Args(4, 64, 60):
                 return Event($"Reading the field  ·  Zoom steps {v[0]}  ·  {v[1]} entries  ·  Stack {(v[2] == 0 ? "—" : v[2].ToString())}");
             case "scanInfo" when searching && !ready && Args(90, 440, 260, 255, 100, 1000000):
@@ -334,9 +338,26 @@ internal sealed class VillageContract
             // Retain the old two-field contract for earlier signed owners.
             case "hero" when request != null && !watching && reinforcement > 0 &&
                 (armyFirst ? ((tracking | reported) & 16) == 0 : (reported & 16) != 0) &&
-                (reported & 4) == 0 && keyByRole[2] == 0 && Args(4, 2, 90) &&
+                (reported & 4) == 0 && keyByRole[2] == 0 &&
+                (Args(4, 2, 90) || armyFirst && Args(4, 0, 0, 32) && v[3] > 0) &&
                 v[0] == HeroOrder[reinforcement] &&
-                (v[1] == 0 ? v[2] == 0 : SupportedKey(v[2]) && !keyByRole.Contains(v[2])):
+                (v[1] == 0 ? v[2] == 0 : armyFirst && v[2] == 0 || SupportedKey(v[2]) && !keyByRole.Contains(v[2])):
+                if (v.Length == 4)
+                {
+                    reinforcement = reinforcement < 3 ? reinforcement + 1 : 0;
+                    string check = v[3] <= 16 ? "Before selection" : "Selection not confirmed";
+                    string why = ((v[3] - 1) % 16 + 1) switch
+                    {
+                        2 or 10 or 14 => "Possible active card",
+                        7 => "Card moved",
+                        8 or 15 => "Outline unclear",
+                        9 => "Time limit",
+                        12 or 16 => "Neighbor changed",
+                        13 => "Portrait changed",
+                        _ => "Readiness unclear"
+                    };
+                    return Event($"Hero {v[0]} skipped · {check} · {why}");
+                }
                 if (v[1] == 1)
                 {
                     eligiblePowers |= 1 << v[0];
@@ -347,7 +368,7 @@ internal sealed class VillageContract
                 reinforcement = advance && reinforcement < 3 ? reinforcement + 1 : 0;
                 if (v[1] == 2) finishMode = 7;
                 return Event(v[1] == 0 ? $"Hero {v[0]} · No clear follow-up, hold" :
-                    $"Hero {v[0]} · Key {KeyName(v[2])} · " +
+                    $"Hero {v[0]} · " + (v[2] == 0 ? "Card" : $"Key {KeyName(v[2])}") + " · " +
                     (v[1] == 1 ? "Health appeared" : "No confirmed health bar · No retry"));
             case "hero" when request != null && !watching && nextHero > 0 &&
                 (reported & 16) != 0 && (reported & 4) == 0 &&

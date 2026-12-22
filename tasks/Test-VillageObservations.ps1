@@ -22,6 +22,25 @@ $view.points = 0
 if (!(Test-WiderField $view 2)) { throw 'Lost recovery on an empty field' }
 $view.pitch = 0
 if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
+& {
+    function Emit($line) { if($line -cnotmatch '^survey [1-6] [1-6]$'){throw 'Not a vote'} }
+    $action='Random'
+    $review=@{start=-1;note=-1}
+    $sample=@{votes=@(3,4);deck=31;heroes=$true}
+    if((Test-EntryReview $review $sample 3000) -or (Test-EntryReview $review $sample 5350) -or
+       !(Test-EntryReview $review $sample 5400)){throw 'Main entry was not studied'}
+    $sample.votes=@(3,6)
+    if((Test-EntryReview $review $sample 5600) -or !(Test-EntryReview $review $sample 7600)){
+       throw 'An unsettled lane needs a bounded wait'
+    }
+    $sample.votes=@(5,6)
+    $sample.heroes=$false
+    if((Test-EntryReview $review $sample 6200) -or !(Test-EntryReview $review $sample 19000)){
+       throw 'Incomplete roster overran the field budget'
+    }
+    $action='Here'
+    if(!(Test-EntryReview $review $sample 100)){throw 'Delayed a manually opened field'}
+}
 
 # The field clock starts once, only after the actual HUD. The search
 # cannot consume hero time, dispatch an order, change owner or loop forever.
@@ -875,21 +894,24 @@ try {
                     $visible=$case -ne 'no-bar' -and !($case -eq 'gaps' -and $k -in 0,2)
                     $stance=if($report.sent -gt $k -and $visible){3}elseif($report.selected -gt $k -and $case -ne 'no-lift'){2}else{1}
                     if($case -eq 'already'){$stance=3}
+                    $label=if($case -eq 'card' -and $k -eq 1){0}else{@(87,81,82,69)[$k]}
                     return @{seq=$report.seq;x=@(414,369,502,458)[$k];y=515;stance=$stance;issue=0;alternate=0
-                      hero=@(2,1,4,3)[$k];alert=$false;health=@(0,0,0);shortcut=@(87,81,82,69)[$k]
+                      hero=@(2,1,4,3)[$k];alert=$false;health=@(0,0,0);shortcut=$label
                       corridors=@(@(0,0,1),@(1,12,1))}
                 }
                 function Send-PrivateChoice($x,$y,$card,$keyCode=0) {
                     if($battle.left -or $battle.confirmed){throw 'Hero ahead of troops'}
                     if($card){
-                        if($report.sent -ne $report.selected -or $keyCode -ne @(87,81,82,69)[$report.sent]){throw 'Wrong key'}
+                        $wanted=if($case -eq 'card' -and $report.sent -eq 1){0}else{@(87,81,82,69)[$report.sent]}
+                        if($report.sent -ne $report.selected -or $keyCode -ne $wanted -or
+                           $x -ne @(414,369,502,458)[$report.sent]){throw 'Wrong key or portrait'}
                         $report.selected++
                     }else{
                         if($x -ne 241 -or $y -ne 151 -or $report.selected -ne $report.sent+1){throw 'Not behind reserve'}
                         $report.sent++
                     }
                 }
-                foreach($sample in @(@('Random','clear',4,4),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',4,4),@('Here','gaps',4,4),@('Here','already',0,0))){
+                foreach($sample in @(@('Random','clear',4,4),@('Random','card',4,4),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',4,4),@('Here','gaps',4,4),@('Here','already',0,0))){
                     $action=$sample[0];$case=$sample[1]
                     $battle=@{sealed=$true;left=17;confirmed=17;damage=-1;anchor=$anchor;generation=3;clock=@{ElapsedMilliseconds=12000}
                         plan=@{plan=@(@(639,283,12),@(241,151,3));choice=@(0,0,0);heroes=$true;deck=31}}
@@ -899,6 +921,7 @@ try {
                        $report.heal -ne $sample[3] -or $report.receipts -cnotcontains 'push 2 0 4'){
                        throw "Wrong army order $action $case ($($report.receipts))"
                     }
+                    if($case -eq 'card' -and $report.receipts -cnotcontains 'hero 1 1 0'){throw 'Missing direct card'}
                     if($case -eq 'no-bar' -and ($report.watch -or $report.receipts -cnotcontains 'follow 2 0 0' -or
                        $report.receipts -cnotcontains 'hero 3 2 69')){throw 'Unconfirmed orders must not enable abilities'}
                     if($case -eq 'gaps' -and (($report.watch -join ',') -cne '369,458' -or

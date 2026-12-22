@@ -31,13 +31,13 @@ The QA use case is visible in the failures. One earlier attempt showed a winning
 
 Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows Graphics Capture and Direct3D. The page is separate from the optional game add-on. Preview 6 predates it.
 
-**Window capture style (unreleased).** In **Appearance → Window capture**, turn on **Sunset glow** for a violet-to-amber rim in Oracle, ReflexVision and Strategy Games. The light stays on a stationary window while the capture session is healthy. Expired images still clear. Minimizing the source or stopping observation removes the light.
+**Window capture style (unreleased).** In **Appearance → Window capture**, turn on **Sun** for a violet-to-amber rim in Oracle, ReflexVision and Strategy Games. All four edges follow window moves together. The light stays on a stationary window while the capture session is healthy. Expired images still clear. Minimizing the source or stopping observation removes the light.
 
 - **Advanced glow** adds soft violet, pink and amber light along the edges of the display containing the focused source. It starts off.
 - **Cursor glow** lights the area around the real pointer over the exposed window. The pointer tip stays clear. A press produces a brief glow with no trail. Turn off **Theme animations** for steady light.
 - Changing any of these switches shows a four-second preview on Studio without starting a capture. Use **Preview 4s** to replay it. Stop it early with **Stop preview**, by switching pages, or by leaving Studio.
 
-Turn off **Sunset glow** to use Classic. High contrast also uses Classic. The Windows capture indicator remains enabled. The lights are separate from the captured image.
+Turn off **Sun** to use Classic. High contrast also uses Classic. The Windows capture indicator remains enabled. The lights are separate from the captured image.
 
 1. Restore the application you are authorized to observe. Choose **Refresh windows** if it opened after Oracle.
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.
@@ -74,6 +74,8 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 **Random village** requests one ordinary match in the private simulator. Studio times the search separately. With the updated private profile it can keep waiting while the loading screen remains visible. If the search times out and an untouched field opens later, use **Fight here** to check that field without starting another search. Move the pointer or press Esc to take over.
 
+Before sending troops, **Random village** compares the main entry across up to six recent scans. **Live view** shows how many agree with the latest plan. That number measures agreement, not the chance of winning. The review normally takes 2.4 seconds from the first usable plan. If the route or hero group is unclear, it can take up to 4.6 seconds. Extra waiting ends at 19 seconds on the field. A fresh scan must still confirm the entry. **Fight here** skips the extra wait because the timer may already be running.
+
 ### How does an attempt qualify for comparison?
 
 Studio separates the last visible meter from the result panel. If Windows misses a small green number, the [reader](../games/strategy/lab/controller.ps1.in) checks the centered digits and percent sign independently. A score needs consistent stars, a complete return button and three agreeing observations on the same connection. An uncertain result stays out of timing comparisons. [One loss and the optical replay](BENCHMARKS.md#when-the-total-disappears-from-text-recognition) illustrate this distinction.
@@ -102,7 +104,7 @@ A [failed attempt and its replay](BENCHMARKS.md#recovering-one-approach) illustr
 
 **Army first, then heroes** is the default for the current private single-row formation. **Random village** and **Fight here** use the same order. ReflexCore waits for the main troop counter to reach zero, then sends up to four matched heroes through the entry just used by the reserve, or the main entry if there was no confirmed reserve route. It needs no damage increase or estimate of cover. A moving boundary cannot cancel a valid card. The game controls where the heroes walk.
 
-**Live view** shows the entry, card selection and health readback separately. Each card gets one placement attempt. A missing health bar leaves that order unconfirmed. The next hero can still follow if its own shortcut and selection are clear. Ability checks use only the health of the corresponding hero. Skins can change a portrait. Continuity within one attempt does not establish a hero's name, equipment or attack type.
+**Live view** shows card selection, orders and health readings separately. Each card gets one placement attempt. A missing health bar leaves that order unconfirmed. When a later hero has a clear portrait but no readable shortcut, ReflexCore can select the card directly. It checks the selection again before placing that hero. A skipped card shows why it was held. The next hero gets an independent check. Ability checks use only the health of the corresponding hero. Skins can change a portrait. Continuity within one attempt does not establish a hero's name, equipment or attack type.
 
 Earlier profiles can still show the following movement decisions.
 

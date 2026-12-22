@@ -125,7 +125,7 @@ public sealed partial class StudioWindow
             random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
             random.Margin = new Thickness(0, 0, 8, 5);
             random.Visibility = Visibility.Collapsed;
-            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Army first, then recognized heroes at the same entry.";
+            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Compares fresh routes before sending the army, then heroes at the same entry.";
             AutomationProperties.SetAutomationId(random, "Random village");
             AutomationProperties.SetHelpText(random, (string)random.ToolTip);
             startBar.Children.Add(random);

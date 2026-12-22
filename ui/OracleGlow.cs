@@ -37,6 +37,15 @@ internal sealed class OracleGlow : IDisposable
     const int NoActivate = 0x08000000, ToolWindow = 0x80, Transparent = 0x20;
     const int Position = 0x10 | 0x40 | 0x200; // NOACTIVATE | SHOWWINDOW | NOOWNERZORDER
     const int Previous = 3, Topmost = 8;
+    const uint LocationChange = 0x800B;
+    delegate void WinEvent(IntPtr hook, uint kind, IntPtr hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module,
+        WinEvent callback, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr BeginDeferWindowPos(int count);
+    [DllImport("user32.dll")] static extern IntPtr DeferWindowPos(IntPtr batch, IntPtr window,
+        IntPtr after, int x, int y, int w, int h, int flags);
+    [DllImport("user32.dll")] static extern bool EndDeferWindowPos(IntPtr batch);
     [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] struct Pixel { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int Size; public Bounds Monitor, Work; public uint Flags; }
@@ -63,6 +72,9 @@ internal sealed class OracleGlow : IDisposable
     Rect lastScreen = Rect.Empty;
     readonly HwndSource[] windows = new HwndSource[Pointer + 1];
     Process owner;
+    readonly WinEvent locationChanged;
+    IntPtr locationHook;
+    DispatcherOperation pendingMove;
     Bounds last;
     Pixel cursor;
 
@@ -75,7 +87,26 @@ internal sealed class OracleGlow : IDisposable
         this.animate = animate;
         clock.Tick += Refresh;
         Refresh(null, EventArgs.Empty);
-        if (owner != null) clock.Start();
+        if (owner == null) return;
+        // Subscribe to the bound process only. Out-of-context delivery runs
+        // on Studio's dispatcher without loading code into the target.
+        locationChanged = OnLocation;
+        locationHook = SetWinEventHook(LocationChange, LocationChange, IntPtr.Zero,
+            locationChanged, (uint)source.Pid, 0, 0);
+        clock.Start();
+    }
+
+    void OnLocation(IntPtr hook, uint kind, IntPtr window, int obj, int child, uint thread, uint time)
+    {
+        if (hook != locationHook || window != source.Window || obj != 0 || child != 0 ||
+            pendingMove != null || owner == null || clock.Dispatcher.HasShutdownStarted) return;
+        // Coalesce rapid updates. Read the current bounds on dispatch so a
+        // queued event can never replay a stale position after the drag ends.
+        pendingMove = clock.Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+        {
+            pendingMove = null;
+            if (owner != null) Refresh(null, EventArgs.Empty);
+        }));
     }
 
     internal static ImageSource Preview(bool enabled, bool advanced, bool pointer)
@@ -312,6 +343,10 @@ internal sealed class OracleGlow : IDisposable
         bool resized = width != last.Right - last.Left || height != last.Bottom - last.Top;
         bool moved = resized || b.Left != last.Left || b.Top != last.Top;
         int depth = showEdges ? (int)Math.Max(36, Math.Min(96, Math.Min(screen.Width, screen.Height) * .082)) : 0;
+        // A translation reuses all four strips. Commit their locations as
+        // a single group so opposite edges cannot drift apart mid-drag.
+        var batch = moved && !resized && ordered ? BeginDeferWindowPos(4) : IntPtr.Zero;
+        bool defer = batch != IntPtr.Zero;
         void Place(int id, int x, int y, int w, int h)
         {
             bool spot = id == Pointer, edge = id >= 4 && !spot;
@@ -325,6 +360,13 @@ internal sealed class OracleGlow : IDisposable
                 ExtendedWindowStyle = NoActivate | ToolWindow | Transparent | (pinned ? Topmost : 0),
                 UsesPerPixelOpacity = true, PositionX = x, PositionY = y, Width = w, Height = h
             });
+            if (defer && id < 4)
+            {
+                if (batch != IntPtr.Zero)
+                    batch = DeferWindowPos(batch, surface.Handle, IntPtr.Zero, x, y, 0, 0,
+                        Position | 1 | 4); // NOSIZE | NOZORDER
+                return;
+            }
             if (place && !SetWindowPos(surface.Handle, after, x, y, w, h, Position | (ordered ? 4 : 0)))
                 throw new Win32Exception();
             if (!draw) return;
@@ -344,10 +386,19 @@ internal sealed class OracleGlow : IDisposable
             }
             if (create) surface.RootVisual = visual;
         }
-        Place(0, b.Left - Rim, b.Top - Rim, width + 2 * Rim, 2 * Rim);
-        Place(1, b.Left - Rim, b.Bottom - Rim, width + 2 * Rim, 2 * Rim);
-        Place(2, b.Left - Rim, b.Top + Rim, 2 * Rim, height - 2 * Rim);
-        Place(3, b.Right - Rim, b.Top + Rim, 2 * Rim, height - 2 * Rim);
+        void Frame()
+        {
+            Place(0, b.Left - Rim, b.Top - Rim, width + 2 * Rim, 2 * Rim);
+            Place(1, b.Left - Rim, b.Bottom - Rim, width + 2 * Rim, 2 * Rim);
+            Place(2, b.Left - Rim, b.Top + Rim, 2 * Rim, height - 2 * Rim);
+            Place(3, b.Right - Rim, b.Top + Rim, 2 * Rim, height - 2 * Rim);
+        }
+        Frame();
+        if (defer && (batch == IntPtr.Zero || !EndDeferWindowPos(batch)))
+        {
+            defer = false;
+            Frame();
+        }
         if (showEdges)
         {
             int x = (int)screen.X, y = (int)screen.Y, w = (int)screen.Width, h = (int)screen.Height;
@@ -382,6 +433,13 @@ internal sealed class OracleGlow : IDisposable
 
     public void Dispose()
     {
+        if (locationHook != IntPtr.Zero)
+        {
+            UnhookWinEvent(locationHook);
+            locationHook = IntPtr.Zero;
+        }
+        pendingMove?.Abort();
+        pendingMove = null;
         clock.Stop();
         clock.Tick -= Refresh;
         Hide();

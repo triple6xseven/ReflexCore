@@ -528,8 +528,57 @@ fn open_field_requires_the_first_complete_troop_cell() {
     assert!(first_troop(&px, &r).is_none());
 }
 
+// A vote is one independently ranked main entry, never another order.
+// Keep only a handful of sites from the current view. An old coordinate
+// cannot be dispatched, even if it won every previous comparison.
+#[derive(Default)]
+struct EntryReview {
+    recent: std::collections::VecDeque<strategy::Site>,
+    last: u64,
+    heroes: bool,
+}
+
+impl EntryReview {
+    fn observe(&mut self, now: u64, site: strategy::Site, heroes: bool) -> [usize; 2] {
+        if !(1..=8_000_000).contains(&now.saturating_sub(self.last)) {
+            self.recent.clear();
+        }
+        self.last = now;
+        self.heroes = heroes;
+        if self.recent.len() == 6 {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(site);
+        let same = self.recent.iter().filter(|p| adjacent(p, &site)).count();
+        [same, self.recent.len()]
+    }
+
+    fn confirms(&self, now: u64, site: &strategy::Site, heroes: bool) -> bool {
+        (1..=8_000_000).contains(&now.saturating_sub(self.last))
+            && (!self.heroes || heroes)
+            && self.recent.back().is_some_and(|p| adjacent(p, site))
+    }
+}
+
+#[test]
+fn fresh_entry_has_to_win_again_before_sealing() {
+    let a = [232, 221, 268, 221, 98, 19];
+    let b = [481, 240, 450, 241, 97, 20];
+    let mut review = EntryReview::default();
+    for i in 1..=7 {
+        review.observe(i * 2_000_000, a, true);
+    }
+    assert_eq!(review.observe(16_000_000, b, true), [1, 6]);
+    assert!(!review.confirms(17_000_000, &a, true));
+    assert!(!review.confirms(17_000_000, &b, false));
+    assert!(review.confirms(17_000_000, &b, true));
+    assert!(!review.confirms(25_000_000, &b, true));
+    assert_eq!(review.observe(25_000_000, a, false), [1, 1]);
+}
+
 #[derive(Default)]
 struct Survey {
+    review: EntryReview,
     pending: Option<(Card, Thumb)>,
     roster: Option<u8>,
     history: String,
@@ -688,6 +737,7 @@ impl Survey {
         let Some((cap, mut entries)) =
             options.and_then(|cap| assign(&self.last_sites, &prior, &e, cap).map(|e| (cap, e)))
         else {
+            self.review = EntryReview::default();
             return Some(format!(
                 r#"{{{base},"tracked":{},"estimates":{},"compared":{},"capacity":{}}}"#,
                 e.tracked,
@@ -701,6 +751,15 @@ impl Survey {
         if flags & 7 == 7 && stock >= 8 {
             wing::funnel(&mut entries, &self.last_sites, &prior);
         }
+        let main = entries.first()?.point;
+        if step == 2
+            && self.roster.is_some()
+            && !self.review.confirms(source.stamp, &main, deck.has_heroes())
+        {
+            self.review = EntryReview::default();
+            return Some(format!(r#"{{{base},"compared":{}}}"#, e.compared()));
+        }
+        let votes = self.review.observe(source.stamp, main, deck.has_heroes());
         if step == 2 {
             if flags & 7 == 7 {
                 self.advance = Some(wing::Advance::new(px, &entries, radius));
@@ -722,7 +781,7 @@ impl Survey {
             self.sealed = Some((card, windows));
         }
         Some(format!(
-            r#"{{{base},"plan":{routes:?},"deck":{flags},"heroes":{},"radius":{radius},"choice":{choice:?},"reserve":{},"compared":{},"us":{us},"map":{map:?}}}"#,
+            r#"{{{base},"plan":{routes:?},"votes":{votes:?},"deck":{flags},"heroes":{},"radius":{radius},"choice":{choice:?},"reserve":{},"compared":{},"us":{us},"map":{map:?}}}"#,
             deck.has_heroes(),
             cap.held,
             e.compared()

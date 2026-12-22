@@ -21,7 +21,8 @@ internal sealed class VillageRecord
     int deck, timing, groups;
     readonly int[] charges = { -1, -1, -1, -1 };
     string spellNote = "";
-    int observedHeroes;
+    int observedHeroes, heroOrders;
+    string lastSkipped = "";
     string heroNote = "";
     string abilityNote = "";
     int abilityPresses, dimmedCards;
@@ -84,6 +85,8 @@ internal sealed class VillageRecord
     internal void Observe(GameXUpdate update, long ms)
     {
         if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "escort") return;
+        // The rolling review is live only. Keep RV1 readable by older builds.
+        if (update.Kind == "survey" && update.Numbers.Length == 2) return;
         if (update.Kind == "shortcut")
         {
             int slot = update.Numbers[0] - 1;
@@ -115,6 +118,7 @@ internal sealed class VillageRecord
             if (update.Kind == "vanguard") heroNote = Environment.NewLine + update.Text;
             else
             {
+                heroOrders++;
                 if (update.Numbers[1] > 0) observedHeroes++;
                 heroNote += Environment.NewLine + update.Text;
             }
@@ -126,12 +130,14 @@ internal sealed class VillageRecord
         {
             if (update.Numbers.Length == 3 && update.Numbers[2] != 0)
             {
-                keyCodes[5 + observedHeroes] = update.Numbers[2];
-                selections[5 + observedHeroes]++;
+                int slot = VillageContract.HeroSlot(update.Numbers[0]);
+                keyCodes[slot] = update.Numbers[2];
+                selections[slot]++;
             }
+            if (update.Numbers[1] != 0) heroOrders++;
+            else lastSkipped = Environment.NewLine + update.Text;
             if (update.Numbers[1] == 1) observedHeroes++;
-            heroNote = Environment.NewLine + $"Hero health bars · {observedHeroes}/4" +
-                (update.Numbers[1] == 1 ? "" : " · " + update.Text);
+            heroNote = Environment.NewLine + $"Hero orders {heroOrders}/4 · Health bars {observedHeroes}/4" + lastSkipped;
             return;
         }
         void Add(string kind, int[] values) => frames.Add(ms.ToString(CultureInfo.InvariantCulture) + ":" + kind +
