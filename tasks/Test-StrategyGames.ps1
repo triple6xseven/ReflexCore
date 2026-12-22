@@ -34,7 +34,7 @@ function New-VillageRequest {
     $req=New-Request Random
     $contract.GetProperty('NativeOnly',$instance).SetValue($req,$true)
     foreach($part in @('phase 1','phase 2','phase 3','phase 4','reconnect','resumed','navigation 1','navigation 2',
-            'army 17','search','survey 1 7 17','scanInfo 61 235 31 76 0 28','approach 2 7 28 800 4 17')){
+            'army 17','search','survey 1 7 17','survey 4 6','scanInfo 61 235 31 76 0 28','approach 2 7 28 800 4 17')){
         Send-Receipt $req $part | Out-Null
     }
     return $req
@@ -57,6 +57,7 @@ Assert-Rejection { Send-Receipt $random 'onField 17' }
 Send-Receipt $here 'onField 17'|Out-Null
 Assert-Rejection { Send-Receipt $here 'onField 17' }
 Assert-Rejection { Send-Receipt $here 'search' }
+Assert-Rejection { Send-Receipt $here 'survey 3 6' }
 Assert-Rejection { Send-Receipt $here 'label' }
 Send-Receipt $here 'approach 2 7 28 800 4 17'|Out-Null
 foreach($y in 0..15){Send-Receipt $here "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
@@ -172,6 +173,20 @@ foreach($part in 'hero 1 1 81','hero 4 2 82','hero 3 1 69','aid 4 1','aid 2 0 0 
 }
 foreach($bad in 'guard 1 4 35 23','guard 1 4 35 23 2','guard 1 4 35 23 4'){Assert-Rejection {Send-Receipt $gaps $bad}}
 foreach($part in 'guard 1 4 35 23 3','guard 1 5 3','guard 1 1'){Send-Receipt $gaps $part|Out-Null}
+# Skip one uncertain slot without losing the next measured portrait.
+$isolated=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $isolated "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($part in 'flight 31 0 0 0','deployed 17 0','push 1 0 4','shortcut 6 87','vanguard 1 0','follow 1 0 0'){
+    Send-Receipt $isolated $part|Out-Null
+}
+foreach($bad in 'hero 1 0 0 0','hero 1 0 0 33','hero 1 1 0 13','hero 4 0 0 13'){
+    Assert-Rejection {Send-Receipt $isolated $bad}
+}
+foreach($part in 'hero 1 0 0 13','hero 4 1 0','hero 3 2 69','aid 4 1','aid 2 0 0 0 7 7','guard 1 0'){
+    Send-Receipt $isolated $part|Out-Null
+}
+Assert-Rejection {Send-Receipt $isolated 'guard 1 4 33 22 1'}
+Send-Receipt $isolated 'guard 1 4 33 22 4'|Out-Null
 $opening=New-VillageRequest
 foreach($y in 0..15){Send-Receipt $opening "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
 foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9'){Send-Receipt $opening $part|Out-Null}

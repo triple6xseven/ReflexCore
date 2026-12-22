@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Random village** compares recent routes before deploying troops. Live view shows how often the latest entry was chosen. **Fight here** skips the extra wait.
+- **Strategy Games** follows raised hero health bars and reports why a card was skipped. Later heroes can use their visible portraits when their shortcuts are unclear.
 - **Strategy Games** now sends the army first, then up to four recognized heroes through the same entry in the private simulator. Each hero needs a confirmed selection. If a health bar disappears, the next hero can still deploy. Only confirmed bars enable abilities.
 - **Strategy Games** shows how long a private search has taken. The first field starts the battle clock, so a slow search leaves time for support and the final result.
 - **Strategy Games** follows shrinking health bars on confirmed heroes and checks the private session as health starts to fall. A short strip alone cannot confirm a deployment.
@@ -18,7 +20,7 @@
 
 - In the private Game X lab, Live view separates a single ability press from the following card observation. The updated signed profile checks for a sustained health drop and keeps the moving group in range when comparing shared spell targets.
 
-- **Appearance → Window capture** previews the selected style for four seconds. Sunset glow stays visible when a watched window is still. Switch on **Advanced glow** for light around the active display or turn off the softer **Cursor glow** separately. Classic and the Windows capture indicator remain available.
+- **Appearance → Window capture** previews the selected style for four seconds. **Sun** follows a moving window and stays visible when a watched window is still. Switch on **Advanced glow** for light around the active display or turn off the softer **Cursor glow** separately. Classic and the Windows capture indicator remain available.
 - Private Game X sessions can select troops, spells and a ready hero using visible number and letter labels. Reassigned labels work within the supported set. Unclear labels keep mouse selection available before any key press.
 
 - In the private Game X lab, a hero can follow moving cover behind the leading wave. Boost and heal now use separate motion estimates. Matching troop key labels allow a verified keyboard selection. The result reader also checks compact source pixels on narrow windows.

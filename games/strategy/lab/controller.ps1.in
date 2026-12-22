@@ -2798,11 +2798,28 @@ function Wait-PrivateSearch($wait) {
  }
  throw 'No stable field before the deadline'
 }
+# Study only new matches. Fight here can already be deep into the timer.
+# A close vote, an intermittent roster or a changing lane gets more views.
+function Test-EntryReview($study,$reading,[long]$now) {
+ if($action -cne 'Random' -or $now -ge 19000){return $true}
+ if($study.start -lt 0){$study.start=$now}
+ $age=$now-$study.start
+ $n=$reading.votes[1]
+ $agree=$reading.votes[0]
+ if($n -lt 1 -or $n -gt 6 -or $agree -lt 1 -or $agree -gt $n){throw 'Invalid entry review'}
+ if($now-$study.note -ge 650 -or $study.note -lt 0){
+    Emit "survey $agree $n"
+    $study.note=$now
+ }
+ return $age -ge 4600 -or ($age -ge 2400 -and $n -ge 3 -and $agree*2 -gt $n -and
+    ($reading.deck -ne 31 -or $reading.heroes))
+}
 function Read-NewVillage {
  $clock=$battle.clock
  $phase.state=30
  $stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=$true
  $note=-1;$waitingFor=30;$hits=0
+ $study=@{start=-1;note=-1}
  while($clock.ElapsedMilliseconds -lt 24000){
    if($cancel.WaitOne(92)){Check-Stop}
    # Loading can temporarily stop WGC updates. There is no input in
@@ -2845,6 +2862,7 @@ function Read-NewVillage {
        New-Observation
        $canWiden=$report.Difference($anchor,160,79,640,304,5,111) -gt 110
        $hits=0;$stable=0
+       $study.start=-1
        continue
    }
    if($reading.points -lt 1 -or $reading.edge -lt 116){$hits=0;continue}
@@ -2856,6 +2874,7 @@ function Read-NewVillage {
    $lastCard=$reading.x
    if($candidate -eq $battle.stock){$hits++;$waitingFor=30}
    if($hits -lt 2 -or !$reading.plan){continue}
+   if(!(Test-EntryReview $study $reading $clock.ElapsedMilliseconds)){continue}
    $phase.state=30
    Confirm-Private
    Check-Peer
@@ -3577,12 +3596,27 @@ function Send-Reinforcements([int]$available) {
     Check-Peer
     $ready=Get-VanguardWindow $lane $null $false $rank
     $code=if(!$ready.reason){Read-CardKey $ready.card}else{0}
-    if(!$code -or $battle.clock.ElapsedMilliseconds -ge $end){Emit "hero $number 0 0";break}
+    if($battle.clock.ElapsedMilliseconds -ge $end){Emit "hero $number 0 0";break}
+    # A missing shortcut is not a missing card. Only the sealed army can
+    # select the measured portrait directly, once, before any key is sent.
+    if($ready.reason -or (!$army -and !$code)){
+       if(!$army){Emit "hero $number 0 0";break}
+       Emit "hero $number 0 0 $($ready.reason)"
+       continue
+    }
     Send-PrivateChoice $ready.card.x $ready.card.y $true $code
+    $available--
     $selected=Get-VanguardWindow $lane $ready.card $false $rank
-    if($selected.reason -or $battle.clock.ElapsedMilliseconds -ge $end){Emit "hero $number 0 0";break}
+    if($battle.clock.ElapsedMilliseconds -ge $end){Emit "hero $number 0 0";break}
+    if($selected.reason){
+       if(!$army){Emit "hero $number 0 0";break}
+       # No landing, retry or ability on this card. A different card
+       # still needs its own fresh ready and selected observations.
+       Emit "hero $number 0 0 $(16+$selected.reason)"
+       continue
+    }
     Send-PrivateChoice $entry[0] $entry[1] $false
-    $available-=2
+    $available--
     $last=$selected.card
     $hits=0
     $stop=$false

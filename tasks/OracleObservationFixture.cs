@@ -34,6 +34,19 @@ static partial class OracleObservationFixture
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern IntPtr GetAncestor(IntPtr window, int flags);
     static int exposedEdges;
+    static Dictionary<IntPtr, Bounds> RimPositions()
+    {
+        var result = new Dictionary<IntPtr, Bounds>();
+        foreach (var light in PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
+            .Where(s => s.RootVisual is DrawingVisual))
+        {
+            Require(GetWindowRect(light.Handle, out var r), "Missing surface");
+            // Four long strips. The square pointer may move independently.
+            if (r.Right - r.Left != r.Bottom - r.Top) result.Add(light.Handle, r);
+        }
+        return result;
+    }
+
     static int LightCount(IntPtr source = default)
     {
         const int flags = 0x08000000 | 0x80000 | 0x80 | 0x20; // non-activating, layered, tool, transparent
@@ -207,6 +220,11 @@ static partial class OracleObservationFixture
             if (!command.IsCompleted) return;
             switch (command.GetAwaiter().GetResult())
             {
+                case "shift":
+                    var screen = Forms.Screen.FromControl(field).WorkingArea;
+                    int dx = field.Left + field.Width / 2 < screen.Left + screen.Width / 2 ? 63 : -63;
+                    field.Location = new System.Drawing.Point(field.Left + dx, field.Top);
+                    break;
                 case "idle": idle = true; break;
                 case "active": idle = false; break;
                 case "unpin":
@@ -672,6 +690,25 @@ static partial class OracleObservationFixture
         await Task.Delay(2300);
         CheckLight();
         bool staticCleared = image.Source == null;
+        if (lights)
+        {
+            var handle = Owned().Window;
+            var strips = RimPositions();
+            Require(strips.Count == 4, "Missing rim before move");
+            Require(GetWindowRect(handle, out var original), "Missing source before move");
+            child.StandardInput.WriteLine("shift");
+            await Until(() =>
+            {
+                if (!GetWindowRect(handle, out var target)) return false;
+                int dx = target.Left - original.Left;
+                if (dx == 0) return false;
+                var now = RimPositions();
+                return now.Count == 4 && strips.All(p => now.TryGetValue(p.Key, out var r) &&
+                    r.Left == p.Value.Left + dx && r.Right == p.Value.Right + dx &&
+                    r.Top == p.Value.Top && r.Bottom == p.Value.Bottom);
+            }, "A stationary frame left a stale capture rim after moving");
+            CheckLight();
+        }
         Require(stop.IsEnabled, "An idle capture ended");
         child.StandardInput.WriteLine("active");
         await Until(Red, "Idle source did not resume");
@@ -926,7 +963,7 @@ static partial class OracleObservationFixture
         Click("Overview");
         Stopped();
         Click("Appearance");
-        var captureStyle = Named<System.Windows.Controls.Primitives.ToggleButton>("Sunset glow for window capture");
+        var captureStyle = Named<System.Windows.Controls.Primitives.ToggleButton>("Sun for window capture");
         var ambient = Named<System.Windows.Controls.Primitives.ToggleButton>("Advanced glow");
         var pointer = Named<System.Windows.Controls.Primitives.ToggleButton>("Cursor glow");
         string preferences = Path.Combine(Environment.GetEnvironmentVariable("REFLEXCORE_COMPANION_DIRECTORY"),
@@ -977,7 +1014,7 @@ static partial class OracleObservationFixture
         Console.WriteLine(new JavaScriptSerializer().Serialize(new {
             start = true, paint = true, resized = true, hidden = true, restored = true,
             sunsetGlow = lights, classic = true, pointerArt = true, topmost = lights, exposedEdges,
-            idleLight = lights, staticCleared, demoExpired = lights, sawScreen,
+            idleLight = lights, movedRim = lights, staticCleared, demoExpired = lights, sawScreen,
             timingChecked, priorWait, laterWait, earlyWait,
             navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, responseChecked, reopenedLimit, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));

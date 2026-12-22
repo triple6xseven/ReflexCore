@@ -1011,6 +1011,7 @@ pub(super) struct Advance {
     tracks: [cast::Track; 3],
     casts: [[u16; 6]; 3],
     bars: [ability::Guard; 4],
+    selected: [(u64, u8); 4],
     healing: u16,
     radius: u16,
     last: u64,
@@ -1038,6 +1039,7 @@ impl Advance {
             tracks: [cast::Track::default(); 3],
             casts: [[0; 6]; 3],
             bars: std::array::from_fn(|_| ability::Guard::default()),
+            selected: [(0, 0); 4],
             healing: 0,
             last: 0,
         }

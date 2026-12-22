@@ -64,6 +64,50 @@ fn measure(px: &[u8], c: Card) -> Option<Fill> {
     best
 }
 
+// The equipped portrait lifts a framed gauge above the troop strip.
+// In that band grass can pass a color test. Require dark rails on both
+// sides of a four-row gauge and the same left edge on each green row.
+fn raised(px: &[u8], c: Card) -> Option<Fill> {
+    if !(36..=44).contains(&c.width) || c.bottom < c.width * 2 || c.bottom >= H {
+        return None;
+    }
+    let half = c.width * 7 / 16;
+    let left = c.x.checked_sub(half)?;
+    let end = c.x + half;
+    if end >= W {
+        return None;
+    }
+    let top = c.bottom - c.width * 5 / 4;
+    let dark = |row, limit| {
+        (left..=end)
+            .filter(|&x| super::pixel(px, x, row).into_iter().all(|v| v < limit))
+            .count()
+    };
+    let mut found = None;
+    for row in top - 16..=top - 9 {
+        if dark(row - 1, 105) < half * 5 / 3 || dark(row + 4, 65) < half * 5 / 3 {
+            continue;
+        }
+        let filled = |&x: &usize| (row..row + 4).all(|y| bar_green(px, x, y));
+        let Some(start) = (left..=left + 3).find(filled) else {
+            continue;
+        };
+        let len = (start..=end).take_while(filled).count();
+        if len < 16 || (start + len..=end).any(|x| filled(&x)) {
+            continue;
+        }
+        if found.is_some() {
+            return None;
+        }
+        found = Some(Fill {
+            left: start,
+            row,
+            len,
+        });
+    }
+    found
+}
+
 #[derive(Default)]
 pub(super) struct Guard {
     full: Option<Fill>,
@@ -74,6 +118,16 @@ pub(super) struct Guard {
 }
 
 impl Guard {
+    // Only a slot observed in its raised selection twice can reach this
+    // path. Do not initialize a gauge from a short or displaced segment.
+    pub(super) fn elevated(&mut self, px: &[u8], c: Card, stamp: u64) -> Option<[usize; 3]> {
+        let fill = raised(px, c)?;
+        if self.full.is_none() && fill.len * 4 < c.width * 3 {
+            return None;
+        }
+        Some(self.update(fill, c.width, stamp))
+    }
+
     // Only the ability watch can continue following a bar too short to
     // establish a deployment. Require the calibrated left edge and
     // a fresh, aligned sample. A gap or a missing portrait ends continuity.
@@ -162,6 +216,36 @@ mod tests {
             let at = (y * W + x) * 4;
             px[at..at + 3].copy_from_slice(&color);
         }
+    }
+
+    #[test]
+    fn lifted_strip_requires_both_rails_and_owns_its_decline() {
+        let c = super::super::cell(414, 44);
+        let mut px = vec![156; BYTES];
+        let mut guard = Guard::default();
+        for row in 471..475 {
+            patch(&mut px, row, 397, 33, [32, 215, 72]);
+        }
+        assert!(raised(&px, c).is_none());
+        patch(&mut px, 470, 397, 35, [78; 3]);
+        assert!(raised(&px, c).is_none());
+        patch(&mut px, 475, 397, 35, [36; 3]);
+        assert_eq!(raised(&px, c).unwrap().len, 33);
+        for i in 1..=3 {
+            assert_eq!(guard.elevated(&px, c, i * 1_200_000), Some([0; 3]));
+        }
+        for row in 471..475 {
+            patch(&mut px, row, 419, 11, [39; 3]);
+        }
+        assert!(Guard::default().elevated(&px, c, 1_200_000).is_none());
+        for i in 4..=6 {
+            assert_eq!(
+                guard.elevated(&px, c, i * 1_200_000),
+                Some([33, 22, usize::from(i == 6)])
+            );
+        }
+        patch(&mut px, 472, 409, 1, [12; 3]);
+        assert!(raised(&px, c).is_none());
     }
 
     #[test]

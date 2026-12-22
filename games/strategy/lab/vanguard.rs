@@ -58,7 +58,7 @@ enum Hold {
 }
 
 // Card numbers are indices in the four verified portraits, never hotkeys.
-// A later member can only follow the cards already seen with health.
+// An earlier order may have an unreadable bar. The owner tracks each separately.
 const ORDER: [usize; 4] = [1, 0, 3, 2];
 
 fn portrait(px: &[u8], slot: &Slot, hero: usize, health: bool) -> Result<(Stance, Card), Hold> {
@@ -450,6 +450,30 @@ impl Deck {
     fn health_rows(&self, px: &[u8], advance: &mut Advance, watching: bool) -> [[usize; 7]; 4] {
         std::array::from_fn(|rank| {
             let hero = ORDER[rank];
+            // An equipped hero changes face after landing. Bind its raised
+            // strip to two previous selection frames on this exact slot.
+            if let Some(group) = &self.heroes {
+                let slot = &group[hero];
+                let c = slot.origin;
+                if advance.selected[rank].1 == 2 && selection(px, c) < 65 {
+                    let dim = dimmed(&slot.face, &field_portrait(px, c));
+                    if !dim {
+                        if let Some([peak, now, risk]) =
+                            advance.bars[rank].elevated(px, c, advance.last)
+                        {
+                            return [
+                                hero + 1,
+                                Stance::Health as usize,
+                                c.x,
+                                c.bottom - c.width / 2,
+                                peak,
+                                now,
+                                risk,
+                            ];
+                        }
+                    }
+                }
+            }
             let tracked = self.heroes.as_ref().and_then(|group| {
                 let slot = &group[hero];
                 // Only mode 23 can continue a calibrated strip after a
@@ -510,7 +534,28 @@ impl Deck {
             Ok((state, c, key)) => (state, c, key, 0),
             Err(issue) => (Stance::Unclear, Card::default(), 0, issue as u8),
         };
+        if let Some(selection) = advance.selected.get_mut(rank) {
+            if selection.1 < 2 {
+                let gap = advance.last.saturating_sub(selection.0);
+                let count = if state != Stance::Selected {
+                    0
+                } else if selection.1 == 1 && (1..=4_500_000).contains(&gap) {
+                    2
+                } else {
+                    1
+                };
+                *selection = (advance.last, count);
+            }
+        }
         let bars = self.health_rows(px, advance, false);
+        let (state, c, shortcut, issue) = match (self.heroes.as_ref(), bars.get(rank)) {
+            (Some(group), Some(row))
+                if advance.selected[rank].1 == 2 && row[1] == Stance::Health as usize =>
+            {
+                (Stance::Health, group[ORDER[rank]].origin, 0, 0)
+            }
+            _ => (state, c, shortcut, issue),
+        };
         let health = if rank == 0 && state == Stance::Health {
             [bars[0][4], bars[0][5], bars[0][6]]
         } else {
