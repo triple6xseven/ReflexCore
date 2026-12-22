@@ -3519,7 +3519,7 @@ function Observe-Vanguard([int]$lane,$sent) {
     if($cancel.WaitOne(100)){Check-Stop}
     $v=Read-Vanguard $lane
     if($v.seq -le $last.seq){throw 'Stale hero readback'}
-    if($v.at-$sent.at -gt 3000){break}
+    if($v.at-$sent.at -gt 3000 -or ($battle.armyLane -and $v.at-$sent.at -gt 1400)){break}
     if($v.at-$last.at -gt 450){$health=$dim=$hits=0}
     $last=$v
     if($v.state -notin 3,4 -or [Math]::Abs($v.x-$sent.x) -gt 5){
@@ -3542,8 +3542,8 @@ function Observe-Vanguard([int]$lane,$sent) {
     if($hits -ge 3 -and ($trend -ne 3 -or $v.at-$sent.at -ge 1800)){$settled=$true;break}
  }
  $effect=if(!$confirmed){0}elseif(!$settled){1}else{$trend}
- # A health bar confirms the prior release. An unresolved order freezes
- # the pair. A retreat rules out that entry even if its activity persists.
+ # An unresolved order freezes cleanup. It can never grant a power
+ # or another attempt on the same portrait.
  $battle.finishMode=switch($effect){0{7} 2{$lane} 4{3+$lane} default{0}}
  Emit ('follow '+$lane+' '+$effect+' '+[int]$muted)
  if($confirmed -and !$muted -and $health -ge 3 -and $last.state -eq 3 -and $env:REFLEX_GAME_X_ABILITY -ceq '1'){
@@ -3551,21 +3551,22 @@ function Observe-Vanguard([int]$lane,$sent) {
     $battle.members=@()
  }
 }
-# Follow the first verified deployment, never an attempted click. Each
-# extra portrait needs its own live key, cover check and health transition.
-# The binding order does not prescribe keys, coordinates or a firing time.
+# In the army formation, finish each distinct, visibly selected order once.
+# Keep gaps in the health array so a later power cannot borrow a missing bar.
 function Send-Reinforcements([int]$available) {
  $origin=$battle.heroGuard
- if(!$origin -or (!$battle.armyLane -and $origin.hp[2]) -or $battle.finishMode -gt 3 -or
+ $army=$null -ne $battle.armyCards
+ if((!$army -and (!$origin -or $origin.hp[2] -or $battle.finishMode -gt 3)) -or
     $env:REFLEX_GAME_X_FORMATION -cne '1' -or $env:REFLEX_GAME_X_KEYS -cne '1'){return}
  if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.left -or
     $battle.confirmed -or !$battle.plan.heroes -or $battle.plan.deck -ne 31){throw 'Unbound formation'}
- $lane=[int]$origin.lane
+ $lane=if($army){[int]$battle.armyLane}else{[int]$origin.lane}
  if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count){throw 'Unbound flank'}
  $entry=$battle.plan.plan[$lane-1]
  if($entry.Count -ne 3){throw 'Missing flank'}
  # Leave the last pair and the primary ability their own input budget.
- $end=[Math]::Min([long]94000,[long]($battle.clock.ElapsedMilliseconds+6500))
+ $window=if($army){9500}else{6500}
+ $end=[Math]::Min([long]94000,[long]($battle.clock.ElapsedMilliseconds+$window))
  for($rank=1;$rank -le 3 -and $available -ge 6;$rank++){
     if($battle.clock.ElapsedMilliseconds -ge $end){break}
     $step=19+$rank
@@ -3600,11 +3601,17 @@ function Send-Reinforcements([int]$available) {
     if($hits -lt 3){
        $battle.finishMode=7
        Emit "hero $number 2 $code"
+       if($army){continue}
        break
     }
-    if(!$stop -and $last.state -eq 3){$battle.members+=@($last)}
+    if(!$stop -and $last.state -eq 3){
+       if($army){
+          $battle.armyCards[$rank]=$last
+          $battle.heroGuard=$last
+       }else{$battle.members+=@($last)}
+    }
     Emit "hero $number 1 $code"
-    if($stop){break}
+    if($stop -and !$army){break}
  }
 }
 # Read the entire bound strip once. Only a card with an independently
@@ -3625,7 +3632,7 @@ function Read-GuardFrame($members) {
        if($b[2] -or $b[3]){throw 'Unconfirmed portrait'}
     }elseif($b[2] -lt 20 -or $b[2] -gt 940 -or $b[3] -lt 464 -or $b[3] -ge 528){throw 'Invalid portrait'}
     Assert-Health $b[1] $b[4..6]
-    if($rank -lt $members.Count -and $b[1]){
+    if($rank -lt $members.Count -and $members[$rank] -and $b[1]){
        $old=$members[$rank]
        if([Math]::Abs($old.x-$b[2]) -gt 5 -or [Math]::Abs($old.y-$b[3]) -gt 3){return}
     }
@@ -3644,14 +3651,16 @@ function Watch-Ability([int]$available) {
     $battle.left -or !$battle.plan.heroes -or $battle.plan.deck -ne 31){throw 'Unbound ability'}
  $lane=$origin.lane
  $members=@($origin)
- if($battle.members){
+ if($null -ne $battle.armyCards){
+    $members=$battle.armyCards
+ }elseif($battle.members){
     if($env:REFLEX_GAME_X_FORMATION -cne '1' -or $battle.members.Count -gt 3){throw 'Unbound formation'}
     $members+=$battle.members
  }
  $end=[Math]::Min([long]108000, [long]($battle.clock.ElapsedMilliseconds+16000))
  Emit "guard $lane 0"
  if($available -lt 1 -or $battle.clock.ElapsedMilliseconds -ge $end){Emit "guard $lane 1";return}
- $last=$members[-1]
+ $last=if($null -ne $battle.armyCards){$origin}else{$members[-1]}
  $dim=$samples=$verified=$pressed=0
  $reason=1
  $used=@($false,$false,$false,$false)
@@ -3683,6 +3692,7 @@ function Watch-Ability([int]$available) {
     $count=0
     $falling=$false
     for($i=0;$i -lt $members.Count;$i++){
+       if(!$members[$i]){continue}
        $row=$v.bars[$i]
        if($row[1] -eq 4){$used[$i]=$true}
        if($used[$i]){continue}
@@ -3788,6 +3798,11 @@ function Send-Vanguard($decision,[int]$available,$probe=$null) {
  Send-PrivateChoice $entry[0] $entry[1] $false
  Report-Vanguard $lane 0 $decision.lane
  Observe-Vanguard $lane $selected.card
+ if($battle.armyLane){
+    # Only a verified selection followed by one entry dispatch opens
+    # the next card. This array is never used to retry a deployment.
+    $battle.armyCards=@($battle.heroGuard,$null,$null,$null)
+ }
 }
 # Read the advancing lane while the reserve is still moving. A brief
 # opportunity can close during spell selection. Scout without sending
@@ -3835,6 +3850,7 @@ function Test-ScoreContinuity {
 function Send-AirColumn {
  $battle.reserveStart=$null
  $battle.armyLane=0
+ $battle.armyCards=$null
  $battle.lastLane=1
  $routes=$battle.plan.plan
  $main=$routes[0]
@@ -3902,7 +3918,7 @@ function Send-AirColumn {
        Emit "push $($battle.armyLane) 0 4"
        Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())
     }elseif($heroes){Send-FrontSupport $decision}else{Use-Support 11 $null 1}
-    if($battle.heroGuard){Send-Reinforcements ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
+    if($battle.heroGuard -or $null -ne $battle.armyCards){Send-Reinforcements ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
     if($battle.armyLane){Use-Support 11 $null 1}
     Use-Support 9 $null 2
     if($battle.heroGuard){Watch-Ability ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}

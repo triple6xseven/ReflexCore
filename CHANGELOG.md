@@ -1,6 +1,6 @@
 ## Unreleased
 
-- **Strategy Games** now sends the army first, then up to four recognized heroes through the same entry in the private simulator. Each new hero needs a confirmed selection and a visible health bar before the next one can follow.
+- **Strategy Games** now sends the army first, then up to four recognized heroes through the same entry in the private simulator. Each hero needs a confirmed selection. If a health bar disappears, the next hero can still deploy. Only confirmed bars enable abilities.
 - **Strategy Games** shows how long a private search has taken. The first field starts the battle clock, so a slow search leaves time for support and the final result.
 - **Strategy Games** follows shrinking health bars on confirmed heroes and checks the private session as health starts to fall. A short strip alone cannot confirm a deployment.
 - **Strategy Games** checks the actual hero landing for movement. After the last reserve, losing the camera reference can end control while Studio continues watching for a verified final score.
