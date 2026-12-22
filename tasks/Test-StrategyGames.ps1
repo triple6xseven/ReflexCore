@@ -145,6 +145,20 @@ Assert-Rejection { Send-Receipt $guard 'aid 2 1' }
 Send-Receipt $guard 'monitor'|Out-Null
 # Only an explicitly covered rising front can place the primary before
 # healing. The early choice is locked to the lane that passed the probe.
+# Confirm the entire stack before the first hero. A final reserve
+# locks the entry even without a damage reading or a moving front.
+$direct=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $direct "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($part in 'flight 31 0 0 0','deployed 15 2','response 2 2 101'){Send-Receipt $direct $part|Out-Null}
+Assert-Rejection {Send-Receipt $direct 'push 2 0 4'}
+Send-Receipt $direct 'deployed 17 0'|Out-Null
+foreach($bad in 'push 2 1 4','push 1 0 4','push 0 0 4'){Assert-Rejection {Send-Receipt $direct $bad}}
+Send-Receipt $direct 'push 2 0 4'|Out-Null
+foreach($bad in 'push 2 0 4','hero 1 1 81','vanguard 1 0 2','monitor'){Assert-Rejection {Send-Receipt $direct $bad}}
+foreach($part in 'shortcut 6 87','vanguard 2 0','follow 2 1 0','hero 1 1 81','hero 4 1 82','hero 3 1 69','aid 4 1'){
+    Send-Receipt $direct $part|Out-Null
+}
+Assert-Rejection {Send-Receipt $direct 'hero 3 1 69'}
 $opening=New-VillageRequest
 foreach($y in 0..15){Send-Receipt $opening "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
 foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9'){Send-Receipt $opening $part|Out-Null}

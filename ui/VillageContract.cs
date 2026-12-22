@@ -17,7 +17,8 @@ internal sealed class VillageContract
     int air, reported, pulses;
     int tracking, nextHero, lastSwitch = -1;
     int vanguardLane, followLane, finishMode;
-    bool assessed, canRedirect, heroFirst;
+    bool assessed, canRedirect, heroFirst, armyFirst;
+    int lastArmyEntry = 1;
     int escortMeter = -1;
     int abilityLane, reinforcement;
     bool checkingAbility, pressedAbility, groupedWatch;
@@ -192,6 +193,14 @@ internal sealed class VillageContract
                 Args(4) && v[0] >= 3 && (air & (1 << v[0])) != 0 && ((tracking | reported) & (1 << v[0])) == 0:
                 tracking |= 1 << v[0];
                 return Event((v[0] == 3 ? "Rage" : "Heal") + " · Rechecking moving groups before casting");
+            // The formation reuses the last confirmed entry. This event
+            // asserts neither a rising damage meter nor a motion estimate.
+            case "push" when request != null && ready && !watching && !assessed && spent == stock &&
+                changes == 0 && air == 31 && ((tracking | reported) & 20) == 0 &&
+                Args(groups, 0, 4) && v[2] == 4 && v[0] == lastArmyEntry:
+                assessed = armyFirst = heroFirst = true;
+                vanguardLane = v[0];
+                return Event($"Army deployed · Heroes next at entry {v[0]}");
             case "push" when request != null && ready && !watching && !assessed && spent == stock &&
                 changes == 0 && air != 0 && Args(groups, 2, 3) &&
                 (v[2] != 3 || v[1] == 1 && ((tracking | reported) & 16) == 0) &&
@@ -234,7 +243,8 @@ internal sealed class VillageContract
                 if (v[1] == 0)
                 {
                     followLane = v[0];
-                    return Event($"Hero order · {approach} · Quiet edge, motion inside");
+                    return Event(armyFirst ? $"Hero order · {approach} · Behind the army" :
+                        $"Hero order · {approach} · Quiet edge, motion inside");
                 }
                 return Event($"Hero held · {approach} · " + (v[1] switch
                 {
@@ -265,7 +275,7 @@ internal sealed class VillageContract
                 return Event((v[1] switch
                 {
                     0 => "No confirmed health bar · No retry",
-                    1 => "Health appeared · Movement unclear",
+                    1 => armyFirst ? "Hero deployed · Health bar confirmed" : "Health appeared · Movement unclear",
                     2 => "Health appeared · Activity moved deeper",
                     3 => "Health appeared · No further advance seen",
                     _ => "Health appeared · Motion fell back"
@@ -322,7 +332,8 @@ internal sealed class VillageContract
             // A three-field receipt belongs only to the current formation.
             // Retain the old two-field contract for earlier signed owners.
             case "hero" when request != null && !watching && reinforcement > 0 &&
-                (reported & 16) != 0 && (reported & 4) == 0 && keyByRole[2] == 0 && Args(4, 2, 90) &&
+                (armyFirst ? ((tracking | reported) & 16) == 0 : (reported & 16) != 0) &&
+                (reported & 4) == 0 && keyByRole[2] == 0 && Args(4, 2, 90) &&
                 v[0] == HeroOrder[reinforcement] &&
                 (v[1] == 0 ? v[2] == 0 : SupportedKey(v[2]) && !keyByRole.Contains(v[2])):
                 if (v[1] == 1) eligiblePowers |= 1 << v[0];
@@ -410,6 +421,7 @@ internal sealed class VillageContract
             case "response" when spent > 0 && changes == 0 && !watching && !revised && Args(3, stock, 101) &&
                 v[0] > 0 && v[0] <= groups && v[1] == stock - spent && v[1] > 0:
                 revised = true;
+                lastArmyEntry = v[0];
                 return Event($"Reserve  ·  {v[1]} toward entry {v[0]}  ·  " +
                     (v[2] == 101 ? "No damage reading" : $"Observed damage {v[2]}%"));
             case "reinforced" when air == 0 && spent > 0 && !watching && Args(24) && v[0] > support:

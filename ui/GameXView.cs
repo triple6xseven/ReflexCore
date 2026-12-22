@@ -125,14 +125,14 @@ public sealed partial class StudioWindow
             random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
             random.Margin = new Thickness(0, 0, 8, 5);
             random.Visibility = Visibility.Collapsed;
-            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Checks cover before each recognized hero joins the main wave.";
+            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Army first, then recognized heroes at the same entry.";
             AutomationProperties.SetAutomationId(random, "Random village");
             AutomationProperties.SetHelpText(random, (string)random.ToolTip);
             startBar.Children.Add(random);
             here = studio.LivingButton("Fight here", () => Start(GameXAction.Here));
             here.Margin = random.Margin;
             here.Visibility = Visibility.Collapsed;
-            here.ToolTip = "Use the field already open in the private simulator. Add support only for a recognized army. No new search.";
+            here.ToolTip = "Use the field already open in the private simulator. Army first, then recognized heroes. No new search.";
             AutomationProperties.SetAutomationId(here, "Fight here");
             AutomationProperties.SetHelpText(here, (string)here.ToolTip);
             startBar.Children.Add(here);
@@ -406,7 +406,7 @@ public sealed partial class StudioWindow
             }
             state.Text = windows.SelectedItem == null ? "Choose a game window." :
                 privateMode && here.Visibility == Visibility.Visible ?
-                    "Random village starts a match using in-game gold. Fight here uses the open field." :
+                    "Army first, then heroes. Random village uses in-game gold. Fight here uses the open field." :
                 privateMode ? "Random village starts one match from home or My Army using in-game gold." :
                 exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Scan & Battle." :
                 "Auto-detect uses the open training field or finds a supported practice.";
