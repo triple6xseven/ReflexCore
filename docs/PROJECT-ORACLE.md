@@ -31,7 +31,7 @@ The QA use case is visible in the failures. One earlier attempt showed a winning
 
 Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows Graphics Capture and Direct3D. The page is separate from the optional game add-on. Preview 6 predates it.
 
-**Window capture style (unreleased).** In **Appearance → Window capture**, turn on **Sun** for a violet-to-amber rim in Oracle, ReflexVision and Strategy Games. All four edges follow window moves together. The light stays on a stationary window while the capture session is healthy. Expired images still clear. Minimizing the source or stopping observation removes the light.
+**Window capture style (unreleased).** In **Appearance → Window capture**, turn on **Sun** for a soft indigo-to-gold glow without a solid outline in Oracle, ReflexVision and Strategy Games. All four edges follow window moves together. The light stays on a stationary window while the capture session is healthy. Expired images still clear. Minimizing the source or stopping observation removes the light.
 
 - **Advanced glow** adds soft violet, pink and amber light along the edges of the display containing the focused source. It starts off.
 - **Cursor glow** lights the area around the real pointer over the exposed window. The pointer tip stays clear. A press produces a brief glow with no trail. Turn off **Theme animations** for steady light.
@@ -103,6 +103,8 @@ A [failed attempt and its replay](BENCHMARKS.md#recovering-one-approach) illustr
 ### When does the hero join?
 
 **Army first, then heroes** applies to both **Random village** and **Fight here**. The private 17-unit air formation commits the entire stack without a reserve. Rust compares stretches of the visible edge and tries to separate units likely to converge on the same first target. **Live view** reports the number of landing points and possible targets. These targets are estimates from texture, so several can belong to one building. If only one landing is clear, the wave uses it. No points are filled in between observed sites.
+
+**If a plan is missing**, check the last scan in **Recent private villages**. No exterior entry means the current edge has no clear landing. If entries and comparisons are present, keep the field still and the full leading card visible. The confirmed air line uses the same edge across three scans. It can finish without waiting for an unused reserve split. A final fresh observation must still confirm the center, both ends and the leading stack. **Fight here** retries the visible field without starting another search.
 
 The last unit lands at the measured center. Once the counter reaches zero, the fourth portrait follows first for this roster. The other three follow in the order 2, 1, 3. Other supported formations keep their earlier order and can follow a reserve entry. The game controls movement after deployment.
 

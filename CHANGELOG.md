@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** can finish a confirmed 17-unit air line even when the optional reserve calculation runs out of time. Live view distinguishes an unreadable card, a changing field and a missing formation. The last scan now explains older GX-30 history entries too.
+- **Sun** uses a soft indigo-to-gold glow without a solid stroke or red highlights, including advanced display lighting. The Windows capture indicator is separate.
 - **Strategy Games** spreads the matched 17-unit air stack along one measured edge with no reserve. The first hero behind the line is the support card. Live view shows landing points and estimated first targets. Random village spends longer comparing the edge before committing.
 - **Random village** compares recent routes before deploying troops. Live view shows how often the latest entry was chosen. **Fight here** skips the extra wait.
 - **Strategy Games** checks each hero separately when a skin or selection animation obscures the first card. It tracks the raised portrait border and health bar independently. The final score reader rechecks narrow displays for duplicate columns in the digits.
