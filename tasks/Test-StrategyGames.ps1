@@ -648,6 +648,17 @@ try{
     if($restored -notmatch '2/3 stars.*71%' -or $restored -notmatch '4/4 observed.+24%.+27%.+1[.]2s after release'){
         throw 'Final result and first rise after the confirmed reserve must remain separate.'
     }
+    # A wide formation starts on the open field. It has a boost but no Heal.
+    $wide=New-Request Here
+    $contract.GetProperty('NativeOnly',$instance).SetValue($wide,$true)
+    foreach($part in ($dialog[0..3]+@('onField 8','approach 2 7 28 800 0 8')+$dialog[7..22])){
+        Send-Receipt $wide $part | Out-Null
+    }
+    Assert-Rejection {Send-Receipt $wide 'flight 31 0 0 0 5 3'}
+    foreach($part in 'flight 15 0 0 0 5 3','deployed 8 0','push 1 0 5','shortcut 6 69','vanguard 1 0','follow 1 1 0'){
+        Send-Receipt $wide $part | Out-Null
+    }
+    Assert-Rejection {Send-Receipt $wide 'tracking 4'}
     # A full line reports its spread live and keeps the mode picker first.
     $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $front=New-Request Random

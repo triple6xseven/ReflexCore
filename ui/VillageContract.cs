@@ -131,7 +131,7 @@ internal sealed class VillageContract
                 30 when scannedRoutes > 0 => $"Compared {scannedRoutes:N0} routes. No stable formation yet. Retry Fight here.",
                 30 when scannedSites > 0 => $"Found {scannedSites} entries. Waiting for the same field and army across scans.",
                 30 => "No clear entry outside the red boundary. Zoom out to show the edges, then use Fight here.",
-                31 => "Cannot read the first troop count. Keep the full troop bar in view and retry Fight here.",
+                31 => "Cannot read the main troop count. Keep the full troop bar in view and retry Fight here.",
                 32 => "The stack selection was not visible. No further input sent.",
                 33 => spent > 0 ? $"Last confirmed count {stock - spent} of {stock}. The next drop was unclear. Control released." :
                     "Could not confirm a drop after deployment. Control released without repeating the order.",
@@ -139,7 +139,7 @@ internal sealed class VillageContract
                 35 => "Control window expired. Check the battle in the simulator.",
                 36 => "The simulator did not confirm the requested menu.",
                 37 => "The private field reader stopped before the next observation.",
-                38 => "Fight here needs a visible private battlefield with a timer and troop bar. No match requested.",
+                38 => "Open a fresh private field with the full troop bar and either Next or 0% damage. No timer needed for single player.",
                 39 => "Control ended before a final reading.",
                 _ => "Private village check stopped. Check the window and profile."
             });
@@ -220,8 +220,9 @@ internal sealed class VillageContract
                 return board;
             case "flight" when ready && !watching && spent == 0 && changes == 0 && air == 0 &&
                 stock >= 8 && (Args(31, 1, 96, 96) ||
-                    request != null && stock == 17 && reserve == 0 && Args(31, 1, 96, 96, 9, 9) &&
-                    v[0] == 31 && v[4] >= groups && v[4] <= header[1] && v[5] <= v[4]) &&
+                    request != null && reserve == 0 && Args(31, 1, 96, 96, 9, 9) &&
+                    (stock == 17 && v[0] == 31 || stock == 8 && v[0] == 15) &&
+                    v[4] <= stock && v[4] >= groups && v[4] <= header[1] && v[5] <= v[4]) &&
                 (v[0] & 7) == 7 && v[2] + v[3] <= 96 &&
                 ((v[0] & 8) != 0 || v[1] + v[2] + v[3] == 0):
                 air = v[0];
@@ -248,7 +249,7 @@ internal sealed class VillageContract
             // The formation reuses the last confirmed entry. This event
             // asserts neither a rising damage meter nor a motion estimate.
             case "push" when request != null && ready && !watching && !assessed && spent == stock &&
-                changes == 0 && air == 31 && ((tracking | reported) & 20) == 0 &&
+                changes == 0 && (air == 31 || airLine && air == 15) && ((tracking | reported) & 20) == 0 &&
                 Args(groups, 0, 5) && v[2] == (airLine ? 5 : 4) && v[0] == lastArmyEntry:
                 assessed = armyFirst = heroFirst = true;
                 vanguardLane = v[0];
