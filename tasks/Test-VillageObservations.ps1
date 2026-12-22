@@ -310,6 +310,21 @@ Draw-Ink 195 481 @(227,251,159,159,134)
 foreach ($offset in -5,0,5) {
     if ([PracticeHud]::CardStock($px,(182+$offset),534,47) -ne 2) { throw 'Side rail read as a digit' }
 }
+# A curved corner on a selected wide card can leave a disconnected
+# white stroke just before the right rail, next to the stock digits.
+foreach ($amount in 1,2) {
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 703 457 ([int[]](@(3)*45))
+    Draw-Ink 697 462 @(65535)
+    Draw-Ink 755 462 @(65535)
+    Draw-Ink 752 462 @(3)
+    Draw-Ink 735 463 @(387,455,238,124,56,124,238,455,387)
+    if ($amount -eq 1) { Draw-Ink 748 463 @(511,511) }
+    else { Draw-Ink 746 463 @(451,451,371,315,287) }
+    foreach ($width in 52,55,58) {
+        if ([PracticeHud]::CardStock($px,725,534,$width) -ne $amount) { throw "Rounded rail $width x$amount" }
+    }
+}
 # Project a regular percentage at the lower HUD position. Require the
 # suffix and keep the training counter and live reading independent.
 $glyphs = @{}

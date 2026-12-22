@@ -435,18 +435,30 @@ fn hero_face(index: usize, parts: [u32; 9]) -> bool {
 // The dark separator spans the entire HUD, including both margins. Terrain
 // above it can satisfy both the full and short status-bar color tests. If the
 // divider is missing or ambiguous, retain the original, wider veto region.
-fn divider_at(px: &[u8], y: usize, required: usize) -> bool {
+fn divider_samples(px: &[u8], y: usize, start: usize) -> usize {
     let light = |x, y| {
         let [b, g, r] = pixel(px, x, y).map(i32::from);
         b + 2 * g + r
     };
-    (0..W).step_by(160).all(|start| {
-        (start..start + 160)
-            .step_by(4)
-            .filter(|&x| light(x, y - 1) - light(x, y) >= 128)
-            .count()
-            >= required
-    })
+    (start..start + 160)
+        .step_by(4)
+        .filter(|&x| light(x, y - 1) - light(x, y) >= 128)
+        .count()
+}
+
+fn divider_at(px: &[u8], y: usize, required: usize) -> bool {
+    (0..W)
+        .step_by(160)
+        .all(|start| divider_samples(px, y, start) >= required)
+}
+
+// A previously measured wide row can be covered by equipment over
+// the four central portraits. Match the controller's tracking rule.
+fn hero_divider(px: &[u8], y: usize) -> bool {
+    [0, 160, 640, 800]
+        .into_iter()
+        .all(|x| divider_samples(px, y, x) >= 35)
+        && divider_samples(px, y, 320) + divider_samples(px, y, 480) >= 12
 }
 
 fn status_start(px: &[u8], c: Card) -> usize {
