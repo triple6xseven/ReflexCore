@@ -24,6 +24,8 @@ internal sealed class VillageContract
     bool checkingAbility, pressedAbility, groupedWatch;
     int eligiblePowers, pendingPower;
     bool airLine;
+    bool LineSupport => assessed && spent == stock && vanguardLane == 0 &&
+        followLane == 0 && (reported & (4 | 16)) == 0;
     int scannedSites, scannedRoutes, scanIssue;
     static string SurveyReason(int issue) => issue switch
     {
@@ -86,9 +88,9 @@ internal sealed class VillageContract
         bool valid = role switch
         {
             1 => spent < stock && spent != lastSwitch,
-            2 => spent < stock,
+            2 => airLine ? LineSupport : spent < stock,
             3 => assessed && spent == stock && vanguardLane == 0,
-            4 => !assessed,
+            4 => airLine ? LineSupport : !assessed,
             5 => assessed && spent == stock && (reported & 4) == 0,
             6 => vanguardLane > 0 && (heroFirst || (reported & 16) != 0) && (reported & 4) == 0 &&
                 (escortMeter < 0 || damage > escortMeter && damage < 100),
@@ -143,6 +145,10 @@ internal sealed class VillageContract
         if (heroFirst && kind is not ("meter" or "vanguard") &&
             !(kind == "shortcut" && v.Length == 2 && v[0] == 6)) throw new InvalidDataException();
         if (vanguardLane != 0 && (kind == "monitor" || kind == "aid" && v.Length > 0 && v[0] == 2))
+            throw new InvalidDataException();
+        // A live full line owns the lead until it reaches zero. Old RV1
+        // histories have no width fields and retain their original order.
+        if (airLine && kind is ("aid" or "tracking") && v.Length > 0 && v[0] is 1 or 3 && !LineSupport)
             throw new InvalidDataException();
         if (reconnecting && kind != "resumed") throw new InvalidDataException();
         switch (kind)
@@ -213,7 +219,8 @@ internal sealed class VillageContract
                 airLine = v.Length == 6;
                 if (!airLine) return Event($"Air formation · {timing}");
                 string spread = v[4] == 1 ? "Only one clear landing" : $"Air line · {v[4]} landing points";
-                return Event($"{spread} · {v[5]} possible first targets · {timing}");
+                var boost = v[1] == 0 ? "Boost before balloons" : "Boost after balloons";
+                return Event($"{spread} · {v[5]} possible first targets · {boost}");
             // Live card selection only. No stock or plan change until
             // the normal deployment / charge readback arrives.
             case "shortcut" when request != null && ready && !watching && air != 0 &&

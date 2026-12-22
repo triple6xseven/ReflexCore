@@ -652,9 +652,14 @@ try{
     foreach($bad in 'flight 31 0 0 0 1 1','flight 31 0 0 0 8 2','flight 31 0 0 0 4 5'){
         Assert-Rejection {Send-Receipt $front $bad}
     }
-    foreach($part in 'flight 31 0 0 0 5 3','deployed 5 12','aid 1 2','deployed 17 0','push 1 0 5',
-        'shortcut 6 82','vanguard 1 0','follow 1 1 0','hero 2 1 0','hero 1 0 0 13','hero 3 2 0','aid 4 0','aid 2 0'){
-        if($part -eq 'deployed 17 0'){Assert-Rejection {Send-Receipt $front 'response 1 12 0'}}
+    foreach($part in 'flight 31 0 0 0 5 3','deployed 5 12','deployed 17 0','push 1 0 5',
+        'shortcut 6 82','vanguard 1 0','follow 1 1 0','hero 2 1 0','hero 1 0 0 13','hero 3 2 0',
+        'shortcut 4 65','aid 3 1','shortcut 2','aid 1 2','aid 4 0','aid 2 0'){
+        if($part -eq 'deployed 17 0'){
+            foreach($early in 'response 1 12 0','shortcut 2','aid 1 2','shortcut 4 65','tracking 3','aid 3 1'){
+                Assert-Rejection {Send-Receipt $front $early}
+            }
+        }
         if($part -eq 'push 1 0 5'){Assert-Rejection {Send-Receipt $front 'push 1 0 4'}}
         if($part -eq 'shortcut 6 82'){Assert-Rejection {Send-Receipt $front 'vanguard 1 0'}}
         if($part -eq 'hero 2 1 0'){Assert-Rejection {Send-Receipt $front 'hero 1 1 0'}}
