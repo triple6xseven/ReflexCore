@@ -23,6 +23,49 @@ if (!(Test-WiderField $view 2)) { throw 'Lost recovery on an empty field' }
 $view.pitch = 0
 if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
 
+# The field clock starts once, only after the actual HUD. The search
+# cannot consume hero time, dispatch an order, change owner or loop forever.
+& {
+    $cancel=[pscustomobject]@{}
+    $cancel|Add-Member ScriptMethod WaitOne {param($delay) return $false}
+    function Check-Stop {if($case -eq 'cancel'){throw 'Stopped'}}
+    function Confirm-FieldHud {return $report.now.ElapsedMilliseconds -ge $arrive}
+    function Confirm-OpenField {$report.reads++;return $case -ne 'unknown'}
+    function Confirm-Private {$report.bound++}
+    function Check-Peer {if($case -eq 'peer'){throw 'Peer changed'}}
+    function New-Observation {$report.seq++;if($case -eq 'drift'){$report.generation++}}
+    foreach($case in @('quick','late','empty','stale','expire','unknown','peer','drift','cancel','repeated')){
+        $phase=@{}
+        $battle=@{}
+        $arrive=if($case -eq 'quick'){3000}elseif($case -eq 'expire'){150000}else{72000}
+        $report=[pscustomobject]@{now=@{ElapsedMilliseconds=0};seq=0;generation=3;reads=0;bound=0;width=960;height=540}
+        $report|Add-Member ScriptMethod Bright {param($x,$y,$w,$h,$t)
+            if($case -eq 'empty'){return $w*$h}
+            if($x -eq 14){return 380}
+            if($x -eq 387){return 2400}
+            return $w*$h
+        }
+        $report|Add-Member ScriptMethod Red {param($x,$y,$w,$h) return 300}
+        $report|Add-Member ScriptMethod Next {param($gen,$timeout)
+            $this.now.ElapsedMilliseconds+=500
+            if($case -eq 'stale' -and $this.now.ElapsedMilliseconds -gt 51000){return $false}
+            if($case -ne 'repeated'){$this.seq++}
+            return $true
+        }
+        try {
+            Wait-PrivateSearch $report.now
+            if($case -notin 'quick','late' -or $battle.clock -isnot [Diagnostics.Stopwatch] -or
+               $report.now.ElapsedMilliseconds -ne $arrive -or $report.reads -ne 2*[int]($case -eq 'late') -or
+               $report.bound -ne [int]($case -eq 'late')){throw "Wrong admission for $case"}
+        } catch {
+            $reason=switch($case){'cancel'{'Stopped'} 'peer'{'Peer changed'} default{'No stable field before the deadline'}}
+            if($case -in 'quick','late' -or $battle.clock -or $_.Exception.Message -cne $reason){throw}
+            if($report.now.ElapsedMilliseconds -gt 150000 -or
+               ($case -eq 'empty' -and $report.now.ElapsedMilliseconds -gt 50000)){throw "Search overrun for $case"}
+        }
+    }
+}
+
 # A stale focus in the last unresponsive-app report must never identify the live app.
 . ([scriptblock]::Create((Section 'function Test-CurrentDisplay' 'function Confirm-Private')))
 $heading = 'WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)'
