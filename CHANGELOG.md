@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **Strategy Games** follows shrinking health bars on confirmed heroes and checks the private session as health starts to fall. A short strip alone cannot confirm a deployment.
 - **Strategy Games** checks the actual hero landing for movement. After the last reserve, losing the camera reference can end control while Studio continues watching for a verified final score.
 - **Strategy Games** can wait for a fresh advance after a busy entry and shows the wait in Live view. Only a new rise in damage and a protected route can lead to a first hero shortcut.
 - **Strategy Games** keeps damage progress observed during a reserve deployment and tracks cover separately from moving spell targets in the private Game X lab.

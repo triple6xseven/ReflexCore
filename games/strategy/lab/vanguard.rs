@@ -61,10 +61,9 @@ enum Hold {
 // A later member can only follow the cards already seen with health.
 const ORDER: [usize; 4] = [1, 0, 3, 2];
 
-fn portrait(px: &[u8], slot: &Slot, hero: usize) -> Result<(Stance, Card), Hold> {
+fn portrait(px: &[u8], slot: &Slot, hero: usize, health: bool) -> Result<(Stance, Card), Hold> {
     let c = slot.origin;
     let face = field_portrait(px, c);
-    let health = health_strip(px, c);
     let result = if health && dimmed(&slot.face, &face) {
         (Stance::DimWithHealth, c)
     } else {
@@ -110,7 +109,7 @@ fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8),
         return Err(Hold::Ambiguous);
     }
     let slot = &group[hero];
-    let result = portrait(px, slot, hero)?;
+    let result = portrait(px, slot, hero, health_strip(px, slot.origin))?;
     for (index, neighbor) in group.iter().enumerate() {
         if index == hero {
             continue;
@@ -444,19 +443,29 @@ impl Advance {
 impl Deck {
     // One capture and four independent calibrations. Deployment order
     // controls admission, never the identity of an active portrait.
-    fn health_rows(&self, px: &[u8], advance: &mut Advance) -> [[usize; 7]; 4] {
+    fn health_rows(&self, px: &[u8], advance: &mut Advance, watching: bool) -> [[usize; 7]; 4] {
         std::array::from_fn(|rank| {
             let hero = ORDER[rank];
             let tracked = self.heroes.as_ref().and_then(|group| {
                 let slot = &group[hero];
-                if !health_strip(px, slot.origin) {
+                // Only mode 23 can continue a calibrated strip after a
+                // rapid drop. Selection and deployment keep the long gate.
+                if !health_strip(px, slot.origin)
+                    && !(watching && advance.bars[rank].continuing(px, slot.origin, advance.last))
+                {
                     return None;
                 }
-                portrait(px, slot, hero).ok()
+                portrait(px, slot, hero, true).ok()
             });
             let bar = &mut advance.bars[rank];
-            let active = tracked.filter(|&(s, _)| s == Stance::Health);
-            let [peak, now, risk] = bar.observe(px, active.map(|(_, c)| c), advance.last);
+            let [peak, now, risk] = match tracked {
+                Some((Stance::Health, c)) => bar.observe(px, Some(c), advance.last),
+                Some((Stance::DimWithHealth, c)) if watching => {
+                    bar.dim(px, c, advance.last);
+                    [0; 3]
+                }
+                _ => bar.observe(px, None, advance.last),
+            };
             let Some((state, c)) = tracked else {
                 return [hero + 1, 0, 0, 0, 0, 0, 0];
             };
@@ -473,7 +482,7 @@ impl Deck {
     }
 
     pub(in super::super) fn watch(&self, seq: u64, px: &[u8], advance: &mut Advance) -> String {
-        let bars = self.health_rows(px, advance);
+        let bars = self.health_rows(px, advance, true);
         format!(r#"{{"seq":{seq},"bars":{bars:?}}}"#)
     }
 
@@ -497,7 +506,7 @@ impl Deck {
             Ok((state, c, key)) => (state, c, key, 0),
             Err(issue) => (Stance::Unclear, Card::default(), 0, issue as u8),
         };
-        let bars = self.health_rows(px, advance);
+        let bars = self.health_rows(px, advance, false);
         let health = if rank == 0 && state == Stance::Health {
             [bars[0][4], bars[0][5], bars[0][6]]
         } else {
