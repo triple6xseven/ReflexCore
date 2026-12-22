@@ -37,7 +37,7 @@ struct Spot {
 // Project onto either slope of the isometric edge. Compare both sides of
 // each slope and prefer short approaches to distinct peaks. Never connect
 // two opposite sides, interpolate missing ground or extrapolate a corner.
-fn spread(candidates: &[Spot]) -> Option<Vec<Spot>> {
+fn spread(candidates: &[Spot], limit: usize) -> Option<Vec<Spot>> {
     let mut best = Vec::new();
     let mut score = i32::MIN;
     for (a, b) in [(3, 4), (3, -4), (-3, 4), (-3, -4)] {
@@ -59,7 +59,7 @@ fn spread(candidates: &[Spot]) -> Option<Vec<Spot>> {
             let mut targets = usize::from(row[0].target.is_some());
             for &next in &edge[start + 1..] {
                 let span = along(next.site) - along(row[0].site);
-                if span > 1100 || row.len() == 9 {
+                if span > 1100 || row.len() == limit {
                     break;
                 }
                 let n = normal(next.site);
@@ -98,11 +98,15 @@ fn spread(candidates: &[Spot]) -> Option<Vec<Spot>> {
 }
 
 pub(super) fn plan(
+    stock: u16,
     sites: &[Site],
     prior: &[Site],
     older: &[Site],
     grid: [[u32; 3]; 16],
 ) -> Option<(Vec<Entry>, Opening)> {
+    if !matches!(stock, 8 | STOCK) {
+        return None;
+    }
     let mut peaks = Vec::new();
     for (y, row) in grid.iter().enumerate() {
         let mut mask = row[0];
@@ -130,7 +134,7 @@ pub(super) fn plan(
             }
         })
         .collect();
-    let row = spread(&candidates)?;
+    let row = spread(&candidates, 9.min(usize::from(stock)))?;
     let mid = row.len() / 2;
     let mut anchors = vec![mid];
     for i in [0, row.len() - 1] {
@@ -150,13 +154,13 @@ pub(super) fn plan(
         })
         .collect();
     let mut visits = [0u16; 9];
-    let mut drops = Vec::with_capacity(STOCK.into());
+    let mut drops = Vec::with_capacity(stock.into());
     let mut targets = 0;
     let mut previous = None;
     // Keep the last unit at the measured center. The escort can follow
     // this exact confirmed landing even if neither flank stays visible.
-    for turn in 1..=STOCK {
-        let i = if turn == STOCK {
+    for turn in 1..=stock {
+        let i = if turn == stock {
             mid
         } else {
             (0..row.len()).min_by_key(|&i| {
@@ -237,7 +241,12 @@ fn the_full_line_uses_only_repeated_exterior_sites_and_returns_to_center() {
     let mut grid = [[0; 3]; 16];
     grid[5][0] = 1 << 11;
     grid[8][0] = 1 << 16;
-    let (routes, result) = plan(&now, &confirmed, &confirmed, grid).unwrap();
+    let (mix, short) = plan(8, &now, &confirmed, &confirmed, grid).unwrap();
+    assert_eq!(short.drops.len(), 8);
+    assert_eq!(mix.iter().map(|e| e.units).sum::<u16>(), 8);
+    assert_eq!(short.drops.last().unwrap(), &edge(2)[..2]);
+    assert!(plan(7, &now, &confirmed, &confirmed, grid).is_none());
+    let (routes, result) = plan(STOCK, &now, &confirmed, &confirmed, grid).unwrap();
     assert_eq!(
         (result.drops.len(), result.points, result.targets),
         (17, 5, 2)
@@ -262,9 +271,9 @@ fn no_line_between_two_opposing_edges() {
     let p = [232, 200, 268, 200, 98, 19];
     let far = [744, 200, 708, 200, 98, 19];
     let sites = [p, far];
-    let (r, o) = plan(&sites, &sites, &sites, [[0; 3]; 16]).unwrap();
-    assert!(plan(&sites, &sites, &[], [[0; 3]; 16]).is_none());
-    assert!(plan(&sites, &[p], &[far], [[0; 3]; 16]).is_none());
+    let (r, o) = plan(STOCK, &sites, &sites, &sites, [[0; 3]; 16]).unwrap();
+    assert!(plan(STOCK, &sites, &sites, &[], [[0; 3]; 16]).is_none());
+    assert!(plan(STOCK, &sites, &[p], &[far], [[0; 3]; 16]).is_none());
     assert_eq!(o.drops, vec![[232, 200]; 17]);
     assert_eq!(r[0].units, 17);
 }

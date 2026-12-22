@@ -263,12 +263,36 @@ public sealed class PracticeHud {
  // The live damage label is right aligned. Register against the percent
  // sign, then read the whole run on its left. Never drop a leading digit
  // to fit a template. The results panel has its own independent reader.
- public static int LivePercent(byte[] px) {
+ // The bar divider runs across both margins. Sample in six separate
+ // regions so that a wall, terrain or a selection edge cannot move the HUD.
+ public static int BarDivider(byte[] px) {
+    if(px==null || px.Length!=960*540*4)return -1;
+    int match=-1;
+    for(int y=416;y<=491;y++){
+       int blocks=0;
+       for(int x=0;x<960;x+=160){
+          int n=0;
+          for(int i=x;i<x+160;i+=4){
+             int p=4*(y*960+i),q=p-3840;
+             if(px[q]+2*px[q+1]+px[q+2]-px[p]-2*px[p+1]-px[p+2]>=128)n++;
+          }
+          if(n<35)break;
+          blocks++;
+       }
+       if(blocks!=6)continue;
+       if(match!=-1)return -1;
+       match=y;
+    }
+    return match;
+ }
+ public static int LivePercent(byte[] px) {return LivePercent(px,0);}
+ public static int LivePercent(byte[] px,int dy) {
+    if(dy < -62 || dy>13)return -1;
     if(px==null || px.Length!=960*540*4)return -1;
     int seen=0,value=-1;
     foreach(int cut in new[]{165,181,196,212}){
        int best=19,x0=0,y0=0;
-       for(int y=442;y<=445;y++)for(int x=932;x<=935;x++){
+       for(int y=442+dy;y<=445+dy;y++)for(int x=932;x<=935;x++){
           for(int w=11;w<=13;w++){
              int cost=Glyph(px,x,y,w,13,cut,10);
              if(cost<best){best=cost;x0=x;y0=y;}
@@ -348,23 +372,39 @@ public sealed class PracticeHud {
     }
     return seen>=3?value:-1;
  }
+ // A review can suggest the third stack only when both the first and
+ // third portraits have the expected *different* dominant colours. The
+ // Rust reader separately checks all four roles and the spell before search.
+ public static bool ThirdLead(byte[] px) {
+    if(px==null || px.Length!=960*540*4)return false;
+    int warm=0,blue=0;
+    for(int y=168;y<216;y+=2)for(int x=434;x<482;x+=2) {
+       int a=(y*960+x)*4,b=a+138*4;
+       if(px[a+2]>px[a]+40 && px[a+2]>px[a+1]+43)warm++;
+       if(px[b]>px[b+2]+45 && px[b]>px[b+1]+28)blue++;
+    }
+    return warm>=235 && blue>=160;
+ }
  public static int ArmyStock(byte[] px) {
+    bool third=ThirdLead(px);
+    int dx=third?138:0;
     // Relative to the independently recognized My Army panel. Refuse a
     // moved card or an absent multiplier even if a number is visible.
     int votes=0,value=-1;
     foreach(int cut in new[]{178,187,198,212}){
        int cross=0;
        for(int j=0;j<7;j++)for(int i=0;i<7;i++){
-          if(Math.Min(Math.Abs(i-j),Math.Abs(i+j-6))<=1 && On(px,429+i,165+j,cut))cross++;
+          if(Math.Min(Math.Abs(i-j),Math.Abs(i+j-6))<=1 && On(px,429+dx+i,165+j,cut))cross++;
        }
        if(cross<14)continue;
-       int right=436;
-       for(int x=436;x<456;x++){
+       int right=436+dx;
+       for(int x=436+dx;x<456+dx;x++){
           int hit=0;for(int y=164;y<172;y++)if(On(px,x,y,cut))hit++;
           if(hit>0)right=x;
-          if(x-right>=2 && x>=445)break;
+          if(x-right>=2 && x>=445+dx)break;
        }
-       int[] f=Digits(px,436,164,right-435,8,cut);
+       int[] f=Digits(px,436+dx,164,right-435-dx,8,cut);
+       if(third && f[0]!=8)continue;
        if(f[0]<2||f[0]>60||f[1]>24||f[2]<2)continue;
        if(value!=-1&&value!=f[0])return -1;
        value=f[0];votes++;
@@ -2776,7 +2816,16 @@ function Read-Survey([int]$step) {
  return $item
 }
 function Confirm-FieldHud {
- return $report.Red(7,362,113,92) -ge 370 -and $report.Bright(352,3,259,92,181) -ge 95
+ if($report.Red(7,362,113,92) -lt 370){return $false}
+ if($battle.openMeter){
+    # The single-player view has no scouting clock. Both side controls
+    # and the very same bar height must remain present, including in combat.
+    $bar=[int]$battle.bar
+    return [PracticeHud]::BarDivider($report.snapshot) -eq $bar -and
+       $report.Red(10,($bar-47),96,38) -ge 370 -and
+       $report.Bright(820,($bar-55),133,35,190) -ge 140
+ }
+ return $report.Bright(352,3,259,92,181) -ge 95
 }
 function Read-Stack($item) {
  if(!$item.card -or $item.x -lt 20 -or $item.x -gt 940 -or $item.width -lt 25 -or $item.width -gt 86){return -1}
@@ -2848,11 +2897,15 @@ function Send-PrivateChoice([int]$x,[int]$y,[bool]$card,[int]$keyCode=0) {
     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Land($geometry,$script:mark,$report.Age(),960,540,$x,$y))
  }
 }
-function Test-WiderField($reading,[int]$samples,[bool]$dense=$false) {
+function Test-WiderField($reading,[int]$samples,[bool]$dense=$false,[bool]$inspectEdge=$false) {
  # A single measured approach can support a complete plan. Give the
  # observer its three views before changing the camera. A missing plan
  # on the following view still allows the normal bounded zoom recovery.
  if($reading.pitch -lt 29){return $false}
+ # On a manually opened, untouched solo field, the initial camera can
+ # show a single corner. Try one wider framing before binding a thin line.
+ if($inspectEdge -and $reading.card -and $reading.points -eq 1 -and
+    $reading.drops.Count -and $reading.widths[0] -eq 1 -and $samples -ge 3){return $true}
  # A busy edge can still fail to repeat. After a sustained failure to
  # bind geometry, allow one wider view before the scouting clock closes.
  # A late split, missing card or a plan under review cannot move the map.
@@ -2916,6 +2969,14 @@ function Wait-PrivateSearch($wait) {
 # Study only new matches. Fight here can already be deep into the timer.
 # A close vote, an intermittent roster or a changing lane gets more views.
 function Test-EntryReview($study,$reading,[long]$now) {
+ if($action -ceq 'Here'){
+    # Keep manual entry responsive on a ticking field, but give a
+    # timer-free opening time to compare the line after a camera change.
+    if(!$battle.openMeter -or $now -ge 14500){return $true}
+    if($study.start -lt 0){$study.start=$now}
+    return $now-$study.start -ge 2700 -and $reading.votes[1] -ge 3 -and
+       $reading.votes[0]*2 -gt $reading.votes[1]
+ }
  if($action -cne 'Random' -or $now -ge 19000){return $true}
  if($study.start -lt 0){$study.start=$now}
  $age=$now-$study.start
@@ -2935,9 +2996,13 @@ function Test-EntryReview($study,$reading,[long]$now) {
  return $age -ge 4600 -or ($age -ge 2400 -and $n -ge 3 -and $agree*2 -gt $n -and
     ($reading.deck -ne 31 -or $reading.heroes))
 }
+function Test-HeroDeck {
+ return $battle.plan.deck -eq 31 -or ($battle.line -and $battle.stock -eq 8 -and $battle.plan.deck -eq 15)
+}
 function Test-AirLine($view,[int]$stock) {
  if(!$view.drops.Count){return $false}
- if($stock -ne 17 -or $view.deck -ne 31 -or $view.reserve -ne 0 -or $view.drops.Count -ne $stock -or
+ $valid=($stock -eq 17 -and $view.deck -eq 31) -or ($stock -eq 8 -and $view.deck -eq 15)
+ if(!$valid -or $view.reserve -ne 0 -or $view.drops.Count -ne $stock -or
     $view.widths.Count -ne 2 -or $view.widths[0] -lt $view.plan.Count -or $view.widths[0] -gt 9 -or
     $view.widths[1] -lt 0 -or $view.widths[1] -gt $view.widths[0]){throw 'Wrong air formation'}
  $seen=@{}
@@ -3000,7 +3065,8 @@ function Read-NewVillage {
    # battle HUD and intact row. Never widen after selecting a unit.
    if($canWiden -and $zoom -lt 4 -and $clock.ElapsedMilliseconds -gt 850 -and
       (Test-WiderField $reading $stable ($zoom -eq 0 -and $hits -ge 2 -and $misses -ge 6 -and
-          $stable -ge 6 -and $study.start -lt 0 -and $clock.ElapsedMilliseconds -ge 8200 -and $clock.ElapsedMilliseconds -lt 14500))){
+          $stable -ge 6 -and $study.start -lt 0 -and $clock.ElapsedMilliseconds -ge 8200 -and $clock.ElapsedMilliseconds -lt 14500) `
+          -inspectEdge ($battle.openMeter -and $zoom -eq 0 -and $hits -ge 2))){
        $anchor=$report.snapshot.Clone()
        Confirm-Private
        Check-Peer
@@ -3139,7 +3205,7 @@ function Send-Formation($entry,[int]$count,[switch]$Reserve) {
    $sent=$report.seq
    $expected=$battle.left-1
    if($battle.line){
-      if($Reserve -or $battle.stock -ne 17 -or $battle.left -lt 1 -or $battle.left -gt 17){throw 'Unbound line'}
+      if($Reserve -or $battle.stock -notin 8,17 -or $battle.left -lt 1 -or $battle.left -gt $battle.stock){throw 'Unbound line'}
       $entry=$battle.plan.drops[$battle.stock-$battle.left]
    }
    Send-PrivateChoice $entry[0] $entry[1] $false
@@ -3475,7 +3541,7 @@ function Read-PushWindow {
     # This nominates an approach only. Selection and placement recheck it.
     $priorCover=$previousCover
     $previousCover=$null
-    if($battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31 -and
+    if($battle.plan.heroes -eq $true -and (Test-HeroDeck) -and
        ($sample.screened -is [int] -or $sample.screened -is [long]) -and
        $sample.screened -ge 1 -and $sample.screened -le $battle.plan.plan.Count){
        $previousCover=@{lane=[int]$sample.screened;at=$seen}
@@ -3787,7 +3853,7 @@ function Send-Reinforcements([int]$available) {
  if((!$army -and (!$origin -or $origin.hp[2] -or $battle.finishMode -gt 3)) -or
     $env:REFLEX_GAME_X_FORMATION -cne '1' -or $env:REFLEX_GAME_X_KEYS -cne '1'){return}
  if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.left -or
-    $battle.confirmed -or !$battle.plan.heroes -or $battle.plan.deck -ne 31){throw 'Unbound formation'}
+    $battle.confirmed -or !$battle.plan.heroes -or !(Test-HeroDeck)){throw 'Unbound formation'}
  $lane=if($army){[int]$battle.armyLane}else{[int]$origin.lane}
  if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count){throw 'Unbound flank'}
  $entry=$battle.plan.plan[$lane-1]
@@ -3894,7 +3960,7 @@ function Watch-Ability([int]$available) {
  if(!$origin -or $env:REFLEX_GAME_X_ABILITY -cne '1'){return}
  $battle.heroGuard=$null
  if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.confirmed -or
-    $battle.left -or !$battle.plan.heroes -or $battle.plan.deck -ne 31){throw 'Unbound ability'}
+    $battle.left -or !$battle.plan.heroes -or !(Test-HeroDeck)){throw 'Unbound ability'}
  $lane=$origin.lane
  $members=@($origin)
  if($null -ne $battle.armyCards){
@@ -3994,7 +4060,7 @@ function Send-Vanguard($decision,[int]$available,$probe=$null) {
  $lane=[int]$decision.lane
  if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count -or
     ($decision.kind -notin 1,2 -and !($decision.kind -eq 3 -and $lane -eq $battle.armyLane)) -or
-    $battle.plan.heroes -ne $true -or $battle.plan.deck -ne 31 -or
+    $battle.plan.heroes -ne $true -or !(Test-HeroDeck) -or
     $battle.confirmed -ne 0 -or $battle.left -ne 0 -or $battle.closed.ContainsKey(12)){throw 'Unbound hero'}
  $entry=$battle.plan.plan[$lane-1]
  if($entry.Count -ne 3){throw 'Missing hero entry'}
@@ -4164,7 +4230,7 @@ function Send-AirColumn {
     $decision=$null
     $heroes=$false
     if($env:REFLEX_GAME_X_TACTICS -ceq '1' -and !$battle.confirmed){
-       if($battle.sealed -and $battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31 -and
+       if($battle.sealed -and $battle.plan.heroes -eq $true -and (Test-HeroDeck) -and
           $action -cin 'Random','Here' -and $env:REFLEX_GAME_X_VANGUARD -ceq '1' -and
           $env:REFLEX_GAME_X_FORMATION -ceq '1' -and $env:REFLEX_GAME_X_KEYS -ceq '1'){
           $battle.armyLane=$battle.lastLane
@@ -4181,7 +4247,7 @@ function Send-AirColumn {
           }
        }
        if($decision){
-          $heroes=$battle.plan.heroes -eq $true -and $battle.plan.deck -eq 31 -and $env:REFLEX_GAME_X_VANGUARD -ceq '1'
+          $heroes=$battle.plan.heroes -eq $true -and (Test-HeroDeck) -and $env:REFLEX_GAME_X_VANGUARD -ceq '1'
           if(!$heroes){Emit ('push '+$decision.lane+' '+$decision.kind+' 0')}
        }else{Emit 'push 0 0 0'}
     }
@@ -4350,34 +4416,55 @@ function Wait-PrivateOutcome {
    }
  }
 }
-function Read-PrivateDamage([switch]$Opening) {
+function Read-PrivateDamage([switch]$Opening,[int]$Offset=$battle.hudY) {
  # A live meter sample cannot authorize entering an already open field.
  if(!$Opening){
-    $live=[PracticeHud]::LivePercent($report.snapshot)
+    $live=[PracticeHud]::LivePercent($report.snapshot,$Offset)
     if($live -ge 0){return $live}
  }
  # The ordinary battle HUD places the percentage below the label.
  # Do not combine a training star count with this reading.
- $pct=@(Read-LocalRegion $report.snapshot 888 435 71 29 4 165|Where-Object {
-   $_.label -cmatch '^([0-9]|[1-9][0-9]|100)%$' -and $_.y -ge 439 -and
-   $_.y -le 447 -and $_.x+$_.width -ge 941
+ $pct=@(Read-LocalRegion $report.snapshot 888 (435+$Offset) 71 29 4 165|Where-Object {
+   $_.label -cmatch '^([0-9]|[1-9][0-9]|100)%$' -and $_.y -ge (439+$Offset) -and
+   $_.y -le (447+$Offset) -and $_.x+$_.width -ge 941
  })
  if($pct.Count -ne 1){return -1}
  return [int]($pct[0].label.TrimEnd('%'))
 }
 function Confirm-OpenField {
- if(!(Confirm-FieldHud)){return $false}
- # During preparation, use the regular search button only as a visual
- # landmark. After the timer expires, require the unstarted damage HUD.
- $left=@(Read-LocalRegion $report.snapshot 8 432 101 29 4 175)
+ $px=$report.snapshot
+ if($report.Red(7,362,113,92) -lt 370 -or (Read-IdleDialog)){return $false}
+ $bar=[PracticeHud]::BarDivider($px)
+ $dy=if($bar -gt 0){$bar-478}else{0}
+ if($battle.ContainsKey('hudY') -and ($dy -ne $battle.hudY -or $bar -ne $battle.bar)){return $false}
+ $left=@(Read-LocalRegion $px 8 (426+$dy) 99 48 4 205)
+ if($left.label -notcontains 'battle'){
+    $left+=@(Read-LocalRegion $px 8 (432+$dy) 101 29 4 175)
+ }
  if($left.label -notcontains 'battle'){return $false}
- $right=@(Read-LocalRegion $report.snapshot 814 385 146 84 4 205)
- if($right.label -contains 'next'){return $true}
- # End and Battle may separate at the lower contrast used for this viewport.
- # Require both words and the zero percentage at the ordinary HUD position.
- $end=@(Read-LocalRegion $report.snapshot 8 432 101 29 4 150)
- if($left.label -notcontains 'end' -and $end.label -notcontains 'end'){return $false}
- return (Read-PrivateDamage -Opening) -eq 0
+ $right=@(Read-LocalRegion $px 814 366 146 105 4 205)
+ $next=$right.label -contains 'next'
+ if($battle.ContainsKey('openMeter') -and $battle.openMeter -eq $next){return $false}
+ if(!$next){
+    # Never infer a field from a missing clock. Require both end controls
+    # and the untouched meter in their expected positions above the bar.
+    if($left.label -notcontains 'end'){
+       $left+=@(Read-LocalRegion $px 8 (432+$dy) 101 29 4 150)
+    }
+    if($left.label -notcontains 'end'){return $false}
+    if($bar -gt 0){
+       $hud=@(Read-LocalRegion $px 808 (414+$dy) 150 55 4 150)
+       if(!($hud|Where-Object {$_.label -ceq 'damage' -and $_.x -ge 870 -and
+          $_.y -ge $bar-57 -and $_.y -le $bar-42})){return $false}
+       $extra=@(Read-LocalRegion $px 5 ($bar-86) 108 41 4 175)
+       if($extra.label -contains 'tutorial' -or $extra.label -contains 'play'){return $false}
+    }
+    if((Read-PrivateDamage -Opening -Offset $dy) -ne 0){return $false}
+ }
+ $battle.hudY=$dy
+ $battle.bar=$bar
+ $battle.openMeter=!$next -and $bar -gt 0
+ return Confirm-FieldHud
 }
 function Read-OpenField {
  # Never click through menus, reconnect or enter another search here.
@@ -4409,24 +4496,31 @@ function Read-OpenField {
 function Open-NewField {
    Enter-PrivateArmy
    $phase.state=27
+   $third=[PracticeHud]::ThirdLead($report.snapshot)
    $stock=[PracticeHud]::ArmyStock($report.snapshot)
    if($stock -lt 2 -or $stock -gt 60){throw 'No stock'}
    Confirm-Private
    Check-Peer
    New-Observation
-   if(!(Read-ArmyPanel $report.snapshot) -or [PracticeHud]::ArmyStock($report.snapshot) -ne $stock){throw 'Army changed'}
+   if(!(Read-ArmyPanel $report.snapshot) -or $third -ne [PracticeHud]::ThirdLead($report.snapshot) -or
+      [PracticeHud]::ArmyStock($report.snapshot) -ne $stock){throw 'Army changed'}
    $battle.stock=$stock
    $seed=Read-Survey 0
-   if($seed.stock -ne $stock){throw 'Stack mismatch'}
+   if($seed.stock -ne $stock -or $seed.mixed -ne $third){throw 'Stack mismatch'}
    Emit ('army '+$stock)
    $snapshot=$report.snapshot.Clone()
    New-Observation
    if($report.Difference($snapshot,426,160,63,64,1,55) -gt 25 -or
+      ($third -and $report.Difference($snapshot,495,160,202,64,1,55) -gt 25) -or
       $report.Difference($snapshot,724,428,174,55,1,65) -gt 42){throw 'Review changed'}
    $wait=[Diagnostics.Stopwatch]::StartNew()
    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
    Emit 'search'
    Wait-PrivateSearch $wait
+   if(!$battle.ContainsKey('hudY')){
+      $bar=[PracticeHud]::BarDivider($report.snapshot)
+      $battle.hudY=if($bar -gt 0){$bar-478}else{0}
+   }
 }
 function Start-PrivateVillage {
  $battle=@{lastFrame=0;stock=0;checked=0;damage=-1;meterFrame=0;lastPct=-1;nextMeter=0}
@@ -4499,7 +4593,7 @@ if($action -ceq 'Check' -and !$inputGranted -and (Read-ArmyPanel $report.snapsho
    New-Observation
    if(!(Read-ArmyPanel $report.snapshot) -or [PracticeHud]::ArmyStock($report.snapshot) -ne $battle.stock){throw 'Army changed'}
    $seed=Read-Survey 0
-   if($seed.stock -ne $battle.stock){throw 'Stack mismatch'}
+   if($seed.stock -ne $battle.stock -or $seed.mixed -ne [PracticeHud]::ThirdLead($report.snapshot)){throw 'Stack mismatch'}
    Emit ('armyReady '+$battle.stock)
  }finally{Close-Survey}
  Emit 'done'

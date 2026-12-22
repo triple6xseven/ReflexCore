@@ -18,6 +18,10 @@ if ((Test-WiderField $view 2) -or (Test-WiderField $view 3) -or !(Test-WiderFiel
 $view.plan = ,@(220,250,10)
 $view.compared = 3
 if (Test-WiderField $view 5) { throw 'Moved away from a complete single-entry plan' }
+$view.widths=@(1,1);$view.drops=,@(220,250)
+if(!(Test-WiderField $view 4 -inspectEdge $true) -or (Test-WiderField $view 2 -inspectEdge $true)){
+    throw 'Solo field needs one wider comparison only after three matching observations'
+}
 $view.points = 0
 if (!(Test-WiderField $view 2)) { throw 'Lost recovery on an empty field' }
 $view.points=16;$view.edge=337;$view.compared=700;$view.issue=3
@@ -37,6 +41,14 @@ if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
     $sample=@{votes=@(3,4);deck=31;heroes=$true}
     if((Test-EntryReview $review $sample 3000) -or (Test-EntryReview $review $sample 5350) -or
        !(Test-EntryReview $review $sample 5400)){throw 'Main entry was not studied'}
+    & {
+        $action='Here';$battle=@{openMeter=$true};$solo=@{start=-1}
+        if((Test-EntryReview $solo $sample 1400) -or !(Test-EntryReview $solo $sample 4100)){
+            throw 'Lost the untimed comparison window'
+        }
+        $battle.openMeter=$false
+        if(!(Test-EntryReview $solo $sample 1400)){throw 'Held a timed field'}
+    }
     $sample.votes=@(3,6)
     if((Test-EntryReview $review $sample 5600) -or !(Test-EntryReview $review $sample 7600)){
        throw 'An unsettled lane needs a bounded wait'
@@ -210,6 +222,13 @@ foreach ($value in 0,7,19,50,78,99) {
     if ([PracticeHud]::LivePercent($px) -ne -1) { throw 'Unmarked number accepted' }
     Draw-Ink 934 442 $glyphs[10]
     if ([PracticeHud]::LivePercent($px) -ne $value) { throw "Live damage $value" }
+    [Buffer]::BlockCopy($px,442*960*4,$px,419*960*4,17*960*4)
+    [Array]::Clear($px,442*960*4,17*960*4)
+    for($i=0;$i -lt 960;$i+=4){$px[(454*960+$i)*4+1]=180}
+    $bar=[PracticeHud]::BarDivider($px)
+    if($bar -ne 455 -or [PracticeHud]::LivePercent($px,($bar-478)) -ne $value){throw "Wide bar damage $value"}
+    [Buffer]::BlockCopy($px,454*960*4,$px,475*960*4,960*4)
+    if([PracticeHud]::BarDivider($px) -ne -1){throw 'Ambiguous bar'}
 }
 
 # A tiny green total can be unreadable by the OS text reader. Check

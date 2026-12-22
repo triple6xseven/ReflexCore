@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **Strategy Games** can read an open single-player map at 0% without a countdown. Fight here checks the troop bar height, identifies the main group in a supported mixed air army and follows the measured wave with recognized heroes.
 - **Studio** opens new profiles in Nord with Ultra, Sun and Advanced glow. The taller layout keeps the sidebar clear. Middle-click over a control to switch between the last two pages.
 - **Strategy Games** checks small camera shifts against the original field and can use a second healing charge on a separate group. Failed starts and unreadable armies have distinct history messages.
 - **Strategy Games** keeps the lead selected through the last drop on a measured air line. The four hero turns now precede the support pair and spells. Other formations wait for a stable count when switching back to the lead.

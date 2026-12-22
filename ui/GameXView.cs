@@ -132,7 +132,7 @@ public sealed partial class StudioWindow
             here = studio.LivingButton("Fight here", () => Start(GameXAction.Here));
             here.Margin = random.Margin;
             here.Visibility = Visibility.Collapsed;
-            here.ToolTip = "Use the field already open in the private simulator. Army first, then recognized heroes. No new search.";
+            here.ToolTip = "Fight once on the current private field. For single player, open a goblin map at 0% with the army bar visible. No timer or new search required.";
             AutomationProperties.SetAutomationId(here, "Fight here");
             AutomationProperties.SetHelpText(here, (string)here.ToolTip);
             startBar.Children.Add(here);
@@ -406,7 +406,7 @@ public sealed partial class StudioWindow
             }
             state.Text = windows.SelectedItem == null ? "Choose a game window." :
                 privateMode && here.Visibility == Visibility.Visible ?
-                    "Army first, then heroes. Random village uses in-game gold. Fight here uses the open field." :
+                    "Random village uses in-game gold. Fight here also works on an open single-player map at 0%." :
                 privateMode ? "Random village starts one match from home or My Army using in-game gold." :
                 exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Scan & Battle." :
                 "Auto-detect uses the open training field or finds a supported practice.";

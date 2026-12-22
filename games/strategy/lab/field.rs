@@ -456,6 +456,9 @@ fn first_troop(px: &[u8], ruler: &strategy::ruler::Ruler) -> Option<Card> {
     if px.len() != BYTES || rails.len() < 5 || !(30..=87).contains(&pitch) {
         return None;
     }
+    if let Some(front) = wing::wide_lead(px, ruler) {
+        return Some(front);
+    }
     let left = usize::from(rails[0]);
     let right = usize::from(rails[1]);
     let width = right.checked_sub(left)?;
@@ -666,10 +669,16 @@ impl Survey {
             if self.original.is_some() || self.pending.is_some() {
                 return None;
             }
-            self.roster = Some(wing::roster(px));
-            self.original = Some(thumb(px, 426, 160, 63, 64));
+            let mixed = wing::wide_roster(px);
+            if mixed && stock != 8 {
+                return None;
+            }
+            self.roster = Some(if mixed { 15 } else { wing::roster(px) });
+            self.original = Some(thumb(px, if mixed { 564 } else { 426 }, 160, 63, 64));
             self.stock = stock;
-            return Some(format!(r#"{{"seq":{seq},"stock":{stock}}}"#));
+            return Some(format!(
+                r#"{{"seq":{seq},"stock":{stock},"mixed":{mixed}}}"#
+            ));
         }
         let t = self.original.as_ref()?;
         if stock != self.stock {
@@ -779,8 +788,8 @@ impl Survey {
             Err(1)
         } else if !card.valid() || !e.bar.as_ref().is_some_and(near_rail) {
             Err(2)
-        } else if flags == 31 && stock == line::STOCK {
-            line::plan(&self.last_sites, prior, &older, e.overlay())
+        } else if (flags == 31 && stock == line::STOCK) || (deck.wide_line() && stock == 8) {
+            line::plan(stock, &self.last_sites, prior, &older, e.overlay())
                 .map(|(entries, open)| (entries, open, 0))
                 .ok_or(3)
         } else if let Some(cap) = options {

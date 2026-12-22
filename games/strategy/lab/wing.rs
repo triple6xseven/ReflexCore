@@ -85,6 +85,19 @@ fn resembles(role: Role, parts: [u32; 9]) -> bool {
     }
 }
 
+fn pale_fourth(parts: [u32; 9]) -> bool {
+    let [red, _, _, _, blue, _, _, pale, shade] = parts;
+    red >= 8 && blue >= 12 && pale >= 24 && shade < 30
+}
+
+pub(super) fn wide_roster(px: &[u8]) -> bool {
+    resembles(Cleanup, palette(px, 426, 160, 63))
+        && resembles(Escort, palette(px, 495, 160, 63))
+        && resembles(Lead, palette(px, 564, 160, 63))
+        && pale_fourth(palette(px, 633, 160, 63))
+        && resembles(Boost, palette(px, 538, 282, 54))
+}
+
 // Use the independent army review when one exists. A mismatched review
 // can only remove an option, never identify a card in a new field.
 pub(super) fn roster(px: &[u8]) -> u8 {
@@ -123,7 +136,60 @@ const LETTERS: [(u8, [u8; 8], [u8; 8]); 10] = [
     (b'H', [99, 99, 127, 127, 99, 99, 99, 99], [115, 115, 127, 127, 115, 115, 115, 115]),
 ];
 
+// On the default-size bar the letter ink spans nine rows. Align to the
+// legend, not the role. Never infer a key from the position in the strip.
+fn wide_key(px: &[u8], c: Card) -> u8 {
+    if !(54..=60).contains(&c.width) || c.x + 36 >= W {
+        return 0;
+    }
+    const STROKES: [(u8, [u16; 9]); 4] = [
+        (b'Q', [254, 511, 455, 455, 455, 503, 503, 511, 254]),
+        (b'W', [3264, 3535, 3567, 3566, 4094, 4094, 4030, 1854, 1854]),
+        (b'E', [255, 31, 30, 254, 254, 30, 30, 254, 254]),
+        (b'R', [1023, 1023, 926, 926, 1022, 510, 510, 990, 926]),
+    ];
+    let read = |cut: u8| {
+        let ink: [u32; 9] = std::array::from_fn(|j| {
+            (0..23).fold(0, |row, i| {
+                row | (u32::from(
+                    pixel(px, c.x + 12 + i, 524 + j)
+                        .into_iter()
+                        .all(|v| v >= cut),
+                ) << i)
+            })
+        });
+        let mut found = 0;
+        for (code, rows) in STROKES {
+            let width = 16 - rows.iter().max().unwrap().leading_zeros();
+            let mask = (1u32 << width) - 1;
+            let matches = (1..=10).any(|dx| {
+                rows.iter()
+                    .enumerate()
+                    .map(|(y, &v)| (((ink[y] >> dx) & mask) ^ u32::from(v)).count_ones())
+                    .sum::<u32>()
+                    <= 6
+            });
+            if matches {
+                if found != 0 {
+                    return 0;
+                }
+                found = code;
+            }
+        }
+        found
+    };
+    let key = read(184);
+    if key != 0 && key == read(172) {
+        key
+    } else {
+        0
+    }
+}
+
 fn legend(px: &[u8], c: Card) -> u8 {
+    if c.width > 44 {
+        return wide_key(px, c);
+    }
     if !(36..=44).contains(&c.width) || c.x + 27 >= W {
         return 0;
     }
@@ -267,7 +333,7 @@ fn cell(sx: usize, pitch: usize) -> Card {
 }
 
 fn kind(px: &[u8], c: Card, role: Role) -> bool {
-    if !(27..=82).contains(&c.width) || c.x < c.width || c.x + c.width >= W {
+    if !(27..=82).contains(&c.width) || c.x < c.width / 2 + 2 || c.x + c.width / 2 + 2 >= W {
         return false;
     }
     let parts = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
@@ -348,6 +414,7 @@ pub(super) struct Deck {
     air: Option<Slot>,
     extra: [Option<Slot>; 4],
     heroes: Option<[Slot; 4]>,
+    wide: bool,
 }
 
 // The compact single-row formation has four *individual* portraits between
@@ -494,6 +561,78 @@ fn hero_strip(px: &[u8], rails: &[u16], deck: &Deck, pitch: usize) -> Option<[Sl
         ..Slot::bind(px, c)
     }))
 }
+// The wide bar has a different troop order. Match three troop headers
+// and the pale fourth portrait, so a cropped first rail cannot turn the
+// escort into the lead. Only the cleanup card can lack its left rail.
+fn wide_troops(px: &[u8], r: &strategy::ruler::Ruler) -> Option<[Card; 3]> {
+    let pitch = (usize::from(r.step_tenths) + 5) / 10;
+    if !(50..=65).contains(&pitch) || r.rails.len() < 9 {
+        return None;
+    }
+    let mut groups = r.rails.windows(4).filter_map(|rails| {
+        let [a, b, c, d] = <[u16; 4]>::try_from(rails).ok()?.map(usize::from);
+        if a < pitch
+            || a > 3 * pitch
+            || [b - a, c - b, d - c].iter().any(|&v| v.abs_diff(pitch) > 5)
+        {
+            return None;
+        }
+        let first = cell(a - pitch / 2, pitch);
+        let escort = cell((a + b) / 2, pitch);
+        let lead = cell((b + c) / 2, pitch);
+        let fourth = cell((c + d) / 2, pitch);
+        (kind(px, first, Cleanup)
+            && kind(px, escort, Escort)
+            && kind(px, lead, Lead)
+            && pale_fourth(palette(
+                px,
+                fourth.x - fourth.width / 2,
+                fourth.bottom - fourth.width,
+                fourth.width,
+            )))
+        .then_some([lead, escort, first])
+    });
+    let group = groups.next()?;
+    groups.next().is_none().then_some(group)
+}
+
+pub(super) fn wide_lead(px: &[u8], r: &strategy::ruler::Ruler) -> Option<Card> {
+    Some(wide_troops(px, r)?[0])
+}
+
+// Reorder independent portraits into tactical roles. A duplicate identity,
+// a gap or a live health strip prevents the whole initial binding.
+fn wide_heroes(px: &[u8], slots: &[Card], lead: Card, pitch: usize) -> Option<[Slot; 4]> {
+    let mut group = [None; 4];
+    // A one-pixel swing in the divider can flip the red crest score.
+    // Register the four observed cells to one pitch, anchored on the
+    // second interior portrait. Never fill a missing portrait.
+    let anchor = slots
+        .iter()
+        .find(|c| c.x.abs_diff(lead.x + 4 * pitch) <= pitch / 3)?
+        .x;
+    for n in 3..=6 {
+        let x = lead.x + n * pitch;
+        let mut near = slots.iter().filter(|c| c.x.abs_diff(x) <= pitch / 3);
+        let measured = *near.next()?;
+        let c = cell(anchor + (n - 3) * pitch - pitch, pitch);
+        if near.next().is_some() || c.x.abs_diff(measured.x) > 2 || health_strip(px, c) {
+            return None;
+        }
+        let parts = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
+        let mut faces = (0..4).filter(|&i| hero_face(i, parts));
+        let role = faces.next()?;
+        if faces.next().is_some() || group[role].is_some() {
+            return None;
+        }
+        group[role] = Some(Slot {
+            header: vanguard::Header::bind(px, c),
+            ..Slot::bind(px, c)
+        });
+    }
+    Some([group[0]?, group[1]?, group[2]?, group[3]?])
+}
+
 impl Deck {
     pub(super) fn read(px: &[u8], r: &strategy::ruler::Ruler, lead: Card, allow: u8) -> Self {
         let pitch = (usize::from(r.step_tenths) + 5) / 10;
@@ -510,6 +649,31 @@ impl Deck {
             if center > pitch && center + pitch < W {
                 slots.push(cell(center, pitch))
             }
+        }
+        if let Some([front, escort, cleanup]) = wide_troops(px, r) {
+            if front.x.abs_diff(lead.x) > 5 || allow & 15 != 15 {
+                return Self::default();
+            }
+            let mut candidates = slots
+                .iter()
+                .filter(|s| s.x > front.x + 6 * pitch && kind(px, **s, Boost));
+            let boost = candidates
+                .next()
+                .copied()
+                .filter(|_| candidates.next().is_none());
+            let mut deck = Self {
+                air: Some(Slot::bind(px, front)),
+                extra: [
+                    Some(Slot::bind(px, escort)),
+                    Some(Slot::bind(px, cleanup)),
+                    boost.map(|b| Slot::bind(px, b)),
+                    None,
+                ],
+                heroes: boost.and_then(|_| wide_heroes(px, &slots, front, pitch)),
+                wide: true,
+            };
+            deck.bind_unique_keys(px, &slots);
+            return deck;
         }
         let Some(c) = slots
             .iter()
@@ -568,7 +732,8 @@ impl Deck {
             .chain(self.extra.iter_mut().flatten())
             .chain(self.heroes.iter_mut().flatten())
         {
-            if labels[usize::from(slot.key)] != slot.origin.x {
+            if labels[usize::from(slot.key)].abs_diff(slot.origin.x) > if self.wide { 2 } else { 0 }
+            {
                 slot.key = 0;
             }
         }
@@ -593,7 +758,12 @@ impl Deck {
                 *slot = None
             }
         }
-        if self.flags() != 31
+        if self.wide != previous.wide
+            || (if self.wide {
+                self.flags() != 15
+            } else {
+                self.flags() != 31
+            })
             || !self
                 .heroes
                 .zip(previous.heroes)
@@ -612,6 +782,9 @@ impl Deck {
     }
     pub(super) fn lead_shortcut(&self, px: &[u8]) -> u8 {
         self.air.map_or(0, |s| s.shortcut(px))
+    }
+    pub(super) fn wide_line(&self) -> bool {
+        self.wide && self.flags() == 15
     }
     pub(super) fn has_heroes(&self) -> bool {
         self.heroes.is_some()
