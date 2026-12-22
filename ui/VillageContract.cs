@@ -132,6 +132,7 @@ internal sealed class VillageContract
                 30 when scannedSites > 0 => $"Found {scannedSites} entries. Waiting for the same field and army across scans.",
                 30 => "No clear entry outside the red boundary. Zoom out to show the edges, then use Fight here.",
                 31 => "Cannot read the main troop count. Keep the full troop bar in view and retry Fight here.",
+                32 when armyFirst && spent == stock => "Hero readback stopped. Control released without retrying the order.",
                 32 => "The stack selection was not visible. No further input sent.",
                 33 => spent > 0 ? $"Last confirmed count {stock - spent} of {stock}. The next drop was unclear. Control released." :
                     "Could not confirm a drop after deployment. Control released without repeating the order.",
@@ -539,6 +540,17 @@ internal sealed class VillageContract
             case "reinforced" when air == 0 && spent > 0 && !watching && Args(24) && v[0] > support:
                 support = v[0];
                 return Event($"Support cards changed  ·  {support}");
+            case "monitor" when request != null && ready && !watching && airLine && armyFirst &&
+                    LineSupport && damage >= 0 && Args(32, 4) && v[0] == 32 && v[1] > 0:
+                watching = true;
+                string cause = v[1] switch
+                {
+                    1 => "Capture gap",
+                    2 => "Stale hero frame",
+                    4 => "Field changed",
+                    _ => "Hero readback stopped"
+                };
+                return Event($"{cause} · Input off · Watching for the result");
             case "monitor" when request != null && ready && !watching && revised && spent == stock &&
                     !assessed && changes == 0 && damage >= 0 && (air & 7) == 7 &&
                     Args(34) && v[0] == 34:

@@ -4105,7 +4105,7 @@ function Send-Reinforcements([int]$available) {
     $available--
     $last=$selected.card
     $hits=0
-    $stop=$false
+    $holdPower=$false
     for($i=0;$i -lt 12;$i++){
        if($cancel.WaitOne(85)){Check-Stop}
        $v=Read-Vanguard $lane $false $rank
@@ -4113,7 +4113,7 @@ function Send-Reinforcements([int]$available) {
        if($v.at-$selected.card.at -gt 1700){break}
        if($v.at-$last.at -gt 450){$hits=0}
        $last=$v
-       if($v.state -eq 4 -or (!$battle.armyLane -and ($v.alert -or $v.advice -eq 1))){$stop=$true}
+       if($v.state -eq 4 -or (!$battle.armyLane -and ($v.alert -or $v.advice -eq 1))){$holdPower=$true}
        if($v.state -notin 3,4 -or [Math]::Abs($v.x-$selected.card.x) -gt 5){$hits=0;continue}
        $hits++
        if($hits -ge 3){break}
@@ -4124,14 +4124,14 @@ function Send-Reinforcements([int]$available) {
        if($army){continue}
        break
     }
-    if(!$stop -and $last.state -eq 3){
+    if(!$holdPower -and $last.state -eq 3){
        if($army){
           $battle.armyCards[$rank]=$last
           $battle.heroGuard=$last
        }else{$battle.members+=@($last)}
     }
     Emit "hero $number 1 $code"
-    if($stop -and !$army){break}
+    if($holdPower -and !$army){break}
  }
 }
 # Read the entire bound strip once. Only a card with an independently
@@ -4366,12 +4366,14 @@ function Send-FrontSupport($decision) {
 # A broken input anchor never recovers authorization. Only a completed
 # reserve with an unbroken HUD and part of the original field still in
 # view may switch to score observation before another support order.
-function Test-ScoreContinuity {
+function Test-ScoreContinuity([switch]$AfterLine) {
+ if($AfterLine -and (!$battle.line -or !$battle.liveLine -or !$battle.armyLane -or
+    !$battle.closed[12] -or $battle.plan.reserve -ne 0)){return $false}
  if(!$battle.sealed -or $battle.confirmed -ne 0 -or $battle.left -ne 0 -or
-    $battle.stock -lt 8 -or $battle.plan.reserve -lt 1 -or $battle.damage -lt 0 -or
+    $battle.stock -lt 8 -or (!$AfterLine -and $battle.plan.reserve -lt 1) -or $battle.damage -lt 0 -or
     ($battle.plan.deck -band 7) -ne 7 -or $env:REFLEX_GAME_X_FLIGHT -cne '1'){return $false}
  for($frame=0;$frame -lt 2;$frame++){
-    if($frame){
+    if($frame -or $AfterLine){
        $previous=$report.seq
        New-Observation
        if($report.seq -le $previous){return $false}
@@ -4467,7 +4469,23 @@ function Send-AirColumn {
        Emit "push $($battle.armyLane) 0 $formation"
        Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())
     }elseif($heroes){Send-FrontSupport $decision}elseif(!$battle.line){Use-Support 11 $null 1}
-    if($battle.heroGuard -or $null -ne $battle.armyCards){Send-Reinforcements ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
+    if($battle.heroGuard -or $null -ne $battle.armyCards){
+       try{Send-Reinforcements ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}
+       catch {
+          # The lead is already spent. An unreadable follow-up must not
+          # replay a hero or silently strand the last damage reading.
+          if(!$battle.liveLine -or !$battle.armyLane -or $phase.state -notin 32,34){throw}
+          [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
+          $cause=if($phase.state -eq 34){4}
+             elseif($_.Exception.Message -ceq 'Capture stalled'){1}
+             elseif($_.Exception.Message -ceq 'Stale reinforcement'){2}
+             else{3}
+          if(!(Test-ScoreContinuity -AfterLine)){throw}
+          $battle.sealed=$false
+          $battle.lineStop=$cause
+          return
+       }
+    }
     if($battle.line){
        # Keep all portrait turns together. The timing choice now places
        # the boost on either side of the supporting pair.
@@ -4590,7 +4608,8 @@ function Read-PrivateResult {
 function Wait-PrivateOutcome {
  [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
  if($battle.confirmed -eq $battle.stock){$phase.state=33;throw 'No numeric readback'}
- if($battle.scoreOnly){Emit 'monitor 34'}else{Emit 'monitor'}
+ if($battle.lineStop){Emit ('monitor 32 '+$battle.lineStop)}
+ elseif($battle.scoreOnly){Emit 'monitor 34'}else{Emit 'monitor'}
  $pulse=0;$nextPulse=$battle.clock.ElapsedMilliseconds+4000
  $miss=0;$confirmed=0;$last=-1
  while($battle.clock.ElapsedMilliseconds -lt 227000){

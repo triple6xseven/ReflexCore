@@ -69,6 +69,55 @@ fn corroborated(
     })
 }
 
+// Sample only the floor inside an already clear disk. Keep boundary pixels,
+// clearance and line-of-sight at native resolution in both passes.
+fn floor_score<const DIAGONALS: bool>(px: &[u8], u: usize, v: usize) -> (usize, bool) {
+    let smooth = |x: usize, y: usize| {
+        let p = (x + y * DIM) * 4;
+        let row = DIM * 4;
+        std::array::from_fn::<u8, 3, _>(|k| {
+            let at = p + k;
+            let cross = [at, at - 4, at + 4, at - row, at + row]
+                .map(|i| u16::from(px[i]))
+                .into_iter()
+                .sum::<u16>();
+            if DIAGONALS {
+                let corners = [at - row - 4, at - row + 4, at + row - 4, at + row + 4]
+                    .map(|i| u16::from(px[i]))
+                    .into_iter()
+                    .sum::<u16>();
+                ((cross + corners + 4) / 9) as u8
+            } else {
+                ((cross + 2) / 5) as u8
+            }
+        })
+    };
+    let variation = |a: [u8; 3], b: [u8; 3]| {
+        a.into_iter()
+            .zip(b)
+            .map(|(x, y)| u16::from(x.abs_diff(y)))
+            .sum::<u16>()
+    };
+    let center = smooth(u, v);
+    let mut total = 0;
+    let mut good = 0;
+    let mut sharp = false;
+    for j in v - 12..=v + 12 {
+        for i in u - 12..=u + 12 {
+            if i.abs_diff(u).pow(2) + j.abs_diff(v).pow(2) > 144 {
+                continue;
+            }
+            let c = smooth(i, j);
+            let slope = variation(c, smooth(i + 1, j)).max(variation(c, smooth(i, j + 1)));
+            let span = variation(c, center);
+            good += usize::from(slope < 55 && span < 108);
+            sharp |= slope >= 95 || span >= 140;
+            total += 1;
+        }
+    }
+    (good * 100 / total, sharp)
+}
+
 pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3]>, usize, usize) {
     map.fill(0);
     if px.len() != 4 * 960 * 540 {
@@ -191,30 +240,8 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
         return (vec![], perimeter, edges, vertical);
     }
     let mut ranked = Vec::new();
-    // A proposed endpoint needs uniform traversable-looking ground, inferred
-    // locally rather than from its color. Unknown terrain is never proof.
-    let color = |x: usize, y: usize| {
-        let a = (x + y * DIM) * 4;
-        [px[a], px[a + 1], px[a + 2]]
-    };
-    // Reject structure at the scale of a deployment patch, not isolated
-    // high-frequency flecks in the grass. Keep the red mask at full resolution.
-    let smooth = |x: usize, y: usize| {
-        let mut sum = [0u16; 3];
-        for (u, v) in [(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
-            let p = color(u, v);
-            for k in 0..3 {
-                sum[k] += u16::from(p[k]);
-            }
-        }
-        sum.map(|v| ((v + 2) / 5) as u8)
-    };
-    let variation = |a: [u8; 3], b: [u8; 3]| {
-        a.into_iter()
-            .zip(b)
-            .map(|(x, y)| u16::from(x.abs_diff(y)))
-            .sum::<u16>()
-    };
+    let mut tiled = Vec::new();
+    let strong_sides = votes.iter().filter(|n| **n >= 48).count() >= 2;
     for Rim { x, y, dir } in outer {
         let (dx, dy) = [(-1_i32, 0), (1, 0), (0, -1), (0, 1)][dir];
         // Red should be a narrow line. A broad band is scenery or an object.
@@ -245,8 +272,6 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
                 continue;
             }
             let mut margin = usize::MAX;
-            let mut good = 0;
-            let mut total = 0;
             let mut safe = true;
             'pad: for j in v - 19..=v + 19 {
                 for i in u - 19..=u + 19 {
@@ -258,17 +283,17 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
                             break 'pad;
                         }
                     }
-                    if d2 <= 12 * 12 {
-                        let c = smooth(i, j);
-                        good += (variation(c, smooth(i + 1, j)) < 55
-                            && variation(c, smooth(i, j + 1)) < 55
-                            && variation(c, smooth(u, v)) < 108)
-                            as usize;
-                        total += 1;
-                    }
                 }
             }
-            if !safe || good * 100 < total * 95 {
+            if !safe {
+                continue;
+            }
+            let (score, sharp) = floor_score::<false>(px, u, v);
+            let seam = score < 95;
+            // A thin tile seam can produce moderate gradients under a cross
+            // kernel. Recheck only near misses with two well-supported sides.
+            // Never smooth over a strong edge or displace a primary approach.
+            if seam && (!ranked.is_empty() || !strong_sides || sharp || score < 90) {
                 continue;
             }
             // Line-of-sight to the *outer* frame on a 9px ray bundle. Reject
@@ -287,19 +312,33 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
             }) {
                 continue;
             }
-            let score = good * 100 / total;
+            let score = if seam {
+                let (filtered, _) = floor_score::<true>(px, u, v);
+                if filtered < 95 {
+                    continue;
+                }
+                filtered
+            } else {
+                score
+            };
             let clearance = if margin == usize::MAX {
                 20
             } else {
                 (margin as f64).sqrt() as usize
             }
             .min(20);
-            ranked.push((
+            let candidates = if seam { &mut tiled } else { &mut ranked };
+            candidates.push((
                 score + clearance - (advance as usize - 36) / 4,
                 [u, v, x, y, score, clearance.min(edge_pad as usize)],
             ));
-            break;
+            if !seam {
+                break;
+            }
         }
+    }
+    if ranked.is_empty() {
+        ranked = tiled;
     }
     ranked.sort_unstable_by(|a, b| b.cmp(a));
     let mut accepted: Vec<Site> = Vec::new();

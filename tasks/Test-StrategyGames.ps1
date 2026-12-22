@@ -636,12 +636,13 @@ $kind=$state.GetField('Kind',$instance).FieldType
 $save=$state.GetMethod('Save',$instance)
 $load=$state.GetMethod('Load',$static)
 $path=[IO.Path]::Combine($root,'practice-results.v1')
+$vp=[IO.Path]::Combine($root,'private-villages.v2')
+$legacy=[IO.Path]::ChangeExtension($vp,'v1')
 $attemptPath=[IO.Path]::Combine($root,'practice-attempts.v1')
 $policyPath=[IO.Path]::Combine($root,'policy.v1')
 [void][IO.Directory]::CreateDirectory($root)
 try{
     $vm=$asm.GetType('ReflexCore.Studio.VillageRecord',$true)
-    $vp=[IO.Path]::Combine($root,'private-villages.v2')
     $vr=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $vc=New-Request Random
     $contract.GetProperty('NativeOnly',$instance).SetValue($vc,$true)
@@ -662,7 +663,6 @@ try{
         throw 'Final result and first rise after the confirmed reserve must remain separate.'
     }
     # An installed rollback can still read its own untouched RV1 history.
-    $legacy=[IO.Path]::ChangeExtension($vp,'v1')
     $prior=[IO.File]::ReadAllText($vp).Replace('RV2 ','RV1 ')
     [IO.File]::WriteAllText($legacy,$prior)
     [IO.File]::Delete($vp)
@@ -681,6 +681,14 @@ try{
     foreach($bad in 'aid 1 7','aid 3 6','aid 2 6'){Assert-Rejection {Send-Receipt $wide $bad}}
     Send-Receipt $wide 'aid 1 6'|Out-Null
     Assert-Rejection {Send-Receipt $wide 'aid 1 1'}
+    Assert-Rejection {Send-Receipt $wide 'monitor 32 1'}
+    Send-Receipt $wide 'meter 4'|Out-Null
+    foreach($bad in 'monitor 32 0','monitor 32 5','monitor 31 1'){Assert-Rejection {Send-Receipt $wide $bad}}
+    $gap=Send-Receipt $wide 'monitor 32 3'
+    if($event.GetField('Text',$instance).GetValue($gap) -notmatch 'Input off'){throw 'Missing score-only status'}
+    foreach($bad in 'aid 3 1','hero 2 1 0','monitor'){Assert-Rejection {Send-Receipt $wide $bad}}
+    Send-Receipt $wide 'meter 31'|Out-Null
+    Send-Receipt $wide 'villageScore 0 33'|Out-Null
     # A full line reports its spread live and keeps the mode picker first.
     $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $front=New-Request Random
@@ -1437,6 +1445,8 @@ try{
     } finally { if([IO.File]::Exists($clipPath)){[IO.File]::Delete($clipPath)} }
     if([IO.File]::ReadAllText($path) -cne 'interrupted'){throw 'Attempt storage touched original scores.'}
 }finally{
+    if([IO.File]::Exists($legacy)){[IO.File]::Delete($legacy)}
+    if([IO.File]::Exists($vp)){[IO.File]::Delete($vp)}
     if([IO.File]::Exists($attemptPath)){[IO.File]::Delete($attemptPath)}
     if([IO.File]::Exists($policyPath)){[IO.File]::Delete($policyPath)}
     if([IO.File]::Exists($path)){[IO.File]::Delete($path)}

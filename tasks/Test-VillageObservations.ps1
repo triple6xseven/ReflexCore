@@ -1199,7 +1199,7 @@ try {
             $saved=@($env:REFLEX_GAME_X_FORMATION,$env:REFLEX_GAME_X_ABILITY,$env:REFLEX_GAME_X_TACTICS,$env:REFLEX_GAME_X_VANGUARD)
             try {
                 $env:REFLEX_GAME_X_FORMATION=$env:REFLEX_GAME_X_ABILITY=$env:REFLEX_GAME_X_TACTICS=$env:REFLEX_GAME_X_VANGUARD='1'
-                . ([scriptblock]::Create((Section 'function Send-AirColumn' 'function Follow-Reserve').Replace('[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','24')))
+                . ([scriptblock]::Create((Section 'function Send-AirColumn' 'function Follow-Reserve').Replace('[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','24').Replace('[ReflexCore.SharedControl.OraclePointer]::DisarmPointer()','$report.stops++')))
                 function Read-PushWindow {throw 'Waited for movement'}
                 function Observe-VillageDamage {}
                 function New-Observation {$report.seq++}
@@ -1321,6 +1321,37 @@ try {
                     $drops[16]=@(610,341)
                     try{Test-AirLine $battle.plan 17;throw 'Accepted a detached handoff'}
                     catch{if($_.Exception.Message -cne 'Missing center handoff'){throw}}
+                }
+                # A spent wide line may still read its final score. Losing
+                # the peer, a fresh observation or the field must stop it.
+                & {
+                    $priorFlight=$env:REFLEX_GAME_X_FLIGHT
+                    try{
+                        $env:REFLEX_GAME_X_FLIGHT='1'
+                        function Send-Lead {$battle.confirmed=$battle.left=0}
+                        function Send-Vanguard {$battle.closed[12]=$true;$battle.armyCards=@($null,$null,$null,$null)}
+                        function Send-Reinforcements {
+                            $phase.state=if($reason -eq 'cancel'){5}else{32}
+                            throw 'Capture stalled'
+                        }
+                        function Use-Support {throw 'Sent after score-only handoff'}
+                        function New-Observation {if($reason -ne 'stale'){$report.seq++}}
+                        function Confirm-FieldHud {return $reason -ne 'lost'}
+                        foreach($reason in 'cancel','stale','lost','watch'){
+                            $phase=@{state=0}
+                            $battle=@{sealed=$true;line=$true;stock=8;left=8;confirmed=8;damage=4;anchor=$anchor;generation=3
+                                plan=@{plan=@(,@(639,283,8));choice=@(0,0,0);heroes=$true;deck=15;reserve=0;widths=@(3,2)}}
+                            $report=@{generation=3;seq=10;snapshot=$anchor;stops=0;receipts=@()}
+                            try{Send-AirColumn}
+                            catch {
+                                if($reason -eq 'watch' -or $_.Exception.Message -cne 'Capture stalled' -or
+                                    $report.stops -ne [int]($reason -ne 'cancel') -or $battle.lineStop){throw}
+                                continue
+                            }
+                            if($reason -ne 'watch' -or $report.stops -ne 1 -or $report.seq -ne 12 -or
+                                $battle.sealed -or $battle.lineStop -ne 1){throw "Wrong score handoff $reason"}
+                        }
+                    }finally{$env:REFLEX_GAME_X_FLIGHT=$priorFlight}
                 }
             } finally {
                 $env:REFLEX_GAME_X_FORMATION,$env:REFLEX_GAME_X_ABILITY,$env:REFLEX_GAME_X_TACTICS,$env:REFLEX_GAME_X_VANGUARD=$saved

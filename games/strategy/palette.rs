@@ -50,6 +50,45 @@ fn one_outline_across_background_colors() {
         }
     }
 }
+
+#[test]
+fn thin_floor_seams_are_a_last_resort_and_never_erase_a_strong_edge() {
+    let floor = [180; 3];
+    let scan = |contrast: u8, right_only: bool| {
+        let mut image = diamond(floor, false);
+        for y in 0..H {
+            for x in 0..W {
+                if (right_only && x < 480) || (x + y) % 25 != 0 {
+                    continue;
+                }
+                // Outside the contour only. Keep the red strokes unchanged.
+                if 3 * x.abs_diff(480) + 4 * y.abs_diff(235) > 680 {
+                    let p = 4 * (y * W + x);
+                    image[p..p + 3].fill(180 - contrast);
+                }
+            }
+        }
+        let mut mask = [0; 16];
+        let (sites, slices, rows, columns) = entries(&image, &mut mask);
+        (sites, (mask, slices, rows, columns))
+    };
+    let (baseline, rim) = scan(0, false);
+    assert!(!baseline.is_empty());
+    let (seams, outline) = scan(60, false);
+    assert_eq!(outline, rim);
+    assert!(!seams.is_empty());
+    for [x, y, _, _, score, ..] in seams {
+        assert!(score >= 95);
+        assert!(3 * x.abs_diff(480) + 4 * y.abs_diff(235) >= 670 + 5 * 20);
+    }
+    let (mixed, _) = scan(60, true);
+    assert!(!mixed.is_empty());
+    assert!(mixed.iter().all(|p| p[0] < 480));
+    let (blocked, outline) = scan(86, false);
+    assert_eq!(outline, rim);
+    assert!(blocked.is_empty());
+}
+
 #[test]
 fn dense_rim_finishes_all_group_counts_before_the_split_limit() {
     let image = diamond([60, 139, 112], false);
