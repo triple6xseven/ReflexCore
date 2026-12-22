@@ -158,7 +158,7 @@ fn same_face(px: &[u8], slot: &Slot, face: &Thumb, found: usize, lead: bool) -> 
     }
     let c = slot.origin;
     let top = c.bottom - c.width * 5 / 4;
-    let Some(rim) = raised_rim(px, c, slot.header.start(px, c), top) else {
+    let Some(rim) = raised_rim(px, c, slot.header.start(px, c), top, slot.header.divider) else {
         return false;
     };
     // Match the bound interior over the measured vertical travel. A
@@ -276,21 +276,39 @@ impl Header {
 // Fit the selection frame to the live card, independently of its color.
 // Both the top and the side must move together. A line in the terrain or
 // a flash in a different slot cannot register this portrait.
-fn raised_rim(px: &[u8], c: Card, first: usize, top: usize) -> Option<usize> {
-    if first <= top.saturating_sub(9) || !(32..=52).contains(&c.width) {
+fn raised_rim(px: &[u8], c: Card, first: usize, top: usize, registered: usize) -> Option<usize> {
+    if !(32..=52).contains(&c.width) {
         return None;
     }
-    let white = |x, y| pixel(px, x, y).into_iter().all(|v| v > 198);
+    let white = |x, y, limit| pixel(px, x, y).into_iter().all(|v| v > limit);
     let half = c.width / 3;
-    let mut rows = (first + 1..=top).filter(|&y| (c.x - half..=c.x + half).all(|x| white(x, y)));
+    let mut rows =
+        (first + 1..=top).filter(|&y| (c.x - half..=c.x + half).all(|x| white(x, y, 198)));
     let rim = rows.next()?;
     if rows.next().is_some() || !(1..=7).contains(&(top - rim)) {
         return None;
     }
     let right = c.x + c.width / 2;
-    (right - 3..=right + 3)
-        .any(|x| (rim + 3..=rim + 17).filter(|&y| white(x, y)).count() >= 12)
-        .then_some(rim)
+    let wall = |edge: usize, radius: usize, limit, required| {
+        (edge - radius..=edge + radius)
+            .any(|x| (rim + 3..=rim + 17).filter(|&y| white(x, y, limit)).count() >= required)
+    };
+    if first > top.saturating_sub(9) && wall(right, 3, 198, 12) {
+        return Some(rim);
+    }
+    // Equipment icons can cover part of the divider. Keep the entire
+    // exposed band under scrutiny. Only register the inside artwork if the
+    // original divider, the bright top and both antialiased sides survive.
+    if registered == 0
+        || registered >= rim
+        || selection(px, c) < 90
+        || !wall(right, 4, 170, 14)
+        || !wall(c.x - c.width / 2, 4, 170, 7)
+    {
+        return None;
+    }
+    let mut borders = (top - 8..=top - 3).filter(|&y| super::divider_at(px, y, 23));
+    (borders.next() == Some(registered) && borders.next().is_none()).then_some(rim)
 }
 
 // Status ink outside the frame is never painted artwork. Inside the frame
@@ -300,7 +318,7 @@ fn partial_strip(px: &[u8], c: Card, header: Header) -> bool {
     let top = c.bottom - c.width * 5 / 4;
     let first = header.start(px, c);
     let half = c.width * 3 / 8;
-    let rim = raised_rim(px, c, first, top);
+    let rim = raised_rim(px, c, first, top, header.divider);
     (first..=top + 2).any(|y| {
         let mut run = 0;
         (c.x - half..=c.x + half).any(|x| {
@@ -1106,6 +1124,63 @@ mod tests {
             paint(&mut px, y, 398, 32, green);
         }
         assert!(health_strip(&px, c));
+    }
+
+    #[test]
+    fn raised_equipment_keeps_the_full_outer_health_veto() {
+        let c = super::super::cell(502, 44);
+        let mut px = vec![0; super::super::super::BYTES];
+        let paint = |p: &mut [u8], y: usize, x: usize, n: usize, rgb: [u8; 3]| {
+            for u in x..x + n {
+                let i = (y * W + u) * 4;
+                p[i..i + 3].copy_from_slice(&rgb)
+            }
+        };
+        let red = [32, 51, 221];
+        paint(&mut px, 478, 0, W, [150; 3]);
+        let mut before = px.clone();
+        for (dy, (x, n)) in [(497, 9), (497, 9), (501, 7), (502, 7), (503, 7), (505, 7)]
+            .into_iter()
+            .enumerate()
+        {
+            paint(&mut before, 484 + dy, x, n, red);
+        }
+        let header = Header::bind(&before, c);
+        assert!(!partial_strip(&before, c, header));
+        // One segment has 25 of 40 visible divider samples, below
+        // either normal detector. The selected card keeps its outline.
+        paint(&mut px, 478, 0, 60, [0; 3]);
+        paint(&mut px, 480, 489, 27, [245; 3]);
+        for y in 483..498 {
+            paint(&mut px, y, 523, 1, [181; 3]);
+        }
+        for y in 483..491 {
+            paint(&mut px, y, 481, 1, [181; 3]);
+        }
+        for (dy, (x, n)) in [(496, 10), (500, 8), (501, 8), (502, 8), (502, 8), (505, 7)]
+            .into_iter()
+            .enumerate()
+        {
+            paint(&mut px, 481 + dy, x, n, red);
+        }
+        assert_eq!(header.start(&px, c), 475);
+        assert!(!partial_strip(&px, c, header));
+        for (y, x, n, color) in [
+            (478, 0, 160, [0; 3]),
+            (476, 499, 5, red),
+            (479, 500, 5, [30, 210, 58]),
+            (481, 496, 6, [30, 210, 58]),
+            (480, 499, 1, [0; 3]),
+            (484, 488, 6, red),
+        ] {
+            let mut changed = px.clone();
+            paint(&mut changed, y, x, n, color);
+            assert!(partial_strip(&changed, c, header), "{y} {x}");
+        }
+        for y in 483..491 {
+            paint(&mut px, y, 481, 1, [0; 3]);
+        }
+        assert!(partial_strip(&px, c, header));
     }
 
     #[test]

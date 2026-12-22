@@ -173,6 +173,23 @@ foreach($part in 'hero 1 1 81','hero 4 2 82','hero 3 1 69','aid 4 1','aid 2 0 0 
 }
 foreach($bad in 'guard 1 4 35 23','guard 1 4 35 23 2','guard 1 4 35 23 4'){Assert-Rejection {Send-Receipt $gaps $bad}}
 foreach($part in 'guard 1 4 35 23 3','guard 1 5 3','guard 1 1'){Send-Receipt $gaps $part|Out-Null}
+# An isolated hold on the lead cannot grant a follow-up or a power for it.
+foreach($reason in 12,13,14,15,16){
+    $held=New-VillageRequest
+    foreach($y in 0..15){Send-Receipt $held "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+    foreach($part in 'flight 31 0 0 0','deployed 17 0','push 1 0 4',"vanguard 1 $reason 1"){
+        Send-Receipt $held $part|Out-Null
+    }
+    foreach($bad in 'follow 1 1 0','guard 1 0','vanguard 1 0','hero 4 1 82'){
+        Assert-Rejection {Send-Receipt $held $bad}
+    }
+    if ($reason -in 12,16) {Assert-Rejection {Send-Receipt $held 'hero 1 1 0'}; continue}
+    foreach($part in 'hero 1 1 0','hero 4 2 82','hero 3 2 0','aid 4 1','aid 2 0 0 0 7 7','guard 1 0'){
+        Send-Receipt $held $part|Out-Null
+    }
+    Assert-Rejection {Send-Receipt $held 'guard 1 4 33 22 2'}
+    Send-Receipt $held 'guard 1 4 33 22 1'|Out-Null
+}
 # Skip one uncertain slot without losing the next measured portrait.
 $isolated=New-VillageRequest
 foreach($y in 0..15){Send-Receipt $isolated "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}

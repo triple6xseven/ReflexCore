@@ -454,9 +454,12 @@ fn hero_cells(rails: &[u16], cleanup: Card, boost: Card, pitch: usize) -> Option
         }
         *tail.next()? = usize::from(pair[1]);
     }
-    tail.next()
-        .is_none()
-        .then(|| std::array::from_fn(|i| cell((edges[i] + edges[i + 1]) / 2, pitch)))
+    // Measure the four portraits together. A noisy troop or spell pitch
+    // must not move their health band. Use the same inner half-width on
+    // both sides and stay within the calibrated hero scale.
+    let local_pitch = (last - first) / 8 * 2;
+    (tail.next().is_none() && (40..=48).contains(&local_pitch) && local_pitch.abs_diff(pitch) <= 2)
+        .then(|| std::array::from_fn(|i| cell((edges[i] + edges[i + 1]) / 2, local_pitch)))
 }
 
 fn hero_strip(px: &[u8], rails: &[u16], deck: &Deck, pitch: usize) -> Option<[Slot; 4]> {
@@ -1301,6 +1304,21 @@ mod tests {
         let centers = |r: &[u16]| hero_cells(r, c, b, 44).map(|cards| cards.map(|a| a.x));
         let expected = Some([303, 347, 391, 435]);
         assert_eq!(centers(&rails), expected);
+        // Same four portraits, one obscured inside rail, two different
+        // estimates from the full army bar. The header must not shift.
+        for pitch in [44, 46] {
+            let cards = hero_cells(
+                &[293, 345, 436, 479, 525],
+                cell(269, pitch),
+                cell(549, pitch),
+                pitch,
+            )
+            .unwrap();
+            assert_eq!(
+                cards.map(|c| (c.x, c.width)),
+                [(367, 40), (413, 40), (457, 40), (502, 40)]
+            );
+        }
         for i in 0..rails.len() {
             let mut shortened = rails.to_vec();
             shortened.remove(i);
