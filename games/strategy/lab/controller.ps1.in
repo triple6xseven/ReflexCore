@@ -2841,8 +2841,35 @@ function Test-EntryReview($study,$reading,[long]$now) {
     Emit "survey $agree $n"
     $study.note=$now
  }
+ if($reading.drops.Count){
+    # A full line must agree on both ends as well as the main entry.
+    # Spend more of the fresh-field budget on a thin or incomplete front.
+    return $age -ge 9600 -or ($age -ge 6400 -and $n -ge 4 -and $agree*2 -gt $n -and
+       $reading.heroes -and $reading.widths[0] -gt 1)
+ }
  return $age -ge 4600 -or ($age -ge 2400 -and $n -ge 3 -and $agree*2 -gt $n -and
     ($reading.deck -ne 31 -or $reading.heroes))
+}
+function Test-AirLine($view,[int]$stock) {
+ if(!$view.drops.Count){return $false}
+ if($stock -ne 17 -or $view.deck -ne 31 -or $view.reserve -ne 0 -or $view.drops.Count -ne $stock -or
+    $view.widths.Count -ne 2 -or $view.widths[0] -lt $view.plan.Count -or $view.widths[0] -gt 9 -or
+    $view.widths[1] -lt 0 -or $view.widths[1] -gt $view.widths[0]){throw 'Wrong air formation'}
+ $seen=@{}
+ foreach($p in $view.drops){
+    if($p -isnot [array] -or $p.Count -ne 2 -or
+       ($p[0] -isnot [int] -and $p[0] -isnot [long]) -or ($p[1] -isnot [int] -and $p[1] -isnot [long]) -or
+       $p[0] -lt 195 -or $p[0] -gt 765 -or $p[1] -lt 58 -or $p[1] -gt 422){throw 'Invalid line point'}
+    $seen[($p -join ',')]=$true
+ }
+ $last=$view.drops[-1]
+ if($seen.Count -ne $view.widths[0] -or $last[0] -ne $view.plan[0][0] -or $last[1] -ne $view.plan[0][1]){
+    throw 'Missing center handoff'
+ }
+ foreach($lane in $view.plan){
+    if(!$seen[($lane[0..1] -join ',')]){throw 'Missing air lane'}
+ }
+ return $true
 }
 function Read-NewVillage {
  $clock=$battle.clock
@@ -2921,6 +2948,7 @@ function Read-NewVillage {
      $units+=$entry[2]
    }
    if($units+$view.reserve -ne $battle.stock){throw 'Unbalanced split'}
+   $battle.line=Test-AirLine $view $battle.stock
    $battle.plan=$view
    $battle.left=$battle.stock
    $battle.confirmed=$battle.stock
@@ -3003,6 +3031,10 @@ function Send-Formation($entry,[int]$count,[switch]$Reserve) {
    $previous=$report.snapshot.Clone()
    $sent=$report.seq
    $expected=$battle.left-1
+   if($battle.line){
+      if($Reserve -or $battle.stock -ne 17 -or $battle.left -lt 1 -or $battle.left -gt 17){throw 'Unbound line'}
+      $entry=$battle.plan.drops[$battle.stock-$battle.left]
+   }
    Send-PrivateChoice $entry[0] $entry[1] $false
    if($Reserve -and !$n){$battle.reserveStart=@{damage=$battle.damage;seq=$sent;at=$battle.clock.ElapsedMilliseconds}}
    $hits=0;$unread=0
@@ -3349,13 +3381,17 @@ function Assert-Health([int]$stance,$hp) {
        ($hp[2] -and 4*$hp[1] -gt 3*$hp[0])){throw 'Inconsistent health sample'}
 }
 
+function Get-HeroNumber([int]$rank) {
+ if($battle.line){return @(4,2,1,3)[$rank]}
+ return @(2,1,4,3)[$rank]
+}
 function Read-Vanguard([int]$lane,[bool]$reconsider=$false,[int]$rank=0) {
  New-Observation
  Check-PrivateField
  if($rank -lt 0 -or $rank -gt 3){throw 'Invalid hero rank'}
  $step=if($rank){19+$rank}else{12}
  $reading=Read-Survey $step
- if($rank -and ($reading.hero -ne @(2,1,4,3)[$rank] -or $reading.alert -isnot [bool])){
+ if(($rank -or $battle.line) -and ($reading.hero -ne (Get-HeroNumber $rank) -or $reading.alert -isnot [bool])){
     throw 'Wrong formation card'
  }
  $at=$battle.clock.ElapsedMilliseconds
@@ -3626,7 +3662,7 @@ function Send-Reinforcements([int]$available) {
     $step=19+$rank
     if($battle.closed.ContainsKey($step)){throw 'Repeated reinforcement'}
     $battle.closed[$step]=$true
-    $number=@(2,1,4,3)[$rank]
+    $number=Get-HeroNumber $rank
     Confirm-Private
     Check-Peer
     $ready=Get-VanguardWindow $lane $null $false $rank
@@ -3699,7 +3735,7 @@ function Read-GuardFrame($members) {
     $b=$reading.bars[$rank]
     if($b -isnot [array] -or $b.Count -ne 7){throw 'Missing health row'}
     foreach($n in $b){if($n -isnot [int] -and $n -isnot [long]){throw 'Invalid health row'}}
-    if($b[0] -ne @(2,1,4,3)[$rank] -or $b[1] -notin 0,3,4){throw 'Wrong hero binding'}
+    if($b[0] -ne (Get-HeroNumber $rank) -or $b[1] -notin 0,3,4){throw 'Wrong hero binding'}
     if(!$b[1]){
        if($b[2] -or $b[3]){throw 'Unconfirmed portrait'}
     }elseif($b[2] -lt 20 -or $b[2] -gt 940 -or $b[3] -lt 464 -or $b[3] -ge 528){throw 'Invalid portrait'}
@@ -3804,7 +3840,7 @@ function Watch-Ability([int]$available) {
  }
  if($pending -ge 0){
     if($members.Count -eq 1){Emit "guard $lane 6";return}
-    Emit ('guard '+$lane+' 6 '+@(2,1,4,3)[$pending])
+    Emit ('guard '+$lane+' 6 '+(Get-HeroNumber $pending))
     $reason=2
  }elseif(!$samples -and $reason -eq 1){$reason=2}
  Emit "guard $lane $reason"
@@ -3864,6 +3900,13 @@ function Send-Vanguard($decision,[int]$available,$probe=$null) {
        if($entry.Count -ne 3){throw 'Missing alternate entry'}
     }
     $code=Read-CardKey $ready.card
+    # The mode picker is never a pointer fallback. Losing its legend
+    # leaves the other three cards independent.
+    if($battle.line -and !$code){
+       $battle.armyCards=@($null,$null,$null,$null)
+       Report-Vanguard $lane 11 $decision.lane
+       return
+    }
     Send-PrivateChoice $ready.card.x $ready.card.y $true $code
     $selected=Get-VanguardWindow $lane $ready.card
     $hold=$selected.reason
@@ -3938,24 +3981,33 @@ function Send-AirColumn {
  $main=$routes[0]
  $timing=$battle.plan.choice
  if($timing.Count -ne 3 -or $timing[0] -notin @(0,1) -or $timing[1]+$timing[2] -gt 96){throw 'Unknown formation choice'}
- if($env:REFLEX_GAME_X_FLIGHT -ceq '1'){ Emit ('flight '+$battle.plan.deck+' '+($timing -join ' ')) }
+ if($env:REFLEX_GAME_X_FLIGHT -ceq '1'){
+    $summary='flight '+$battle.plan.deck+' '+($timing -join ' ')
+    if($battle.line){$summary+=' '+($battle.plan.widths -join ' ')}
+    Emit $summary
+ }
  $battle.closed=@{}
  $battle.support=0
  $battle.reselect=$false
- # Open the two shoulders before the central wave. With a single
- # measured entry, the first pair leads instead.
+ # The line already owns every drop in order. Other rosters still
+ # open their shoulders before moving the main group.
+ $count=[int]$main[2]
  $opening=0
- for($i=1;$i -lt $routes.Count;$i++){
-   Send-Lead $routes[$i] $routes[$i][2]
-   $opening+=$routes[$i][2]
+ if($battle.line){
+    $count=$battle.stock
+ }else{
+    for($i=1;$i -lt $routes.Count;$i++){
+       Send-Lead $routes[$i] $routes[$i][2]
+       $opening+=$routes[$i][2]
+    }
  }
  $sent=0
  if(!$opening){
-    $sent=[Math]::Min(2,[int]$main[2])
+    $sent=[Math]::Min(2,$count)
     Send-Lead $main $sent
  }
  Use-Support 8 $main 2
- $left=[int]$main[2]-$sent
+ $left=$count-$sent
  if($left -gt 0){
     $vanguard=[Math]::Min(5,$left)
     Send-Lead $main $vanguard
@@ -3965,6 +4017,7 @@ function Send-AirColumn {
  Send-Lead $main $left
  if($timing[0]){Use-Support 10 $null 1}
  if($battle.left -gt 0){
+    if($battle.line){throw 'Line did not finish'}
     if($battle.reselect){Select-LeadCard;$battle.reselect=$false}
     Follow-Reserve
  }
@@ -3977,7 +4030,7 @@ function Send-AirColumn {
           $env:REFLEX_GAME_X_FORMATION -ceq '1' -and $env:REFLEX_GAME_X_KEYS -ceq '1'){
           $battle.armyLane=$battle.lastLane
           $decision=@{kind=3;lane=$battle.armyLane}
-       }elseif($battle.clock.ElapsedMilliseconds -lt 90000){
+       }elseif(!$battle.line -and $battle.clock.ElapsedMilliseconds -lt 90000){
           try{$decision=Read-PushWindow}
           catch {
              if($phase.state -ne 34 -or $_.Exception.Message -cne 'View changed'){throw}
@@ -3997,7 +4050,8 @@ function Send-AirColumn {
     $battle.heroGuard=$null
     $battle.finishMode=0
     if($battle.armyLane){
-       Emit "push $($battle.armyLane) 0 4"
+       $formation=if($battle.line){5}else{4}
+       Emit "push $($battle.armyLane) 0 $formation"
        Send-Vanguard $decision ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())
     }elseif($heroes){Send-FrontSupport $decision}else{Use-Support 11 $null 1}
     if($battle.heroGuard -or $null -ne $battle.armyCards){Send-Reinforcements ([ReflexCore.SharedControl.OraclePointer]::TapsLeft())}

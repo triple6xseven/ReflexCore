@@ -622,6 +622,36 @@ try{
     if($restored -notmatch '2/3 stars.*71%' -or $restored -notmatch '4/4 observed.+24%.+27%.+1[.]2s after release'){
         throw 'Final result and first rise after the confirmed reserve must remain separate.'
     }
+    # A full line reports its spread live and keeps the mode picker first.
+    $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
+    $front=New-Request Random
+    $contract.GetProperty('NativeOnly',$instance).SetValue($front,$true)
+    $open=$dialog[0..22]
+    $open[6]='approach 2 7 28 800 0 17'
+    foreach($part in $open){
+        $change=Send-Receipt $front $part
+        if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
+    }
+    foreach($bad in 'flight 31 0 0 0 1 1','flight 31 0 0 0 8 2','flight 31 0 0 0 4 5'){
+        Assert-Rejection {Send-Receipt $front $bad}
+    }
+    foreach($part in 'flight 31 0 0 0 5 3','deployed 5 12','aid 1 2','deployed 17 0','push 1 0 5',
+        'shortcut 6 82','vanguard 1 0','follow 1 1 0','hero 2 1 0','hero 1 0 0 13','hero 3 2 0','aid 4 0','aid 2 0'){
+        if($part -eq 'deployed 17 0'){Assert-Rejection {Send-Receipt $front 'response 1 12 0'}}
+        if($part -eq 'push 1 0 5'){Assert-Rejection {Send-Receipt $front 'push 1 0 4'}}
+        if($part -eq 'shortcut 6 82'){Assert-Rejection {Send-Receipt $front 'vanguard 1 0'}}
+        if($part -eq 'hero 2 1 0'){Assert-Rejection {Send-Receipt $front 'hero 1 1 0'}}
+        $change=Send-Receipt $front $part
+        if($change){$vm.GetMethod('Observe',$instance).Invoke($row,@($change,$clock))}
+    }
+    if($vm.GetProperty('SupportStatus',$instance).GetValue($row) -notlike '*Key R*1 Held*2 Health*3 Sent*4 Health*'){
+        throw 'Line changed the visible position of the support hero'
+    }
+    $linePath=[IO.Path]::Combine($root,'line.v1')
+    try {
+        $vm.GetMethod('Save',$instance).Invoke($row,@($linePath,34))
+        if([IO.File]::ReadAllText($linePath) -notmatch 'flight,31,0,0,0;'){throw 'Lost the original RV1 flight format'}
+    } finally { if([IO.File]::Exists($linePath)){[IO.File]::Delete($linePath)} }
     # Each portrait stays in its screen position, even before a spell receipt.
     $cards=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $squadView=New-Request Random

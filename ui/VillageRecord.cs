@@ -22,6 +22,7 @@ internal sealed class VillageRecord
     readonly int[] charges = { -1, -1, -1, -1 };
     string spellNote = "";
     int observedHeroes, heroOrders;
+    bool airLine;
     readonly string[] heroCards = { "—", "—", "—", "—" };
     string lastSkipped = "";
     string heroNote = "";
@@ -122,7 +123,7 @@ internal sealed class VillageRecord
                 heroNote = Environment.NewLine + update.Text;
                 if (update.Numbers[1] != 0)
                 {
-                    heroCards[VillageContract.FirstHero - 1] = "Held";
+                    heroCards[VillageContract.FirstHero(airLine) - 1] = "Held";
                     lastSkipped = heroNote;
                 }
             }
@@ -130,7 +131,7 @@ internal sealed class VillageRecord
             {
                 heroOrders++;
                 if (update.Numbers[1] > 0) observedHeroes++;
-                heroCards[VillageContract.FirstHero - 1] = update.Numbers[1] > 0 ? "Health" : "Sent";
+                heroCards[VillageContract.FirstHero(airLine) - 1] = update.Numbers[1] > 0 ? "Health" : "Sent";
                 heroNote += Environment.NewLine + update.Text;
             }
             return;
@@ -141,7 +142,7 @@ internal sealed class VillageRecord
         {
             if (update.Numbers.Length == 3 && update.Numbers[2] != 0)
             {
-                int slot = VillageContract.HeroSlot(update.Numbers[0]);
+                int slot = VillageContract.HeroSlot(airLine, update.Numbers[0]);
                 keyCodes[slot] = update.Numbers[2];
                 selections[slot]++;
             }
@@ -172,6 +173,13 @@ internal sealed class VillageRecord
         // Keep the GX-34 detail live. RV1 can replay a normal monitor
         // and can distinguish an incomplete formation by the missing pair.
         else if (update.Kind == "monitor") Add("monitor", Array.Empty<int>());
+        else if (update.Kind == "flight" && update.Numbers.Length == 6)
+        {
+            // The profile identifies the policy. Keep the two live spread
+            // counts out of the replay and preserve the original RV1 shape.
+            airLine = true;
+            Add("flight", update.Numbers.Take(4).ToArray());
+        }
         else Add(update.Kind, update.Numbers);
         if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
         switch (update.Kind)

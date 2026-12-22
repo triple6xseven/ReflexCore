@@ -1005,6 +1005,7 @@ const STRIP: [(u16, i32); 11] = [
 ];
 
 pub(super) struct Advance {
+    pub(super) line: bool,
     bands: Vec<[Band; STRIP.len()]>,
     landings: [[u16; 2]; 3],
     paths: Vec<Landing>,
@@ -1024,6 +1025,7 @@ impl Advance {
     pub(super) fn new(px: &[u8], entries: &[Entry], radius: u16) -> Self {
         Self {
             radius,
+            line: false,
             bands: entries
                 .iter()
                 .take(3)
