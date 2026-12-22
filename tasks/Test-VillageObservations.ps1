@@ -169,6 +169,28 @@ $px = New-Object byte[] (960*540*4)
     }
     [Array]::Clear($px,0,$px.Length)
 }
+# Exercise the real route with a recording adapter and no input owner.
+# A home start must confirm Attack, then Single Player, before any marker.
+& {
+    . ([scriptblock]::Create((Section 'function Label-Center(' '$refAttack=Label-Center')))
+    . ([scriptblock]::Create((Section 'function Enter-Campaign' 'function Enter-PrivateArmy')))
+    $phase=@{}
+    $report=@{generation=2;snapshot=$px;sent=@();frames=0}
+    $cancel=[Threading.ManualResetEvent]::new($false)
+    function Confirm-Private {}
+    function Check-Peer {}
+    function Wait-ArmyFrame {if(++$report.frames -gt 6){throw 'Repeated navigation'}}
+    function Read-CampaignTab {return $report.sent.Count}
+    function Resolve-HomeBar {return @{x=24;y=490;width=60;height=14}}
+    function Send-CampaignMenu($op,$x,$y){$report.sent+="$op/$x/$y"}
+    try {
+        try {Enter-Campaign;throw 'Accepted an empty map'}
+        catch {if($_.Exception.Message -cne 'No available marker'){throw}}
+        if($phase.state -ne 41 -or ($report.sent -join ' ') -cne '2/54/497 8/186/36'){
+            throw 'Unexpected route to the solo map'
+        }
+    } finally {$cancel.Dispose()}
+}
 # Give the opening reader the default-height divider and the real control
 # positions relative to it. No clock pixels are available at any point.
 & {

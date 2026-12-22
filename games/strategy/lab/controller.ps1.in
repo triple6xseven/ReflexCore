@@ -2835,6 +2835,9 @@ function Read-CampaignButton([byte[]]$px,[int]$x,[int]$y) {
     }
  }
 }
+function Send-CampaignMenu([int]$operation,[int]$x,[int]$y) {
+ Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),$operation,$x,$y))
+}
 function Enter-Campaign {
  $phase.state=40
  $wait=[Diagnostics.Stopwatch]::StartNew()
@@ -2849,16 +2852,16 @@ function Enter-Campaign {
        Check-Peer
        Wait-ArmyFrame $wait $gen
        if((Read-CampaignTab $report.snapshot) -ne 1){throw 'Menu changed'}
-       Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),8,186,36))
+       Send-CampaignMenu 8 186 36
        $tabSent=$true
     }elseif(!$tabSent -and !$homeSent -and (Resolve-HomeBar $report.snapshot)){
        Confirm-Private
        Check-Peer
        Wait-ArmyFrame $wait $gen
-       $home=Resolve-HomeBar $report.snapshot
-       if(!$home){throw 'Home changed'}
-       $pt=Label-Center $home
-       Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),2,$pt[0],$pt[1]))
+       $homeButton=Resolve-HomeBar $report.snapshot
+       if(!$homeButton){throw 'Home changed'}
+       $pt=Label-Center $homeButton
+       Send-CampaignMenu 2 $pt[0] $pt[1]
        $homeSent=$true
     }
     if($cancel.WaitOne(295)){Check-Stop}
@@ -2874,7 +2877,7 @@ function Enter-Campaign {
  if((Read-CampaignTab $report.snapshot) -ne 2 -or
     !(Test-CampaignChoice ([CampaignMap]::Sites($report.snapshot)) $x $y)){throw 'Map moved'}
  Emit ('campaign '+($sites.Length/2)+' '+($index+1))
- Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),9,$x,$y))
+ Send-CampaignMenu 9 $x $y
  $phase.state=42
  $prior=$null
  while($true){
@@ -2885,7 +2888,7 @@ function Enter-Campaign {
     $pt=Label-Center $button
     if(!$prior){$prior=$pt;Confirm-Private;Check-Peer;continue}
     if([Math]::Abs($pt[0]-$prior[0]) -gt 2 -or [Math]::Abs($pt[1]-$prior[1]) -gt 2){throw 'Button moved'}
-    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),10,$pt[0],$pt[1]))
+    Send-CampaignMenu 10 $pt[0] $pt[1]
     break
  }
  # No second map tap or search. The field still has to pass both
