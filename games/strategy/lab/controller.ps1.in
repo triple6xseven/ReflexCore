@@ -1051,21 +1051,30 @@ namespace ReflexCore.SharedControl {
     ownLast=Mark();
     return "dispatched";
   }
+  // The simulator consumes physical shortcuts. The shared desktop builder
+  // only emits scan codes for WASD, leaving other visible letters unmapped.
+  public static ushort CardScan(int code) {
+    if(code>=1 && code<=3)return (ushort)(code+1);
+    if(code<65 || code>90)return 0;
+    int top="QWER".IndexOf((char)code);
+    if(top>=0)return (ushort)(0x10+top);
+    int middle="ASDFGH".IndexOf((char)code);
+    return middle>=0?(ushort)(0x1e+middle):(ushort)0;
+  }
   // Select one unspent card. No modifiers, repeat or ability activation.
   // Never interpret a sensor value as an arbitrary Windows virtual key.
   public static string TroopKey(string geometry,uint mark,double age,int x,int y,int code) {
-    bool digit=code>=1&&code<=3;
-    bool letter=code>=65&&code<=90&&"QWERASDFGH".IndexOf((char)code)>=0;
-    if(pointerClosed||!bound||owner==Process.GetCurrentProcess().Id||(!digit&&!letter)||
+    ushort scan=CardScan(code);
+    if(pointerClosed||!bound||owner==Process.GetCurrentProcess().Id||scan==0||
        x<20||x>940||y<464||y>=528)return "wrong-scope";
     var s=Stopwatch.StartNew();
-    int vk=digit?0x30+code:code;
+    int vk=code<=3?0x30+code:code;
     Native.POINT pt,again;
     string status=Check(geometry,mark,age,960,540,x,y,out pt);
     if(status!="bound")return status;
     var down=new Native.INPUT{type=1};var up=down;
-    down.data.key=Native.BuildKeyInput(vk,true);
-    up.data.key=Native.BuildKeyInput(vk,false);
+    down.data.key=new Native.KEYINPUT{scan=scan,flags=8u};
+    up.data.key=new Native.KEYINPUT{scan=scan,flags=10u};
     var pair=new[]{down,up};
     int size=Marshal.SizeOf(typeof(Native.INPUT));
     status=Check(geometry,mark,age+s.Elapsed.TotalMilliseconds,960,540,x,y,out again);
@@ -3595,14 +3604,16 @@ function Send-Reinforcements([int]$available) {
     Confirm-Private
     Check-Peer
     $ready=Get-VanguardWindow $lane $null $false $rank
-    # A visible binding does not mean that the client accepts consecutive
-    # hero shortcuts. After the lead, select each fresh portrait directly
-    # on the sealed army path. Never try both methods for the same card.
-    $code=if(!$army -and !$ready.reason){Read-CardKey $ready.card}else{0}
+    # Card 4 in this formation has a mode picker. A portrait tap can
+    # replace the field with that menu. Use its own verified key, or skip
+    # it and keep the remaining card independent. Never retry by mouse.
+    $needsKey=!$army -or $number -eq 4
+    $code=if($needsKey -and !$ready.reason){Read-CardKey $ready.card}else{0}
     if($battle.clock.ElapsedMilliseconds -ge $end){Emit "hero $number 0 0";break}
-    if($ready.reason -or (!$army -and !$code)){
+    if($ready.reason -or ($needsKey -and !$code)){
        if(!$army){Emit "hero $number 0 0";break}
-       Emit "hero $number 0 0 $($ready.reason)"
+       $why=if($ready.reason){$ready.reason}else{11}
+       Emit "hero $number 0 0 $why"
        continue
     }
     Send-PrivateChoice $ready.card.x $ready.card.y $true $code

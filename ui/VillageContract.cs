@@ -353,6 +353,7 @@ internal sealed class VillageContract
                         7 => "Card moved",
                         8 or 15 => "Outline unclear",
                         9 => "Time limit",
+                        11 when v[0] == 4 && v[3] == 11 => "Mode shortcut unclear",
                         12 or 16 => "Neighbor changed",
                         13 => "Portrait changed",
                         _ => "Readiness unclear"

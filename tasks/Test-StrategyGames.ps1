@@ -187,6 +187,14 @@ foreach($part in 'hero 1 0 0 13','hero 4 1 0','hero 3 2 69','aid 4 1','aid 2 0 0
 }
 Assert-Rejection {Send-Receipt $isolated 'guard 1 4 33 22 1'}
 Send-Receipt $isolated 'guard 1 4 33 22 4'|Out-Null
+$mode=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $mode "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($part in 'flight 31 0 0 0','deployed 17 0','push 1 0 4','shortcut 6 87','vanguard 1 0','follow 1 0 0','hero 1 1 0'){
+    Send-Receipt $mode $part|Out-Null
+}
+$skip=Send-Receipt $mode 'hero 4 0 0 11'
+if($event.GetField('Text',$instance).GetValue($skip) -notlike '*Mode shortcut unclear*'){throw 'Missing mode hold'}
+Send-Receipt $mode 'hero 3 1 0'|Out-Null
 $opening=New-VillageRequest
 foreach($y in 0..15){Send-Receipt $opening "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
 foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9'){Send-Receipt $opening $part|Out-Null}
