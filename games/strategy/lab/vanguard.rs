@@ -114,15 +114,19 @@ fn read(px: &[u8], group: &[Slot; 4], rank: usize) -> Result<(Stance, Card, u8),
         if index == hero {
             continue;
         }
+        // A spent slot's animation or fading bar says nothing about the
+        // next bound portrait. Only its own health can authorize a power.
+        // Still reject an unexpected deployment further down the order.
+        if ORDER[..rank].contains(&index) {
+            continue;
+        }
         let c = neighbor.origin;
-        let face = field_portrait(px, c);
-        let colors = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
         let deployed = health_strip(px, c);
-        if rank > 0 && (ORDER[..rank].contains(&index) != deployed) {
+        if rank > 0 && deployed {
             return Err(Hold::Ambiguous);
         }
-        // A dimmed, already deployed neighbor must not hide the lead bar.
-        // Never start a new reinforcement behind that neighbor.
+        let face = field_portrait(px, c);
+        let colors = palette(px, c.x - c.width / 2, c.bottom - c.width, c.width);
         if rank == 0 && deployed && dimmed(&neighbor.face, &face) {
             continue;
         }

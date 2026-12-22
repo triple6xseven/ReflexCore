@@ -159,6 +159,19 @@ foreach($part in 'shortcut 6 87','vanguard 2 0','follow 2 1 0','hero 1 1 81','he
     Send-Receipt $direct $part|Out-Null
 }
 Assert-Rejection {Send-Receipt $direct 'hero 3 1 69'}
+# Health can be missing on the first and third orders. Any power must
+# still belong to its own confirmed slot, never to the last key pressed.
+$gaps=New-VillageRequest
+foreach($y in 0..15){Send-Receipt $gaps "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
+foreach($part in 'flight 31 0 0 0','deployed 17 0','push 1 0 4','shortcut 6 87','vanguard 1 0','follow 1 0 0'){
+    Send-Receipt $gaps $part|Out-Null
+}
+foreach($bad in 'hero 1 1 87','hero 4 1 82','guard 1 0','shortcut 6 87'){Assert-Rejection {Send-Receipt $gaps $bad}}
+foreach($part in 'hero 1 1 81','hero 4 2 82','hero 3 1 69','aid 4 1','aid 2 0 0 0 7 7','guard 1 0'){
+    Send-Receipt $gaps $part|Out-Null
+}
+foreach($bad in 'guard 1 4 35 23','guard 1 4 35 23 2','guard 1 4 35 23 4'){Assert-Rejection {Send-Receipt $gaps $bad}}
+foreach($part in 'guard 1 4 35 23 3','guard 1 5 3','guard 1 1'){Send-Receipt $gaps $part|Out-Null}
 $opening=New-VillageRequest
 foreach($y in 0..15){Send-Receipt $opening "line $y 4 8 3 $(if($y -eq 1){3}else{0})"|Out-Null}
 foreach($part in 'flight 31 0 0 0','deployed 17 0','meter 9'){Send-Receipt $opening $part|Out-Null}

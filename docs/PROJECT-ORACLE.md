@@ -102,7 +102,7 @@ A [failed attempt and its replay](BENCHMARKS.md#recovering-one-approach) illustr
 
 **Army first, then heroes** is the default for the current private single-row formation. **Random village** and **Fight here** use the same order. ReflexCore waits for the main troop counter to reach zero, then sends up to four matched heroes through the entry just used by the reserve, or the main entry if there was no confirmed reserve route. It needs no damage increase or estimate of cover. A moving boundary cannot cancel a valid card. The game controls where the heroes walk.
 
-**Live view** shows the entry, card selection and health readback separately. Missing health after an order stops the sequence without a second press. Skins can change a portrait. Continuity within one attempt does not establish a hero's name, equipment or attack type.
+**Live view** shows the entry, card selection and health readback separately. Each card gets one placement attempt. A missing health bar leaves that order unconfirmed. The next hero can still follow if its own shortcut and selection are clear. Ability checks use only the health of the corresponding hero. Skins can change a portrait. Continuity within one attempt does not establish a hero's name, equipment or attack type.
 
 Earlier profiles can still show the following movement decisions.
 

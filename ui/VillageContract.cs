@@ -269,7 +269,7 @@ internal sealed class VillageContract
                 Args(groups, 4, 1) && v[0] == followLane && (v[1] != 0 || v[2] == 0):
                 finishMode = v[1] switch { 0 => 7, 2 => followLane, 4 => 3 + followLane, _ => 0 };
                 abilityLane = v[1] > 0 && v[2] == 0 ? followLane : 0;
-                reinforcement = abilityLane != 0 && v[1] != 4 ? 1 : 0;
+                reinforcement = armyFirst || abilityLane != 0 && v[1] != 4 ? 1 : 0;
                 if (abilityLane != 0) eligiblePowers = 1 << HeroOrder[0];
                 followLane = 0;
                 return Event((v[1] switch
@@ -312,7 +312,8 @@ internal sealed class VillageContract
                 }
                 if (!checkingAbility || pressedAbility != (v[1] >= 5) || groupedWatch && v[1] >= 4)
                     throw new InvalidDataException();
-                if (v[1] == 4 && v[2] >= 24 && v[3] >= 16 && 4 * v[3] <= 3 * v[2])
+                if (v[1] == 4 && (eligiblePowers & (1 << HeroOrder[0])) != 0 &&
+                    v[2] >= 24 && v[3] >= 16 && 4 * v[3] <= 3 * v[2])
                 {
                     pressedAbility = true;
                     return Event($"Health strip {v[2]} → {v[3]} px · Ability pressed once");
@@ -336,9 +337,14 @@ internal sealed class VillageContract
                 (reported & 4) == 0 && keyByRole[2] == 0 && Args(4, 2, 90) &&
                 v[0] == HeroOrder[reinforcement] &&
                 (v[1] == 0 ? v[2] == 0 : SupportedKey(v[2]) && !keyByRole.Contains(v[2])):
-                if (v[1] == 1) eligiblePowers |= 1 << v[0];
+                if (v[1] == 1)
+                {
+                    eligiblePowers |= 1 << v[0];
+                    if (armyFirst) abilityLane = lastArmyEntry;
+                }
                 keyByRole[5 + reinforcement] = v[2];
-                reinforcement = v[1] == 1 && reinforcement < 3 ? reinforcement + 1 : 0;
+                bool advance = v[1] == 1 || armyFirst && v[1] == 2;
+                reinforcement = advance && reinforcement < 3 ? reinforcement + 1 : 0;
                 if (v[1] == 2) finishMode = 7;
                 return Event(v[1] == 0 ? $"Hero {v[0]} · No clear follow-up, hold" :
                     $"Hero {v[0]} · Key {KeyName(v[2])} · " +

@@ -806,11 +806,18 @@ try {
                 }
                 # A non-admitted card is even lower. It must not be used.
                 # Observe the second hero first, then the primary after readback.
-                foreach($limit in 1,2){
+                foreach($groupCase in 'one','two','missing-primary'){
+                    $limit=if($groupCase -eq 'two'){2}else{1}
                     $battle.closed=@{12=$true;20=$true}
                     $battle.clock.ElapsedMilliseconds=0
                     $battle.heroGuard=@{lane=2;x=414;y=515;at=0;seq=0}
-                    $battle.members=@(@{x=369;y=515;at=0;seq=0})
+                    $battle.members=@(@{lane=2;x=369;y=515;at=0;seq=0})
+                    $battle.armyCards=$null
+                    if($groupCase -eq 'missing-primary'){
+                        $battle.heroGuard=$battle.members[0]
+                        $battle.armyCards=@($null,$battle.heroGuard,$null,$null)
+                        $battle.members=@()
+                    }
                     $report.receipts=@()
                     $report.order=@()
                     $report.seq=0
@@ -820,6 +827,7 @@ try {
                             if($step -ne 23){throw 'Expected shared watch'}
                             $battle.clock.ElapsedMilliseconds+=120
                             $lead=if($report.order -contains 414){@(2,4,414,515,0,0,0)}else{@(2,3,414,515,34,25,1)}
+                            if($groupCase -eq 'missing-primary'){$lead=@(2,3,414,515,35,16,1)}
                             $other=if($report.order -contains 369){@(1,4,369,515,0,0,0)}else{@(1,3,369,515,35,22,1)}
                             return @{seq=$report.seq;bars=@($lead,$other,@(4,3,502,515,35,20,1),@(3,0,0,0,0,0,0))}
                         }
@@ -857,12 +865,15 @@ try {
                     $battle.confirmed=$battle.left=0
                     $battle.lastLane=2
                 }
-                function Watch-Ability {}
+                function Watch-Ability {
+                    $report.watch=@(foreach($c in $battle.armyCards){if($c){$c.x}})
+                }
                 function Read-Survey([int]$step) {
                     $k=[array]::IndexOf(@(12,20,21,22),$step)
                     if($k -lt 0){throw 'Wrong card'}
                     $battle.clock.ElapsedMilliseconds+=98
-                    $stance=if($report.sent -gt $k -and $case -ne 'no-bar'){3}elseif($report.selected -gt $k -and $case -ne 'no-lift'){2}else{1}
+                    $visible=$case -ne 'no-bar' -and !($case -eq 'gaps' -and $k -in 0,2)
+                    $stance=if($report.sent -gt $k -and $visible){3}elseif($report.selected -gt $k -and $case -ne 'no-lift'){2}else{1}
                     if($case -eq 'already'){$stance=3}
                     return @{seq=$report.seq;x=@(414,369,502,458)[$k];y=515;stance=$stance;issue=0;alternate=0
                       hero=@(2,1,4,3)[$k];alert=$false;health=@(0,0,0);shortcut=@(87,81,82,69)[$k]
@@ -878,7 +889,7 @@ try {
                         $report.sent++
                     }
                 }
-                foreach($sample in @(@('Random','clear',4,4),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',1,1),@('Here','already',0,0))){
+                foreach($sample in @(@('Random','clear',4,4),@('Here','clear',4,4),@('Here','no-lift',1,0),@('Random','no-bar',4,4),@('Here','gaps',4,4),@('Here','already',0,0))){
                     $action=$sample[0];$case=$sample[1]
                     $battle=@{sealed=$true;left=17;confirmed=17;damage=-1;anchor=$anchor;generation=3;clock=@{ElapsedMilliseconds=12000}
                         plan=@{plan=@(@(639,283,12),@(241,151,3));choice=@(0,0,0);heroes=$true;deck=31}}
@@ -888,6 +899,10 @@ try {
                        $report.heal -ne $sample[3] -or $report.receipts -cnotcontains 'push 2 0 4'){
                        throw "Wrong army order $action $case ($($report.receipts))"
                     }
+                    if($case -eq 'no-bar' -and ($report.watch -or $report.receipts -cnotcontains 'follow 2 0 0' -or
+                       $report.receipts -cnotcontains 'hero 3 2 69')){throw 'Unconfirmed orders must not enable abilities'}
+                    if($case -eq 'gaps' -and (($report.watch -join ',') -cne '369,458' -or
+                       $report.receipts -cnotcontains 'hero 4 2 82')){throw 'Mixed readbacks must retain their own slots'}
                 }
             } finally {
                 $env:REFLEX_GAME_X_FORMATION,$env:REFLEX_GAME_X_ABILITY,$env:REFLEX_GAME_X_TACTICS,$env:REFLEX_GAME_X_VANGUARD=$saved
