@@ -219,6 +219,19 @@ $px = New-Object byte[] (960*540*4)
         if((Confirm-OpenField) -ne ($case -eq 'solo')){throw "Incorrect solo admission for $case"}
     }
     if(!$battle.openMeter -or $battle.hudY -ne -23 -or !(Confirm-FieldHud)){throw 'Missing timer-free live HUD'}
+    # Deployed heroes can obscure the middle of the same divider.
+    # This never admits a new field or replaces a missing outer rail.
+    for($i=328;$i -lt 420;$i+=4){$px[(454*960+$i)*4+1]=0}
+    if((Confirm-FieldHud) -or (Confirm-OpenField)){throw 'Occluded opening admitted'}
+    $battle.sealed=$true
+    $battle.armyLane=1
+    $battle.closed=@{12=$true}
+    if(!(Confirm-FieldHud) -or (Confirm-OpenField)){throw 'Lost bound hero divider'}
+    for($i=0;$i -lt 960;$i+=4){$px[(470*960+$i)*4+1]=180}
+    if(Confirm-FieldHud){throw 'Ambiguous hero divider'}
+    [Array]::Clear($px,470*960*4,960*4)
+    for($i=640;$i -lt 680;$i+=4){$px[(454*960+$i)*4+1]=0}
+    if(Confirm-FieldHud){throw 'Lost outside rail'}
     [Array]::Clear($px,0,$px.Length)
     if((Confirm-FieldHud) -or (Confirm-OpenField)){throw 'Missing divider admitted'}
 }
@@ -252,6 +265,31 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
         }
         $x++
     }
+}
+# At default scale the multiplier of the third troop ends one pixel
+# later than the first. Its two tips can turn a single 8 into 18.
+& {
+    $eight = @(126,191,223,153,255,251,114)
+    [Array]::Clear($px,0,$px.Length)
+    foreach ($y in 174..215) {
+        foreach ($x in 434..481) {
+            $px[4*(960*$y+$x)+2]=200
+            $px[4*(960*$y+$x+138)]=200
+        }
+    }
+    Draw-Ink 575 164 $eight
+    if ([PracticeHud]::ArmyStock($px) -ne -1) { throw 'No army multiplier' }
+    Draw-Ink 567 165 @(99,119,62,28,62,119,99)
+    if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Third army slot' }
+    Draw-Ink 574 164 @(67)
+    if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Trailing multiplier stroke' }
+    for ($y=164;$y -lt 172;$y++) { [Array]::Clear($px,4*(960*$y+574),48) }
+    Draw-Ink 575 164 (@(3,255,255) + $eight)
+    if ([PracticeHud]::ArmyStock($px) -ne -1) { throw 'Truncated two-digit stock' }
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 429 165 @(99,119,62,28,62,119,99)
+    Draw-Ink 436 164 $eight
+    if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'First army slot' }
 }
 foreach ($amount in 1,2) {
     [Array]::Clear($px,0,$px.Length)
