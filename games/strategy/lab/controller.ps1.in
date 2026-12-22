@@ -266,21 +266,26 @@ public sealed class PracticeHud {
  // to fit a template. The results panel has its own independent reader.
  // The bar divider runs across both margins. Sample in six separate
  // regions so that a wall, terrain or a selection edge cannot move the HUD.
- public static int BarDivider(byte[] px) {
+ public static int BarDivider(byte[] px) {return BarDivider(px,false);}
+ // Only after binding a complete line and starting the hero wave can
+ // equipment obscure its middle. Keep all four outer blocks, visible
+ // fragments in the middle and a unique row at the original height.
+ public static int BarDivider(byte[] px,bool heroes) {
     if(px==null || px.Length!=960*540*4)return -1;
     int match=-1;
     for(int y=416;y<=491;y++){
-       int blocks=0;
+       int blocks=0,center=0;
        for(int x=0;x<960;x+=160){
           int n=0;
           for(int i=x;i<x+160;i+=4){
              int p=4*(y*960+i),q=p-3840;
              if(px[q]+2*px[q+1]+px[q+2]-px[p]-2*px[p+1]-px[p+2]>=128)n++;
           }
-          if(n<35)break;
+          if(heroes && (x==320 || x==480))center+=n;
+          else if(n<35)break;
           blocks++;
        }
-       if(blocks!=6)continue;
+       if(blocks!=6 || (heroes && center<12))continue;
        if(match!=-1)return -1;
        match=y;
     }
@@ -2999,7 +3004,8 @@ function Confirm-FieldHud {
     # The single-player view has no scouting clock. Both side controls
     # and the very same bar height must remain present, including in combat.
     $bar=[int]$battle.bar
-    return [PracticeHud]::BarDivider($report.snapshot) -eq $bar -and
+    $heroes=$battle.sealed -and $battle.armyLane -gt 0 -and $battle.closed.ContainsKey(12)
+    return [PracticeHud]::BarDivider($report.snapshot,$heroes) -eq $bar -and
        $report.Red(10,($bar-47),96,38) -ge 370 -and
        $report.Bright(820,($bar-55),133,35,190) -ge 140
  }

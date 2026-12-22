@@ -219,6 +219,19 @@ $px = New-Object byte[] (960*540*4)
         if((Confirm-OpenField) -ne ($case -eq 'solo')){throw "Incorrect solo admission for $case"}
     }
     if(!$battle.openMeter -or $battle.hudY -ne -23 -or !(Confirm-FieldHud)){throw 'Missing timer-free live HUD'}
+    # Deployed heroes can obscure the middle of the same divider.
+    # This never admits a new field or replaces a missing outer rail.
+    for($i=328;$i -lt 420;$i+=4){$px[(454*960+$i)*4+1]=0}
+    if((Confirm-FieldHud) -or (Confirm-OpenField)){throw 'Occluded opening admitted'}
+    $battle.sealed=$true
+    $battle.armyLane=1
+    $battle.closed=@{12=$true}
+    if(!(Confirm-FieldHud) -or (Confirm-OpenField)){throw 'Lost bound hero divider'}
+    for($i=0;$i -lt 960;$i+=4){$px[(470*960+$i)*4+1]=180}
+    if(Confirm-FieldHud){throw 'Ambiguous hero divider'}
+    [Array]::Clear($px,470*960*4,960*4)
+    for($i=640;$i -lt 680;$i+=4){$px[(454*960+$i)*4+1]=0}
+    if(Confirm-FieldHud){throw 'Lost outside rail'}
     [Array]::Clear($px,0,$px.Length)
     if((Confirm-FieldHud) -or (Confirm-OpenField)){throw 'Missing divider admitted'}
 }
