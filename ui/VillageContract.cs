@@ -13,7 +13,7 @@ internal sealed class VillageContract
     int[][] diagram;
     int[] header;
     bool searching, ready, revised, watching, final;
-    bool reconnecting, resumed;
+    bool reconnecting, resumed, campaign;
     int air, reported, pulses;
     int tracking, nextHero, lastSwitch = -1;
     int vanguardLane, followLane, finishMode;
@@ -112,7 +112,7 @@ internal sealed class VillageContract
     {
         bool Args(params int[] max) => v.Length == max.Length && !v.Where((n, i) => n < 0 || n > max[i]).Any();
         GameXUpdate Event(string text) => new() { Kind = kind, Text = text, Numbers = v };
-        if (kind == "blocked" && Args(39))
+        if (kind == "blocked" && (Args(39) || request == GameXAction.Goblins && Args(43)))
         {
             if (v[0] == 0) v[0] = 94;
             return Event(v[0] switch
@@ -141,6 +141,10 @@ internal sealed class VillageContract
                 37 => "The private field reader stopped before the next observation.",
                 38 => "Open a fresh private field with the full troop bar and either Next or 0% damage. No timer needed for single player.",
                 39 => "Control ended before a final reading.",
+                40 => "Open home or Single Player. Random goblins cannot enter an ordinary match.",
+                41 => "No clear orange marker. Scroll the Single Player map to show another target.",
+                42 => "Could not confirm Attack under the selected marker. No second tap sent.",
+                43 => "Waiting for a fresh solo field timed out. If open at 0%, choose Fight here.",
                 _ => "Private village check stopped. Check the window and profile."
             });
         }
@@ -164,22 +168,27 @@ internal sealed class VillageContract
         if (reconnecting && kind != "resumed") throw new InvalidDataException();
         switch (kind)
         {
-            case "reconnect" when request != GameXAction.Here && !resumed && stock == 0 && navigation == 0 && Args():
+            case "reconnect" when request != GameXAction.Here && !campaign && !resumed && stock == 0 && navigation == 0 && Args():
                 reconnecting = true;
                 return Event("Reconnecting to the private simulator…");
             case "resumed" when reconnecting && Args():
                 reconnecting = false;
                 resumed = true;
                 return Event("Connection restored. Checking the current screen…");
-            case "navigation" when request != GameXAction.Here && stock == 0 && Args(2) && v[0] > navigation:
+            case "campaign" when request is (null or GameXAction.Goblins) && !campaign && navigation == 0 &&
+                stock == 0 && Args(12, 12) && v[1] > 0 && v[1] <= v[0]:
+                campaign = true;
+                return Event($"Single Player  ·  Target {v[1]} of {v[0]} visible markers  ·  Checking Attack");
+            case "navigation" when request is (null or GameXAction.Random) && !campaign && stock == 0 && Args(2) && v[0] > navigation:
                 navigation = v[0];
                 return Event(navigation == 1 ? "Checking the ordinary Battle card…" : "Looking for My Army…");
-            case "onField" when request != GameXAction.Random && stock == 0 && !resumed && navigation == 0 &&
+            case "onField" when request != GameXAction.Random && stock == 0 && navigation == 0 &&
+                (campaign || !resumed && request != GameXAction.Goblins) &&
                 Args(60) && v[0] >= 2:
                 stock = v[0];
                 searching = true;
                 return Event($"Current field  ·  {stock} units in the leading stack");
-            case "army" when request != GameXAction.Here && stock == 0 && Args(60) && v[0] >= 2:
+            case "army" when request is (null or GameXAction.Random) && !campaign && stock == 0 && Args(60) && v[0] >= 2:
                 stock = v[0];
                 return Event($"Army checked  ·  {stock} units in the leading stack");
             case "search" when stock > 0 && !searching && Args():

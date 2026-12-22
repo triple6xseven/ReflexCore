@@ -1,18 +1,19 @@
 # GX1 crosvm @@emulator@@ Air Raid|Giant Smash
 # GX1 PrivateVillage/1
 # GX1 OpenField/1
+# GX1 Campaign/1
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
 $script:stopBaselineUtc=[DateTime]::UtcNow
 $first=[Console]::ReadLine()
-if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random|Here) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])$'){exit 2}
+if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random|Here|Goblins) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])$'){exit 2}
 $token=$Matches[1];$action=$Matches[2]
 $identity=[pscustomobject]@{pid=[int]$Matches[3];window=[long]$Matches[4];birth=[long]$Matches[5]}
 $requestedMark=[uint32]$Matches[6];$requestedStage=[int]$Matches[7];$nativeOnly=$Matches[8] -ceq '1'
 $cancel=[Threading.EventWaitHandle]::OpenExisting('Local\ReflexCore.GameX.'+$token)
 $inputGranted=$action -cin @('Find','Open','Again','Play')
-if($action -cin @('Random','Here')){
+if($action -cin @('Random','Here','Goblins')){
  if(!$nativeOnly -or $requestedStage){exit 2}
  $inputGranted=$true
 }
@@ -646,6 +647,75 @@ public sealed class PracticeHud {
     return hits>=3&&elapsed-start>=120 ? next : -1;
  }
 }
+// Campaign coordinates are normalized like the rest of the private HUD.
+// Only an intact round marker with its dark and white rings can be chosen.
+// Text, trails and the much wider attack button are not destinations.
+public static class CampaignMap {
+ static bool Orange(byte[] view,int x,int y) {
+    int a=(960*y+x)*4;
+    int b=view[a],g=view[a+1],r=view[a+2];
+    return r>=187 && g>=61 && g<=180 && r-g>=65 && b<56;
+ }
+ static bool Rings(byte[] view,int x,int y) {
+    int hits=0;
+    for(int i=0;i<16;i++){
+       double theta=Math.PI*i/8;
+       bool edge=false;
+       for(int r=13;r<=20;r++){
+          int u=x+(int)Math.Round(r*Math.Cos(theta)),v=y+(int)Math.Round(r*Math.Sin(theta));
+          int a=4*(960*v+u);
+          int hi=Math.Max(view[a],Math.Max(view[a+1],view[a+2]));
+          int lo=Math.Min(view[a],Math.Min(view[a+1],view[a+2]));
+          if(hi<98)edge=true;
+          if(edge && lo>=195 && hi-lo<=36){hits++;break;}
+       }
+    }
+    return hits>=9;
+ }
+ public static int[] Sites(byte[] view) {
+    if(view==null || view.Length!=960*540*4)return new int[0];
+    int[] sites=new int[24];
+    int count=0;
+    for(int y=163;y<=405;y+=2)for(int x=33;x<=445;x++){
+       if(!Orange(view,x,y))continue;
+       int start=x;
+       while(x<=445 && Orange(view,x,y))x++;
+       if(x-start<22 || x-start>33)continue;
+       int cx=(x+start)/2;
+       int top=y,bottom=y;
+       while(top>141 && Orange(view,cx,top-1))top--;
+       while(bottom<419 && Orange(view,cx,bottom+1))bottom++;
+       if(bottom-top<23 || bottom-top>32)continue;
+       int cy=(top+bottom)/2;
+       if(cx<47 || cx>424 || cy<163 || cy>360 || Math.Abs(cy-y)>1)continue;
+       bool clear=true;
+       for(int i=0;i<count;i+=2)
+          if(Math.Abs(sites[i]-cx)<=29 && Math.Abs(sites[i+1]-cy)<=29)clear=false;
+       if(!clear || !Rings(view,cx,cy))continue;
+       if(count==sites.Length)return new int[0];
+       sites[count++]=cx;sites[count++]=cy;
+    }
+    Array.Resize(ref sites,count);
+    return sites;
+ }
+ // A selected marker has a green portrait and an orange action below it.
+ // Only used in conjunction with text, tab and transition observations.
+ public static bool Selected(byte[] view,int x,int y) {
+    if(view==null || view.Length!=960*540*4 || x<47 || x>424 || y<163 || y>360)return false;
+    int green=0,baseInk=0,topInk=0;
+    for(int j=-17;j<=17;j++)for(int i=-17;i<=17;i++){
+       int p=4*(960*(y+j)+x+i);
+       int b=view[p],g=view[p+1],r=view[p+2];
+       if(g>92 && g-b>36 && g+10>=r)green++;
+    }
+    for(int i=-43;i<=43;i++)for(int j=0;j<7;j++){
+       if(Orange(view,x+i,y+j+53))baseInk++;
+       int a=4*(960*(y+j+30)+x+i);
+       if(view[a+2]>204 && view[a+1]>139 && view[a+1]>view[a]+50)topInk++;
+    }
+    return green>=75 && baseInk>210 && topInk>140;
+ }
+}
 public class ReadOnlyCapture {
 
  public List<double> ageMs = new List<double>();
@@ -1239,7 +1309,10 @@ namespace ReflexCore.SharedControl {
       action==4? x>=320&&x<=409&&y>=155&&y<418 :
       action==5? x>=310&&x<365&&y>=360&&y<483 :
       action==6? x>=370&&x<=385&&y>=303&&y<=317 :
-      action==7? x==880&&y==74 : false;
+      action==7? x==880&&y==74 :
+      action==8? x==186&&y==36 :
+      action==9? x>=47&&x<=424&&y>=163&&y<=360 :
+      action==10? x>=41&&x<=430&&y>=201&&y<=410 : false;
     return bounds?OraclePointer.Tap(geometry,mark,age,960,540,x,y,false):"outside-navigation";
   }
   public static string Scroll(string geometry,uint mark,double age,int x,int y,int direction) {return OraclePointer.Swipe(geometry,mark,age,x,y,direction);}
@@ -1408,7 +1481,8 @@ function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$
    foreach($line in $reading.Lines){foreach($word in $line.Words){
     $label=$word.Text.ToLowerInvariant().Trim('.',',','!',':','?')
     $hint=$x -eq 0 -and $y -eq 76 -and $w -eq 490 -and $label -cmatch '^((?:[1-9][0-9]{2})(?:000)?|angry|babies|witch|slap|electro|surgery|dragons|miners)$'
-    if($action -cin @('Random','Here') -and (($y -eq 302 -and $label -cmatch '^(find|ranked|match)$') -or ($y -ge 424 -and $label -cmatch '^x[1-9][0-9]?$'))){$hint=$true}
+    if($action -cin @('Random','Here','Goblins') -and (($y -eq 302 -and $label -cmatch '^(find|ranked|match)$') -or ($y -ge 424 -and $label -cmatch '^x[1-9][0-9]?$'))){$hint=$true}
+    if($action -ceq 'Goblins' -and $x -eq 152 -and $y -eq 419 -and $label -ceq 'available'){$hint=$true}
     if(!$hint -and $label -cnotmatch '^(my|army|saved|recipes|build|anyone|there|disconnected|due|inactivity|reload|game|attack|shop|multiplayer|single|player|practice|giant|smash|air|raid|balloon|parade|heavy|hitters|townhall|return|home|train|troops|end|battle|damage|overall|next|total|tutorial|victory|defeat|again|play|brute|force|(?:[0-9]{1,2}|100)%)$'){continue}
     $r=$word.BoundingRect
     if($project){
@@ -2646,7 +2720,7 @@ function Resume-Idle {
  if($phase.peer -or !$phase.guest -or !$phase.idleParent -or $out.input -or $out.steps.Count){throw 'Cannot resume previous actions'}
  $a=Read-IdleDialog
  if(!$a){throw 'Unrecognized offline screen'}
- if(!$inputGranted -or $action -cnotin @('Find','Open','Play','Random')){$phase.state=20;throw 'Inactive session'}
+ if(!$inputGranted -or $action -cnotin @('Find','Open','Play','Random','Goblins')){$phase.state=20;throw 'Inactive session'}
  Confirm-Private
  Check-Peer -DetectIdle
  if($phase.peer){throw 'Connection appeared during idle check'}
@@ -2726,6 +2800,103 @@ function Wait-ArmyFrame($wait,[long]$generation) {
    if($wait.ElapsedMilliseconds -lt 16000){return}
  }
  throw 'Menu did not settle'
+}
+# A campaign request has no transition to Find a Match or ranked play.
+# Choose one complete, unselected marker on the currently visible map.
+function Read-CampaignTab([byte[]]$px) {
+ $tabs=@(Read-LocalRegion $px 175 12 144 48 4 228)
+ $single=Match-Anchor $tabs 'single' @(226,36) 8
+ $player=Match-Anchor $tabs 'player' @(277,36) 8
+ if(!$single -and !$player){return 0}
+ $base=[RegionReader]::Colors($px,174,49,133,5)
+ if($base[1] -gt 460){
+    # A pointer can obscure one label. Require the map's loot panel below
+    # the markers instead of inferring selection from tab colour alone.
+    $footer=@(Read-LocalRegion $px 152 419 158 40 4 192)
+    if(Match-Anchor $footer 'available' @(222,445) 8){return 2}
+ }elseif($base[1] -lt 180 -and $single -and $player){return 1}
+ return 0
+}
+function Test-CampaignChoice([int[]]$sites,[int]$x,[int]$y) {
+ for($i=0;$i -lt $sites.Length;$i+=2){
+    if([Math]::Abs($x-$sites[$i]) -le 3 -and [Math]::Abs($y-$sites[$i+1]) -le 3){return $true}
+ }
+ return $false
+}
+function Read-CampaignButton([byte[]]$px,[int]$x,[int]$y) {
+ if(![CampaignMap]::Selected($px,$x,$y)){return}
+ $left=[Math]::Max(15,$x-71)
+ $width=[Math]::Min(454-$left,142)
+ foreach($cut in 200,178,218){
+    $text=@(Read-LocalRegion $px $left ($y+20) $width 50 4 $cut)
+    $hit=Match-Anchor $text 'attack' @($x,($y+44)) 6
+    if($hit -and $hit.width -ge 60 -and $hit.width -le 78 -and $hit.height -ge 10 -and $hit.height -le 23){
+       return $hit
+    }
+ }
+}
+function Enter-Campaign {
+ $phase.state=40
+ $wait=[Diagnostics.Stopwatch]::StartNew()
+ $gen=$report.generation
+ $homeSent=$false;$tabSent=$false
+ while($true){
+    Wait-ArmyFrame $wait $gen
+    $tab=Read-CampaignTab $report.snapshot
+    if($tab -eq 2){break}
+    if(!$tabSent -and $tab -eq 1){
+       Confirm-Private
+       Check-Peer
+       Wait-ArmyFrame $wait $gen
+       if((Read-CampaignTab $report.snapshot) -ne 1){throw 'Menu changed'}
+       Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),8,186,36))
+       $tabSent=$true
+    }elseif(!$tabSent -and !$homeSent -and (Resolve-HomeBar $report.snapshot)){
+       Confirm-Private
+       Check-Peer
+       Wait-ArmyFrame $wait $gen
+       $home=Resolve-HomeBar $report.snapshot
+       if(!$home){throw 'Home changed'}
+       $pt=Label-Center $home
+       Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),2,$pt[0],$pt[1]))
+       $homeSent=$true
+    }
+    if($cancel.WaitOne(295)){Check-Stop}
+ }
+ $phase.state=41
+ $sites=[CampaignMap]::Sites($report.snapshot)
+ if(!$sites.Length){throw 'No available marker'}
+ $index=Get-Random -Maximum ([int]($sites.Length/2))
+ $x=$sites[2*$index];$y=$sites[2*$index+1]
+ Confirm-Private
+ Check-Peer
+ Wait-ArmyFrame $wait $gen
+ if((Read-CampaignTab $report.snapshot) -ne 2 -or
+    !(Test-CampaignChoice ([CampaignMap]::Sites($report.snapshot)) $x $y)){throw 'Map moved'}
+ Emit ('campaign '+($sites.Length/2)+' '+($index+1))
+ Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),9,$x,$y))
+ $phase.state=42
+ $prior=$null
+ while($true){
+    if($cancel.WaitOne(135)){Check-Stop}
+    Wait-ArmyFrame $wait $gen
+    $button=Read-CampaignButton $report.snapshot $x $y
+    if(!$button -or (Read-CampaignTab $report.snapshot) -ne 2){$prior=$null;continue}
+    $pt=Label-Center $button
+    if(!$prior){$prior=$pt;Confirm-Private;Check-Peer;continue}
+    if([Math]::Abs($pt[0]-$prior[0]) -gt 2 -or [Math]::Abs($pt[1]-$prior[1]) -gt 2){throw 'Button moved'}
+    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),10,$pt[0],$pt[1]))
+    break
+ }
+ # No second map tap or search. The field still has to pass both
+ # independent Here checks. A menu or live battle cannot supply a stock.
+ $phase.state=43
+ $wait.Restart()
+ while($true){
+    if($cancel.WaitOne(165)){Check-Stop}
+    Wait-ArmyFrame $wait $gen
+    if($report.Red(7,362,113,92) -ge 370 -and [PracticeHud]::BarDivider($report.snapshot) -gt 0){break}
+ }
 }
 function Enter-PrivateArmy {
  $phase.state=26
@@ -2863,7 +3034,7 @@ function Check-PrivateField([switch]$Dispatch) {
        }
     }else{
        $stable=0
-       if(!$Dispatch -and $hud -and $battle.line -and $action -cin 'Random','Here'){
+       if(!$Dispatch -and $hud -and $battle.line -and $action -cin 'Random','Here','Goblins'){
           $offset=[ReadOnlyCapture]::FieldShift($battle.anchor,$report.snapshot)
           if($offset){
              $dx=$offset[0]
@@ -2885,7 +3056,7 @@ function Send-PrivateChoice([int]$x,[int]$y,[bool]$card,[int]$keyCode=0) {
  Check-PrivateField -Dispatch
  if($battle.clock.ElapsedMilliseconds -gt 110000){$phase.state=35;throw 'Control deadline'}
  if($keyCode){
-    if(!$card -or !(Test-CardKey $keyCode) -or $action -cnotin 'Random','Here' -or
+    if(!$card -or !(Test-CardKey $keyCode) -or $action -cnotin 'Random','Here','Goblins' -or
        $env:REFLEX_GAME_X_KEYS -cne '1' -or ($battle.plan.deck -band 7) -ne 7){throw 'Unbound shortcut'}
     Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::TroopKey($geometry,$script:mark,$report.Age(),$x,$y,$keyCode))
  }elseif($card){
@@ -2969,7 +3140,7 @@ function Wait-PrivateSearch($wait) {
 # Study only new matches. Fight here can already be deep into the timer.
 # A close vote, an intermittent roster or a changing lane gets more views.
 function Test-EntryReview($study,$reading,[long]$now) {
- if($action -ceq 'Here'){
+ if($action -cin 'Here','Goblins'){
     # Keep manual entry responsive on a ticking field, but give a
     # timer-free opening time to compare the line after a camera change.
     if(!$battle.openMeter -or $now -ge 14500){return $true}
@@ -3692,7 +3863,7 @@ function Wait-ForEscort([int]$lane,$hold) {
 # veto this formation or nominate another location.
 function Get-ArmyCard([int]$lane,$selected,[int]$rank) {
  if(!$battle.sealed -or $lane -ne $battle.armyLane -or $battle.confirmed -or $battle.left -or
-    $action -cnotin 'Random','Here'){throw 'Unbound army entry'}
+    $action -cnotin 'Random','Here','Goblins'){throw 'Unbound army entry'}
  $prior=$null
  $reason=if($selected){8}else{1}
  $start=$battle.clock.ElapsedMilliseconds
@@ -3852,7 +4023,7 @@ function Send-Reinforcements([int]$available) {
  $army=$null -ne $battle.armyCards
  if((!$army -and (!$origin -or $origin.hp[2] -or $battle.finishMode -gt 3)) -or
     $env:REFLEX_GAME_X_FORMATION -cne '1' -or $env:REFLEX_GAME_X_KEYS -cne '1'){return}
- if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.left -or
+ if($action -cnotin 'Random','Here','Goblins' -or !$battle.closed[12] -or $battle.left -or
     $battle.confirmed -or !$battle.plan.heroes -or !(Test-HeroDeck)){throw 'Unbound formation'}
  $lane=if($army){[int]$battle.armyLane}else{[int]$origin.lane}
  if($lane -lt 1 -or $lane -gt $battle.plan.plan.Count){throw 'Unbound flank'}
@@ -3959,7 +4130,7 @@ function Watch-Ability([int]$available) {
  $origin=$battle.heroGuard
  if(!$origin -or $env:REFLEX_GAME_X_ABILITY -cne '1'){return}
  $battle.heroGuard=$null
- if($action -cnotin 'Random','Here' -or !$battle.closed[12] -or $battle.confirmed -or
+ if($action -cnotin 'Random','Here','Goblins' -or !$battle.closed[12] -or $battle.confirmed -or
     $battle.left -or !$battle.plan.heroes -or !(Test-HeroDeck)){throw 'Unbound ability'}
  $lane=$origin.lane
  $members=@($origin)
@@ -4092,7 +4263,7 @@ function Send-Vanguard($decision,[int]$available,$probe=$null) {
     $ready=Get-VanguardWindow $lane $null ($decision.kind -eq 1)
     if($decision.kind -eq 1 -and $ready.reason -in 3,4,5,6 -and $battle.damage -ge 0 -and
        $battle.damage -lt 100 -and $battle.clock.ElapsedMilliseconds -lt 92000 -and
-       $env:REFLEX_GAME_X_KEYS -ceq '1' -and $action -cin 'Random','Here'){
+       $env:REFLEX_GAME_X_KEYS -ceq '1' -and $action -cin 'Random','Here','Goblins'){
        $ready=Wait-ForEscort $lane $ready
     }
  }
@@ -4231,7 +4402,7 @@ function Send-AirColumn {
     $heroes=$false
     if($env:REFLEX_GAME_X_TACTICS -ceq '1' -and !$battle.confirmed){
        if($battle.sealed -and $battle.plan.heroes -eq $true -and (Test-HeroDeck) -and
-          $action -cin 'Random','Here' -and $env:REFLEX_GAME_X_VANGUARD -ceq '1' -and
+          $action -cin 'Random','Here','Goblins' -and $env:REFLEX_GAME_X_VANGUARD -ceq '1' -and
           $env:REFLEX_GAME_X_FORMATION -ceq '1' -and $env:REFLEX_GAME_X_KEYS -ceq '1'){
           $battle.armyLane=$battle.lastLane
           $decision=@{kind=3;lane=$battle.armyLane}
@@ -4444,6 +4615,7 @@ function Confirm-OpenField {
  if($left.label -notcontains 'battle'){return $false}
  $right=@(Read-LocalRegion $px 814 366 146 105 4 205)
  $next=$right.label -contains 'next'
+ if($action -ceq 'Goblins' -and ($next -or $bar -lt 0)){return $false}
  if($battle.ContainsKey('openMeter') -and $battle.openMeter -eq $next){return $false}
  if(!$next){
     # Never infer a field from a missing clock. Require both end controls
@@ -4473,7 +4645,7 @@ function Read-OpenField {
  Confirm-Private
  Check-Peer
  New-Observation
- if(!(Confirm-OpenField)){throw 'Open the ordinary field'}
+ if(!(Confirm-OpenField)){throw 'Fresh field not found'}
  $generation=$report.generation
  New-Observation
  if(!(Confirm-FieldHud)){throw 'Field changed'}
@@ -4526,7 +4698,8 @@ function Start-PrivateVillage {
  $battle=@{lastFrame=0;stock=0;checked=0;damage=-1;meterFrame=0;lastPct=-1;nextMeter=0}
  try {
    Open-Survey
-   if($action -ceq 'Here'){Read-OpenField}else{Open-NewField}
+   if($action -ceq 'Goblins'){Enter-Campaign;Read-OpenField}
+   elseif($action -ceq 'Here'){Read-OpenField}else{Open-NewField}
    Read-NewVillage
    Select-LeadCard
    if(($battle.plan.deck -band 7) -eq 7 -and $battle.stock -ge 8){
@@ -4549,7 +4722,7 @@ function Close-Survey {
    }
 }
 function Fit-Training {
- if($action -cnotin @('Random','Here') -and $inputGranted -and $phase.peer){
+ if($action -cnotin @('Random','Here','Goblins') -and $inputGranted -and $phase.peer){
    $phase.state=5
    Check-Stop
    $phase.original=$script:geometry
@@ -4599,7 +4772,7 @@ if($action -ceq 'Check' -and !$inputGranted -and (Read-ArmyPanel $report.snapsho
  Emit 'done'
  return
 }
-if($action -cin @('Random','Here')){
+if($action -cin @('Random','Here','Goblins')){
  Start-PrivateVillage
  Check-Stop
  Emit 'done'

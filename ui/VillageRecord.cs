@@ -18,7 +18,7 @@ internal sealed class VillageRecord
     readonly List<string> frames = new();
     int scanEntries = -1, scanRoutes;
     int exit, stock, deployed, observed = -1, stars = -1, final = -1, combinations;
-    bool opened, unclear;
+    bool opened, unclear, campaign;
     int deck, timing, groups;
     readonly int[] charges = { -1, -1, -1, -1 };
     string spellNote = "";
@@ -193,6 +193,7 @@ internal sealed class VillageRecord
         if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
         switch (update.Kind)
         {
+            case "campaign": campaign = true; break;
             case "army": case "onField":
                 opened = update.Kind == "onField";
                 stock = update.Numbers[0];
@@ -276,12 +277,15 @@ internal sealed class VillageRecord
 
     // A changed profile starts a new comparison. Never feed an interrupted
     // run, inferred count, missing cast or live-only meter to the planner.
-    internal static string CompletedAirRuns(string path, string expectedProfile)
+    internal static string CompletedAirRuns(string path, string expectedProfile) =>
+        MatchedAirRuns(path, expectedProfile, false);
+
+    internal static string MatchedAirRuns(string path, string expectedProfile, bool campaign)
     {
         try
         {
             return string.Join(";", Read(path).Where(r =>
-                r.profile == expectedProfile && r.exit == 0 && r.final >= 0 &&
+                r.campaign == campaign && r.profile == expectedProfile && r.exit == 0 && r.final >= 0 &&
                 r.stock == r.deployed && !r.unclear && (r.deck & 15) == 15 && r.charges[2] == 1 &&
                 r.charges[1] >= 0)
                 .Select(r => FormattableString.Invariant($"{r.deck},{r.stock},{r.groups},{r.timing},{r.final}")));
@@ -318,6 +322,11 @@ internal sealed class VillageRecord
                     27 => "Army not confirmed",
                     28 => "Field reader unavailable",
                     31 => "Troop counter unreadable",
+                    38 => "Fresh field not confirmed",
+                    40 => "Single Player not visible",
+                    41 => "No available marker",
+                    42 => "Map selection not confirmed",
+                    43 => "Solo field not visible",
                     94 => "Controller stopped",
                     _ => "No plan"
                 };
@@ -325,7 +334,8 @@ internal sealed class VillageRecord
                 plan = r.scanEntries == 0 ? "No exterior entry" : r.scanRoutes == 0
                     ? $"{r.scanEntries} entries · Awaiting stable scans"
                     : $"{r.scanEntries} entries · {r.scanRoutes:N0} candidates · No confirmed formation";
-            if (r.opened) plan = "Current field · " + plan;
+            if (r.campaign) plan = "Random goblins · " + plan;
+            else if (r.opened) plan = "Current field · " + plan;
             if (r.unclear) plan += " · Count uncertain";
             if (r.exit == 0 && (r.deck & 7) == 7 && r.charges[1] < 0) plan += " · Support incomplete";
             string response = r.reserve == 0 ? "" : Environment.NewLine + r.ReserveStatus;

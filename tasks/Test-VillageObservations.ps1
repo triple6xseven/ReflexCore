@@ -152,6 +152,54 @@ foreach($binding in -1..256){
 
 # Generate small labels on a blank surface. No game images or private bindings.
 $px = New-Object byte[] (960*540*4)
+# Bright dots and plain orange controls are not campaign nodes. The
+# overlay must contain a complete dark/white double ring at map scale.
+& {
+    . ([scriptblock]::Create((Section 'function Test-CampaignChoice' 'function Read-CampaignButton')))
+    foreach($rim in $false,$true){
+        for($y=-20;$y -le 20;$y++){for($x=-20;$x -le 20;$x++){
+            $i=4*((216+$y)*960+240+$x)
+            $d=$x*$x+$y*$y
+            if($d -le 196){$px[$i+1]=105;$px[$i+2]=239}
+            elseif($rim -and $d -ge 256 -and $d -le 324){$px[$i]=$px[$i+1]=$px[$i+2]=244}
+        }}
+        $sites=[CampaignMap]::Sites($px)
+        if((Test-CampaignChoice $sites 241 217) -ne $rim -or (Test-CampaignChoice $sites 246 216) -or
+           [CampaignMap]::Selected($px,240,216)){throw 'Invalid campaign binding'}
+    }
+    [Array]::Clear($px,0,$px.Length)
+}
+# Give the opening reader the default-height divider and the real control
+# positions relative to it. No clock pixels are available at any point.
+& {
+    . ([scriptblock]::Create((Section 'function Confirm-FieldHud' 'function Read-Stack')))
+    . ([scriptblock]::Create((Section 'function Read-PrivateDamage' 'function Read-OpenField')))
+    $action='Goblins'
+    $report=[pscustomobject]@{snapshot=$px}
+    $report|Add-Member ScriptMethod Red {return 800}
+    $report|Add-Member ScriptMethod Bright {param($x) if($x -eq 820){return 240};return 0}
+    function Read-IdleDialog {return $case -eq 'disconnect'}
+    function Read-LocalRegion($pixels,$x,$y) {
+        if($x -eq 8 -and $y -eq 403){
+            @{label='battle'}
+            if($case -ne 'no-end'){@{label='end'}}
+        }
+        if($x -eq 814 -and $case -eq 'next'){@{label='next'}}
+        if($x -eq 808 -and $y -eq 391 -and $case -ne 'no-label'){@{label='damage';x=889;y=404}}
+        if($x -eq 5 -and $case -eq 'practice'){@{label='tutorial'}}
+        if($x -eq 888 -and $y -eq 412 -and $case -ne 'unreadable'){
+            @{label=$(if($case -eq 'started'){'7%'}else{'0%'});y=420;x=920;width=27}
+        }
+    }
+    for($i=0;$i -lt 960;$i+=4){$px[(454*960+$i)*4+1]=180}
+    foreach($case in 'disconnect','next','no-end','no-label','practice','unreadable','started','solo'){
+        $battle=@{}
+        if((Confirm-OpenField) -ne ($case -eq 'solo')){throw "Incorrect solo admission for $case"}
+    }
+    if(!$battle.openMeter -or $battle.hudY -ne -23 -or !(Confirm-FieldHud)){throw 'Missing timer-free live HUD'}
+    [Array]::Clear($px,0,$px.Length)
+    if((Confirm-FieldHud) -or (Confirm-OpenField)){throw 'Missing divider admitted'}
+}
 # Compare a projected crop with the same pattern at source resolution.
 & {
     $original=New-Object byte[] $px.Length

@@ -41,7 +41,7 @@ public sealed partial class StudioWindow
         IDisposable glow;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
-        readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here;
+        readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here, goblins;
         readonly Expander training = new() { Header = "Practice" };
         readonly Expander analysis = new() { Header = "Watch & review" };
         readonly List<Button> actions = new();
@@ -136,6 +136,13 @@ public sealed partial class StudioWindow
             AutomationProperties.SetAutomationId(here, "Fight here");
             AutomationProperties.SetHelpText(here, (string)here.ToolTip);
             startBar.Children.Add(here);
+            goblins = studio.LivingButton("Random goblins", () => Start(GameXAction.Goblins));
+            goblins.Margin = random.Margin;
+            goblins.Visibility = Visibility.Collapsed;
+            goblins.ToolTip = "Pick one visible orange marker in Single Player and fight there. Start at home or on the map. No matchmaking.";
+            AutomationProperties.SetAutomationId(goblins, "Random goblins");
+            AutomationProperties.SetHelpText(goblins, (string)goblins.ToolTip);
+            startBar.Children.Add(goblins);
             Add(practice, "Scan & Battle", GameXAction.Play, "Discover the window, resume an idle session if needed, scan and play one practice.", true);
             stop = studio.LivingButton("Stop", Stop);
             stop.Margin = new Thickness(0, 0, 14, 5);
@@ -301,6 +308,7 @@ public sealed partial class StudioWindow
                 (windows.SelectedItem is VisionWindowSource || windows.Items.Count == 0);
             random.IsEnabled = scout.IsEnabled && random.Visibility == Visibility.Visible;
             here.IsEnabled = scout.IsEnabled && here.Visibility == Visibility.Visible;
+            goblins.IsEnabled = scout.IsEnabled && goblins.Visibility == Visibility.Visible;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
@@ -405,6 +413,8 @@ public sealed partial class StudioWindow
                 plan.Text = "Rust checks the leading stack. A matched air army can add balloons, archers and spells.";
             }
             state.Text = windows.SelectedItem == null ? "Choose a game window." :
+                goblins.Visibility == Visibility.Visible ?
+                    "Random goblins picks one visible Single Player target. Fight here uses the open field. Random village costs in-game gold." :
                 privateMode && here.Visibility == Visibility.Visible ?
                     "Random village uses in-game gold. Fight here also works on an open single-player map at 0%." :
                 privateMode ? "Random village starts one match from home or My Army using in-game gold." :
@@ -531,7 +541,7 @@ public sealed partial class StudioWindow
         {
             if (scanning || activeRun != null || owner.Armed) return;
             profile = null;
-            random.Visibility = here.Visibility = Visibility.Collapsed;
+            random.Visibility = here.Visibility = goblins.Visibility = Visibility.Collapsed;
             scanning = true;
             int choice = exercise.SelectedIndex;
             windows.ItemsSource = exercise.ItemsSource = null;
@@ -544,6 +554,7 @@ public sealed partial class StudioWindow
                 var found = await Task.Run(GameXProfile.Scan);
                 target.Text = found.Villages ? "Village battle" : "Solo training";
                 here.Visibility = found.OpenField ? Visibility.Visible : Visibility.Collapsed;
+                goblins.Visibility = found.Campaign ? Visibility.Visible : Visibility.Collapsed;
                 if (!found.Villages) training.IsExpanded = true;
                 random.Visibility = found.Villages ? Visibility.Visible : Visibility.Collapsed;
                 names = found.Exercises;
@@ -678,8 +689,8 @@ public sealed partial class StudioWindow
 
         void Start(GameXAction action)
         {
-            bool village = action is GameXAction.Random or GameXAction.Here;
-            if (village && !(action == GameXAction.Here ? here : random).IsEnabled) return;
+            bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
+            if (village && !(action == GameXAction.Here ? here : action == GameXAction.Goblins ? goblins : random).IsEnabled) return;
             int choice = village ? 0 : exercise.SelectedIndex;
             if (activeRun != null || scanning || owner.Armed || studio.active != GameXPage || choice < 0) return;
             if (windows.SelectedItem == null && windows.Items.Count > 0) return;
@@ -703,7 +714,7 @@ public sealed partial class StudioWindow
             var run = operation.Stop;
             var id = operation.Id;
             var action = operation.Action;
-            bool village = action is GameXAction.Random or GameXAction.Here;
+            bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
             bool current = action == GameXAction.Here;
             if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
             string villageScore = null;
@@ -766,7 +777,7 @@ public sealed partial class StudioWindow
             bool hasPlan = false, fullMap = false;
             lastScreen = null;
             plan.Text = action is GameXAction.Plan or GameXAction.Play ? "Waiting for a fresh field." : "This request uses no model.";
-            if (village) plan.Text = current ? "Rust  ·  Checking the open battlefield" : "Rust  ·  Waiting for a new field";
+            if (village) plan.Text = action == GameXAction.Goblins ? "Rust  ·  Looking for single-player targets" : current ? "Rust  ·  Checking the open battlefield" : "Rust  ·  Waiting for a new field";
             studio.logs.Record(OperationalEvent.GameXRequested, id);
             var terminal = OperationalEvent.GameXWithheld;
 
@@ -796,10 +807,10 @@ public sealed partial class StudioWindow
                     display?.Present(presentation);
                     state.Text = update.Text;
                     lastScreen = "private";
-                    screen.Text = current ? "Current battlefield" : "Random village";
+                    screen.Text = action == GameXAction.Goblins ? "Random goblins" : current ? "Current battlefield" : "Random village";
                     switch (update.Kind)
                     {
-                        case "navigation": case "army": case "onField": case "search": case "survey": case "reconnect": case "resumed":
+                        case "campaign": case "navigation": case "army": case "onField": case "search": case "survey": case "reconnect": case "resumed":
                             steps.Text = update.Text;
                             break;
                         case "scanInfo":
@@ -923,7 +934,7 @@ public sealed partial class StudioWindow
                         GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Scan & Battle.",
                         GameXAction.Check => "Screen checked. No input sent.",
                         GameXAction.Plan => "Plan ready. Nothing deployed.",
-                        GameXAction.Random or GameXAction.Here => result.Text,
+                        GameXAction.Random or GameXAction.Here or GameXAction.Goblins => result.Text,
                         _ => "Attempt complete. Control released."
                     };
                 }
