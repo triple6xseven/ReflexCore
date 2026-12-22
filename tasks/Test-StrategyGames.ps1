@@ -641,7 +641,7 @@ $policyPath=[IO.Path]::Combine($root,'policy.v1')
 [void][IO.Directory]::CreateDirectory($root)
 try{
     $vm=$asm.GetType('ReflexCore.Studio.VillageRecord',$true)
-    $vp=[IO.Path]::Combine($root,'private-villages.v1')
+    $vp=[IO.Path]::Combine($root,'private-villages.v2')
     $vr=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $vc=New-Request Random
     $contract.GetProperty('NativeOnly',$instance).SetValue($vc,$true)
@@ -661,6 +661,12 @@ try{
     if($restored -notmatch '2/3 stars.*71%' -or $restored -notmatch '4/4 observed.+24%.+27%.+1[.]2s after release'){
         throw 'Final result and first rise after the confirmed reserve must remain separate.'
     }
+    # An installed rollback can still read its own untouched RV1 history.
+    $legacy=[IO.Path]::ChangeExtension($vp,'v1')
+    $prior=[IO.File]::ReadAllText($vp).Replace('RV2 ','RV1 ')
+    [IO.File]::WriteAllText($legacy,$prior)
+    [IO.File]::Delete($vp)
+    if($vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -cne $restored){throw 'Legacy summary lost'}
     # A wide formation starts on the open field. It has a boost but no Heal.
     $wide=New-Request Here
     $contract.GetProperty('NativeOnly',$instance).SetValue($wide,$true)
@@ -672,6 +678,9 @@ try{
         Send-Receipt $wide $part | Out-Null
     }
     Assert-Rejection {Send-Receipt $wide 'tracking 4'}
+    foreach($bad in 'aid 1 7','aid 3 6','aid 2 6'){Assert-Rejection {Send-Receipt $wide $bad}}
+    Send-Receipt $wide 'aid 1 6'|Out-Null
+    Assert-Rejection {Send-Receipt $wide 'aid 1 1'}
     # A full line reports its spread live and keeps the mode picker first.
     $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $front=New-Request Random
@@ -815,6 +824,10 @@ try{
        $learn.Invoke($null,@($vp,('B'*24))) -or $vm.GetMethod('Summary',$static).Invoke($null,@($vp)) -notlike '*Rage 1*'){
         throw 'Training comparison crossed a result or profile boundary.'
     }
+    if([IO.File]::ReadAllText($legacy) -cne $prior -or [IO.File]::ReadAllText($vp) -match 'RV1 '){
+        throw 'Overwrote or duplicated a legacy row.'
+    }
+    [IO.File]::Delete($legacy)
     [IO.File]::Delete($vp)
     for($i=0;$i -lt 21;$i++){
         $item=[Activator]::CreateInstance($state,$true)

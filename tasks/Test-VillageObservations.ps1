@@ -575,6 +575,38 @@ try {
     $spot=Read-Front 11 -AfterSelection
     if ($report.seq -ne 3 -or $spot.lane -ne 1 -or $spot.x -ne 320) {throw 'Heal followed the boost target'}
     $battle.plan.deck=31
+    # A wide line may use all six escorts, without guessing a landing or
+    # retrying a missing decrement. A different roster keeps the old cap.
+    & {
+        function Check-PrivateField {}
+        function New-Observation {$report.seq++}
+        function Emit {}
+        function Read-Survey($step) {
+            if($step -ne 8){throw 'Wrong escort'}
+            $count=if($case -eq 'stale' -and $report.sent.Count -ge 3){4}else{6-$report.sent.Count}
+            return @{card=$true;aligned=$true;x=101;y=506;stock=$count;dim=!$count;stroke=94}
+        }
+        function Send-PrivateChoice($x,$y,$card) {
+            if($card -or $y -ne 230){throw 'Unexpected selection or point'}
+            $report.sent+=@($x)
+        }
+        foreach($case in 'full','stale','old','short'){
+            $phase=@{}
+            $report=@{seq=1;sent=@()}
+            $battle=@{left=0;confirmed=0;stock=8;line=$true;support=0;closed=@{};clock=[Diagnostics.Stopwatch]::StartNew()
+               plan=@{deck=15;drops=@(0..7|ForEach-Object {,@((220+42*$_),230)})}}
+            if($case -eq 'old'){$battle.stock=17;$battle.plan.deck=31}
+            $reason=Send-Support 8 @(514,230,8) 2 $(if($case -eq 'short'){8}else{12})
+            $result="$reason $($battle.support) "+($report.sent -join ',')
+            $expect=switch($case){
+                'full' {'0 6 220,262,346,388,472,514'}
+                'stale' {'6 2 220,262,346'}
+                'old' {'0 2 514,514'}
+                'short' {'1 0 '}
+            }
+            if($result -cne $expect){throw "Escort $case gave $result"}
+        }
+    }
     $battle.plan.radius=55
     $battle.confirmed=$battle.left=0
     $battle.stock=17

@@ -492,7 +492,9 @@ internal sealed class VillageContract
                 relief.Zone = new Area(v);
                 return relief;
             case "aid" when ready && !watching && air != 0 &&
-                (Args(4, 2) || request != null && Args(4, 0, 6) && v[0] >= 3 && v[2] > 0 ||
+                (Args(4, 2) || (airLine || request == null) && air == 15 && stock == 8 && spent == stock &&
+                    reserve == 0 && Args(1, 6) && v[0] == 1 ||
+                    request != null && Args(4, 0, 6) && v[0] >= 3 && v[2] > 0 ||
                     Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&
                     v[2] >= 208 && v[3] >= 70 && (v[4] == 0 || v[4] >= 35) &&
                     v[6] == (v[0] == 3 ? 18 : 12) && v[5] < 1000 * v[6]) && v[0] >= 1 &&

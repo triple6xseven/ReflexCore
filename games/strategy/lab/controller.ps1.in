@@ -3565,6 +3565,14 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
  if($stock -lt 1 -or $stock -gt 8){return 3}
  $check=Read-SupportCard $step
  if(!$check -or [math]::Abs($check.x-$card.x) -gt 4 -or (Read-Stack $check) -ne $stock){return 3}
+ # The wider air deck has a six-unit escort beside the eight-unit
+ # column. Expand only this exact, twice-read stack after the lead is gone.
+ $wideEscort=$step -eq 8 -and $battle.line -and $battle.stock -eq 8 -and
+    $battle.plan.deck -eq 15 -and !$battle.left -and $stock -eq 6
+ if($wideEscort){
+    if($available -lt 9){return 1}
+    $limit=6
+ }
  if($step -eq 11){
     $limit=1
     if($battle.liveLine -and !$battle.left -and $battle.plan.deck -eq 31 -and $stock -eq 2 -and
@@ -3603,6 +3611,17 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
       $place=Read-Finish $battle.finishMode ($stock-$n) $card.x -Selected
       if(!$place){return 5}
    }else{
+      if($wideEscort){
+         # Reuse only the approved landings, ending at the center handoff.
+         $drops=$battle.plan.drops
+         $site=$drops[[int][Math]::Round($n*($drops.Count-1.0)/($limit-1))]
+         $place=@{x=$site[0];y=$site[1]}
+         if($battle.clock.ElapsedMilliseconds-$battle.checked -ge 2200){
+            Confirm-Private
+            Check-Peer
+            $battle.checked=$battle.clock.ElapsedMilliseconds
+         }
+      }
       $ready=Read-SupportCard $step
       if(!$ready -or $ready.stroke -lt 74 -or (Read-Stack $ready) -ne $stock-$n){return 4}
    }
