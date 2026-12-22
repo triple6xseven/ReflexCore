@@ -88,7 +88,15 @@ internal sealed class VillageRecord
 
     internal void Observe(GameXUpdate update, long ms)
     {
-        if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "escort") return;
+        if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "escort" or "reframe") return;
+        // RV1 has room for a single verified Heal. Leave the primary
+        // receipt intact and show any second observation in this session.
+        if (update.Kind == "relief")
+        {
+            if (update.Numbers[1] == 1) charges[3] = 2;
+            spellNote += Environment.NewLine + update.Text;
+            return;
+        }
         // The rolling review is live only. Keep RV1 readable by older builds.
         if (update.Kind == "survey" && update.Numbers.Length != 3) return;
         if (update.Kind == "shortcut")
@@ -303,7 +311,16 @@ internal sealed class VillageRecord
         {
             string result = r.exit != 0 ? $"GX-{r.exit:00}" : r.final >= 0 ? $"{r.stars}/3 stars · {r.final}%" : "No final score";
             string hud = r.observed < 0 || r.final >= 0 ? "" : $" · Last seen {r.observed}%";
-            string plan = r.combinations == 0 ? "No plan" : $"{r.combinations:N0} candidates · Confirmed drop {r.deployed}/{r.stock}";
+            string plan = r.combinations > 0 ? $"{r.combinations:N0} candidates · Confirmed drop {r.deployed}/{r.stock}" :
+                r.exit switch
+                {
+                    26 => "Battle menu not confirmed",
+                    27 => "Army not confirmed",
+                    28 => "Field reader unavailable",
+                    31 => "Troop counter unreadable",
+                    94 => "Controller stopped",
+                    _ => "No plan"
+                };
             if (r.exit == 30 && r.combinations == 0 && r.scanEntries >= 0)
                 plan = r.scanEntries == 0 ? "No exterior entry" : r.scanRoutes == 0
                     ? $"{r.scanEntries} entries · Awaiting stable scans"

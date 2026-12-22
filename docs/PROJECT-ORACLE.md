@@ -33,7 +33,7 @@ Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows G
 
 **Window capture style (unreleased).** In **Appearance → Window capture**, turn on **Sun** for a soft indigo-to-gold glow without a solid outline in Oracle, ReflexVision and Strategy Games. All four edges follow window moves together. The light stays on a stationary window while the capture session is healthy. Expired images still clear. Minimizing the source or stopping observation removes the light.
 
-- **Advanced glow** adds soft violet, pink and amber light along the edges of the display containing the focused source. It starts off.
+- **Advanced glow** lights the edges of the display containing the focused source in indigo, violet and gold. New profiles start with Sun, Advanced glow and Cursor glow enabled. Windows can draw a separate capture indicator.
 - **Cursor glow** lights the area around the real pointer over the exposed window. The pointer tip stays clear. A press produces a brief glow with no trail. Turn off **Theme animations** for steady light.
 - Changing any of these switches shows a four-second preview on Studio without starting a capture. Use **Preview 4s** to replay it. Stop it early with **Stop preview**, by switching pages, or by leaving Studio.
 

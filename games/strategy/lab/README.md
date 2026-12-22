@@ -6,6 +6,9 @@ Studio owns the selected window, cancellation, one-attempt permission and bounde
 
 ## What runs
 
+- After a small camera translation, the air line needs two stable reads of the same shift across all four quadrants. Only field positions move. The HUD stays in screen coordinates. A clipped target, a zoom change or a new shift at dispatch stops input. The first accepted translation emits `reframe` in the current session.
+- A confirmed first healing charge can leave one more. A second charge needs a separate moving group beyond both estimated radii, a fresh counter and a new read after selection. The live `relief` event is separate from the first charge stored in RV1.
+
 - On a narrow window the reader can check the return button on its original pixel grid within the current frame. The percentage check allows one column of horizontal adjustment for the sign if the far edge contains at most two green pixels. The number itself stays fixed.
 
 - If the projected number is unreadable on a narrow panel, two matching OCR scales on the original grid may establish the percentage. Neither the last live percentage nor a single source-scale result supplies a missing vote.

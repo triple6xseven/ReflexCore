@@ -813,11 +813,11 @@ public sealed partial class StudioWindow
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
                         case "flight": plan.Text += "\n" + update.Text; break;
-                        case "push": plan.Text += "\n" + update.Text; break;
+                        case "push": case "reframe": plan.Text += "\n" + update.Text; break;
                         case "escort": case "shortcut": case "tracking": timing.Text = update.Text; break;
                         case "vanguard": case "follow": case "guard":
                         case "hero": timing.Text = record.SupportStatus; break;
-                        case "aid":
+                        case "aid": case "relief":
                             timing.Text = record.SupportStatus;
                             if (update.Zone != null)
                             {

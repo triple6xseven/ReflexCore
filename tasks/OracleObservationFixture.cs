@@ -41,8 +41,9 @@ static partial class OracleObservationFixture
             .Where(s => s.RootVisual is DrawingVisual))
         {
             Require(GetWindowRect(light.Handle, out var r), "Missing surface");
-            // Four long strips. The square pointer may move independently.
-            if (r.Right - r.Left != r.Bottom - r.Top) result.Add(light.Handle, r);
+            // The four 19 px half-widths move with the test window. The
+            // pointer and the optional display lighting move independently.
+            if (Math.Min(r.Right - r.Left, r.Bottom - r.Top) == 38) result.Add(light.Handle, r);
         }
         return result;
     }
@@ -118,7 +119,7 @@ static partial class OracleObservationFixture
         var surfaces = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
             .Where(s => s.RootVisual is DrawingVisual).ToArray();
         bool Match(IntPtr hwnd) => ((GetWindowLong(hwnd, -20) & 8) != 0) == pinned;
-        return Match(source) && surfaces.Length is 4 or 5 && surfaces.All(s => Match(s.Handle));
+        return Match(source) && RimPositions().Count == 4 && surfaces.All(s => Match(s.Handle));
     }
 
     sealed class Surface : Forms.Form
@@ -410,7 +411,12 @@ static partial class OracleObservationFixture
         await Until(() => StartPinned ? Match(86, 135, 205) : Match(33, 166, 119), "No initial WPF pixel");
         var firstMs = clock.ElapsedMilliseconds;
         bool lights = !SystemParameters.HighContrast;
-        void CheckLight() => Require(lights ? LightCount(Owned().Window) is 4 or 5 : LightCount() == 0, "Incorrect capture light count");
+        void CheckLight()
+        {
+            int count = LightCount(Owned().Window);
+            Require(lights ? RimPositions().Count == 4 && count is 4 or 5 or 8 or 9 : count == 0,
+                $"Expected a full window glow with optional display and cursor lighting. Found {count} surfaces.");
+        }
         CheckLight();
         if (FieldTrial)
         {
@@ -980,11 +986,13 @@ static partial class OracleObservationFixture
             "studio-appearance.json");
         bool Pref(string key) => new JavaScriptSerializer().Deserialize<Dictionary<string, bool>>(
             File.ReadAllText(preferences))[key];
-        Require(captureStyle.IsChecked == true && pointer.IsChecked == true && ambient.IsChecked == false,
+        Require(captureStyle.IsChecked == true && pointer.IsChecked == true && ambient.IsChecked == true,
             "Incorrect default lighting");
         bool sawScreen = false;
         if (lights)
         {
+            ambient.IsChecked = false;
+            Require(!Pref("oracle_glow_advanced"), "Could not disable the default display light");
             ambient.IsChecked = true;
             pointer.IsChecked = false;
             await Until(() => LightCount() is 4 or 8, "Missing preview or unwanted pointer light");

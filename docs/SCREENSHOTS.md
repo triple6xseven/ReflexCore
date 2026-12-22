@@ -2,7 +2,7 @@
 
 ## Development Studio gallery
 
-These images were added in [eeab92d](https://github.com/triple6xseven/ReflexCore/commit/eeab92d). They illustrate the development interface. For the public package and its version, use [Windows downloads](WINDOWS-DOWNLOADS.md).
+Overview shows [d576e17](https://github.com/triple6xseven/ReflexCore/commit/d576e17) in Nord with a pending approval. The other gallery images show [eeab92d](https://github.com/triple6xseven/ReflexCore/commit/eeab92d). For the public package and its version, use [Windows downloads](WINDOWS-DOWNLOADS.md).
 
 ![ReflexCore Studio — Overview](screenshots/studio-current-overview.png)
 

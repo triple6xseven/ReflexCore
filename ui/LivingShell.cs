@@ -65,10 +65,10 @@ public sealed partial class StudioWindow
             WidgetSettings.Bool(values, "ambient", true) && !WidgetSettings.Bool(values, "reduced_motion");
         livingEffects = WidgetSettings.Bool(values, "visual_effects", legacyEffects);
         smooth = WidgetSettings.Bool(values, "smooth_scrolling", true);
-        motionPreset = Math.Max(0, Math.Min(2, (int)WidgetSettings.Number(values, "motion_preset", 1)));
-        materialIntensity = Math.Max(.25, Math.Min(1, WidgetSettings.Number(values, "material_intensity", .72)));
-        panelOpacity = Math.Max(.68, Math.Min(1, WidgetSettings.Number(values,"panel_opacity",.88)));
-        backdropAmount = Math.Max(0, Math.Min(.85, WidgetSettings.Number(values,"backdrop_amount",.34)));
+        motionPreset = Math.Max(0, Math.Min(2, (int)WidgetSettings.Number(values, "motion_preset", 0)));
+        materialIntensity = Math.Max(.25, Math.Min(1, WidgetSettings.Number(values, "material_intensity", .6602)));
+        panelOpacity = Math.Max(.68, Math.Min(1, WidgetSettings.Number(values,"panel_opacity",.8555)));
+        backdropAmount = Math.Max(0, Math.Min(.85, WidgetSettings.Number(values,"backdrop_amount",.3029)));
         IsVisibleChanged += (_, _) => UpdateLivingClock();
         Activated += (_, _) => UpdateLivingClock();
         Deactivated += (_, _) => UpdateLivingClock();

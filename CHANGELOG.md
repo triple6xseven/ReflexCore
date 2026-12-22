@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Studio** opens new profiles in Nord with Ultra, Sun and Advanced glow. The taller layout keeps the sidebar clear. Middle-click over a control to switch between the last two pages.
+- **Strategy Games** checks small camera shifts against the original field and can use a second healing charge on a separate group. Failed starts and unreadable armies have distinct history messages.
 - **Strategy Games** keeps the lead selected through the last drop on a measured air line. The four hero turns now precede the support pair and spells. Other formations wait for a stable count when switching back to the lead.
 - **Strategy Games** can finish a confirmed 17-unit air line even when the optional reserve calculation runs out of time. Live view distinguishes an unreadable card, a changing field and a missing formation. The last scan now explains older GX-30 history entries too.
 - **Sun** uses a soft indigo-to-gold glow without a solid stroke or red highlights, including advanced display lighting. The Windows capture indicator is separate.
