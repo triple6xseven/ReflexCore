@@ -843,7 +843,7 @@ public sealed partial class StudioWindow
                             break;
                         case "monitor":
                             watchingVillage = true;
-                            if (v.Length == 1) summary.Text = update.Text;
+                            if (v.Length != 0) summary.Text = update.Text;
                             timing.Text = record.SupportStatus.Length == 0 ? update.Text : record.SupportStatus;
                             break;
                         case "reinforced":
