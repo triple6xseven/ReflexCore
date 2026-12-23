@@ -2,12 +2,12 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using FileOperation = ReflexCore.Studio.FileWorkspaceOperations.Kind;
 
 namespace ReflexCore.Studio;
 
@@ -15,12 +15,11 @@ public sealed partial class StudioWindow
 {
     sealed partial class FileWorkspace
     {
-        const int ContentSection = 4;
+        const int ContentSection = (int)FileWorkspaceOperations.Surface.Content;
         readonly TextBox contentKeywords = FileInput("Content keywords", 0, 192);
         readonly TextBlock contentStatus = Detail("");
         readonly StackPanel contentMatches = new();
         Button contentRun, contentCancel;
-        CancellationTokenSource contentSearch;
         long contentQueryId;
 
         FrameworkElement BuildContentSearch()
@@ -32,7 +31,7 @@ public sealed partial class StudioWindow
             Space(stack, contentKeywords, 4);
             var buttons = new WrapPanel();
             contentRun = FileButton(buttons, "Search content", () => _ = FindContent(), true);
-            contentCancel = FileButton(buttons, "Cancel content search", () => contentSearch?.Cancel());
+            contentCancel = FileButton(buttons, "Cancel content search", () => operations.Stop(FileOperation.Content));
             contentKeywords.KeyDown += (_, args) =>
             {
                 if (args.Key != Key.Enter || !contentRun.IsEnabled) return;
@@ -52,7 +51,7 @@ public sealed partial class StudioWindow
 
         void ResetContent()
         {
-            contentSearch?.Cancel();
+            operations.Invalidate(FileOperation.Content);
             contentMatches.Children.Clear();
             contentStatus.Text = "";
             UpdateContentControls();
@@ -61,22 +60,22 @@ public sealed partial class StudioWindow
         void UpdateContentControls()
         {
             if (contentRun == null) return;
-            contentRun.IsEnabled = shown && section == ContentSection && selected != null &&
-                contentSearch == null && !String.IsNullOrWhiteSpace(contentKeywords.Text);
-            contentCancel.IsEnabled = contentSearch != null && !contentSearch.IsCancellationRequested;
+            contentRun.IsEnabled = shown && !closingMonitoring && section == ContentSection && selected != null &&
+                !operations.IsBusy(FileOperation.Content) && !String.IsNullOrWhiteSpace(contentKeywords.Text);
+            contentCancel.IsEnabled = operations.IsRunning(FileOperation.Content);
         }
 
         async Task FindContent()
         {
-            if (!shown || section != ContentSection || selected == null || contentSearch != null || closed) return;
+            if (!shown || section != ContentSection || selected == null || operations.IsBusy(FileOperation.Content) || closed) return;
             var terms = contentKeywords.Text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             if (terms.Length == 0) return;
-            var scope = selected;
-            long generation = scope.generation;
-            long scanned = scope.scanned_utc_ms;
+            var snapshot = ObservationOf(selected);
+            long generation = snapshot.Generation;
+            long scanned = snapshot.ScannedUtcMs;
             long id = ++contentQueryId;
-            using var cancel = new CancellationTokenSource();
-            contentSearch = cancel;
+            using var lease = operations.Begin(FileOperation.Content, snapshot);
+            if (lease == null) return;
             contentMatches.Children.Clear();
             contentStatus.Text = "Checking text files in the selected folder…";
             UpdateContentControls();
@@ -84,11 +83,11 @@ public sealed partial class StudioWindow
             {
                 var result = await Run<ContentResult>("content", new
                 {
-                    query_id = id, scope = scope.id, generation, root = scope.root, scanned_utc_ms = scanned, terms
-                }, cancel.Token);
-                if (!Current() || cancel.IsCancellationRequested) return;
-                if (result.query_id != id || result.scope != scope.id || result.generation != generation ||
-                    result.root != scope.root || result.scanned_utc_ms != scanned ||
+                    query_id = id, scope = lease.Snapshot.Scope, generation, root = lease.Snapshot.Root, scanned_utc_ms = scanned, terms
+                }, lease.Token);
+                if (!lease.CanPublish) return;
+                if (result.query_id != id || result.scope != lease.Snapshot.Scope || result.generation != generation ||
+                    result.root != lease.Snapshot.Root || result.scanned_utc_ms != scanned ||
                     result.coverage is not ("complete" or "partial") || result.sampled is < 0 or > 16 ||
                     result.verified < 0 || result.verified > result.sampled ||
                     result.matches == null || result.matches.Length > result.verified ||
@@ -112,23 +111,19 @@ public sealed partial class StudioWindow
                         word.term + " ×" + word.count.ToString("N0", CultureInfo.CurrentCulture))), 12), 6);
                 }
             }
-            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            catch (OperationCanceledException) when (lease.Token.IsCancellationRequested)
             {
-                if (Current() && contentStatus.Text.Length > 0) contentStatus.Text = "Content search cancelled.";
+                if (lease.IsCurrent && contentStatus.Text.Length > 0) contentStatus.Text = "Content search cancelled.";
             }
             catch (Exception error) when (IndexError(error))
             {
-                if (Current()) contentStatus.Text = "Could not search folder contents. " + ReadableError(error);
+                if (lease.CanPublish) contentStatus.Text = "Could not search folder contents. " + ReadableError(error);
             }
             finally
             {
-                contentSearch = null;
-                UpdateContentControls();
+                lease.Complete();
+                if (!closed) UpdateContentControls();
             }
-
-            bool Current() => ReferenceEquals(contentSearch, cancel) && !closed && shown &&
-                section == ContentSection && ReferenceEquals(selected, scope) &&
-                scope.generation == generation && scope.scanned_utc_ms == scanned;
         }
 
         sealed class ContentResult
