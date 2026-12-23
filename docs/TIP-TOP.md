@@ -44,7 +44,7 @@ In the current source, `Save`, `Check` and `Discover` apply the same readiness r
 | `inactive_task` | Keep the record for reference. Do not restart completed work. |
 | `stale`, `invalid_manifest`, `legacy_manifest` | Recover current evidence and generate a fresh handoff. |
 
-Check uses the caller's exact component, PRs, evidence paths and offline flag. Discovery validates and restores those arguments from the saved manifest. A helper upgrade changes its fingerprint. Reconcile existing work before saving again. An older enrolled helper keeps its original behavior until updated.
+Check uses the caller's exact component, PRs, evidence paths and offline flag. Discovery restores omitted arguments from the validated manifest. An explicitly supplied PR list, evidence list or offline flag must match; otherwise discovery returns stale before collecting remote or file evidence. A helper upgrade changes its fingerprint. Reconcile existing work before saving again. An older enrolled helper keeps its original behavior until updated.
 
 ## Fast resume after a verified save
 

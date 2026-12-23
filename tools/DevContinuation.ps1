@@ -255,10 +255,13 @@ if($Action -in 'Discover','Check' -and [IO.File]::Exists($manifestPath)){
         $saved=Read-Manifest
         if($saved.schema -eq 2){
             if($Action -eq 'Discover'){
-                $PullRequests=[int[]]$saved.arguments.pull_requests
-                $EvidenceFiles=[string[]]$saved.arguments.evidence_files
-                $Offline=$saved.arguments.offline
-            }elseif(!(Test-Arguments $saved)){
+                # Bare discovery inherits the saved inputs. Explicit caller constraints take precedence:
+                # compare before collecting context, especially before any remote observation.
+                if(!$PSBoundParameters.ContainsKey('PullRequests')){$PullRequests=[int[]]$saved.arguments.pull_requests}
+                if(!$PSBoundParameters.ContainsKey('EvidenceFiles')){$EvidenceFiles=[string[]]$saved.arguments.evidence_files}
+                if(!$PSBoundParameters.ContainsKey('Offline')){$Offline=$saved.arguments.offline}
+            }
+            if(!(Test-Arguments $saved)){
                 @{status='stale';task=$TaskId;component=$Component}|ConvertTo-Json -Compress
                 return
             }
