@@ -38,6 +38,8 @@ $manifest = Join-Path $env:TEMP ('reflex-sdk-' + [Guid]::NewGuid() + '.json')
 
 Validation returns package identities and resolved fingerprints. Inspection adds the stored decision, qualification, and Phase E experience by compatible contract. Neither command opens the owned fixture or modifies its registry. To use the paired profile, include the preview dependency, assign distinct IDs and update the dependency reference. The declared schema and native compatibility checks both apply.
 
+The CLI computes the built-in runtime compatibility key once per process from its compiled sources. Each catalog row still checks its own retained contract. A revoked package stays revoked even when its implementation is stale; neither a cached key nor a catalog report authorizes execution.
+
 ## Review, execute and revoke
 
 Use a local interactive operator console rooted in an isolated runtime for experiments. The runtime root must contain the matching `tools/ReflexCore-Fixture.ps1` and a local NTFS data directory or parent. The Windows acceptance script shows how to stage a disposable root.

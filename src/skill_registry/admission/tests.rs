@@ -36,7 +36,7 @@ fn proposal(prior: Option<String>) -> Pending {
         candidate_sha256: "b".repeat(64),
         contract_sha256: fingerprint(&contract).unwrap(),
         contract,
-        runtime_compatibility: compatible_runtime(),
+        runtime_compatibility: compatible_runtime().to_owned(),
         qualification_run: ids.run,
         matching: Trial {
             id: ids.matching,
@@ -56,6 +56,13 @@ fn proposal(prior: Option<String>) -> Pending {
 
 fn approve(pending: &Pending) -> String {
     format!("approve {}", pending.seal)
+}
+
+#[test]
+fn runtime_key_is_shared_and_matches_the_uncached_contract() {
+    let first = compatible_runtime();
+    assert_eq!(first, compute_runtime_key());
+    assert!(std::ptr::eq(first, compatible_runtime()));
 }
 
 #[test]
