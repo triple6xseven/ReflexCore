@@ -136,6 +136,43 @@ fn find(db: &mut Connection, request: AgentSearch) -> Result<Json> {
     }))
 }
 
+// Keep candidate materialization on the exact read transaction that classified
+// the population. Never select a "runner up" if independent verification fails.
+enum LogRank {
+    UnknownDay,
+    None,
+    Unconfirmed,
+    Tie,
+    Candidate(Entry),
+}
+
+fn rank_logs(
+    tx: &rusqlite::Transaction<'_>,
+    scope: &Scope,
+    day: &std::ops::Range<i64>,
+) -> Result<(Option<u32>, LogRank)> {
+    use super::log_population::{known_day, population, Population};
+    match population(tx, scope.id, day)? {
+        Population::UnknownDay => Ok((None, LogRank::UnknownDay)),
+        Population::Empty => Ok((Some(0), LogRank::None)),
+        Population::UnknownSize(total) => Ok((Some(total), LogRank::Unconfirmed)),
+        Population::Sized { total, maximum } => {
+            let mut statement = tx.prepare(&format!(
+                "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {} AND e.size=?4 LIMIT 2",
+                known_day()
+            ))?;
+            let mut rows = statement.query(params![scope.id, day.start, day.end, maximum])?;
+            let candidate = entry_row(rows.next()?.ok_or("Missing indexed maximum")?, scope)?;
+            let rank = if rows.next()?.is_some() {
+                LogRank::Tie
+            } else {
+                LogRank::Candidate(candidate)
+            };
+            Ok((Some(total), rank))
+        }
+    }
+}
+
 fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
     let cancel = until_input_closes();
     let deadline = Instant::now() + PREVIEW_TIMEOUT;
@@ -163,7 +200,7 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
     };
     let scope = selection(db)?;
     let _root = live_scope(&scope)?;
-    let reply = |state: &str, total: Option<u64>, file: Option<Entry>| {
+    let reply = |state: &str, total: Option<u32>, file: Option<Entry>| {
         let file = file.map(|entry| json!({
             "id": entry.id, "path": entry.path, "file_id": entry.file_id, "volume_id": entry.volume_id,
             "size_bytes": entry.size_bytes, "modified_utc_ms": entry.modified_utc_ms
@@ -183,60 +220,47 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
         return reply("stale", None, None);
     }
 
-    let query = Search {
-        scope: scope.id,
-        generation: Some(scope.generation),
-        extension: Some("log".into()),
-        kind: Some("file".into()),
-        modified_after_ms: Some(day.start),
-        modified_before_ms: Some(day.end - 1),
-        sort: Some("size".into()),
-        descending: Some(true),
-        limit: Some(2),
-        ..Search::default()
-    };
-    let found = search_scope(db, query, &cancel, deadline)?;
-    let total = found["total"].as_u64().ok_or("Missing indexed log count")?;
-    let rows = found["rows"].as_array().ok_or("Missing indexed logs")?;
-    if rows.len() as u64 != total.min(2) {
-        return Err("Indexed log ranking did not match its count".into());
-    }
-    let (state, file) = if let Some(first) = rows.first() {
-        let size = first["size_bytes"]
-            .as_i64()
-            .ok_or("Missing indexed log size")?;
-        let second = rows.get(1).map(|row| row["size_bytes"].as_i64());
-        if second == Some(Some(size)) {
-            ("tie", None)
-        } else if second == Some(None) {
-            ("unconfirmed", None)
-        } else {
-            let id = first["id"].as_i64().ok_or("Missing indexed log identity")?;
-            match inspect_pinned(
-                db,
-                Inspect {
-                    scope: scope.id,
-                    generation: scope.generation,
-                    id,
-                },
-                3,
-            ) {
-                Ok(fresh)
-                    if fresh.matches_snapshot
-                        && first["path"].as_str() == Some(fresh.entry.path.as_str())
-                        && fresh.entry.size_bytes == Some(size)
-                        && fresh.entry.modified_utc_ms.is_some_and(|modified| {
-                            first["modified_utc_ms"].as_i64() == Some(modified)
-                                && day.contains(&modified)
-                        }) =>
-                {
-                    ("verified", Some(fresh))
-                }
-                _ => ("unconfirmed", None),
+    let stopped = Arc::clone(&cancel);
+    let ranked = store::interruptible(
+        db,
+        move || stopped.load(Ordering::Acquire) || Instant::now() >= deadline,
+        |db| {
+            let tx = db.transaction()?;
+            let current = selection(&tx)?;
+            let ranked = rank_logs(&tx, &current, &day)?;
+            tx.commit()?;
+            Ok(ranked)
+        },
+    );
+    check_preview(&cancel, deadline)?;
+    let (total, rank) = ranked?;
+    let (state, file) = match rank {
+        LogRank::UnknownDay => ("unknown_dates", None),
+        LogRank::None => ("none", None),
+        LogRank::Unconfirmed => ("unconfirmed", None),
+        LogRank::Tie => ("tie", None),
+        LogRank::Candidate(first) => match inspect_pinned(
+            db,
+            Inspect {
+                scope: scope.id,
+                generation: scope.generation,
+                id: first.id,
+            },
+            3,
+        ) {
+            Ok(fresh)
+                if fresh.matches_snapshot
+                    && fresh.entry.path == first.path
+                    && fresh.entry.size_bytes == first.size_bytes
+                    && fresh.entry.modified_utc_ms == first.modified_utc_ms
+                    && first
+                        .modified_utc_ms
+                        .is_some_and(|modified| day.contains(&modified)) =>
+            {
+                ("verified", Some(fresh))
             }
-        }
-    } else {
-        ("none", None)
+            _ => ("unconfirmed", None),
+        },
     };
     let final_scope = selection(db)?;
     if final_scope.root_volume != scope.root_volume || final_scope.root_file != scope.root_file {
@@ -244,7 +268,7 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
     }
     current_time()?;
     check_preview(&cancel, deadline)?;
-    reply(state, Some(total), file.map(|pinned| pinned.entry))
+    reply(state, total, file.map(|pinned| pinned.entry))
 }
 
 pub(super) fn run(operation: &str, input: &[u8]) -> Result<()> {

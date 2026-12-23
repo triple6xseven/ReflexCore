@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod guard;
 mod input;
 pub(crate) use input::{read_manifest, Inputs};
 use input::Prepared;
@@ -773,11 +774,13 @@ pub(crate) fn verified_demo<'a>(background: bool, run: &'a str, composition: Opt
     Ok(evidence)
 }
 
+// This also verifies the admitted saved-text adapter. Keep it in the source
+// bound by admission::runtime_fingerprint, not in the Goal-only guard module.
 fn fixture_value_matches(reply: serde_json::Value) -> Result<bool> {
-    match reply["status"].as_str() {
-        Some("assertion_passed") if reply["verification"] == "verified" => Ok(true),
-        Some("assertion_failed") => Ok(false),
-        Some("cancelled") => Err(Fault::Cancelled.into()),
+    match (reply["status"].as_str(), reply["verification"].as_str()) {
+        (Some("assertion_passed"), Some("verified")) => Ok(true),
+        (Some("assertion_failed"), Some("failed")) => Ok(false),
+        (Some("cancelled"), _) => Err(Fault::Cancelled.into()),
         _ => Err(Fault::EffectUnknown.into()),
     }
 }
@@ -818,17 +821,26 @@ impl GoalWindow {
     }
 
     pub(crate) fn observe(&self, predicate: &ValuePredicate) -> Result<bool> {
-        let (hwnd, pid) = Self::resolve(&self.title)?;
-        if hwnd != self.hwnd || pid != self.pid {
-            return Err(Fault::FocusLost.into());
-        }
-        let args = [
-            format!("--hwnd={}", self.hwnd), "--action=assert-value".into(),
-            format!("--id={}", predicate.automation_id), format!("--value={}", predicate.equals),
-            "--timeout-ms=2000".into(),
-        ];
-        let reply = crate::uia_actions::execute_scoped(&args, &task_integrity::run_id(), 1, Some(self.pid), true)?;
-        fixture_value_matches(reply)
+        guard::witnessed_read(
+            || {
+                let (hwnd, pid) = Self::resolve(&self.title)?;
+                if hwnd != self.hwnd || pid != self.pid {
+                    return Err(Fault::FocusLost.into());
+                }
+                task_integrity::check_cancel()
+            },
+            || {
+                let args = [
+                    format!("--hwnd={}", self.hwnd), "--action=assert-value".into(),
+                    format!("--id={}", predicate.automation_id), format!("--value={}", predicate.equals),
+                    "--timeout-ms=2000".into(),
+                ];
+                let reply = crate::uia_actions::execute_scoped(
+                    &args, &task_integrity::run_id(), 1, Some(self.pid), true,
+                )?;
+                fixture_value_matches(reply)
+            },
+        )
     }
 
     pub(crate) fn run_flow(&self, input: &Prepared) -> Result<()> {

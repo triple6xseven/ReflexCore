@@ -33,6 +33,22 @@ pub(super) fn reject_unplanned(
     task_integrity::with_evidence(result, receipt, "Goal receipt")
 }
 
+fn verify_after_action(observed: Result<bool>) -> Result<()> {
+    match observed {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Fault::VerificationFailed.into()),
+        Err(error)
+            if matches!(
+                error.downcast_ref::<Fault>(),
+                Some(Fault::Cancelled | Fault::CancelledUnknown)
+            ) =>
+        {
+            Err(Fault::CancelledUnknown.into())
+        }
+        Err(_) => Err(Fault::EffectUnknown.into()),
+    }
+}
+
 pub(super) fn execute(
     goal: &Goal,
     planned: &[usize],
@@ -45,7 +61,8 @@ pub(super) fn execute(
     let mut event = Event {
         schema: "reflexcore.agent.event.v1",
         run_id: run_id.to_owned(),
-        phase: if total == 0 { "unverified" } else { "running" },
+        // Even a zero-edge plan still has to observe its guard before finishing.
+        phase: "running",
         completed_skills: 0,
         total_skills: total,
         elapsed_ms: 0,
@@ -104,18 +121,8 @@ pub(super) fn execute(
                 }
                 target.run_flow(input)?;
                 task_integrity::check_cancel().map_err(|_| Fault::CancelledUnknown)?;
-                let verify = |state: &str| -> Result<()> {
-                    match target.observe(&guard.states[state]) {
-                        Ok(true) => Ok(()),
-                        Ok(false) => Err(Fault::VerificationFailed.into()),
-                        Err(error)
-                            if matches!(error.downcast_ref::<Fault>(), Some(Fault::Cancelled)) =>
-                        {
-                            Err(Fault::CancelledUnknown.into())
-                        }
-                        Err(_) => Err(Fault::EffectUnknown.into()),
-                    }
-                };
+                let verify =
+                    |state: &str| verify_after_action(target.observe(&guard.states[state]));
                 verify(&skill.to)?;
                 if step + 1 == total {
                     verify(&goal.goal_state)?;
@@ -148,4 +155,22 @@ pub(super) fn execute(
         return record(1, 0, observed);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn post_dispatch_stop_keeps_both_the_cancellation_and_the_uncertain_effect() {
+        for stopped in [Fault::Cancelled, Fault::CancelledUnknown] {
+            let result = verify_after_action(Err(stopped.into()));
+            let fault = task_integrity::fault_of(&result).unwrap();
+            assert_eq!(fault.outcome(), "cancelled");
+            assert_eq!(fault.code(), "cancelled_effect_unknown");
+        }
+        let fault = |r| task_integrity::fault_of(&verify_after_action(r)).map(Fault::code);
+        assert_eq!(fault(Err(Fault::FocusLost.into())), Some("effect_unknown"));
+        assert_eq!(fault(Ok(false)), Some("verification_failed"));
+        assert_eq!(fault(Ok(true)), None);
+    }
 }

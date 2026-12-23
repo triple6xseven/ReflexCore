@@ -301,7 +301,10 @@ and content hashes as private. This experiment is outside the production
 engine and Studio.
 
 Name-sorted searches use the order already stored in the snapshot. An exact
-name bounds the key range. A substring scans the folded keys and name sorting
+name bounds the key range. With a path filter, ranges smaller than the directory
+catalogue test only the candidate rows’ parent keys (zero for a missing exact
+name); broad ranges reuse a single deadline-checked directory mask.
+A substring scans the folded keys and name sorting
 can return the first page before completing the count on that same generation.
 Other kinds of sort compute the exact total while ranking and use a bounded
 top-k heap or a compact vector of ordinals for deep pages. When a deep

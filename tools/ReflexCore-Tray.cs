@@ -389,6 +389,9 @@ namespace ReflexCore.Bridge
         private readonly System.Windows.Forms.Timer tick;
         private Process active;
         private string activeJob;
+        // A consumed hotkey/supervisor pulse is not a recorded Stop. Retain only the
+        // exact claim whose cancellation was blocked; never carry it to the next job.
+        private string pendingStopClaim;
         private EditorAttempt activeEditor;
         private readonly QueueStore queue;
         private bool cooperativeOnly;
@@ -927,6 +930,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     string moved = Path.Combine(running, Path.GetFileName(path));
                     File.Move(path, moved);
                     activeJob = moved;
+                    pendingStopClaim = null;
                     cancelled = false;
                     forceStopStarted = false;
                     stopTimedOut = false;
@@ -1000,7 +1004,15 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                 return;
             }
             if(cancelled)return;
-            if(!queue.Request(QueueStore.IdOf(activeJob),"cancel"))
+            var decision=queue.DecideRequest(QueueStore.IdOf(activeJob),"cancel");
+            if(decision==QueueDecision.Busy)
+            {
+                if(pendingStopClaim!=activeJob)Notify("Task is busy; retrying Stop for this task");
+                pendingStopClaim=activeJob;
+                return;
+            }
+            pendingStopClaim=null;
+            if(decision!=QueueDecision.Applied)
             {
                 Notify("Cancellation was not recorded");
                 return;
@@ -1054,6 +1066,7 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
         }
         private void Pump()
         {
+            if(pendingStopClaim!=null && pendingStopClaim==activeJob && active!=null)StopJob();
             var stopAt = File.GetLastWriteTimeUtc(Path.Combine(bridge,"global-stop.signal"));
             if (stopAt >= sessionStartedUtc && stopAt > lastEmergencyStopUtc)
             {
@@ -1069,7 +1082,10 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             queue.CancelPending();
             if (active != null)
             {
-                if(!active.HasExited && !cancelled && queue.Requested(activeJob,"cancel"))StopJob();
+                if(pendingStopClaim==null && !active.HasExited && !cancelled && queue.Requested(activeJob,"cancel"))StopJob();
+                // Do not race a retained operator stop against this same process's
+                // terminal publication if the worker exited while the mutex was busy.
+                if(pendingStopClaim!=null && pendingStopClaim==activeJob)return;
                 if(cancelled && !active.HasExited && !queue.Requested(activeJob,"cancel"))
                     queue.Request(QueueStore.IdOf(activeJob),"cancel");
                 PollStop();

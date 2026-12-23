@@ -113,6 +113,48 @@ def qualify_largest_log(workspace, exe):
                     "Read-only ranking changed the test index or source")
     checks["largest_log_preserved_source_and_index"] = True
 
+    # The scanner stores an unknown size as NULL. Seed that legal observation
+    # only in our generated index; normal ordering puts it behind both known logs.
+    workspace.verify_root()
+    fixture.require(fixture.entry_stat(workspace.db).st_nlink == 1, "The fixture index has an alias")
+    def set_smallest_size(size):
+        with closing(sqlite3.connect(workspace.db)) as db, db:
+            fixture.require(db.execute("UPDATE entry SET size=? WHERE scope=? AND name=?",
+                                       (size, scope["id"], "last-millisecond.log")).rowcount == 1,
+                            "Could not set the fixture log size")
+    set_smallest_size(None)
+    try:
+        unknown = rank(scope)
+        fixture.require(unknown["state"] == "unconfirmed" and unknown["total"] == 3
+                        and unknown["file"] is None,
+                        "Two known sizes hid an unrankable third log")
+    finally:
+        set_smallest_size(5)
+    checks["largest_log_requires_every_matching_size"] = True
+
+    # Missing last-write time is legal even on a complete scan. Only logs
+    # inside this scope affect membership; do not turn NULL into "another day".
+    for selected, filename, original_modified in [
+        (empty_scope, "historic.log", start - 1), (scope, "yesterday.log", start - 1)
+    ]:
+        def set_modified(value):
+            with closing(sqlite3.connect(workspace.db)) as db, db:
+                fixture.require(db.execute("UPDATE entry SET modified=? WHERE scope=? AND name=?",
+                                           (value, selected["id"], filename)).rowcount == 1,
+                                "Could not set the fixture log timestamp")
+        set_modified(None)
+        try:
+            unknown = rank(selected)
+            fixture.require(unknown["state"] == "unknown_dates" and unknown["total"] is None
+                            and unknown["file"] is None,
+                            "A log with unknown date was mistaken for a non-match")
+            other_result = rank(scope if selected is empty_scope else empty_scope)
+            fixture.require(other_result["state"] == ("verified" if selected is empty_scope else "none"),
+                            "An undated log affected another scope")
+        finally:
+            set_modified(original_modified)
+    checks["largest_log_requires_known_day_membership"] = True
+
     reveal = dict(selection(scope), **{key: result["file"][key] for key in ("id", "path", "file_id", "volume_id")})
     workspace.overwrite(winner, b"x" * 241)
     stamp(winner, start)

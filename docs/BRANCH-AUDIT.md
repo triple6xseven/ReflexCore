@@ -31,7 +31,9 @@ node tools/github-attention.mjs --next
   under both in `contains`. Check shared changes once, then review each tip.
   Omit `-Stacks` for every outstanding name and exact revision. Both views
   support `-Json`, default to the remote's `main` and exclude symbolic refs.
-  Use `-Base` for a different revision. A shallow clone can hide ancestors.
+  Use `-Base` for a different revision. All comparison modes require a non-shallow
+  checkout: a missing ancestor can otherwise look like an outstanding branch.
+  The reader refuses shallow history without fetching or changing refs.
 - **Next** checks six recent open PRs and returns up to three suggestions.
   Use `--pr NUMBER --json` for one head. A passing run alone cannot authorize
   a merge. The [read-only skill](../.agents/skills/reflexcore-github-attention/SKILL.md)

@@ -200,6 +200,7 @@ namespace ReflexCore.Bridge
     // A caller can retry the same exact-ID decision. Contention says nothing about
     // existence, eligibility or the result, and never authorizes a second submission.
     internal sealed class QueueDecisionBusyException : Exception { }
+    internal enum QueueDecision { Ineligible, Applied, Busy }
     public sealed class QueueStore
     {
         readonly string bridge, history, requests, tasks;
@@ -298,8 +299,12 @@ namespace ReflexCore.Bridge
         }
         public bool ApproveHandoff(string id,HandoffReview reviewed)
         {
-            if(!ValidId(id) || reviewed==null)return false;
-            return UnderDecisionLock(id,()=>{
+            return DecideHandoff(id,reviewed)==QueueDecision.Applied;
+        }
+        internal QueueDecision DecideHandoff(string id,HandoffReview reviewed)
+        {
+            if(!ValidId(id) || reviewed==null)return QueueDecision.Ineligible;
+            return Decide(id,()=>{
                 var current=ReviewHandoff(id);
                 return current!=null && current.Digest==reviewed.Digest &&
                     !File.Exists(Marker(id,"cancel")) && PublishApproval(id,current.Digest);
@@ -325,8 +330,11 @@ namespace ReflexCore.Bridge
              catch(UnauthorizedAccessException){return false;}
         }
         public bool ApproveComposition(string id,string reviewed){
-            if(!ValidId(id) || reviewed==null)return false;
-            return UnderDecisionLock(id,()=>{
+            return DecideComposition(id,reviewed)==QueueDecision.Applied;
+        }
+        internal QueueDecision DecideComposition(string id,string reviewed){
+            if(!ValidId(id) || reviewed==null)return QueueDecision.Ineligible;
+            return Decide(id,()=>{
                 if(ReviewComposition(id)!=reviewed)return false;
                 var value=new JavaScriptSerializer().Deserialize<CompositionInput>(reviewed);
                 if(!value.Valid())return false;
@@ -468,8 +476,18 @@ namespace ReflexCore.Bridge
         }
         public bool Request(string id,string command)
         {
+            return DecideRequest(id,command)==QueueDecision.Applied;
+        }
+        internal QueueDecision DecideRequest(string id,string command)
+        {
             string marker=Marker(id,command);
-            return UnderDecisionLock(id,()=>RequestLocked(id,command,marker));
+            return Decide(id,()=>RequestLocked(id,command,marker));
+        }
+        static QueueDecision Decide(string id,Func<bool> operation)
+        {
+            bool accepted;
+            if(!TryDecision(id,operation,out accepted))return QueueDecision.Busy;
+            return accepted?QueueDecision.Applied:QueueDecision.Ineligible;
         }
 
         internal QueueEntry ExactTask(string id)
@@ -573,6 +591,7 @@ namespace ReflexCore.Bridge
                 string mode;
                 var kind=ReadKind(Path.Combine(bridge,"pending",name),out mode);
                 if(mode==null || kind=="composition" || kind=="handoff")return false;
+                if(File.Exists(Marker(id,"cancel")))return false;
             }
             if(!File.Exists(Path.Combine(bridge,"pending",name)) &&
                 !(command=="cancel" && File.Exists(Path.Combine(bridge,"running",name))))return false;

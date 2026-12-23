@@ -61,8 +61,6 @@ function Get-ReviewStacks($Pending, [string]$BaseId) {
 
 # Capture the names and hashes once. Only immutable IDs enter the history walk.
 function Get-RemoteReview([string]$Name, [string]$Reference) {
-    $shallow=git rev-parse --is-shallow-repository
-    if($LASTEXITCODE -or $shallow -cnotin 'true','false'){throw 'Cannot determine history depth.'}
     $refs=@(git for-each-ref '--format=%(objectname) %(refname:strip=2) %(symref)' "refs/remotes/$Name/")
     if($LASTEXITCODE){throw "Unable to enumerate remote-tracking refs for $Name."}
     $outside=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -85,12 +83,17 @@ function Get-RemoteReview([string]$Name, [string]$Reference) {
     if($LASTEXITCODE){throw "Unable to walk $Reference."}
     $pending=@($tips | Where-Object {$outside.Contains($_.revision)})
     [pscustomobject]@{
-        base=$Reference; revision=$baseSha; remote=$Name; shallow=($shallow -ceq 'true'); total=$tips.Count
+        base=$Reference; revision=$baseSha; remote=$Name; shallow=$false; total=$tips.Count
         included=$tips.Count-$pending.Count; outside=$pending.Count; branches=$pending
     }
 }
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
+    # All three views promise complete counts or ancestry. A checkout
+    # with a shallow boundary can make an already merged tip appear outside.
+    $shallow=git rev-parse --is-shallow-repository
+    if($LASTEXITCODE -or $shallow -cnotin 'true','false'){throw 'Cannot determine history depth.'}
+    if($shallow -ceq 'true'){throw 'Complete Git history is required for branch comparisons. Use an unshallow checkout and retry.'}
     if($PSCmdlet.ParameterSetName -eq 'Remote'){
         $reference=if($PSBoundParameters.ContainsKey('Base')){$Base}else{$null}
         $inventory=Get-RemoteReview $Remote $reference

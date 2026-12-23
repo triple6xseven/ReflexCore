@@ -103,6 +103,105 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn paused_worker_recovers_only_after_owner_loss() {
+    let root = std::env::temp_dir().join(format!("rc-drain-{}", task_integrity::run_id()));
+    fs::create_dir(&root).unwrap();
+    let _owned = Fixture(root.clone());
+    let journal = Journal::at(&root).unwrap();
+    let history = root.join("ReflexCore/MediaHunter/queue.bin");
+    let lease = journal.claim(WORKER).unwrap().unwrap();
+    // An approved but not yet published job. Paused and no download server.
+    let mut job = Job::approve(
+        Request {
+            url: "http://127.0.0.1:8081/approved.png".into(),
+            output: root.join("approved.png"),
+            width: 1,
+            height: 1,
+        },
+        true,
+    )
+    .unwrap();
+    job.update("downloading", "fixture");
+    let id = job.id.clone();
+    journal
+        .write(|q| {
+            q.paused = true;
+            q.add(job)
+        })
+        .unwrap();
+
+    let before = fs::read(&history).unwrap();
+    drain(&journal).unwrap();
+    assert_eq!(fs::read(&history).unwrap(), before);
+    drop(lease);
+    drain(&journal).unwrap();
+    journal
+        .read(|q| {
+            assert!(q.paused);
+            assert_eq!(q.job(&id)?.status, "interrupted");
+            Ok(())
+        })
+        .unwrap();
+    let recovered = fs::read(&history).unwrap();
+    assert_ne!(before, recovered);
+    drain(&Journal::at(&root).unwrap()).unwrap();
+    assert_eq!(fs::read(&history).unwrap(), recovered);
+    assert!(!root.join("approved.png").exists());
+}
+
+// Use only serialized v1 rows: no filesystem, network or fabricated
+// publication. Exercise the exact selection code used by the worker.
+#[test]
+fn stale_watch_cannot_starve_other_approvals_or_start_when_paused() {
+    let identity: Identity = (1, [0; 16]);
+    let row = |name| {
+        json!({
+            "id":task_integrity::run_id(), "folder":identity, "background":true, "cancelled":false,
+            "request":{"url":format!("http://127.0.0.1:8081/{name}.png"),"output":format!("{name}.png"),"width":1,"height":1},
+            "status":"queued", "reason":"", "stage":null, "bytes":0, "sha256":""
+        })
+    };
+    let mut stale = row("stale");
+    stale["rule"] = json!(task_integrity::run_id());
+    stale["priority"] = json!("high");
+    let mut last = row("last");
+    last["rule"] = json!(task_integrity::run_id());
+    last["priority"] = json!("low");
+    let waiting = json!({"version":1,"paused":true,"jobs":[row("first"),stale,row("second"),last]});
+    let mut queue: Queue = serde_json::from_value(waiting.clone()).unwrap();
+    let mut changed = false;
+    assert!(queue.take_next(&mut changed).is_none());
+    assert!(!changed);
+    assert_eq!(serde_json::to_value(&queue).unwrap(), waiting);
+    queue.paused = false;
+    for name in ["first", "second"] {
+        changed = false;
+        let (selected, _) = queue.take_next(&mut changed).unwrap();
+        assert!(changed);
+        assert!(selected.rule.is_none() && selected.pending());
+        assert_eq!(
+            selected.request.output,
+            PathBuf::from(format!("{name}.png"))
+        );
+        assert_eq!(queue.job(&selected.id).unwrap().status, "downloading");
+        assert_eq!(queue.jobs[1].status, "skipped");
+        assert!(queue.jobs[1].request.url.is_empty());
+        assert_eq!(queue.jobs[3].status, "queued");
+    }
+    changed = false;
+    assert!(queue.take_next(&mut changed).is_none());
+    assert!(changed); // An all-refused tail still needs exactly one commit.
+    assert_eq!(queue.jobs[3].status, "skipped");
+    assert!(queue.jobs[3].request.url.is_empty());
+    let saved = serde_json::to_vec(&queue).unwrap();
+    let mut reopened: Queue = serde_json::from_slice(&saved).unwrap();
+    changed = false;
+    assert!(reopened.take_next(&mut changed).is_none());
+    assert!(!changed);
+    assert_eq!(serde_json::to_vec(&reopened).unwrap(), saved);
+}
+
+#[test]
 fn cancelled_subject_cache_cannot_publish() {
     check_cancelled_cache(false);
 }
@@ -205,12 +304,15 @@ fn verify_exact_publication_only_after_owner_loss() {
             _ => {}
         }
         let before = fs::read(&path).ok();
-        for _ in 0..2 {
+        let state = root.join("ReflexCore/MediaHunter/queue.bin");
+        for first in [true, false] {
+            let envelope = fs::read(&state).unwrap();
             let journal = Journal::at(&root).unwrap();
             journal
-                .write(|q| {
+                .edit(|q| {
                     assert_eq!(q.jobs.len(), 1);
-                    q.recover();
+                    let dirty = q.recover();
+                    assert_eq!(dirty, first, "{case}");
                     assert_eq!(
                         q.jobs[0].status,
                         if matches!(case, "published" | "published-webp") {
@@ -220,12 +322,27 @@ fn verify_exact_publication_only_after_owner_loss() {
                         },
                         "{case}"
                     );
-                    Ok(())
+                    Ok(Edit::when(dirty, ()))
                 })
                 .unwrap();
             assert_eq!(fs::read(&path).ok(), before);
+            assert_eq!(fs::read(&state).unwrap() != envelope, first, "{case}");
         }
-        let state = root.join("ReflexCore/MediaHunter/queue.bin");
+        // A no-op recheck must not memoize an unconfirmed result. Put the
+        // original identity back and require fresh, verified publication.
+        if case == "replacement" {
+            fs::rename(&path, root.join("other.png")).unwrap();
+            fs::rename(root.join("original.png"), &path).unwrap();
+            let journal = Journal::at(&root).unwrap();
+            journal
+                .edit(|q| {
+                    let dirty = q.recover();
+                    assert!(dirty && q.jobs[0].verified());
+                    Ok(Edit::when(dirty, ()))
+                })
+                .unwrap();
+            assert!(journal.read(|q| Ok(q.jobs[0].verified())).unwrap());
+        }
         let mut blob = fs::read(&state).unwrap();
         blob[0] ^= 0x80;
         fs::write(&state, &blob).unwrap();

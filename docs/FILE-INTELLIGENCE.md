@@ -59,7 +59,10 @@ reading contents. The same task can be previewed from **Ask Reflex** with
 
 The ranking describes the saved snapshot. Refresh the folder if it changed.
 A previous-day snapshot, partial coverage, a known monitoring gap, equal
-maximum sizes, and a changed top result cannot produce a selectable file. The search does not
+maximum sizes, an unknown size on any matching log, and a changed top result
+cannot produce a selectable file. If an indexed log has no modification
+time, even membership in the selected day is unknown: neither a match count
+nor a winner is reported. The search does not
 silently pick the next candidate. If the date changes before selection,
 search again. An explicit **Show in Explorer** uses the same protected
 selection path as filename search.
@@ -94,6 +97,8 @@ identity and current metadata, and reads only the inspected object. It skips
 hard-link aliases, unsupported text and files whose identity or metadata has
 changed. Results record what was read during the request. A new search or
 changed index generation retires the previous display. The keyword rules
+limit each input keyword to 48 UTF-8 bytes and compare lowercase whole words,
+including source spellings that use more bytes than the query. These rules
 are shared with the [FIDX content experiment](../experiments/file-intelligence-native/README.md#selected-text-content).
 This command reuses the saved metadata index and needs no new index or model.
 

@@ -160,3 +160,59 @@ fn published_sequence_and_identity_survive_out_of_order_writes_and_bad_neighbors
         "oversized newest fell back to old success"
     );
 }
+
+#[test]
+fn guarded_state_alias_is_not_a_verifiable_transition() {
+    let root = Scratch::new();
+    let mut goal: Value =
+        serde_json::from_str(include_str!("../examples/guarded_goal.json")).unwrap();
+    let path = root.0.join("goal.json");
+    fs::write(&path, serde_json::to_vec(&goal).unwrap()).unwrap();
+    assert!(command(&root.0)
+        .args(["plan", "goal.json"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    goal["guard"]["states"]["prepared"] = goal["guard"]["states"]["empty"].clone();
+    fs::write(&path, serde_json::to_vec(&goal).unwrap()).unwrap();
+    let preview = command(&root.0)
+        .args(["plan", "goal.json"])
+        .output()
+        .unwrap();
+    assert!(!preview.status.success());
+    assert!(String::from_utf8_lossy(&preview.stderr).contains("change its observable state"));
+    assert!(!root.0.join("data").exists());
+    let attempt = command(&root.0)
+        .args(["run", "goal.json", "--execute"])
+        .output()
+        .unwrap();
+    assert!(!attempt.status.success());
+    let latest = value(status(&root.0, None));
+    assert_eq!(latest["phase"], "failed");
+    assert_eq!(latest["total_skills"], 0);
+    assert_eq!(latest["completed_skills"], 0);
+}
+
+#[test]
+fn zero_edge_attempt_starts_running_and_does_not_invent_proof() {
+    let root = Scratch::new();
+    let goal = json!({"schema":"reflexcore.goal.v1", "name":"at-start",
+        "initial_state":"a","goal_state":"a","skills":[{"id":"other","from":"a","to":"b","flow":"demo"}]});
+    fs::write(root.0.join("goal.json"), serde_json::to_vec(&goal).unwrap()).unwrap();
+    let out = command(&root.0)
+        .args(["run", "goal.json", "--execute"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let terminal = value(status(&root.0, None));
+    let id = terminal["run_id"].as_str().unwrap();
+    assert_eq!(terminal["phase"], "unverified");
+    // Simulate reading after the first publish but before the guard observation.
+    let dir = root.0.join("data/agent/events");
+    fs::remove_file(dir.join(format!("{id}-00001.json"))).unwrap();
+    let initial = value(status(&root.0, Some(id)));
+    assert_eq!(initial["phase"], "running");
+    assert_eq!(initial["completed_skills"], 0);
+    assert_eq!(initial["total_skills"], 0);
+}

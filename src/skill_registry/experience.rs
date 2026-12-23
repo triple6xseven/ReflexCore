@@ -132,25 +132,44 @@ impl Identity {
         binding: &saved_text::Binding,
         contract_sha256: String,
     ) -> Result<Self> {
+        Ok(Self::for_binding(skill, binding)?(
+            binding_id,
+            contract_sha256,
+        ))
+    }
+
+    /// The binary metadata and observed host belong to one report, not a
+    /// process-wide environment cache. A new review/report probes again.
+    pub(super) fn for_binding(
+        skill: &super::super::Skill,
+        binding: &saved_text::Binding,
+    ) -> Result<impl Fn(&str, String) -> Self> {
         let metadata = serde_json::to_value(binding)?;
         let mut capabilities =
             serde_json::from_value::<Vec<String>>(serde_json::to_value(skill.requires)?)?;
         capabilities.sort_unstable();
-        Ok(Self {
+        let operation = skill.id;
+        let version = skill.version;
+        let verifier = skill.verifier;
+        let implementation = implementation()?;
+        let adapter: String = serde_json::from_value(metadata["adapter"].clone())?;
+        let adapter_version = serde_json::from_value(metadata["adapter_version"].clone())?;
+        let capability_contract_version =
+            serde_json::from_value(metadata["contract_version"].clone())?;
+        let environment = Environment::detect();
+        Ok(move |binding_id: &str, contract_sha256| Self {
             binding_id: binding_id.into(),
-            operation: skill.id.into(),
-            version: skill.version,
-            implementation: implementation()?.into(),
-            adapter: serde_json::from_value(metadata["adapter"].clone())?,
-            adapter_version: serde_json::from_value(metadata["adapter_version"].clone())?,
-            capability_contract_version: serde_json::from_value(
-                metadata["contract_version"].clone(),
-            )?,
-            capabilities,
-            verifier: skill.verifier.into(),
+            operation: operation.into(),
+            version,
+            implementation: implementation.into(),
+            adapter: adapter.clone(),
+            adapter_version,
+            capability_contract_version,
+            capabilities: capabilities.clone(),
+            verifier: verifier.into(),
             verifier_version: saved_text::VERIFIER_VERSION,
             contract_sha256,
-            environment: Environment::detect(),
+            environment: environment.clone(),
         })
     }
 }
@@ -419,37 +438,57 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(test)]
     fn inspect(&self, current: &Identity, detailed: bool) -> Result<Value> {
-        let mut counts = Counts::default();
-        let mut history = History::default();
-        let mut recent = Vec::new();
-        let mut stmt = self.db.prepare(
-            "SELECT run,identity,proposal,executable,source_commit,execution,effect,readback_us
-             FROM skill_experience_v1 ORDER BY rowid DESC LIMIT 256",
-        )?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let identity: Identity = serde_json::from_str(&row.get::<_, String>(1)?)?;
-            let execution: String = row.get(5)?;
-            let effect: String = row.get(6)?;
+        Ok(inspect_rows(&self.db, std::slice::from_ref(current), detailed)?.remove(0))
+    }
+}
+
+// One SELECT gives every scope in a bundle the same SQLite read snapshot.
+// Stream the retained rows: only the bounded recent section is kept per scope.
+fn inspect_rows(db: &Connection, scopes: &[Identity], detailed: bool) -> Result<Vec<Value>> {
+    let mut reports: Vec<_> = scopes.iter().map(|_| Report::default()).collect();
+    let mut stmt = db.prepare(
+        "SELECT run,identity,proposal,executable,source_commit,execution,effect,readback_us
+         FROM skill_experience_v1 ORDER BY rowid DESC LIMIT 256",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut ordinal = 0;
+    while let Some(row) = rows.next()? {
+        let identity: Identity = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        let execution: String = row.get(5)?;
+        let effect: String = row.get(6)?;
+        let recent = if detailed && ordinal < 12 {
+            Some(json!({
+                "run_id":row.get::<_, String>(0)?, "identity":identity,
+                "proposal_fingerprint":row.get::<_, String>(2)?,
+                "executable_sha256":row.get::<_, String>(3)?,
+                "source_commit":row.get::<_, Option<String>>(4)?,
+                "execution":execution, "effect":effect, "readback_us":row.get::<_, Option<i64>>(7)?,
+            }))
+        } else {
+            None
+        };
+        ordinal += 1;
+        for (current, report) in scopes.iter().zip(&mut reports) {
             let relation = compare(&identity, current);
             if relation == Compatibility::Compatible {
-                counts.add(&execution, &effect);
+                report.counts.add(&execution, &effect);
             } else {
-                history.add(relation);
+                report.history.add(relation);
             }
-            if detailed && recent.len() < 12 {
-                recent.push(json!({
-                    "run_id":row.get::<_, String>(0)?, "identity":identity, "compatibility":relation,
-                    "proposal_fingerprint":row.get::<_, String>(2)?,
-                    "executable_sha256":row.get::<_, String>(3)?,
-                    "source_commit":row.get::<_, Option<String>>(4)?,
-                    "execution":execution, "effect":effect, "readback_us":row.get::<_, Option<i64>>(7)?,
-                }));
+            if let Some(value) = &recent {
+                let mut value = value.clone();
+                value["compatibility"] = serde_json::to_value(relation)?;
+                report.recent.push(value);
             }
         }
-        report(current, counts, history, recent)
     }
+    Ok(scopes
+        .iter()
+        .zip(reports)
+        .map(|(scope, report)| report.finish(scope))
+        .collect())
 }
 
 fn classify(run: &str, result: &Result<Evidence<'_>>) -> (&'static str, &'static str, Option<i64>) {
@@ -529,24 +568,35 @@ impl History {
     }
 }
 
-fn report(
-    current: &Identity,
+#[derive(Default)]
+struct Report {
     counts: Counts,
     history: History,
     recent: Vec<Value>,
-) -> Result<Value> {
-    Ok(json!({
-        "schema":"reflexcore.skill.experience.v1", "status":"available", "scope":current,
-        "compatible":counts, "history_only":history.total(), "history_by_reason":history, "retention_limit":RETAIN, "recent":recent,
-        "legacy":"routes_and_motion_are_separate",
-    }))
+}
+
+impl Report {
+    fn finish(self, current: &Identity) -> Value {
+        json!({
+            "schema":"reflexcore.skill.experience.v1", "status":"available", "scope":current,
+            "compatible":self.counts, "history_only":self.history.total(), "history_by_reason":self.history,
+            "retention_limit":RETAIN, "recent":self.recent, "legacy":"routes_and_motion_are_separate",
+        })
+    }
+}
+
+pub(super) fn inspect_many(scopes: &[Identity], detailed: bool) -> Result<Vec<Value>> {
+    match Store::open(&path()?, false)? {
+        Some(store) => inspect_rows(&store.db, scopes, detailed),
+        None => Ok(scopes
+            .iter()
+            .map(|scope| Report::default().finish(scope))
+            .collect()),
+    }
 }
 
 pub(super) fn inspect(current: &Identity, detailed: bool) -> Result<Value> {
-    match Store::open(&path()?, false)? {
-        Some(store) => store.inspect(current, detailed),
-        None => report(current, Counts::default(), History::default(), vec![]),
-    }
+    Ok(inspect_many(std::slice::from_ref(current), detailed)?.remove(0))
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use crate::parent_filter::ParentFilter;
 use crate::search_contract::{SearchPreview, Sort};
 use crate::store::{Row, Snapshot};
 use memchr::memmem::Finder;
@@ -35,7 +36,7 @@ struct Filter<'query> {
     substring: Option<Finder<'query>>,
     extension: Option<&'query str>,
     directory: Option<bool>,
-    parents: Option<Vec<bool>>,
+    parents: Option<ParentFilter<'query>>,
     size: Bounds,
     created: Bounds,
     modified: Bounds,
@@ -56,10 +57,9 @@ impl Filter<'_> {
         }
 
         let row = snapshot.metadata(index);
-        self.parents
-            .as_ref()
-            .is_none_or(|parents| parents[row.parent() as usize])
-            && self.directory.is_none_or(|dir| row.is_directory() == dir)
+        self.parents.as_ref().is_none_or(|parents| {
+            parents.accepts(row.parent() as usize, |i| snapshot.directory_key(i as u32))
+        }) && self.directory.is_none_or(|dir| row.is_directory() == dir)
             && (!self.size.active() || self.size.includes(row.size()))
             && (!self.created.active() || self.created.includes(row.created()))
             && (!self.modified.active() || self.modified.includes(row.modified()))
@@ -337,22 +337,7 @@ pub(crate) fn run(
     let directory = query.directory;
     let extension = query.extension.as_deref();
     let name = query.name.as_deref();
-    let parents = query.path.as_deref().map(|path| {
-        let finder = Finder::new(path);
-        (0..snapshot.directory_count())
-            .map(|index| {
-                finder
-                    .find(snapshot.directory_key(index as u32).as_bytes())
-                    .is_some()
-            })
-            .collect::<Vec<_>>()
-    });
-    let (positions, substring) = if parents
-        .as_ref()
-        .is_some_and(|list| !list.iter().any(|hit| *hit))
-    {
-        (0..0, None)
-    } else if let Some(exact) = name.filter(|_| query.exact) {
+    let (mut positions, substring) = if let Some(exact) = name.filter(|_| query.exact) {
         (
             key_bound(snapshot, exact, false)..key_bound(snapshot, exact, true),
             None,
@@ -360,6 +345,22 @@ pub(crate) fn run(
     } else {
         (0..snapshot.len(), name.map(Finder::new))
     };
+    let parents = query
+        .path
+        .as_deref()
+        .map(|path| {
+            ParentFilter::build(
+                path,
+                positions.len(),
+                snapshot.directory_count(),
+                |i| snapshot.directory_key(i as u32),
+                || require_before_deadline(start + DEADLINE),
+            )
+        })
+        .transpose()?;
+    if matches!(parents, Some(ParentFilter::NoMatches)) {
+        positions = 0..0;
+    }
     let metadata = extension.is_some()
         || directory.is_some()
         || parents.is_some()

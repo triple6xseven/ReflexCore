@@ -2407,10 +2407,10 @@ $model='qwen3-vl:2b-instruct'
 
  if($nativeOnly){return Select-Route $obs $fields}
 $providerPath="$Studio\tools\ReflexCore-SharedProvider.cs"
- Pin $providerPath 'AE6D97DCAD441BA0DACEDD2B207F49F39A938D8C536BCEC5124104108E656C0A'
+ Pin $providerPath '7801B52D55986058E4395D375560A1F4AD043F5A445F00195897BE650E5BFCE8'
  try{
 Add-Type -AssemblyName System.Drawing,System.Net.Http,System.Web.Extensions
-Add-Type -Path $providerPath -ReferencedAssemblies System.Web.Extensions,System.Net.Http,System.Core,System
+Add-Type -Path $providerPath -ReferencedAssemblies System.Web.Extensions,System.Net.Http,System.Core,System,System.Runtime.Serialization,System.Xml
   $psBefore=[ReflexCore.SharedControl.SharedProvider]::Inspect($endpoint,$true)
   if(@($psBefore.models).Count -gt 0){$entry=@()}else{
    $entry=@(([ReflexCore.SharedControl.SharedProvider]::Inspect($endpoint,$false)).models | Where-Object name -ceq $model)

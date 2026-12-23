@@ -13,6 +13,7 @@ try {
         [void][IO.Directory]::CreateDirectory((Join-Path $fixture $relative))
     }
     $sources=@('ReflexCore-Queue.cs','ReflexCore-Tray.cs','ReflexCore-ResourceCounters.cs','ReflexCore-Companion.cs','ReflexCore-CompanionHost.cs')
+    if(Test-Path -LiteralPath (Join-Path $SourceRoot 'tools/ReflexCore-WidgetPreferences.cs')){$sources+='ReflexCore-WidgetPreferences.cs'}
     $scopedStop=Test-Path -LiteralPath (Join-Path $SourceRoot 'tools/ReflexCore-Supervisor.cs')
     if($scopedStop){$sources+='ReflexCore-Supervisor.cs'}
     if(Test-Path -LiteralPath (Join-Path $SourceRoot 'tools/ReflexCore-ExtensionRename.cs')){$sources+='ReflexCore-ExtensionRename.cs'}

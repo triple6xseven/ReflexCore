@@ -1,4 +1,6 @@
 //! Bounded structural Goal journal shared by execution and exact status.
+#[cfg(windows)]
+mod exact;
 use super::Result;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -55,6 +57,12 @@ fn read_status(directory: &Path, requested: Option<&str>) -> Result<Option<Strin
     if requested.is_some_and(|id| !valid_run_id(id)) {
         return Err("Invalid Goal run ID".into());
     }
+    #[cfg(windows)]
+    if let Some(id) = requested {
+        return exact::latest(directory, id)?
+            .map(|name| read_event(directory, &name))
+            .transpose();
+    }
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -72,9 +80,12 @@ fn read_status(directory: &Path, requested: Option<&str>) -> Result<Option<Strin
             latest = Some(name.to_owned());
         }
     }
-    let Some(name) = latest else { return Ok(None) };
-    let (id, number) = event_name(&name).expect("filtered journal name");
-    let file = crate::local_files::open_for_readback(&directory.join(&name))?;
+    latest.map(|name| read_event(directory, &name)).transpose()
+}
+
+fn read_event(directory: &Path, name: &str) -> Result<String> {
+    let (id, number) = event_name(name).expect("filtered journal name");
+    let file = crate::local_files::open_for_readback(&directory.join(name))?;
     let mut bytes = Vec::new();
     file.take(2049).read_to_end(&mut bytes)?;
     if bytes.len() > 2048 {
@@ -91,8 +102,8 @@ fn read_status(directory: &Path, requested: Option<&str>) -> Result<Option<Strin
                     && number as usize == event.total_skills.max(1)
             }
             "running" => {
-                event.total_skills > event.completed_skills
-                    && number as usize == event.completed_skills
+                number as usize == event.completed_skills
+                    && (event.completed_skills < event.total_skills || event.total_skills == 0)
             }
             "cancelled" | "failed" | "unverified" => {
                 (number == 0 && event.total_skills == 0)
@@ -103,7 +114,7 @@ fn read_status(directory: &Path, requested: Option<&str>) -> Result<Option<Strin
     {
         return Err("Goal status does not match its journal record".into());
     }
-    Ok(Some(serde_json::to_string_pretty(&event)?))
+    Ok(serde_json::to_string_pretty(&event)?)
 }
 
 pub(super) fn print_status(requested: Option<&str>) -> Result<()> {

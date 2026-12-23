@@ -255,6 +255,20 @@ def qualify(exe, work):
                 f"{command} expected {expect}, got {response['status']}: {response.get('reason')}")
         return response
 
+    journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
+
+    def without_history_change(*operations):
+        # A new DPAPI envelope can contain identical plaintext. Check both raw
+        # bytes and file identity, or absence on the first launch.
+        before = (journal.stat(), journal.read_bytes()) if journal.exists() else None
+        for operation in operations:
+            control(operation)
+        if before is None:
+            require(not journal.exists(), "Idle operation created queue history")
+        else:
+            require(os.path.samestat(before[0], journal.stat()) and before[1] == journal.read_bytes(),
+                    "Idle operation replaced queue history")
+
     def priority(identity, tier, expect="ok", **extra):
         body = json.dumps(dict(id=identity, priority=tier, **extra)) + "\n"
         return control("media-priority", body.encode(), expect)
@@ -326,11 +340,8 @@ def qualify(exe, work):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
-            for operation in ("run-media", "media-status", "resume-media", "recover-png"):
-                control(operation)
-            require(not journal.exists() and not calls,
-                    "An empty wake wrote queue history or fetched an image")
+            without_history_change("run-media", "media-status", "resume-media", "recover-png")
+            require(not calls, "Idle operation fetched an image")
             target = folder / "first.png"
             red = samples["/red.png"]
             with manual(target.name, "red") as child:
@@ -385,11 +396,7 @@ def qualify(exe, work):
                        "queued-green.png": "green", "queued-amber.png": "amber"}
             for name, source in pending.items():
                 control("queue-png", wire(name, source))
-            identity, contents = journal.stat(), journal.read_bytes()
-            for operation in ("run-media", "pause-media", "recover-png", "run-media"):
-                control(operation)
-            require(os.path.samestat(identity, journal.stat()) and journal.read_bytes() == contents,
-                    "An idle worker, repeated pause or clean recovery replaced queue history")
+            without_history_change("run-media", "pause-media", "recover-png", "run-media")
             paused = control("media-status")
             require(paused["paused"] and not paused["active"] and calls == expected,
                     "Paused queue fetched data or lost its state")
@@ -405,7 +412,6 @@ def qualify(exe, work):
             priority(ids["queued-amber.png"], "high")
             priority(ids["queued-blue.png"], "high")
             priority(ids["queued-red.png"], "low")
-            journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
             original_state = journal.read_bytes()
             priority(ids["queued-red.png"], "urgent", "failed")
             priority(ids["queued-red.png"], {"high": None}, "failed")
@@ -535,7 +541,8 @@ def qualify(exe, work):
                             and job(changed, "waiting.png")["position"] == 1
                             and job(changed, "waiting.png")["priority"] == "high",
                             "Pending override displaced the active worker")
-                    control("run-media")
+                    observe_partial("active-stop.png", len(red))
+                    without_history_change("run-media")
                     require(worker.poll() is None, "A competing launch displaced the active worker")
                     control("stop-media")
                     require(worker.wait(timeout=6) == 0, "Cooperative background stop failed")
@@ -606,7 +613,6 @@ def qualify(exe, work):
                     "A slow transfer did not become the same verified file")
             # A fresh profile has no encoder. Neither the query nor the absence
             # of a package may authorize a download or a metadata-only match.
-            journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
             saved, previous_calls = journal.read_bytes(), calls.copy()
             query = dict(ids=[done["id"]], include="sunset", minimum=270, remember=True)
             with subprocess.Popen([*base, "media-rank"], stdin=subprocess.PIPE, **options) as rank:

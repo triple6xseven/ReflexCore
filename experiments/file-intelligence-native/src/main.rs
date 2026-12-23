@@ -25,6 +25,7 @@ use windows_scan as windows;
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 mod mapping;
 mod pair;
+mod parent_filter;
 mod publication;
 #[path = "../../../src/file_intelligence/search_contract.rs"]
 mod search_contract;

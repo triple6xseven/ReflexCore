@@ -11,7 +11,10 @@ fn fixture() -> Value {
 }
 
 fn from_value(value: &Value) -> Result<BTreeMap<String, Resolved>> {
-    parse(&serde_json::to_vec(value)?)
+    Ok(parse(&serde_json::to_vec(value)?)?
+        .into_iter()
+        .map(|(id, p)| (id, p.contract))
+        .collect())
 }
 
 fn retained_status(entry: &Entry, expected: &Resolved) -> Result<State> {
@@ -180,8 +183,8 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
     let scratch = Scratch::new();
     let path = scratch.path();
     let packages = parse(EXAMPLES).unwrap();
-    let a = &packages[PREVIEW];
-    let b = &packages[REGRESSION];
+    let a = &packages[PREVIEW].contract;
+    let b = &packages[REGRESSION].contract;
     let mut store = write_store(&path).unwrap();
     assert!(!Store::sdk_table(&store.conn).unwrap());
     let legacy = fixture_proof().propose(None).unwrap();
@@ -241,7 +244,7 @@ fn sdk_v1_runtime_compatibility_requires_the_exact_legacy_fingerprint() {
     let scratch = Scratch::new();
     let mut store = write_store(&scratch.path()).unwrap();
     let packages = parse(EXAMPLES).unwrap();
-    let original = &packages[PREVIEW];
+    let original = &packages[PREVIEW].contract;
     let mut pending = pending(original, None);
     let legacy = runtime_key_for(super::super::legacy_runtime_fingerprint()).unwrap();
     assert_ne!(pending.proposal.runtime_compatibility, legacy);
@@ -278,7 +281,7 @@ fn sdk_v1_runtime_compatibility_requires_the_exact_legacy_fingerprint() {
 fn process_exit_during_sdk_table_creation_rolls_back() {
     const CHILD: &str = "REFLEX_SDK_TEST_CRASH_DATABASE";
     if let Some(path) = std::env::var_os(CHILD) {
-        let resolved = &parse(EXAMPLES).unwrap()[PREVIEW];
+        let resolved = &parse(EXAMPLES).unwrap()[PREVIEW].contract;
         let pending = pending(resolved, None);
         let mut store = write_store(Path::new(&path)).unwrap();
         let txn = store
@@ -379,4 +382,61 @@ fn bundle_inspection_reads_the_entire_registry_once_and_never_uses_a_stale_snaps
     )
     .unwrap();
     assert!(AdmissionSnapshot::read(Some(&conn)).is_err());
+}
+
+#[test]
+fn shared_dependency_pins_and_history_match_their_own_binding_in_one_report() {
+    let mut sample = fixture();
+    let template = sample["packages"][0].clone();
+    sample["packages"] = Value::Array(
+        (0..MAX_PACKAGES)
+            .rev()
+            .map(|i| {
+                let mut p = template.clone();
+                p["id"] = format!("examples.pkg{i}").into();
+                p["skill"]["id"] = format!("examples.skill{i}").into();
+                p["dependencies"] = (i.saturating_sub(MAX_DIRECT_DEPENDENCIES)..i)
+                    .map(|j| json!({"id":format!("examples.pkg{j}"), "version":1}))
+                    .collect();
+                p
+            })
+            .collect(),
+    );
+    let packages = parse(&serde_json::to_vec(&sample).unwrap()).unwrap();
+    let mut edges = 0;
+    for p in packages.values() {
+        assert_eq!(p.digest, p.contract.digest().unwrap());
+        for dep in &p.contract.dependencies {
+            edges += 1;
+            assert_eq!(dep.contract_sha256, packages[&dep.package.id].digest);
+        }
+    }
+    assert_eq!(edges, 22);
+    let snapshot = AdmissionSnapshot::read(None).unwrap();
+    let rows = inspect_bundle(&packages, &snapshot, |scopes, detailed| {
+        assert!(detailed);
+        assert_eq!(scopes.len(), MAX_PACKAGES);
+        Ok(scopes.iter().map(|scope| json!({"scope": scope})).collect())
+    })
+    .unwrap();
+    for (row, p) in rows.iter().zip(packages.values()) {
+        assert_eq!(row["experience"]["scope"]["binding_id"], p.contract.key());
+        assert_eq!(row["experience"]["scope"]["contract_sha256"], p.digest);
+        assert_eq!(row["contract_sha256"], p.digest);
+        assert_eq!(row["state"], json!(State::Validated));
+        assert!(row["record"].is_null());
+    }
+    // A failed read or a partial/misaligned count is not evidence of no attempts.
+    for history in [
+        Err("synthetic read failure".into()),
+        Ok(vec![]),
+        Ok(vec![Value::Null; MAX_PACKAGES + 1]),
+    ] {
+        let rows = inspect_bundle(&packages, &snapshot, |_, _| history).unwrap();
+        assert_eq!(rows.len(), MAX_PACKAGES);
+        for row in rows {
+            assert_eq!(row["state"], json!(State::Validated));
+            assert_eq!(row["experience"], json!({"status":"unavailable"}));
+        }
+    }
 }

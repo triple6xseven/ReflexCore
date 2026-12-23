@@ -415,19 +415,12 @@ namespace ReflexCore.Bridge
 
         private bool SetWidgetSetting(string key,bool? enabled)
         {
-            var settings=new Dictionary<string,object>();
-            var file=new FileInfo(InBridge("settings.json"));
-            if(file.Exists)
+            bool next=false;
+            WidgetPreferences.Merge(InBridge("settings.json"),delegate(Dictionary<string,object> settings)
             {
-                if(file.Length>16384)throw new IOException("Companion settings are too large.");
-                try {settings=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(file.FullName));}
-                catch(ArgumentException error){throw new IOException("Companion settings are invalid.",error);}
-                catch(InvalidOperationException error){throw new IOException("Companion settings are invalid.",error);}
-                if(settings==null)throw new IOException("Companion settings are invalid.");
-            }
-            bool next=enabled ?? !Boolean(settings,key,false);
-            settings[key]=next;
-            WriteText("settings.json",json.Serialize(settings));
+                next=enabled ?? !Boolean(settings,key,false);
+                settings[key]=next;
+            });
             return next;
         }
 

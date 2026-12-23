@@ -91,11 +91,14 @@
 !/tasks/Build-CS16PilotMove.ps1
 !/tasks/CS16PracticeResources.ps1
 !/tasks/Test-DevContinuation.ps1
+!/tasks/Test-DevGuardShallow.ps1
 !/tasks/Test-FlowAttribution.ps1
 !/tasks/Test-ReleaseInputs.ps1
 !/tasks/Test-PayloadArchive.ps1
 !/tasks/Test-BridgeUsage.ps1
 !/tasks/ManagedUsageFixture.cs
+!/tasks/Test-WidgetWriters.ps1
+!/tasks/WidgetWriteWorker.cs
 !/tasks/Test-NotepadSkill.ps1
 !/tasks/Test-SkillMemory.ps1
 !/tasks/agent-demo.ps1
@@ -116,6 +119,7 @@
 !/tasks/compose-text.ps1
 !/tasks/Test-TextComposition.ps1
 !/tasks/QueueProjectionFixture.cs
+!/tasks/QueueDecisionFixture.cs
 !/tasks/Test-Queue.ps1
 !/tasks/Test-SupervisorIdentity.ps1
 !/tasks/verify-handoff.ps1

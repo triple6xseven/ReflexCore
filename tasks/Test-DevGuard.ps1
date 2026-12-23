@@ -14,7 +14,9 @@ function Reject([scriptblock]$operation) {
     try { $null=& $operation } catch { return }
     throw 'An invalid worktree binding was accepted'
 }
+$oldCodex=$env:CODEX_HOME
 try{
+    $env:CODEX_HOME=Join-Path $base 'codex-home'
     GitOk $a @('init','-q','-b','launcher')
     Set-Content -LiteralPath (Join-Path $a 'AGENTS.md') baseline
     GitOk $a @('add','AGENTS.md')
@@ -91,7 +93,6 @@ try{
     if((Get-DevRemote $b 'milestone' $local $false).status -ne 'ahead'){throw 'Expected ahead'}
     Set-Content -LiteralPath (Join-Path $b 'AGENTS.md') 'unsaved work'
     $changed=Resolve-DevTarget $a @{cwd=$b;branch='milestone'}
-    $changed.historical=$true # Exercise the local preflight view without using the network.
     $manifest=Join-Path $a 'plugins/reflexcore/.codex-plugin'
     [void][IO.Directory]::CreateDirectory($manifest)
     [IO.File]::WriteAllText((Join-Path $manifest 'plugin.json'),'{"version":"999.0.0"}')
@@ -99,16 +100,29 @@ try{
     $pinDir=Join-Path $changed.private 'reflex-observer'
     [void][IO.Directory]::CreateDirectory($pinDir)
     [IO.File]::WriteAllText((Join-Path $pinDir 'active-v2'),'fixture')
-    $snapshot=Get-DevPreflight -Target $changed -Launcher $a -Runtime $a
+    # origin/milestone exists, but this fixture has no origin URL. An
+    # explicit online preflight must not lose local evidence or fall back
+    # silently to a stale remote-tracking ref.
+    $snapshot=& {
+        function Invoke-DevRemoteGit { throw 'Unexpected transport for a missing origin' }
+        Get-DevPreflight -Target $changed -Launcher $a -Runtime $a
+    }
+    if($snapshot.remote.status -cne 'unknown' -or $snapshot.remote.revision -or
+       $snapshot.runtime_head -cne $remote -or $snapshot.instructions['AGENTS.md'] -ine (Get-FileHash -LiteralPath (Join-Path $b 'AGENTS.md')).Hash){
+        throw 'Missing remote discarded the local preflight or claimed remote freshness'
+    }
     if(!$snapshot.dirty -or $snapshot.plugin_state -cne 'stale_or_unavailable'){throw 'Dirty or stale plugin state lost'}
     if((Get-Content -LiteralPath (Join-Path $b 'AGENTS.md') -Raw).Trim() -cne 'unsaved work'){throw 'Operator work changed'}
     'PASS: same HEAD isolation, rejected branches and roots, current/behind/diverged/ahead, preserved dirty files.'
 }finally{
+    $env:CODEX_HOME=$oldCodex
     $owned=[IO.Path]::GetFullPath($base)
     if([IO.Path]::GetDirectoryName($owned) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and [IO.Path]::GetFileName($owned) -match '^reflex-guard-[a-f0-9]{32}$'){
         Remove-Item -LiteralPath $owned -Recurse -Force
     }
 }
+
+& (Join-Path $PSScriptRoot 'Test-DevGuardShallow.ps1')
 
 # Exercise the same observer through the optional usage boundary in two isolated projects.
 & (Join-Path $PSScriptRoot 'Test-BridgeUsage.ps1') -Observer $Observer

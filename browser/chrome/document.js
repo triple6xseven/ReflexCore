@@ -39,22 +39,27 @@ export function pageRequest(request) {
     const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
     let complete = false;
     let exactHeadings = true;
+    let omitted = false;
     for (let count = 0; count < maxElements; count++) {
       const element = walker.nextNode();
       if (!element) {
-        complete = true;
+        complete = !omitted;
         break;
       }
       const tag = element.tagName;
       const isHeading = /^H[1-6]$/u.test(tag);
       const isLink = tag === "A" && element.hasAttribute("href");
-      if ((!isHeading && !isLink) || !visible(element)) continue;
+      if (!isHeading && !isLink) continue;
+      const items = isHeading ? headings : links;
+      if ((omitted && items.length === maxItems) || !visible(element)) continue;
       const { text, complete: exact } = label(element);
       if (isHeading && !exact) exactHeadings = false;
       if (!text) continue;
-      const items = isHeading ? headings : links;
-      if (items.length >= maxItems) break;
-      items.push({ element, text });
+      // Each list has a separate display budget. Keep walking for the other
+      // category, but never promote a clipped observation to exact evidence.
+      if (items.length === maxItems) omitted = true;
+      else items.push({ element, text });
+      if (omitted && headings.length === maxItems && links.length === maxItems) break;
     }
     return { headings, links, complete, exactHeadings };
   }

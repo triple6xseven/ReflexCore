@@ -249,14 +249,24 @@ impl Resolved {
     }
 }
 
+// A digest belongs to this immutable parsed bundle, not to the database or
+// a subsequent invocation. Mutating commands still validate the live record.
+#[derive(Debug, PartialEq)]
+struct PinnedPackage {
+    contract: Resolved,
+    digest: String,
+}
+
+type Packages = BTreeMap<String, PinnedPackage>;
+
 fn resolve(
     id: &str,
     packages: &BTreeMap<String, (Package, Value)>,
     visiting: &mut BTreeSet<String>,
-    resolved: &mut BTreeMap<String, Resolved>,
+    resolved: &mut Packages,
 ) -> Result<String> {
     if let Some(existing) = resolved.get(id) {
-        return existing.digest();
+        return Ok(existing.digest.clone());
     }
     if !visiting.insert(id.into()) {
         return Err("SDK package dependency cycle".into());
@@ -280,11 +290,17 @@ fn resolve(
         effect_implementation: Resolved::implementation().into(),
     };
     let hash = result.digest()?;
-    resolved.insert(id.into(), result);
+    resolved.insert(
+        id.into(),
+        PinnedPackage {
+            contract: result,
+            digest: hash.clone(),
+        },
+    );
     Ok(hash)
 }
 
-fn parse(bytes: &[u8]) -> Result<BTreeMap<String, Resolved>> {
+fn parse(bytes: &[u8]) -> Result<Packages> {
     if bytes.len() > MAX_BYTES {
         return Err("SDK bundle exceeds the byte limit".into());
     }
@@ -317,7 +333,7 @@ fn parse(bytes: &[u8]) -> Result<BTreeMap<String, Resolved>> {
     Ok(resolved)
 }
 
-fn read(path: &str) -> Result<(File, BTreeMap<String, Resolved>)> {
+fn read(path: &str) -> Result<(File, Packages)> {
     let path = std::path::absolute(Path::new(path))?;
     let mut handle = local_files::open_for_readback(&path)?;
     saved_text::file_identity(&handle)?;
@@ -418,20 +434,39 @@ impl AdmissionSnapshot {
     }
 }
 
-fn inspect(resolved: &Resolved, snapshot: &AdmissionSnapshot, detailed: bool) -> Result<Value> {
+fn inspect_bundle(
+    packages: &Packages,
+    snapshot: &AdmissionSnapshot,
+    read_history: impl FnOnce(&[experience::Identity], bool) -> Result<Vec<Value>>,
+) -> Result<Vec<Value>> {
     let (skill, binding) = current_binding()?;
-    let key = resolved.key();
-    let digest = resolved.digest()?;
-    let (status, record) = snapshot.lookup(&key, &digest)?;
-    let experience = experience::inspect(
-        &experience::Identity::current(&key, skill, binding, digest.clone())?,
-        detailed,
-    )
-    .unwrap_or_else(|_| json!({"status":"unavailable"}));
-    Ok(
-        json!({"binding_id":key,"contract":resolved,"contract_sha256":digest,
-        "state":status,"record":record,"experience":experience}),
-    )
+    let scope = experience::Identity::for_binding(skill, binding)?;
+    let mut scopes = Vec::with_capacity(packages.len());
+    let mut entries = Vec::with_capacity(packages.len());
+    for PinnedPackage { contract, digest } in packages.values() {
+        let key = contract.key();
+        let (status, record) = snapshot.lookup(&key, digest)?;
+        scopes.push(scope(&key, digest.clone()));
+        entries.push(
+            json!({"binding_id":key,"contract":contract,"contract_sha256":digest,
+            "state":status,"record":record}),
+        );
+    }
+    // Admission and experience are separate databases. Experience may be
+    // unavailable, but it can neither hide nor grant an admission.
+    match read_history(&scopes, true) {
+        Ok(reports) if reports.len() == entries.len() => {
+            for (entry, report) in entries.iter_mut().zip(reports) {
+                entry["experience"] = report;
+            }
+        }
+        _ => {
+            for entry in &mut entries {
+                entry["experience"] = json!({"status":"unavailable"});
+            }
+        }
+    }
+    Ok(entries)
 }
 
 pub(crate) fn catalog() -> Value {
@@ -519,18 +554,17 @@ pub(crate) fn run(args: &[&str]) -> Result<()> {
         ["validate", path] => {
             let started = Instant::now();
             let (_file, packages) = read(path)?;
-            let validated = packages.values().map(|package| {
-                Ok(json!({"package_id":package.owner(),"binding_id":package.key(),
-                    "contract_sha256":package.digest()?}))
-            }).collect::<Result<Vec<_>>>()?;
+            let validated = packages.values().map(|p| {
+                json!({"package_id":p.contract.owner(),"binding_id":p.contract.key(),
+                    "contract_sha256":p.digest})
+            }).collect::<Vec<_>>();
             json!({"schema":SCHEMA,"state":State::Validated,"validation_us":started.elapsed().as_micros(),"packages":validated})
         }
         ["inspect", path] => {
             let (_file, packages) = read(path)?;
             let store = read_store()?;
             let snapshot = AdmissionSnapshot::read(store.as_ref().map(|s| &s.conn))?;
-            let entries = packages.values().map(|package| inspect(package, &snapshot, true))
-                .collect::<Result<Vec<_>>>()?;
+            let entries = inspect_bundle(&packages, &snapshot, experience::inspect_many)?;
             json!({"schema":SCHEMA,"packages":entries})
         }
         [action @ ("review" | "reuse"), path, package_id] => {
@@ -538,7 +572,7 @@ pub(crate) fn run(args: &[&str]) -> Result<()> {
             // Keep the exact input file pinned against changes through the
             // operator decision and any effect or admission commit.
             let (_file, packages) = read(path)?;
-            let resolved = packages.get(package_id).ok_or("Package identity not in bundle")?;
+            let resolved = &packages.get(package_id).ok_or("Package identity not in bundle")?.contract;
             if action == "review" { review(resolved)? } else { reuse(resolved)? }
         }
         ["revoke", id] => {

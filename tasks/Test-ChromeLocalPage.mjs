@@ -120,7 +120,8 @@ const server = createServer((request, response) => {
     response.end(body);
     return;
   }
-  const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40)
+  const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40) + '<a href="#overview">Last link</a>'
+    : request.url === "/navigation-heavy" ? '<a href="#report">Navigation</a>'.repeat(17) + '<h2 id="report">Report</h2>'
     : request.url === "/media" ? fixture + '<img id="photo" alt="Photo" src="/sample.png">'
     : request.url === "/density" ? fixture + '<img id="photo" alt="Photo" width="16" srcset="/sample.png 2x">'
     : request.url === "/summary" || request.url === "/refresh" ? mediaFixture
@@ -242,11 +243,24 @@ try {
   assert.equal((await outline(overridden, "restore"))[1], "none");
   await closePopup(popup);
 
+  // A full link list must not starve the independent heading list, or vice versa.
+  const navigation = await openPage(origin + "/navigation-heavy");
+  popup = await openPopup(navigation);
+  await waitFor(() => status(popup), "Page scan reached its limit. Showing the observed headings and links.");
+  assert.equal(await popup.evaluate("document.querySelectorAll('#links li').length"), 16);
+  assert.deepEqual(await popup.evaluate("[...document.querySelectorAll('#headings button')].map(b => b.textContent)"), ["Report"]);
+  await popup.evaluate("document.querySelector('#headings button').click()");
+  await waitFor(() => status(popup), "Heading highlighted.");
+  assert.deepEqual(await outline(navigation, "report"), ["rgb(11, 109, 238)", "solid", "3px"]);
+  await closePopup(popup);
+  await client.send("Target.closeTarget", { targetId: navigation.id });
+
   // Closing an observed tab leaves a separate fixture unchanged.
   const large = await openPage(origin + "/large");
   popup = await openPopup(large);
   await waitFor(() => status(popup), "Page scan reached its limit. Showing the observed headings and links.");
   assert.equal(await popup.evaluate("document.querySelector('#headings').children.length"), 16);
+  assert.deepEqual(await popup.evaluate("[...document.querySelectorAll('#links li')].map(li => li.textContent)"), ["Last link"]);
   await client.send("Target.closeTarget", { targetId: large.id });
   await waitFor(async () => !(await targets()).some(target => target.targetId === large.id), true);
   await waitFor(async () => !(await targets()).some(target => target.targetId === popup.id), true);

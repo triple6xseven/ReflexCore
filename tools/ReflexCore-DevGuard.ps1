@@ -96,6 +96,20 @@ function Get-DevAncestry([string]$Root,[string]$Branch,[string]$Head,[string]$Sh
         if($fetch.exit){$result.status='offline';return $result}
         $result.fetched=$true
     }
+    $shallow=& git -C $Root rev-parse --is-shallow-repository 2>$null
+    if($LASTEXITCODE -or $shallow -cnotin 'true','false'){return $result}
+    if($shallow -ceq 'true'){
+        # A visible path proves ancestry; a missing path through a shallow
+        # boundary does not prove divergence. Do not publish partial counts,
+        # incoming commit IDs or affected components as exact history.
+        $result.shallow=$true
+        & git -C $Root merge-base --is-ancestor $Head $Sha 2>$null
+        if($LASTEXITCODE -eq 0){$result.status='behind';return $result}
+        if($LASTEXITCODE -ne 1){return $result}
+        & git -C $Root merge-base --is-ancestor $Sha $Head 2>$null
+        if($LASTEXITCODE -eq 0){$result.status='ahead'}
+        return $result
+    }
     $counts=& git -C $Root rev-list --left-right --count "$Head...$Sha" 2>$null
     if($LASTEXITCODE -or $counts -notmatch '^(\d+)\s+(\d+)$'){return $result}
     $result.ahead=[long]$Matches[1]
@@ -126,8 +140,12 @@ function Get-DevRemote([string]$Root,[string]$Branch,[string]$Head,[bool]$Refres
     $sha=$null
     $url=$null
     if($Refresh){
-        $origin=Get-DevGit $Root @('remote','get-url','origin')
-        if($origin -cnotmatch '^https://github\.com/triple6xseven/ReflexCore(?:\.git)?$'){return @{revision=$null;status='unknown'}}
+        # The approved local checkout is required, its remote is not. A
+        # tracking ref can outlive origin; never relabel it as fresh here.
+        $origin=& git -C $Root remote get-url origin 2>$null
+        if($LASTEXITCODE -ne 0 -or $origin -cnotmatch '^https://github\.com/triple6xseven/ReflexCore(?:\.git)?$'){
+            return @{revision=$null;status='unknown'}
+        }
         $url='https://github.com/triple6xseven/ReflexCore.git'
         $probe=Invoke-DevRemoteGit $Root "ls-remote --exit-code $url refs/heads/$Branch" 6000
         if($probe.exit -eq 2){return @{revision=$null;status='unknown'}}

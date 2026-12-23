@@ -167,6 +167,13 @@ fn validate(goal: &Goal) -> Result<()> {
             || !guard.states.contains_key(&skill.from) || !guard.states.contains_key(&skill.to)) {
             return Err("Guarded skills require an explicit Flow and both state predicates".into());
         }
+        if let Some(guard) = &goal.guard {
+            let from = &guard.states[&skill.from];
+            let to = &guard.states[&skill.to];
+            if from.automation_id == to.automation_id && from.equals == to.equals {
+                return Err("A guarded skill must change its observable state".into());
+            }
+        }
     }
     Ok(())
 }

@@ -40,7 +40,7 @@ function Wait-Verified($id){
     } 'Queued fixture did not complete'
 }
 try {
-    Add-Type -Path @((Join-Path $root 'tasks/QueueProjectionFixture.cs'),(Join-Path $root 'tools/ReflexCore-Queue.cs'),(Join-Path $root 'tools/ReflexCore-Supervisor.cs'),(Join-Path $root 'tools/ReflexCore-Tray.cs'),(Join-Path $root 'tools/ReflexCore-ExtensionRename.cs'),(Join-Path $root 'tools/ReflexCore-ResourceCounters.cs'),(Join-Path $root 'tools/ReflexCore-Companion.cs'),(Join-Path $root 'tools/ReflexCore-CompanionHost.cs'),(Join-Path $root 'tools/ReflexCore-MenuStyle.cs')) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
+    Add-Type -Path @((Join-Path $root 'tasks/QueueProjectionFixture.cs'),(Join-Path $root 'tasks/QueueDecisionFixture.cs'),(Join-Path $root 'tools/ReflexCore-Queue.cs'),(Join-Path $root 'tools/ReflexCore-Supervisor.cs'),(Join-Path $root 'tools/ReflexCore-Tray.cs'),(Join-Path $root 'tools/ReflexCore-ExtensionRename.cs'),(Join-Path $root 'tools/ReflexCore-ResourceCounters.cs'),(Join-Path $root 'tools/ReflexCore-Companion.cs'),(Join-Path $root 'tools/ReflexCore-WidgetPreferences.cs'),(Join-Path $root 'tools/ReflexCore-CompanionHost.cs'),(Join-Path $root 'tools/ReflexCore-MenuStyle.cs')) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
     Copy-Item -LiteralPath (Join-Path $root 'tools/ReflexCore-QueuedWorker.ps1') -Destination (Join-Path $fixture 'tools')
     Put-Task 'short' '[IO.File]::AppendAllText((Join-Path (Split-Path $PSScriptRoot -Parent) "trace"),"s")'
     Put-Task 'bad' 'exit 7'
@@ -57,6 +57,7 @@ while($timer.Elapsed.TotalSeconds -lt 25){
 }
 exit 9
 '@
+    [QueueDecisionFixture]::Run((Join-Path $fixture 'decision-only'))
     [QueueProjectionFixture]::Run((Join-Path $fixture 'projection-only'))
     $store=[ReflexCore.Bridge.QueueStore]::new($fixture)
     $old=$store.Submit('short',$true)
@@ -140,7 +141,11 @@ exit 9
     Wait-Queue {Is-State $drop 'cancelled'} 'Pending job was not cancelled during another job'
     Assert-Queue (Is-State $waiting 'pending') 'Concurrent job started'
     $owner=[ReflexCore.Bridge.SupervisorEndpoint]::Resolve($fixture,'Tray')
-    Assert-Queue ($owner -and $owner.Request('Stop')) 'Owned generation rejected the active Stop'
+    [QueueDecisionFixture]::WhileBusy($active,[Action]{
+        Assert-Queue ($owner -and $owner.Request('Stop')) 'Owned generation rejected the active Stop'
+        Tick-Queue  # consumes the only Stop pulse while its exact-ID mutex is held
+        Assert-Queue (!(Test-Path -LiteralPath ($store.Marker($active,'cancel')))) 'Busy Stop was acknowledged without a marker'
+    })
     Wait-Queue {Is-State $active 'cancelled'} 'Active job did not acknowledge stop'
     Assert-Queue ($competing.WaitForExit(12000) -and $competing.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $fixture 'other-entered'))) 'Waiting process did not acquire released desktop'
     $competing.Dispose()
@@ -320,8 +325,17 @@ if($case -eq 'partial'){exit 1}
         if($case -in 'handoff','missing-summary'){
             Assert-Queue ($store.Request($id,'cancel')) 'Handoff Stop refused before terminal publication'
         } elseif($case -in 'rename','partial'){
-            [void]$stop.Invoke($tray,@())
-            Assert-Queue (Is-State $id 'stopping') 'Tray Stop ignored an exited rename awaiting publication'
+            if($case -eq 'rename'){
+                [QueueDecisionFixture]::WhileBusy($id,[Action]{
+                    [void]$stop.Invoke($tray,@())
+                    Tick-Queue
+                    Assert-Queue (Is-State $id 'running') 'Contended Stop falsely acknowledged or published an exited rename'
+                })
+                # The next Pump must retry Stop before publishing this finished worker.
+            }else{
+                [void]$stop.Invoke($tray,@())
+                Assert-Queue (Is-State $id 'stopping') 'Tray Stop ignored an exited rename awaiting publication'
+            }
         }
         $state=switch($case){
             'inconsistent' {'completed'}

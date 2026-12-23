@@ -16,6 +16,14 @@ Use the matched Studio and tray from one version. A runtime without the endpoint
 
 Pending and running manifests live in the project's private data/bridge directory. Each two-line manifest records RUN or REVIEW and one local tasks/ script basename. The existing Submit-ReflexJob.ps1 CLI remains compatible. Submission and claim use same-directory or same-volume renames. A Windows session mutex serializes queued workers, including a surviving worker from a previous tray process. Direct CLI programs and other applications do their own coordination.
 
+A short-lived decision lock belongs to one task. If Studio cannot acquire it,
+it reports **busy**, not a changed request. Nothing was approved or cancelled;
+retry explicitly on the same row. The tray retains a Stop from its hotkey or
+supervisor for the exact active claim and retries on a later tick, even when
+the worker exits before the receipt is published. Only a recorded cancellation
+starts the cleanup deadline. An already stopped pending task cannot accept a
+new approval. A later worker does not inherit the stop.
+
 ### Review a request
 
 In development builds, use **Queue & History → Approve selected**. Check the folder, checklist, checksum and report destination before confirming a handoff. A changed request needs a new review. Cancel an obsolete job and submit it again if the details cannot be verified.

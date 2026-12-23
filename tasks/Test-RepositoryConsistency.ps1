@@ -3,26 +3,16 @@ $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
-    $files=@(& git ls-files)
-    if($LASTEXITCODE){throw 'Tracked file inventory unavailable'}
+    . (Join-Path $root 'tools/ReflexCore-DocumentationLinks.ps1')
+    $files=@(Get-ReflexTrackedPaths $root)
     $applicationVersion=([xml](Get-Content -Raw -LiteralPath 'ui/StudioVersion.props')).Project.PropertyGroup.Version
     $packageSection=((Get-Content -Raw -LiteralPath 'Cargo.toml') -split '(?m)^\[features\]')[0]
     if(!$applicationVersion -or $packageSection -cnotmatch ('(?m)^version = "'+[regex]::Escape($applicationVersion)+'"\r?$')){
         throw 'Studio, StudioHost and the native package must declare the same application version.'
     }
     $featurePath='docs/FEATURES.md'
-    $docs=@($files | Where-Object {$_ -like '*.md'})
-    if($docs -cnotcontains $featurePath){$docs+=$featurePath}
-    foreach($file in $docs){
-        $body=[IO.File]::ReadAllText((Join-Path $root $file))
-        foreach($match in [regex]::Matches($body,'\[[^\]\r\n]*\]\(([^\s)]+)\)')){
-            $uri=$match.Groups[1].Value
-            if($uri -match '^([a-z]+:|//|#)'){continue}
-            $path=[Uri]::UnescapeDataString(($uri -split '#',2)[0])
-            $parent=[IO.Path]::GetDirectoryName((Join-Path $root $file))
-            if(!(Test-Path -LiteralPath (Join-Path $parent $path))){throw "Broken local link in ${file}: $path"}
-        }
-    }
+    if($files -cnotcontains $featurePath){throw 'Missing tracked capability catalogue.'}
+    Assert-ReflexDocumentationLinks $root $files
     $featureBody=[IO.File]::ReadAllText((Join-Path $root $featurePath))
     $entries=[regex]::Matches($featureBody,'(?m)^\|[ \t]*`([^`\r\n]+)`[^\r\n]*')
     if(!$entries.Count){throw 'Capability catalogue has no entries'}

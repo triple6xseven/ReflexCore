@@ -211,7 +211,14 @@ impl Job {
         self.background && !self.cancelled && self.status == "queued"
     }
 
-    fn update(&mut self, status: &str, reason: &str) {
+    fn update(&mut self, status: &str, reason: &str) -> bool {
+        if self.status == status
+            && self.reason == reason
+            && self.transfer.is_none()
+            && (status == "queued" || (self.priority.is_normal() && self.request.url.is_empty()))
+        {
+            return false;
+        }
         self.transfer = None;
         self.status = status.into();
         self.reason = reason.into();
@@ -219,6 +226,7 @@ impl Job {
             self.priority = Priority::Normal;
             self.request.url.clear();
         }
+        true
     }
 
     fn receipt(&self) -> Receipt {
@@ -325,28 +333,31 @@ impl Job {
         self.request.check_image(file, &stop)
     }
 
-    fn reconcile(&mut self) {
-        if self.stage.is_none() {
-            self.update(
+    fn reconcile(&mut self) -> bool {
+        // Always repeat the independent check: an unconfirmed file might now
+        // be available. Persist a new envelope only if the observation differs.
+        let (status, reason) = if self.stage.is_none() {
+            (
                 "interrupted",
                 "Stopped before publication. Review again to retry.",
-            );
+            )
         } else if self.matches_publication().is_ok() {
             // Readback proves these bytes exist, not whether Stop or publication won.
             if self.cancelled {
-                self.update("unconfirmed", STOPPED_PUBLICATION);
+                ("unconfirmed", STOPPED_PUBLICATION)
             } else {
-                self.update(
+                (
                     "verified",
                     "Recovered by checking the published image. No new download.",
-                );
+                )
             }
         } else {
-            self.update(
+            (
                 "unconfirmed",
                 "Check the destination before retrying. Nothing was replayed.",
-            );
-        }
+            )
+        };
+        self.update(status, reason)
     }
 }
 
@@ -445,12 +456,40 @@ impl Queue {
         order
     }
 
+    // Called with the queue lock and a live worker lease. A stale watch
+    // approval only disqualifies its own *pending* row. In particular it
+    // cannot roll back other recovered receipts or starve an independent
+    // approval behind it.
+    fn take_next(&mut self, changed: &mut bool) -> Option<(Job, FileFilter)> {
+        if self.paused {
+            return None;
+        }
+        for next in self.pending_order() {
+            let approval = self.approved_files(&self.jobs[next]);
+            let job = &mut self.jobs[next];
+            *changed = true;
+            match approval {
+                Ok(files) => {
+                    let current = job.clone();
+                    job.update("downloading", "Downloading approved image.");
+                    return Some((current, files));
+                }
+                Err(_) => {
+                    job.update(
+                        "skipped",
+                        "Watch approval no longer applies. Review again to download.",
+                    );
+                }
+            }
+        }
+        None
+    }
+
     fn recover(&mut self) -> bool {
         let mut changed = false;
         for job in &mut self.jobs {
             if job.running() || job.status == "unconfirmed" {
-                job.reconcile();
-                changed = true;
+                changed |= job.reconcile();
             }
         }
         changed
@@ -676,19 +715,12 @@ fn drain(journal: &Journal) -> Checked<()> {
                 }
                 for job in &mut queue.jobs {
                     if job.background && job.running() {
-                        job.reconcile();
-                        changed = true;
+                        changed |= job.reconcile();
                     }
                 }
             }
-            if !queue.paused {
-                if let Some(&next) = queue.pending_order().first() {
-                    let files = queue.approved_files(&queue.jobs[next])?;
-                    let job = &mut queue.jobs[next];
-                    let current = job.clone();
-                    job.update("downloading", "Downloading approved image.");
-                    return Ok(Edit::Commit(Some((current, files))));
-                }
+            if let Some(item) = queue.take_next(&mut changed) {
+                return Ok(Edit::Commit(Some(item)));
             }
             // Relinquish ownership before unlocking the queue, so no enqueue
             // can race the last empty check and strand the newly arrived job.
