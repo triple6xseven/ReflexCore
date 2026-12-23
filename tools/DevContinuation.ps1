@@ -14,6 +14,8 @@ param(
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Worktree).ProviderPath
 $observer=Join-Path $PSScriptRoot 'Invoke-DevObserver.ps1'
+$ciHelper=Join-Path $PSScriptRoot 'ReflexCore-DevCi.ps1'
+. $ciHelper
 $utf8=[Text.UTF8Encoding]::new($false,$true)
 $privateRoot=Join-Path $env:LOCALAPPDATA 'ReflexCore'
 $maxPrompt=24576
@@ -157,9 +159,33 @@ function Get-Context {
         [ordered]@{number=$pr; state=$data.state; draft=$data.draft; merged=$data.merged; head=$data.head.sha; merge=$data.merge_commit_sha}
     })
     $ci=$null
-    if($packet.task.ci){
-        $run=Get-Remote "actions/runs/$($packet.task.ci.run)/attempts/$($packet.task.ci.attempt)"
-        $ci=[ordered]@{declared=$packet.task.ci; actual_sha=$run.head_sha; actual_run=$run.id; actual_attempt=$run.run_attempt; status=$run.status; conclusion=$run.conclusion}
+    if($packet.task.ci -or $packet.pending_ci.run_id){
+        $identity=Get-ReflexCiIdentity $packet
+        $entry=$null
+        $source='unavailable'
+        if($identity){
+            $run=$null
+            if($packet.task.ci){
+                $run=Get-Remote "actions/runs/$($identity.id)/attempts/$($identity.attempt)"
+            }
+            if($null -ne $run){
+                # A foreign or malformed live response is not local proof.
+                $entry=ConvertFrom-ReflexCiResponse $identity $run
+                $source='remote'
+            }else{
+                $entry=Find-ReflexCiObservation $gitDir $identity
+                $source='local_receipt'
+            }
+        }
+        $ci=Get-ReflexCiEvidence $identity $entry $source
+        $ci['declared']=if($packet.task.ci){$packet.task.ci}else{
+            [ordered]@{commit=$packet.pending_ci.commit;run=$packet.pending_ci.run_id;attempt=$identity.attempt}
+        }
+        if($packet.pending_ci){
+            $packet.pending_ci.outcome=$ci.outcome
+            $packet.pending_ci | Add-Member -Force -NotePropertyName source -NotePropertyValue $ci.source
+            if($entry){$packet.pending_ci | Add-Member -Force -NotePropertyName attempt -NotePropertyValue $ci.actual_attempt}
+        }
     }
     $installed=Get-InstallState
     if((Get-Packet).snapshot -cne $packet.snapshot){throw 'Task or source changed while collecting continuation identities'}
@@ -273,6 +299,7 @@ if($Action -in 'Discover','Check' -and [IO.File]::Exists($manifestPath)){
 }
 $context=Get-Context
 $context['continuation_helper']=(Get-FileIdentity $PSCommandPath 65536)
+$context['ci_evidence_helper']=(Get-FileIdentity $ciHelper 65536)
 $context['arguments']=[ordered]@{
     component=$Component;pull_requests=@($PullRequests);evidence_files=@($EvidenceFiles);offline=[bool]$Offline
 }
@@ -327,6 +354,7 @@ try {
         $result=[ordered]@{status=$status;task=$TaskId;component=$Component;checkpoint=$context.task;
             worktree=$root;head=$context.head;branch=$context.branch;fingerprint=$fingerprint
             arguments=[ordered]@{pull_requests=@($PullRequests);evidence_files=@($EvidenceFiles);offline=[bool]$Offline}}
+        if($context.ci){$result['ci']=$context.ci}
         if($status -eq 'verified'){
             $result.prompt=$utf8.GetString($storedPrompt)
             if($Compact){
@@ -336,6 +364,7 @@ try {
                     checkpoint=[ordered]@{version=$context.task.version}
                     prompt=$result.prompt
                 }
+                if($context.ci){$result['ci']=$context.ci}
             }
         }
         $result|ConvertTo-Json -Depth 16 -Compress

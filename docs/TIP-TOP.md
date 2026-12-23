@@ -56,6 +56,8 @@ evidence before acting. An ordinary request can start from its latest
 message and affected entry point, using a checkpoint when it actually
 continues the same enrolled task.
 
+When a checkpoint names CI, both full and compact discovery retain its exact run, attempt, outcome and evidence source. A remote observation is accepted only for the matching repository, commit, run and attempt. Offline discovery can read an existing exact local receipt, but does not refresh it; an absent or conflicting observation remains unknown. A verified prompt is a fresh handoff, not proof that CI passed. Reconcile unresolved CI before acting on it.
+
 A compatible source-built Observer returns the exact task detail and its
 bounded evidence in one snapshot-checked call. An older enrolled Observer
 continues using the existing detail pages. The helper still checks private
