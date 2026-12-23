@@ -305,14 +305,17 @@ struct Object<'a> {
 struct Identities<'a> {
     objects: HashMap<&'a str, Object<'a>>,
     logical: Option<i64>,
+    all_identified: bool,
 }
 
 impl<'a> Identities<'a> {
     fn new(observation: &'a Observation) -> Self {
         let mut objects = HashMap::new();
         let mut logical = Some(0_i64);
+        let mut all_identified = true;
         for (path, file) in &observation.files {
             let Some(id) = file.id.as_deref() else {
+                all_identified = false;
                 logical = None;
                 continue;
             };
@@ -335,10 +338,19 @@ impl<'a> Identities<'a> {
                     }
                 });
         }
-        Self { objects, logical }
+        Self {
+            objects,
+            logical,
+            all_identified,
+        }
     }
 
     fn single(&self, file: &Metadata, other: &Self) -> bool {
+        // An unidentified row on either side can hide another name for this
+        // object. Complete directory enumeration alone is not identity proof.
+        if !self.all_identified || !other.all_identified {
+            return false;
+        }
         file.id.as_deref().is_some_and(|id| {
             self.objects.get(id).is_some_and(|object| !object.shared)
                 && !other.objects.contains_key(id)
@@ -689,6 +701,56 @@ mod tests {
             assert!(result["net_bytes"].is_null());
             assert_eq!(result["growth"], json!([]));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn unidentified_aliases_cannot_prove_addition_removal_or_batch_attribution() -> Result<()> {
+        let known = observation(&[("new", 1, 8), ("keep", 2, 20)]);
+        let unknown = observation(&[("old", 0, 8), ("keep", 2, 24)]);
+        let mut id = [0; 16];
+        id[15] = 1;
+        let output = crate::batch::shelf::SavedOutput {
+            name: "new".into(),
+            directory: (1, [1; 16]),
+            file: (1, id),
+            created: 116_444_736_000_500_000,
+            modified: 116_444_736_001_000_000,
+            bytes: 8,
+            observed: 1,
+        };
+        let batch = Effects {
+            binding: "fixture".into(),
+            files: BTreeMap::from([(output.name.clone(), output)]),
+        };
+        // Same name, physical identity, byte count and dates as the receipt.
+        assert!(batch.matches("new", &known.files["new"]));
+        for (before, after) in [(&unknown, &known), (&known, &unknown)] {
+            let diff = compare(before, after, Some(&batch))?;
+            assert_eq!(diff["added"], 0);
+            assert_eq!(diff["missing"], 0);
+            assert_eq!(diff["uncertain"], 2);
+            assert_eq!(diff["metadata"], 1); // The same-path proof still holds.
+            assert_eq!(diff["batch"]["matched"], json!([]));
+        }
+        let empty = observation(&[]);
+        let unverified_alias = observation(&[("new", 1, 8), ("alias", 0, 8)]);
+        for (before, after) in [(&empty, &unverified_alias), (&unverified_alias, &empty)] {
+            let diff = compare(before, after, Some(&batch))?;
+            assert_eq!(diff["uncertain"], 2);
+            assert_eq!(diff["batch"]["unmatched"], 1);
+        }
+        let verified = compare(&empty, &known, Some(&batch))?;
+        assert_eq!(verified["added"], 2);
+        assert_eq!(verified["batch"]["matched"], json!(["new"]));
+        // Size evidence is independent from identity evidence.
+        let mut no_size = observation(&[("other", 3, 10)]);
+        no_size.files.get_mut("other").unwrap().size = None;
+        let diff = compare(&no_size, &known, Some(&batch))?;
+        assert_eq!(diff["missing"], 1);
+        assert_eq!(diff["added"], 2);
+        assert_eq!(diff["batch"]["matched"], json!(["new"]));
+        assert!(diff["net_bytes"].is_null());
         Ok(())
     }
 
