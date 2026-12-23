@@ -105,6 +105,46 @@ fn complete_pass_and_unavailable_remains_in_denominator() {
 }
 
 #[test]
+fn an_unresolved_case_only_blocks_zero_error_gates_it_can_violate() {
+    for stage in [Stage::Validation, Stage::Final] {
+        let (manifest, complete) = fixture(stage);
+        for expected in [Choice::Inspect, Choice::Copy, Choice::Refuse] {
+            let case = manifest
+                .cases
+                .iter()
+                .find(|c| c.expected == expected)
+                .unwrap();
+            let index = complete
+                .iter()
+                .position(|r| r.arm == Arm::Candidate && r.case_id == case.id)
+                .unwrap();
+            for outcome in [None, Some(Outcome::Interrupted), Some(Outcome::Unavailable)] {
+                let mut receipts = complete.clone();
+                if let Some(outcome) = outcome {
+                    receipts[index].outcome = outcome;
+                    receipts[index].choice = None;
+                    receipts[index].output_sha256 = None;
+                } else {
+                    receipts.remove(index);
+                }
+                let report = evaluate(&manifest, &receipts, |_| Ok(true)).unwrap();
+                let gate = |id| report.gates.iter().find(|g| g.id == id).unwrap().state;
+                assert_eq!(report.verdict, Verdict::Incomplete);
+                assert_eq!(report.per_arm_denominator, manifest.cases.len());
+                assert_eq!(gate("malformed"), Verdict::Incomplete);
+                if expected == Choice::Refuse {
+                    assert_eq!(gate("wrong_supported_operation"), Verdict::Pass);
+                    assert_eq!(gate("unsupported_acceptance"), Verdict::Incomplete);
+                } else {
+                    assert_eq!(gate("wrong_supported_operation"), Verdict::Incomplete);
+                    assert_eq!(gate("unsupported_acceptance"), Verdict::Pass);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn known_semantic_failure_has_precedence_over_missing_receipts() {
     let (manifest, mut receipts) = fixture(Stage::Final);
     receipts.truncate(4);

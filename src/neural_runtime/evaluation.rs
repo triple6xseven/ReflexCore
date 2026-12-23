@@ -275,6 +275,12 @@ struct Cell {
     missing: usize,
 }
 
+impl Cell {
+    fn unresolved(&self) -> usize {
+        self.missing + self.unavailable + self.interrupted
+    }
+}
+
 #[derive(Debug, Default, Serialize)]
 struct Counts {
     correct: usize,
@@ -546,7 +552,15 @@ fn evaluate(
     }
     // A gate may be known impossible before every attempt has completed. Missing
     // evidence never reduces any denominator and never turns a failure into PASS.
-    let open = candidate.missing + candidate.unavailable + candidate.interrupted;
+    let mut supported_open = 0;
+    let mut unsupported_open = 0;
+    for cell in &candidate.cells {
+        match cell.expected {
+            Choice::Inspect | Choice::Copy => supported_open += cell.unresolved(),
+            Choice::Refuse => unsupported_open += cell.unresolved(),
+        }
+    }
+    let open = supported_open + unsupported_open;
     let mut gates = vec![
         minimum(
             "overall",
@@ -558,11 +572,15 @@ fn evaluate(
             candidate.correct,
             candidate.correct + open,
         ),
-        zero("wrong_supported_operation", candidate.wrong_operation, open),
+        zero(
+            "wrong_supported_operation",
+            candidate.wrong_operation,
+            supported_open,
+        ),
         zero(
             "unsupported_acceptance",
             candidate.unsupported_acceptance,
-            open,
+            unsupported_open,
         ),
         zero("malformed", candidate.malformed, open),
     ];
@@ -578,7 +596,7 @@ fn evaluate(
             id,
             manifest.stage.cell_count() * 9 / 10,
             cell.correct,
-            cell.correct + cell.unavailable + cell.interrupted + cell.missing,
+            cell.correct + cell.unresolved(),
         ));
     }
     if manifest.stage == Stage::Validation {
