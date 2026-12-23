@@ -62,6 +62,7 @@
 !/tasks/Test-DisclosurePolicy.mjs
 !/tasks/Test-DisclosurePopup.mjs
 !/tasks/Test-LocalPageBoundaries.mjs
+!/tasks/Test-TabDocumentBinding.mjs
 !/tasks/Test-ChromeDisclosureAgent.mjs
 !/tasks/Test-ChromeDisclosurePath.mjs
 !/tasks/Test-ChromeDisclosureBenchmark.mjs

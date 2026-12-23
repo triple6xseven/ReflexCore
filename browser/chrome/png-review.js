@@ -214,7 +214,7 @@ function watchControls(tab) {
   send("status");
 }
 
-export function enablePngReview(tab, checkTarget, sendSelection) {
+export function enablePngReview(tab, sendSelection) {
   const page = tab.url && new URL(tab.url);
   watchControls(tab);
   if (!eligiblePage(page)) return () => {};
@@ -235,23 +235,8 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
   const prompt = "Review an image from this page.";
   let current;
 
-  async function inspect(state, action, index = -1) {
-    const target = { tabId: tab.id };
-    if (state.id) target.documentIds = [state.id];
-    else target.frameIds = [0];
-    const [reply, extra] = await chrome.scripting.executeScript({
-      target, world: "ISOLATED", func: inspectPngs, args: [action, state.session, page.origin, index],
-    });
-    if (action === "close") return;
-    if (extra || reply?.frameId !== 0 || !reply.documentId || (state.id && state.id !== reply.documentId)) {
-      throw new Error("Unbound document");
-    }
-    state.id = reply.documentId;
-    if (current !== state) {
-      void inspect(state, "close").catch(() => {});
-      throw new Error("Review expired");
-    }
-    return reply.result;
+  function inspect(state, action, index = -1) {
+    return state.lease.request(inspectPngs, [action, state.session, page.origin, index]);
   }
 
   function clear(message) {
@@ -259,8 +244,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
     current = undefined;
     if (state) {
       clearTimeout(state.timer);
-      state.controller.abort();
-      if (state.id) void inspect(state, "close").catch(() => {});
+      state.lease.close();
     }
     origin.textContent = "";
     results.replaceChildren();
@@ -316,15 +300,16 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
   scan.addEventListener("click", async () => {
     if (root.hidden || scan.disabled) return;
     clear("Scanning this page…");
-    const state = { session: crypto.randomUUID(), controller: new AbortController() };
+    const session = crypto.randomUUID();
+    const state = { session, lease: tab.document({ func: inspectPngs, args: ["close", session, page.origin, -1] }) };
     current = state;
     scan.disabled = true;
     cancel.hidden = false;
     state.timer = setTimeout(() => clear("Page scan expired. Try again."), 8_000);
     try {
-      await checkTarget(state.controller.signal);
+      await tab.check(state.lease.signal);
       const response = await inspect(state, "scan");
-      await checkTarget(state.controller.signal);
+      await tab.check(state.lease.signal);
       if (state !== current) return;
       if (!response?.items?.length) {
         clear(response?.unavailable ? "Could not verify image dimensions. Try again after the page loads." :
@@ -352,7 +337,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
     scan.disabled = filters.disabled = send.disabled = true;
     for (const radio of results.querySelectorAll("input")) radio.disabled = true;
     status.textContent = "Checking the selected image…";
-    const { signal } = state.controller;
+    const { signal } = state.lease;
     const { selected, items } = state;
     const expected = items[selected];
     let invalid = false;
@@ -364,7 +349,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
         invalid = true;
         throw new Error("Image changed");
       }
-      const document = state.id.replaceAll("-", "").toLowerCase();
+      const document = state.lease.documentId.replaceAll("-", "").toLowerCase();
       if (!/^[0-9a-f]{32}$/u.test(document)) throw new Error("Missing document");
       return { window: tab.windowId, tab: tab.id, document, width: item.width, height: item.height, sampled, url: item.url };
     }
@@ -372,7 +357,7 @@ export function enablePngReview(tab, checkTarget, sendSelection) {
       if (state === current) clear("No confirmation. Check Studio before retrying.");
     }, 8_000);
     try {
-      await checkTarget(signal);
+      await tab.check(signal);
       await verify();
       await sendSelection(signal, verify);
       if (state === current) clear("Studio received the selection for review.");

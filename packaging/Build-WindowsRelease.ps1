@@ -80,7 +80,7 @@ try {
     if($manifest.manifest_version -ne 3 -or !$manifest.key -or !$manifest.action.default_popup -or !$manifest.background.service_worker){
         throw 'Missing Chrome action, worker or identity.'
     }
-    foreach($part in @($manifest.action.default_popup,$manifest.background.service_worker,'popup.js','popup.css','document.js','png-review.js','png-watch.js','window-check.js','window-inventory.js','disclosure-document.js','disclosure-policy.js')){
+    foreach($part in @($manifest.action.default_popup,$manifest.background.service_worker,'popup.js','popup.css','document.js','tab-document.js','png-review.js','png-watch.js','window-check.js','window-inventory.js','disclosure-document.js','disclosure-policy.js')){
         if(!(Test-Path -LiteralPath (Join-Path $chrome $part) -PathType Leaf)){
             throw "Missing Chrome extension file: $part"
         }
