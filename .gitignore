@@ -96,6 +96,8 @@
 !/tasks/Test-ReleaseInputs.ps1
 !/tasks/Test-BridgeUsage.ps1
 !/tasks/ManagedUsageFixture.cs
+!/tasks/Test-WidgetWriters.ps1
+!/tasks/WidgetWriteWorker.cs
 !/tasks/Test-NotepadSkill.ps1
 !/tasks/Test-SkillMemory.ps1
 !/tasks/agent-demo.ps1

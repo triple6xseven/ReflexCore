@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="WindowsFormsIntegration" />
+    <Compile Include="../tools/ReflexCore-WidgetPreferences.cs" Link="WidgetPreferences.cs" />
     <Compile Include="../tools/ReflexCore-ResourceCounters.cs" Link="ResourceCounters.cs" />
     <Compile Include="../tools/ReflexVision-WindowSession.cs" Link="VisionWindowSession.cs" />
     <Compile Include="../tools/ReflexCore-PracticeTarget.cs" Link="PracticeTarget.cs" />

@@ -26,6 +26,17 @@ The existing tray starts one Godot process on demand and stops that exact child.
 
 Godot loads glTF meshes and skinning, reads VRM humanoid roles and expressions, and uses conservative local bone poses and secondary motion. Custom MToon shading, role mapping and the Windows transparent-overlay implementation were informed by the [Godot application guide](https://docs.godotengine.org/en/stable/tutorials/ui/creating_applications.html), [Godot VRM](https://github.com/V-Sekai/godot-vrm) and [Godot Clickthrough](https://github.com/KitzuGG/Godot-Clickthrough). Window surfaces use [DWM frame bounds](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmgetwindowattribute).
 
+On Windows, Studio, the tray and the 3D menu merge only their changed keys into
+the latest valid widget settings. The empty `settings.json.lock` file is a
+coordination point, not a busy flag: Windows releases the handle if a writer
+exits. Do not remove it while the programs are running. A busy or malformed
+file is refused rather than replaced. The renderer starts a short-lived,
+noninteractive StudioHost settings command only for a menu edit (Windows
+PowerShell runs the same code in an unbuilt source tree). No model, running
+Studio window or tray is needed to persist a standalone Windows menu edit.
+The non-Windows Godot-only development preview is single-renderer; it does not
+qualify Windows interaction or concurrent writers.
+
 ## Restart and input recovery
 
 The ReflexCore tray menu ends with **Restart** and **Exit**. Restart closes Studio and the tray, stops the supervised companion child and opens a new Studio and tray. Exit closes the same ReflexCore components. Running supervised tasks stop on shutdown. The latest Classic and 3D visibility live in a private preference file, independent of model and rendering settings. Studio saves pending widget edits on a normal close.
