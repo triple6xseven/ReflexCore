@@ -305,6 +305,30 @@ $px = New-Object byte[] (960*540*4)
     [Array]::Clear($px,0,$px.Length)
     if([PracticeHud]::RightSpell($px) -ne 0){throw 'Empty hand showed a reinforcement'}
 }
+# Retry the loot label only on the active tab, retaining its original anchor.
+& {
+    . ([scriptblock]::Create((Section 'function Match-Anchor' 'function New-Observation')))
+    $tab = (Section 'function Read-CampaignTab' 'function Test-CampaignChoice').Replace(
+        '[RegionReader]::Colors($px,174,49,133,5)', '$tabColor')
+    . ([scriptblock]::Create($tab))
+    $tabColor = @(0,622)
+    $cuts = New-Object 'System.Collections.Generic.List[int]'
+    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut) {
+        if ($y -eq 12) { return [pscustomobject]@{label='single';x=204;y=30;width=43;height=12} }
+        $cuts.Add($cut)
+        if ($cut -eq $legible) {
+            [pscustomobject]@{label='available';x=$left;y=440;width=50;height=9}
+        }
+    }
+    $left=197; $legible=180
+    if ((Read-CampaignTab $px) -ne 2 -or ($cuts -join ',') -cne '192,180') { throw 'Faint footer missed' }
+    $cuts.Clear(); $legible=192
+    if ((Read-CampaignTab $px) -ne 2 -or ($cuts -join ',') -cne '192') { throw 'Clear footer read twice' }
+    $left=160; $legible=180
+    if ((Read-CampaignTab $px) -ne 0) { throw 'Misplaced footer accepted' }
+    $left=197; $tabColor=@(0,0); $cuts.Clear()
+    if ((Read-CampaignTab $px) -ne 0 -or $cuts.Count) { throw 'Loot label checked on inactive tab' }
+}
 # Bright dots and plain orange controls are not campaign nodes. The
 # overlay must contain a complete dark/white double ring at map scale.
 & {

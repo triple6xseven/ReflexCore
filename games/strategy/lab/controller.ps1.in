@@ -2915,8 +2915,12 @@ function Read-CampaignTab([byte[]]$px) {
  if($base[1] -gt 460){
     # A pointer can obscure one label. Require the map's loot panel below
     # the markers instead of inferring selection from tab colour alone.
-    $footer=@(Read-LocalRegion $px 152 419 158 40 4 192)
-    if(Match-Anchor $footer 'available' @(222,445) 8){return 2}
+    # Bright map artwork can thin the footer lettering. Retry just this
+    # crop on the same frame and require the same word at the same anchor.
+    foreach($cut in 192,180){
+       $footer=@(Read-LocalRegion $px 152 419 158 40 4 $cut)
+       if(Match-Anchor $footer 'available' @(222,445) 8){return 2}
+    }
  }elseif($base[1] -lt 180 -and $single -and $player){return 1}
  return 0
 }

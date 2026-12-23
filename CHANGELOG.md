@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Random goblins** retries the loot label on the same frame when the first reading misses thin letters. This can prevent `GX-40` on an open Single Player map without extra clicks.
+
 - **Strategy Games** follows the centered five-spell bar when a loadout change shifts every card. Studio shows which Experimental cards are still lit or unclear after the last spell. The summary keeps troop and spell stacks, siege and hero health bars, and immediate command responses separate. The final score reader now checks for an exact duplicated column inside the percent sign on narrow captures.
 
 - **Experimental** keeps the wave on the measured or projected boundary. A quick check sends confirmed leftovers before spells. A clipped reinforcement on the wide bar can cast first. Choose Default, Rust only, Force AI model or Rust + forced AI with a compatible private profile. Local CLIP ranks changing regions for the first cast. Live view reports the actual method and any fallback.
