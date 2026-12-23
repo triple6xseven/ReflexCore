@@ -152,6 +152,32 @@ struct Entry {
 
 // Both the plan and the current frame must independently contain the
 // same measured approach. Never substitute a neighbor based on bearing.
+// The forecast may hold units for comparing later options. A live attack
+// commits all of them now, using only entries already verified below.
+fn commit_opening(entries: &mut [Entry], held: u16, stock: u16) -> Option<()> {
+    if entries.is_empty() || entries.iter().map(|e| e.units).sum::<u16>() + held != stock {
+        return None;
+    }
+    for _ in 0..held {
+        entries.iter_mut().min_by_key(|e| e.units)?.units += 1;
+    }
+    entries.sort_by_key(|e| std::cmp::Reverse(e.units));
+    Some(())
+}
+
+#[test]
+fn fallback_commits_the_full_stack_without_new_points() {
+    let a = Entry { point: [232, 221, 268, 221, 98, 19], units: 6 };
+    let mut one = [a.clone()];
+    commit_opening(&mut one, 2, 8).unwrap();
+    assert_eq!(one[0].units, 8);
+    let mut pair = [a, Entry { point: [350, 217, 380, 221, 98, 19], units: 1 }];
+    commit_opening(&mut pair, 1, 8).unwrap();
+    assert_eq!(pair.map(|e| e.units), [6, 2]);
+    assert!(commit_opening(&mut one, 1, 8).is_none());
+    assert!(commit_opening(&mut [], 8, 8).is_none());
+}
+
 fn assign(
     sites: &[strategy::Site],
     prior: &[strategy::Site],
@@ -178,10 +204,7 @@ fn assign(
             units,
         });
     }
-    if result.is_empty() || result.iter().map(|e| e.units).sum::<u16>() + cap.held != cap.count {
-        return None;
-    }
-    result.sort_by_key(|e| std::cmp::Reverse(e.units));
+    commit_opening(&mut result, cap.held, cap.count)?;
     Some(result)
 }
 
@@ -794,22 +817,20 @@ impl Survey {
         } else if !card.valid() || !e.bar.as_ref().is_some_and(near_rail) {
             Err(2)
         } else if (flags == 31 && stock == line::STOCK) || (deck.wide_line() && stock == 8) {
-            line::plan(stock, &self.last_sites, prior, &older, e.overlay())
-                .map(|(entries, open)| (entries, open, 0))
-                .ok_or(3)
+            line::plan(stock, &self.last_sites, prior, &older, e.overlay()).ok_or(3)
         } else if let Some(cap) = options {
             assign(&self.last_sites, prior, &e, cap)
                 .map(|mut entries| {
                     if flags & 7 == 7 && stock >= 8 {
                         wing::funnel(&mut entries, &self.last_sites, prior);
                     }
-                    (entries, line::Opening::default(), cap.held)
+                    (entries, line::Opening::default())
                 })
                 .ok_or(3)
         } else {
             Err(4)
         };
-        let (entries, open, held) = match result {
+        let (entries, open) = match result {
             Ok(plan) => plan,
             Err(issue) => {
                 self.review = EntryReview::default();
@@ -854,7 +875,7 @@ impl Survey {
             self.sealed = Some((card, windows));
         }
         Some(format!(
-            r#"{{{base},"plan":{routes:?},"votes":{votes:?},"deck":{flags},"heroes":{},"radius":{radius},"choice":{choice:?},"reserve":{held},"drops":{:?},"widths":[{},{}],"compared":{},"us":{us},"map":{map:?}}}"#,
+            r#"{{{base},"plan":{routes:?},"votes":{votes:?},"deck":{flags},"heroes":{},"radius":{radius},"choice":{choice:?},"reserve":0,"drops":{:?},"widths":[{},{}],"compared":{},"us":{us},"map":{map:?}}}"#,
             deck.has_heroes(),
             open.drops,
             open.points,

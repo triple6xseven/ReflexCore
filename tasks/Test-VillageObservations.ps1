@@ -38,38 +38,58 @@ if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
     function Emit($line) { if($line -cnotmatch '^survey [1-6] [1-6]$'){throw 'Not a vote'} }
     $action='Random'
     $review=@{start=-1;note=-1}
-    $sample=@{votes=@(3,4);deck=31;heroes=$true}
-    if((Test-EntryReview $review $sample 3000) -or (Test-EntryReview $review $sample 5350) -or
-       !(Test-EntryReview $review $sample 5400)){throw 'Main entry was not studied'}
-    & {
-        $action='Here';$battle=@{openMeter=$true};$solo=@{start=-1}
-        if((Test-EntryReview $solo $sample 1400) -or !(Test-EntryReview $solo $sample 4100)){
-            throw 'Lost the untimed comparison window'
-        }
-        $battle.openMeter=$false
-        if(!(Test-EntryReview $solo $sample 1400)){throw 'Held a timed field'}
+    $sample=@{votes=@(1,1);deck=15;heroes=$true;drops=,@(220,210);widths=@(4,3)}
+    if(Test-EntryReview $review $sample 3000){throw 'Single vote'}
+    $sample.votes=@(2,2)
+    if(!(Test-EntryReview $review $sample 3240)){throw 'Held matching line'}
+    $sample.widths=@(1,1)
+    if(Test-EntryReview $review $sample 3250){throw 'Thin edge needs one more view'}
+    $sample.votes=@(3,3)
+    if(!(Test-EntryReview $review $sample 3400)){throw 'Held a stable narrow opening'}
+    $sample.heroes=$false
+    if((Test-EntryReview $review $sample 3500) -or !(Test-EntryReview $review $sample 5600)){
+       throw 'Uncertain portraits need a bounded comparison'
     }
     $sample.votes=@(3,6)
-    if((Test-EntryReview $review $sample 5600) -or !(Test-EntryReview $review $sample 7600)){
+    if((Test-EntryReview $review $sample 5599) -or !(Test-EntryReview $review $sample 5600)){
        throw 'An unsettled lane needs a bounded wait'
     }
-    $sample.votes=@(5,6)
-    $sample.heroes=$false
-    if((Test-EntryReview $review $sample 6200) -or !(Test-EntryReview $review $sample 19000)){
-       throw 'Incomplete roster overran the field budget'
-    }
-    $sample.drops=,@(220,210)
-    $sample.widths=@(4,3)
-    $sample.heroes=$true
-    if((Test-EntryReview $review $sample 9300) -or !(Test-EntryReview $review $sample 9400)){
-        throw 'Full air line did not compare both ends for long enough'
-    }
-    $sample.widths=@(1,1)
-    if((Test-EntryReview $review $sample 9400) -or !(Test-EntryReview $review $sample 12600)){
-        throw 'An isolated point should get extra scans'
-    }
-    $action='Here'
+    $action='Here';$battle=@{openMeter=$false}
     if(!(Test-EntryReview $review $sample 100)){throw 'Delayed a manually opened field'}
+    $action='Goblins';$battle.openMeter=$true
+    if(Test-EntryReview @{start=-1} $sample 1400){throw 'Unsettled solo field'}
+}
+
+# An unreadable opening frame can be retried without another map action.
+& {
+    . ([scriptblock]::Create((Section 'function Read-OpenField' 'function Open-NewField')))
+    function Confirm-Private {}
+    function Check-Peer {}
+    function New-Observation {$report.seq++}
+    function Confirm-OpenField {return $true}
+    function Confirm-FieldHud {return $true}
+    function Emit($line) {$report.receipt=$line}
+    function Read-Survey($step) {
+        $report.steps+=$step
+        if($step -eq 5 -and $battle.stock -ne 0){throw 'Stale inventory'}
+        if($mode -eq 'changed' -and $step -eq 6){return @{count=7;card=$true}}
+        return @{count=8;card=$mode -ne 'absent' -and $report.steps.Count -notin 1,3}
+    }
+    function Read-Stack($item) {if(!$item.card){return -1};return $item.count}
+    foreach($mode in 'slide','absent','changed'){
+        $phase=@{};$battle=@{};$report=@{generation=1;steps=@();seq=0}
+        try{Read-OpenField}
+        catch{
+            if($mode -eq 'absent' -and $_.Exception.Message -ceq 'First troop count unreadable' -and
+               $report.steps.Count -eq 5 -and !$report.receipt){continue}
+            if($mode -eq 'changed' -and $_.Exception.Message -ceq 'Inventory changed' -and
+               $report.steps.Count -eq 3 -and !$report.receipt){continue}
+            throw
+        }
+        if($mode -ne 'slide' -or ($report.steps -join '') -cne '55656' -or $report.receipt -cne 'onField 8'){
+            throw 'Unexpected first card retry'
+        }
+    }
 }
 
 # The field clock starts once, only after the actual HUD. The search

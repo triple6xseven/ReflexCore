@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** commits the full lead stack even when the air line falls back to a smaller set of entry points. Matching plans can start earlier. Random goblins and Fight here retry an unreadable opening card on the same field.
+
 - **Strategy Games** follows hero health while deploying support troops. On the wide army bar, the controller waits for a moving portrait to settle and checks counts that touch the selection border.
 - **Strategy Games** reads the health bar above wide hero cards and checks the portrait inside its frame. If a hero order loses confirmation after the full line, Studio can keep watching the score with input off when two fresh frames still match the field.
 - **Strategy Games** follows raised hero portraits and reads support counts on the wide army bar. It checks the selection frame against the original slot before sending a deployment.
