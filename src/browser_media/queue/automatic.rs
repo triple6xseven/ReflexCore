@@ -196,12 +196,8 @@ fn hex(value: &str, len: usize) -> bool {
 }
 
 pub(super) fn rule(reader: impl BufRead) -> Checked<Rule> {
-    let mut line = Vec::new();
-    reader
-        .take(REQUEST_LIMIT as u64 + 1)
-        .read_until(b'\n', &mut line)
-        .map_err(|_| REFUSED)?;
-    if line.len() > REQUEST_LIMIT || line.last() != Some(&b'\n') || line.first() != Some(&b'{') {
+    let line = crate::studio_text_wire::line(reader, REQUEST_LIMIT).map_err(|_| REFUSED)?;
+    if line.first() != Some(&b'{') {
         return Err(REFUSED);
     }
     let settings: Settings = serde_json::from_slice(&line).map_err(|_| REFUSED)?;

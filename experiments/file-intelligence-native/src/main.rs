@@ -1,6 +1,8 @@
 //! Experimental independent reader for owned File Intelligence snapshots.
 mod changes;
 mod content;
+#[path = "../../../src/file_intelligence/content_witness.rs"]
+mod content_witness;
 #[path = "../../../src/file_intelligence/keywords.rs"]
 mod keywords;
 mod freshness;

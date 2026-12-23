@@ -128,6 +128,7 @@ fn published_sequence_and_identity_survive_out_of_order_writes_and_bad_neighbors
     };
     write(&new, 1, "failed", 0);
     write(&new, 0, "running", 0);
+    write(&old, 0, "running", 0);
     let late = write(&old, 1, "verified", 1);
     fs::File::options()
         .write(true)
@@ -215,4 +216,66 @@ fn zero_edge_attempt_starts_running_and_does_not_invent_proof() {
     assert_eq!(initial["phase"], "running");
     assert_eq!(initial["completed_skills"], 0);
     assert_eq!(initial["total_skills"], 0);
+}
+
+#[test]
+fn goal_status_requires_a_consistent_contiguous_prefix() {
+    let root = Scratch::new();
+    let dir = root.0.join("data/agent/events");
+    fs::create_dir_all(&dir).unwrap();
+    let id = "4".repeat(56);
+    let path = |seq: usize| dir.join(format!("{id}-{seq:05}.json"));
+    let write = |seq: usize, phase: &str, done: usize, total: usize, elapsed: usize| {
+        let event = json!({"schema":"reflexcore.agent.event.v1","run_id":id,"phase":phase,
+            "completed_skills":done,"total_skills":total,"elapsed_ms":elapsed});
+        fs::write(path(seq), serde_json::to_vec(&event).unwrap()).unwrap();
+    };
+    write(2, "verified", 2, 2, 20);
+    assert!(
+        !status(&root.0, Some(&id)).status.success(),
+        "not one action has a published start"
+    );
+    write(0, "running", 0, 2, 0);
+    assert!(
+        !status(&root.0, None).status.success(),
+        "missing progress was silently skipped"
+    );
+    write(1, "failed", 0, 2, 5);
+    assert!(
+        !status(&root.0, Some(&id)).status.success(),
+        "terminal run was treated as if resumed"
+    );
+    write(1, "running", 1, 3, 10);
+    assert!(
+        !status(&root.0, None).status.success(),
+        "pinned plan size changed"
+    );
+    write(1, "running", 1, 2, 25);
+    assert!(
+        !status(&root.0, Some(&id)).status.success(),
+        "elapsed time moved backwards"
+    );
+    write(1, "running", 1, 2, 10);
+    assert_eq!(value(status(&root.0, Some(&id)))["phase"], "verified");
+    // All skills completed cannot be followed by a contradictory failure.
+    write(3, "failed", 2, 2, 30);
+    assert!(!status(&root.0, None).status.success());
+}
+
+#[test]
+fn zero_edge_legacy_start_can_precede_a_verified_observation() {
+    let root = Scratch::new();
+    let dir = root.0.join("data/agent/events");
+    fs::create_dir_all(&dir).unwrap();
+    let id = "5".repeat(56);
+    for (seq, phase) in [(0, "unverified"), (1, "verified")] {
+        let event = json!({"schema":"reflexcore.agent.event.v1","run_id":id,"phase":phase,
+            "completed_skills":0,"total_skills":0,"elapsed_ms":seq});
+        fs::write(
+            dir.join(format!("{id}-{seq:05}.json")),
+            serde_json::to_vec(&event).unwrap(),
+        )
+        .unwrap();
+    }
+    assert_eq!(value(status(&root.0, Some(&id)))["phase"], "verified");
 }

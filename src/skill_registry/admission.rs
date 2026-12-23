@@ -6,7 +6,7 @@ mod experience;
 #[path = "sdk.rs"]
 pub(crate) mod sdk;
 use crate::{local_files, task_integrity, Result};
-use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -184,7 +184,7 @@ enum Outcome {
     MismatchRejected,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Trial {
     id: String,
@@ -192,7 +192,7 @@ struct Trial {
     readback_us: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Proposal {
     binding_id: String,
@@ -291,7 +291,7 @@ impl Qualified {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     state: State,
@@ -375,6 +375,112 @@ impl SdkRow {
     fn current(&self) -> Result<bool> {
         self.resolved
             .compatible_with(&self.entry.proposal.runtime_compatibility)
+    }
+}
+
+#[derive(Default)]
+struct SdkRows {
+    present: bool,
+    rows: BTreeMap<String, SdkRow>,
+}
+
+enum RegistryRows {
+    Native(Option<(String, Entry)>),
+    Sdk(SdkRows),
+}
+
+impl RegistryRows {
+    fn read(conn: &Connection, key: &str) -> Result<Self> {
+        if key == SLOT {
+            Ok(Self::Native(Store::existing(conn)?))
+        } else {
+            Ok(Self::Sdk(Store::sdk_rows(conn)?))
+        }
+    }
+
+    fn current(&self, key: &str) -> Option<(&str, &Entry)> {
+        match self {
+            Self::Native(current) => current.as_ref().map(|(raw, entry)| (raw.as_str(), entry)),
+            Self::Sdk(entries) => entries
+                .rows
+                .get(key)
+                .map(|row| (row.raw.as_str(), &row.entry)),
+        }
+    }
+
+    fn save(self, conn: &Connection, entry: &Entry) -> Result<()> {
+        let payload = serde_json::to_string(entry)?;
+        if payload.len() > MAX_RECORD || !entry.valid_fields()? {
+            return Err("Invalid admission record".into());
+        }
+        match self {
+            Self::Sdk(entries) if entry.proposal.binding_id != SLOT => {
+                let resolved = sdk::Resolved::from_contract(&entry.proposal.contract)?;
+                if !resolved.check_record(&entry.proposal.binding_id)? {
+                    return Err("Invalid SDK binding key or resolved contract".into());
+                }
+                let mut replaces = false;
+                for (key, old) in &entries.rows {
+                    let same_key = key == &entry.proposal.binding_id;
+                    if same_key != (old.resolved.owner() == resolved.owner()) {
+                        return Err(
+                            "SDK skill or package identity already belongs to another binding"
+                                .into(),
+                        );
+                    }
+                    replaces |= same_key;
+                }
+                if !replaces && entries.rows.len() >= sdk::MAX_ADMISSIONS {
+                    return Err("SDK registry capacity reached".into());
+                }
+                if !entries.present {
+                    conn.execute_batch(sdk::DDL)?;
+                }
+                conn.execute(
+                    "INSERT INTO sdk_admission_v1(binding_id,record) VALUES(?1,?2)
+                     ON CONFLICT(binding_id) DO UPDATE SET record=excluded.record",
+                    params![entry.proposal.binding_id, payload],
+                )?;
+            }
+            Self::Native(_) if entry.proposal.binding_id == SLOT => {
+                conn.execute(
+                    "INSERT INTO admission(slot,record) VALUES(1,?1)
+                     ON CONFLICT(slot) DO UPDATE SET record=excluded.record",
+                    params![payload],
+                )?;
+            }
+            _ => return Err("Admission record targets a different registry".into()),
+        }
+        Ok(())
+    }
+}
+
+// One fresh lookup inside a write transaction. The consumed snapshot cannot
+// be reused for another write or carried across an operator's decision.
+struct AdmissionWrite<'a, 'conn> {
+    txn: &'a Transaction<'conn>,
+    key: String,
+    rows: RegistryRows,
+}
+
+impl<'a, 'conn> AdmissionWrite<'a, 'conn> {
+    fn read(txn: &'a Transaction<'conn>, key: &str) -> Result<Self> {
+        Ok(Self {
+            txn,
+            key: key.into(),
+            rows: RegistryRows::read(txn, key)?,
+        })
+    }
+
+    fn current(&self) -> Option<(&str, &Entry)> {
+        self.rows.current(&self.key)
+    }
+
+    fn replace(self, entry: &Entry) -> Result<()> {
+        if self.key != entry.proposal.binding_id {
+            return Err("Admission changed binding identity".into());
+        }
+        self.rows.save(self.txn, entry)
     }
 }
 
@@ -476,8 +582,24 @@ impl Store {
     }
 
     fn sdk_entries(conn: &Connection) -> Result<BTreeMap<String, SdkRow>> {
+        Ok(Self::sdk_rows(conn)?.rows)
+    }
+
+    fn sdk_rows(conn: &Connection) -> Result<SdkRows> {
+        if conn.is_autocommit() {
+            // Schema and rows must come from the same SQLite read snapshot.
+            let txn = conn.unchecked_transaction()?;
+            let result = Self::read_sdk_rows(&txn)?;
+            txn.commit()?;
+            Ok(result)
+        } else {
+            Self::read_sdk_rows(conn)
+        }
+    }
+
+    fn read_sdk_rows(conn: &Connection) -> Result<SdkRows> {
         if !Self::sdk_table(conn)? {
-            return Ok(BTreeMap::new());
+            return Ok(SdkRows::default());
         }
         let mut statement = conn.prepare(
             "SELECT binding_id, CASE WHEN length(CAST(record AS BLOB)) BETWEEN 1 AND 8192
@@ -509,7 +631,10 @@ impl Store {
                 },
             );
         }
-        Ok(bindings)
+        Ok(SdkRows {
+            present: true,
+            rows: bindings,
+        })
     }
 
     fn existing_for(conn: &Connection, key: &str) -> Result<Option<(String, Entry)>> {
@@ -543,46 +668,10 @@ impl Store {
         Ok(Some((raw, entry)))
     }
 
+    #[cfg(test)]
     fn save(conn: &Connection, entry: &Entry) -> Result<()> {
-        let payload = serde_json::to_string(entry)?;
-        if payload.len() > MAX_RECORD || !entry.valid_fields()? {
-            return Err("Invalid admission record".into());
-        }
-        if entry.proposal.binding_id != SLOT {
-            let resolved = sdk::Resolved::from_contract(&entry.proposal.contract)?;
-            if !resolved.check_record(&entry.proposal.binding_id)? {
-                return Err("Invalid SDK binding key or resolved contract".into());
-            }
-            let entries = Self::sdk_entries(conn)?;
-            let mut replaces = false;
-            for (key, old) in &entries {
-                let same_key = key == &entry.proposal.binding_id;
-                if same_key != (old.resolved.owner() == resolved.owner()) {
-                    return Err(
-                        "SDK skill or package identity already belongs to another binding".into(),
-                    );
-                }
-                replaces |= same_key;
-            }
-            if !replaces && entries.len() >= sdk::MAX_ADMISSIONS {
-                return Err("SDK registry capacity reached".into());
-            }
-            if !Self::sdk_table(conn)? {
-                conn.execute_batch(sdk::DDL)?;
-            }
-            conn.execute(
-                "INSERT INTO sdk_admission_v1(binding_id,record) VALUES(?1,?2)
-                 ON CONFLICT(binding_id) DO UPDATE SET record=excluded.record",
-                params![entry.proposal.binding_id, payload],
-            )?;
-            return Ok(());
-        }
-        conn.execute(
-            "INSERT INTO admission(slot,record) VALUES(1,?1)
-             ON CONFLICT(slot) DO UPDATE SET record=excluded.record",
-            params![payload],
-        )?;
-        Ok(())
+        // Test fixture setup may bypass operator decisions, never record validation.
+        RegistryRows::read(conn, &entry.proposal.binding_id)?.save(conn, entry)
     }
 
     fn decide(&mut self, pending: Pending, answer: &str) -> Result<(State, u128)> {
@@ -602,8 +691,9 @@ impl Store {
         let txn = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current = Self::existing_for(&txn, &pending.proposal.binding_id)?;
-        if current.as_ref().map(|(raw, _)| raw) != pending.prior.as_ref()
+        let write = AdmissionWrite::read(&txn, &pending.proposal.binding_id)?;
+        let current = write.current();
+        if current.map(|(raw, _)| raw) != pending.prior.as_deref()
             || current
                 .as_ref()
                 .is_some_and(|(_, entry)| entry.state == State::Admitted)
@@ -625,7 +715,7 @@ impl Store {
         if !entry.current()? {
             return Err("Proposal became incompatible".into());
         }
-        Self::save(&txn, &entry)?;
+        write.replace(&entry)?;
         if pending.opened.elapsed() >= REVIEW_PERIOD {
             return Err("Proposal expired before commit".into());
         }
@@ -801,16 +891,18 @@ fn revoke_for(store: &mut Store, key: &str, prior: &str, answer: &str) -> Result
     let txn = store
         .conn
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (current, mut entry) = Store::existing_for(&txn, key)?.ok_or("No admitted binding")?;
+    let write = AdmissionWrite::read(&txn, key)?;
+    let (current, entry) = write.current().ok_or("No admitted binding")?;
     if current != prior
         || entry.state != State::Admitted
         || answer != format!("revoke {}", entry.proposal_fingerprint)
     {
         return Err("Revocation did not match the active binding".into());
     }
+    let mut entry = entry.clone();
     entry.state = State::Revoked;
     entry.revocation = Some(task_integrity::run_id());
-    Store::save(&txn, &entry)?;
+    write.replace(&entry)?;
     task_integrity::check_cancel()?;
     txn.commit()?;
     Ok(())

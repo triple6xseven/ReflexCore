@@ -288,10 +288,12 @@ A row before the date filter adds to the skip count without reading its body.
 
 The existing full snapshot validation still runs first. The reader pins the
 bound root and ordinary source ancestors, checks file attributes before data
-access, then verifies volume, file identity, size and indexed modification
-time through the data handle. It rejects ambiguous IDs, reparse descendants,
-changes from the indexed metadata, unsupported encodings and control-character
-content. A failure emits no result frame. The hash describes bytes read now.
+access, then reopens the inspected object rather than its path. This uses the
+same metadata witness as installed File Intelligence: the volume, file
+identity, size, known creation and modification times, attributes and unique
+link are checked before and after reading. It rejects ambiguous IDs, reparse
+descendants, hard-link aliases, unavailable or changed indexed metadata,
+unsupported encodings and control-character content. A failure emits no result frame. The hash describes bytes read now.
 The metadata scan does not attest historical content or equality between
 byte sequences with the same metadata.
 

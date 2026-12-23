@@ -84,37 +84,65 @@ fn read_status(directory: &Path, requested: Option<&str>) -> Result<Option<Strin
 }
 
 fn read_event(directory: &Path, name: &str) -> Result<String> {
-    let (id, number) = event_name(name).expect("filtered journal name");
-    let file = crate::local_files::open_for_readback(&directory.join(name))?;
-    let mut bytes = Vec::new();
-    file.take(2049).read_to_end(&mut bytes)?;
-    if bytes.len() > 2048 {
-        return Err("Oversized Goal status event".into());
+    let (id, latest) = event_name(name).expect("filtered journal name");
+    // Selecting the highest sequence alone is not proof of completion. A
+    // missing predecessor, a changed plan, or a terminal record followed by
+    // another record cannot describe one pinned execution.
+    let mut previous: Option<(usize, u128)> = None;
+    for number in 0..=latest as usize {
+        let path = directory.join(format!("{id}-{number:05}.json"));
+        let file = crate::local_files::open_for_readback(&path)?;
+        let mut bytes = Vec::new();
+        file.take(2049).read_to_end(&mut bytes)?;
+        if bytes.len() > 2048 {
+            return Err("Oversized Goal status event".into());
+        }
+        let event: Event<'_> = serde_json::from_slice(&bytes)?;
+        validate_record(id, number, &event)?;
+        if previous.is_some_and(|(total, elapsed)| {
+            event.total_skills != total || event.elapsed_ms < elapsed
+        }) {
+            return Err("Goal journal plan or elapsed time changed inconsistently".into());
+        }
+        if number == latest as usize {
+            return Ok(serde_json::to_string_pretty(&event)?);
+        }
+        // Earlier zero-edge executions wrote "unverified" at sequence zero
+        // before checking their guard. They could only publish one more event.
+        let legacy_zero_start =
+            number == 0 && latest == 1 && event.total_skills == 0 && event.phase == "unverified";
+        if event.phase != "running" && !legacy_zero_start {
+            return Err("Goal journal continued after a terminal record".into());
+        }
+        previous = Some((event.total_skills, event.elapsed_ms));
     }
-    let event: Event<'_> = serde_json::from_slice(&bytes)?;
+    unreachable!("a latest journal sequence has at least one record")
+}
+
+fn validate_record(id: &str, number: usize, event: &Event<'_>) -> Result<()> {
     if event.schema != "reflexcore.agent.event.v1"
         || event.run_id != id
         || event.total_skills > 2048
         || event.completed_skills > event.total_skills
         || !match event.phase {
             "verified" => {
-                event.completed_skills == event.total_skills
-                    && number as usize == event.total_skills.max(1)
+                event.completed_skills == event.total_skills && number == event.total_skills.max(1)
             }
             "running" => {
-                number as usize == event.completed_skills
+                number == event.completed_skills
                     && (event.completed_skills < event.total_skills || event.total_skills == 0)
             }
             "cancelled" | "failed" | "unverified" => {
                 (number == 0 && event.total_skills == 0)
-                    || number as usize == event.completed_skills + 1
+                    || (number == event.completed_skills + 1
+                        && (event.completed_skills < event.total_skills || event.total_skills == 0))
             }
             _ => false,
         }
     {
         return Err("Goal status does not match its journal record".into());
     }
-    Ok(serde_json::to_string_pretty(&event)?)
+    Ok(())
 }
 
 pub(super) fn print_status(requested: Option<&str>) -> Result<()> {

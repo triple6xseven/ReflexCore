@@ -640,6 +640,7 @@ internal sealed class WindowTextReader : IDisposable
     readonly bool compare;
     readonly Stopwatch clock = Stopwatch.StartNew();
     Task<Message> pending;
+    TextReadRequest request;
     VisionFrameInfo submitted;
     // The single pipe worker retains only frame metadata from the previous reply.
     VisionFrameInfo prior;
@@ -647,12 +648,13 @@ internal sealed class WindowTextReader : IDisposable
     int priorCount;
     byte[] pixels, evidencePixels;
     long lastStart;
-    bool stopped;
+    volatile bool stopped;
     internal string Status { get; private set; } = "Waiting for a fresh frame";
     internal bool Failed { get; private set; }
     internal VisionFrameInfo Evidence { get; private set; }
     internal Reading Result { get; private set; }
     internal Action ReadingReady { private get; set; }
+    internal bool HasTimedOut => !stopped && request?.Expired == true;
     internal bool HasCompletion => !stopped && pending?.IsCompleted == true;
 
     internal WindowTextReader(string root, Guid session, bool lightText)
@@ -728,80 +730,71 @@ internal sealed class WindowTextReader : IDisposable
         if (Result == null) Status = "Reading visible text…";
         // An expired request closes only this observer's kill-on-close job.
         var copy = pixels;
-        pending = Task.Run(() => Read(current, copy));
+        request = new TextReadRequest(4500, () => worker.Stop(true));
+        pending = request.Run(() => current.IsFresh(650) ? Read(current, copy) : null, TaskScheduler.Default);
         if (ReadingReady is Action schedule)
-            pending.ContinueWith(_ => schedule(), CancellationToken.None,
+            pending.ContinueWith(_ => { if (!stopped) schedule(); }, CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     Message Read(VisionFrameInfo frame, byte[] copy)
     {
-        int returned = 0;
-        using var timeout = new Timer(_ =>
+        var input = new BinaryWriter(worker.Child.StandardInput.BaseStream);
+        input.Write(Encoding.ASCII.GetBytes((compare ? "ROW2" : "ROW1") + source));
+        input.Write(light);
+        frame.WriteLive(input, copy);
+        input.Flush();
+        var reader = new BinaryReader(worker.Child.StandardOutput.BaseStream);
+        int length = reader.ReadInt32();
+        if (length <= 0 || length > MaxReply) throw new InvalidDataException();
+        byte[] data = reader.ReadBytes(length);
+        if (data.Length != length) throw new EndOfStreamException();
+        var json = new UTF8Encoding(false, true).GetString(data);
+        var reply = new JavaScriptSerializer { MaxJsonLength = MaxReply, RecursionLimit = 8 }.Deserialize<Message>(json);
+        var schema = compare ? "reflexcore.world.routes.v1" : countersOnly ? "reflexcore.world.counters.v1" : "reflexcore.world.labels.v1";
+        if (reply == null || reply.schema != schema || reply.source != source ||
+            reply.generation != frame.Generation || reply.sequence != frame.Sequence || reply.light != light ||
+            reply.captured != frame.Captured100ns || reply.width != frame.Width || reply.height != frame.Height ||
+            reply.status is not ("observed" or "unavailable" or "expired") || reply.reading?.labels == null)
+            throw new InvalidDataException();
+        var r = reply.reading;
+        if ((compare && reply.status == "observed") ? r.field?.Valid != true : r.field != null)
+            throw new InvalidDataException();
+        if (r.labels.Length > 48 || (reply.status != "observed" && r.labels.Length != 0) ||
+            (reply.status == "observed" && (r.scale is not (1 or 2 or 3) || string.IsNullOrEmpty(r.language) ||
+            r.language.Length > 32 || r.language.Any(c => !char.IsLetterOrDigit(c) && c != '-'))) ||
+            r.prepare_us < 0 || r.recognize_us < 0 || r.rejected is < 0 or > 96 || r.reconcile_us < 0 ||
+            r.labels.Any(w => w == null || w.left < 0 || w.top < 0 || w.right <= w.left || w.bottom <= w.top ||
+                w.right > frame.Width || w.bottom > frame.Height || string.IsNullOrWhiteSpace(w.text) ||
+                Encoding.UTF8.GetByteCount(w.text) > 96 || w.text.Any(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069'))) throw new InvalidDataException();
+        if (countersOnly && (r.labels.Any(w => !IsCounter(w.text)) || r.spatial?.cue != null ||
+            (reply.status == "observed" && r.scale != 1))) throw new InvalidDataException();
+        if (reply.status == "observed")
         {
-            if (Interlocked.Exchange(ref returned, 1) == 0) worker.Stop(true);
-        }, null, 4500, Timeout.Infinite);
-        try
-        {
-            var input = new BinaryWriter(worker.Child.StandardInput.BaseStream);
-            input.Write(Encoding.ASCII.GetBytes((compare ? "ROW2" : "ROW1") + source));
-            input.Write(light);
-            frame.WriteLive(input, copy);
-            input.Flush();
-            var reader = new BinaryReader(worker.Child.StandardOutput.BaseStream);
-            int length = reader.ReadInt32();
-            if (length <= 0 || length > MaxReply) throw new InvalidDataException();
-            byte[] data = reader.ReadBytes(length);
-            if (data.Length != length) throw new EndOfStreamException();
-            var json = new UTF8Encoding(false, true).GetString(data);
-            var reply = new JavaScriptSerializer { MaxJsonLength = MaxReply, RecursionLimit = 8 }.Deserialize<Message>(json);
-            var schema = compare ? "reflexcore.world.routes.v1" : countersOnly ? "reflexcore.world.counters.v1" : "reflexcore.world.labels.v1";
-            if (reply == null || reply.schema != schema || reply.source != source ||
-                reply.generation != frame.Generation || reply.sequence != frame.Sequence || reply.light != light ||
-                reply.captured != frame.Captured100ns || reply.width != frame.Width || reply.height != frame.Height ||
-                reply.status is not ("observed" or "unavailable" or "expired") || reply.reading?.labels == null)
-                throw new InvalidDataException();
-            var r = reply.reading;
-            if ((compare && reply.status == "observed") ? r.field?.Valid != true : r.field != null)
-                throw new InvalidDataException();
-            if (r.labels.Length > 48 || (reply.status != "observed" && r.labels.Length != 0) ||
-                (reply.status == "observed" && (r.scale is not (1 or 2 or 3) || string.IsNullOrEmpty(r.language) ||
-                r.language.Length > 32 || r.language.Any(c => !char.IsLetterOrDigit(c) && c != '-'))) ||
-                r.prepare_us < 0 || r.recognize_us < 0 || r.rejected is < 0 or > 96 || r.reconcile_us < 0 ||
-                r.labels.Any(w => w == null || w.left < 0 || w.top < 0 || w.right <= w.left || w.bottom <= w.top ||
-                    w.right > frame.Width || w.bottom > frame.Height || string.IsNullOrWhiteSpace(w.text) ||
-                    Encoding.UTF8.GetByteCount(w.text) > 96 || w.text.Any(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069'))) throw new InvalidDataException();
-            if (countersOnly && (r.labels.Any(w => !IsCounter(w.text)) || r.spatial?.cue != null ||
-                (reply.status == "observed" && r.scale != 1))) throw new InvalidDataException();
-            if (reply.status == "observed")
-            {
-                ValidateLayout(r, frame);
-                if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false ||
-                    r.field?.estimates?.BoundTo(frame.Sequence) == false ||
-                    r.field?.estimates?.TrialData == true || r.field?.estimates?.adjustment != null ||
-                    r.field?.context?.change?.follow?.next > frame.Sequence ||
-                    r.field?.context?.reserve?.@checked > frame.Sequence ||
-                    r.field?.estimates?.frozen is { } pair && (pair.previous != prior?.Sequence ||
-                        pair.prior_coverage != null ||
-                        pair.hold != null && (!priorRevised || frame.Capture != prior.Capture ||
-                            frame.Generation != prior.Generation || frame.Captured100ns <= prior.Captured100ns)) ||
-                    r.field?.estimates?.capacity?.ValidFor(r) == false) throw new InvalidDataException();
-            }
-            else if (r.spatial != null) throw new InvalidDataException();
-            if (compare)
-            {
-                CheckOpening(r, frame);
-                gains.Observe(r, frame.Sequence, frame.Captured100ns / 10000);
-                r.Timings = gains.Summary;
-                reserveHistory.Observe(r, frame.Sequence, frame.Captured100ns / 10000);
-            }
-            prior = reply.status == "observed" ? frame : null;
-            priorRevised = r.field?.estimates?.Revised == true;
-            priorCount = r.labels.Length;
-            if (Interlocked.Exchange(ref returned, 1) != 0) throw new TimeoutException();
-            return reply;
+            ValidateLayout(r, frame);
+            if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false ||
+                r.field?.estimates?.BoundTo(frame.Sequence) == false ||
+                r.field?.estimates?.TrialData == true || r.field?.estimates?.adjustment != null ||
+                r.field?.context?.change?.follow?.next > frame.Sequence ||
+                r.field?.context?.reserve?.@checked > frame.Sequence ||
+                r.field?.estimates?.frozen is { } pair && (pair.previous != prior?.Sequence ||
+                    pair.prior_coverage != null ||
+                    pair.hold != null && (!priorRevised || frame.Capture != prior.Capture ||
+                        frame.Generation != prior.Generation || frame.Captured100ns <= prior.Captured100ns)) ||
+                r.field?.estimates?.capacity?.ValidFor(r) == false) throw new InvalidDataException();
         }
-        finally { Interlocked.Exchange(ref returned, 1); }
+        else if (r.spatial != null) throw new InvalidDataException();
+        if (compare)
+        {
+            CheckOpening(r, frame);
+            gains.Observe(r, frame.Sequence, frame.Captured100ns / 10000);
+            r.Timings = gains.Summary;
+            reserveHistory.Observe(r, frame.Sequence, frame.Captured100ns / 10000);
+        }
+        prior = reply.status == "observed" ? frame : null;
+        priorRevised = r.field?.estimates?.Revised == true;
+        priorCount = r.labels.Length;
+        return reply;
     }
 
     // A numeric receipt, scoped to this reader. The opening map and pixels
@@ -1135,9 +1128,15 @@ internal sealed class WindowTextReader : IDisposable
 
     void Finish()
     {
-        if (pending == null || !pending.IsCompleted || stopped) return;
+        if (pending == null || stopped) return;
+        // The owner can retire and report a timeout even when no ThreadPool
+        // callback (worker or timer) has been delivered.
+        if (HasTimedOut) { Fail("Text recognition timed out."); return; }
+        if (!pending.IsCompleted) return;
         var done = pending;
         pending = null;
+        request?.Dispose();
+        request = null;
         if (done.IsFaulted || done.IsCanceled || worker.TimedOut)
         {
             _ = done.Exception;
@@ -1145,15 +1144,17 @@ internal sealed class WindowTextReader : IDisposable
             return;
         }
         var reply = done.Result;
-        if (reply.status == "unavailable")
+        if (reply?.status == "unavailable")
         {
             Fail("Windows text recognition unavailable. Check the OCR language pack.");
             return;
         }
         Result = null;
         Evidence = null;
-        if (reply.status == "expired" || !submitted.IsFresh(650))
+        if (reply == null || reply.status == "expired" || !submitted.IsFresh(650))
         {
+            evidencePixels = null;
+            pixels = null;
             Status = "Reading expired. Waiting for fresh text.";
             return;
         }
@@ -1212,6 +1213,9 @@ internal sealed class WindowTextReader : IDisposable
         Result = null;
         Evidence = null;
         evidencePixels = null;
+        pixels = null;
+        request?.Dispose();
+        request = null;
         worker.Stop(false);
         var task = pending;
         pending = null;

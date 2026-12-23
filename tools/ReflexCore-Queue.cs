@@ -213,6 +213,12 @@ namespace ReflexCore.Bridge
         }
         readonly Dictionary<string,TerminalProjection> terminals=new Dictionary<string,TerminalProjection>(StringComparer.Ordinal);
         readonly object projectionGate=new object();
+        // The supervisor owns this set. Only orphaned claims collected during
+        // recovery enter it; the current worker must never be recovered.
+        readonly HashSet<string> deferredRecovery=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly HashSet<string> recoveryWarned=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        internal bool HasDeferredRecovery {get{return deferredRecovery.Count!=0;}}
+
         static readonly Regex IdPattern=new Regex(@"\A[0-9]{17}-[0-9a-f]{32}\z");
         const int HistoryLimit=100;
         public QueueStore(string project)
@@ -713,6 +719,28 @@ namespace ReflexCore.Bridge
             verified=confirmed;
             return state;
         }
+        // A launch which never obtained a Process has no worker receipt. Keep
+        // the failed claim until terminal publication succeeds. Order this
+        // against a scoped Stop just as we do for an exited worker.
+        internal string FinishUnstarted(string path)
+        {
+            string id=IdOf(path);
+            Func<string> publish=()=>{
+                if(ClaimAbsent(path)){
+                    // A previous move may have succeeded before cleanup threw.
+                    if(File.Exists(Path.Combine(history,id+".cancelled")))return "cancelled";
+                    if(File.Exists(Path.Combine(history,id+".failed")))return "failed";
+                    return "unavailable";
+                }
+                string state=Requested(path,"cancel")?"cancelled":"failed";
+                Finish(path,state);
+                return ClaimAbsent(path)?state:null;
+            };
+            try{return ValidId(id)?UnderDecisionLock(id,publish):publish();}
+            catch(IOException){return null;}
+            catch(UnauthorizedAccessException){return null;}
+        }
+
         public void Finish(string path,string state) { Finish(path,state,null); }
 #if REFLEX_QUEUE_COMMIT_FIXTURE
         public static Action<string> BeforeFixtureTerminalMove;
@@ -992,32 +1020,85 @@ namespace ReflexCore.Bridge
         internal void Recover(Func<string,string,string,string> inspect)
         {
             string running=Path.Combine(bridge,"running");
-            if(Directory.Exists(running))foreach(var path in Directory.GetFiles(running,"*.job")){
-                string id=IdOf(path);
-                if(ValidId(id)){
-                    try{RetainInterruptedComposition(path,id,inspect);}
-                    catch(IOException){DeferRecovery(id);continue;}
-                    catch(UnauthorizedAccessException){DeferRecovery(id);continue;}
-                }
-                Finish(path,"interrupted");
-            }
+            if(Directory.Exists(running))foreach(var path in Directory.GetFiles(running,"*.job"))
+                deferredRecovery.Add(path);
+            RetryDeferredRecovery(inspect);
+
+            // This cleanup happens at startup only, never on a deferred retry:
+            // a new review during the current tray session must remain valid.
             if(!Directory.Exists(requests))return;
             foreach(var path in Directory.GetFiles(requests)){
                 string id=IdOf(path);
                 if(!ValidId(id) || (Path.GetExtension(path)!=".cancel" && Path.GetExtension(path)!=".approve"))continue;
-                // Keep cancellation for a recovery deferred by an unavailable evidence file.
-                if(Path.GetExtension(path)==".cancel" && File.Exists(Path.Combine(running,id+".job")))continue;
+                // Keep both markers while an older worker or its evidence
+                // still owns the claim. It cannot be replayed from pending.
+                if(deferredRecovery.Contains(Path.Combine(running,id+".job")))continue;
                 if(!File.Exists(Path.Combine(bridge,"pending",id+".job")))File.Delete(path);
                 else if(Path.GetExtension(path)==".approve")File.Delete(path); // Fresh approval for each tray session.
             }
         }
-        void DeferRecovery(string id)
+
+        // The queued PowerShell worker holds this same lane from before its
+        // claim check until its script exits. Recover only while we own it;
+        // an older worker may have survived the previous tray's process.
+        // Return false when the scheduler should hold new claims.
+        internal bool RetryDeferredRecovery(Func<string,string,string,string> inspect)
         {
-            // The abandoned claim stays outside pending. A surviving worker observes the scoped stop.
-            try{Request(id,"cancel");}
-            catch(IOException){}
-            catch(UnauthorizedAccessException){}
-            System.Diagnostics.Trace.TraceWarning("Queue recovery deferred until evidence is accessible: {0}",id);
+            if(!HasDeferredRecovery)return true;
+            using(var lane=new Mutex(false,@"Local\ReflexCoreQueuedDesktop")){
+                bool held;
+                try{held=lane.WaitOne(0);}catch(AbandonedMutexException){held=true;}
+                if(!held){
+                    foreach(string path in deferredRecovery)StopDeferred(path);
+                    return false;
+                }
+                try{
+                    bool mayLaunch=true;
+                    foreach(string path in deferredRecovery.ToArray()){
+                        if(TryRecoverOrphan(path,inspect)){
+                            deferredRecovery.Remove(path);
+                            recoveryWarned.Remove(path);
+                        }else if(!StopDeferred(path))mayLaunch=false;
+                    }
+                    return mayLaunch;
+                }finally{lane.ReleaseMutex();}
+            }
+        }
+
+        bool TryRecoverOrphan(string path,Func<string,string,string,string> inspect)
+        {
+            try{
+                if(ClaimAbsent(path))return true;
+                string id=IdOf(path);
+                if(!ValidId(id)){Finish(path,"interrupted");return ClaimAbsent(path);}
+                bool finished;
+                return TryDecision(id,()=>{
+                    RetainInterruptedComposition(path,id,inspect);
+                    Finish(path,"interrupted");
+                    return ClaimAbsent(path);
+                },out finished) && finished;
+            }catch(IOException){return false;}
+             catch(UnauthorizedAccessException){return false;}
+        }
+
+        static bool ClaimAbsent(string path)
+        {
+            // File.Exists also returns false for access errors. Do not
+            // silently retire an inaccessible orphan from our retry set.
+            try{File.GetAttributes(path);return false;}
+            catch(FileNotFoundException){return true;}
+            catch(DirectoryNotFoundException){return true;}
+        }
+
+        bool StopDeferred(string path)
+        {
+            string id=IdOf(path);
+            if(recoveryWarned.Add(path))
+                System.Diagnostics.Trace.TraceWarning("Queue recovery deferred until worker and evidence are accessible: {0}",id);
+            if(!ValidId(id))return false;
+            try{return Requested(path,"cancel") || Request(id,"cancel");}
+            catch(IOException){return false;}
+            catch(UnauthorizedAccessException){return false;}
         }
         public void CancelPending()
         {

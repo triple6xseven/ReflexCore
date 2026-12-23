@@ -38,6 +38,20 @@ Cancellation of a pending job moves it to terminal history. A guarded Notepad jo
 
 The terminal manifest retains its original two header lines and can contain a third line with a bounded JSON receipt. The receipt uses schema `reflexcore.task.receipt.v1`, a task ID and run ID, a stage, outcome, verification state and reason code. A legacy two-line receipt remains readable. Recovery marks abandoned claims interrupted without replaying them. History retains up to 100 terminal manifests in order of terminal file write time, with a filename tie-breaker. The submission ID does not determine which result is removed. Historical entries use their existing write times. Studio reads each terminal manifest as one bounded record and caches its submission mode, task kind and receipt together. Its display cache follows the retained rows, invalidates a changed state, length or write time, and drops the entire record on deletion. Exact task decisions do not read this cache. Studio shows a running claim with a cancellation marker as **Stopping**. No model or separate scheduler service runs to poll this queue.
 
+A prior tray can exit while its PowerShell worker remains alive. At restart
+the new supervisor first attempts the same desktop lane as that worker.
+While the lane is held, it retains abandoned running manifests and their
+evidence, requests scoped Stop and holds new claims. It retries only the
+abandoned claims once a second while idle, including when a terminal write
+temporarily fails. New approvals are not cleared by retry. Once a surviving
+worker leaves the lane, a recovered claim remains interrupted; it is not
+replayed or promoted to verified completion.
+
+If a task cannot start, the tray retries its terminal publication before
+claiming a subsequent job. A recorded Stop before publication still wins over
+the failed launch. A process that did start but failed startup setup is handled
+by the normal Stop and worker-exit path, not archived while still running.
+
 Recovery of an approved composition keeps the attempt interrupted. Before the
 running manifest is rewritten, the queue saves a matching historical receipt in
 the private `queue-history/recovery/<task-id>.json` record. It prefers the

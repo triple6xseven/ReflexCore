@@ -392,6 +392,11 @@ namespace ReflexCore.Bridge
         // A consumed hotkey/supervisor pulse is not a recorded Stop. Retain only the
         // exact claim whose cancellation was blocked; never carry it to the next job.
         private string pendingStopClaim;
+        private long nextRecoveryCheck;
+        private bool recoveryAllowsLaunch=true;
+        // Claim of a launch which did not start a process, awaiting its
+        // terminal publication. Never use the active worker fields for it.
+        private string failedStartClaim;
         private EditorAttempt activeEditor;
         private readonly QueueStore queue;
         private bool cooperativeOnly;
@@ -894,9 +899,29 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
             return jobs;
         }
 
+        private bool RetireFailedStart()
+        {
+            string terminal=queue.FinishUnstarted(failedStartClaim);
+            if(terminal==null)return false;
+            failedStartClaim=null;
+            if(terminal=="cancelled")SetState("stopped",-1,"Task cancelled before launch");
+            else if(terminal=="failed")SetState("failed",-1,"Invalid job; no task executed");
+            else SetState("error",-1,"Could not find the failed claim; no task executed");
+            return true;
+        }
+
         private void StartPending(bool manualRun)
         {
             if (active != null) return;
+            if(failedStartClaim!=null && !RetireFailedStart())return;
+            if(queue.HasDeferredRecovery){
+                long now=Stopwatch.GetTimestamp();
+                if(manualRun || now>=nextRecoveryCheck){
+                    recoveryAllowsLaunch=queue.RetryDeferredRecovery(ReflexCore.Control.ExtensionRename.InspectPublishedText);
+                    nextRecoveryCheck=now+Stopwatch.Frequency;
+                }
+                if(!recoveryAllowsLaunch)return;
+            }
             foreach (string path in Jobs())
             {
                 try
@@ -961,11 +986,14 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                     psi.WindowStyle = ProcessWindowStyle.Hidden;
                     psi.RedirectStandardOutput = true;
                     psi.RedirectStandardError = true;
-                    active = new Process();
-                    active.StartInfo = psi;
-                    active.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { /* Discard private output. */ };
-                    active.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { /* Discard private output. */ };
-                    if (!active.Start()) throw new Exception("Task process could not start");
+                    var launch=new Process();
+                    try{
+                        launch.StartInfo = psi;
+                        launch.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { /* Discard private output. */ };
+                        launch.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { /* Discard private output. */ };
+                        if(!launch.Start())throw new Exception("Task process could not start");
+                        active=launch;
+                    }finally{if(active!=launch)launch.Dispose();}
                     // Windows can transfer the caller's foreground permission to this worker only.
                     // The editor still has to observe its exact document in the foreground.
                     if(name=="notepad-save.ps1" || name=="notepad-visual.ps1" || (activeEditor!=null && activeEditor.Composition!=null && activeEditor.Composition.editor=="notepad"))AllowSetForegroundWindow(active.Id);
@@ -976,22 +1004,22 @@ icon.MouseClick += delegate(object s, MouseEventArgs e) {
                 }
                 catch (Exception)
                 {
-                    if(activeJob!=null)queue.Finish(activeJob,"failed");
-                    activeJob = null;
-                    activeEditor = null;
-                    if (active != null)
-                    {
-                        try
-                        {
-                            if (!active.HasExited)
-                                Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + active.Id + " /T /F")
-                                    { CreateNoWindow = true, UseShellExecute = false }).WaitForExit(3000);
-                        }
-                        catch (Exception) { }
-                        active.Dispose(); active = null;
+                    if(active!=null){
+                        // A process already exists (for example setup of its
+                        // output streams failed). Do not archive its claim or
+                        // remove its evidence first. Use the normal scoped
+                        // Stop/exit path, including cooperative-only tasks.
+                        pendingStopClaim=activeJob;
+                        StopJob();
+                        return;
                     }
-                    if(File.Exists(path))queue.Finish(path,"failed");
-                    SetState("failed", -1, "Invalid job; no task executed");
+                    failedStartClaim=activeJob??path;
+                    activeJob=null;
+                    activeEditor=null;
+                    if(!RetireFailedStart()){
+                        SetState("error",-1,"Task did not start; terminal publication will be retried");
+                        return;
+                    }
                 }
             }
         }

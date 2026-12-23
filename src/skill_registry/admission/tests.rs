@@ -275,3 +275,161 @@ fn compiled_keys_are_shared_without_caching_user_data_or_changing_fingerprints()
     different["scope"] = "different".into();
     assert!(!runtime_matches(legacy_runtime_fingerprint(), &different).unwrap());
 }
+
+// Build declarations from the same manifest used by the SDK tests. These
+// approvals are synthetic; no UI effect or arbitrary manifest is executed.
+fn sdk_pending(index: usize, prior: Option<String>) -> Pending {
+    let source: Value =
+        serde_json::from_slice(include_bytes!("../../../examples/skill-sdk.json")).unwrap();
+    let mut package = source["packages"][0].clone();
+    package["id"] = format!("examples.pkg{index}").into();
+    package["skill"]["id"] = format!("examples.skill{index}").into();
+    let id = format!("sdk.examples.skill{index}");
+    let implementation = format!(
+        "{:x}",
+        Sha256::digest(normalize_lines(include_bytes!("../sdk/effect.rs")))
+    );
+    let mut p = proposal(prior.clone()).proposal;
+    p.binding_id = id;
+    p.contract = json!({
+        "package":package,
+        "dependencies":[],
+        "native_contract":p.contract,
+        "effect_implementation":implementation
+    });
+    p.contract_sha256 = fingerprint(&p.contract).unwrap();
+    p.runtime_compatibility = fingerprint(&(
+        compatible_runtime().unwrap(),
+        "reflexcore.sdk.owned-saved-text.v1",
+        implementation,
+    ))
+    .unwrap();
+    Qualified(p).propose(prior).unwrap()
+}
+
+#[test]
+fn sdk_decision_and_revocation_read_one_complete_registry_each() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let scratch = Scratch::new();
+    let mut store = write_store(&scratch.path()).unwrap();
+    for i in 0..sdk::MAX_ADMISSIONS - 1 {
+        let p = sdk_pending(i, None);
+        let answer = approve(&p);
+        assert_eq!(store.decide(p, &answer).unwrap().0, State::Admitted);
+    }
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    store
+        .conn
+        .authorizer(Some(move |ctx: AuthContext<'_>| {
+            if ctx.action == AuthAction::Select {
+                seen.fetch_add(1, Ordering::SeqCst);
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+
+    let p = sdk_pending(sdk::MAX_ADMISSIONS - 1, None);
+    let key = p.proposal.binding_id.clone();
+    let answer = approve(&p);
+    assert_eq!(store.decide(p, &answer).unwrap().0, State::Admitted);
+    assert_eq!(count.swap(0, Ordering::SeqCst), 2);
+    let (prior, row) = Store::existing_for(&store.conn, &key).unwrap().unwrap();
+    let answer = format!("revoke {}", row.proposal_fingerprint);
+    let _ = count.swap(0, Ordering::SeqCst);
+    revoke_for(&mut store, &key, &prior, &answer).unwrap();
+    assert_eq!(count.swap(0, Ordering::SeqCst), 2);
+    let (_, revoked) = Store::existing_for(&store.conn, &key).unwrap().unwrap();
+    assert_eq!(revoked.state, State::Revoked);
+
+    // All slots, including revoked ones, retain their owner identity/cap.
+    let p = sdk_pending(sdk::MAX_ADMISSIONS, None);
+    let answer = approve(&p);
+    assert!(store.decide(p, &answer).is_err());
+    let p = sdk_pending(sdk::MAX_ADMISSIONS - 1, Some(prior));
+    let answer = approve(&p);
+    assert!(store.decide(p, &answer).is_err(), "stale raw approval");
+
+    // Corruption of an unrelated row still blocks any decision under this lock.
+    let (fresh, _) = Store::existing_for(&store.conn, &key).unwrap().unwrap();
+    store
+        .conn
+        .execute(
+            "UPDATE sdk_admission_v1 SET record='{}' WHERE binding_id='sdk.examples.skill0'",
+            [],
+        )
+        .unwrap();
+    let p = sdk_pending(sdk::MAX_ADMISSIONS - 1, Some(fresh));
+    let answer = approve(&p);
+    assert!(store.decide(p, &answer).is_err());
+    let unchanged: String = store
+        .conn
+        .query_row(
+            "SELECT record FROM sdk_admission_v1 WHERE binding_id=?1",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Entry>(&unchanged).unwrap().state,
+        State::Revoked
+    );
+}
+
+#[test]
+fn sdk_schema_and_rows_share_snapshot_even_when_writer_commits_between_queries() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    let scratch = Scratch::new();
+    let mut store = write_store(&scratch.path()).unwrap();
+    store
+        .conn
+        .execute_batch("PRAGMA journal_mode=WAL;")
+        .unwrap();
+    let p = sdk_pending(0, None);
+    let key = p.proposal.binding_id.clone();
+    let answer = approve(&p);
+    assert_eq!(store.decide(p, &answer).unwrap().0, State::Admitted);
+    let (prior, mut entry) = Store::existing_for(&store.conn, &key).unwrap().unwrap();
+    entry.state = State::Revoked;
+    entry.revocation = Some(task_integrity::run_id());
+    let payload = serde_json::to_string(&entry).unwrap();
+
+    let mut reader = Connection::open(scratch.path()).unwrap();
+    let writer = Connection::open(scratch.path()).unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let select_count = count.clone();
+    let updated = Arc::new(AtomicUsize::new(0));
+    let writes = updated.clone();
+    reader
+        .authorizer(Some(move |ctx: AuthContext<'_>| {
+            if ctx.action == AuthAction::Select && select_count.fetch_add(1, Ordering::SeqCst) == 1
+            {
+                writes.store(
+                    writer
+                        .execute("UPDATE sdk_admission_v1 SET record=?1", [&payload])
+                        .unwrap_or_default(),
+                    Ordering::SeqCst,
+                );
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+    let snapshot = Store::sdk_entries(&reader).unwrap();
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    assert_eq!(updated.load(Ordering::SeqCst), 1);
+    assert_eq!(snapshot[&key].raw, prior);
+    assert_eq!(snapshot[&key].entry.state, State::Admitted);
+    assert_eq!(
+        Store::sdk_entries(&reader).unwrap()[&key].entry.state,
+        State::Revoked
+    );
+}

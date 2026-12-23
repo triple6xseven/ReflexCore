@@ -43,6 +43,7 @@
 !/tasks/vision/
 /tasks/vision/*
 !/tasks/vision/Lifecycle.cs
+!/tasks/vision/TextReadRequestFixture.cs
 !/tasks/vision/Packets.cs
 !/tasks/vision/Held.py
 !/tasks/vision/CounterPanels.cs

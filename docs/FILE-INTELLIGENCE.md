@@ -93,9 +93,10 @@ files and whether more files were outside the sample. This is keyword search.
 The source text stays local. Studio shows matching paths and keyword counts.
 
 The worker holds the selected scope and each parent by handle, verifies file
-identity and current metadata, and reads only the inspected object. It skips
-hard-link aliases, unsupported text and files whose identity or metadata has
-changed. Results record what was read during the request. A new search or
+identity, known creation and modification times, size, attributes and the
+single-link witness before and after reading, and reopens only the inspected
+object. It skips hard-link aliases, unsupported text and files whose identity
+or metadata is unavailable or has changed. Results record what was read during the request. A new search or
 changed index generation retires the previous display. The keyword rules
 limit each input keyword to 48 UTF-8 bytes and compare lowercase whole words,
 including source spellings that use more bytes than the query. These rules

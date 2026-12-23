@@ -664,6 +664,49 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     }
     execute(args, None)
 }
+// Keep terminal classification identical for the persisted receipt and
+// the diagnostic result. Evidence-storage errors never replace a known
+// cancellation or uncertain effect, and can never turn it into success.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CompositionOutcome {
+    Verified,
+    Cancelled,
+    Failed,
+}
+
+impl CompositionOutcome {
+    fn from(result: &Result<()>) -> Self {
+        match result {
+            Ok(()) => Self::Verified,
+            Err(error) if matches!(
+                error.downcast_ref::<task_integrity::Fault>(),
+                Some(task_integrity::Fault::Cancelled | task_integrity::Fault::CancelledUnknown)
+            ) => Self::Cancelled,
+            Err(_) => Self::Failed,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Verified => "verified",
+            Self::Cancelled => "cancelled",
+            Self::Failed => "failed",
+        }
+    }
+
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Verified => "verified_goal",
+            Self::Cancelled => "cancelled_effect_unknown",
+            Self::Failed => "process_failed",
+        }
+    }
+}
+
+fn record_composition_result(execution: Result<()>, receipt: Result<()>) -> Result<()> {
+    task_integrity::with_evidence(execution, receipt, "Composition receipt")
+}
+
 fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<()> {
     let [app, output, suffix, flags @ ..] = args else {
         return Err("Expected editor, output, suffix and permissions".into());
@@ -790,39 +833,23 @@ fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<
         }
         plan.boundary(Boundary::Terminal, graph.len() - 1)
     })();
-    if let Some(c) = claim {
-        let cancelled = execution
-            .as_ref()
-            .err()
-            .and_then(|e| e.downcast_ref::<task_integrity::Fault>())
-            .is_some_and(|f| {
-                matches!(
-                    f,
-                    task_integrity::Fault::Cancelled | task_integrity::Fault::CancelledUnknown
-                )
-            });
-        let outcome = if execution.is_ok() {
-            "verified"
-        } else if cancelled {
-            "cancelled"
-        } else {
-            "failed"
-        };
+    let execution = if let Some(c) = claim {
+        let outcome = CompositionOutcome::from(&execution);
         let record = serde_json::json!({"schema":"reflexcore.task.receipt.v1","task_id":c.task,"run_id":c.attempt,
             "stage":"composition","goal":if plan.second.is_some(){"editor.derive_chain"}else{"editor.derive_copy"},
-            "version":1,"editor":app,"outcome":outcome,"verification":if execution.is_ok(){"verified"}else{"unknown"},
-            "reason":if execution.is_ok(){"verified_goal"}else if cancelled{"cancelled_effect_unknown"}else{"process_failed"},
+            "version":1,"editor":app,"outcome":outcome.label(),"verification":if execution.is_ok(){"verified"}else{"unknown"},
+            "reason":outcome.reason(),
             "completed_steps":if execution.is_ok(){Some(graph.len())}else{None},"published_outputs":plan.published.get()});
-        task_integrity::publish_receipt(&c.task, &c.attempt, &record)?;
-    }
+        let recorded = task_integrity::publish_receipt(&c.task, &c.attempt, &record);
+        record_composition_result(execution, recorded)
+    } else {
+        execution
+    };
+    let outcome = CompositionOutcome::from(&execution);
     if let Err(error) = execution {
-        let cancelled = matches!(
-            error.downcast_ref::<task_integrity::Fault>(),
-            Some(task_integrity::Fault::Cancelled | task_integrity::Fault::CancelledUnknown)
-        );
         println!(
             "{}",
-            serde_json::json!({"schema":"reflexcore.composed_goal.v1","run_id":run,"goal":if plan.second.is_some(){"editor.derive_chain"}else{"editor.derive_copy"},"version":1,"adapter":adapter,"outcome":if cancelled{"cancelled"}else{"failed"},"published_outputs":plan.published.get(),"derived_effect":if plan.published.get()>0{"published"}else{"not_published"}})
+            serde_json::json!({"schema":"reflexcore.composed_goal.v1","run_id":run,"goal":if plan.second.is_some(){"editor.derive_chain"}else{"editor.derive_copy"},"version":1,"adapter":adapter,"outcome":outcome.label(),"published_outputs":plan.published.get(),"derived_effect":if plan.published.get()>0{"published"}else{"not_published"}})
         );
         return Err(error);
     }
@@ -839,6 +866,32 @@ fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unavailable_receipt_preserves_cancelled_or_unknown_effect_but_blocks_success() {
+        let storage = || Err(std::io::Error::other("receipt write failed").into());
+        for fault in [
+            task_integrity::Fault::Cancelled,
+            task_integrity::Fault::CancelledUnknown,
+            task_integrity::Fault::EffectUnknown,
+        ] {
+            let original: Result<()> = Err(fault.into());
+            let expected = CompositionOutcome::from(&original);
+            let final_result = record_composition_result(original, storage());
+            assert_eq!(CompositionOutcome::from(&final_result), expected);
+            assert_eq!(
+                final_result.unwrap_err().downcast_ref::<task_integrity::Fault>().map(std::mem::discriminant),
+                Some(std::mem::discriminant(&fault))
+            );
+        }
+        let failed_storage = record_composition_result(Ok(()), storage());
+        assert_eq!(CompositionOutcome::from(&failed_storage), CompositionOutcome::Failed);
+        assert!(failed_storage.unwrap_err().downcast_ref::<std::io::Error>().is_some());
+        assert_eq!(
+            CompositionOutcome::from(&record_composition_result(Ok(()), Ok(()))),
+            CompositionOutcome::Verified
+        );
+    }
 
     #[test]
     fn notepad_composition_uses_the_editor_fixture_codepoints() {

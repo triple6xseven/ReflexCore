@@ -7,7 +7,7 @@ use crate::neural_runtime::ollama::{
 use crate::skill_registry::semantic::{
     MAX_COMPARISON_BYTES as MAX_INPUT_BYTES, MAX_ENTRIES, MAX_FILES, MAX_NAME_BYTES,
 };
-use std::{io::BufRead, time::Duration};
+use std::time::Duration;
 
 use crate::local_files::UNSAFE_ATTRIBUTES as NON_LOCAL;
 type AgentResult<T> = std::result::Result<T, Box<dyn Error>>;
@@ -279,14 +279,8 @@ fn draft_inventory(root: &Directory, boundary: &Path) -> AgentResult<Vec<Candida
 // This command never publishes a checklist or starts a queue job.
 pub(super) fn studio_request(mode: &str) -> AgentResult<()> {
     let started = SystemTime::now();
-    let mut wire = Vec::new();
-    io::stdin()
-        .lock()
-        .take(16385)
-        .read_until(b'\n', &mut wire)?;
-    if wire.len() > 16384 || wire.last() != Some(&b'\n') {
-        return Err("invalid checklist suggestion request".into());
-    }
+    let wire = crate::studio_text_wire::line(io::stdin().lock(), 16_384)
+        .map_err(|_| "invalid checklist suggestion request")?;
     if matches!(mode, "--preview-inspection" | "--preview-selection") {
         return inspection::preview(&wire, mode == "--preview-selection");
     }

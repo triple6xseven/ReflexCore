@@ -538,6 +538,11 @@ public sealed partial class StudioWindow
 
         void ExpireText()
         {
+            if (reader?.HasTimedOut == true)
+            {
+                ReadingUnavailable("Text recognition timed out.");
+                return;
+            }
             if (displayed != null && reader?.HasCompletion == true &&
                 session.IsCurrentFrame(displayed, FreshMs))
             {

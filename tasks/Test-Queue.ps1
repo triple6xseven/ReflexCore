@@ -10,6 +10,7 @@ foreach($dir in 'tools','tasks','data/bridge/pending','data/bridge/running'){
     [void][IO.Directory]::CreateDirectory((Join-Path $fixture $dir))
 }
 $tray=$null
+$survivor=$null
 function Put-Task($name,$source){[IO.File]::WriteAllText((Join-Path $fixture ('tasks/'+$name+'.ps1')),$source)}
 function Assert-Queue($ok,$reason){if(!$ok){throw $reason}}
 function Tick-Queue{[void]$pump.Invoke($tray,@())}
@@ -58,11 +59,41 @@ while($timer.Elapsed.TotalSeconds -lt 25){
 exit 9
 '@
     [QueueDecisionFixture]::Run((Join-Path $fixture 'decision-only'))
+    [QueueDecisionFixture]::Recovery((Join-Path $fixture 'recovery-only'))
+    [QueueDecisionFixture]::Unstarted((Join-Path $fixture 'unstarted-only'))
+    Put-Task 'recovery-probe' @'
+$project=Split-Path $PSScriptRoot -Parent
+$id=[IO.Path]::GetFileNameWithoutExtension($env:REFLEXCORE_QUEUE_MANIFEST)
+$stop=Join-Path $project "data/bridge/queue-requests/$id.cancel"
+[IO.File]::WriteAllText((Join-Path $project 'recovery-entered'),'')
+$clock=[Diagnostics.Stopwatch]::StartNew()
+while($clock.Elapsed.TotalSeconds -lt 30){
+    if([IO.File]::Exists($stop)){
+        [IO.File]::WriteAllText((Join-Path $project 'recovery-ack'),'')
+        if([IO.File]::Exists((Join-Path $project 'recovery-release'))){exit 2}
+    }
+    Start-Sleep -Milliseconds 30
+}
+exit 9
+'@
     [QueueProjectionFixture]::Run((Join-Path $fixture 'projection-only'))
     $store=[ReflexCore.Bridge.QueueStore]::new($fixture)
     $old=$store.Submit('short',$true)
-    $orphan=$store.Submit('short',$true)
+    $orphan=$store.Submit('recovery-probe',$true)
     [IO.File]::Move((Join-Path $bridge ('pending/'+$orphan+'.job')),(Join-Path $bridge ('running/'+$orphan+'.job')))
+    # Simulate a worker which outlives its original tray. Launch only the
+    # disposable script above; it holds the same lane as production.
+    $oldScript=$env:REFLEXCORE_CLAIM_SCRIPT
+    try {
+        $env:REFLEXCORE_CLAIM_SCRIPT='recovery-probe.ps1'
+        $survivor=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList (
+            '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+(Join-Path $fixture 'tools/ReflexCore-QueuedWorker.ps1')+'" -Manifest '+$orphan+'.job') -WindowStyle Hidden -PassThru
+    }finally{$env:REFLEXCORE_CLAIM_SCRIPT=$oldScript}
+    $startup=[Diagnostics.Stopwatch]::StartNew()
+    while(!(Test-Path -LiteralPath (Join-Path $fixture 'recovery-entered'))){
+        if($survivor.HasExited -or $startup.Elapsed.TotalSeconds -gt 12){throw 'Surviving fixture worker did not acquire the lane'}
+        Start-Sleep -Milliseconds 30
+    }
     $null=$store.Request($old,'approve')
     [IO.File]::SetCreationTimeUtc((Join-Path $bridge ('pending/'+$old+'.job')),[DateTime]::UtcNow.AddDays(-1))
     $type=[ReflexCore.Bridge.TrayHost].Assembly.GetType('ReflexCore.Bridge.TrayWindow',$true)
@@ -78,6 +109,14 @@ exit 9
     $statusPath=Join-Path $bridge 'status.json'
     function Invoke-TrayTick {[void]$tickMethod.Invoke($timer,@([EventArgs]::Empty))}
     function Read-TrayStatus {[IO.File]::ReadAllText($statusPath)|ConvertFrom-Json}
+    Assert-Queue (Is-State $orphan 'stopping') 'Restart retired a still-live worker'
+    Wait-Queue {Test-Path -LiteralPath (Join-Path $fixture 'recovery-ack')} 'Surviving worker did not see its scoped Stop'
+    Assert-Queue ((Is-State $orphan 'stopping') -and (Is-State $old 'pending')) 'Restart claimed work or retired the surviving worker prematurely'
+    [IO.File]::WriteAllText((Join-Path $fixture 'recovery-release'),'')
+    Assert-Queue ($survivor.WaitForExit(10000) -and $survivor.ExitCode -eq 2) 'Surviving fixture worker did not stop'
+    $survivor.Dispose();$survivor=$null
+    Wait-Queue {Is-State $orphan 'interrupted'} 'Live tray did not retry orphan recovery'
+    Write-Output 'Restart requested scoped Stop, retained the active old worker, and recovered it automatically after exit.'
     $initial=Read-TrayStatus
     Assert-Queue ($initial.owner -ceq [ReflexCore.Bridge.SupervisorEndpoint]::Resolve($fixture,'Tray').Generation.ToString('N')) 'Wrong status generation'
     $peerStudio=[ReflexCore.Bridge.SupervisorEndpoint]::new($fixture,'Studio')
@@ -171,6 +210,28 @@ exit 9
     Write-Output 'Verified Shelf routing, busy status before and after worker launch, and queue recovery without overwriting a real failure.'
     Assert-Queue ([IO.File]::ReadAllText((Join-Path $fixture 'trace')) -ceq 'ss') 'Unexpected task replay'
     Assert-Queue (!$store.Request($waiting,'cancel')) 'Terminal job accepted cancellation'
+    # A bad approval stops before creating a Process, but a blocked history
+    # rename must not leave the active fields pointing at that failed claim.
+    Put-Task 'verify-handoff' '[IO.File]::WriteAllText((Join-Path (Split-Path $PSScriptRoot -Parent) "unexpected-launch"),"")'
+    $invalid=$store.Submit('verify-handoff',$false)
+    [IO.File]::WriteAllText($store.Marker($invalid,'approve'),'invalid-fixture-approval')
+    $blocked=Join-Path $bridge "queue-history/$invalid.failed"
+    [void][IO.Directory]::CreateDirectory($blocked)
+    Tick-Queue
+    Assert-Queue ((Is-State $invalid 'running') -and !$type.GetField('active',$binding).GetValue($tray) -and
+        !$type.GetField('activeJob',$binding).GetValue($tray) -and $type.GetField('failedStartClaim',$binding).GetValue($tray)) 'Failed launch left stale active process fields'
+    $next=$store.Submit('short',$false)
+    Assert-Queue ($store.Request($next,'approve')) 'Fresh approval refused after failed launch'
+    Tick-Queue
+    Assert-Queue (Is-State $next 'pending') 'Blocked failure publication allowed a later launch'
+    # Stop the next job while still in pending. No new script runs.
+    Assert-Queue ($store.Request($next,'cancel')) 'Pending Stop refused while retiring failed launch'
+    [IO.Directory]::Delete($blocked)
+    Wait-Queue {Is-State $invalid 'failed'} 'Failed launch was never published after unlocking history'
+    Wait-Queue {Is-State $next 'cancelled'} 'Pending Stop was lost during failed-launch retry'
+    Assert-Queue (!(Test-Path -LiteralPath (Join-Path $fixture 'unexpected-launch')) -and
+        !$type.GetField('failedStartClaim',$binding).GetValue($tray)) 'Invalid approval ran or failed claim was not retired'
+
     $modelStop=$store.Submit('short',$false)
     [IO.File]::WriteAllText((Join-Path $bridge 'global-stop.signal'),[DateTime]::UtcNow.ToString('o'))
     Wait-Queue {Is-State $modelStop 'cancelled'} 'Project-local Stop All signal skipped a queued job'
@@ -486,6 +547,10 @@ try{
         }
     }
 }finally{
+    if($survivor){
+        if(!$survivor.HasExited){$survivor.Kill();$survivor.WaitForExit()}
+        $survivor.Dispose()
+    }
     if($tray){
         [void]$type.GetMethod('ExitTray',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($tray,@())
         $tray.Dispose()

@@ -140,11 +140,11 @@ pub(crate) fn content_root(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn open_attributes(
+pub(crate) fn open_content_attributes(
     root: &Path,
     relative: &str,
     leaf: &str,
-) -> io::Result<(Vec<File>, PathBuf, File)> {
+) -> io::Result<(Vec<File>, File)> {
     if leaf.is_empty() || leaf.contains(['/', '\\']) {
         return Err(invalid_path());
     }
@@ -161,7 +161,7 @@ fn open_attributes(
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(&path)?;
     ordinary_text_file(&attributes)?;
-    Ok((parents, path, attributes))
+    Ok((parents, attributes))
 }
 
 pub(crate) fn single_link(
@@ -189,7 +189,7 @@ fn open_leaf_attributes(directory: &File, leaf: &str) -> io::Result<File> {
             },
         },
         Win32::{
-            Foundation::{HANDLE, RtlNtStatusToDosError, OBJ_DONT_REPARSE, UNICODE_STRING},
+            Foundation::{RtlNtStatusToDosError, HANDLE, OBJ_DONT_REPARSE, UNICODE_STRING},
             Storage::FileSystem::SYNCHRONIZE,
             System::IO::IO_STATUS_BLOCK,
         },
@@ -236,24 +236,6 @@ fn open_leaf_attributes(directory: &File, leaf: &str) -> io::Result<File> {
         return Err(invalid_path());
     }
     Ok(unsafe { File::from_raw_handle(handle.0) })
-}
-
-pub(crate) fn open_content(
-    root: &Path,
-    relative: &str,
-    leaf: &str,
-) -> io::Result<(Vec<File>, File)> {
-    let (parents, path, attributes) = open_attributes(root, relative, leaf)?;
-    let file = OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(&path)?;
-    ordinary_text_file(&file)?;
-    if identity(&file)? != identity(&attributes)? {
-        return Err(invalid_path());
-    }
-    Ok((parents, file))
 }
 
 fn ordinary_text_file(file: &File) -> io::Result<()> {
