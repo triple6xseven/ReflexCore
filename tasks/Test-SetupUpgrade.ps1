@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory)][Reflection.Assembly]$Baseline,
     [Parameter(Mandatory)][string]$Candidate,
     [Parameter(Mandatory)][string]$Work,
-    [Parameter(Mandatory)][string]$SourceRevision
+    [Parameter(Mandatory)][string]$SourceRevision,
+    [Parameter(Mandatory)][string]$BaselineVersion,
+    [Parameter(Mandatory)][string]$CandidateVersion
 )
 $ErrorActionPreference='Stop'
 if(!$env:RUNNER_TEMP -or $env:REFLEXCORE_RUNNER_KIND -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or
@@ -24,8 +26,8 @@ $sentinel=[Guid]::NewGuid().ToString('N')
 $record=Join-Path $root '.reflexcore-install.json'
 $uninstall='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ReflexCore.'
 . (Join-Path $PSScriptRoot '../tools/ReflexCore-ReleaseInputs.ps1')
-$baselineVersion='0.7.1-alpha.2-windows.6'
-$candidateVersion=Get-ReflexSetupVersion
+$candidateVersion=Get-ReflexSetupVersion $CandidateVersion
+if($baselineVersion -ceq $candidateVersion){throw 'Upgrade witness needs distinct package versions.'}
 
 function Install-Candidate([Reflection.Assembly]$Assembly,[string]$Fault='none') {
     $method=$Assembly.GetType('InstallTransaction',$true).GetMethod('Install',$flags)
@@ -119,7 +121,7 @@ foreach($fault in 'cancel','withdraw'){
        (Get-FileHash "$root\target\release\reflexcore.exe").Hash -cne $oldHash -or
        [IO.File]::ReadAllText($marker) -cne $sentinel){throw "Rollback failed for $fault"}
 }
-Write-Output 'Verified cancellation and actual publication rollback to Preview 6.'
+Write-Output "Verified cancellation and actual publication rollback to $baselineVersion."
 Install-Candidate $setup
 $updated=Read-ManagedInstallation $candidateVersion
 if($updated.Id -cne $previous.Id -or $updated.Transaction -ceq $previous.Transaction -or
