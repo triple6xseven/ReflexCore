@@ -137,6 +137,7 @@ jobs:
         run: |
           ./tools/Run-ReflexBenchmark.ps1 -SelfTest
           ./tests/measurement-comparison.ps1
+          ./tests/native-session-evidence.ps1
           ./tools/ReflexCore-VisionLoop.ps1 -Action SelfTest
           foreach ($name in 'Measure-NativeSession','Compare-NativeSession','Test-NativeSession','Measure-SkillTransfer') {
             $errors = $null

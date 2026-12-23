@@ -1587,7 +1587,10 @@ These samples exclude the PowerShell fixture, the benchmark harness and
 Studio. They can miss short-lived memory peaks.
 
 Latency percentiles use nearest rank. The denominator for verified runs
-includes all measured attempts. Local session IDs identify the run records
+includes all measured attempts; timing and phase aggregates include only verified attempts.
+The comparison refuses repeated run IDs or iteration numbers, mixed worker modes within one
+session, or inconsistent outcomes between session summaries, history and per-run receipts.
+Local session IDs identify the run records
 in Measurement Lab. Compare selected sessions again with
 `tools/Compare-NativeSession.ps1 -Sessions $ids`. Compare inputs and the
 binary hash before combining runs. Per-action percentiles pool completed
