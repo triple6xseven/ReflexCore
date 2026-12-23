@@ -19,7 +19,8 @@ The first command suggests up to three next steps from six recently updated
 open PRs. Use `--limit` for up to 12. State the scope when results are truncated.
 The second checks one PR. Cite the PR and any relevant run. Bind Windows
 runtime to the same PR and current head. Keep draft status, conflicts, CI
-and merge permission separate. Never infer a missing approval from a block.
+and merge permission separate. If the run creation time is invalid, CI is
+unknown because its order cannot be verified. Never infer a missing approval from a block.
 
 The tool reads only this repository via GitHub REST GETs. An existing
 `GH_TOKEN` is optional. Do not request it or print it. If GitHub is unavailable,
