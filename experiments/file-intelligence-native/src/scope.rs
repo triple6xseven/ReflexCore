@@ -244,6 +244,15 @@ fn validate(binding: &Binding, generation: i64, snapshot: &Snapshot) -> io::Resu
     Ok(())
 }
 
+/// Open a *named retained generation*, not the latest. The directory lease
+/// serializes opening with managed retention. Once the mapping is open the OS
+/// handle pins the same validated file without holding the lease while serving.
+pub(crate) fn pinned(path: &Path, scope: i64, generation: i64) -> Result<Snapshot> {
+    let dir = Scope::open(path)?;
+    let (_lease, binding) = dir.lease(scope)?;
+    dir.open_generation(&binding, generation)
+}
+
 pub(crate) fn active(path: &Path, scope: i64) -> Result<serde_json::Value> {
     let dir = Scope::open(path)?;
     let (_lease, binding) = dir.lease(scope)?;

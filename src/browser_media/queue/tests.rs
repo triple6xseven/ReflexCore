@@ -208,7 +208,7 @@ fn verify_exact_publication_only_after_owner_loss() {
         for _ in 0..2 {
             let journal = Journal::at(&root).unwrap();
             journal
-                .with(true, |q| {
+                .write(|q| {
                     assert_eq!(q.jobs.len(), 1);
                     q.recover();
                     assert_eq!(
@@ -229,7 +229,7 @@ fn verify_exact_publication_only_after_owner_loss() {
         let mut blob = fs::read(&state).unwrap();
         blob[0] ^= 0x80;
         fs::write(&state, &blob).unwrap();
-        assert!(Journal::at(&root).unwrap().with(true, |_| Ok(())).is_err());
+        assert!(Journal::at(&root).unwrap().write(|_| Ok(())).is_err());
         assert_eq!(fs::read(&state).unwrap(), blob);
     }
 }
@@ -259,9 +259,9 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
         .unwrap();
         job.rule = Some(task_integrity::run_id());
         journal
-            .with(true, |q| {
+            .write(|q| {
                 q.add(job.clone())?;
-                q.job(&job.id)?.update("downloading", "");
+                q.job_mut(&job.id)?.update("downloading", "");
                 Ok(())
             })
             .unwrap();
@@ -283,7 +283,7 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
             publish(&journal, &job.id, &mut stage, &output, &stop).unwrap();
         }
         journal
-            .with(true, |q| {
+            .write(|q| {
                 q.disable_automatic();
                 assert!(q.job(&job.id)?.cancelled);
                 Ok(())
@@ -300,7 +300,7 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
             receipt.bytes += 1;
             assert!(finish(&journal, &job.id, Ok(receipt)).is_err());
             journal
-                .with(false, |q| {
+                .read(|q| {
                     let stored = q.job(&job.id)?;
                     assert!(stored.cancelled && !stored.verified());
                     Ok(())
@@ -317,13 +317,13 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
         let opened = Journal::at(&root).unwrap();
         if restart {
             opened
-                .with(true, |q| {
+                .write(|q| {
                     q.recover();
                     Ok(())
                 })
                 .unwrap();
         }
-        let state = opened.with(false, |q| q.status(&opened, "")).unwrap();
+        let state = opened.read(|q| q.status(&opened, "")).unwrap();
         let selection = MediaSelection {
             id: job.id,
             name: name.into(),
@@ -344,4 +344,40 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
             assert!(selection.retained(&root).is_err());
         }
     }
+}
+
+#[test]
+fn full_history_retains_late_stop_evidence_and_refuses_if_every_row_needs_review() {
+    // Legacy persisted v1 row: a late Stop after sealing. Use distinct ids
+    // and no filesystem access; add() must not rotate it as a confirmed save.
+    let folder: Identity = (1, [0; 16]);
+    let template: Job = serde_json::from_value(json!({
+        "id":task_integrity::run_id(), "folder":folder,"background":true,"cancelled":true,
+        "request":{"url":"","output":"kept.png","width":1,"height":1},
+        "status":"verified","reason":"","stage":folder,"bytes":42,"sha256":"a".repeat(64)
+    }))
+    .unwrap();
+    let mut q = Queue::default();
+    for _ in 0..MAX_JOBS {
+        let mut j = template.clone();
+        j.id = task_integrity::run_id();
+        q.jobs.push(j);
+    }
+    let keep = q.jobs[0].id.clone();
+    let prior = serde_json::to_value(&q).unwrap();
+    let mut incoming = template.clone();
+    incoming.id = task_integrity::run_id();
+    incoming.request.output = "new.png".into();
+    incoming.status = "queued".into();
+    incoming.cancelled = false;
+    assert!(q.add(incoming.clone()).is_err());
+    assert_eq!(serde_json::to_value(&q).unwrap(), prior);
+    q.jobs[1].cancelled = false;
+    let expire = q.jobs[1].id.clone();
+    q.add(incoming).unwrap();
+    assert_eq!(q.jobs.len(), MAX_JOBS);
+    assert_eq!(q.jobs[0].id, keep);
+    assert_eq!(q.jobs[0].visible_status(false).0, "unconfirmed");
+    assert!(!q.jobs[0].verified());
+    assert!(q.job(&expire).is_err());
 }

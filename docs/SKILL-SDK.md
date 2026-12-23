@@ -38,6 +38,10 @@ $manifest = Join-Path $env:TEMP ('reflex-sdk-' + [Guid]::NewGuid() + '.json')
 
 Validation returns package identities and resolved fingerprints. Inspection adds the stored decision, qualification, and Phase E experience by compatible contract. Neither command opens the owned fixture or modifies its registry. To use the paired profile, include the preview dependency, assign distinct IDs and update the dependency reference. The declared schema and native compatibility checks both apply.
 
+A bundle inspection reads the bounded admission table once for all packages, including rows not requested, so a malformed sibling still makes the registry unavailable. A later invocation reads the admission table again. A report that could not read experience marks it unavailable rather than showing zero attempts.
+
+Only keys derived from compiled code and its exact native contract are cached across commands in a process. Manifest data, environment, approvals and SQLite rows are not. A revoked package stays revoked even when its implementation is stale. Review, reuse and revocation reread the registry under the write lock; a catalog report cannot authorize execution.
+
 ## Review, execute and revoke
 
 Use a local interactive operator console rooted in an isolated runtime for experiments. The runtime root must contain the matching `tools/ReflexCore-Fixture.ps1` and a local NTFS data directory or parent. The Windows acceptance script shows how to stage a disposable root.

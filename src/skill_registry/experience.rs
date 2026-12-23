@@ -140,7 +140,7 @@ impl Identity {
             binding_id: binding_id.into(),
             operation: skill.id.into(),
             version: skill.version,
-            implementation: implementation()?,
+            implementation: implementation()?.into(),
             adapter: serde_json::from_value(metadata["adapter"].clone())?,
             adapter_version: serde_json::from_value(metadata["adapter_version"].clone())?,
             capability_contract_version: serde_json::from_value(
@@ -155,7 +155,12 @@ impl Identity {
     }
 }
 
-fn implementation() -> Result<String> {
+fn implementation() -> Result<&'static str> {
+    static KEY: super::Compiled<String> = super::Compiled::new();
+    super::compiled(&KEY, compute_implementation).map(String::as_str)
+}
+
+fn compute_implementation() -> Result<String> {
     // Hash effect code and its execution/ownership dependencies. The registry's
     // ordering, planning costs, and the release commit are outside this key.
     let flow = include_str!("../flow.rs");

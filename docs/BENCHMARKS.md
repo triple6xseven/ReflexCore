@@ -2186,6 +2186,15 @@ on one host.
 
 ## Phase F Skill SDK
 
+**Catalog compatibility work (follow-up).** Compared with `9d760c1`,
+an intact 16-package catalog of non-revoked packages needs 16 per-record
+compatibility checks instead of 32. The built-in runtime key scans its
+compiled inputs once per process instead of once per check. The inputs,
+normalization, and ordering are unchanged. `cargo test --locked
+runtime_key_is_shared_and_matches_the_uncached_contract` checks the value
+against an uncached recomputation and the shared instance on repeat lookup.
+This is a work-count reduction, not a measured Windows or Studio wall time.
+
 The local Release acceptance used x86-64 Windows build 26300, a Ryzen 5
 4600H CPU and 7.37 GiB of usable RAM. No model was invoked. Nine successful
 two-package validations took a median 1.04 ms and a maximum 1.59 ms inside

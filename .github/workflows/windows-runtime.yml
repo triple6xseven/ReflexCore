@@ -10,9 +10,16 @@ jobs:
       - name: Check repository consistency
         shell: powershell
         run: ./tasks/Test-RepositoryConsistency.ps1
+      - name: Run offline Python maintenance contracts
+        run: python -B -m unittest discover -s tests -p "test_*.py" -v
       - name: Reject missing and mismatched Windows package inputs
         shell: powershell
-        run: ./tasks/Test-ReleaseInputs.ps1
+        run: |
+          ./tasks/Test-ReleaseInputs.ps1
+          ./tasks/Test-PayloadArchive.ps1
+      - name: Check protected Setup request qualification
+        shell: pwsh
+        run: ./tasks/Test-SetupRequest.ps1
       - name: Validate public Wiki sources and capability labels
         shell: powershell
         run: ./tools/Build-PublicWiki.ps1 -Action DryRun -Revision (git rev-parse HEAD)
@@ -178,6 +185,16 @@ jobs:
             if ($LASTEXITCODE -ne 0 -or $report.state -ne 'validated' -or $report.packages.Count -ne 2 -or (Test-Path 'data')) {
               throw 'Read-only SDK bundle validation failed'
             }
+            $inspection = & $exe learning sdk inspect $bundle | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $inspection.packages.Count -ne 2 -or (Test-Path 'data')) {
+              throw 'SDK inspection failed or modified its input-only root'
+            }
+            foreach ($package in $inspection.packages) {
+              if ($package.state -ne 'validated' -or $null -ne $package.record -or
+                  $package.experience.status -ne 'available' -or $package.experience.compatible.sample_size -ne 0) {
+                throw 'An unadmitted SDK package reported an unexpected decision or experience'
+              }
+            }
           } finally {
             Pop-Location
             [IO.File]::Delete($bundle)
@@ -208,6 +225,8 @@ jobs:
           ./tasks/Test-CS16IntegrationStatus.ps1
           ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
           ./tasks/Test-CS16ModuleInventory.ps1
+      - name: Check Studio request cancellation and pipe ownership
+        run: dotnet run --project tasks/OwnedRequestPipe/OwnedRequestPipe.csproj -c Release
       # Each fixture compiles the supervisor into its own PowerShell process.
       - name: Check runtime supervisor identity across installations
         shell: powershell

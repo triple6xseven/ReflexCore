@@ -38,8 +38,11 @@ file before publishing the held file by a Windows rename without replacement.
 Caught write, sync and rename failures leave the destination untouched.
 The writer marks its own staging file for removal through the held handle.
 An abrupt process termination can leave an unserved `.fidx-partial` file.
-The isolated fixture owner is responsible for identifying and removing that
-file. This experiment does not replace existing snapshots or qualify
+If the OS reuses that writer PID, a new writer tries up to eight exclusive
+staging names. Occupied names are never opened, adopted, or deleted. If all
+eight are occupied, the request fails without publishing; unrelated errors
+stop immediately. The fixture owner is responsible for identifying and
+removing its interrupted files. This experiment does not replace existing snapshots or qualify
 directory-entry durability across system power loss.
 
 An opt-in source binding in the import header produces version 3. Supply the
@@ -115,6 +118,16 @@ It refuses a corrupt, misnamed, mixed-scope or unowned current pair.
 It never silently selects an older generation after corruption.
 The lease is released after reading the response data and closes on
 process exit.
+
+`serve-pinned <directory> <scope> <generation>` serves cached search frames
+for exactly one known retained generation. It opens the bound scope and the
+canonical generation filename under the lease and checks snapshot integrity,
+token, root and generation before serving. It neither enumerates siblings nor
+claims to know the current head. Thus an over-budget directory can still
+serve a prior receipt's generation; `active`, writes and retention still
+refuse an ambiguous directory. A missing, invalid or retired file is an
+error, not permission to fall forward or back. A request for another generation
+cannot retarget an open session.
 
 `retain <directory> <scope> <expected-generation>` is explicit maintenance.
 It keeps the newest three generations and verifies every canonical entry
@@ -291,8 +304,11 @@ Name-sorted searches use the order already stored in the snapshot. An exact
 name bounds the key range. A substring scans the folded keys and name sorting
 can return the first page before completing the count on that same generation.
 Other kinds of sort compute the exact total while ranking and use a bounded
-top-k heap or a compact vector of ordinals for deep pages. Filters read only
-the fields they apply, and ranking reads the selected sort field and row ID.
+top-k heap or a compact vector of ordinals for deep pages. When a deep
+offset is near the end of the candidate range, keep at most its final 256
+ranks instead, provided this costs no more than storing all ordinals. Filtering
+can shorten the suffix; an out-of-range request counts without ranking rows.
+Filters read only the fields they apply, and ranking reads the selected sort field and row ID.
 Paths use the folded directory and filename keys. The reader decodes complete
 rows only for returned entries. These queries use the same validated snapshot
 and match the v144 first-page and terminal frames on the tested workloads.

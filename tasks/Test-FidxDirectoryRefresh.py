@@ -30,6 +30,7 @@ class Monitor(fresh.FreshnessWorker):
         self.output = b""
         self.operation = request
         self.started = time.perf_counter()
+        self.preexisting_stages = set(store.glob(".reflex-fidx-*.fidx-partial"))
         self.child = subprocess.Popen(
             [str(exe), "monitor-run", str(workspace.source), str(store), str(active.SCOPE),
              str(generation), str(revision), request],

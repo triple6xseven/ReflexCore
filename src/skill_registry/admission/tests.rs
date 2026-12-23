@@ -36,7 +36,7 @@ fn proposal(prior: Option<String>) -> Pending {
         candidate_sha256: "b".repeat(64),
         contract_sha256: fingerprint(&contract).unwrap(),
         contract,
-        runtime_compatibility: compatible_runtime().unwrap(),
+        runtime_compatibility: compatible_runtime().unwrap().into(),
         qualification_run: ids.run,
         matching: Trial {
             id: ids.matching,
@@ -157,7 +157,7 @@ fn exact_legacy_admission_remains_readable_without_upgrading_its_approval() {
     let path = scratch.path();
     let mut store = write_store(&path).unwrap();
     let mut pending = proposal(None);
-    pending.proposal.runtime_compatibility = legacy_runtime_fingerprint();
+    pending.proposal.runtime_compatibility = legacy_runtime_fingerprint().into();
     pending.seal = fingerprint(&pending.proposal).unwrap();
     let answer = approve(&pending);
     assert_eq!(store.decide(pending, &answer).unwrap().0, State::Admitted);
@@ -246,4 +246,32 @@ fn process_exit_during_persistence_rolls_back_on_reopen() {
     let record = Store::existing(&store.conn).unwrap().unwrap();
     assert_eq!(record.0, prior);
     assert_eq!(record.1.state, State::Rejected);
+}
+
+#[test]
+fn compiled_keys_are_shared_without_caching_user_data_or_changing_fingerprints() {
+    let (skill, binding) = current_binding().unwrap();
+    let native = contract(skill, binding);
+    assert_eq!(
+        compatible_runtime().unwrap(),
+        owned_saved_text_fingerprint(&native).unwrap()
+    );
+    assert!(std::ptr::eq(
+        compatible_runtime().unwrap(),
+        compatible_runtime().unwrap()
+    ));
+    assert_eq!(
+        legacy_runtime_fingerprint(),
+        runtime_fingerprint(
+            LEGACY_COMPATIBILITY,
+            include_bytes!("../../skill_registry.rs")
+        )
+    );
+    assert!(std::ptr::eq(
+        legacy_runtime_fingerprint(),
+        legacy_runtime_fingerprint()
+    ));
+    let mut different = native.clone();
+    different["scope"] = "different".into();
+    assert!(!runtime_matches(legacy_runtime_fingerprint(), &different).unwrap());
 }

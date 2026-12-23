@@ -556,14 +556,18 @@ pub(crate) fn watch_page(
     let refused = || json!({"status":"refused","remaining":0});
     let start: Start = message(claim)?;
     let journal = Journal::open()?;
-    let Ok((id, ready)) = journal.with(true, |q| q.authorize(extension, &start)) else {
+    let Ok((id, ready)) = journal.write(|q| q.authorize(extension, &start)) else {
         return send(output, refused());
     };
     send(output, ready)?;
     for _ in 0..64 {
         let Ok(bytes) = read_frame(input) else { break };
         let image: Image = message(&bytes)?;
-        let Ok((status, remaining)) = journal.with(true, |q| q.accept(&id, &start, image)) else {
+        let Ok((status, remaining)) = journal.edit(|q| {
+            let reply = q.accept(&id, &start, image)?;
+            // Duplicate and paused observations neither spend a slot nor add a job.
+            Ok(journal::Edit::when(reply.0 == "accepted", reply))
+        }) else {
             return send(output, refused());
         };
         send(output, json!({"status":status, "remaining":remaining}))?;

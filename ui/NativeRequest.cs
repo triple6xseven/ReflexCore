@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace ReflexCore.Studio;
 
@@ -12,31 +11,6 @@ namespace ReflexCore.Studio;
 internal static class NativeRequest
 {
     internal enum Route { Checklist, InspectFolder, PreviewSelection, CheckFolder, ReviewedFields, Study, Replan }
-
-    // Drain both streams even on overflow so the child can report provider
-    // completion and retire normally. Never accept a partially read reply.
-    static async Task<string> Drain(StreamReader reader, int limit, Func<string, bool> progress = null)
-    {
-        var result = new StringBuilder();
-        var chunk = new char[1024];
-        bool overflow = false;
-        int n;
-        while ((n = await reader.ReadAsync(chunk, 0, chunk.Length).ConfigureAwait(false)) != 0)
-        {
-            if (overflow) continue;
-            if (n > limit - result.Length) { overflow = true; continue; }
-            result.Append(chunk, 0, n);
-            if (progress == null) continue;
-            while (true)
-            {
-                string buffer = result.ToString();
-                int end = buffer.IndexOf('\n');
-                if (end < 0 || !progress(buffer.Substring(0, end).TrimEnd('\r'))) break;
-                result.Remove(0, end + 1);
-            }
-        }
-        return overflow ? null : result.ToString();
-    }
 
     internal static string Run(string root, Route route, string json, CancellationToken token,
         Func<string, bool> progress, out string error)
@@ -64,67 +38,19 @@ internal static class NativeRequest
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        using var child = Process.Start(start);
-        if (child == null) return null;
-        var input = child.StandardInput.BaseStream;
-        void CloseInput()
-        {
-            try { input.Close(); }
-            catch (IOException) { }
-            catch (ObjectDisposedException) { }
-        }
         try
         {
-            var output = Drain(child.StandardOutput, route == Route.Replan ? 512 * 1024 : 16384);
-            var errors = Drain(child.StandardError, 4096, progress);
-            // A whole scan can exceed the pipe buffer. Never block the UI's
-            // cancellation callback behind a writer to an unresponsive reader.
-            using var registration = route == Route.Replan ? default : token.Register(CloseInput);
-            token.ThrowIfCancellationRequested();
-            var timer = Stopwatch.StartNew();
-            if (route == Route.Replan)
-            {
-                var feed = Task.Run(() =>
-                {
-                    try { input.Write(bytes, 0, bytes.Length); input.Flush(); return true; }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return false; }
-                });
-                while (!feed.Wait(50))
-                    if (token.IsCancellationRequested || timer.ElapsedMilliseconds >= timeout)
-                    {
-                        if (!child.HasExited) { try { child.Kill(); } catch (InvalidOperationException) when (child.HasExited) { } }
-                        return null;
-                    }
-                if (!feed.Result) return null;
-            }
-            else
-            {
-                input.Write(bytes, 0, bytes.Length);
-                input.Flush();
-                timer.Restart();
-            }
-            while (!child.WaitForExit(100))
-                if ((!model && token.IsCancellationRequested) || timer.ElapsedMilliseconds >= timeout) return null;
-            if (!Task.WaitAll(new Task[] { output, errors }, 1000) || token.IsCancellationRequested) return null;
-            if (child.ExitCode != 0 || errors.Result == null)
-            {
-                error = errors.Result?.Trim();
-                return null;
-            }
-            return output.Result;
+            var result = OwnedRequestPipe.Exchange(start, bytes, route == Route.Replan ? 512 * 1024 : 16384,
+                4096, timeout, token, closeAfterSend: false, settleOnCancel: model, cleanupGrace: 3000,
+                killWait: 1000, progress: progress);
+            if (token.IsCancellationRequested) return null;
+            if (result.Code == 0 && result.Error != null) return result.Output;
+            error = result.Error?.Trim();
+            return null;
         }
-        catch (Exception ex) when (token.IsCancellationRequested &&
-            ex is OperationCanceledException or IOException or ObjectDisposedException) { return null; }
-        catch (AggregateException) { return null; }
-        finally
-        {
-            CloseInput();
-            if (!child.HasExited && !child.WaitForExit(3000))
-            {
-                try { child.Kill(); }
-                catch (InvalidOperationException) when (child.HasExited) { }
-                child.WaitForExit(1000);
-            }
-        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
+        catch (TimeoutException) { return null; }
+        catch (IOException e) when (e is not OwnedRequestPipe.ExitUnconfirmed &&
+            (token.IsCancellationRequested || route == Route.Replan)) { return null; }
     }
 }

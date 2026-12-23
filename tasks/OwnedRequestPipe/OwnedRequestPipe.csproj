@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../ui/OwnedRequestPipe.cs" />
+    <Compile Include="../../ui/NativeRequest.cs" />
+    <Compile Include="../../ui/FolderWorker.cs" />
+    <Compile Include="../../ui/BrowserMediaWorker.cs" />
+  </ItemGroup>
+</Project>

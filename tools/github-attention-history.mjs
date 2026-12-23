@@ -1,3 +1,5 @@
+import { parseAttentionTime } from "./github-attention-time.mjs";
+
 // The history contains only normalized observations from the configured reader.
 // It has no network or disk side effects, and never saves input URLs or free text.
 const version = 1;
@@ -39,13 +41,8 @@ function requireScope(actual, expected) {
 }
 
 function timeOf(asOf) {
-  if (typeof asOf !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u.test(asOf)) {
-    throw new TypeError("Invalid attention sample time");
-  }
-  const time = new Date(asOf);
-  if (!Number.isFinite(time.getTime()) || time.toISOString().slice(0, 19) !== asOf.slice(0, 19)) {
-    throw new TypeError("Invalid attention sample time");
-  }
+  const time = parseAttentionTime(asOf);
+  if (!time) throw new TypeError("Invalid attention sample time");
   return time.toISOString();
 }
 

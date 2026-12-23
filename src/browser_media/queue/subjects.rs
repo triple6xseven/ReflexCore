@@ -120,7 +120,7 @@ pub(super) fn clear_cache(journal: &Journal) -> Checked<Value> {
 }
 
 fn selected(journal: &Journal, ids: &[String]) -> Checked<Vec<Job>> {
-    journal.with(false, |queue| {
+    journal.read(|queue| {
         ids.iter()
             .map(|id| {
                 let mut jobs = queue.jobs.iter().filter(|j| j.id == *id);

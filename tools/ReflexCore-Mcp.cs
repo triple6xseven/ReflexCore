@@ -128,6 +128,11 @@ namespace ReflexCore.Bridge
                     var result=Call(StringArg(call,"name"),Object(Get(call,"arguments")??new Dictionary<string,object>()));
                     Reply(id,new {structuredContent=result,content=new[]{new {type="text",text=json.Serialize(result)}}});
                 }
+                catch(QueueDecisionBusyException)
+                {
+                    Reply(id,new {isError=true,_meta=new Dictionary<string,string>{{"reflexcore/queue_decision","busy"}},
+                        content=new[]{new {type="text",text="Queue decision busy. Retry the same task ID; no cancellation or result was confirmed."}}});
+                }
                 catch(ArgumentException error)
                 {
                     Reply(id,new {isError=true,content=new[]{new {type="text",text=error.Message}}});

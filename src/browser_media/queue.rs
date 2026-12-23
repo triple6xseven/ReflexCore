@@ -1,14 +1,17 @@
 //! Durable, single-consumer image queue. A manual save has its own ownership
 //! lease and never becomes background work, even after a crash.
 use super::*;
-use journal::{Journal, ERROR};
+use journal::{Edit, Journal, ERROR};
 use serde_json::{json, Value};
 
 pub(crate) mod automatic;
+mod retention;
 mod subjects;
+use retention::Receipt;
 
 const MANUAL: &str = "manual.lock";
 const WORKER: &str = "worker.lock";
+const STOPPED_PUBLICATION: &str = "Image found after Stop. Check the destination before retrying.";
 pub(super) const MAX_JOBS: usize = 50;
 type Identity = (u64, [u8; 16]);
 
@@ -134,7 +137,7 @@ impl MediaSelection {
         }
         // Take a single read-only view. Release the queue lock before any
         // source access. A retained completion still needs a fresh file check.
-        Journal::at(home)?.with(false, |queue| {
+        Journal::at(home)?.read(|queue| {
             let mut matching = queue.jobs.iter().filter(|j| j.id == self.id);
             let job = matching.next().ok_or(ERROR)?;
             let request = &job.request;
@@ -218,8 +221,12 @@ impl Job {
         }
     }
 
+    fn receipt(&self) -> Receipt {
+        Receipt::from_record(&self.status, self.cancelled)
+    }
+
     fn verified(&self) -> bool {
-        self.status == "verified" && !self.cancelled
+        self.receipt() == Receipt::Verified
     }
 
     fn visible_status(&self, stale: bool) -> (&str, &str) {
@@ -227,15 +234,15 @@ impl Job {
             return ("interrupted", "Use Check interrupted to verify the result.");
         }
         if self.background && self.cancelled && self.status == "downloading" {
-            return ("cancelling", "Waiting for the worker to stop this download.");
+            return (
+                "cancelling",
+                "Waiting for the worker to stop this download.",
+            );
         }
         // Older journals and interrupted workers may prove the file matches
         // without proving which won the race between Stop and publication.
         if self.status == "verified" && !self.verified() {
-            return (
-                "unconfirmed",
-                "Image found after Stop. Check the destination before retrying.",
-            );
+            return ("unconfirmed", STOPPED_PUBLICATION);
         }
         (&self.status, &self.reason)
     }
@@ -325,10 +332,15 @@ impl Job {
                 "Stopped before publication. Review again to retry.",
             );
         } else if self.matches_publication().is_ok() {
-            self.update(
-                "verified",
-                "Recovered by checking the published image. No new download.",
-            );
+            // Readback proves these bytes exist, not whether Stop or publication won.
+            if self.cancelled {
+                self.update("unconfirmed", STOPPED_PUBLICATION);
+            } else {
+                self.update(
+                    "verified",
+                    "Recovered by checking the published image. No new download.",
+                );
+            }
         } else {
             self.update(
                 "unconfirmed",
@@ -364,17 +376,7 @@ impl Queue {
             let at = self
                 .jobs
                 .iter()
-                .position(|j| {
-                    matches!(
-                        j.status.as_str(),
-                        "verified"
-                            | "duplicate"
-                            | "failed"
-                            | "cancelled"
-                            | "interrupted"
-                            | "skipped"
-                    )
-                })
+                .position(|j| j.receipt().evictable())
                 .ok_or("Media history is full. Check interrupted saves or finish queued files.")?;
             self.jobs.remove(at);
         }
@@ -385,7 +387,11 @@ impl Queue {
         Ok(())
     }
 
-    fn job(&mut self, id: &str) -> Checked<&mut Job> {
+    fn job(&self, id: &str) -> Checked<&Job> {
+        self.jobs.iter().find(|job| job.id == id).ok_or(ERROR)
+    }
+
+    fn job_mut(&mut self, id: &str) -> Checked<&mut Job> {
         self.jobs.iter_mut().find(|job| job.id == id).ok_or(ERROR)
     }
 
@@ -439,12 +445,15 @@ impl Queue {
         order
     }
 
-    fn recover(&mut self) {
+    fn recover(&mut self) -> bool {
+        let mut changed = false;
         for job in &mut self.jobs {
             if job.running() || job.status == "unconfirmed" {
                 job.reconcile();
+                changed = true;
             }
         }
+        changed
     }
 
     fn status(&self, journal: &Journal, reason: &str) -> Checked<Value> {
@@ -497,7 +506,7 @@ pub(super) fn observe_transfer(
     // Progress is optional. A failed sample is never a reason to resend a
     // request, skip a cancellation check or relax the final seal.
     let _ = journal.try_update(|queue| {
-        let job = queue.job(id)?;
+        let job = queue.job_mut(id)?;
         job.require_active()?;
         if job.status != "downloading" || job.stage.is_some() {
             return Err(ERROR);
@@ -520,7 +529,7 @@ pub(super) fn same_watch_copy(
     stop: &watch::Receiver<()>,
 ) -> Checked<bool> {
     let rule = job.rule.as_ref().ok_or(ERROR)?;
-    let previous = journal.with(false, |q| {
+    let previous = journal.read(|q| {
         q.job(&job.id)?.require_active()?;
         Ok(q.jobs
             .iter()
@@ -541,7 +550,7 @@ pub(super) fn same_watch_copy(
         // The first file might be missing, changed, or replaced under the
         // same name. Preserve the new download if there is no fresh proof.
         if let Ok((_folder, _file)) = saved.checked_publication() {
-            return journal.with(false, |q| {
+            return journal.read(|q| {
                 q.job(&job.id)?.require_active()?;
                 active(stop)?;
                 Ok(q.jobs.iter().any(|entry| {
@@ -563,8 +572,8 @@ pub(super) fn seal(
     stage: scope::FileIdentity,
     witness: &Witness,
 ) -> Checked<()> {
-    journal.with(true, |queue| {
-        let job = queue.job(id)?;
+    journal.write(|queue| {
+        let job = queue.job_mut(id)?;
         job.require_active()?;
         job.stage = Some(stage.parts());
         job.bytes = witness.bytes;
@@ -583,7 +592,7 @@ pub(super) fn publish(
 ) -> Checked<()> {
     // Linearize Stop and publication. Leave the persisted seal intact until
     // independent readback has finished, including on an unexpected exit.
-    journal.with(false, |queue| {
+    journal.read(|queue| {
         let job = queue.job(id)?;
         job.require_active()?;
         if job.request.output != output
@@ -605,8 +614,8 @@ pub(super) fn publish(
 
 pub(super) fn finish(journal: &Journal, id: &str, result: Checked<Reply>) -> Checked<Reply> {
     let reply = result.unwrap_or_else(Reply::failure);
-    journal.with(true, |queue| {
-        let job = queue.job(id)?;
+    journal.write(|queue| {
+        let job = queue.job_mut(id)?;
         // Only the live publisher can return this reply after independent
         // readback. A stop that won the journal lock first prevented rename.
         if reply.status == "verified" {
@@ -633,7 +642,7 @@ pub(super) fn finish(journal: &Journal, id: &str, result: Checked<Reply>) -> Che
 
 pub(super) fn manual(journal: &Journal, req: Request) -> Checked<(File, Job)> {
     let job = Job::approve(req, false)?;
-    let guard = journal.with(true, |q| {
+    let guard = journal.write(|q| {
         let guard = journal
             .claim(MANUAL)?
             .ok_or("Another manual save is busy.")?;
@@ -658,15 +667,17 @@ fn drain(journal: &Journal) -> Checked<()> {
         .map_err(|_| ERROR)?;
     let mut lease = None;
     loop {
-        let item = journal.with(true, |queue| {
+        let item = journal.edit(|queue| {
+            let mut changed = false;
             if lease.is_none() {
                 lease = journal.claim(WORKER)?;
                 if lease.is_none() {
-                    return Ok(None);
+                    return Ok(Edit::Keep(None));
                 }
                 for job in &mut queue.jobs {
                     if job.background && job.running() {
                         job.reconcile();
+                        changed = true;
                     }
                 }
             }
@@ -676,13 +687,13 @@ fn drain(journal: &Journal) -> Checked<()> {
                     let job = &mut queue.jobs[next];
                     let current = job.clone();
                     job.update("downloading", "Downloading approved image.");
-                    return Ok(Some((current, files)));
+                    return Ok(Edit::Commit(Some((current, files))));
                 }
             }
             // Relinquish ownership before unlocking the queue, so no enqueue
             // can race the last empty check and strand the newly arrived job.
             drop(lease.take());
-            Ok(None)
+            Ok(Edit::when(changed, None))
         })?;
         let Some((job, files)) = item else { break };
         let (_tx, stop) = watch::channel(());
@@ -690,7 +701,7 @@ fn drain(journal: &Journal) -> Checked<()> {
             let cancellation = async {
                 loop {
                     tokio::time::sleep(Duration::from_millis(200)).await;
-                    if let Err(reason) = journal.with(false, |q| q.job(&job.id)?.require_active()) {
+                    if let Err(reason) = journal.read(|q| q.job(&job.id)?.require_active()) {
                         break Err(reason);
                     }
                 }
@@ -735,11 +746,11 @@ fn control(operation: &str) -> Checked<Value> {
     }
     let journal = Journal::open()?;
     if operation == "auto-filters" {
-        return journal.with(false, |q| q.filters());
+        return journal.read(|q| q.filters());
     }
     if operation == "auto-update" {
         let edit = read_input(io::stdin().lock(), "Invalid filter update.")?;
-        return journal.with(true, |q| {
+        return journal.write(|q| {
             let message = q.edit_filters(edit)?;
             q.status(&journal, &message)
         });
@@ -775,7 +786,11 @@ fn control(operation: &str) -> Checked<Value> {
     } else {
         None
     };
-    journal.with(operation != "media-status", |q| {
+    if operation == "media-status" {
+        return journal.read(|q| q.status(&journal, "Latest local receipts."));
+    }
+    journal.edit(|q| {
+        let mut changed = true;
         let reason = match operation {
             "queue-png" => {
                 q.add(add.ok_or(ERROR)?)?;
@@ -787,10 +802,12 @@ fn control(operation: &str) -> Checked<Value> {
             }
             "cancel-media" => q.cancel_one(cancellation.ok_or(ERROR)?, &journal)?,
             "pause-media" => {
+                changed = !q.paused;
                 q.paused = true;
                 "Pause applies after the current file."
             }
             "resume-media" => {
+                changed = q.paused;
                 q.paused = false;
                 "Approved jobs can run."
             }
@@ -819,13 +836,12 @@ fn control(operation: &str) -> Checked<Value> {
                 let busy = "A save is active. Check again after it finishes.";
                 let _worker = journal.claim(WORKER)?.ok_or(busy)?;
                 let _manual = journal.claim(MANUAL)?.ok_or(busy)?;
-                q.recover();
+                changed = q.recover();
                 "Checked interrupted saves without downloading or changing files."
             }
-            "media-status" => "Latest local receipts.",
             _ => return Err("Unknown media operation."),
         };
-        q.status(&journal, reason)
+        Ok(Edit::when(changed, q.status(&journal, reason)?))
     })
 }
 

@@ -40,7 +40,7 @@ function Wait-Verified($id){
     } 'Queued fixture did not complete'
 }
 try {
-    Add-Type -Path @((Join-Path $root 'tools/ReflexCore-Queue.cs'),(Join-Path $root 'tools/ReflexCore-Supervisor.cs'),(Join-Path $root 'tools/ReflexCore-Tray.cs'),(Join-Path $root 'tools/ReflexCore-ExtensionRename.cs'),(Join-Path $root 'tools/ReflexCore-ResourceCounters.cs'),(Join-Path $root 'tools/ReflexCore-Companion.cs'),(Join-Path $root 'tools/ReflexCore-CompanionHost.cs'),(Join-Path $root 'tools/ReflexCore-MenuStyle.cs')) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
+    Add-Type -Path @((Join-Path $root 'tasks/QueueProjectionFixture.cs'),(Join-Path $root 'tools/ReflexCore-Queue.cs'),(Join-Path $root 'tools/ReflexCore-Supervisor.cs'),(Join-Path $root 'tools/ReflexCore-Tray.cs'),(Join-Path $root 'tools/ReflexCore-ExtensionRename.cs'),(Join-Path $root 'tools/ReflexCore-ResourceCounters.cs'),(Join-Path $root 'tools/ReflexCore-Companion.cs'),(Join-Path $root 'tools/ReflexCore-CompanionHost.cs'),(Join-Path $root 'tools/ReflexCore-MenuStyle.cs')) -ReferencedAssemblies System.Windows.Forms.dll,System.Drawing.dll,System.Core.dll,System.Management.dll,System.Web.Extensions.dll
     Copy-Item -LiteralPath (Join-Path $root 'tools/ReflexCore-QueuedWorker.ps1') -Destination (Join-Path $fixture 'tools')
     Put-Task 'short' '[IO.File]::AppendAllText((Join-Path (Split-Path $PSScriptRoot -Parent) "trace"),"s")'
     Put-Task 'bad' 'exit 7'
@@ -57,6 +57,7 @@ while($timer.Elapsed.TotalSeconds -lt 25){
 }
 exit 9
 '@
+    [QueueProjectionFixture]::Run((Join-Path $fixture 'projection-only'))
     $store=[ReflexCore.Bridge.QueueStore]::new($fixture)
     $old=$store.Submit('short',$true)
     $orphan=$store.Submit('short',$true)

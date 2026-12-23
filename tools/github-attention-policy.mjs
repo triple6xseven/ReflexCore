@@ -1,3 +1,5 @@
+import { parseAttentionTime } from "./github-attention-time.mjs";
+
 // Inputs are raw GitHub REST metadata from the configured repository and its
 // already-scoped workflow endpoint. No network, remote text or supplied links.
 const safeId = value => Number.isSafeInteger(value) && value > 0;
@@ -56,12 +58,6 @@ function revisionCompatible(actual, expected) {
   return actual?.sha == null || !expectedSha || sha(actual.sha) === expectedSha;
 }
 
-function timestamp(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u.test(value)) return null;
-  const time = Date.parse(value);
-  return Number.isFinite(time) ? time : null;
-}
-
 function exactCI(pr, workflowRuns, repo, repoId, headSha, rootURL) {
   if (!headSha || !Array.isArray(workflowRuns)) return emptyCI("unknown");
   let uncertain = false;
@@ -70,8 +66,8 @@ function exactCI(pr, workflowRuns, repo, repoId, headSha, rootURL) {
   const unattributed = [];
   const order = (a, b) => b.created - a.created || b.run.id - a.run.id || (b.attempt ?? 0) - (a.attempt ?? 0);
   const candidate = run => {
-    const created = timestamp(run.created_at);
-    if (!safeId(run.id) || created === null || (run.run_attempt != null && !safeId(run.run_attempt))) {
+    const created = parseAttentionTime(run.created_at)?.getTime();
+    if (!safeId(run.id) || created === undefined || (run.run_attempt != null && !safeId(run.run_attempt))) {
       // No safe order or link can be inferred for this potentially newest run.
       unreadableExact = true;
       return null;

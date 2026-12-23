@@ -1,8 +1,8 @@
 //! Bounded declarative packages for the existing owned saved-text fixture.
 use super::{
-    contract, current_binding, decision_line, experience, fingerprint, hex, json, require_console,
-    saved_text, store_path, task_integrity, trusted_fixture, write_store, Entry, Result, State,
-    Store,
+    compiled, contract, current_binding, decision_line, experience, fingerprint, hex, json,
+    require_console, saved_text, store_path, task_integrity, trusted_fixture, write_store,
+    Compiled, Entry, Result, State, Store,
 };
 use crate::{local_files, skill_registry::Capability};
 #[path = "sdk/effect.rs"]
@@ -201,11 +201,14 @@ impl Package {
 }
 
 impl Resolved {
-    fn implementation() -> String {
-        format!(
-            "{:x}",
-            Sha256::digest(super::normalize_lines(include_bytes!("sdk/effect.rs")))
-        )
+    fn implementation() -> &'static str {
+        static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        ID.get_or_init(|| {
+            format!(
+                "{:x}",
+                Sha256::digest(super::normalize_lines(include_bytes!("sdk/effect.rs")))
+            )
+        })
     }
 
     pub(super) fn digest(&self) -> Result<String> {
@@ -216,7 +219,7 @@ impl Resolved {
         format!("sdk.{}", self.package.skill.id)
     }
 
-    fn check_record(&self, key: &str) -> Result<bool> {
+    pub(super) fn check_record(&self, key: &str) -> Result<bool> {
         self.package.check_identity()?;
         Ok(self.key() == key
             && hex(&self.effect_implementation, 64)
@@ -229,20 +232,16 @@ impl Resolved {
     }
 
     pub(super) fn from_contract(value: &Value) -> Result<Self> {
-        Ok(serde_json::from_value(value.clone())?)
+        Ok(Self::deserialize(value)?)
     }
 
-    pub(super) fn valid_key(value: &Value, key: &str) -> Result<bool> {
-        Self::from_contract(value)?.check_record(key)
-    }
-
-    pub(super) fn is_current(value: &Value) -> Result<bool> {
-        let package = Self::from_contract(value)?;
-        Ok(package.effect_implementation == Self::implementation()
-            && package
+    pub(super) fn compatible_with(&self, saved: &str) -> Result<bool> {
+        Ok(runtime_matches(saved)?
+            && self.effect_implementation == Self::implementation()
+            && self
                 .package
                 .check_contract()
-                .is_ok_and(|native| package.native_contract == native))
+                .is_ok_and(|native| self.native_contract == native))
     }
 
     pub(super) fn owner(&self) -> &str {
@@ -278,7 +277,7 @@ fn resolve(
         package: package.clone(),
         dependencies,
         native_contract: native_contract.clone(),
-        effect_implementation: Resolved::implementation(),
+        effect_implementation: Resolved::implementation().into(),
     };
     let hash = result.digest()?;
     resolved.insert(id.into(), result);
@@ -329,16 +328,22 @@ fn read(path: &str) -> Result<(File, BTreeMap<String, Resolved>)> {
     Ok((handle, parse(&bytes)?))
 }
 
-fn runtime_key_for(native: String) -> Result<String> {
+fn runtime_key_for(native: &str) -> Result<String> {
     fingerprint(&(native, ABI, Resolved::implementation()))
 }
 
-fn runtime_key() -> Result<String> {
-    runtime_key_for(super::compatible_runtime()?)
+fn runtime_key() -> Result<&'static str> {
+    static KEY: Compiled<String> = Compiled::new();
+    compiled(&KEY, || runtime_key_for(super::compatible_runtime()?)).map(String::as_str)
 }
 
-pub(super) fn runtime_matches(saved: &str) -> Result<bool> {
-    Ok(saved == runtime_key()? || saved == runtime_key_for(super::legacy_runtime_fingerprint())?)
+fn runtime_matches(saved: &str) -> Result<bool> {
+    static LEGACY: Compiled<String> = Compiled::new();
+    Ok(saved == runtime_key()?
+        || saved
+            == compiled(&LEGACY, || {
+                runtime_key_for(super::legacy_runtime_fingerprint())
+            })?)
 }
 
 pub(super) fn select_effect<'a>(
@@ -366,34 +371,58 @@ fn read_store() -> Result<Option<Store>> {
     Store::open(&path, false)
 }
 
-fn state(entry: &Entry, expected: Option<&Resolved>) -> Result<State> {
+fn state(
+    entry: &Entry,
+    expected_hash: &str,
+    current: impl FnOnce() -> Result<bool>,
+) -> Result<State> {
     if entry.state == State::Revoked {
         return Ok(State::Revoked);
     }
-    if let Some(expected) = expected {
-        if expected.digest()? != entry.proposal.contract_sha256 {
-            return Ok(State::Incompatible);
-        }
+    if expected_hash != entry.proposal.contract_sha256 {
+        return Ok(State::Incompatible);
     }
-    if !entry.current()? {
-        return Ok(State::Stale);
-    }
-    Ok(entry.state)
+    Ok(runtime_state(entry.state, current()?))
 }
 
-fn inspect(resolved: &Resolved, store: Option<&Store>, detailed: bool) -> Result<Value> {
+// Catalog rows show compatibility even for revoked records. For the status
+// itself revocation takes precedence and an old approval never becomes current.
+fn runtime_state(recorded: State, compatible: bool) -> State {
+    if compatible || recorded == State::Revoked {
+        recorded
+    } else {
+        State::Stale
+    }
+}
+
+// A command-scoped read view of the admission registry, including siblings
+// not in the supplied bundle. Never pass it to review, reuse or revoke.
+struct AdmissionSnapshot(BTreeMap<String, super::SdkRow>);
+
+impl AdmissionSnapshot {
+    fn read(conn: Option<&rusqlite::Connection>) -> Result<Self> {
+        Ok(Self(
+            conn.map(Store::sdk_entries)
+                .transpose()?
+                .unwrap_or_default(),
+        ))
+    }
+
+    fn lookup(&self, key: &str, digest: &str) -> Result<(State, Option<&Entry>)> {
+        let row = self.0.get(key);
+        let status = row
+            .map(|row| state(&row.entry, digest, || row.current()))
+            .transpose()?
+            .unwrap_or(State::Validated);
+        Ok((status, row.map(|row| &row.entry)))
+    }
+}
+
+fn inspect(resolved: &Resolved, snapshot: &AdmissionSnapshot, detailed: bool) -> Result<Value> {
     let (skill, binding) = current_binding()?;
     let key = resolved.key();
     let digest = resolved.digest()?;
-    let record = match store {
-        Some(store) => Store::existing_for(&store.conn, &key)?.map(|(_, entry)| entry),
-        None => None,
-    };
-    let status = record
-        .as_ref()
-        .map(|entry| state(entry, Some(resolved)))
-        .transpose()?
-        .unwrap_or(State::Validated);
+    let (status, record) = snapshot.lookup(&key, &digest)?;
     let experience = experience::inspect(
         &experience::Identity::current(&key, skill, binding, digest.clone())?,
         detailed,
@@ -409,16 +438,17 @@ pub(crate) fn catalog() -> Value {
     let load = || -> Result<Value> {
         let mut entries = Vec::new();
         if let Some(store) = read_store()? {
-            for (_, entry) in Store::sdk_entries(&store.conn)? {
-                let resolved = Resolved::from_contract(&entry.proposal.contract)?;
-                let status = state(&entry, None)?;
-                let package = resolved.package;
+            for row in Store::sdk_entries(&store.conn)?.into_values() {
+                let compatible = row.current()?;
+                let entry = row.entry;
+                let status = runtime_state(entry.state, compatible);
+                let package = row.resolved.package;
                 entries.push(json!({"binding_id":entry.proposal.binding_id,"package_id":package.id,
                     "package_version":package.version,"skill_id":package.skill.id,"skill_version":package.skill.version,
                     "effect":package.skill.expected_effect,"state":status,
                     "adapter":package.skill.binding.adapter,"adapter_version":package.skill.binding.adapter_version,
                     "verifier":package.skill.verifier.id,"verifier_version":package.skill.verifier.version,
-                    "runtime_compatible":entry.current()?,"manifest_required_for_execution":true,
+                    "runtime_compatible":compatible,"manifest_required_for_execution":true,
                     "contract_sha256":entry.proposal.contract_sha256,"qualification_run":entry.proposal.qualification_run,
                     "matching":entry.proposal.matching,"mismatching":entry.proposal.mismatching}));
             }
@@ -457,7 +487,7 @@ fn reuse(resolved: &Resolved) -> Result<Value> {
     let mut store = write_store(&store_path()?)?;
     let key = resolved.key();
     let (prior, entry) = super::active_for(&store, &key)?;
-    if state(&entry, Some(resolved))? != State::Admitted {
+    if state(&entry, &resolved.digest()?, || entry.current())? != State::Admitted {
         return Err(
             "Package or dependency contract changed. Revoke and review the updated binding.".into(),
         );
@@ -498,7 +528,8 @@ pub(crate) fn run(args: &[&str]) -> Result<()> {
         ["inspect", path] => {
             let (_file, packages) = read(path)?;
             let store = read_store()?;
-            let entries = packages.values().map(|package| inspect(package, store.as_ref(), true))
+            let snapshot = AdmissionSnapshot::read(store.as_ref().map(|s| &s.conn))?;
+            let entries = packages.values().map(|package| inspect(package, &snapshot, true))
                 .collect::<Result<Vec<_>>>()?;
             json!({"schema":SCHEMA,"packages":entries})
         }
@@ -525,7 +556,7 @@ impl super::Qualified {
         self.0.binding_id = key.into();
         self.0.contract = serde_json::to_value(contract)?;
         self.0.contract_sha256 = contract.digest()?;
-        self.0.runtime_compatibility = runtime_key()?;
+        self.0.runtime_compatibility = runtime_key()?.to_owned();
         Ok(self)
     }
 }

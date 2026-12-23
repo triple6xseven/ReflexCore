@@ -56,8 +56,14 @@ public static class Lifecycle
                 try { capture.WithLatest(1, (frame, bytes) => { throw new ArgumentException(); }); }
                 catch (ArgumentException) { threw = true; }
                 Check(threw && capture.WithLatest(1, (f, p) => Check(f.Sequence == 5 && p[0] == 5, "Latest pixels")), "Borrow was not released");
-                capture.Dispose();
-                Check(!capture.CanPresent(first) && capture.State == VisionCaptureState.Stopped, "Stopped frame");
+                Check(capture.WithLatest(1, (f,p) =>
+                {
+                    capture.Dispose();
+                    Check(capture.RetainedPixelBytes == 0 && p[0] == 5 && p[p.Length-1] == 5,
+                        "Stop kept slot references or modified the caller's borrow");
+                }), "Stop during borrow missing");
+                Check(!capture.CanPresent(first) && capture.State == VisionCaptureState.Stopped &&
+                    capture.RetainedPixelBytes == 0, "Stopped frame or retained storage");
                 return;
             }
 
@@ -75,7 +81,7 @@ public static class Lifecycle
             if (mode == "reset")
             {
                 Wait(() => capture.State == VisionCaptureState.DeviceReset, mode);
-                Check(!capture.CanPresent(first), "Stale reset frame");
+                Check(!capture.CanPresent(first) && capture.RetainedPixelBytes == 0, "Stale reset frame or retained storage");
                 step.Set();
                 Wait(() => capture.WithLatest(1, (f, p) => Check(f.Generation == 2 && p[0] == 3, "Reset frame")), mode);
                 Check(!capture.CanPresent(first), "Retired generation restored");
@@ -91,7 +97,53 @@ public static class Lifecycle
             var expected = mode == "lost" || mode == "clean-eof" || mode == "reset-eof" || mode == "geometry-eof"
                 ? VisionCaptureState.SourceLost : VisionCaptureState.ProtocolError;
             Wait(() => capture.State == expected, mode);
-            Check(!capture.CanPresent(first) && !capture.WithLatest(0, (f,p) => {}), "Fault left usable pixels");
+            Check(!capture.CanPresent(first) && !capture.WithLatest(0, (f,p) => {}) &&
+                capture.RetainedPixelBytes == 0, "Fault left usable or retained pixels");
+        }
+    }
+
+    static void CheckIdleStorage(string root, VisionWindowSource source)
+    {
+        string key = @"Local\ReflexVisionTest_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable("RV_NEXT", key);
+        Environment.SetEnvironmentVariable("RV_TEST", "idle-storage");
+        using (var step = new EventWaitHandle(false, EventResetMode.AutoReset, key))
+        using (var capture = new VisionFrameSession(root, source, 60))
+        {
+            int packets = 0, wakes = 0;
+            capture.FrameReady += () => Interlocked.Increment(ref packets);
+            capture.PreviewReady += () => Interlocked.Increment(ref wakes);
+            Action<int> send = index =>
+            {
+                step.Set();
+                Wait(() => Volatile.Read(ref packets) == index, "Idle-storage packet " + index);
+            };
+            send(1); send(2);
+            VisionFrameInfo displayed = null;
+            int bytes = VisionFrameInfo.PixelBytes(160, 96);
+            Check(capture.RetainedPixelBytes == 2 * bytes, "Warm ring");
+            Check(capture.WithLatest(1, (f,p) => displayed = f), "Missing live frame");
+            send(3);
+            Check(capture.WithIdlePresentedFrame(displayed, 650, (f,p) =>
+            {
+                send(4);
+                Check(p[0] == 2 && capture.RetainedPixelBytes == 2 * bytes, "Fresh idle evidence");
+                Wait(() => displayed.AgeMilliseconds > 2000, "Age did not advance");
+                send(5); send(6);
+                Check(capture.RetainedPixelBytes == 0 && p[0] == 2 && p[p.Length-1] == 2,
+                    "Retired storage kept or corrupted an in-flight borrow");
+            }), "Fresh idle borrow missing");
+            Check(Volatile.Read(ref wakes) == 3 && capture.CanPresent(displayed) &&
+                !capture.WithPendingPreview(0, (f,p) => {}) &&
+                !capture.WithIdlePresentedFrame(displayed, 60000, (f,p) => {}),
+                "Repeated heartbeat woke preview or revived released pixels");
+            send(7);
+            Check(capture.RetainedPixelBytes == bytes && Volatile.Read(ref wakes) == 4 &&
+                capture.WithLatest(2, (f,p) => Check(f.Sequence == 3 && p[0] == 7, "Wrong restored frame")),
+                "New sequence failed to rebuild the ring");
+            send(8);
+            Check(!capture.CanPresent(displayed) && capture.RetainedPixelBytes == 32 * 16 * 4 &&
+                Volatile.Read(ref wakes) == 5, "Previous geometry survived new live generation");
         }
     }
 
@@ -383,6 +435,7 @@ public static class Lifecycle
             }
             VisionFrameInfo prior = null;
             foreach (string mode in modes) Wire(root, source, mode, ref prior);
+            CheckIdleStorage(root, source);
             CheckDispatch(root, source);
             CheckPreview(root, source);
             CheckDelayedPreview(root, source, false);

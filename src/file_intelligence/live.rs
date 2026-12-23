@@ -1,17 +1,18 @@
+mod maintenance;
 mod reconcile;
 
 use super::*;
+use ::windows::core::PCWSTR;
+use ::windows::Win32::{
+    Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0},
+    System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
+};
 use notifications::{Change, ChangeBatch, Watcher};
 pub(super) use reconcile::refresh_snapshot_aliases;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use ::windows::core::PCWSTR;
-use ::windows::Win32::{
-    Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0},
-    System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
-};
 
 const MAX_MONITORED_SCOPES: i64 = 4;
 const MAX_BATCH_EVENTS: usize = 2048;
@@ -44,12 +45,24 @@ pub(super) struct Settings {
     mode: Preference,
 }
 
-pub(super) fn preference(db: &Connection, scope: i64) -> Result<Preference> {
-    let present: bool = db.query_row(
+fn has_preferences(db: &Connection) -> Result<bool> {
+    Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='monitor_preference')",
         [], |row| row.get(0),
-    )?;
-    if !present {
+    )?)
+}
+
+fn stored_preference(mode: Option<&str>) -> Result<Preference> {
+    match mode {
+        Some("enabled") => Ok(Preference::Enabled),
+        Some("paused") => Ok(Preference::Paused),
+        None => Ok(Preference::Disabled),
+        _ => Err("Invalid stored monitor preference".into()),
+    }
+}
+
+pub(super) fn preference(db: &Connection, scope: i64) -> Result<Preference> {
+    if !has_preferences(db)? {
         return Ok(Preference::Disabled);
     }
     let mode: Option<String> = db
@@ -59,12 +72,42 @@ pub(super) fn preference(db: &Connection, scope: i64) -> Result<Preference> {
             |row| row.get(0),
         )
         .optional()?;
-    match mode.as_deref() {
-        Some("enabled") => Ok(Preference::Enabled),
-        Some("paused") => Ok(Preference::Paused),
-        None => Ok(Preference::Disabled),
-        _ => Err("Invalid stored monitor preference".into()),
+    stored_preference(mode.as_deref())
+}
+
+// One schema check and one bounded join under the caller's read transaction;
+// neither a missing optional table nor an empty catalogue creates state.
+pub(super) fn catalog(db: &Connection) -> Result<Vec<Scope>> {
+    let (column, join) = if has_preferences(db)? {
+        (
+            "CASE WHEN p.scope IS NULL THEN NULL ELSE coalesce(p.mode,'') END",
+            "LEFT JOIN monitor_preference p ON p.scope=s.id",
+        )
+    } else {
+        ("NULL", "")
+    };
+    let mut statement = db.prepare(&format!(
+        "SELECT s.*, {column} AS monitor_mode FROM ({SCOPES}) s
+        {join} ORDER BY s.id LIMIT ?"
+    ))?;
+    let mut rows = statement.query([MAX_SCOPES + 1])?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        if result.len() >= MAX_SCOPES as usize {
+            return Err("File index exceeds the supported scope limit".into());
+        }
+        let mut scope = scope_row(row)?;
+        if result
+            .last()
+            .is_some_and(|last: &Scope| last.id == scope.id)
+        {
+            return Err("Duplicate stored monitor preference".into());
+        }
+        let mode: Option<String> = row.get("monitor_mode")?;
+        scope.monitoring = stored_preference(mode.as_deref())?;
+        result.push(scope);
     }
+    Ok(result)
 }
 
 pub(super) fn configure(db: &mut Connection, settings: Settings) -> Result<Json> {
@@ -248,13 +291,31 @@ pub(super) fn watch(
     if scope.root_volume.is_none() || scope.root_file.is_none() {
         return Err("Monitoring requires an identified local root".into());
     }
-    // Prepared on the original connection before a notification arrives.
+    // Build the three optional monitor indexes together, with the selected
+    // scope still authorized and Stop able to interrupt a long SQLite build.
     store::enable_writer(db)?;
-    db.execute_batch(
-        "CREATE INDEX IF NOT EXISTS file_monitor_parent ON entry(scope,parent,name);
-         CREATE INDEX IF NOT EXISTS file_monitor_identity ON entry(scope,file_id) WHERE file_id IS NOT NULL;
-         CREATE INDEX IF NOT EXISTS file_monitor_directory ON directory(scope,relative)",
-    )?;
+    let stopped = Arc::clone(cancel);
+    let prepared = store::interruptible(
+        db,
+        move || stopped.load(Ordering::Acquire),
+        |db| maintenance::prepare(db, &scope, cancel),
+    );
+    let ready = match prepared {
+        Err(err)
+            if cancel.load(Ordering::Acquire)
+                && db.is_autocommit()
+                && matches!(
+                    err.downcast_ref::<rusqlite::Error>(), Some(rusqlite::Error::SqliteFailure(code, _))
+                        if code.code == rusqlite::ErrorCode::OperationInterrupted
+                ) =>
+        {
+            false
+        }
+        outcome => outcome?,
+    };
+    if !ready || cancel.load(Ordering::Acquire) {
+        return Ok(json!({"scope":id,"stopped":true}));
+    }
 
     let mut activity = Activity::default();
     let mut stream = None;
@@ -454,7 +515,7 @@ pub(super) fn watch(
 fn handle_batch(
     db: &mut Connection,
     private_dir: &Path,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
     scope: &mut Scope,
     activity: &mut Activity,
     first: ChangeBatch,
@@ -494,7 +555,13 @@ fn handle_batch(
         return gap(scope, activity, started);
     }
     activity.report("reconciling", scope, parents.len(), Duration::ZERO, None);
-    match reconcile::apply(db, scope, &events, &mut parents, private_dir, cancel) {
+    let stopped = Arc::clone(cancel);
+    let update = store::interruptible(
+        db,
+        move || stopped.load(Ordering::Acquire),
+        |db| reconcile::apply(db, scope, &events, &mut parents, private_dir, cancel),
+    );
+    match update {
         Ok(updated) => {
             *scope = updated;
             activity.ready(scope, parents.len(), started.elapsed());

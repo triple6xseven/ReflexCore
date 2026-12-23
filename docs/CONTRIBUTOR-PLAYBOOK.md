@@ -18,6 +18,8 @@ Review the changed entry point and the state, permission, and external-effect bo
 
 Update the owning documentation in the same change when behavior, configuration, permissions, versioned contracts or qualification changes. Record the reason for an architectural decision and relevant alternatives. Describe the affected entry points, compatibility, rollback and performance evidence where applicable. Keep proposed work, implementation, fixture qualification, product qualification, merge, local installation and public release claims distinct. Update the capability catalogue when availability or access changes and preserve earlier measurements under their original provenance.
 
+Keep dependency-free Python maintenance contracts in `tests/test_*.py`. Run `python -B -m unittest discover -s tests -p "test_*.py" -v` from the repository root, as the Windows runtime job does. This covers the maintenance tools, not live Windows acceptance.
+
 For gameplay, learning or Vision changes, recover the relevant exact engineering-memory IDs in [Game AI references](GAME-AI-REFERENCES.md). Review only the pinned mechanisms and upstream deltas relevant to the task.
 ## Windows deployment policy
 

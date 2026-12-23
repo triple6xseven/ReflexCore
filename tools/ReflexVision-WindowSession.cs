@@ -144,6 +144,27 @@ namespace ReflexCore.Vision
         // Wake a subscriber without holding the capture gate or handing
         // pixels across threads. It must still acquire and verify the frame.
         internal event Action FrameReady;
+        // Packet listeners may need every heartbeat. Only presentation may
+        // coalesce unchanged status; the UI timer independently handles expiry.
+        internal event Action PreviewReady;
+
+        // Source buffers still owned by this session, not process RSS or a
+        // caller's in-flight borrow. No pixels or handles leave this property.
+        internal int RetainedPixelBytes
+        {
+            get
+            {
+                lock (gate) return slots.Sum(slot => slot == null ? 0 : slot.Length);
+            }
+        }
+
+        // Called under gate. An in-flight synchronous borrower owns its local
+        // reference for the duration of its callback (never modify that array).
+        private void ReleaseSlots()
+        {
+            Array.Clear(slots, 0, slots.Length);
+            latest = -1;
+        }
 
         // The helper may resume after a resize or device reset, or end the
         // stream with that same status. Every resumable state needs liveness.
@@ -307,7 +328,7 @@ namespace ReflexCore.Vision
                 bool eligible = displayed == null
                     ? state == VisionCaptureState.Live || (preview && state == VisionCaptureState.NoNewFrame)
                     : state == VisionCaptureState.NoNewFrame && ReferenceEquals(displayed, info);
-                if (disposed || borrowed >= 0 || info == null || !eligible ||
+                if (disposed || borrowed >= 0 || latest < 0 || info == null || !eligible ||
                     info.Sequence <= afterSequence || !info.IsFresh(maximumAge))
                     return false;
                 captured = info;
@@ -394,6 +415,7 @@ namespace ReflexCore.Vision
                             nextGeneration < generation)
                             throw new InvalidDataException();
                         int writing = 0;
+                        byte[] spare = null;
                         if (code == (uint)VisionCaptureState.Live)
                         {
                             int needed = VisionFrameInfo.PixelBytes(width, height);
@@ -406,20 +428,23 @@ namespace ReflexCore.Vision
                                     (info.Width != width || info.Height != height))
                                     throw new InvalidDataException();
                                 while (writing == latest || writing == borrowed) writing++;
+                                spare = slots[writing];
                             }
                             // Only this reader can publish. Until then a new
                             // borrower can take only latest, never writing.
-                            var spare = slots[writing];
-                            if (spare == null || spare.Length != needed) slots[writing] = spare = new byte[needed];
+                            if (spare == null || spare.Length != needed) spare = new byte[needed];
                             if (!TryFill(input, spare)) throw new EndOfStreamException();
                         }
                         else if (width != 0 || height != 0 || captured != 0 || sequence != lastSequence)
                             throw new InvalidDataException();
+                        bool wakePreview;
                         lock (gate)
                         {
                             if (disposed) return;
                             if (code == (uint)VisionCaptureState.Live)
                             {
+                                if (nextGeneration != generation) ReleaseSlots();
+                                slots[writing] = spare;
                                 latest = writing;
                                 lastCapture = captured;
                                 info = new VisionFrameInfo(width, height, sequence, nextGeneration, captured, identity);
@@ -428,7 +453,17 @@ namespace ReflexCore.Vision
                             else if (info != null && nextGeneration == generation && code != (uint)VisionCaptureState.NoNewFrame)
                                 throw new InvalidDataException();
                             else if (nextGeneration != generation || code != (uint)VisionCaptureState.NoNewFrame)
+                            {
                                 info = null;
+                                ReleaseSlots();
+                            }
+                            // The identity metadata is sufficient for a static
+                            // display. Past the maximum ordinary borrow age,
+                            // a healthy idle heartbeat no longer needs pixels.
+                            if (code == (uint)VisionCaptureState.NoNewFrame && info != null && !info.IsFresh(2000))
+                                ReleaseSlots();
+                            wakePreview = code == (uint)VisionCaptureState.Live ||
+                                generation != nextGeneration || state != (VisionCaptureState)code;
                             generation = nextGeneration;
                             lastSequence = sequence;
                             checkedAt = Stopwatch.GetTimestamp();
@@ -436,18 +471,20 @@ namespace ReflexCore.Vision
                             if (state == VisionCaptureState.SourceLost || state == VisionCaptureState.Unsupported ||
                                 state == VisionCaptureState.AccessDenied) return;
                         }
-                        NotifyReader();
+                        NotifyReader(wakePreview);
                     }
                 }
             }
             catch (InvalidDataException) { FinishReader(true); }
             catch (IOException) { FinishReader(true); }
             catch (ObjectDisposedException) { FinishReader(false); }
-            finally { NotifyReader(); }
+            finally { NotifyReader(true); }
         }
 
-        private void NotifyReader()
+        private void NotifyReader(bool wakePreview)
         {
+            var preview = PreviewReady;
+            if (wakePreview && preview != null) preview();
             var notify = FrameReady;
             if (notify != null) notify();
         }
@@ -457,6 +494,7 @@ namespace ReflexCore.Vision
             lock (gate)
             {
                 info = null;
+                ReleaseSlots();
                 if (disposed) return;
                 if (badProtocol) state = VisionCaptureState.ProtocolError;
                 else if (ExpectsPackets(state)) state = VisionCaptureState.SourceLost;
@@ -470,6 +508,7 @@ namespace ReflexCore.Vision
                 if (disposed) return;
                 disposed = true;
                 info = null;
+                ReleaseSlots();
                 state = VisionCaptureState.Stopped;
             }
             if (child != null)

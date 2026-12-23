@@ -9,6 +9,8 @@ mod incremental;
 #[path = "../../../src/local_files.rs"]
 mod local_files;
 mod monitor;
+#[path = "../../../src/file_intelligence/name_key.rs"]
+mod name_key;
 #[path = "../../../src/file_intelligence/notifications.rs"]
 mod notifications;
 mod scan;
@@ -24,8 +26,12 @@ type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 mod mapping;
 mod pair;
 mod publication;
+#[path = "../../../src/file_intelligence/search_contract.rs"]
+mod search_contract;
 mod search;
 mod source;
+mod stage_slot;
+mod tail_window;
 mod store;
 
 use std::io::{self, BufReader, Read, Write};
@@ -70,9 +76,9 @@ fn frame(output: &mut impl Write, kind: u8, body: &[u8]) -> io::Result<()> {
     output.flush()
 }
 
-fn serve(path: &Path, remap: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn serve(open: impl FnOnce() -> Result<store::Snapshot>) -> Result<()> {
     let started = Instant::now();
-    let snapshot = store::Snapshot::open(path, remap)?;
+    let snapshot = open()?;
     eprintln!(
         "Snapshot opened in {:.3} ms",
         started.elapsed().as_secs_f64() * 1000.0
@@ -96,7 +102,7 @@ fn serve(path: &Path, remap: bool) -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         };
         let mut delivery = Ok(());
-        let reply = serde_json::from_slice::<search::Request>(&request)
+        let reply = serde_json::from_slice::<search_contract::SearchPreview>(&request)
             .map_err(Box::<dyn std::error::Error>::from)
             .and_then(|query| {
                 search::run(&snapshot, query, |page| {
@@ -241,11 +247,14 @@ fn run() -> Result<()> {
             frame(&mut io::stdout().lock(), b'F', &serde_json::to_vec(&reply)?)?;
         }
         [mode, file] if mode == "serve" || mode == "serve-remap" => {
-            serve(Path::new(file), mode == "serve-remap")?;
+            serve(|| Ok(store::Snapshot::open(Path::new(file), mode == "serve-remap")?))?;
+        }
+        [mode, directory, scope_id, generation] if mode == "serve-pinned" => {
+            serve(|| scope::pinned(Path::new(directory), positive(scope_id)?, positive(generation)?))?;
         }
         _ => {
             return Err(
-                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | advance-changes <root> <directory> <scope> <expected-generation> | changes <directory> <scope> <generation> <offset> <limit> | watch-check <root> <directory> <scope> <expected-generation> | resume <root> <directory> <scope> <expected-generation> | monitor-status <root> <directory> <scope> | monitor-pause|monitor-stop <root> <directory> <scope> <revision> | monitor-run <root> <directory> <scope> <generation> <revision> <start|resume|start-incremental|resume-incremental> | retain <directory> <scope> <expected-generation>".into(),
+                "Usage: reflex-file-index-native <build|serve|serve-remap|content> <snapshot> | refresh <previous> <snapshot> | pair [<previous>] <current> | scan <root> <snapshot> <scope> <generation> | refresh-scan <root> <previous> <snapshot> <scope> <generation> | scope-init <root> <directory> <scope> | advance <root> <directory> <scope> <expected-generation> | active <directory> <scope> | serve-pinned <directory> <scope> <generation> | advance-changes <root> <directory> <scope> <expected-generation> | changes <directory> <scope> <generation> <offset> <limit> | watch-check <root> <directory> <scope> <expected-generation> | resume <root> <directory> <scope> <expected-generation> | monitor-status <root> <directory> <scope> | monitor-pause|monitor-stop <root> <directory> <scope> <revision> | monitor-run <root> <directory> <scope> <generation> <revision> <start|resume|start-incremental|resume-incremental> | retain <directory> <scope> <expected-generation>".into(),
             )
         }
     }

@@ -14,6 +14,23 @@ fn from_value(value: &Value) -> Result<BTreeMap<String, Resolved>> {
     parse(&serde_json::to_vec(value)?)
 }
 
+fn retained_status(entry: &Entry, expected: &Resolved) -> Result<State> {
+    state(entry, &expected.digest()?, || entry.current())
+}
+
+#[test]
+fn catalog_status_keeps_revocation_distinct_from_runtime_compatibility() {
+    for recorded in [State::Admitted, State::Rejected, State::Revoked] {
+        assert_eq!(runtime_state(recorded, true), recorded);
+        let expected = if recorded == State::Revoked {
+            State::Revoked
+        } else {
+            State::Stale
+        };
+        assert_eq!(runtime_state(recorded, false), expected);
+    }
+}
+
 #[test]
 fn validates_both_profiles_and_pins_transitive_dependencies() {
     let mut sample = fixture();
@@ -142,7 +159,7 @@ fn fixture_proof() -> Qualified {
         candidate_sha256: "a".repeat(64),
         contract_sha256: fingerprint(&contract).unwrap(),
         contract,
-        runtime_compatibility: super::super::compatible_runtime().unwrap(),
+        runtime_compatibility: super::super::compatible_runtime().unwrap().into(),
         qualification_run: task_integrity::run_id(),
         matching: trial(Outcome::Verified),
         mismatching: trial(Outcome::MismatchRejected),
@@ -182,7 +199,10 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
     let mut altered = a.clone();
     altered.package.id = "examples.other".into();
     let (raw, entry) = Store::existing_for(&store.conn, &a.key()).unwrap().unwrap();
-    assert_eq!(state(&entry, Some(&altered)).unwrap(), State::Incompatible);
+    assert_eq!(
+        retained_status(&entry, &altered).unwrap(),
+        State::Incompatible
+    );
     let answer = format!("revoke {}", entry.proposal_fingerprint);
     super::super::revoke_for(&mut store, &a.key(), &raw, &answer).unwrap();
     let changed_owner = pending(
@@ -203,7 +223,7 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
         .unwrap()
         .unwrap()
         .1;
-    assert_eq!(state(&entry, Some(a)).unwrap(), State::Revoked);
+    assert_eq!(retained_status(&entry, a).unwrap(), State::Revoked);
     drop(reopened);
     let mut downgrade = write_store(&path).unwrap();
     let txn = downgrade.conn.transaction().unwrap();
@@ -232,7 +252,7 @@ fn sdk_v1_runtime_compatibility_requires_the_exact_legacy_fingerprint() {
     let (raw, mut entry) = Store::existing_for(&store.conn, &original.key())
         .unwrap()
         .unwrap();
-    assert_eq!(state(&entry, Some(original)).unwrap(), State::Admitted);
+    assert_eq!(retained_status(&entry, original).unwrap(), State::Admitted);
     assert_eq!(
         Store::existing_for(&store.conn, &original.key())
             .unwrap()
@@ -244,11 +264,14 @@ fn sdk_v1_runtime_compatibility_requires_the_exact_legacy_fingerprint() {
     // Registry edits do not skip the SDK's exact resolved contract check.
     let mut changed = original.clone();
     changed.package.version += 1;
-    assert_eq!(state(&entry, Some(&changed)).unwrap(), State::Incompatible);
+    assert_eq!(
+        retained_status(&entry, &changed).unwrap(),
+        State::Incompatible
+    );
 
-    entry.proposal.runtime_compatibility = runtime_key_for("0".repeat(64)).unwrap();
+    entry.proposal.runtime_compatibility = runtime_key_for(&"0".repeat(64)).unwrap();
     entry.proposal_fingerprint = fingerprint(&entry.proposal).unwrap();
-    assert_eq!(state(&entry, Some(original)).unwrap(), State::Stale);
+    assert_eq!(retained_status(&entry, original).unwrap(), State::Stale);
 }
 
 #[test]
@@ -290,4 +313,70 @@ fn process_exit_during_sdk_table_creation_rolls_back() {
     );
     let recovered = write_store(&path).unwrap();
     assert!(!Store::sdk_table(&recovered.conn).unwrap());
+}
+
+#[test]
+fn bundle_inspection_reads_the_entire_registry_once_and_never_uses_a_stale_snapshot() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let mut sample = fixture();
+    let mut template = sample["packages"][0].clone();
+    template["dependencies"] = json!([]);
+    sample["packages"] = Value::Array(
+        (0..MAX_PACKAGES)
+            .map(|i| {
+                let mut p = template.clone();
+                p["id"] = format!("examples.pkg{i}").into();
+                p["skill"]["id"] = format!("examples.skill{i}").into();
+                p
+            })
+            .collect(),
+    );
+    let packages = from_value(&sample).unwrap();
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    for resolved in packages.values() {
+        let pending = pending(resolved, None);
+        let entry = Entry {
+            state: State::Admitted,
+            proposal_fingerprint: pending.seal,
+            proposal: pending.proposal,
+            decision: Decision::Approved,
+            revocation: None,
+        };
+        Store::save(&conn, &entry).unwrap();
+    }
+    let selects = Arc::new(AtomicUsize::new(0));
+    let observed = selects.clone();
+    conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+        if let AuthAction::Select = ctx.action {
+            observed.fetch_add(1, Ordering::SeqCst);
+        }
+        Authorization::Allow
+    }))
+    .unwrap();
+    let snapshot = AdmissionSnapshot::read(Some(&conn)).unwrap();
+    for package in packages.values() {
+        let (status, entry) = snapshot
+            .lookup(&package.key(), &package.digest().unwrap())
+            .unwrap();
+        assert_eq!(status, State::Admitted);
+        assert!(entry.is_some());
+    }
+    assert_eq!(
+        selects.load(Ordering::SeqCst),
+        2,
+        "one schema query and one row scan for all eight packages"
+    );
+    // A corrupt sibling blocks a later report, even when that binding is not
+    // requested. A previously captured report is never used for authorization.
+    conn.execute(
+        "UPDATE sdk_admission_v1 SET record='{}' WHERE binding_id='sdk.examples.skill7'",
+        [],
+    )
+    .unwrap();
+    assert!(AdmissionSnapshot::read(Some(&conn)).is_err());
 }

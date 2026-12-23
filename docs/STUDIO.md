@@ -159,7 +159,13 @@ In **CS 1.6 & Control**, expand **Integration & Setup** at the bottom of the pag
 
 ### Verification
 
+Studio's one-shot folder, field-review, Shelf, and Media Hunter requests share an owned-child pipe supervisor. The request deadline includes feeding stdin, reading bounded output, and waiting for exit. Excess output is drained but never accepted as a partial receipt. On cancellation a foreground image save or conversion can still return its terminal receipt after EOF; Studio does not submit it twice. The persistent subject-ranking session and background download queue retain their separate owners.
+
+The portable process fixture runs with `dotnet run --project tasks/OwnedRequestPipe -c Release`. It drives the Studio adapters against a disposable local child and checks blocked input, oversized diagnostics, progress lines, and cancellation receipts without starting a model or accessing a desktop. It is not a GUI qualification.
+
 The **Companion & Widgets** page includes Character, Editor, Movement, Classic, and Advanced sections. Edits save automatically and apply to the running overlay. In Editor, choose parts from the wardrobe and use Apply to save them as a Custom character. The themed title bar and theme animations stay saved across Studio sessions. Drag Classic from its background or text when it is unlocked. See [runtime setup and model requirements](REFLEXCOMPANION.md).
+
+Studio can display defaults when a shared preference file cannot be read. Changing one setting does not replace an unreadable, malformed or oversized preference file with those defaults. Back up the affected file and restore a valid JSON object before retrying the change.
 
 Open the ReflexCore tray icon and choose **Widget → Show Classic**, **Show ReflexCompanion 3D**, or **Show Both**. Classic shows the hardware and Ollama metrics. With both visible, the 3D bubble reports work and the queue. **Ctrl+Alt+H** shows or hides Classic. Use **Widget → 3D mouse interaction** to restore the avatar’s drag and context menu after enabling click-through.
 

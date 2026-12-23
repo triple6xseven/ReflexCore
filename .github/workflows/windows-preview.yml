@@ -6,12 +6,31 @@ on:
         description: Exact protected main commit with passing Windows runtime checks
         required: true
         type: string
+      version:
+        description: Distinct Windows package version (for example 0.7.1-beta.1-windows.2)
+        required: true
+        type: string
+  workflow_run:
+    workflows: [Windows runtime]
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
   actions: read
 jobs:
   setup:
-    if: github.ref == 'refs/heads/main' && inputs.revision == github.sha
+    # A maintainer can dispatch explicitly, or label an exact merge commit with
+    # a one-time Setup request. Never package a PR run or another branch.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.revision == github.sha) ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_sha == github.sha &&
+      contains(github.event.workflow_run.head_commit.message, 'ReflexCore-Setup-Request: ')))
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -19,19 +38,50 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+          TRIGGER_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          REQUESTED_SETUP_VERSION: ${{ inputs.version }}
         run: |
           $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY"
           $hdr = @{Authorization = "Bearer $env:GH_TOKEN"}
           $branch = Invoke-RestMethod "$uri/branches/main" -Headers $hdr
-          $runs = Invoke-RestMethod "$uri/actions/runs?event=push&head_sha=$env:GITHUB_SHA" -Headers $hdr
-          $passed = @($runs.workflow_runs | Where-Object {
-            $_.head_sha -ceq $env:GITHUB_SHA -and $_.head_branch -ceq 'main' -and
-            $_.path -ceq '.github/workflows/windows-runtime.yml' -and $_.conclusion -ceq 'success'
-          })
-          if (!$branch.protected -or $branch.commit.sha -cne $env:GITHUB_SHA -or $passed.Count -ne 1) {
+          # Request the newest run of this workflow only, not a page shared
+          # with unrelated workflows. A failed/in-progress retry supersedes
+          # earlier success. A stale completion may not request a new build.
+          $runs = Invoke-RestMethod "$uri/actions/workflows/windows-runtime.yml/runs?event=push&head_sha=$env:GITHUB_SHA&branch=main&per_page=1" -Headers $hdr
+          $latest = @($runs.workflow_runs)
+          if (!$branch.protected -or $branch.commit.sha -cne $env:GITHUB_SHA -or $latest.Count -ne 1) {
             throw 'The requested source is not the verified protected main.'
           }
-          Write-Host "Verified Windows runtime run $($passed[0].id) for $env:GITHUB_SHA"
+          $run = $latest[0]
+          if ($run.event -cne 'push' -or $run.head_sha -cne $env:GITHUB_SHA -or $run.head_branch -cne 'main' -or
+              $run.head_repository.full_name -cne $env:GITHUB_REPOSITORY -or $run.path -cne '.github/workflows/windows-runtime.yml' -or
+              $run.status -cne 'completed' -or $run.conclusion -cne 'success' -or
+              [string]$run.id -cnotmatch '\A[1-9][0-9]{0,18}\z' -or [string]$run.run_attempt -cnotmatch '\A[1-9][0-9]{0,18}\z') {
+            throw 'The latest Windows runtime attempt is not a qualifying push.'
+          }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_run') {
+            if ([string]$run.id -cne $env:TRIGGER_RUN_ID -or [string]$run.run_attempt -cne $env:TRIGGER_ATTEMPT) {
+              throw 'The triggering runtime attempt has been superseded.'
+            }
+            # Bind the opt-in to a verified protected-main commit; never
+            # consume artifacts or execution instructions from the prior run.
+            $commit = Invoke-RestMethod "$uri/commits/$env:GITHUB_SHA" -Headers $hdr
+            $requests = @($commit.commit.message -split '\r?\n' | Where-Object { $_ -cmatch '^ReflexCore-Setup-Request: ' })
+            if ($requests.Count -ne 1 -or $requests[0] -cnotmatch '^ReflexCore-Setup-Request: ([0-9]+\.[0-9]+\.[0-9]+-(alpha|beta)\.[0-9]+-windows\.[1-9][0-9]*)$') {
+              throw 'Expected one exact Setup request on the qualified merge commit.'
+            }
+            $version = $Matches[1]
+          } elseif ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $version = $env:REQUESTED_SETUP_VERSION
+            if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta)\.[0-9]+-windows\.[1-9][0-9]*$') {
+              throw 'Expected an explicit Windows package version.'
+            }
+          } else { throw 'Unexpected Setup trigger.' }
+          "REFLEXCORE_SETUP_VERSION=$version" >> $env:GITHUB_ENV
+          "REFLEXCORE_RUNTIME_RUN_ID=$($run.id)" >> $env:GITHUB_ENV
+          "REFLEXCORE_RUNTIME_RUN_ATTEMPT=$($run.run_attempt)" >> $env:GITHUB_ENV
+          Write-Host "Verified Windows runtime run $($run.id), attempt $($run.run_attempt) for $env:GITHUB_SHA"
       - name: Keep tracked line endings during public packaging
         shell: pwsh
         run: |
@@ -45,7 +95,7 @@ jobs:
         shell: powershell
         env:
           REFLEXCORE_RUNNER_KIND: ${{ runner.environment }}
-        run: ./packaging/Prepare-WindowsPreview.ps1 -Revision $env:GITHUB_SHA
+        run: ./packaging/Prepare-WindowsPreview.ps1 -Revision $env:GITHUB_SHA -Version $env:REFLEXCORE_SETUP_VERSION
       - name: Retain the checked candidate for independent review
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -53,6 +103,7 @@ jobs:
           path: |
             ${{ runner.temp }}/preview-output/ReflexCore-Setup-win-x64.exe
             ${{ runner.temp }}/preview-output/SHA256SUMS.txt
+            ${{ runner.temp }}/preview-output/qualification.json
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           compression-level: 0

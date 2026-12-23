@@ -25,6 +25,7 @@ namespace ReflexCore.Bridge
     }
     public sealed class HandoffMetrics
     {
+        internal HandoffMetrics Copy(){return (HandoffMetrics)MemberwiseClone();}
         public long? queue_wait_us {get; set;}
         public long? worker_startup_us {get; set;}
         public long check_us {get; set;}
@@ -37,6 +38,7 @@ namespace ReflexCore.Bridge
     }
     public sealed class HandoffSummary
     {
+        internal HandoffSummary Copy(){return (HandoffSummary)MemberwiseClone();}
         public bool ready { get; set; }
         public int present { get; set; }
         public int missing { get; set; }
@@ -83,6 +85,7 @@ namespace ReflexCore.Bridge
         public int verifier_version {get;set;}
         public string outcome {get;set;}
         public long? readback_us {get;set;}
+        internal SkillEvidence Copy(){return (SkillEvidence)MemberwiseClone();}
         internal static bool HasWireTypes(object raw)
         {
             var fields=raw as IDictionary<string,object>;
@@ -169,6 +172,14 @@ namespace ReflexCore.Bridge
     }
     public sealed class TaskReceipt
     {
+        // QueueEntry is a public mutable view. Never lend its canonical receipt to a caller.
+        internal TaskReceipt Copy(){
+            var copy=(TaskReceipt)MemberwiseClone();
+            if(handoff!=null)copy.handoff=handoff.Copy();
+            if(metrics!=null)copy.metrics=metrics.Copy();
+            if(skill!=null)copy.skill=skill.Copy();
+            return copy;
+        }
         public HandoffSummary handoff { get; set; }
         public string goal {get;set;}
         public string editor {get;set;}
@@ -186,11 +197,21 @@ namespace ReflexCore.Bridge
         public string verification { get; set; }
         public string reason { get; set; }
     }
+    // A caller can retry the same exact-ID decision. Contention says nothing about
+    // existence, eligibility or the result, and never authorizes a second submission.
+    internal sealed class QueueDecisionBusyException : Exception { }
     public sealed class QueueStore
     {
         readonly string bridge, history, requests, tasks;
-        readonly Dictionary<string,string> terminalKinds=new Dictionary<string,string>(StringComparer.Ordinal);
-        readonly Dictionary<string,TaskReceipt> terminalReceipts=new Dictionary<string,TaskReceipt>(StringComparer.Ordinal);
+        sealed class TerminalProjection
+        {
+            public string State;
+            public DateTime Written;
+            public long Length;
+            public QueueEntry Entry;
+        }
+        readonly Dictionary<string,TerminalProjection> terminals=new Dictionary<string,TerminalProjection>(StringComparer.Ordinal);
+        readonly object projectionGate=new object();
         static readonly Regex IdPattern=new Regex(@"\A[0-9]{17}-[0-9a-f]{32}\z");
         const int HistoryLimit=100;
         public QueueStore(string project)
@@ -453,13 +474,13 @@ namespace ReflexCore.Bridge
 
         internal QueueEntry ExactTask(string id)
         {
-            return ValidId(id)?UnderDecisionLock(id,()=>ExactTaskLocked(id)):null;
+            return ValidId(id)?ReadDecision(id,()=>ExactTaskLocked(id)):null;
         }
 
         internal bool? RequestMcpCancellation(string id)
         {
             if(!ValidId(id))return null;
-            return UnderDecisionLock<bool?>(id,()=>{
+            return ReadDecision<bool?>(id,()=>{
                 var row=ExactTaskLocked(id);
                 if(row==null || (row.Task!="handoff" && row.Task!="composition"))return null;
                 if(Terminal(row.State))return false;
@@ -479,21 +500,25 @@ namespace ReflexCore.Bridge
                     var path=Path.Combine(dir,id+(terminal?"."+state:".job"));
                     string[] lines=ReadExactManifest(path,dir);
                     if(lines==null)continue;
-                    if(found!=null || (lines.Length!=2 && !(terminal && lines.Length==3)) ||
-                        (lines[0]!="RUN" && lines[0]!="REVIEW"))return null;
-                    var receipt=lines.Length==3?ParseReceipt(lines[2],id):null;
-                    if(lines.Length==3 && receipt==null)return null;
-                    found=new QueueEntry{
-                        Id=id,Task=KindOfScript(lines[1]),SubmissionMode=lines[0],
-                        State=state=="running" && Requested(path,"cancel")?"stopping":state,
-                        ApprovalRecorded=state=="pending" && ApprovalRecorded(path,KindOfScript(lines[1])),Receipt=receipt,
-                        Verification=receipt==null?"not_confirmed":receipt.verification,Reason=receipt==null?"":receipt.reason
-                    };
+                    if(found!=null || (found=DecodeManifest(id,state,lines))==null)return null;
+                    if(state=="running" && Requested(path,"cancel"))found.State="stopping";
+                    if(state=="pending")found.ApprovalRecorded=ApprovalRecorded(path,found.Task);
                 }
             }catch(IOException){return null;}
              catch(UnauthorizedAccessException){return null;}
              catch(DecoderFallbackException){return null;}
             return found;
+        }
+
+        static QueueEntry DecodeManifest(string id,string state,string[] lines)
+        {
+            if(lines==null || (lines.Length!=2 && !(Terminal(state) && lines.Length==3)) ||
+                (lines[0]!="RUN" && lines[0]!="REVIEW"))return null;
+            var receipt=lines.Length==3?ParseReceipt(lines[2],id):null;
+            if(lines.Length==3 && receipt==null)return null;
+            return new QueueEntry{Id=id,State=state,Task=KindOfScript(lines[1]),SubmissionMode=lines[0],
+                Receipt=receipt,Verification=receipt==null?"not_confirmed":receipt.verification,
+                Reason=receipt==null?"":receipt.reason};
         }
 
         string[] ReadExactManifest(string path,string dir)
@@ -525,9 +550,20 @@ namespace ReflexCore.Bridge
         // against publication of the terminal job, including when the worker just exited.
         static T UnderDecisionLock<T>(string id,Func<T> operation)
         {
+            T value;
+            return TryDecision(id,operation,out value)?value:default(T);
+        }
+        static T ReadDecision<T>(string id,Func<T> operation)
+        {
+            T value;
+            if(!TryDecision(id,operation,out value))throw new QueueDecisionBusyException();
+            return value;
+        }
+        static bool TryDecision<T>(string id,Func<T> operation,out T value)
+        {
             using(var mutex=new Mutex(false,@"Local\ReflexCoreQueueDecision-"+id)){
-                try { if(!mutex.WaitOne(50))return default(T); } catch(AbandonedMutexException) { }
-                try { return operation(); } finally { mutex.ReleaseMutex(); }
+                try { if(!mutex.WaitOne(50)){value=default(T);return false;} } catch(AbandonedMutexException) { }
+                try { value=operation();return true; } finally { mutex.ReleaseMutex(); }
             }
         }
         bool RequestLocked(string id,string command,string marker)
@@ -702,6 +738,7 @@ namespace ReflexCore.Bridge
             foreach(var file in RecentTerminals(dest).Skip(HistoryLimit)){
                 file.Delete();
                 string retired=IdOf(file.Name);
+                lock(projectionGate)terminals.Remove(retired);
                 DeleteMarker(ResultLink(retired));
                 DeleteInterruptionEvidence(retired);
             }
@@ -993,12 +1030,40 @@ namespace ReflexCore.Bridge
             var path=Path.Combine(history,id+"."+state);
             if(!File.Exists(path))return false;
             File.Delete(path);
-            terminalKinds.Remove(id);
+            lock(projectionGate)terminals.Remove(id);
             DeleteMarker(ResultLink(id));
             DeleteInterruptionEvidence(id);
             return true;
         }
+        QueueEntry TerminalRow(FileInfo file,string id,string state)
+        {
+            // Terminal manifests are published by move, never edited by the queue.
+            // Revalidate the directory entry on each projection. This is a display
+            // cache only: exact reads and approval decisions never consult it.
+            TerminalProjection item;
+            try{
+                if((file.Attributes&FileAttributes.ReparsePoint)==0 && file.Length<=2048){
+                    if(!terminals.TryGetValue(id,out item) || item.State!=state ||
+                        item.Written!=file.LastWriteTimeUtc || item.Length!=file.Length){
+                        var row=DecodeManifest(id,state,ReadExactManifest(file.FullName,history));
+                        item=row==null?null:new TerminalProjection{State=state,Written=file.LastWriteTimeUtc,Length=file.Length,Entry=row};
+                    }
+                    if(item!=null){
+                        terminals[id]=item;
+                        var row=item.Entry;
+                        return new QueueEntry{Id=id,State=state,Task=row.Task,SubmissionMode=row.SubmissionMode,
+                            Verification=row.Verification,Reason=row.Reason,Receipt=row.Receipt==null?null:row.Receipt.Copy()};
+                    }
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+            terminals.Remove(id); // retry transient failures on the next projection
+            return new QueueEntry{Id=id,State=state,Task="local",Verification="not_confirmed",Reason=""};
+        }
         public List<QueueEntry> Snapshot()
+        {
+            lock(projectionGate)return SnapshotLocked();
+        }
+        List<QueueEntry> SnapshotLocked()
         {
             var result=new List<QueueEntry>();
             var seen=new HashSet<string>(StringComparer.Ordinal);
@@ -1006,45 +1071,36 @@ namespace ReflexCore.Bridge
             foreach(string state in new[]{"running","pending","history"}){
                 bool ended=state=="history";
                 string dir=ended?history:Path.Combine(bridge,state);
-                var paths=ended?RecentTerminals().Select(f=>f.FullName):
-                    Files(dir,"*.job").OrderBy(x=>x,StringComparer.Ordinal);
+                var files=ended?RecentTerminals():
+                    Files(dir,"*.job").OrderBy(x=>x,StringComparer.Ordinal).Select(path=>new FileInfo(path));
                 int shown=0;
-                foreach(string path in paths){
-                    string id=IdOf(path);
+                foreach(var file in files){
+                    string path=file.FullName,id=IdOf(path);
                     if(!ValidId(id))continue;
                     string label=ended?Path.GetExtension(path).TrimStart('.'):state;
                     if((ended && !Terminal(label)) || !seen.Add(id))continue;
-                    string kind;
-                    string mode=null;
-                    if(!ended || !terminalKinds.TryGetValue(id,out kind))kind=ReadKind(path,out mode);
-                    if(ended){retained.Add(id);terminalKinds[id]=kind;}
+                    if(ended){
+                        retained.Add(id);
+                        result.Add(TerminalRow(file,id,label));
+                        if(++shown==HistoryLimit)break;
+                        continue;
+                    }
+                    string mode,kind=ReadKind(path,out mode);
                     if(label=="running" && Requested(path,"cancel"))label="stopping";
-                    TaskReceipt receipt=null;
-                    if(ended && !terminalReceipts.TryGetValue(id,out receipt))try {
-                        if(new FileInfo(path).Length<=2048){
-                            var lines=File.ReadAllLines(path);
-                            if(lines.Length==3)receipt=ParseReceipt(lines[2],id);
-                        }
-                        terminalReceipts[id]=receipt;
-                    } catch(IOException) { }
                     string progress=null;
-                    if(!ended && kind=="composition" && state=="running")try{
-                        var file=new FileInfo(Path.ChangeExtension(path,"progress"));
-                        if(file.Exists && file.Length<=160 && (file.Attributes&FileAttributes.ReparsePoint)==0){
-                            var fields=File.ReadAllLines(file.FullName);
+                    if(kind=="composition" && state=="running")try{
+                        var progressFile=new FileInfo(Path.ChangeExtension(path,"progress"));
+                        if(progressFile.Exists && progressFile.Length<=160 && (progressFile.Attributes&FileAttributes.ReparsePoint)==0){
+                            var fields=File.ReadAllLines(progressFile.FullName);
                             if(fields.Length==3 && Regex.IsMatch(fields[1],@"\A[1-6]\z") && new[]{"editor.create_document","artifact.verify_saved_text","artifact.derive_text","artifact.verify_derived"}.Contains(fields[2]))progress="Step "+fields[1]+" · "+fields[2];
                         }
                     }catch(IOException){}
                     result.Add(new QueueEntry{Id=id,Task=kind,State=label,Progress=progress,SubmissionMode=mode,
-                        ApprovalRecorded=label=="pending" && ApprovalRecorded(path,kind),Verification=receipt==null?"not_confirmed":receipt.verification,
-                        Reason=receipt==null?"":receipt.reason,Receipt=receipt});
+                        ApprovalRecorded=label=="pending" && ApprovalRecorded(path,kind),Verification="not_confirmed",Reason=""});
                     if(++shown==100)break;
                 }
             }
-            foreach(string id in terminalKinds.Keys.Where(key=>!retained.Contains(key)).ToArray()){
-                terminalKinds.Remove(id);
-                terminalReceipts.Remove(id);
-            }
+            foreach(string id in terminals.Keys.Where(key=>!retained.Contains(key)).ToArray())terminals.Remove(id);
             return result;
         }
     }

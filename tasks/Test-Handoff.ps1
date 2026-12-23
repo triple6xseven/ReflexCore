@@ -722,11 +722,16 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             try{
                 Require ($lock.WaitOne(1000)) 'Fixture decision lock unavailable'
                 try{
-                    Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).isError) 'MCP read through a contended decision'
-                    Require ((Invoke-Tool 'cancel_task' @{task_id=$exact}).isError -and
-                        !(Test-Path -LiteralPath $marker)) 'MCP wrote a contended cancellation'
+                    foreach($tool in 'get_task_result','cancel_task'){
+                        $busy=Invoke-Tool $tool @{task_id=$exact}
+                        Require ($busy.isError -and $busy._meta.'reflexcore/queue_decision' -ceq 'busy' -and
+                            !$busy.structuredContent -and !(Test-Path -LiteralPath $marker)) 'MCP contention was not a safe, retryable nondecision'
+                    }
                 }finally{$lock.ReleaseMutex()}
             }finally{$lock.Dispose()}
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'pending_approval') 'Same-ID retry did not settle'
+            $missing=Invoke-Tool 'get_task_result' @{task_id=('20260101000000000-'+('e'*32))}
+            Require ($missing.isError -and !$missing._meta) 'Missing task misreported as contention'
             Require ($store.ApproveHandoff($exact,$store.ReviewHandoff($exact))) 'Fixture could not record approval'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'queued') 'Approval status was lost'
             [IO.File]::Copy($pendingPath,$runningPath)

@@ -19,7 +19,7 @@ public static class PacketFixture
         using (var step = EventWaitHandle.OpenExisting(Environment.GetEnvironmentVariable("RV_NEXT")))
         using (var output = new BinaryWriter(Console.OpenStandardOutput()))
         {
-            for (int i = 1; i <= 8 && step.WaitOne(8000); ++i)
+            for (int i = 1; i <= (mode == "idle-storage" ? 9 : 8) && step.WaitOne(8000); ++i)
             {
                 long generation = i, sequence = i, time = Now();
                 int width = 160, height = 96;
@@ -56,6 +56,18 @@ public static class PacketFixture
                 if (i == 3 && mode == "reset") { sequence = 2; generation = 2; }
                 if (delayed && i == 3) { sequence = 2; generation = 1; }
                 if (delayed && i == 4) { status = 7; sequence = generation = 2; time = width = height = 0; }
+                if (mode == "idle-storage")
+                {
+                    generation = 1;
+                    if (i >= 3 && i <= 6)
+                    {
+                        status = 1;
+                        sequence = 2;
+                        time = width = height = 0;
+                    }
+                    if (i == 7) sequence = 3;
+                    if (i == 8) { generation = 2; sequence = 4; width = 32; height = 16; }
+                }
                 if (mode == "idle-ocr")
                 {
                     generation = i <= 3 ? 1 : 2;

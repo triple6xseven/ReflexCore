@@ -326,6 +326,11 @@ def qualify(exe, work):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
+            for operation in ("run-media", "media-status", "resume-media", "recover-png"):
+                control(operation)
+            require(not journal.exists() and not calls,
+                    "An empty wake wrote queue history or fetched an image")
             target = folder / "first.png"
             red = samples["/red.png"]
             with manual(target.name, "red") as child:
@@ -380,7 +385,11 @@ def qualify(exe, work):
                        "queued-green.png": "green", "queued-amber.png": "amber"}
             for name, source in pending.items():
                 control("queue-png", wire(name, source))
-            control("run-media")
+            identity, contents = journal.stat(), journal.read_bytes()
+            for operation in ("run-media", "pause-media", "recover-png", "run-media"):
+                control(operation)
+            require(os.path.samestat(identity, journal.stat()) and journal.read_bytes() == contents,
+                    "An idle worker, repeated pause or clean recovery replaced queue history")
             paused = control("media-status")
             require(paused["paused"] and not paused["active"] and calls == expected,
                     "Paused queue fetched data or lost its state")

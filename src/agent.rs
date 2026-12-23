@@ -8,6 +8,7 @@
 #[path = "agent_memory.rs"]
 pub(crate) mod memory;
 
+mod journal;
 mod planner;
 mod runtime;
 use planner::plan;
@@ -194,10 +195,11 @@ pub fn run(args: &[String]) -> Result<()> {
         return Err("Usage: agent plan <goal.json> | agent run <goal.json> [--execute] | agent demo [--execute] | agent status".into());
     };
     if command == "status" {
-        if args.len() != 1 {
-            return Err("Usage: agent status".into());
-        }
-        return runtime::print_status();
+        return match &args[1..] {
+            [] => journal::print_status(None),
+            [flag, id] if flag == "--run-id" => journal::print_status(Some(id)),
+            _ => Err("Usage: agent status [--run-id <id>]".into()),
+        };
     }
     if command=="compose-claimed" && args.len()==1 {return crate::skill_registry::composition::claimed();}
     if command == "compose-text" { return crate::skill_registry::composition::run(&args[1..]); }
@@ -214,12 +216,12 @@ pub fn run(args: &[String]) -> Result<()> {
         println!("{}", serde_json::to_string(&evidence)?);
         return Ok(());
     }
-    let (goal, execute_flag) = match command {
+    let (goal_path, execute_flag) = match command {
         "demo" => {
             if args.len() > 2 || args.get(1).is_some_and(|x| x != "--execute") {
                 return Err("Usage: agent demo [--execute]".into());
             }
-            (parse(include_str!("../examples/goal_agent_demo.json"))?, args.len() == 2)
+            (None, args.len() == 2)
         }
         "plan" | "run" => {
             if args.len() < 2 || args.len() > 3 || args.get(2).is_some_and(|x| x != "--execute") {
@@ -228,34 +230,52 @@ pub fn run(args: &[String]) -> Result<()> {
             if command == "plan" && args.len() == 3 {
                 return Err("agent plan is read-only; omit --execute".into());
             }
-            (read_goal(Path::new(&args[1]))?, command == "run" && args.len() == 3)
+            (Some(Path::new(&args[1])), command == "run" && args.len() == 3)
         }
         _ => return Err("Unknown agent command".into()),
     };
-    let mode = crate::learning::Mode::configured()?;
-    let mut memory = (if mode.records() || mode.adapts() {
-        memory::Memory::open(&goal, execute_flag && mode.records())
-    } else {
-        Ok(None)
-    }).unwrap_or_else(|_| {
-        eprintln!("[ReflexCore] Skill memory unavailable. Using manifest costs.");
-        None
-    });
-    let mut inputs = crate::flow::Inputs::default();
-    let adjusted = memory.as_ref().filter(|_| mode.adapts()).and_then(|db| {
-        let mut candidate = goal.clone();
-        db.apply(&mut candidate, &mut inputs).map_err(|_| {
-            eprintln!("[ReflexCore] Could not read skill history. Using manifest costs.");
-        }).ok().map(|_| candidate)
-    });
-    let planning_goal = adjusted.as_ref().unwrap_or(&goal);
-    let planned = plan(planning_goal)?;
-    print_plan(planning_goal, &planned);
-    if !execute_flag {
+    // A syntactically valid --execute request has an identity even if no plan
+    // can be produced. Preview and invalid command syntax remain read-only.
+    let attempt = execute_flag.then(crate::task_integrity::run_id);
+    if let Some(id) = &attempt { println!("[ReflexCore] Goal run: {id}"); }
+    let preparation_started = Instant::now();
+    let prepared = (|| -> Result<_> {
+        let goal = match goal_path {
+            Some(path) => read_goal(path)?,
+            None => parse(include_str!("../examples/goal_agent_demo.json"))?,
+        };
+        let mode = crate::learning::Mode::configured()?;
+        let memory = (if mode.records() || mode.adapts() {
+            memory::Memory::open(&goal, execute_flag && mode.records())
+        } else {
+            Ok(None)
+        }).unwrap_or_else(|_| {
+            eprintln!("[ReflexCore] Skill memory unavailable. Using manifest costs.");
+            None
+        });
+        let mut inputs = crate::flow::Inputs::default();
+        let adjusted = memory.as_ref().filter(|_| mode.adapts()).and_then(|db| {
+            let mut candidate = goal.clone();
+            db.apply(&mut candidate, &mut inputs).map_err(|_| {
+                eprintln!("[ReflexCore] Could not read skill history. Using manifest costs.");
+            }).ok().map(|_| candidate)
+        });
+        let planning_goal = adjusted.as_ref().unwrap_or(&goal);
+        let planned = plan(planning_goal)?;
+        print_plan(planning_goal, &planned);
+        Ok((goal, inputs, memory, planned))
+    })();
+    let (goal, mut inputs, mut memory, planned) = match prepared {
+        Ok(value) => value,
+        Err(error) => return match attempt {
+            Some(id) => runtime::reject_unplanned(&id, preparation_started, error),
+            None => Err(error),
+        },
+    };
+    let Some(run_id) = attempt else {
         println!("[ReflexCore] Preview only. Append --execute to run the verified skills.");
         return Ok(());
-    }
-    let run_id = crate::task_integrity::run_id();
+    };
     let started = Instant::now();
     let result = runtime::execute(&goal, &planned, &mut inputs, memory.as_mut(), &run_id);
     let elapsed = started.elapsed().as_millis();

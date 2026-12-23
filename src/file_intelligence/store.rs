@@ -4,9 +4,6 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-const APPLICATION_ID: i64 = 0x52434649;
-const SCHEMA_VERSION: i64 = 1;
-
 fn resolve_path(create: bool) -> Result<Option<PathBuf>> {
     let local = PathBuf::from(
         std::env::var_os("LOCALAPPDATA").ok_or("Local application data unavailable")?,
@@ -166,27 +163,7 @@ fn open(path: PathBuf, access: Access) -> Result<Index> {
     db.pragma_update(None, "foreign_keys", true)?;
     db.pragma_update(None, "cache_size", -8192)?;
     db.pragma_update(None, "temp_store", 1)?;
-    let (id, version) = header(&db)?;
-    if access == Access::Initialize && (id, version) == (0, 0) {
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version == 0 {
-            let objects: i64 =
-                tx.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
-            if objects != 0 {
-                return Err("Unrecognized database. Preserve it for recovery.".into());
-            }
-            tx.pragma_update(None, "auto_vacuum", 2)?;
-            tx.execute_batch(SCHEMA)?;
-            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        tx.commit()?;
-    }
-    let (id, version) = header(&db)?;
-    if (id, version) != (APPLICATION_ID, SCHEMA_VERSION) {
-        return Err("Unsupported file-index schema. Preserve it for recovery.".into());
-    }
+    super::schema::admit(&mut db, access == Access::Initialize)?;
     Ok(Index {
         db,
         root,
@@ -194,14 +171,6 @@ fn open(path: PathBuf, access: Access) -> Result<Index> {
         _database: pin,
         _directory: parent,
     })
-}
-
-fn header(db: &Connection) -> Result<(i64, i64)> {
-    Ok(db.query_row(
-        "SELECT application_id,user_version FROM pragma_application_id(),pragma_user_version()",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?)
 }
 
 pub(super) fn enable_writer(db: &Connection) -> Result<()> {
@@ -249,10 +218,14 @@ pub(super) fn prepare_scope_maintenance(db: &Connection) -> Result<()> {
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     if legacy_name {
-        db.execute_batch("DROP INDEX entry_name; CREATE INDEX entry_name ON entry(scope,name_key)")?;
+        db.execute_batch(
+            "DROP INDEX entry_name; CREATE INDEX entry_name ON entry(scope,name_key)",
+        )?;
     }
     if legacy_size {
-        db.execute_batch("DROP INDEX entry_size; CREATE INDEX entry_size ON entry(scope,size DESC)")?;
+        db.execute_batch(
+            "DROP INDEX entry_size; CREATE INDEX entry_size ON entry(scope,size DESC)",
+        )?;
     }
     db.execute_batch("CREATE INDEX IF NOT EXISTS entry_directory_parent ON entry(parent)")?;
     Ok(())
@@ -278,35 +251,10 @@ fn size(path: &Path) -> u64 {
         .sum()
 }
 
-const SCHEMA: &str = "
-CREATE TABLE scope(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, root TEXT NOT NULL UNIQUE,
-  root_volume TEXT, root_file TEXT, generation INTEGER NOT NULL,
-  files INTEGER NOT NULL, dirs INTEGER NOT NULL, skipped INTEGER NOT NULL,
-  coverage TEXT NOT NULL CHECK(coverage IN ('complete','partial')),
-  scanned_ms INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL,
-  logical INTEGER NOT NULL, previous_logical INTEGER
-);
-CREATE TABLE directory(
-  id INTEGER PRIMARY KEY, scope INTEGER NOT NULL REFERENCES scope(id) ON DELETE CASCADE,
-  relative TEXT NOT NULL, path_key TEXT NOT NULL,
-  logical INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX directory_scope ON directory(scope);
-CREATE TABLE entry(
-  id INTEGER PRIMARY KEY, scope INTEGER NOT NULL REFERENCES scope(id) ON DELETE CASCADE,
-  parent INTEGER NOT NULL REFERENCES directory(id) ON DELETE CASCADE,
-  name TEXT NOT NULL, name_key TEXT NOT NULL, extension TEXT NOT NULL,
-  is_directory INTEGER NOT NULL, size INTEGER, created INTEGER, modified INTEGER,
-  attributes INTEGER NOT NULL, file_id TEXT
-);
-CREATE INDEX entry_name ON entry(scope, name_key);
-CREATE INDEX entry_size ON entry(scope, size DESC);
-";
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::file_intelligence::schema::SCHEMA;
 
     #[test]
     fn preview_cancellation_interrupts_count_and_releases_snapshot() -> Result<()> {
@@ -364,21 +312,20 @@ mod tests {
         )?;
         prepare_scope_maintenance(&db)?;
         let mut progress = 0;
-        let interrupted =
-            interruptible(
-                &mut db,
-                move || {
-                    progress += 1;
-                    progress >= 5
-                },
-                |db| {
-                    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                    tx.execute("UPDATE scope SET generation=99 WHERE id=2", [])?;
-                    tx.execute("DELETE FROM scope WHERE id=1", [])?;
-                    tx.commit()?;
-                    Ok(())
-                },
-            );
+        let interrupted = interruptible(
+            &mut db,
+            move || {
+                progress += 1;
+                progress >= 5
+            },
+            |db| {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                tx.execute("UPDATE scope SET generation=99 WHERE id=2", [])?;
+                tx.execute("DELETE FROM scope WHERE id=1", [])?;
+                tx.commit()?;
+                Ok(())
+            },
+        );
         assert!(matches!(
             interrupted.err().and_then(|error| error.downcast::<rusqlite::Error>().ok()).as_deref(),
             Some(rusqlite::Error::SqliteFailure(error, _))

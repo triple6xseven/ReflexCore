@@ -99,6 +99,13 @@ This command reuses the saved metadata index and needs no new index or model.
 
 Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.
 
+The SQLite and FIDX search backends share one [request definition](../src/file_intelligence/search_contract.rs) and a normalized filter plan for paging, bounded ranges, file kind, sort order and folded keys. Empty name or path means no filter; an explicit empty extension still selects extensionless entries. An unknown sort or kind cannot reach either executor. A one-shot SQLite query may omit the generation; a streaming preview must identify both its query and its snapshot generation. The stores, query plans, and result publication remain separate.
+The experimental FIDX CLI also supports reading a known retained generation
+with `serve-pinned`. It validates the managed binding and file independently
+of directory-wide head discovery, and never reports that a requested generation
+is the latest. This does not switch the installed backend or change retention.
+
+
 Studio can show ordered results while the exact count is running. **Counting matches…** indicates that the current rows are available and the total is pending. A superseded search is cancelled. If counting fails after a page is shown, those cached rows remain visible and next-page navigation waits for a verified total.
 
 Studio starts a local search process on demand and reuses it across completed queries. Each request opens and validates the index and releases its read snapshot before the next request. The process retires after inactivity. Cancellation or an interrupted response retires the affected process, and the next search starts a fresh one. Watchers, refreshes and the one-shot command-line interface keep their existing lifecycle.
@@ -175,6 +182,15 @@ The runtime applies the current user's filesystem permissions and avoids followi
 The index reports logical size per visible path, including accessible hard-link aliases. Volume capacity comes from a separate live Windows disk-space query. Physical allocation is unavailable in this version. Indexed sizes do not determine deletability or recoverable space. Growth compares two complete snapshots of the same identified scope and is unknown if that comparison is unavailable. Unsupported or corrupt databases fail closed and remain in place for recovery. The private index assumes the profile is protected from concurrent modification by other software. Scope removal removes active metadata without promising secure erasure of old database pages.
 
 No models, network service, privileged volume access or external MCP tools participate in the metadata workspace. The Skill Library registers scoped search, metadata inspection and storage summary. The development Agent workflow combines the same native search and inspection in an explicitly selected scope. Development acceptance uses generated files to check source preservation, search, storage readback, cancellation and restart.
+
+Opening an existing store never initializes it. The selected-scan initializer
+rechecks the application ID, format version and absence of schema objects under
+its write lock; a competing owner is not overwritten. Listing scopes reads the
+optional monitor modes in one bounded join rather than probing separately per
+scope. Starting Live Index builds its three helper indexes in one cancellable
+transaction, after checking the selected root binding and current permission
+again. A failed or interrupted build does not leave a partial set of indexes.
+Stopping a watcher also interrupts SQLite work inside batch reconciliation.
 
 The Studio worker publishes its first ordered page and computes the exact count in one SQLite read transaction. Both responses carry the request ID, scope, generation and page bounds. The legacy synchronous search operation and the registered snapshot skill keep their existing response contract. Closing the Studio request pipe interrupts either query phase. The worker limits native preview searches to 12 seconds and releases the snapshot on cancellation or delivery failure.
 
