@@ -56,6 +56,16 @@ public static class PacketFixture
                 if (i == 3 && mode == "reset") { sequence = 2; generation = 2; }
                 if (delayed && i == 3) { sequence = 2; generation = 1; }
                 if (delayed && i == 4) { status = 7; sequence = generation = 2; time = width = height = 0; }
+                if (mode == "idle-ocr")
+                {
+                    generation = i <= 3 ? 1 : 2;
+                    if (i == 3 || i == 4)
+                    {
+                        status = i == 3 ? 1u : 7u;
+                        sequence = 2;
+                        time = width = height = 0;
+                    }
+                }
                 output.Write(magic); output.Write(status);
                 output.Write(width); output.Write(height);
                 output.Write(generation); output.Write(sequence); output.Write(time);

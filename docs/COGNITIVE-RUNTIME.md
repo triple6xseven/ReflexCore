@@ -209,7 +209,7 @@ Verified derived UTF-8 snapshots can feed a further transform in the same proces
 
 [One planner](../src/agent/planner.rs) chooses skill slots for Goal, Flow, the registry and World State. A lower total cost wins, then fewer steps. State names and skill IDs break the remaining ties. The planner borrows the graph and has no execution authority.
 
-[Goal execution](../src/agent/runtime.rs) pins every selected Flow before the first action. It publishes only complete, synced event records by handle without replacing a previous result. `agent status` ignores pending records. After a crash the latest event can still say `running`. Check the [queue receipt](QUEUE.md#ownership-and-recovery) before resubmitting. Loss of a claim or an unreadable cancellation marker stops later actions. An in-flight effect can remain unknown.
+[Goal execution](../src/agent/runtime.rs) pins every selected Flow before the first action. It publishes only complete, synced event records by handle without replacing a previous result. `agent status` ignores pending records. A Flow preflight refusal or cancellation records a terminal event with the new Goal run ID and zero completed skills. After a crash the latest event can still say `running`. Check the [queue receipt](QUEUE.md#ownership-and-recovery) before resubmitting. Loss of a claim or an unreadable cancellation marker stops later actions. An in-flight effect can remain unknown.
 
 ## Phase C approved composition checkpoint
 

@@ -55,6 +55,12 @@ The runtime qualifies the native fixture through matching and deliberately misma
 
 SDK slots use one optional bounded table in the existing admission SQLite database. The Phase D slot and Phase E database stay in place. The first SDK terminal decision adds the table and record in the same SQLite transaction. A subsequent write recovers an interrupted journal. Runtime effect memory uses the existing Phase E pending-to-terminal protocol and shared write lock. The namespace includes the SDK skill, resolved package and dependencies, SDK effect implementation, native binding and verifier, and the known Windows environment. Missing, unknown and incompatible effects stay outside verified match counts.
 
+New runtime fingerprints ignore unrelated native catalog changes. SDK
+reuse still checks the exact resolved bundle, dependencies, native
+contract and effect implementation. Older approvals keep their original
+fingerprint comparison; they are not converted. A stale record requires
+revocation and fresh review.
+
 Keep a closed, consistent DB backup before intentionally downgrading. Older binaries refuse the extended admission schema. Use an isolated root or archive the backed-up admission DB and explicitly remove only `sdk_admission_v1` in a SQLite transaction before reopening that root with an older build. Keep the Phase D table and database pragmas intact. The rollback discards live SDK decisions from the downgraded registry and leaves the Phase E observations as historical data. When upgrading again, start new SDK approvals rather than restoring an older snapshot over later revocations. Local administrators or processes with equivalent file and binary access are outside this trust boundary.
 
 MCP and queue submission have no SDK acquisition or execution action. The SDK has no downloaded dependency resolver or external binary loading. Manifests cannot request shell commands or scripts. Native operations and profiles must be qualified individually before the SDK can reference them.

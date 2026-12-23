@@ -36,7 +36,7 @@ fn proposal(prior: Option<String>) -> Pending {
         candidate_sha256: "b".repeat(64),
         contract_sha256: fingerprint(&contract).unwrap(),
         contract,
-        runtime_compatibility: compatible_runtime(),
+        runtime_compatibility: compatible_runtime().unwrap(),
         qualification_run: ids.run,
         matching: Trial {
             id: ids.matching,
@@ -122,6 +122,51 @@ fn admission_is_single_slot_and_reopens_after_both_decisions_and_revocation() {
     assert!(active(&store).is_err());
     drop(store);
     assert_eq!(status(&path).unwrap()["state"], "revoked");
+}
+
+#[test]
+fn scoped_runtime_fingerprint_binds_effect_contract_not_catalog_text() {
+    let (skill, binding) = current_binding().unwrap();
+    let native = contract(skill, binding);
+    let current = owned_saved_text_fingerprint(&native).unwrap();
+    assert_eq!(current, compatible_runtime().unwrap());
+    assert!(runtime_matches(&current, &native).unwrap());
+
+    // A v1 record from a different catalog still goes stale: it cannot
+    // adopt the new fingerprint just because the selected contract matches.
+    let old_catalog = [
+        include_bytes!("../../skill_registry.rs").as_slice(),
+        b"// unrelated catalog edit",
+    ]
+    .concat();
+    let legacy_other = runtime_fingerprint(LEGACY_COMPATIBILITY, &old_catalog);
+    assert_ne!(legacy_other, legacy_runtime_fingerprint());
+    assert!(!runtime_matches(&legacy_other, &native).unwrap());
+
+    let mut changed = native.clone();
+    changed["verifier_version"] = 2.into();
+    assert!(!runtime_matches(&current, &changed).unwrap());
+    changed = native.clone();
+    changed["binding"]["adapter_version"] = 2.into();
+    assert!(!runtime_matches(&current, &changed).unwrap());
+}
+
+#[test]
+fn exact_legacy_admission_remains_readable_without_upgrading_its_approval() {
+    let scratch = Scratch::new();
+    let path = scratch.path();
+    let mut store = write_store(&path).unwrap();
+    let mut pending = proposal(None);
+    pending.proposal.runtime_compatibility = legacy_runtime_fingerprint();
+    pending.seal = fingerprint(&pending.proposal).unwrap();
+    let answer = approve(&pending);
+    assert_eq!(store.decide(pending, &answer).unwrap().0, State::Admitted);
+    let (raw, entry) = active(&store).unwrap();
+    assert!(entry.current().unwrap());
+
+    // Inspection does not reseal or rewrite the stored terminal decision.
+    assert_eq!(status(&path).unwrap()["state"], "admitted");
+    assert_eq!(active(&store).unwrap().0, raw);
 }
 
 #[test]

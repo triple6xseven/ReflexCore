@@ -65,14 +65,6 @@ pub(super) fn execute(
     run_id: &str,
 ) -> Result<()> {
     let started = Instant::now();
-    // Resolve every selected input before the first effect. A late refusal cannot
-    // leave the first half of a plan applied.
-    let flows = inputs.prepare(planned.iter().map(|&i| goal.skills[i].flow.as_str()))?;
-    if let Some(guard) = &goal.guard {
-        for input in &flows {
-            input.check_window(&guard.window)?;
-        }
-    }
     let total = planned.len();
     let mut event = Event {
         schema: "reflexcore.agent.event.v1",
@@ -92,6 +84,21 @@ pub(super) fn execute(
         event.completed_skills = completed;
         event.elapsed_ms = started.elapsed().as_millis();
         task_integrity::with_evidence(outcome, log_event(&event, number), "Goal event")
+    };
+    // Witness the attempt before preflight. All selected inputs must still be
+    // resolved before any action, even when a later input is refused.
+    let flows = match (|| -> Result<_> {
+        task_integrity::check_cancel()?;
+        let flows = inputs.prepare(planned.iter().map(|&i| goal.skills[i].flow.as_str()))?;
+        if let Some(guard) = &goal.guard {
+            for input in &flows {
+                input.check_window(&guard.window)?;
+            }
+        }
+        Ok(flows)
+    })() {
+        Ok(flows) => flows,
+        Err(error) => return record(1, 0, Err(error)),
     };
     let target = match goal
         .guard
@@ -155,7 +162,7 @@ pub(super) fn execute(
 
     if total == 0 {
         let Some((target, guard)) = guarded else {
-            return Err(Fault::EffectUnknown.into());
+            return record(1, 0, Err(Fault::EffectUnknown.into()));
         };
         let observed = match target.observe(&guard.states[&goal.goal_state]) {
             Ok(true) => Ok(()),

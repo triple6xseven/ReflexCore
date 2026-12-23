@@ -98,6 +98,16 @@ namespace ReflexCore.Vision
             }
         }
 
+        // Rechecking a completed observation cannot change its source or
+        // timestamp. Only another frame in the same client geometry can help.
+        internal bool CanVerifyOnNewer(VisionFrameInfo current, double limit)
+        {
+            return current != null && Capture != null && ReferenceEquals(Capture, current.Capture) &&
+                Sequence < current.Sequence && Captured100ns < current.Captured100ns &&
+                Generation == current.Generation && Width == current.Width && Height == current.Height &&
+                IsFresh(limit) && current.IsFresh(limit);
+        }
+
         internal bool IsFresh(double limit)
         {
             return limit >= 0 && !Double.IsInfinity(limit) && AgeMilliseconds <= limit;
@@ -279,17 +289,26 @@ namespace ReflexCore.Vision
             return Borrow(afterSequence, true, copy);
         }
 
-        private bool Borrow(long afterSequence, bool preview, Action<VisionFrameInfo, byte[]> copy)
+        // A consumer may recheck pixels already on display after an idle
+        // heartbeat. Never expose a newer, unseen or retired frame here.
+        internal bool WithIdlePresentedFrame(VisionFrameInfo displayed, double maximumAge, Action<VisionFrameInfo, byte[]> copy)
+        {
+            return displayed != null && Borrow(0, false, copy, displayed, maximumAge);
+        }
+
+        private bool Borrow(long afterSequence, bool preview, Action<VisionFrameInfo, byte[]> copy,
+            VisionFrameInfo displayed = null, double maximumAge = 2000)
         {
             if (copy == null) throw new ArgumentNullException("copy");
             VisionFrameInfo captured;
             byte[] pixels;
             lock (gate)
             {
-                bool eligible = state == VisionCaptureState.Live ||
-                    (preview && state == VisionCaptureState.NoNewFrame);
+                bool eligible = displayed == null
+                    ? state == VisionCaptureState.Live || (preview && state == VisionCaptureState.NoNewFrame)
+                    : state == VisionCaptureState.NoNewFrame && ReferenceEquals(displayed, info);
                 if (disposed || borrowed >= 0 || info == null || !eligible ||
-                    info.Sequence <= afterSequence || !info.IsFresh(2000))
+                    info.Sequence <= afterSequence || !info.IsFresh(maximumAge))
                     return false;
                 captured = info;
                 borrowed = latest;
@@ -297,7 +316,7 @@ namespace ReflexCore.Vision
             }
             try
             {
-                if (!CanPresent(captured)) return false;
+                if (displayed == null ? !CanPresent(captured) : !IsCurrentFrame(captured, maximumAge)) return false;
                 copy(captured, pixels);
                 return true;
             }

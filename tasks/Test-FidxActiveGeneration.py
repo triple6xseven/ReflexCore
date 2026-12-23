@@ -227,6 +227,59 @@ def bootstrap_destination_reused(workspace, exe):
     return {"retention": retention, "stale_writer": refused, "active_pair_preserved": True}
 
 
+def qualify_scope_directory_limits(workspace, exe):
+    source = workspace.source
+    store = workspace.root / "bounded-fidx-store"
+    initialize(workspace, exe, source, store)
+    original_source = fixture.source_witness(source)
+    marker = store / ".fidx-scope.json"
+    stage = store / ".reflex-fidx-101.fidx-partial"
+    # Model the directory left before the final scope-init rename. This is
+    # a filesystem-state fixture, not a timed kill of scope-init.
+    workspace.move(marker, stage)
+    stamp = direct.signature(stage)
+    missing_active = command(workspace, exe, "active", store, SCOPE, success=False)
+    missing_retain = command(workspace, exe, "retain", store, SCOPE, 0, success=False)
+    command(workspace, exe, "scope-init", source, store, SCOPE, success=False)
+    fixture.require(list(store.iterdir()) == [stage] and direct.signature(stage) == stamp,
+                    "Managed commands changed an uninitialized directory")
+    workspace.move(stage, marker)
+    fixture.require(read_active(workspace, exe, store, None, None)[0]["reason"] == "empty_scope",
+                    "Committed empty scope did not differ from an uninitialized directory")
+
+    for expected in range(4):
+        publish(workspace, exe, store, expected)
+    pair, _ = read_active(workspace, exe, store, 4, 3)
+    fixture.require(len(list(store.iterdir())) == 5, "Expected four generations and the binding")
+    for index in range(5, 64):
+        # Stage-looking files are not proof of ownership and count toward
+        # the same inspection budget as all other directory entries.
+        name = f".reflex-fidx-{200 + index}.fidx-partial" if index % 2 else f"unknown-{index}.bin"
+        workspace.write(store / name, f"owned inert fixture entry {index}".encode())
+    witness = {entry: direct.signature(entry) for entry in store.iterdir()}
+    fixture.require(len(witness) == 64 and read_active(workspace, exe, store, 4, 3)[0] == pair,
+                    "An in-budget directory stopped exposing its committed pair")
+    overflow = store / "owned-overflow.bin"
+    workspace.write(overflow, b"sixty-fifth fixture entry")
+    overflow_stamp = direct.signature(overflow)
+    over_active = command(workspace, exe, "active", store, SCOPE, success=False)
+    over_retain = command(workspace, exe, "retain", store, SCOPE, 4, success=False)
+    fixture.require({entry: direct.signature(entry) for entry in store.iterdir()} ==
+                    {**witness, overflow: overflow_stamp}, "Over-budget refusal changed the directory")
+    workspace.delete(overflow)
+    fixture.require(read_active(workspace, exe, store, 4, 3)[0] == pair,
+                    "Removing only the owned fixture entry did not restore the same pair")
+    retained, _ = command(workspace, exe, "retain", store, SCOPE, 4)
+    witness.pop(generation_path(store, 1))
+    fixture.require(retained["removed"] == [1] and not retained["deferred"]
+                    and {entry: direct.signature(entry) for entry in store.iterdir()} == witness
+                    and read_active(workspace, exe, store, 4, 3)[0] == pair
+                    and fixture.source_witness(source) == original_source,
+                    "In-budget retention changed something other than the oldest generation")
+    return {"missing_active": missing_active, "missing_retain": missing_retain,
+            "over_budget_active": over_active, "over_budget_retain": over_retain, "boundary": [64, 65]}
+
+
 def qualify(workspace, exe):
     source = workspace.source
     store = workspace.root / "owned-fidx-store"
@@ -432,6 +485,7 @@ def qualify(workspace, exe):
                     and read_active(workspace, exe, store, 10, 9)[0] == final,
                     "Copied bindings or files were granted authority over an unrelated directory")
     checks["bootstrap_destination_reused"] = bootstrap_destination_reused(workspace, exe)
+    checks["scope_directory_limits"] = qualify_scope_directory_limits(workspace, exe)
     checks["source_unchanged"] = True
     checks["open_wall_ms"] = {"pair_first": first_open_ms, "pair_restart": restart_ms,
                               "after_lost_receipt": after_loss_ms, "retained_pair": head_open_ms}

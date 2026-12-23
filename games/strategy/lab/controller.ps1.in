@@ -4737,6 +4737,9 @@ function Wait-PrivateOutcome {
  }
  if($battle.lineStop){Emit ('monitor 32 '+$battle.lineStop)}
  elseif($battle.scoreOnly){Emit 'monitor 34'}else{Emit 'monitor'}
+ # From here, a read failure is not a failed choice or deployment.
+ # Check-Stop and Check-Peer still report their own stop/identity codes.
+ $phase.state=39
  $pulse=0;$nextPulse=$battle.clock.ElapsedMilliseconds+4000
  $miss=0;$confirmed=0;$last=-1
  while($battle.clock.ElapsedMilliseconds -lt 227000){

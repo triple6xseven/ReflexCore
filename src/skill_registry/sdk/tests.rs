@@ -142,7 +142,7 @@ fn fixture_proof() -> Qualified {
         candidate_sha256: "a".repeat(64),
         contract_sha256: fingerprint(&contract).unwrap(),
         contract,
-        runtime_compatibility: super::super::compatible_runtime(),
+        runtime_compatibility: super::super::compatible_runtime().unwrap(),
         qualification_run: task_integrity::run_id(),
         matching: trial(Outcome::Verified),
         mismatching: trial(Outcome::MismatchRejected),
@@ -214,6 +214,41 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
         Store::existing(&downgrade.conn).unwrap().unwrap().0,
         snapshot
     );
+}
+
+#[test]
+fn sdk_v1_runtime_compatibility_requires_the_exact_legacy_fingerprint() {
+    let scratch = Scratch::new();
+    let mut store = write_store(&scratch.path()).unwrap();
+    let packages = parse(EXAMPLES).unwrap();
+    let original = &packages[PREVIEW];
+    let mut pending = pending(original, None);
+    let legacy = runtime_key_for(super::super::legacy_runtime_fingerprint()).unwrap();
+    assert_ne!(pending.proposal.runtime_compatibility, legacy);
+    pending.proposal.runtime_compatibility = legacy;
+    pending.seal = fingerprint(&pending.proposal).unwrap();
+    let approve = format!("approve {}", pending.seal);
+    assert_eq!(store.decide(pending, &approve).unwrap().0, State::Admitted);
+    let (raw, mut entry) = Store::existing_for(&store.conn, &original.key())
+        .unwrap()
+        .unwrap();
+    assert_eq!(state(&entry, Some(original)).unwrap(), State::Admitted);
+    assert_eq!(
+        Store::existing_for(&store.conn, &original.key())
+            .unwrap()
+            .unwrap()
+            .0,
+        raw
+    );
+
+    // Registry edits do not skip the SDK's exact resolved contract check.
+    let mut changed = original.clone();
+    changed.package.version += 1;
+    assert_eq!(state(&entry, Some(&changed)).unwrap(), State::Incompatible);
+
+    entry.proposal.runtime_compatibility = runtime_key_for("0".repeat(64)).unwrap();
+    entry.proposal_fingerprint = fingerprint(&entry.proposal).unwrap();
+    assert_eq!(state(&entry, Some(original)).unwrap(), State::Stale);
 }
 
 #[test]

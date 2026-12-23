@@ -1124,6 +1124,15 @@ internal sealed class WindowTextReader : IDisposable
     internal byte[] CompletedPixels(VisionFrameInfo current) =>
         HasCompletion && submitted == current ? pixels : null;
 
+    // An idle repaint may only verify a result we already received. Do not
+    // submit another read or allow an idle heartbeat to renew either deadline.
+    internal bool CompleteOnIdleFrame(VisionFrameInfo current)
+    {
+        if (!HasCompletion || !submitted.CanVerifyOnNewer(current, 650)) return false;
+        Finish();
+        return true;
+    }
+
     void Finish()
     {
         if (pending == null || !pending.IsCompleted || stopped) return;

@@ -310,9 +310,12 @@ internal static class GameXProfile
 
 internal enum GameXAction { Check, Find, Open, Again, Plan, Play, Random, Here, Goblins }
 
+internal enum VillageOutcome { None, FinalUnavailable, FinalConfirmed }
+
 internal sealed class GameXUpdate
 {
     internal string Kind, Text, Profile;
+    internal VillageOutcome VillageResult;
     internal int[] Numbers;
     internal VillageContract.Area Zone;
     internal int[][] Map;

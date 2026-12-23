@@ -34,9 +34,11 @@ pub(super) fn fingerprint(value: &impl Serialize) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
 }
 
-fn compatible_runtime() -> String {
+const LEGACY_COMPATIBILITY: &[u8] = b"reflexcore.admission.compatibility.v1";
+const OWNED_SAVED_TEXT_COMPATIBILITY: &[u8] = b"reflexcore.admission.compatibility.v2";
+
+fn runtime_fingerprint(domain: &[u8], registry_contract: &[u8]) -> String {
     // Bind to the source that implements the effect and verifies ownership.
-    // An unrelated application or documentation update does not stale the slot.
     // The additive observation module does not participate in skill effects.
     let flow = normalize_lines(include_bytes!("../flow.rs"));
     let flow = flow
@@ -45,10 +47,10 @@ fn compatible_runtime() -> String {
     let mut hash = Sha256::new();
     for input in [
         env!("CARGO_PKG_VERSION").as_bytes(),
-        b"reflexcore.admission.compatibility.v1",
+        domain,
         include_bytes!("discovery.rs").as_slice(),
         include_bytes!("saved_text.rs").as_slice(),
-        include_bytes!("../skill_registry.rs").as_slice(),
+        registry_contract,
         flow,
         include_bytes!("../local_files.rs").as_slice(),
         include_bytes!("../observer.rs").as_slice(),
@@ -63,6 +65,32 @@ fn compatible_runtime() -> String {
         hash.update(normalized);
     }
     format!("{:x}", hash.finalize())
+}
+
+fn legacy_runtime_fingerprint() -> String {
+    runtime_fingerprint(LEGACY_COMPATIBILITY, include_bytes!("../skill_registry.rs"))
+}
+
+fn owned_saved_text_fingerprint(contract: &Value) -> Result<String> {
+    Ok(runtime_fingerprint(
+        OWNED_SAVED_TEXT_COMPATIBILITY,
+        &serde_json::to_vec(contract)?,
+    ))
+}
+
+fn compatible_runtime() -> Result<String> {
+    let (skill, binding) = current_binding()?;
+    // The registry supplies an exact typed binding, not any executable code
+    // for the effect. Hash that contract (ports, capabilities, verifier and
+    // adapter) instead of unrelated catalog entries.
+    owned_saved_text_fingerprint(&contract(skill, binding))
+}
+
+fn runtime_matches(saved: &str, native_contract: &Value) -> Result<bool> {
+    // Do not convert an old approval to v2. A v1 record stays valid only for
+    // the same v1 fingerprint the previous runtime would have required.
+    Ok(saved == owned_saved_text_fingerprint(native_contract)?
+        || saved == legacy_runtime_fingerprint())
 }
 
 pub(crate) fn normalize_lines(bytes: &[u8]) -> Vec<u8> {
@@ -198,8 +226,8 @@ impl Validated<'_> {
             binding_id: SLOT.into(),
             candidate_sha256: proof.candidate_sha256,
             contract_sha256: fingerprint(&contract)?,
+            runtime_compatibility: owned_saved_text_fingerprint(&contract)?,
             contract,
-            runtime_compatibility: compatible_runtime(),
             qualification_run: ids.run.clone(),
             matching: Trial {
                 id: ids.matching.clone(),
@@ -293,12 +321,13 @@ impl Entry {
 
     fn current(&self) -> Result<bool> {
         if self.proposal.binding_id != SLOT {
-            return Ok(self.proposal.runtime_compatibility == sdk::runtime_key()?
+            return Ok(sdk::runtime_matches(&self.proposal.runtime_compatibility)?
                 && sdk::Resolved::is_current(&self.proposal.contract)?);
         }
         let (skill, binding) = current_binding()?;
-        Ok(self.proposal.contract == contract(skill, binding)
-            && self.proposal.runtime_compatibility == compatible_runtime())
+        let native_contract = contract(skill, binding);
+        Ok(self.proposal.contract == native_contract
+            && runtime_matches(&self.proposal.runtime_compatibility, &native_contract)?)
     }
 }
 
@@ -584,11 +613,12 @@ fn status(path: &Path) -> Result<Value> {
         return Ok(json!({"binding_id":SLOT,"state":State::Vacant}));
     };
     let (skill, binding) = current_binding()?;
+    let native_contract = contract(skill, binding);
     let state = if entry.state == State::Revoked {
         State::Revoked
-    } else if entry.proposal.contract != contract(skill, binding) {
+    } else if entry.proposal.contract != native_contract {
         State::Incompatible
-    } else if entry.proposal.runtime_compatibility != compatible_runtime() {
+    } else if !runtime_matches(&entry.proposal.runtime_compatibility, &native_contract)? {
         State::Stale
     } else {
         entry.state

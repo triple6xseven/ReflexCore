@@ -329,8 +329,16 @@ fn read(path: &str) -> Result<(File, BTreeMap<String, Resolved>)> {
     Ok((handle, parse(&bytes)?))
 }
 
-pub(super) fn runtime_key() -> Result<String> {
-    fingerprint(&(super::compatible_runtime(), ABI, Resolved::implementation()))
+fn runtime_key_for(native: String) -> Result<String> {
+    fingerprint(&(native, ABI, Resolved::implementation()))
+}
+
+fn runtime_key() -> Result<String> {
+    runtime_key_for(super::compatible_runtime()?)
+}
+
+pub(super) fn runtime_matches(saved: &str) -> Result<bool> {
+    Ok(saved == runtime_key()? || saved == runtime_key_for(super::legacy_runtime_fingerprint())?)
 }
 
 pub(super) fn select_effect<'a>(

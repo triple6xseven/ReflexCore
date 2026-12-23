@@ -124,13 +124,16 @@ deletion candidates. Unknown names and stages are untouched. Admission
 pauses at eight committed generations until retention frees capacity.
 This cap covers committed files; concurrent writers may still allocate stages.
 The directory scan inspects at most 64 total entries, including unrelated
-names. Keep the scope directory private. Checksums bind integrity, and the
-scope token distinguishes managed files from ordinary imports. This
+names and abandoned stages. If the directory is over budget, both `active`
+and `retain` refuse without modifying it; retention cannot clean up the
+entries behind this refusal. Keep the scope directory private. Checksums bind
+integrity, and the scope token distinguishes managed files from ordinary imports. This
 experiment does not authenticate a hostile writer that already has access
 to its private files. It does not repair externally removed generations,
 recover whole-volume power loss, reclaim abandoned stages or alter the
 Studio index. Interruption before the initial scope binding is published can
-leave an uninitialized directory that the managed commands refuse.
+leave an uninitialized directory that the managed commands refuse rather
+than treating it as an empty scope. A new `scope-init` needs a new directory.
 
 ### Notification samples and explicit resume
 

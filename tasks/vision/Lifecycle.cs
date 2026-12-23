@@ -272,6 +272,63 @@ public static class Lifecycle
         }
     }
 
+    static void CheckIdleCorroboration(string root, VisionWindowSource source)
+    {
+        string key = @"Local\ReflexVisionTest_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable("RV_NEXT", key);
+        Environment.SetEnvironmentVariable("RV_TEST", "idle-ocr");
+        const int limit = 650;
+        using (var step = new EventWaitHandle(false, EventResetMode.AutoReset, key))
+        using (var view = new VisionPreview(root, source, 60, 160, limit, Dispatcher.CurrentDispatcher,
+            () => {}, (data, pixels) => {}))
+        {
+            int published = 0;
+            view.Session.FrameReady += () => Interlocked.Increment(ref published);
+            Action<int> send = index =>
+            {
+                step.Set();
+                Wait(() => Volatile.Read(ref published) == index, "OCR corroboration packet " + index);
+            };
+            send(1);
+            Check(view.Present(), "First image must be available to submit for OCR");
+            var first = view.Frame;
+            send(2);
+            Check(view.Present() && view.Frame.Sequence == 2, "Second image must already be on display");
+            var second = view.Frame;
+            Action<VisionFrameInfo, byte[]> unexpected = (f, p) => Check(false, "Unexpected idle borrow");
+            Check(!view.Session.WithIdlePresentedFrame(second, limit, unexpected), "Live path changed");
+
+            send(3);
+            Check(view.Session.State == VisionCaptureState.NoNewFrame, "Missing idle heartbeat");
+            Check(!view.Session.WithLatest(0, unexpected), "Heartbeat entered live-only path");
+            Check(!view.Session.WithIdlePresentedFrame(first, limit, unexpected), "Unshown pixels offered");
+            var other = new VisionFrameInfo(second.Width, second.Height, second.Sequence,
+                second.Generation, second.Captured100ns, new object());
+            Check(!view.Session.WithIdlePresentedFrame(other, limit, unexpected), "Foreign capture accepted");
+
+            int matched = 0;
+            Check(view.Session.WithIdlePresentedFrame(second, limit, (f, pixels) =>
+            {
+                Check(f == second && first.CanVerifyOnNewer(f, limit), "Changed frame identity or deadline");
+                Check(pixels[0] == 2 && pixels[1] == 0, "Corroboration did not use the shown pixels");
+                ++matched;
+            }) && matched == 1, "Fresh idle comparison unavailable");
+            Check(!first.CanVerifyOnNewer(other, limit), "Cross-source comparison");
+            var changed = new VisionFrameInfo(second.Width, second.Height, second.Sequence,
+                second.Generation + 1, second.Captured100ns, second.Capture);
+            var resized = new VisionFrameInfo(second.Width + 1, second.Height, second.Sequence,
+                second.Generation, second.Captured100ns, second.Capture);
+            var stale = new VisionFrameInfo(first.Width, first.Height, first.Sequence,
+                first.Generation, first.Captured100ns - 10000000, first.Capture);
+            Check(!first.CanVerifyOnNewer(changed, limit) && !first.CanVerifyOnNewer(resized, limit) &&
+                !stale.CanVerifyOnNewer(second, limit), "Reset, size change or expiry did not invalidate OCR");
+            Wait(() => !second.IsFresh(limit), "Idle frame deadline");
+            Check(!view.Session.WithIdlePresentedFrame(second, limit, unexpected), "Heartbeat renewed shown frame");
+            send(4);
+            Check(!view.Session.WithIdlePresentedFrame(second, 2000, unexpected), "Reset restored shown frame");
+        }
+    }
+
     static void CheckOraclePacket()
     {
         var frame = new VisionFrameInfo(2, 1, 7, 3, 11);
@@ -330,6 +387,7 @@ public static class Lifecycle
             CheckPreview(root, source);
             CheckDelayedPreview(root, source, false);
             CheckDelayedPreview(root, source, true);
+            CheckIdleCorroboration(root, source);
             Check(!new VisionFrameInfo(160, 96, 1, 1, PacketFixture.Now() + 10000000).IsFresh(2000), "Future date");
             Check(!new VisionFrameInfo(160, 96, 0, 1, PacketFixture.Now()).IsFresh(2000), "Missing sequence");
         }
