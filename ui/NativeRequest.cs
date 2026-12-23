@@ -52,12 +52,14 @@ internal static class NativeRequest
         {
             var output = WorkerReplyText.Drain(child.StandardOutput, route == Route.Replan ? 512 * 1024 : 16384);
             var errors = WorkerReplyText.Drain(child.StandardError, 4096, progress);
-            // A whole scan can exceed the pipe buffer. Never block the UI's
-            // cancellation callback behind a writer to an unresponsive reader.
-            using var registration = route == Route.Replan ? default : token.Register(CloseInput);
+            // Non-model routes, including 16 KiB folder previews, can fill a
+            // pipe before the worker reads. One deadline covers feed and reply;
+            // the UI cancellation callback must not wait behind a stalled write.
+            // Model routes retain their EOF lease and settlement grace.
+            using var registration = model ? token.Register(CloseInput) : default;
             token.ThrowIfCancellationRequested();
             var timer = Stopwatch.StartNew();
-            if (route == Route.Replan)
+            if (!model)
             {
                 var feed = Task.Run(() =>
                 {
@@ -80,7 +82,9 @@ internal static class NativeRequest
             }
             while (!child.WaitForExit(100))
                 if ((!model && token.IsCancellationRequested) || timer.ElapsedMilliseconds >= timeout) return null;
-            if (!Task.WaitAll(new Task[] { output, errors }, 1000) || token.IsCancellationRequested) return null;
+            int drainMs = model ? 1000 : (int)Math.Max(0, Math.Min(1000L, timeout - timer.ElapsedMilliseconds));
+            if (!Task.WaitAll(new Task[] { output, errors }, drainMs) || token.IsCancellationRequested ||
+                (!model && timer.ElapsedMilliseconds >= timeout)) return null;
             if (child.ExitCode != 0 || errors.Result == null)
             {
                 error = errors.Result?.Trim();

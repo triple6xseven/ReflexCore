@@ -6,10 +6,18 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-static class MediaPipeFixture
+static class StudioPipeFixture
 {
-    static int Child()
+    static int Child(string[] args)
     {
+        if (args.Length == 2 && args[0] == "handoff" && args[1] == "--preview-selection")
+        {
+            if (File.Exists("delay-before-read")) Thread.Sleep(6500);
+            string request = Console.ReadLine();
+            if (request == null || request.Length != 16383) return 2;
+            Console.Write("complete");
+            return 0;
+        }
         string mode = Console.ReadLine();
         if (mode == "exact") Console.Out.Write("abcd");
         else if (mode == "large-out" || mode == "large-err" || mode == "rank")
@@ -28,7 +36,7 @@ static class MediaPipeFixture
 
     static int Main(string[] args)
     {
-        if (args.Length != 3 || args[0] != "test") return Child();
+        if (args.Length != 3 || args[0] != "test") return Child(args);
         var library = Assembly.LoadFrom(args[1]);
         var type = library.GetType("ReflexCore.Studio.MediaWorkerTransport", true);
         var method = type.GetMethod("MediaReply", BindingFlags.Static | BindingFlags.NonPublic);
@@ -51,6 +59,13 @@ static class MediaPipeFixture
                 throw new Exception(mode + ": wrong protocol result.");
             Console.WriteLine("PASS " + mode);
         }
+        var folder = library.GetType("ReflexCore.Studio.FolderWorker", true).GetMethod("Request");
+        string json = "\"" + new string('x', 16381) + "\""; // Exactly 16 KiB with newline.
+        object[] request = { root, "handoff --preview-selection", json, CancellationToken.None, null, null };
+        if ((string)folder.Invoke(null, request) != "complete") throw new Exception("Maximum-size preview failed.");
+        File.WriteAllText(Path.Combine(root, "delay-before-read"), "owned");
+        if (folder.Invoke(null, request) != null) throw new Exception("Accepted a preview after the five-second deadline.");
+        Console.WriteLine("PASS maximum-size preview and late-reader refusal");
         return 0;
     }
 }
