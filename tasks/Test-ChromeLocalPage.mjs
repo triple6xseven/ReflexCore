@@ -37,7 +37,7 @@ const originalHost = installed ? await verifyInstalledHost() : null;
 await mkdir(parent, { recursive: true });
 assert.equal(await realpath(parent), parent, "The Chrome test directory was redirected");
 
-const fixture = '<h1 id="overview">Overview</h1><h2 id="restore">Restore procedure<span hidden>Private fixture text</span><textarea>Fixture form value</textarea><select><option>Fixture selected value</option></select><span contenteditable>Editable fixture value</span></h2>' +
+const fixture = '<h1 id="overview">Overview</h1><h2 id="restore">Restore <span style="display:contents"><span id="label-word" style="display:contents">procedure</span></span><span hidden>Private fixture text</span><textarea>Fixture form value</textarea><select><option>Fixture selected value</option></select><span contenteditable>Editable fixture value</span></h2>' +
   '<h2 hidden>Hidden heading</h2><a href="#restore">Recovery link</a><a href="#hidden" hidden>Hidden link</a>';
 const image = (width, height) => "data:image/svg+xml;base64," + Buffer.from(
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="navy"/></svg>`
@@ -171,6 +171,15 @@ try {
   assert.equal(id, expectedId, "Chrome loaded a different extension identity.");
   const popupUrl = "chrome-extension://" + id + "/popup.html";
   const page = await openPage(origin + "/");
+
+  // The text paints despite its wrapper having no layout box. The positive
+  // Studio test below must agree with the heading the user actually sees.
+  assert.ok(await page.evaluate(`(() => {
+    const wrapper = document.querySelector("#label-word");
+    const range = document.createRange();
+    range.selectNodeContents(wrapper);
+    return !wrapper.checkVisibility() && [...range.getClientRects()].some(rect => rect.width > 0 && rect.height > 0);
+  })()`));
 
   // Opening the extension page as a tab cannot grant the toolbar action.
   const unbound = await openPage(popupUrl);

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { pageRequest } from "../browser/chrome/document.js";
 
-function fixture(elementCount, chunks) {
+function fixture(elementCount, chunks, parents = []) {
   const url = "http://127.0.0.1:8123/", window = new EventTarget();
   window.top = window;
   let elementsRead = 0;
@@ -15,8 +15,8 @@ function fixture(elementCount, chunks) {
   };
   const filler = { get tagName() { elementsRead++; return "I"; } };
   const nodes = [heading, ...Array(elementCount - 1).fill(filler)];
-  const text = chunks.map((chunk, index) => ({ parentElement: heading, get nodeValue() {
-    assert.ok(index < 48, "overflow text must not be read"); return chunk;
+  const text = chunks.map((chunk, index) => ({ parentElement: parents[index]?.(heading) ?? heading, get nodeValue() {
+    assert.ok(index < 48, "overflow text must not be read"); assert.notEqual(chunk, null, "excluded text must not be read"); return chunk;
   } }));
   const document = { documentElement: {}, visibilityState: "visible", createTreeWalker(_, mask) {
     const sequence = mask === 1 ? nodes : text;
@@ -25,7 +25,7 @@ function fixture(elementCount, chunks) {
   } };
   const execute = runInNewContext("(" + pageRequest.toString() + ")", {
     window, document, location: new URL(url), NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
-    setTimeout: () => 1, clearTimeout() {}, performance,
+    setTimeout: () => 1, clearTimeout() {}, performance, getComputedStyle: element => element.css,
   });
   const call = operation => execute({ operation, session: "owned", url, heading: 0 });
   const observed = call("observe");
@@ -50,4 +50,31 @@ test("48 whole text nodes fit exactly; extra nodes and clipped text are not exac
   }
   assert.equal(fixture(1, ["a".repeat(100)]).exact, true);
   assert.equal(fixture(1, ["a".repeat(101)]).exact, false);
+});
+
+function wrapped(count, { hidden = false, form = false } = {}) {
+  return heading => {
+    let parent = heading;
+    for (let i = 0; i < count; i++) {
+      parent = { parentElement: parent, checkVisibility: () => false,
+        closest: () => form ? {} : null,
+        css: { display: "contents", visibility: hidden ? "hidden" : "visible", opacity: "1" } };
+    }
+    return parent;
+  };
+}
+
+test("unboxed wrappers keep painted words, never editable or CSS-hidden words", () => {
+  const { observed, exact } = fixture(1, ["Restore ", "procedure", null, null],
+    [null, wrapped(2), wrapped(1, { hidden: true }), wrapped(1, { form: true })]);
+  assert.equal(observed.headings[0], "Restore procedure");
+  assert.equal(exact, true);
+});
+
+test("unresolved wrapper depth cannot certify a partial heading as exact", () => {
+  assert.equal(fixture(1, ["Restore", " procedure"], [null, wrapped(16)]).observed.headings[0], "Restore procedure");
+  const { observed, exact } = fixture(1, ["Restore", null], [null, wrapped(17)]);
+  assert.equal(observed.headings[0], "Restore");
+  assert.equal(observed.exactHeadings, false);
+  assert.equal(exact, false);
 });
