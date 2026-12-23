@@ -222,7 +222,7 @@ $px = New-Object byte[] (960*540*4)
             throw 'Lost main wave, siege or support hero priority'
         }
         if($cutoffAt -eq 70){
-            if($orders.Count -ne 16 -or $battle.sent -ne 37 -or $orders -cnotcontains 'order 16 4 0' -or
+            if($events -cnotcontains 'hand 4 0 32767' -or $orders.Count -ne 16 -or $battle.sent -ne 37 -or $orders -cnotcontains 'order 16 4 0' -or
                 $orders[-1] -cne 'order 15 2 0' -or ($orders -cnotmatch ' 0$') -or
                 ($orders[0..8] -notmatch '^order [1-9] ') -or $events -cnotcontains 'sectors 0 0 1'){
                 throw 'Expected all troops and heroes before the six spells'
@@ -231,6 +231,23 @@ $px = New-Object byte[] (960*540*4)
             throw 'Orders continued after losing the field'
         }
     }
+    # Read the same 15 slots after hero abilities dim their portraits.
+    # A lit troop remains, a spell changes between frames, and the five
+    # earlier bar sightings survive. The check must never touch input.
+    $battle.lit=$true
+    $battle.bars=496
+    $calls.Clear();$events.Clear()
+    function Receive-AssaultFrame($delay){
+        foreach($y in 490..518){
+            foreach($x in 30..49){$px[4*(960*$y+$x)]=255}
+            if($delay -eq 100){foreach($x in 870..889){$px[4*(960*$y+$x)]=255}}
+        }
+        return $true
+    }
+    Read-AssaultHand 4
+    if($calls.Count -or ($events -join ',') -cne 'hand 4 16382 16384'){throw "Unstable hand ($events)"}
+    [Array]::Clear($px,0,$px.Length)
+    function Receive-AssaultFrame($delay){return $calls.Count -lt $cutoffAt}
     # A resumed field with exactly two leftover troops. The retry uses
     # another confirmed entry and never sends an extra hero or spell.
     $again=$dispatch.Replace('[PracticeHud]::CardSignal($report.snapshot,$cell[0],$cell[1])','[int]($stockLeft -gt 0)').
@@ -526,6 +543,18 @@ foreach ($n in 0,1,7,10,16,18,29,30,46,50,78,99) {
     $px[4*(960*80+473)]=1
     if([PracticeHud]::FinalPercent($px,882) -ne -1){throw 'Unequal digit columns were collapsed'}
 }
+# An internal sign column at 485 is copied on the 882-wide capture grid.
+$glyphs[13]=@($glyphs[10][0],$glyphs[10][1])+$glyphs[10][1..11]
+$prefix=$glyphs[6].Count+$glyphs[1].Count+2
+$shift=484-$prefix-480+[int](($prefix+$glyphs[13].Count)/2)
+Draw-Total 61 $shift 13
+# Sample the top of the sign one row lower, duplicating the middle row.
+foreach($y in 81..87){[Array]::Copy($px,4*(960*($y+1)+484),$px,4*(960*$y+484),52)}
+if ([PracticeHud]::FinalPercent($px,882) -ne 61 -or [PracticeHud]::FinalPercent($px) -ne -1 -or
+    [PracticeHud]::FinalPercent($px,900) -ne -1) { throw 'Incorrect internal sign projection' }
+$pos=4*(960*80+485)
+$px[$pos]=$px[$pos] -bxor 1
+if ([PracticeHud]::FinalPercent($px,882) -ne -1) { throw 'Nonidentical internal sign columns' }
 # A faint extra column can shift the sign. Never discard a dense stroke.
 $glyphs[11]=@(0)+$glyphs[10][1..11]+12288
 Draw-Total 18 0 11 162

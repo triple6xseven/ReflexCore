@@ -884,6 +884,9 @@ public sealed partial class StudioWindow
                         case "estimate": case "sectors": case "recovery": case "pocket":
                             plan.Text += "\n" + update.Text;
                             break;
+                        case "hand":
+                            summary.Text = update.Text;
+                            break;
                         case "order":
                             if (v[0] == 18)
                                 plan.Text += v[2] > 0 ? "\nWing spell · Charge used" : "\nWing spell · Cast sent";

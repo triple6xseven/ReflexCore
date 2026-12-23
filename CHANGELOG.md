@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Strategy Games** shows which Experimental cards are still lit or unclear after the last spell. The summary keeps troop and spell stacks, siege and hero health bars, and immediate command responses separate. The final score reader now checks for an exact duplicated column inside the percent sign on narrow captures.
+
 - **Experimental** keeps the wave on the measured or projected boundary. A quick check sends confirmed leftovers before spells. A clipped reinforcement on the wide bar can cast first. Choose Default, Rust only, Force AI model or Rust + forced AI with a compatible private profile. Local CLIP ranks changing regions for the first cast. Live view reports the actual method and any fallback.
 
 - **Strategy Games** adds a session-only Experimental switch for one private field at a time. Estimated entry points and unreadable counts can continue into siege, heroes and spells. Live view separates commands from observed changes. Only final scores inform the next opening. Standard mode can deploy a recognized siege machine after the main wave.

@@ -62,12 +62,25 @@ function New-VillageRequest {
     Assert-Rejection {Send-Receipt $rush 'pocket 0 0 0'}
     Assert-Rejection {Send-Receipt $rush 'order 18 1 1'}
     Assert-Rejection {Send-Receipt $rush 'sectors 2 150 1'}
+    Assert-Rejection {Send-Receipt $rush 'hand 4 32767 0'}
     Send-Receipt $rush 'sectors 0 0 1'|Out-Null
     $siege=Send-Receipt $rush 'order 2 1 0'
     if($event.GetField('Text',$instance).GetValue($siege) -notlike '*Siege*9 sent*5 observed*'){throw 'Estimated dispatch was counted as confirmed'}
     Assert-Rejection {Send-Receipt $rush 'order 2 1 0'}
     Assert-Rejection {Send-Receipt $rush 'order 18 2 1'}
     Send-Receipt $rush 'order 18 1 1'|Out-Null
+    foreach($part in 'hand 3 16384 0','hand 3 0 16384','hand 2 0 0','hand 4 2 2','hand 4 0 -1'){
+        Assert-Rejection {Send-Receipt $rush $part}
+    }
+    # Two distinct card states on a 15-slot bar, with one active troop
+    # and one uncertain spell. The readback cannot change order counts.
+    $hand=Send-Receipt $rush 'hand 4 16381 16384'
+    $detail=$event.GetField('Text',$instance).GetValue($hand)
+    if($detail -notlike '*Troops 3/4*Spells 5/6*Siege 1/1*Heroes 4/4*Still lit*T2*Unclear*S6*10 commands sent*6 immediate*'){
+        throw "Card summary mismatch ($detail)"
+    }
+    Assert-Rejection {Send-Receipt $rush 'hand 4 32767 0'}
+    Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
     Send-Receipt $rush 'monitor'|Out-Null
     Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
     Send-Receipt $rush 'villageScore 3 100'|Out-Null
