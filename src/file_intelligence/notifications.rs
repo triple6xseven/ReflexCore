@@ -19,10 +19,10 @@ use windows::Win32::{
     },
     Storage::FileSystem::{
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_OVERLAPPED,
-        FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_DIR_NAME,
-        FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SECURITY,
-        FILE_NOTIFY_CHANGE_SIZE, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, ReadDirectoryChangesW,
+        FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION,
+        FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+        FILE_NOTIFY_CHANGE_SECURITY, FILE_NOTIFY_CHANGE_SIZE, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, ReadDirectoryChangesW,
     },
     System::{
         IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
@@ -141,6 +141,7 @@ impl Watcher {
                         | FILE_NOTIFY_CHANGE_DIR_NAME
                         | FILE_NOTIFY_CHANGE_ATTRIBUTES
                         | FILE_NOTIFY_CHANGE_SIZE
+                        | FILE_NOTIFY_CHANGE_CREATION
                         | FILE_NOTIFY_CHANGE_LAST_WRITE
                         | FILE_NOTIFY_CHANGE_SECURITY,
                     None,
@@ -292,6 +293,51 @@ mod tests {
         bytes.extend(name);
         bytes.resize(size, 0);
         bytes
+    }
+
+    #[test]
+    fn watches_changes_to_creation_time_without_content_or_write_time_changes() -> io::Result<()> {
+        use std::{fs, os::windows::fs::FileTimesExt, time::SystemTime};
+        use windows::Win32::Storage::FileSystem::{FILE_ACTION_MODIFIED, FILE_WRITE_ATTRIBUTES};
+
+        let nonce = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("reflex-watch-time-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root)?;
+        let name = "fixture.txt";
+        let path = root.join(name);
+        // Close creation before subscribing; the only mutation after arming
+        // changes creation time, not the contents, file name or modification time.
+        drop(File::create_new(&path)?);
+        let sample = (|| -> io::Result<_> {
+            let file = OpenOptions::new()
+                .read(true)
+                .access_mode((FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES).0)
+                .open(&path)?;
+            let before = file.metadata()?;
+            let created = before.created()? - Duration::from_secs(86_400);
+            let mut watcher = Watcher::open(local_files::Directory::local(&root)?)?;
+            file.set_times(fs::FileTimes::new().set_created(created))?;
+            let after = file.metadata()?;
+            drop(file);
+            let batch = watcher.wait(Duration::from_secs(10))?;
+            Ok((created, before, after, batch))
+        })();
+        // Non-recursive cleanup of the two test-created entries only.
+        fs::remove_file(path)?;
+        fs::remove_dir(root)?;
+        let (created, before, after, batch) = sample?;
+        assert_eq!(after.created()?, created);
+        assert_eq!(after.modified()?, before.modified()?);
+        assert_eq!(after.len(), before.len());
+        assert!(
+            matches!(batch, ChangeBatch::Events(events) if events.iter().any(|e|
+            e.action == FILE_ACTION_MODIFIED.0 && e.path == std::path::Path::new(name)))
+        );
+        Ok(())
     }
 
     #[test]
