@@ -1,0 +1,34 @@
+name: Skill transfer portability
+on:
+  push:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/main.rs'
+      - 'src/skill_transfer.rs'
+      - 'src/skill_transfer/**'
+      - 'tests/skill_transfer_cli.rs'
+      - '.github/workflows/skill-transfer-portability.yml'
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/main.rs'
+      - 'src/skill_transfer.rs'
+      - 'src/skill_transfer/**'
+      - 'tests/skill_transfer_cli.rs'
+      - '.github/workflows/skill-transfer-portability.yml'
+permissions:
+  contents: read
+jobs:
+  portable-transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate contracts, fitting, and independent owned fixtures
+        run: cargo test --locked --bin reflexcore skill_transfer
+      - name: Reload source and adapted policy in separate native processes
+        run: cargo test --locked --test skill_transfer_cli

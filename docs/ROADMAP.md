@@ -36,6 +36,10 @@ Version labels below identify engineering milestones. The release page records a
 | 0.9 Continual Learning Engine | Scoped experience retention and isolated candidate fitting and evaluation. | Acquire representative verified outcome records and show improvement on held-out effects before considering activation. [Learning evidence](NEURAL-EVALUATION.md) |
 | 1.0 Unified Cognitive Engine | Existing components provide separate pieces of the proposed loop. | Demonstrate a bounded intent-to-effect workflow with cancellation, recovery after interruption and reuse of compatible verified experience. [Architecture proposal](architecture/REFLEXCORE-1.0.md) |
 
+### Transferable skill research
+
+The [Skill Transfer pilot](SKILL-TRANSFER.md) is a source-only extension of the Universal Skill Runtime and Continual Learning milestones. It separates a versioned semantic contract, an immutable policy capsule, a local environment binding and independent effect evidence. It does not replace the Game X controller, admit third-party operations or activate candidates. The first target is resolution of an uncertain pending effect across two owned fixtures, with a separate observational intake for authorized private Game X attempts. Cross-environment benefit must be demonstrated at equal target training budgets and with source retention before any activation review.
+
 ## Developer QA
 
 Automated regression testing for game studios and Windows software teams is the first commercialization hypothesis. The proposed tool exercises local builds owned or explicitly authorized by the developer. It checks menus, loading, rendered UI and limited level progression, then reports failures with the build identity, test conditions, reproduction steps and an independently verified result. An external visual check can complement engine assertions and accessibility checks when the problem is visible only in the rendered output.

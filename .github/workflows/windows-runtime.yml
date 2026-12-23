@@ -187,6 +187,8 @@ jobs:
       - name: Verify capture ownership, frame freshness and reader recovery
         shell: powershell
         run: ./tasks/Test-ReflexVisionLifecycle.ps1
+      - name: Qualify bounded Game X transfer observation exporter
+        run: dotnet run --project tests/gamex-transfer/GameXTransferFixture.csproj --configuration Release
       - name: Compile and check Studio
         # The visible fixture and its in-flight fault tests need an unlocked desktop.
         shell: powershell

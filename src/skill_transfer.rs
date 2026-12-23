@@ -1,0 +1,151 @@
+//! Additive, fixture-scoped skill transfer interface. No queue admission,
+//! live execution authority, provider calls, or legacy store migrations.
+mod capsule;
+mod contract;
+mod corpus;
+mod evaluation;
+mod fixtures;
+mod gamex;
+mod policy;
+
+use self::{
+    capsule::CapsuleV1,
+    contract::{Contract, Outcome, TransferResult},
+    corpus::CorpusV1,
+    fixtures::{Domain, Split, TeacherPolicy},
+};
+use serde::{Deserialize, Serialize};
+use std::io::{self, Read};
+
+// Corpus limit + encoded capsule + envelope. All inner limits are checked again.
+const FIT_BYTES: usize = 9 * 1024 * 1024;
+const MAX_GENERATED_EPISODES: u16 = 64;
+const MAX_FIXTURE_CASE: u16 = 4095;
+const USAGE: &str = "learning transfer contract | benchmark | fixture-corpus <source|target> <count> | validate-corpus (JSON stdin) | fit (JSON stdin) | inspect-capsule (JSON stdin) | run-fixture <source|target> <train|holdout> <case> (capsule JSON stdin) | inspect-gamex (JSON stdin)";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FitRequest {
+    schema: String,
+    parent: Option<CapsuleV1>,
+    corpus: CorpusV1,
+}
+
+fn bounded_fit(input: impl Read) -> TransferResult<FitRequest> {
+    let mut bytes = Vec::new();
+    input
+        .take(FIT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > FIT_BYTES {
+        return Err("oversized transfer fit request".into());
+    }
+    let request: FitRequest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if request.schema != "reflexcore.transfer.fit.v1" {
+        return Err("unsupported fit request schema".into());
+    }
+    request.corpus.validate()?;
+    if let Some(parent) = &request.parent {
+        parent.validate()?;
+    }
+    Ok(request)
+}
+
+fn domain(value: &str) -> TransferResult<Domain> {
+    match value {
+        "source" => Ok(Domain::Source),
+        "target" => Ok(Domain::Target),
+        _ => Err("unsupported fixture domain".into()),
+    }
+}
+fn split(value: &str) -> TransferResult<Split> {
+    match value {
+        "train" => Ok(Split::Train),
+        "holdout" => Ok(Split::Holdout),
+        _ => Err("unsupported fixture split".into()),
+    }
+}
+fn number(value: &str, max: u16) -> TransferResult<u16> {
+    let n: u16 = value
+        .parse()
+        .map_err(|_| "invalid fixture number".to_owned())?;
+    if n > max {
+        return Err("fixture number exceeds limit".into());
+    }
+    Ok(n)
+}
+
+fn print<T: Serialize>(value: &T) -> crate::Result<()> {
+    println!("{}", serde_json::to_string(value)?);
+    Ok(())
+}
+
+pub(crate) fn run(args: &[String]) -> crate::Result<()> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["contract"] => {
+            let contract = Contract::pending();
+            print(
+                &serde_json::json!({"schema":"reflexcore.transfer.contract-report.v1","contract":contract,"contract_sha256":contract.digest()?,"active_in_core":false}),
+            )
+        }
+        ["benchmark"] => print(&evaluation::benchmark()?),
+        ["fixture-corpus", env, count] => {
+            let count = number(count, MAX_GENERATED_EPISODES)?;
+            if count == 0 {
+                return Err("fixture count must be positive".into());
+            }
+            let env = domain(env)?;
+            let mut episodes = Vec::with_capacity(count as usize);
+            let teacher = TeacherPolicy;
+            for i in 0..count {
+                episodes.push(fixtures::run_episode(env, Split::Train, i, &teacher)?);
+            }
+            print(&CorpusV1::new(episodes)?)
+        }
+        ["validate-corpus"] => {
+            let corpus = CorpusV1::read_json(io::stdin().lock())?;
+            let confirmed = corpus
+                .episodes
+                .iter()
+                .filter(|e| e.terminal == Outcome::Confirmed)
+                .count();
+            let mismatch = corpus
+                .episodes
+                .iter()
+                .filter(|e| e.terminal == Outcome::Mismatch)
+                .count();
+            let interrupted = corpus
+                .episodes
+                .iter()
+                .filter(|e| e.interventions > 0)
+                .count();
+            print(
+                &serde_json::json!({"schema":"reflexcore.transfer.corpus-report.v1","state":"validated_structure","corpus_sha256":corpus.digest()?,"episodes":corpus.episodes.len(),"confirmed":confirmed,"mismatch":mismatch,"other":corpus.episodes.len()-confirmed-mismatch,"with_interventions":interrupted,"live_evidence":false}),
+            )
+        }
+        ["fit"] => {
+            let request = bounded_fit(io::stdin().lock())?;
+            print(&policy::fit(request.parent.as_ref(), &request.corpus)?)
+        }
+        ["inspect-capsule"] => {
+            let capsule = CapsuleV1::read_json(io::stdin().lock())?;
+            let _validated_backend = policy::load(&capsule)?;
+            print(
+                &serde_json::json!({"schema":"reflexcore.transfer.capsule-report.v1","state":"candidate","capsule_sha256":capsule.digest()?,"contract":capsule.contract,"backend":capsule.backend,"backend_version":capsule.backend_version,"parent_sha256":capsule.parent_sha256,"corpus_sha256":capsule.corpus_sha256,"artifact_sha256":capsule.artifact_sha256,"artifact_bytes":capsule.artifact.len(),"active_in_core":false}),
+            )
+        }
+        ["run-fixture", env, mode, case] => {
+            let capsule = CapsuleV1::read_json(io::stdin().lock())?;
+            let policy = policy::load(&capsule)?;
+            print(&fixtures::run_episode(
+                domain(env)?,
+                split(mode)?,
+                number(case, MAX_FIXTURE_CASE)?,
+                &policy,
+            )?)
+        }
+        ["inspect-gamex"] => print(&gamex::inspect(io::stdin().lock())?),
+        _ => Err(USAGE.into()),
+    }
+}
