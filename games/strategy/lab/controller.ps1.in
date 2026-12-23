@@ -554,6 +554,15 @@ public sealed class PracticeHud {
                     best=12;value=small;continue;
                 }
                 int[] d=Digits(px,x,y,right-x+1,h,cut);
+                // On a registered wide selection the rightmost column may
+                // blend into the rail. Only refine a near miss if the full
+                // and inset readings agree on one well separated digit.
+                if(registered && width>=52 && width<=70 && right==b && h>=10 &&
+                   above==0 && below==0 && right-x>=6 && right-x<h &&
+                   d[0]>=1 && d[0]<=9 && d[1]>26 && d[1]<=31 && d[2]>=3){
+                   int[] inner=Digits(px,x,y,right-x,h,cut);
+                   if(inner[0]==d[0] && inner[1]<=26 && inner[1]+3<=d[1] && inner[2]>=6)d=inner;
+                }
                 if(d[0]<1||d[0]>60||d[1]>26||d[2]<2)continue;
                 int cost=d[1]+above*3+below*3+Math.Max(0,4-d[2]);
                 if(cost<best){best=cost;value=d[0];}
@@ -3912,10 +3921,11 @@ function Get-ArmyCard([int]$lane,$selected,[int]$rank) {
     if($v.state -in 3,4){return @{reason=(Get-CardHold $v)}}
     if(!$v.state){
        $reason=Get-CardHold $v
-       # A rising border can briefly expose the painted top of this
-       # portrait. Discard both votes. Never retry a choice or ignore a
-       # live gauge, a persistent fragment or a changed neighbor.
-       $lifting=$selected -and $v.issue -eq 3 -and $i -lt 3 -and
+       # A wide selection can briefly enlarge the face before its rim
+       # settles. Drop the votes, allow two fresh matching frames, never
+       # retry the choice or accept a changed neighbor or a live gauge.
+       $moving=$v.issue -eq 3 -or ($v.issue -eq 2 -and $battle.line -and $battle.stock -eq 8)
+       $lifting=$selected -and $moving -and $i -lt 3 -and
           $v.seq -gt $selected.seq -and $now-$start -le 450
        if(!$lifting -and $v.issue -notin 1,4){break}
        $prior=$null

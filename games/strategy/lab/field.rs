@@ -206,13 +206,17 @@ fn diagram(
 // Measure a white selection stroke independently of the count ink. Adjacent
 // cards and the top of the hotkey strip are outside this search band.
 fn selection(px: &[u8], c: Card) -> usize {
+    let lower = c.bottom.saturating_sub(c.width * 8 / 10).min(507);
+    let upper = c.bottom.saturating_sub(c.width * 16 / 10 + 6).max(423);
+    selection_band(px, c, upper, lower)
+}
+
+fn selection_band(px: &[u8], c: Card, upper: usize, lower: usize) -> usize {
     let n = c.width * 2 / 3;
     if n < 12 || c.x < n / 2 || c.x + n / 2 >= W {
         return 0;
     }
-    let lower = c.bottom.saturating_sub(c.width * 8 / 10).min(507);
-    let upper = c.bottom.saturating_sub(c.width * 16 / 10 + 6).max(423);
-    (upper..lower)
+    (upper..lower.min(H))
         .map(|y| {
             (c.x - n / 2..c.x + n / 2)
                 .filter(|&x| pixel(px, x, y).iter().all(|&b| b > 198))
@@ -699,6 +703,7 @@ impl Survey {
                 if step >= 20 {
                     return Some(self.deck.hero(seq, px, advance, (step - 19) as usize));
                 }
+                self.deck.maintain_bars(px, advance);
                 // Modes 13..19 read the cleanup portrait and the field on
                 // one capture. Step 9 still checks the count after the order.
                 if step >= wing::FINISH {

@@ -325,6 +325,16 @@ foreach ($amount in 1,2) {
         if ([PracticeHud]::CardStock($px,725,534,$width) -ne $amount) { throw "Rounded rail $width x$amount" }
     }
 }
+# A single edge column nearly touches the wide card rail. Neither
+# the clipped digit alone nor the rail can substitute for the multiplier.
+[Array]::Clear($px,0,$px.Length)
+Draw-Ink 79 457 ([int[]](@(1)*45))
+Draw-Ink 73 462 @(65535)
+Draw-Ink 131 462 @(65535)
+Draw-Ink 120 459 @(1539,1795,1911,567,1791,1003,448,1151)
+if ([PracticeHud]::CardStock($px,102,534,57) -ne -1) { throw 'Rail alone supplied multiplier' }
+Draw-Ink 110 460 @(387,455,238,124,56,124,238,455,387)
+if ([PracticeHud]::CardStock($px,102,534,57) -ne 3) { throw 'Lost digit against wide rail' }
 # Project a regular percentage at the lower HUD position. Require the
 # suffix and keep the training counter and live reading independent.
 $glyphs = @{}
@@ -1321,6 +1331,28 @@ try {
                     $drops[16]=@(610,341)
                     try{Test-AirLine $battle.plan 17;throw 'Accepted a detached handoff'}
                     catch{if($_.Exception.Message -cne 'Missing center handoff'){throw}}
+                }
+                # A transient portrait mismatch must not skip the next
+                # hero, carry a stale selection vote or trigger a replay.
+                & {
+                    $battle=@{sealed=$true;armyLane=1;line=$true;stock=8;clock=@{ElapsedMilliseconds=12000}}
+                    function Read-Vanguard {
+                        $report.seq++
+                        $battle.clock.ElapsedMilliseconds+=98
+                        $moving=$report.seq -eq 2 -or $bad
+                        return @{lane=1;seq=$report.seq;at=$battle.clock.ElapsedMilliseconds;x=540
+                          state=if($moving){0}else{2};issue=if($moving){2}else{0}}
+                    }
+                    $selected=@{seq=0;x=540}
+                    foreach($bad in $false,$true){
+                        $report=@{seq=0}
+                        $proof=Get-ArmyCard 1 $selected 1
+                        if($bad){
+                            if($proof.reason -ne 13){throw 'Persistent portrait mismatch accepted'}
+                        }elseif($proof.reason -or $proof.card.seq -ne 4){throw 'Missing two fresh portrait votes'}
+                    }
+                    $report=@{seq=0}
+                    if((Get-ArmyCard 1 $null 1).reason -ne 13 -or $report.seq -ne 1){throw 'Unselected drift'}
                 }
                 # A spent wide line may still read its final score. Losing
                 # the peer, a fresh observation or the field must stop it.

@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **Strategy Games** follows hero health while deploying support troops. On the wide army bar, the controller waits for a moving portrait to settle and checks counts that touch the selection border.
 - **Strategy Games** reads the health bar above wide hero cards and checks the portrait inside its frame. If a hero order loses confirmation after the full line, Studio can keep watching the score with input off when two fresh frames still match the field.
 - **Strategy Games** follows raised hero portraits and reads support counts on the wide army bar. It checks the selection frame against the original slot before sending a deployment.
 - **Random village** separates the multiplier from the number on the third army card. A stray stroke could make eight units look like eighteen and stop the search at My Army (GX-27).
