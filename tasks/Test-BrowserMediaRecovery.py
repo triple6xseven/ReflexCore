@@ -255,6 +255,19 @@ def qualify(exe, work):
                 f"{command} expected {expect}, got {response['status']}: {response.get('reason')}")
         return response
 
+    journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
+
+    def idle_worker():
+        # Check replacement via file identity, not a coarse timestamp. No
+        # history should be created when run-media starts on a fresh profile.
+        before = (journal.stat(), journal.read_bytes()) if journal.exists() else None
+        control("run-media")
+        if before is None:
+            require(not journal.exists(), "Idle worker created queue history")
+        else:
+            require(os.path.samestat(before[0], journal.stat()) and before[1] == journal.read_bytes(),
+                    "Idle worker replaced or changed queue history")
+
     def priority(identity, tier, expect="ok", **extra):
         body = json.dumps(dict(id=identity, priority=tier, **extra)) + "\n"
         return control("media-priority", body.encode(), expect)
@@ -281,7 +294,6 @@ def qualify(exe, work):
         require(size == 40 and row["status"] == "downloading" and row["bytes"] == 0
                 and row["progress"] == {"received": size, "expected": expected}
                 and not (folder / name).exists(), "Partial bytes leaked into the terminal result")
-        journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
         before = digest(journal.read_bytes())
         require(job(control("media-status"), name) == row and digest(journal.read_bytes()) == before,
                 "A progress check rewrote the journal or changed transfer identity")
@@ -326,6 +338,7 @@ def qualify(exe, work):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            idle_worker()
             target = folder / "first.png"
             red = samples["/red.png"]
             with manual(target.name, "red") as child:
@@ -380,7 +393,7 @@ def qualify(exe, work):
                        "queued-green.png": "green", "queued-amber.png": "amber"}
             for name, source in pending.items():
                 control("queue-png", wire(name, source))
-            control("run-media")
+            idle_worker()
             paused = control("media-status")
             require(paused["paused"] and not paused["active"] and calls == expected,
                     "Paused queue fetched data or lost its state")
@@ -396,7 +409,6 @@ def qualify(exe, work):
             priority(ids["queued-amber.png"], "high")
             priority(ids["queued-blue.png"], "high")
             priority(ids["queued-red.png"], "low")
-            journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
             original_state = journal.read_bytes()
             priority(ids["queued-red.png"], "urgent", "failed")
             priority(ids["queued-red.png"], {"high": None}, "failed")
@@ -597,7 +609,6 @@ def qualify(exe, work):
                     "A slow transfer did not become the same verified file")
             # A fresh profile has no encoder. Neither the query nor the absence
             # of a package may authorize a download or a metadata-only match.
-            journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
             saved, previous_calls = journal.read_bytes(), calls.copy()
             query = dict(ids=[done["id"]], include="sunset", minimum=270, remember=True)
             with subprocess.Popen([*base, "media-rank"], stdin=subprocess.PIPE, **options) as rank:

@@ -658,15 +658,17 @@ fn drain(journal: &Journal) -> Checked<()> {
         .map_err(|_| ERROR)?;
     let mut lease = None;
     loop {
-        let item = journal.with(true, |queue| {
+        let item = journal.update_if_changed(|queue| {
+            let mut recovered = false;
             if lease.is_none() {
                 lease = journal.claim(WORKER)?;
                 if lease.is_none() {
-                    return Ok(None);
+                    return Ok((None, false));
                 }
                 for job in &mut queue.jobs {
                     if job.background && job.running() {
                         job.reconcile();
+                        recovered = true;
                     }
                 }
             }
@@ -676,13 +678,13 @@ fn drain(journal: &Journal) -> Checked<()> {
                     let job = &mut queue.jobs[next];
                     let current = job.clone();
                     job.update("downloading", "Downloading approved image.");
-                    return Ok(Some((current, files)));
+                    return Ok((Some((current, files)), true));
                 }
             }
             // Relinquish ownership before unlocking the queue, so no enqueue
             // can race the last empty check and strand the newly arrived job.
             drop(lease.take());
-            Ok(None)
+            Ok((None, recovered))
         })?;
         let Some((job, files)) = item else { break };
         let (_tx, stop) = watch::channel(());
