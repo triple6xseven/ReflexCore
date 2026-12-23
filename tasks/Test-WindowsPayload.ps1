@@ -96,5 +96,8 @@ try {
     Write-Output "PASS: exact $($copies.Count)-file copy map; rejected missing, changed and unmanaged font, config, notice, doc and Chrome module; retained data untouched."
 } finally {
     if((Get-Item -LiteralPath $owned -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Payload fixture path changed.'}
-    [IO.Directory]::Delete($owned,$true)
+    # Git marks loose objects read-only on Windows. The owned fixture has no
+    # user data; force removal of its exact, newly created directory only.
+    Remove-Item -LiteralPath $owned -Recurse -Force -ErrorAction Stop
+    if(Test-Path -LiteralPath $owned){throw 'Payload fixture cleanup incomplete.'}
 }
