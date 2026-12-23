@@ -204,10 +204,12 @@ $px = New-Object byte[] (960*540*4)
             return @{activity=@(25,10,5,4,0);aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306))}
         }
         if($step -ne 23+$mode){throw 'Wrong opening'}
-        $cards=1..15|ForEach-Object {,@(($_*60-20),57)}
+        $n=if($shortHand){14}else{15}
+        $cards=1..$n|ForEach-Object {,@(($_*60-20),57)}
         return @{cards=$cards;wide=$true;row=@(@(241,192),@(317,134));map=0..15
                  aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306));edge=1;us=824}
     }
+    $shortHand=$false
     foreach($cutoffAt in 70,12){
         $mode=if($cutoffAt -eq 70){1}else{2}
         $calls=New-Object 'Collections.Generic.List[int]'
@@ -222,7 +224,7 @@ $px = New-Object byte[] (960*540*4)
             throw 'Lost main wave, siege or support hero priority'
         }
         if($cutoffAt -eq 70){
-            if($events -cnotcontains 'hand 4 0 32767' -or $orders.Count -ne 16 -or $battle.sent -ne 37 -or $orders -cnotcontains 'order 16 4 0' -or
+            if($events -cnotcontains 'hand 4 6 0 32767' -or $orders.Count -ne 16 -or $battle.sent -ne 37 -or $orders -cnotcontains 'order 16 4 0' -or
                 $orders[-1] -cne 'order 15 2 0' -or ($orders -cnotmatch ' 0$') -or
                 ($orders[0..8] -notmatch '^order [1-9] ') -or $events -cnotcontains 'sectors 0 0 1'){
                 throw 'Expected all troops and heroes before the six spells'
@@ -245,9 +247,22 @@ $px = New-Object byte[] (960*540*4)
         return $true
     }
     Read-AssaultHand 4
-    if($calls.Count -or ($events -join ',') -cne 'hand 4 16382 16384'){throw "Unstable hand ($events)"}
+    if($calls.Count -or ($events -join ',') -cne 'hand 4 6 16382 16384'){throw "Unstable hand ($events)"}
     [Array]::Clear($px,0,$px.Length)
     function Receive-AssaultFrame($delay){return $calls.Count -lt $cutoffAt}
+    # A centered 14-card wide bar has five spells. No sixth card or
+    # clipped reinforcement may be inferred from its previous layout.
+    $shortHand=$true
+    $battle=@{experimental=$mode;engine=0;stock=0;sent=0;zoom=0}
+    $cutoffAt=70
+    $events.Clear()
+    Send-Assault
+    $spells=@($events|Where-Object {$_ -match '^order 1[0-5] '})
+    if(($spells -join ',') -cne 'order 14 1 0,order 12 1 0,order 11 1 0,order 10 3 0,order 13 1 0' -or
+       $events -cnotcontains 'hand 4 5 0 16383' -or $calls -contains 880 -or $calls -contains 953){
+        throw "Expected five available spells ($spells)"
+    }
+    $shortHand=$false
     # A resumed field with exactly two leftover troops. The retry uses
     # another confirmed entry and never sends an extra hero or spell.
     $again=$dispatch.Replace('[PracticeHud]::CardSignal($report.snapshot,$cell[0],$cell[1])','[int]($stockLeft -gt 0)').

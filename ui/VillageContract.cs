@@ -78,8 +78,8 @@ internal sealed class VillageContract
     bool siege;
     static readonly string[] Orders = {
         "", "Main wave", "Siege", "Support hero", "Hero", "Hero", "Hero", "Escort",
-        "Fourth troop", "Archers", "Spell A", "Spell S", "Spell D", "Spell F",
-        "Spell G", "Spell H", "Hero abilities", "Remaining army", "Wing spell"
+        "Fourth troop", "Archers", "Spell 1", "Spell 2", "Spell 3", "Spell 4",
+        "Spell 5", "Spell 6", "Hero abilities", "Remaining army", "Wing spell"
     };
 
     // History replays both routes. A live owner accepts only its requested route.
@@ -121,7 +121,7 @@ internal sealed class VillageContract
 
     // Slots run left to right. A bit represents a dim stack or an observed
     // actor bar. Neither is evidence that a specific command caused damage.
-    static string Hand(int troops, int seen, int unclear)
+    static string Hand(int troops, int spellCount, int seen, int unclear)
     {
         int spells = troops + 5;
         int Count(int first, int length) =>
@@ -131,12 +131,12 @@ internal sealed class VillageContract
         string List(int bits, string label)
         {
             if (bits == 0) return "";
-            var names = Enumerable.Range(0, spells + 6).Where(i => (bits & (1 << i)) != 0).Select(Name);
+            var names = Enumerable.Range(0, spells + spellCount).Where(i => (bits & (1 << i)) != 0).Select(Name);
             return "\n" + label + " · " + string.Join(" ", names);
         }
 
-        int bright = ((1 << (spells + 6)) - 1) & ~(seen | unclear);
-        return $"Empty · Troops {Count(0, troops)}/{troops} · Spells {Count(spells, 6)}/6" +
+        int bright = ((1 << (spells + spellCount)) - 1) & ~(seen | unclear);
+        return $"Empty · Troops {Count(0, troops)}/{troops} · Spells {Count(spells, spellCount)}/{spellCount}" +
             $"\nBars seen · Siege {Count(troops, 1)}/1 · Heroes {Count(troops + 1, 4)}/4" +
             List(bright, "Still lit") + List(unclear, "Unclear");
     }
@@ -302,9 +302,10 @@ internal sealed class VillageContract
                 };
                 return Event($"{method} · Sector {v[2]}/5" + (v[1] > 0 ? $" · {v[1]} ms" : ""));
             case "hand" when Assault != 0 && ready && issued > 0 && inventoried && targeting && !checkedHand &&
-                Args(4, 32767, 32767) && v[0] >= 3 && (v[1] | v[2]) < (1 << (v[0] + 11)) && (v[1] & v[2]) == 0:
+                Args(4, 6, 32767, 32767) && v[0] >= 3 && v[1] >= 5 && v[0] + v[1] >= 9 &&
+                (v[2] | v[3]) < (1 << (v[0] + v[1] + 5)) && (v[2] & v[3]) == 0:
                 checkedHand = true;
-                return Event(Hand(v[0], v[1], v[2]) + $"\n{issued} commands sent · {confirmed} immediate changes");
+                return Event(Hand(v[0], v[1], v[2], v[3]) + $"\n{issued} commands sent · {confirmed} immediate changes");
             case "order" when Assault != 0 && ready && !watching && !checkedHand && Args(Orders.Length - 1, 60, 60) &&
                 v[0] > 0 && (slots & (1 << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1] &&
                 (v[0] != 17 || !inventoried && !targeting) && (v[0] != 18 || targeting && v[1] == 1):

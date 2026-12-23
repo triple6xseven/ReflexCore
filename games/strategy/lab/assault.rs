@@ -27,27 +27,58 @@ fn slots(bar: Option<&strategy::ruler::Ruler>, stock: u16) -> (bool, Vec<[usize;
     } else {
         nominal
     };
-    let n = if wide { 15 } else { 14 };
+    let wide_centers = [
+        42, 102, 163, 225, 292, 357, 418, 479, 540, 604, 665, 726, 787, 848, 909,
+    ];
+    let cell = |guess: usize| {
+        rails
+            .windows(2)
+            .filter_map(|pair| {
+                let (l, r) = (usize::from(pair[0]), usize::from(pair[1]));
+                let mid = (l + r) / 2;
+                ((r - l).abs_diff(step) <= 7 && mid.abs_diff(guess) <= step / 4).then_some(mid)
+            })
+            .min_by_key(|mid| mid.abs_diff(guess))
+    };
+    // Removing one spell recentres the entire wide strip by half a cell.
+    // Require support on both flanks and across the middle. A missing divider
+    // on the long strip must not relocate the siege card and all four heroes.
+    let half = step / 2;
+    let compact = wide && {
+        let fit = |range: std::ops::Range<usize>, shift: usize| {
+            wide_centers[range]
+                .iter()
+                .filter(|&&x| cell(x + shift).is_some())
+                .count()
+        };
+        fit(0..4, half) >= 2
+            && fit(4..9, half) >= 2
+            && fit(9..14, half) >= 3
+            && fit(0..14, half) >= fit(0..14, 0) + 4
+    };
+    let n = if wide && !compact { 15 } else { 14 };
     let start = (960 - n * step.min(nominal + 1)) / 2;
     let centers = (0..n)
         .map(|i| {
             let guess = if wide {
-                // The siege and hero groups have slightly wider gutters.
-                [
-                    42, 102, 163, 225, 292, 357, 418, 479, 540, 604, 665, 726, 787, 848, 909,
-                ][i]
+                wide_centers[i] + if compact { half } else { 0 }
             } else {
                 start + i * step.min(nominal + 1) + step / 2
             };
-            let observed = rails
-                .windows(2)
-                .filter_map(|pair| {
-                    let (l, r) = (usize::from(pair[0]), usize::from(pair[1]));
-                    let mid = (l + r) / 2;
-                    ((r - l).abs_diff(step) <= 7 && mid.abs_diff(guess) <= step / 4).then_some(mid)
-                })
-                .min_by_key(|mid| mid.abs_diff(guess));
-            [observed.unwrap_or(guess).clamp(24, 936), step - 4]
+            let measured = cell(guess).or_else(|| {
+                // With one missing divider, anchor to the surviving side.
+                // The reinforcement gutter can exceed a nominal half-step.
+                if !compact {
+                    return None;
+                }
+                rails
+                    .iter()
+                    .map(|&x| usize::from(x))
+                    .filter(|&x| x.abs_diff(guess).abs_diff(half) <= step / 5)
+                    .map(|x| if x < guess { x + half } else { x - half })
+                    .min_by_key(|x| x.abs_diff(guess))
+            });
+            [measured.unwrap_or(guess).clamp(24, 936), step - 4]
         })
         .collect();
     (wide, centers)
@@ -438,6 +469,34 @@ fn lost_dividers_do_not_shift_the_siege_or_swallow_the_last_spell() {
     assert_eq!(cells[7][0], 479);
     assert_eq!(cells[14][0], 909);
     assert_eq!(slots(None, 17).1.len(), 14);
+}
+
+#[test]
+fn a_centered_five_spell_strip_moves_every_role_together() {
+    let mut bar = strategy::ruler::Ruler {
+        step_tenths: 605,
+        intervals: 14,
+        matched: 14,
+        height: 63,
+        rails: vec![
+            44, 101, 162, 223, 287, 355, 419, 480, 542, 603, 667, 727, 792, 855, 912,
+        ],
+    };
+    for missing in 0..bar.rails.len() {
+        let rail = bar.rails.remove(missing);
+        let (wide, hand) = slots(Some(&bar), 8);
+        assert!(wide);
+        assert_eq!(hand.len(), 14);
+        for (c, x) in hand.iter().zip([
+            71, 133, 193, 253, 320, 389, 450, 511, 572, 637, 699, 759, 826, 887,
+        ]) {
+            assert!(c[0].abs_diff(x) < 9);
+        }
+        bar.rails.insert(missing, rail);
+    }
+    assert_eq!(slots(Some(&bar), 0).1.len(), 14);
+    bar.rails.truncate(9);
+    assert_eq!(slots(Some(&bar), 8).1.len(), 15);
 }
 
 #[test]

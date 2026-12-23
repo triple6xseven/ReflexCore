@@ -5279,7 +5279,8 @@ function Read-AssaultHand([int]$siege) {
        $seen=$seen -bor $bit
     }else{$unclear=$unclear -bor $bit}
  }
- Emit "hand $siege $seen $unclear"
+ $spells=$cells.Count-$siege-5
+ Emit "hand $siege $spells $seen $unclear"
 }
 function Send-Assault {
  $phase.state=30
@@ -5301,7 +5302,8 @@ function Send-Assault {
  $battle.opening=$view
  $wide=$view.wide -eq $true
  $siege=if($wide){4}else{3}
- if($view.cards.Count -ne $siege+11 -or !$view.row.Count -or $view.row.Count -gt 7 -or
+ $compact=$wide -and $view.cards.Count -eq 14
+ if((!$compact -and $view.cards.Count -ne $siege+11) -or !$view.row.Count -or $view.row.Count -gt 7 -or
     $view.aim.Count -ne 5 -or $view.map.Count -ne 16 -or $view.edge -notin 0,1 -or
     $view.us -lt 1 -or $view.us -gt 500000){throw 'Incomplete field plan'}
  $main=if($wide){2}else{0}
@@ -5316,8 +5318,8 @@ function Send-Assault {
  $battle.partial=$battle.start -contains 0 -or ($read -ge 1 -and $read -lt $full)
  $battle.deployed=@{}
  $battle.bars=0
- $battle.wing=$wide -and $view.known -and $view.cards[14][0] -in 898..922 -and [PracticeHud]::RightSpell($report.snapshot) -gt 0
- $battle.spellBudget=21+2*[int]$battle.wing
+ $battle.wing=$wide -and !$compact -and $view.known -and $view.cards[14][0] -in 898..922 -and [PracticeHud]::RightSpell($report.snapshot) -gt 0
+ $battle.spellBudget=if($compact){17}else{21+2*[int]$battle.wing}
  if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
  $battle.probe=if($known -or $view.measured){0}else{Get-Random -Maximum $view.row.Count}
  $firstProbe=$battle.probe
@@ -5344,19 +5346,23 @@ function Send-Assault {
  Complete-SectorVote
  if($battle.ended){return}
  $spells=$siege+5
- Send-WingSpell
+ # On the centered five-spell strip the reinforcement is fully visible.
+ # Its charge belongs to the last regular card. Never select beyond it.
+ if($compact){Send-AssaultGroup 14 ($spells+4) 1}else{Send-WingSpell}
  Send-AssaultGroup 12 ($spells+2) 1
- Send-AssaultGroup 11 ($spells+1) 2
+ Send-AssaultGroup 11 ($spells+1) (2-[int]$compact)
  Send-AssaultAbilities $heroes
  if(!$battle.ended){
     Read-AssaultSectors
     $battle.leading=0
  }
- Send-AssaultGroup 10 $spells 4
+ Send-AssaultGroup 10 $spells (4-[int]$compact)
  Send-AssaultGroup 13 ($spells+3) 1 1
- if(!$battle.ended){Read-AssaultSectors}
- Send-AssaultGroup 14 ($spells+4) 1
- Send-AssaultGroup 15 ($spells+5) 2 1
+ if(!$compact -and !$battle.ended){
+    Read-AssaultSectors
+    Send-AssaultGroup 14 ($spells+4) 1
+    Send-AssaultGroup 15 ($spells+5) 2 1
+ }
  if(!$battle.ended){Read-AssaultHand $siege}
 }
 function Start-PrivateVillage {
