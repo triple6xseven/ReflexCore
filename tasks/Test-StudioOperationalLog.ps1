@@ -92,11 +92,22 @@ Press $actions.Children[3]
 if((Field logList).Items.Count){throw 'Clear view did not clear displayed events'}
 $snapshot=$log.GetType().GetMethod('Snapshot',$flags)
 if(@($snapshot.Invoke($log,@())).Count -ne 4){throw 'Clear view erased retained evidence'}
+# A partial save must not erase unrelated settings when the current file
+# cannot be merged. Exercise the normal checkbox and observe the actual file.
+$prefPath=Join-Path $SettingsDir 'studio-logging.json'
+[IO.File]::WriteAllText($prefPath, '{"other":"keep"')
+$original=[IO.File]::ReadAllBytes($prefPath)
+$actions.Children[0].IsChecked=$false
+if(!$actions.Children[0].IsChecked -or (Field logFeedback).Text -ne 'Could not save logging preference.' -or
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes($prefPath)) -cne [Convert]::ToBase64String($original)){
+    throw 'A partial save replaced malformed preferences or reported success.'
+}
+[IO.File]::WriteAllText($prefPath, '{"other":"keep"}')
 $actions.Children[0].IsChecked=$false
 Emit LobbyHeartbeatLost
 if(@($snapshot.Invoke($log,@())).Count -ne 4){throw 'Disabled logging retained a message'}
 $prefs=Get-Content -Raw -LiteralPath (Join-Path $SettingsDir 'studio-logging.json')|ConvertFrom-Json
-if($prefs.enabled){throw 'Enable preference did not persist'}
+if($prefs.enabled -ne $false -or $prefs.other -cne 'keep'){throw 'Logging preference did not merge after repair'}
 $actions.Children[0].IsChecked=$true
 for($i=0;$i -lt 600;$i++){Emit LobbyHeartbeatLost}
 if(@($snapshot.Invoke($log,@())).Count -ne 512){throw 'Log exceeded bounded buffer'}

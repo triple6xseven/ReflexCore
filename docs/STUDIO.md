@@ -161,6 +161,8 @@ In **CS 1.6 & Control**, expand **Integration & Setup** at the bottom of the pag
 
 The **Companion & Widgets** page includes Character, Editor, Movement, Classic, and Advanced sections. Edits save automatically and apply to the running overlay. In Editor, choose parts from the wardrobe and use Apply to save them as a Custom character. The themed title bar and theme animations stay saved across Studio sessions. Drag Classic from its background or text when it is unlocked. See [runtime setup and model requirements](REFLEXCOMPANION.md).
 
+Studio can display defaults when a shared preference file cannot be read. Changing one setting does not replace an unreadable, malformed or oversized preference file with those defaults. Back up the affected file and restore a valid JSON object before retrying the change.
+
 Open the ReflexCore tray icon and choose **Widget → Show Classic**, **Show ReflexCompanion 3D**, or **Show Both**. Classic shows the hardware and Ollama metrics. With both visible, the 3D bubble reports work and the queue. **Ctrl+Alt+H** shows or hides Classic. Use **Widget → 3D mouse interaction** to restore the avatar’s drag and context menu after enabling click-through.
 
 The **Companion & Widgets > Advanced > Windows activity notifications** toggle controls the Windows PowerShell 5.1 notifications from ReflexCore. It defaults to off. Opening the 3D companion keeps the current Classic widget visibility.
