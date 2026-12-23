@@ -15,6 +15,9 @@ jobs:
       - name: Reject missing and mismatched Windows package inputs
         shell: powershell
         run: ./tasks/Test-ReleaseInputs.ps1
+      - name: Verify the shared Windows payload copy and installed evidence contract
+        shell: powershell
+        run: ./tasks/Test-WindowsPayload.ps1
       - name: Check protected Setup request qualification
         shell: pwsh
         run: ./tasks/Test-SetupRequest.ps1
