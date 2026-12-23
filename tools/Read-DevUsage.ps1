@@ -46,7 +46,10 @@ $child = New-Object Diagnostics.Process
 $child.StartInfo = $start
 $clock = [Diagnostics.Stopwatch]::StartNew()
 . (Join-Path $PSScriptRoot 'ReflexCore-ManagedEvents.ps1')
-$turnState=[ordered]@{v=1;thread=$null;turn=$null;state='unknown';failure=$null;retry_reported=$false;plan_steps=0;plan_completed=0;total_tokens=$null}
+$turnState=New-ReflexManagedTurn $null $null
+# Only typed summaries survive an early event; never retain raw event bodies.
+# Receive's existing 128-line budget bounds this temporary map and its kind lists.
+$early=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
 $turnPath=if($private){Join-Path $private 'reflex-managed-turn-v1.json'}
 function Clear-Usage {
     $turnState.total_tokens=$null
@@ -71,10 +74,23 @@ function Save-ManagedTurn {
     }
 }
 $notifications = New-Object 'System.Collections.Generic.List[object]'
-function Observe($message) {
+function Observe($message,[bool]$AwaitingTurn=$false) {
     $measure=$message.method -ceq 'thread/tokenUsage/updated'
     if($measure -and (!$epoch -or (Get-UsageEpoch) -cne $epoch)){return}
-    if($turnState.thread -and (Update-ReflexManagedTurn $turnState $message -RecordUsage:$measure)){
+    if($AwaitingTurn){
+        $id=Get-ReflexManagedEventTurn $message $turnState.thread
+        if($id){
+            $candidate=$null
+            if(!$early.TryGetValue($id,[ref]$candidate)){
+                $candidate=@{state=(New-ReflexManagedTurn $turnState.thread $id);kinds=[Collections.Generic.List[string]]::new()}
+            }
+            if(Update-ReflexManagedTurn $candidate.state $message -RecordUsage:$measure){
+                $candidate.kinds.Add($message.method)
+                $early[$id]=$candidate
+            }
+        }
+    }
+    elseif($turnState.thread -and (Update-ReflexManagedTurn $turnState $message -RecordUsage:$measure)){
         $notifications.Add([ordered]@{kind=$message.method})
         Save-ManagedTurn
     }
@@ -100,7 +116,7 @@ function Receive([int]$id,[switch]$Optional) {
         } until($line.Wait($wait))
         if(!$line.Result -or $line.Result.Length -gt 65536){throw 'Unavailable'}
         $message=$line.Result|ConvertFrom-Json
-        if($message.method -and !$Optional){Observe $message}
+        if($message.method -and !$Optional){Observe $message ($id -eq 5)}
         if($id -eq -1 -and $message.method -ceq "turn/completed" -and $message.params.threadId -ceq $turnState.thread -and $message.params.turn.id -ceq $turnState.turn){return}
         if ($message.id -eq $id) {
             if ($message.error -or !$message.result) { throw 'Unsupported' }
@@ -156,8 +172,16 @@ try {
         $request=@{id=5;method='turn/start';params=@{threadId=$thread;approvalPolicy='never';sandboxPolicy=@{type='readOnly'};input=@(@{type='text';text=$prompt})}}
         $child.StandardInput.WriteLine(($request|ConvertTo-Json -Depth 6 -Compress))
         $issued=Receive 5
-        if($issued.turn.id -cnotmatch '^[a-zA-Z0-9-]{1,64}$' -or ($turnState.turn -and $turnState.turn -cne $issued.turn.id)){throw 'Invalid managed turn'}
+        if($issued.turn.id -isnot [string] -or $issued.turn.id -cnotmatch '\A[a-zA-Z0-9-]{1,64}\z'){throw 'Invalid managed turn'}
         $turnState.turn=$issued.turn.id
+        # The response, not the first notification, establishes which turn belongs to this request.
+        $owned=$null
+        if($early.TryGetValue($turnState.turn,[ref]$owned)){
+            $turnState=$owned.state
+            foreach($kind in $owned.kinds){$notifications.Add([ordered]@{kind=$kind})}
+        }
+        $early.Clear()
+        Save-ManagedTurn
         if($turnState.state -notin 'completed','interrupted','failed'){Receive -1}
     }
     # No account read on the path to a thread, resume or terminal receipt.

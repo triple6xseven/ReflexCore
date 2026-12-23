@@ -6,6 +6,8 @@ function Event($thread,$turn,$kind){
     @{method='error';params=@{threadId=$thread;turnId=$turn;willRetry=$false;error=@{codexErrorInfo=$kind;message='Not persisted'}}}
 }
 if(Update-ReflexManagedTurn $state (Event 'foreign' 'turn-a' 'usageLimitExceeded')){throw 'Foreign turn accepted'}
+if(Update-ReflexManagedTurn $state (Event 'owned' 'turn-a' 'usageLimitExceeded')){throw 'Notification bound an unacknowledged turn'}
+$state.turn='turn-a'
 if(!(Update-ReflexManagedTurn $state (Event 'owned' 'turn-a' 'rateLimitExceeded')) -or $state.failure -ne 'temporary_rate_limit'){throw 'Temporary limit misclassified'}
 if(!(Update-ReflexManagedTurn $state (Event 'owned' 'turn-a' 'contextWindowExceeded')) -or $state.failure -ne 'context_exhausted'){throw 'Context exhaustion misclassified'}
 if(Update-ReflexManagedTurn $state (Event 'owned' 'turn-b' 'usageLimitExceeded')){throw 'Unrelated turn accepted'}
@@ -25,3 +27,5 @@ $sample.params.tokenUsage.total.totalTokens=63
 if(Update-ReflexManagedTurn $state $sample -RecordUsage){throw 'Other thread changed totals'}
 if($state.tokens_last.cachedInputTokens -ne 8 -or $state.tokens_total.totalTokens -ne 30){throw 'Usage breakdowns were conflated'}
 'PASS: managed event correlation, exhaustion classification and independent usage counters.'
+
+if($env:OS -eq 'Windows_NT'){& (Join-Path $PSScriptRoot 'Test-ManagedTurnAcknowledgement.ps1')}
