@@ -24,8 +24,14 @@ try {
     $env:REFLEXCORE_QUEUE_MANIFEST=$Manifest
     $global:LASTEXITCODE=0
     & $script
-    if(!$?){exit 1}
-    exit $LASTEXITCODE
+    # A terminating script can explicitly return a nonzero outcome (e.g.
+    # cancellation=2). PowerShell also marks $? false for that exit. Preserve
+    # the explicit status rather than silently collapsing it into code 1.
+    $completed=$?
+    $code=$LASTEXITCODE
+    if($code -ne 0){exit $code}
+    if(!$completed){exit 1}
+    exit 0
 }finally{
     if($held){$lane.ReleaseMutex()}
     $lane.Dispose()
