@@ -128,6 +128,7 @@ jobs:
             ./tasks/Test-HookIngress.ps1
             ./tasks/Test-ManagedEvents.ps1
             ./tasks/Test-DevGuard.ps1
+            ./tasks/Test-DevCiEvidence.ps1
             ./tasks/Test-EngineeringMemory.ps1
             ./tasks/Test-RepositoryKnowledge.ps1
             ./tasks/Test-TipTopDiscovery.ps1 -Observer ./target/release/reflex-observer.exe
