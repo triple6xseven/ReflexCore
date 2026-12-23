@@ -3167,32 +3167,24 @@ function Wait-PrivateSearch($wait) {
 # Study only new matches. Fight here can already be deep into the timer.
 # A close vote, an intermittent roster or a changing lane gets more views.
 function Test-EntryReview($study,$reading,[long]$now) {
- if($action -cin 'Here','Goblins'){
-    # Keep manual entry responsive on a ticking field, but give a
-    # timer-free opening time to compare the line after a camera change.
-    if(!$battle.openMeter -or $now -ge 14500){return $true}
-    if($study.start -lt 0){$study.start=$now}
-    return $now-$study.start -ge 2700 -and $reading.votes[1] -ge 3 -and
-       $reading.votes[0]*2 -gt $reading.votes[1]
- }
- if($action -cne 'Random' -or $now -ge 19000){return $true}
+ if($action -ceq 'Here' -and !$battle.openMeter){return $true}
  if($study.start -lt 0){$study.start=$now}
  $age=$now-$study.start
  $n=$reading.votes[1]
  $agree=$reading.votes[0]
  if($n -lt 1 -or $n -gt 6 -or $agree -lt 1 -or $agree -gt $n){throw 'Invalid entry review'}
- if($now-$study.note -ge 650 -or $study.note -lt 0){
+ if($action -ceq 'Random' -and ($now-$study.note -ge 650 -or $study.note -lt 0)){
     Emit "survey $agree $n"
     $study.note=$now
  }
- if($reading.drops.Count){
-    # A full line must agree on both ends as well as the main entry.
-    # Spend more of the fresh-field budget on a thin or incomplete front.
-    return $age -ge 9600 -or ($age -ge 6400 -and $n -ge 4 -and $agree*2 -gt $n -and
-       $reading.heroes -and $reading.widths[0] -gt 1)
- }
- return $age -ge 4600 -or ($age -ge 2400 -and $n -ge 3 -and $agree*2 -gt $n -and
-    ($reading.deck -ne 31 -or $reading.heroes))
+ # Each vote already requires a tracked front. Two matching proposals
+ # can go straight to the independent step-2 frame. Give divided votes,
+ # sparse ground or uncertain portraits a short chance to improve.
+ $ready=$n -ge 2 -and $agree*2 -gt $n -and $agree -ge 2
+ $thin=$reading.drops.Count -and $reading.widths[0] -eq 1
+ $missing=($reading.deck -in 15,31) -and !$reading.heroes
+ if($ready -and !$missing -and (!$thin -or $agree -ge 3)){return $true}
+ return $age -ge 2600 -or $now -ge 19000
 }
 function Test-HeroDeck {
  return $battle.plan.deck -eq 31 -or ($battle.line -and $battle.stock -eq 8 -and $battle.plan.deck -eq 15)
@@ -3311,7 +3303,7 @@ function Read-NewVillage {
      if($entry.Count -ne 3 -or $entry[0] -lt 195 -or $entry[0] -gt 765 -or $entry[1] -lt 58 -or $entry[1] -gt 422 -or $entry[2] -lt 1){throw 'Invalid entry'}
      $units+=$entry[2]
    }
-   if($units+$view.reserve -ne $battle.stock){throw 'Unbalanced split'}
+   if($view.reserve -ne 0 -or $units -ne $battle.stock){throw 'Incomplete opening'}
    $battle.line=Test-AirLine $view $battle.stock
    $battle.plan=$view
    $battle.left=$battle.stock
@@ -4705,31 +4697,40 @@ function Confirm-OpenField {
  return Confirm-FieldHud
 }
 function Read-OpenField {
- # Never click through menus, reconnect or enter another search here.
- # Both reads must be from the requested window on the current peer.
+ # A campaign can expose the divider before the cards finish sliding.
+ # Retry only observations on the same untouched field. No menu replay.
  $phase.state=38
  Confirm-Private
  Check-Peer
  New-Observation
  if(!(Confirm-OpenField)){throw 'Fresh field not found'}
  $generation=$report.generation
- New-Observation
- if(!(Confirm-FieldHud)){throw 'Field changed'}
- $phase.state=31
- $first=Read-Survey 5
- $stock=Read-Stack $first
- if($stock -lt 2 -or $stock -gt 60){throw 'First troop count unreadable'}
- $phase.state=38
- New-Observation
- if($generation -ne $report.generation -or !(Confirm-OpenField)){throw 'Unstable field'}
- New-Observation
- if($generation -ne $report.generation -or !(Confirm-FieldHud)){throw 'Field lost'}
- $phase.state=31
- $battle.stock=$stock
- $next=Read-Survey 6
- if(!$next.card -or (Read-Stack $next) -ne $stock){throw 'Inventory changed'}
- $battle.clock=[Diagnostics.Stopwatch]::StartNew()
- Emit ('onField '+$stock)
+ $bind=[Diagnostics.Stopwatch]::StartNew()
+ for($attempt=0;$attempt -lt 5 -and $bind.ElapsedMilliseconds -lt 3800;$attempt++){
+    $phase.state=38
+    New-Observation
+    if($generation -ne $report.generation -or !(Confirm-FieldHud)){throw 'Field changed'}
+    $phase.state=31
+    $battle.stock=0
+    $first=Read-Survey 5
+    $stock=Read-Stack $first
+    if($stock -lt 2 -or $stock -gt 60){continue}
+    $phase.state=38
+    New-Observation
+    if($generation -ne $report.generation -or !(Confirm-OpenField)){throw 'Unstable field'}
+    New-Observation
+    if($generation -ne $report.generation -or !(Confirm-FieldHud)){throw 'Field lost'}
+    $phase.state=31
+    $battle.stock=$stock
+    $next=Read-Survey 6
+    if(!$next.card){continue}
+    # Step 6 has bound the portrait. Never rebind a different stock.
+    if((Read-Stack $next) -ne $stock){throw 'Inventory changed'}
+    $battle.clock=[Diagnostics.Stopwatch]::StartNew()
+    Emit ('onField '+$stock)
+    return
+ }
+ throw 'First troop count unreadable'
 }
 function Open-NewField {
    Enter-PrivateArmy
@@ -4772,7 +4773,7 @@ function Start-PrivateVillage {
       Send-AirColumn
    }else{
       foreach($entry in $battle.plan.plan){Send-Formation $entry $entry[2]}
-      if($battle.left -gt 0){Follow-Reserve}
+      if($battle.left){throw 'Incomplete deployment'}
    }
    Wait-PrivateOutcome
  }finally{Close-Survey}
