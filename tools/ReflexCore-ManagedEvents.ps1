@@ -1,11 +1,17 @@
 #Requires -Version 5.1
-function Update-ReflexManagedTurn($State,$Message,[switch]$RecordUsage) {
-    if($State.state -cin 'completed','failed','interrupted'){return $false}
+function New-ReflexManagedTurn($Thread,$Turn) {
+    [ordered]@{v=1;thread=$Thread;turn=$Turn;state='unknown';failure=$null;retry_reported=$false;plan_steps=0;plan_completed=0;total_tokens=$null}
+}
+function Get-ReflexManagedEventTurn($Message,$Thread) {
     $data=$Message.params
-    if($data.threadId -cne $State.thread){return $false}
+    if($data.threadId -isnot [string] -or $data.threadId -cne $Thread){return}
     $id=if($data.turn){$data.turn.id}else{$data.turnId}
-    if($id -cnotmatch '^[a-zA-Z0-9-]{1,64}$'){return $false}
-    if($State.turn -and $State.turn -cne $id){return $false}
+    if($id -is [string] -and $id -cmatch '\A[a-zA-Z0-9-]{1,64}\z'){return $id}
+}
+function Update-ReflexManagedTurn($State,$Message,[switch]$RecordUsage) {
+    if(!$State.turn -or $State.state -cin 'completed','failed','interrupted'){return $false}
+    if((Get-ReflexManagedEventTurn $Message $State.thread) -cne $State.turn){return $false}
+    $data=$Message.params
     switch -CaseSensitive ($Message.method){
         'turn/started' { $State.state='running' }
         'turn/plan/updated' {
@@ -48,7 +54,6 @@ function Update-ReflexManagedTurn($State,$Message,[switch]$RecordUsage) {
         }
         default { return $false }
     }
-    $State.turn=$id
     return $true
 }
 function Get-ReflexManagedFailure($Kind) {

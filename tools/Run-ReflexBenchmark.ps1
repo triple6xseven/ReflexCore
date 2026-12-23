@@ -273,7 +273,7 @@ try{
     $sum=0.0;foreach($val in $values){$sum+=$val}
     $mean=if($values.Count -gt 0){[Math]::Round($sum/$values.Count,2)}else{$null}
     $review=[ordered]@{schema='reflexcore.benchmark.session.v1';task=$task;session=$script:session;
-        measured_runs=$Runs;warmups=$Warmups;success=$ok;failed=$failed;
+        measured_runs=$Runs;warmups=$Warmups;worker=$Worker;success=$ok;failed=$failed;
         success_pct=[Math]::Round(100*$ok/$Runs,1);p50_ms=$median;p95_ms=$p95;mean_ms=$mean;
         fixture_sha256=$fixtureHash;rust_sha256=$binaryHash;recorded_utc=[DateTime]::UtcNow.ToString('o');
         note='Verified Windows UIA goal. Excludes Qwen. CPU/RAM counters cover root Rust process only.'}

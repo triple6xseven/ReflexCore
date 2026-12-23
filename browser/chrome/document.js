@@ -12,40 +12,48 @@ export function pageRequest(request) {
       element.getClientRects().length > 0;
   }
 
+  function textVisibility(parent, owner) {
+    if (parent.closest("input, textarea, select, option, button, [contenteditable]")) return false;
+    const options = { checkOpacity: true, checkVisibilityCSS: true };
+    // checkVisibility is false on a display:contents wrapper because it has
+    // no box. Its text can still paint through the nearest boxed ancestor.
+    for (let depth = 0; ; depth++, parent = parent.parentElement) {
+      if (parent.checkVisibility(options)) return true;
+      if (parent === owner) return false;
+      const style = getComputedStyle(parent);
+      if (style.display !== "contents" || style.visibility !== "visible") {
+        // A descendant can override inherited visibility. Once climbing an
+        // unboxed chain, withhold an ambiguous label rather than guessing.
+        return depth === 0 ? false : null;
+      }
+      if (depth >= 16 || style.opacity === "0") return null;
+    }
+  }
+
   function label(element) {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     let value = "";
-    let complete = false;
-    for (let count = 0; count < 48; count++) {
-      const node = walker.nextNode();
-      if (!node) {
-        complete = true;
-        break;
-      }
-      const parent = node.parentElement;
-      if (!parent.closest("input, textarea, select, option, button, [contenteditable]") &&
-          parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+    let node = walker.nextNode();
+    for (let count = 0; node && count < 48; count++, node = walker.nextNode()) {
+      const rendered = textVisibility(node.parentElement, element);
+      if (rendered === null) break; // Unknown is not evidence for a shorter exact label.
+      if (rendered) {
         const remaining = maxLabel - value.length;
         value += node.nodeValue.slice(0, remaining);
         if (node.nodeValue.length > remaining) break;
       }
     }
-    return { text: value.replace(/\s+/gu, " ").trim(), complete };
+    return { text: value.replace(/\s+/gu, " ").trim(), complete: !node };
   }
 
   function scan() {
     const headings = [];
     const links = [];
     const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
-    let complete = false;
     let exactHeadings = true;
     let omitted = false;
-    for (let count = 0; count < maxElements; count++) {
-      const element = walker.nextNode();
-      if (!element) {
-        complete = !omitted;
-        break;
-      }
+    let element = walker.nextNode();
+    for (let count = 0; element && count < maxElements; count++, element = walker.nextNode()) {
       const tag = element.tagName;
       const isHeading = /^H[1-6]$/u.test(tag);
       const isLink = tag === "A" && element.hasAttribute("href");
@@ -61,7 +69,7 @@ export function pageRequest(request) {
       else items.push({ element, text });
       if (omitted && headings.length === maxItems && links.length === maxItems) break;
     }
-    return { headings, links, complete, exactHeadings };
+    return { headings, links, complete: !element && !omitted, exactHeadings };
   }
 
   function stop(state) {

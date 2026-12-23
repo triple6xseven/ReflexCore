@@ -72,7 +72,10 @@ before opening the fixture.
 
 ### Comparison and sanitized export
 - `tools/Compare-ReflexBench.ps1` compares two recent compatible fixture sessions.
-  Compare only if both are verified and results use the same exact fixture hashes.
+  The session summary records the worker mode. Task, fixture hash, worker and warmup count must match.
+  Legacy summaries without a worker mode are not guessed or rewritten. Percent changes require two
+  fully successful sessions with consistent counts and numeric timing evidence. Use the dedicated
+  `Measure-NativeSession.ps1` experiment for an intentional cross-worker comparison.
   A low run count or mixed successes is a warning, never a claim of acceleration.
 - `tools/Export-ReflexDiagnostics.ps1 -LastRuns 12` creates a **strictly allowlisted**
   ZIP of metrics, step codes and limited Qwen timing for sharing with an AI engineering

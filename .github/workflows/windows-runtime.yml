@@ -136,6 +136,8 @@ jobs:
         shell: powershell
         run: |
           ./tools/Run-ReflexBenchmark.ps1 -SelfTest
+          ./tests/measurement-comparison.ps1
+          ./tests/native-session-evidence.ps1
           ./tools/ReflexCore-VisionLoop.ps1 -Action SelfTest
           foreach ($name in 'Measure-NativeSession','Compare-NativeSession','Test-NativeSession','Measure-SkillTransfer') {
             $errors = $null
@@ -191,6 +193,7 @@ jobs:
         run: |
           dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
+          ./tasks/Test-StudioWorkerPipes.ps1
           ./tasks/Test-WidgetWriters.ps1
           ./tasks/Test-StrategyGames.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-" + [guid]::NewGuid().ToString('N')))
           ./tasks/Test-PracticeBridge.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-bridge-" + [guid]::NewGuid().ToString('N')))

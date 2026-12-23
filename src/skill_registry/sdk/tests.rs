@@ -230,6 +230,76 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
 }
 
 #[test]
+fn bundle_reports_share_one_admission_scan_and_refresh_on_next_inspection() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    let scratch = Scratch::new();
+    let path = scratch.path();
+    let packages = parse(EXAMPLES).unwrap();
+    let mut store = write_store(&path).unwrap();
+    // A missing database or an existing legacy database without the SDK table
+    // must not synthesize decisions.
+    for source in [None, Some(&store)] {
+        let (_, reports) = inspect_admissions(&packages, source).unwrap();
+        assert_eq!(reports.len(), 2);
+        assert!(reports
+            .iter()
+            .all(|r| r["state"] == "validated" && r["record"].is_null()));
+    }
+    for package in packages.values() {
+        let proposal = pending(package, None);
+        let approve = format!("approve {}", proposal.seal);
+        store.decide(proposal, &approve).unwrap();
+    }
+    let mut reader = Store::open(&path, false).unwrap().unwrap();
+    let selects = Arc::new(AtomicUsize::new(0));
+    let observed = selects.clone();
+    reader
+        .conn
+        .authorizer(Some(move |ctx: AuthContext<'_>| {
+            if ctx.action == AuthAction::Select {
+                observed.fetch_add(1, Ordering::SeqCst);
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+
+    let (_, reports) = inspect_admissions(&packages, Some(&reader)).unwrap();
+    // One schema check, one bounded data SELECT; never one pair per package.
+    assert_eq!(selects.swap(0, Ordering::SeqCst), 2);
+    for (row, package) in reports.iter().zip(packages.values()) {
+        assert_eq!(row["binding_id"], package.key());
+        assert_eq!(row["state"], "admitted");
+        assert_eq!(row["record"]["state"], "admitted");
+    }
+    let key = packages[REGRESSION].key();
+    let (raw, entry) = Store::existing_for(&store.conn, &key).unwrap().unwrap();
+    let answer = format!("revoke {}", entry.proposal_fingerprint);
+    super::super::revoke_for(&mut store, &key, &raw, &answer).unwrap();
+    let (_, fresh) = inspect_admissions(&packages, Some(&reader)).unwrap();
+    assert_eq!(selects.load(Ordering::SeqCst), 2);
+    assert_eq!(fresh[0], reports[0]);
+    assert_eq!(fresh[1]["state"], "revoked");
+    assert_eq!(fresh[1]["record"]["state"], "revoked");
+    assert_eq!(reports[1]["state"], "admitted");
+
+    // An invalid *other* row invalidates the whole registry, even for a
+    // manifest that only requests the intact package.
+    store
+        .conn
+        .execute(
+            "UPDATE sdk_admission_v1 SET record='{}' WHERE binding_id=?1",
+            [&key],
+        )
+        .unwrap();
+    let only_preview = BTreeMap::from([(PREVIEW.to_owned(), packages[PREVIEW].clone())]);
+    assert!(inspect_admissions(&only_preview, Some(&reader)).is_err());
+}
+
+#[test]
 fn process_exit_during_sdk_table_creation_rolls_back() {
     const CHILD: &str = "REFLEX_SDK_TEST_CRASH_DATABASE";
     if let Some(path) = std::env::var_os(CHILD) {

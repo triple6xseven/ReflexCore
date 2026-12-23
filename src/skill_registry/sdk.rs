@@ -378,16 +378,18 @@ fn runtime_state(recorded: State, compatible: bool) -> State {
     }
 }
 
-fn inspection(resolved: &Resolved, store: Option<&Store>) -> Result<(experience::Identity, Value)> {
+fn inspection(
+    resolved: &Resolved,
+    records: &[(String, Entry)],
+) -> Result<(experience::Identity, Value)> {
     let (skill, binding) = current_binding()?;
     let key = resolved.key();
     let digest = resolved.digest()?;
-    let record = match store {
-        Some(store) => Store::existing_for(&store.conn, &key)?.map(|(_, entry)| entry),
-        None => None,
-    };
+    let record = records
+        .iter()
+        .map(|(_, entry)| entry)
+        .find(|entry| entry.proposal.binding_id == key);
     let status = record
-        .as_ref()
         .map(|entry| state(entry, resolved))
         .transpose()?
         .unwrap_or(State::Validated);
@@ -399,16 +401,29 @@ fn inspection(resolved: &Resolved, store: Option<&Store>) -> Result<(experience:
     ))
 }
 
+fn inspect_admissions(
+    packages: &BTreeMap<String, Resolved>,
+    store: Option<&Store>,
+) -> Result<(Vec<experience::Identity>, Vec<Value>)> {
+    // At most eight packages share one fully validated registry read (at most
+    // sixteen records). This snapshot is for reporting only, never execution.
+    let records = store
+        .map(|store| Store::sdk_entries(&store.conn))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(packages
+        .values()
+        .map(|package| inspection(package, &records))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .unzip())
+}
+
 fn inspect_bundle(
     packages: &BTreeMap<String, Resolved>,
     store: Option<&Store>,
 ) -> Result<Vec<Value>> {
-    let (scopes, mut entries): (Vec<_>, Vec<_>) = packages
-        .values()
-        .map(|package| inspection(package, store))
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .unzip();
+    let (scopes, mut entries) = inspect_admissions(packages, store)?;
     match experience::inspect_many(&scopes, true) {
         Ok(reports) => {
             for (entry, report) in entries.iter_mut().zip(reports) {

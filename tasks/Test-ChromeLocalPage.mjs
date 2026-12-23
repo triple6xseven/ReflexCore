@@ -37,7 +37,7 @@ const originalHost = installed ? await verifyInstalledHost() : null;
 await mkdir(parent, { recursive: true });
 assert.equal(await realpath(parent), parent, "The Chrome test directory was redirected");
 
-const fixture = '<h1 id="overview">Overview</h1><h2 id="restore">Restore procedure<span hidden>Private fixture text</span><textarea>Fixture form value</textarea><select><option>Fixture selected value</option></select><span contenteditable>Editable fixture value</span></h2>' +
+const fixture = '<h1 id="overview">Overview</h1><h2 id="restore">Restore <span style="display:contents"><span id="label-word" style="display:contents">procedure</span></span><span hidden>Private fixture text</span><textarea>Fixture form value</textarea><select><option>Fixture selected value</option></select><span contenteditable>Editable fixture value</span></h2>' +
   '<h2 hidden>Hidden heading</h2><a href="#restore">Recovery link</a><a href="#hidden" hidden>Hidden link</a>';
 const image = (width, height) => "data:image/svg+xml;base64," + Buffer.from(
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="navy"/></svg>`
@@ -120,7 +120,11 @@ const server = createServer((request, response) => {
     response.end(body);
     return;
   }
-  const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40) + '<a href="#overview">Last link</a>'
+  // The head, meta and body are also visited. Only the larger fixture
+  // has an element left unexamined at the traversal boundary.
+  const page = request.url === "/limit-exact" || request.url === "/limit-plus-one"
+    ? '<h2 id="boundary">Boundary</h2>' + '<i></i>'.repeat(request.url === "/limit-exact" ? 1196 : 1197)
+    : request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40) + '<a href="#overview">Last link</a>'
     : request.url === "/navigation-heavy" ? '<a href="#report">Navigation</a>'.repeat(17) + '<h2 id="report">Report</h2>'
     : request.url === "/media" ? fixture + '<img id="photo" alt="Photo" src="/sample.png">'
     : request.url === "/density" ? fixture + '<img id="photo" alt="Photo" width="16" srcset="/sample.png 2x">'
@@ -167,6 +171,15 @@ try {
   assert.equal(id, expectedId, "Chrome loaded a different extension identity.");
   const popupUrl = "chrome-extension://" + id + "/popup.html";
   const page = await openPage(origin + "/");
+
+  // The text paints despite its wrapper having no layout box. The positive
+  // Studio test below must agree with the heading the user actually sees.
+  assert.ok(await page.evaluate(`(() => {
+    const wrapper = document.querySelector("#label-word");
+    const range = document.createRange();
+    range.selectNodeContents(wrapper);
+    return !wrapper.checkVisibility() && [...range.getClientRects()].some(rect => rect.width > 0 && rect.height > 0);
+  })()`));
 
   // Opening the extension page as a tab cannot grant the toolbar action.
   const unbound = await openPage(popupUrl);
@@ -242,6 +255,19 @@ try {
   await waitFor(() => status(popup), "Could not verify a new highlight.");
   assert.equal((await outline(overridden, "restore"))[1], "none");
   await closePopup(popup);
+
+  for (const [route, expected] of [
+    ["/limit-exact", "Select a heading to highlight it for five seconds."],
+    ["/limit-plus-one", "Page scan reached its limit. Showing the observed headings and links."],
+  ]) {
+    const boundary = await openPage(origin + route);
+    assert.equal(await boundary.evaluate("document.documentElement.querySelectorAll('*').length"),
+      route === "/limit-exact" ? 1200 : 1201);
+    popup = await openPopup(boundary);
+    await waitFor(() => status(popup), expected);
+    await closePopup(popup);
+    await client.send("Target.closeTarget", { targetId: boundary.id });
+  }
 
   // A full link list must not starve the independent heading list, or vice versa.
   const navigation = await openPage(origin + "/navigation-heavy");

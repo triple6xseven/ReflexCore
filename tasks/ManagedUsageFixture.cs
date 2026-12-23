@@ -47,6 +47,21 @@ static class ManagedUsageFixture
                     break;
                 case "turn/start":
                     var turn=new {id="owned",status="completed"};
+                    if (mode.StartsWith("preack-", StringComparison.Ordinal))
+                    {
+                        // Same thread; the unrelated ID even differs only in case.
+                        Send(new {method="turn/completed", @params=new {threadId=thread.id,
+                            turn=new {id="OWNED", status="failed", error=new {codexErrorInfo="usageLimitExceeded"}}}});
+                        Send(new {method="turn/plan/updated", @params=new {threadId=thread.id,turnId=turn.id,
+                            plan=new[] {new {status="completed"},new {status="inProgress"}}}});
+                        Send(new {method="thread/tokenUsage/updated", @params=new {threadId=thread.id,turnId=turn.id,
+                            tokenUsage=new {total=new {totalTokens=17}}}});
+                        if (mode == "preack-rejected") {Send(new {id,error=new {code=-1}});break;}
+                        if (mode == "preack-terminal") Send(new {method="turn/completed", @params=new {threadId=thread.id,turn}});
+                        Send(new {id, result=new {turn}});
+                        if (mode != "preack-terminal") Send(new {method="turn/completed", @params=new {threadId=thread.id,turn}});
+                        break;
+                    }
                     Send(new {id, result=new {turn}});
                     Send(new {method="thread/tokenUsage/updated", @params=new {threadId=thread.id,turnId=turn.id,
                         tokenUsage=new {total=new {totalTokens=17}}}});

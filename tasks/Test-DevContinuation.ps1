@@ -208,6 +208,15 @@ try {
     $other.PullRequests=@(2)
     $changed=& $helper @other -Action Check|ConvertFrom-Json
     Assert ($changed.status -ceq 'stale') 'Check ignored explicit caller arguments'
+    $changed=& $helper @other -Action Discover|ConvertFrom-Json
+    Assert ($changed.status -ceq 'stale' -and !$changed.prompt) 'Discovery replaced an explicit PR list'
+    $other=$arguments.Clone()
+    $other.EvidenceFiles=@()
+    $changed=& $helper @other -Action Discover|ConvertFrom-Json
+    Assert ($changed.status -ceq 'stale' -and !$changed.prompt) 'Discovery replaced an explicit empty evidence list'
+    $bare=& $helper -TaskId 'continue-fixture' -Worktree $fixture -Action Discover|ConvertFrom-Json
+    Assert ($bare.status -ceq 'verified' -and $bare.arguments.offline -and
+            $bare.arguments.evidence_files.Count -eq 1 -and $bare.arguments.pull_requests.Count -eq 1) 'Bare discovery did not recover omitted arguments'
     $discoverFull=& $helper @arguments -Action Discover
     $discoverCompact=& $helper @arguments -Action Discover -Compact
     $full=$discoverFull|ConvertFrom-Json
@@ -233,6 +242,21 @@ try {
     }
     $manifestBytes=[IO.File]::ReadAllBytes($activeSaved.manifest_path)
     try {
+        # Make the saved plan require an online observation. Explicit -Offline
+        # must stop before transport, even for an otherwise valid GitHub origin.
+        & {
+            $requests=[Collections.Generic.List[string]]::new()
+            function Invoke-RestMethod($Uri,$Headers,$TimeoutSec){$requests.Add([string]$Uri);$null}
+            $manifest=[Text.Encoding]::UTF8.GetString($manifestBytes)|ConvertFrom-Json
+            $manifest.arguments.offline=$false
+            [IO.File]::WriteAllText($activeSaved.manifest_path,($manifest|ConvertTo-Json -Depth 15 -Compress))
+            & git -C $fixture remote add origin https://github.com/triple6xseven/ReflexCore.git
+            if($LASTEXITCODE){throw 'Could not configure fixture remote'}
+            try{
+                $conflict=& $helper @arguments -Action Discover|ConvertFrom-Json
+                Assert ($conflict.status -ceq 'stale' -and !$conflict.prompt -and !$requests.Count) 'Offline discovery attempted remote observations'
+            } finally {& git -C $fixture remote remove origin}
+        }
         [IO.File]::WriteAllText($activeSaved.manifest_path,'{')
         $invalidFull=& $helper @arguments -Action Discover
         $invalidCompact=& $helper @arguments -Action Discover -Compact
