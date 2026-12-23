@@ -301,3 +301,152 @@ fn abrupt_exit_during_terminal_commit_preserves_pending_and_rejects_replay() {
         1
     );
 }
+
+#[test]
+fn bundle_reads_one_bounded_history_for_all_scopes_and_refreshes_next_time() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let mut db = Connection::open_in_memory().unwrap();
+    db.execute_batch(DDL).unwrap();
+    let a = current();
+    let mut b = a.clone();
+    b.binding_id = "sdk.example.other".into();
+    let put = |db: &Connection, run: usize, identity: &Identity| {
+        db.execute(
+            "INSERT INTO skill_experience_v1 VALUES (?1,?2,?3,?4,NULL,'completed','verified_match',7)",
+            params![format!("{run:056x}"), serde_json::to_string(identity).unwrap(), "a".repeat(64), "b".repeat(64)],
+        ).unwrap();
+    };
+    for run in 0..RETAIN {
+        put(&db, run, &a);
+    }
+    let selects = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&selects);
+    db.authorizer(Some(move |ctx: AuthContext<'_>| {
+        if ctx.action == AuthAction::Select {
+            observed.fetch_add(1, Ordering::SeqCst);
+        }
+        Authorization::Allow
+    }))
+    .unwrap();
+    let all = [
+        a.clone(),
+        b.clone(),
+        a.clone(),
+        b.clone(),
+        a.clone(),
+        b.clone(),
+        a.clone(),
+        b.clone(),
+    ];
+    let first = inspect_rows(&db, &all, true).unwrap();
+    assert_eq!(selects.load(Ordering::SeqCst), 1);
+    assert_eq!(first.len(), all.len());
+    for (i, report) in first.iter().enumerate() {
+        let own = i % 2 == 0;
+        assert_eq!(report["scope"]["binding_id"], all[i].binding_id);
+        assert_eq!(
+            report["compatible"]["verified_matches"],
+            if own { RETAIN } else { 0 }
+        );
+        assert_eq!(report["history_only"], if own { 0 } else { RETAIN });
+        let recent = report["recent"].as_array().unwrap();
+        assert_eq!(recent.len(), 12);
+        assert_eq!(recent[0]["run_id"], format!("{:056x}", RETAIN - 1));
+        assert_eq!(
+            recent[0]["compatibility"],
+            if own {
+                "compatible"
+            } else {
+                "different_binding"
+            }
+        );
+    }
+    put(&db, RETAIN, &b);
+    let next = inspect_rows(&db, &all, false).unwrap();
+    assert_eq!(selects.load(Ordering::SeqCst), 2);
+    assert_eq!(next[0]["compatible"]["verified_matches"], RETAIN - 1);
+    assert_eq!(next[1]["compatible"]["verified_matches"], 1);
+    assert_eq!(next[1]["history_only"], RETAIN - 1);
+    assert!(next
+        .iter()
+        .all(|report| report["recent"].as_array().unwrap().is_empty()));
+}
+
+#[test]
+fn commit_during_bundle_read_is_visible_only_to_the_next_inspection() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let scratch = Scratch::new();
+    let mut reader = Connection::open(scratch.path()).unwrap();
+    reader.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+    reader.execute_batch(DDL).unwrap();
+    let writer = Connection::open(scratch.path()).unwrap();
+    let a = current();
+    let mut b = a.clone();
+    b.binding_id = "sdk.example.other".into();
+    let insert =
+        "INSERT INTO skill_experience_v1 VALUES (?1,?2,?3,?4,NULL,'completed','verified_match',7)";
+    for run in 0..64 {
+        writer
+            .execute(
+                insert,
+                params![
+                    format!("{run:056x}"),
+                    serde_json::to_string(&a).unwrap(),
+                    "a".repeat(64),
+                    "b".repeat(64)
+                ],
+            )
+            .unwrap();
+    }
+    let committed = Arc::new(AtomicBool::new(false));
+    let witness = committed.clone();
+    let other = serde_json::to_string(&b).unwrap();
+    let mut attempted = false;
+    // The scan has stepped well into its 64 retained rows before this hook.
+    reader
+        .progress_handler(
+            200,
+            Some(move || {
+                if !attempted {
+                    attempted = true;
+                    witness.store(
+                        writer
+                            .execute(
+                                insert,
+                                params![
+                                    format!("{:056x}", 64),
+                                    other,
+                                    "a".repeat(64),
+                                    "b".repeat(64)
+                                ],
+                            )
+                            .is_ok(),
+                        Ordering::SeqCst,
+                    );
+                }
+                false
+            }),
+        )
+        .unwrap();
+    let scopes = [a, b];
+    let during = inspect_rows(&reader, &scopes, true).unwrap();
+    assert!(committed.load(Ordering::SeqCst));
+    let after = inspect_rows(&reader, &scopes, true).unwrap();
+    for (index, report) in during.iter().enumerate() {
+        assert_eq!(report["recent"][0]["run_id"], format!("{:056x}", 63));
+        assert_eq!(
+            report["compatible"]["verified_matches"],
+            if index == 0 { 64 } else { 0 }
+        );
+        assert_eq!(after[index]["recent"][0]["run_id"], format!("{:056x}", 64));
+    }
+    assert_eq!(after[1]["compatible"]["verified_matches"], 1);
+}

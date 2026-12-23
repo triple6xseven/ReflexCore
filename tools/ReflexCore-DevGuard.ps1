@@ -96,6 +96,20 @@ function Get-DevAncestry([string]$Root,[string]$Branch,[string]$Head,[string]$Sh
         if($fetch.exit){$result.status='offline';return $result}
         $result.fetched=$true
     }
+    $shallow=& git -C $Root rev-parse --is-shallow-repository 2>$null
+    if($LASTEXITCODE -or $shallow -cnotin 'true','false'){return $result}
+    if($shallow -ceq 'true'){
+        # A visible path proves ancestry; a missing path through a shallow
+        # boundary does not prove divergence. Do not publish partial counts,
+        # incoming commit IDs or affected components as exact history.
+        $result.shallow=$true
+        & git -C $Root merge-base --is-ancestor $Head $Sha 2>$null
+        if($LASTEXITCODE -eq 0){$result.status='behind';return $result}
+        if($LASTEXITCODE -ne 1){return $result}
+        & git -C $Root merge-base --is-ancestor $Sha $Head 2>$null
+        if($LASTEXITCODE -eq 0){$result.status='ahead'}
+        return $result
+    }
     $counts=& git -C $Root rev-list --left-right --count "$Head...$Sha" 2>$null
     if($LASTEXITCODE -or $counts -notmatch '^(\d+)\s+(\d+)$'){return $result}
     $result.ahead=[long]$Matches[1]

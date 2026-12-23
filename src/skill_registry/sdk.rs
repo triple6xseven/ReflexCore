@@ -378,7 +378,7 @@ fn runtime_state(recorded: State, compatible: bool) -> State {
     }
 }
 
-fn inspect(resolved: &Resolved, store: Option<&Store>, detailed: bool) -> Result<Value> {
+fn inspection(resolved: &Resolved, store: Option<&Store>) -> Result<(experience::Identity, Value)> {
     let (skill, binding) = current_binding()?;
     let key = resolved.key();
     let digest = resolved.digest()?;
@@ -391,15 +391,37 @@ fn inspect(resolved: &Resolved, store: Option<&Store>, detailed: bool) -> Result
         .map(|entry| state(entry, resolved))
         .transpose()?
         .unwrap_or(State::Validated);
-    let experience = experience::inspect(
-        &experience::Identity::current(&key, skill, binding, digest.clone())?,
-        detailed,
-    )
-    .unwrap_or_else(|_| json!({"status":"unavailable"}));
-    Ok(
+    let identity = experience::Identity::current(&key, skill, binding, digest.clone())?;
+    Ok((
+        identity,
         json!({"binding_id":key,"contract":resolved,"contract_sha256":digest,
-        "state":status,"record":record,"experience":experience}),
-    )
+        "state":status,"record":record}),
+    ))
+}
+
+fn inspect_bundle(
+    packages: &BTreeMap<String, Resolved>,
+    store: Option<&Store>,
+) -> Result<Vec<Value>> {
+    let (scopes, mut entries): (Vec<_>, Vec<_>) = packages
+        .values()
+        .map(|package| inspection(package, store))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .unzip();
+    match experience::inspect_many(&scopes, true) {
+        Ok(reports) => {
+            for (entry, report) in entries.iter_mut().zip(reports) {
+                entry["experience"] = report;
+            }
+        }
+        Err(_) => {
+            for entry in &mut entries {
+                entry["experience"] = json!({"status":"unavailable"});
+            }
+        }
+    }
+    Ok(entries)
 }
 
 pub(crate) fn catalog() -> Value {
@@ -496,8 +518,7 @@ pub(crate) fn run(args: &[&str]) -> Result<()> {
         ["inspect", path] => {
             let (_file, packages) = read(path)?;
             let store = read_store()?;
-            let entries = packages.values().map(|package| inspect(package, store.as_ref(), true))
-                .collect::<Result<Vec<_>>>()?;
+            let entries = inspect_bundle(&packages, store.as_ref())?;
             json!({"schema":SCHEMA,"packages":entries})
         }
         [action @ ("review" | "reuse"), path, package_id] => {

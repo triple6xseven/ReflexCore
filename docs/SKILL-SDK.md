@@ -36,7 +36,7 @@ $manifest = Join-Path $env:TEMP ('reflex-sdk-' + [Guid]::NewGuid() + '.json')
 & $exe learning sdk inspect $manifest
 ```
 
-Validation returns package identities and resolved fingerprints. Inspection adds the stored decision, qualification, and Phase E experience by compatible contract. Neither command opens the owned fixture or modifies its registry. To use the paired profile, include the preview dependency, assign distinct IDs and update the dependency reference. The declared schema and native compatibility checks both apply.
+Validation returns package identities and resolved fingerprints. Inspection adds the stored decision, qualification, and Phase E experience by compatible contract. All packages in one inspection use the same read-only snapshot of at most 256 retained experience rows. A later inspection reads them again. Admission decisions are separate from these observations. Neither command opens the owned fixture or modifies its registry. To use the paired profile, include the preview dependency, assign distinct IDs and update the dependency reference. The declared schema and native compatibility checks both apply.
 
 The CLI computes the built-in runtime compatibility key once per process from its compiled sources. Each catalog row still checks its own retained contract. A revoked package stays revoked even when its implementation is stale; neither a cached key nor a catalog report authorizes execution.
 

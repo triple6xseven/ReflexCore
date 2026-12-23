@@ -136,6 +136,49 @@ fn find(db: &mut Connection, request: AgentSearch) -> Result<Json> {
     }))
 }
 
+// A sorted first page is not proof of a maximum: SQLite places NULL sizes
+// after every known size. Count usable sizes across the same read snapshot.
+enum LogRank {
+    None,
+    Unconfirmed,
+    Tie,
+    Candidate(Entry),
+}
+
+fn rank_logs(
+    tx: &rusqlite::Transaction<'_>,
+    scope: &Scope,
+    day: &std::ops::Range<i64>,
+) -> Result<(u64, LogRank)> {
+    const FILTER: &str = "e.scope=?1 AND e.is_directory=0 AND e.extension='LOG'
+        AND e.modified>=?2 AND e.modified<?3";
+    let (total, sized, maximum): (i64, i64, Option<i64>) = tx.query_row(
+        &format!(
+            "SELECT count(*),count(CASE WHEN e.size>=0 THEN 1 END),max(e.size)
+                  FROM entry e WHERE {FILTER}"
+        ),
+        params![scope.id, day.start, day.end],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if total == 0 {
+        return Ok((0, LogRank::None));
+    }
+    if total != sized {
+        return Ok((total.try_into()?, LogRank::Unconfirmed));
+    }
+    let mut statement = tx.prepare(&format!(
+        "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {FILTER} AND e.size=?4 LIMIT 2"
+    ))?;
+    let mut rows = statement.query(params![scope.id, day.start, day.end, maximum])?;
+    let candidate = entry_row(rows.next()?.ok_or("Missing indexed maximum")?, scope)?;
+    let rank = if rows.next()?.is_some() {
+        LogRank::Tie
+    } else {
+        LogRank::Candidate(candidate)
+    };
+    Ok((total.try_into()?, rank))
+}
+
 fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
     let cancel = until_input_closes();
     let deadline = Instant::now() + PREVIEW_TIMEOUT;
@@ -183,60 +226,46 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
         return reply("stale", None, None);
     }
 
-    let query = Search {
-        scope: scope.id,
-        generation: Some(scope.generation),
-        extension: Some("log".into()),
-        kind: Some("file".into()),
-        modified_after_ms: Some(day.start),
-        modified_before_ms: Some(day.end - 1),
-        sort: Some("size".into()),
-        descending: Some(true),
-        limit: Some(2),
-        ..Search::default()
-    };
-    let found = search_scope(db, query, &cancel, deadline)?;
-    let total = found["total"].as_u64().ok_or("Missing indexed log count")?;
-    let rows = found["rows"].as_array().ok_or("Missing indexed logs")?;
-    if rows.len() as u64 != total.min(2) {
-        return Err("Indexed log ranking did not match its count".into());
-    }
-    let (state, file) = if let Some(first) = rows.first() {
-        let size = first["size_bytes"]
-            .as_i64()
-            .ok_or("Missing indexed log size")?;
-        let second = rows.get(1).map(|row| row["size_bytes"].as_i64());
-        if second == Some(Some(size)) {
-            ("tie", None)
-        } else if second == Some(None) {
-            ("unconfirmed", None)
-        } else {
-            let id = first["id"].as_i64().ok_or("Missing indexed log identity")?;
-            match inspect_pinned(
-                db,
-                Inspect {
-                    scope: scope.id,
-                    generation: scope.generation,
-                    id,
-                },
-                3,
-            ) {
-                Ok(fresh)
-                    if fresh.matches_snapshot
-                        && first["path"].as_str() == Some(fresh.entry.path.as_str())
-                        && fresh.entry.size_bytes == Some(size)
-                        && fresh.entry.modified_utc_ms.is_some_and(|modified| {
-                            first["modified_utc_ms"].as_i64() == Some(modified)
-                                && day.contains(&modified)
-                        }) =>
-                {
-                    ("verified", Some(fresh))
-                }
-                _ => ("unconfirmed", None),
+    let stopped = Arc::clone(&cancel);
+    let ranked = store::interruptible(
+        db,
+        move || stopped.load(Ordering::Acquire) || Instant::now() >= deadline,
+        |db| {
+            let tx = db.transaction()?;
+            let current = selection(&tx)?;
+            let ranked = rank_logs(&tx, &current, &day)?;
+            tx.commit()?;
+            Ok(ranked)
+        },
+    );
+    check_preview(&cancel, deadline)?;
+    let (total, rank) = ranked?;
+    let (state, file) = match rank {
+        LogRank::None => ("none", None),
+        LogRank::Unconfirmed => ("unconfirmed", None),
+        LogRank::Tie => ("tie", None),
+        LogRank::Candidate(first) => match inspect_pinned(
+            db,
+            Inspect {
+                scope: scope.id,
+                generation: scope.generation,
+                id: first.id,
+            },
+            3,
+        ) {
+            Ok(fresh)
+                if fresh.matches_snapshot
+                    && fresh.entry.path == first.path
+                    && fresh.entry.size_bytes == first.size_bytes
+                    && fresh.entry.modified_utc_ms == first.modified_utc_ms
+                    && first
+                        .modified_utc_ms
+                        .is_some_and(|modified| day.contains(&modified)) =>
+            {
+                ("verified", Some(fresh))
             }
-        }
-    } else {
-        ("none", None)
+            _ => ("unconfirmed", None),
+        },
     };
     let final_scope = selection(db)?;
     if final_scope.root_volume != scope.root_volume || final_scope.root_file != scope.root_file {

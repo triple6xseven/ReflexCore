@@ -59,7 +59,8 @@ reading contents. The same task can be previewed from **Ask Reflex** with
 
 The ranking describes the saved snapshot. Refresh the folder if it changed.
 A previous-day snapshot, partial coverage, a known monitoring gap, equal
-maximum sizes, and a changed top result cannot produce a selectable file. The search does not
+maximum sizes, an unknown size on any matching log, and a changed top result
+cannot produce a selectable file. The search does not
 silently pick the next candidate. If the date changes before selection,
 search again. An explicit **Show in Explorer** uses the same protected
 selection path as filename search.

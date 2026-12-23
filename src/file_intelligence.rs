@@ -709,15 +709,7 @@ fn search_with_cancellation(
     interrupted: impl FnMut() -> bool + Send + 'static,
     publish: &mut dyn FnMut(Json) -> Result<()>,
 ) -> Result<Json> {
-    db.progress_handler(1_000, Some(interrupted))?;
-    let result = search_page(db, query, Some(publish));
-    db.progress_handler(0, None::<fn() -> bool>)?;
-    // SQLite can interrupt the transaction's implicit rollback as well.
-    // With the hook removed, release its snapshot before returning.
-    if !db.is_autocommit() {
-        db.execute_batch("ROLLBACK")?;
-    }
-    result
+    store::interruptible(db, interrupted, |db| search_page(db, query, Some(publish)))
 }
 
 fn check_preview(cancel: &AtomicBool, deadline: Instant) -> Result<()> {

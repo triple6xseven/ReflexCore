@@ -91,6 +91,7 @@
 !/tasks/Build-CS16PilotMove.ps1
 !/tasks/CS16PracticeResources.ps1
 !/tasks/Test-DevContinuation.ps1
+!/tasks/Test-DevGuardShallow.ps1
 !/tasks/Test-FlowAttribution.ps1
 !/tasks/Test-ReleaseInputs.ps1
 !/tasks/Test-BridgeUsage.ps1
