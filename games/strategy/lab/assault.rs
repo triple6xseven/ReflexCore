@@ -97,8 +97,61 @@ fn targets(px: &[u8], perimeter: &[[u16; 3]]) -> Vec<Point> {
     result
 }
 
+// Sample the full edge before dropping to an estimate. A short visible
+// corner can fall entirely between two widely spaced horizontal samples.
+fn projected(perimeter: &[[u16; 3]]) -> Vec<Point> {
+    let mut points = Vec::new();
+    for &[y, l, r] in perimeter {
+        if !(58..=422).contains(&y) {
+            continue;
+        }
+        for (x, dx) in [(i32::from(l), -1), (i32::from(r), 1)] {
+            let Some(x) = [36, 20]
+                .map(|d| x + dx * d)
+                .into_iter()
+                .find(|x| (196..=764).contains(x))
+            else {
+                continue;
+            };
+            let p = [x as u16, y];
+            if points.iter().all(|&q| distance(q, p) > 24 * 24) {
+                points.push(p);
+            }
+        }
+        if points.len() >= 60 {
+            break;
+        }
+    }
+    points
+}
+
+// The first site is also the siege and support entry. Keep it even when
+// the only way to spread the opening is to add a projected shoulder.
+fn spread(row: &mut Vec<Point>, perimeter: &[[u16; 3]]) -> bool {
+    if row.len() >= 3 || row.is_empty() {
+        return false;
+    }
+    let before = row.len();
+    let center = row[0];
+    let candidates = projected(perimeter);
+    while row.len() < 3 {
+        let span = |q| row.iter().map(|&p| distance(p, q)).min().unwrap();
+        let best = candidates
+            .iter()
+            .copied()
+            .filter(|&p| distance(p, center) <= 108 * 108 && span(p) >= 16 * 16)
+            .max_by_key(|&p| span(p));
+        if let Some(p) = best {
+            row.push(p);
+        } else {
+            break;
+        }
+    }
+    row.len() > before
+}
+
 fn entry_points(sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> (u8, Vec<Point>) {
-    let mut points: Vec<_> = sites
+    let points: Vec<_> = sites
         .iter()
         .filter(|s| (195..=765).contains(&s[0]) && (58..=422).contains(&s[1]))
         .map(|s| [s[0], s[1]])
@@ -106,35 +159,18 @@ fn entry_points(sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> (u8, Vec<Po
     if !points.is_empty() {
         return (0, points);
     }
-    // No floor classification. Project outward beyond the visible contour,
-    // never into the side controls or the deployment bar.
-    for &[y, l, r] in perimeter.iter().step_by(8) {
-        if !(70..=402).contains(&y) {
-            continue;
-        }
-        for x in [i32::from(l) - 36, i32::from(r) + 36] {
-            if (196..=764).contains(&x)
-                && points.iter().all(|&q| distance(q, [x as u16, y]) > 24 * 24)
-            {
-                points.push([x as u16, y]);
-            }
-        }
-        if points.len() >= 60 {
-            break;
-        }
-    }
+    let mut points = projected(perimeter);
     if !points.is_empty() {
         return (1, points);
     }
-    // Fall back to the diagonal edges of a centered field. This is only
-    // exposed in Experimental and marked estimated in the live display.
-    for dx in [-1, 1] {
-        for dy in [-1, 1] {
-            for along in [0, 48, 96, 144] {
-                points.push(landing(
-                    480 + dx * (80 + along),
-                    240 + dy * (178 - along / 2),
-                ));
+    // Do not commit the entire wave to a single estimated map scale.
+    // Fan out across three depths in each corner, inside the play area.
+    for sx in [-1, 1] {
+        for sy in [-1, 1] {
+            for dx in [200, 240, 276] {
+                for dy in [120, 148, 176] {
+                    points.push(landing(480 + sx * dx, 240 + sy * dy));
+                }
             }
         }
     }
@@ -184,9 +220,13 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> String
     let start = Instant::now();
     let mut edge = [0; 16];
     let (sites, perimeter, _, _) = boundary::entries(px, &mut edge);
-    let (kind, points) = entry_points(&sites, &perimeter);
+    let (mut kind, points) = entry_points(&sites, &perimeter);
+    let measured = kind == 0;
     let peaks = targets(px, &perimeter);
-    let (row, aim) = route(&points, &peaks, variant == 1);
+    let (mut row, aim) = route(&points, &peaks, variant == 1);
+    if kind == 0 && spread(&mut row, &perimeter) {
+        kind = 1;
+    }
     let (wide, cards) = slots(source.read_bar(px).as_ref(), stock);
     let mut selected = [0; 16];
     let mut possible = [0; 16];
@@ -194,7 +234,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> String
     for p in &peaks {
         put(&mut target, p[0], p[1]);
     }
-    for p in &points {
+    for p in points.iter().chain(&row) {
         put(&mut possible, p[0], p[1]);
     }
     put(&mut selected, row[0][0], row[0][1]);
@@ -203,7 +243,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> String
     let us = start.elapsed().as_micros().max(1);
     let seq = source.seq;
     format!(
-        r#"{{"seq":{seq},"wide":{wide},"cards":{cards:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"us":{us},"map":{map:?}}}"#
+        r#"{{"seq":{seq},"wide":{wide},"measured":{measured},"cards":{cards:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"us":{us},"map":{map:?}}}"#
     )
 }
 
@@ -240,6 +280,45 @@ fn lost_dividers_do_not_shift_the_siege_or_swallow_the_last_spell() {
     assert_eq!(cells[7][0], 479);
     assert_eq!(cells[14][0], 909);
     assert_eq!(slots(None, 17).1.len(), 14);
+}
+
+#[test]
+fn narrow_corner_keeps_the_main_entry_and_marks_the_extra_points() {
+    let site = [205, 66];
+    let mut row = vec![site];
+    let edge = [
+        [40, 281, 671],
+        [60, 274, 693],
+        [80, 226, 727],
+        [99, 186, 814],
+    ];
+    assert!(spread(&mut row, &edge));
+    assert_eq!(row[0], site);
+    assert_eq!(row.len(), 3);
+    assert!(row[1..]
+        .iter()
+        .all(|&p| p[0] < 270 && distance(p, site) >= 16 * 16));
+    let before = row.clone();
+    assert!(!spread(&mut row, &edge));
+    assert_eq!(row, before);
+    assert!(!spread(&mut vec![site], &[[44, 146, 788]]));
+    assert_eq!(
+        entry_points(&[], &[[42, 155, 790], [68, 218, 807]]),
+        (1, vec![[198, 68]])
+    );
+}
+
+#[test]
+fn blind_line_does_not_depend_on_one_map_scale() {
+    let (_, points) = entry_points(&[], &[]);
+    let depth = |[x, y]: Point| (3 * x.abs_diff(480)) / 4 + y.abs_diff(240);
+    for broad in [false, true] {
+        let (row, _) = route(&points, &[], broad);
+        let mut offsets = row.iter().copied().map(depth).collect::<Vec<_>>();
+        offsets.sort_unstable();
+        assert!(offsets.len() >= 3 && offsets[0] >= 270);
+        assert!(offsets.last().unwrap() - offsets[0] >= 45);
+    }
 }
 
 #[test]

@@ -178,6 +178,14 @@ $px = New-Object byte[] (960*540*4)
     $dispatch=(Section 'function Send-AssaultGroup' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
+    $battle=@{preceding=8;opening=@{row=@(@(248,168),@(285,129))}}
+    Watch-AssaultEntry 0 -1
+    Watch-AssaultEntry 1 6
+    Watch-AssaultEntry 2 4
+    if($null -ne $battle.follow){throw 'Ambiguous landing was promoted'}
+    Watch-AssaultEntry 3 3
+    Watch-AssaultEntry 4 -1
+    if($battle.follow -ne 1){throw 'Lost the observed entry on a missed reading'}
     $report=@{snapshot=$px}
     $phase=@{}
     function Emit($line){$events.Add($line)}
@@ -201,6 +209,7 @@ $px = New-Object byte[] (960*540*4)
         $battle=@{experimental=$mode;stock=0;sent=0}
         Send-Assault
         $orders=@($events|Where-Object {$_ -like 'order *'})
+        if($null -ne $battle.follow){throw 'A blank badge changed the next landing'}
         if($events[0] -cne "assault $mode 2 8 824 2" -or $orders[0] -cne 'order 1 8 0' -or
            $orders[1] -cne 'order 2 1 0' -or ($calls[0..11] -join ',') -cne '160,241,317,241,317,241,317,241,317,280,241,460'){
             throw 'Lost main wave, siege or support hero priority'
