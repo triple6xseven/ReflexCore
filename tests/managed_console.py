@@ -12,6 +12,8 @@ import tempfile
 import threading
 import time
 
+from neural_campaign_status import check_status
+
 MODEL = "fixture:local"
 LEASE = "a" * 32
 
@@ -292,4 +294,6 @@ def run(binary):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]).resolve(strict=True))
+    binary = Path(sys.argv[1]).resolve(strict=True)
+    check_status(binary)
+    run(binary)

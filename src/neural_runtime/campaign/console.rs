@@ -103,9 +103,15 @@ fn eligible(db: &Connection) -> Result<Option<(i64, String)>> {
     ).optional()?)
 }
 
-pub(super) fn status(ledger: &Ledger) -> Result<Option<serde_json::Value>> {
-    let receipt = eligible(&ledger.0)?;
-    Ok(ledger.0.query_row(
+pub(super) fn status(db: &Connection) -> Result<Option<serde_json::Value>> {
+    // A ledger from before console completion witnesses can still hold an
+    // active reservation. Report that row, but never invent a recovery ticket.
+    let receipt = if super::has_table(db, "console_completion")? {
+        eligible(db)?
+    } else {
+        None
+    };
+    Ok(db.query_row(
         "SELECT id,recipe,profile,status FROM attempt WHERE campaign='local-provider' AND status!='ended'",
         [],
         |row| {
