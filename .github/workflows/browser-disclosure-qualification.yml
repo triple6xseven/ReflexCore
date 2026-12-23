@@ -6,6 +6,7 @@ on:
       - '.github/workflows/browser-disclosure-qualification.yml'
       - 'browser/chrome/**'
       - 'tasks/Test-ChromeDisclosureAgent.mjs'
+      - 'tasks/Test-ChromeLocalPage.mjs'
       - 'tasks/Test-Disclosure*.mjs'
       - 'tasks/Test-MediaWatchScheduling.mjs'
 
@@ -45,6 +46,8 @@ jobs:
           $chrome = Join-Path $dir 'chrome-win64/chrome.exe'
           if (!(Test-Path -LiteralPath $chrome -PathType Leaf)) { throw 'Chrome executable not found.' }
           "REFLEXCORE_CHROME_EXECUTABLE=$chrome" >> $env:GITHUB_ENV
+      - name: Verify local heading and link limits through the real toolbar
+        run: node tasks/Test-ChromeLocalPage.mjs
       - name: Verify the extension toolbar on owned loopback fixtures
         shell: pwsh
         run: |
