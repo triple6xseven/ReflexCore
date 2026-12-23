@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
+using static ReflexCore.Studio.MediaWorkerTransport;
 
 namespace ReflexCore.Studio;
 

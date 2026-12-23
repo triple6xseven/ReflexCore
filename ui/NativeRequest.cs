@@ -13,31 +13,6 @@ internal static class NativeRequest
 {
     internal enum Route { Checklist, InspectFolder, PreviewSelection, CheckFolder, ReviewedFields, Study, Replan }
 
-    // Drain both streams even on overflow so the child can report provider
-    // completion and retire normally. Never accept a partially read reply.
-    static async Task<string> Drain(StreamReader reader, int limit, Func<string, bool> progress = null)
-    {
-        var result = new StringBuilder();
-        var chunk = new char[1024];
-        bool overflow = false;
-        int n;
-        while ((n = await reader.ReadAsync(chunk, 0, chunk.Length).ConfigureAwait(false)) != 0)
-        {
-            if (overflow) continue;
-            if (n > limit - result.Length) { overflow = true; continue; }
-            result.Append(chunk, 0, n);
-            if (progress == null) continue;
-            while (true)
-            {
-                string buffer = result.ToString();
-                int end = buffer.IndexOf('\n');
-                if (end < 0 || !progress(buffer.Substring(0, end).TrimEnd('\r'))) break;
-                result.Remove(0, end + 1);
-            }
-        }
-        return overflow ? null : result.ToString();
-    }
-
     internal static string Run(string root, Route route, string json, CancellationToken token,
         Func<string, bool> progress, out string error)
     {
@@ -75,8 +50,8 @@ internal static class NativeRequest
         }
         try
         {
-            var output = Drain(child.StandardOutput, route == Route.Replan ? 512 * 1024 : 16384);
-            var errors = Drain(child.StandardError, 4096, progress);
+            var output = WorkerReplyText.Drain(child.StandardOutput, route == Route.Replan ? 512 * 1024 : 16384);
+            var errors = WorkerReplyText.Drain(child.StandardError, 4096, progress);
             // A whole scan can exceed the pipe buffer. Never block the UI's
             // cancellation callback behind a writer to an unresponsive reader.
             using var registration = route == Route.Replan ? default : token.Register(CloseInput);

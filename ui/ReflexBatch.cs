@@ -12,6 +12,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using Forms = System.Windows.Forms;
+using static ReflexCore.Studio.MediaWorkerTransport;
 
 namespace ReflexCore.Studio;
 
