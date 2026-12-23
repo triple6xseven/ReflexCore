@@ -99,6 +99,8 @@ This command reuses the saved metadata index and needs no new index or model.
 
 Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.
 
+The SQLite and FIDX search backends share one [request definition](../src/file_intelligence/search_contract.rs) for paging, text and range limits. A one-shot SQLite query may omit the generation; a streaming preview must identify both its query and its snapshot generation. The stores, query plans, and result publication remain separate.
+
 Studio can show ordered results while the exact count is running. **Counting matches…** indicates that the current rows are available and the total is pending. A superseded search is cancelled. If counting fails after a page is shown, those cached rows remain visible and next-page navigation waits for a verified total.
 
 Studio starts a local search process on demand and reuses it across completed queries. Each request opens and validates the index and releases its read snapshot before the next request. The process retires after inactivity. Cancellation or an interrupted response retires the affected process, and the next search starts a fresh one. Watchers, refreshes and the one-shot command-line interface keep their existing lifecycle.

@@ -1,6 +1,7 @@
+use crate::search_contract::SearchPreview;
 use crate::store::{Row, Snapshot};
+use crate::windows_scan::fold;
 use memchr::memmem::Finder;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -10,39 +11,8 @@ use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const MAX_PAGE: u32 = 200;
-const MAX_OFFSET: u32 = 1_000_000;
 const TOP_WINDOW: usize = 4_096;
 const DEADLINE: Duration = Duration::from_secs(12);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Request {
-    pub(crate) query_id: i64,
-    query: Query,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Query {
-    scope: i64,
-    generation: Option<i64>,
-    name: Option<String>,
-    exact: Option<bool>,
-    extension: Option<String>,
-    kind: Option<String>,
-    path: Option<String>,
-    min_bytes: Option<i64>,
-    max_bytes: Option<i64>,
-    created_after_ms: Option<i64>,
-    created_before_ms: Option<i64>,
-    modified_after_ms: Option<i64>,
-    modified_before_ms: Option<i64>,
-    sort: Option<String>,
-    descending: Option<bool>,
-    offset: Option<u32>,
-    limit: Option<u32>,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
@@ -68,10 +38,6 @@ impl Bounds {
         value.is_some_and(|v| {
             self.low.is_none_or(|low| v >= low) && self.high.is_none_or(|high| v <= high)
         })
-    }
-
-    fn reversed(self) -> bool {
-        matches!((self.low, self.high), (Some(low), Some(high)) if low > high)
     }
 }
 
@@ -109,21 +75,6 @@ impl Filter<'_> {
             && (!self.modified.active() || self.modified.includes(row.modified()))
             && self.extension.is_none_or(|ext| row.extension() == ext)
     }
-}
-
-// Use the same one-code-point transforms as the Windows observation keys.
-fn fold(s: &str) -> String {
-    s.chars()
-        .map(|c| {
-            let mut mapped = c.to_uppercase();
-            let first = mapped.next().unwrap_or(c);
-            if mapped.next().is_none() {
-                first
-            } else {
-                c
-            }
-        })
-        .collect()
 }
 
 fn key_bound(snapshot: &Snapshot, key: &str, inclusive: bool) -> usize {
@@ -355,41 +306,21 @@ fn entry(snapshot: &Snapshot, row: Row<'_>) -> Value {
 
 pub(crate) fn run(
     snapshot: &Snapshot,
-    request: Request,
+    request: SearchPreview,
     publish: impl FnOnce(&Value) -> io::Result<()>,
 ) -> Result<Value> {
     let start = Instant::now();
-    let Request { query_id, query } = request;
-    if query_id <= 0 {
-        return Err("Expected a positive search query identity".into());
-    }
-    let Some(generation) = query.generation.filter(|generation| *generation > 0) else {
-        return Err("Expected the indexed snapshot generation".into());
-    };
+    let generation = request.pinned_generation()?;
+    let SearchPreview { query_id, query } = request;
     if query.scope != snapshot.scope() {
         return Err("Indexed scope not found".into());
     }
     if generation != snapshot.generation() {
         return Err("Snapshot changed; refresh the results".into());
     }
-    let limit = query.limit.unwrap_or(50);
-    let offset = query.offset.unwrap_or(0);
-    if limit == 0 || limit > MAX_PAGE || offset > MAX_OFFSET {
-        return Err("Result page is outside the supported range".into());
-    }
+    let (offset, limit) = query.page()?;
     let (offset, limit) = (offset as usize, limit as usize);
-    for (value, limit) in [
-        (&query.name, 512),
-        (&query.extension, 128),
-        (&query.path, 2_048),
-    ] {
-        if value
-            .as_ref()
-            .is_some_and(|text| text.len() > limit || text.contains('\0'))
-        {
-            return Err("Search text exceeds the supported range".into());
-        }
-    }
+    query.validate_text()?;
 
     let size = Bounds {
         low: query.min_bytes,
@@ -403,14 +334,7 @@ pub(crate) fn run(
         low: query.modified_after_ms,
         high: query.modified_before_ms,
     };
-    if query.min_bytes.is_some_and(|v| v < 0)
-        || query.max_bytes.is_some_and(|v| v < 0)
-        || size.reversed()
-        || created.reversed()
-        || modified.reversed()
-    {
-        return Err("Invalid search range".into());
-    }
+    query.validate_ranges()?;
     let directory = match query.kind.as_deref() {
         None => None,
         Some("file") => Some(false),

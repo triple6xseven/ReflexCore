@@ -6,6 +6,7 @@ mod keywords;
 mod live;
 mod notifications;
 mod scan_walk;
+mod search_contract;
 mod search_session;
 mod store;
 mod windows;
@@ -14,6 +15,7 @@ use crate::{local_files, skill_registry::Operation, Result};
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, TransactionBehavior};
 use scan_walk::{extension, Totals, MAX_DEPTH, MAX_ENTRIES};
+use search_contract::{Search, SearchPreview, MAX_PAGE};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 use std::io::{self, BufRead, Read, Write};
@@ -23,7 +25,6 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_SCOPES: i64 = 24;
-const MAX_PAGE: u32 = 200;
 const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
 const PREVIEW_TIMEOUT: Duration = Duration::from_secs(12);
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(18);
@@ -353,35 +354,6 @@ fn remove_scope(db: &mut Connection, request: Remove) -> Result<bool> {
     removal
 }
 
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Search {
-    scope: i64,
-    name: Option<String>,
-    exact: Option<bool>,
-    extension: Option<String>,
-    kind: Option<String>,
-    path: Option<String>,
-    min_bytes: Option<i64>,
-    max_bytes: Option<i64>,
-    created_after_ms: Option<i64>,
-    created_before_ms: Option<i64>,
-    modified_after_ms: Option<i64>,
-    modified_before_ms: Option<i64>,
-    sort: Option<String>,
-    descending: Option<bool>,
-    offset: Option<u32>,
-    limit: Option<u32>,
-    generation: Option<i64>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SearchPreview {
-    query_id: i64,
-    query: Search,
-}
-
 #[derive(Serialize)]
 struct Entry {
     id: i64,
@@ -538,29 +510,14 @@ fn search_page(
     {
         return Err("Snapshot changed; refresh the results".into());
     }
-    let size = query.limit.unwrap_or(50);
-    let offset = query.offset.unwrap_or(0);
-    if size == 0 || size > MAX_PAGE || offset > MAX_ENTRIES as u32 {
-        return Err("Result page is outside the supported range".into());
-    }
+    let (offset, size) = query.page()?;
     let mut clauses = vec![BASE_ENTRY];
     let mut values = vec![Value::Integer(scope.id)];
     let mut filter = |clause, data| {
         clauses.push(clause);
         values.push(data);
     };
-    for (text, maximum) in [
-        (&query.name, 512),
-        (&query.extension, 128),
-        (&query.path, 2048),
-    ] {
-        if text
-            .as_ref()
-            .is_some_and(|text| text.len() > maximum || text.contains('\0'))
-        {
-            return Err("Search text exceeds the supported range".into());
-        }
-    }
+    query.validate_text()?;
     let indexed_path = query.extension.is_some()
         && query.path.as_ref().is_some_and(|path| !path.is_empty())
         && store::has_parent_search(&tx)?;
@@ -585,31 +542,31 @@ fn search_page(
     } else {
         None
     };
-    if let Some(name) = query.name.filter(|name| !name.is_empty()) {
+    if let Some(name) = query.name.as_deref().filter(|name| !name.is_empty()) {
         filter(
             if query.exact == Some(true) {
                 "e.name_key=?"
             } else {
                 "instr(e.name_key,?)>0"
             },
-            Value::Text(windows::fold(&name)),
+            Value::Text(windows::fold(name)),
         );
     }
-    if let Some(ext) = query.extension {
+    if let Some(ext) = query.extension.as_deref() {
         filter(
             "e.extension=?",
-            Value::Text(windows::fold(ext.strip_prefix('.').unwrap_or(&ext))),
+            Value::Text(windows::fold(ext.strip_prefix('.').unwrap_or(ext))),
         );
     }
-    if let Some(kind) = query.kind {
-        let is_dir = match kind.as_str() {
+    if let Some(kind) = query.kind.as_deref() {
+        let is_dir = match kind {
             "file" => 0,
             "directory" => 1,
             _ => return Err("Unsupported file type filter".into()),
         };
         filter("e.is_directory=?", Value::Integer(is_dir));
     }
-    if let Some(path) = query.path.filter(|path| !path.is_empty()) {
+    if let Some(path) = query.path.as_deref().filter(|path| !path.is_empty()) {
         filter(
             if indexed_path {
                 // Parameter 1 is the selected scope for both tables.
@@ -620,14 +577,7 @@ fn search_page(
             Value::Text(windows::fold(&path.replace('/', "\\"))),
         );
     }
-    if query.min_bytes.is_some_and(|v| v < 0)
-        || query.max_bytes.is_some_and(|v| v < 0)
-        || matches!((query.min_bytes, query.max_bytes), (Some(a), Some(b)) if a > b)
-        || matches!((query.created_after_ms, query.created_before_ms), (Some(a), Some(b)) if a > b)
-        || matches!((query.modified_after_ms, query.modified_before_ms), (Some(a), Some(b)) if a > b)
-    {
-        return Err("Invalid search range".into());
-    }
+    query.validate_ranges()?;
     for (clause, value) in [
         ("e.size>=?", query.min_bytes),
         ("e.size<=?", query.max_bytes),
@@ -718,14 +668,9 @@ fn search_page(
 }
 
 fn decode_preview(input: &[u8]) -> Result<SearchPreview> {
-    let SearchPreview { query_id, query } = decode(input)?;
-    if query_id <= 0 {
-        return Err("Expected a positive search query identity".into());
-    }
-    if query.generation.is_none_or(|generation| generation <= 0) {
-        return Err("Expected the indexed snapshot generation".into());
-    }
-    Ok(SearchPreview { query_id, query })
+    let request: SearchPreview = decode(input)?;
+    request.pinned_generation()?;
+    Ok(request)
 }
 
 fn preview_search(db: &mut Connection, input: &[u8]) -> Result<Json> {
