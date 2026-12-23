@@ -7,6 +7,7 @@
 mod strategy;
 // Re-measure legal-looking ground in this private adapter. Do not reverse-map
 // the public observer's deliberately lossy diagram to mouse coordinates.
+mod assault;
 #[path = "../silhouette.rs"]
 mod boundary;
 mod line;
@@ -167,11 +168,20 @@ fn commit_opening(entries: &mut [Entry], held: u16, stock: u16) -> Option<()> {
 
 #[test]
 fn fallback_commits_the_full_stack_without_new_points() {
-    let a = Entry { point: [232, 221, 268, 221, 98, 19], units: 6 };
+    let a = Entry {
+        point: [232, 221, 268, 221, 98, 19],
+        units: 6,
+    };
     let mut one = [a.clone()];
     commit_opening(&mut one, 2, 8).unwrap();
     assert_eq!(one[0].units, 8);
-    let mut pair = [a, Entry { point: [350, 217, 380, 221, 98, 19], units: 1 }];
+    let mut pair = [
+        a,
+        Entry {
+            point: [350, 217, 380, 221, 98, 19],
+            units: 1,
+        },
+    ];
     commit_opening(&mut pair, 1, 8).unwrap();
     assert_eq!(pair.map(|e| e.units), [6, 2]);
     assert!(commit_opening(&mut one, 1, 8).is_none());
@@ -655,7 +665,9 @@ impl Survey {
             || source.seq <= self.last_seq
             || source.stamp <= self.tick
             || source.age > 500_000
-            || (if step == 5 {
+            || (if matches!(step, 24 | 25) {
+                stock > 60
+            } else if step == 5 {
                 stock != 0
             } else {
                 !(2..=60).contains(&stock)
@@ -666,6 +678,12 @@ impl Survey {
         self.last_seq = source.seq;
         self.tick = source.stamp;
         let seq = source.seq;
+        if matches!(step, 24 | 25) {
+            if self.sealed.is_some() || self.original.is_some() {
+                return None;
+            }
+            return Some(assault::read(source, px, stock, (step - 23) as u8));
+        }
         if matches!(step, 5 | 6) {
             if self.original.is_some() {
                 return None;
@@ -712,6 +730,9 @@ impl Survey {
             return None;
         }
         if let Some((c, windows)) = &mut self.sealed {
+            if step == 26 {
+                return Some(self.deck.siege(seq, px));
+            }
             if (wing::FIRST..=23).contains(&step) {
                 // Keep the battlefield and card on the same capture. A long
                 // selection wait must not freeze the activity map.

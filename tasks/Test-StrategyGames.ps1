@@ -39,6 +39,41 @@ function New-VillageRequest {
     }
     return $req
 }
+# An estimated opening can report commands and a real final. It cannot
+# masquerade as confirmed expenditure or get replayed by a standard run.
+& {
+    $rush=New-Request Goblins
+    $contract.GetProperty('NativeOnly',$instance).SetValue($rush,$true)
+    $contract.GetProperty('Assault',$instance).SetValue($rush,1)
+    foreach($part in 'phase 1','phase 2','phase 3','phase 4','campaign 3 2','onField 0'){
+        Send-Receipt $rush $part|Out-Null
+    }
+    Assert-Rejection {Send-Receipt $rush 'assault 2 3 8 25000 1'}
+    Send-Receipt $rush 'assault 1 3 8 25000 1'|Out-Null
+    foreach($row in 0..15){Send-Receipt $rush "line $row 0 0 1 $(if($row -eq 6){1}else{0})"|Out-Null}
+    foreach($part in 'deployed 8 0','order 2 1 2','monitor','villageScore 3 100'){
+        Assert-Rejection {Send-Receipt $rush $part}
+    }
+    Send-Receipt $rush 'order 1 8 5'|Out-Null
+    $siege=Send-Receipt $rush 'order 2 1 0'
+    if($event.GetField('Text',$instance).GetValue($siege) -notlike '*Siege*9 sent*5 observed*'){throw 'Estimated dispatch was counted as confirmed'}
+    Assert-Rejection {Send-Receipt $rush 'order 2 1 0'}
+    Send-Receipt $rush 'monitor'|Out-Null
+    Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
+    Send-Receipt $rush 'villageScore 3 100'|Out-Null
+    Send-Receipt $rush 'done'|Out-Null
+    $normal=New-VillageRequest
+    foreach($row in 0..15){Send-Receipt $normal "line $row 4 8 3 $(if($row -eq 6){3}else{0})"|Out-Null}
+    Assert-Rejection {Send-Receipt $normal 'order 1 8 1'}
+    $type=$asm.GetType('ReflexCore.Studio.AssaultMemory',$true)
+    $m=$type.GetConstructors($instance)[0].Invoke(@('profile'))
+    $next=$type.GetProperty('Next',$instance)
+    foreach($p in 1,2,1,2){
+        if($next.GetValue($m) -ne $p){throw 'Did not compare both openings'}
+        $type.GetMethod('Record',$instance).Invoke($m,@($p,1,(50+$p*20)))
+    }
+    if($next.GetValue($m) -ne 2){throw 'Did not prefer better completed attacks'}
+}
 # An identity failure happens before the first image, regardless of scenery.
 $boot=New-Request Random
 $contract.GetProperty('NativeOnly',$instance).SetValue($boot,$true)

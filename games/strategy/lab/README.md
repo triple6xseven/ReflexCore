@@ -4,6 +4,16 @@
 
 Studio owns the selected window, cancellation, one-attempt permission and bounded local history. This directory makes the target-specific logic reviewable. The signed target profile stays on the operator's machine. No service, game client, credentials, private endpoint, image templates, account history or signing capability are included.
 
+## Experimental attack
+
+In **Strategy Games**, switch on **Experimental**, then pick **Random village**, **Random goblins** or **Fight here**. The switch is off on launch and only appears with a signed `Assault/1` profile. A new ordinary match still costs in-game gold. The toggle itself sends no input. Esc, Stop and manual takeover still work.
+
+[The Rust planner](assault.rs) ranks visible entry clusters near textured parts of the field. Missing ground samples can use an offset from the perimeter or an estimated diagonal line. Studio identifies the estimate. The controller places the main wave, siege, supporting hero and remaining heroes, then works through the escort, spells and abilities on the two known single-row layouts. Missing counts use the planned quantity. A missed frame waits for the next view without repeating the previous order. A lost field, private session, window or input grant stops dispatch. Unknown layouts, low contrast or motion can still waste orders.
+
+The `assault` header identifies the opening, landing count, planned first stack, planning time in microseconds and edge source (observed, projected or estimated). Sixteen map rows follow. Each `order` reports a unique role, commands sent and visible responses separately. A queued click cannot prove an effect. Only a confirmed final score informs [the session selector](../../../ui/AssaultMemory.cs). It compares wide and focused openings per route and profile over at most 16 finals in memory. Scores can reflect map difficulty. Experimental orders do not enter normal village history, train model weights or start another match.
+
+In standard mode the wide formation can try a recognized siege slot after the main wave. The `siege` event distinguishes an unavailable card, sent order and visible transition. The controller does not tap the machine twice to release its payload.
+
 ## What runs
 
 - After a small camera translation, the air line needs two stable reads of the same shift across all four quadrants. Only field positions move. The HUD stays in screen coordinates. A clipped target, a zoom change or a new shift at dispatch stops input. The first accepted translation emits `reframe` in the current session.

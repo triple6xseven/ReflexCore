@@ -85,6 +85,26 @@ fn resembles(role: Role, parts: [u32; 9]) -> bool {
     }
 }
 
+// Distinguish the cyan machine card with a red upper frame and a green
+// selector from the pale troop on the left and the first hero on the right.
+fn siege_face([red, gold, green, cyan, blue, violet, _, light, shade]: [u32; 9]) -> bool {
+    (10..=30).contains(&red)
+        && gold < 14
+        && green >= 5
+        && cyan >= 8
+        && blue + violet < 10
+        && light < 18
+        && shade >= 25
+}
+
+#[test]
+fn siege_is_not_the_neighboring_troop_or_a_hero() {
+    assert!(siege_face([18, 4, 13, 17, 0, 0, 0, 9, 40]));
+    assert!(!siege_face([21, 3, 0, 6, 16, 0, 0, 32, 22]));
+    assert!(!siege_face([9, 4, 0, 10, 15, 21, 0, 6, 35]));
+    assert!(!siege_face([24, 3, 0, 20, 1, 0, 0, 7, 44]));
+}
+
 fn pale_fourth(parts: [u32; 9]) -> bool {
     let [red, _, _, _, blue, _, _, pale, shade] = parts;
     red >= 8 && blue >= 12 && pale >= 24 && shade < 30
@@ -413,6 +433,7 @@ impl Slot {
 pub(super) struct Deck {
     air: Option<Slot>,
     extra: [Option<Slot>; 4],
+    siege: Option<Slot>,
     heroes: Option<[Slot; 4]>,
     wide: bool,
 }
@@ -682,6 +703,18 @@ impl Deck {
                     None,
                 ],
                 heroes: boost.and_then(|_| wide_heroes(px, &slots, front, pitch)),
+                siege: slots
+                    .iter()
+                    .find(|c| {
+                        c.x.abs_diff(front.x + 2 * pitch) <= pitch / 4
+                            && siege_face(palette(
+                                px,
+                                c.x - c.width / 2,
+                                c.bottom - c.width,
+                                c.width,
+                            ))
+                    })
+                    .map(|&c| Slot::bind(px, c)),
                 wide: true,
             };
             deck.bind_unique_keys(px, &slots);
@@ -770,6 +803,9 @@ impl Deck {
                 *slot = None
             }
         }
+        self.siege = self
+            .siege
+            .filter(|s| previous.siege.is_some_and(|p| s.agrees(&p)));
         if self.wide != previous.wide
             || (if self.wide {
                 self.flags() != 15
@@ -791,6 +827,12 @@ impl Deck {
             }
         }
         self
+    }
+    pub(super) fn siege(&self, seq: u64, px: &[u8]) -> String {
+        self.siege.map_or_else(
+            || format!(r#"{{"seq":{seq},"card":false}}"#),
+            |s| s.describe(seq, px, None),
+        )
     }
     pub(super) fn lead_shortcut(&self, px: &[u8]) -> u8 {
         self.air.map_or(0, |s| s.shortcut(px))

@@ -70,6 +70,15 @@ internal sealed class VillageContract
     }
     int changes;
     readonly GameXAction? request;
+    // Live, explicit requests only. A sent command never advances a verified counter.
+    internal int Assault { get; set; }
+    int issued, confirmed, slots, edgeSource;
+    bool siege;
+    static readonly string[] Orders = {
+        "", "Main wave", "Siege", "Support hero", "Hero", "Hero", "Hero", "Escort",
+        "Fourth troop", "Archers", "Spell A", "Spell S", "Spell D", "Spell F",
+        "Spell G", "Spell H", "Hero abilities", "Other troops"
+    };
 
     // History replays both routes. A live owner accepts only its requested route.
     internal VillageContract(GameXAction? request = null) => this.request = request;
@@ -151,6 +160,9 @@ internal sealed class VillageContract
         }
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
         if (watching && kind is not ("meter" or "pulse" or "villageScore" or "done")) throw new InvalidDataException();
+        if (Assault != 0 && (request == null || kind is not ("reconnect" or "resumed" or "campaign" or "navigation" or
+            "army" or "onField" or "search" or "assault" or "line" or "order" or "meter" or "monitor" or "pulse" or "villageScore" or "done")))
+            throw new InvalidDataException();
         if (kind == "reframe" && request != null && airLine && ready && !reframed && Args())
         {
             reframed = true;
@@ -185,14 +197,15 @@ internal sealed class VillageContract
                 return Event(navigation == 1 ? "Checking the ordinary Battle card…" : "Looking for My Army…");
             case "onField" when request != GameXAction.Random && stock == 0 && navigation == 0 &&
                 (campaign || !resumed && request != GameXAction.Goblins) &&
-                Args(60) && v[0] >= 2:
+                !searching && Args(60) && (v[0] >= 2 || Assault != 0 && v[0] == 0):
                 stock = v[0];
                 searching = true;
+                if (Assault != 0) return Event("Experimental · Reading the current field");
                 return Event($"Current field  ·  {stock} units in the leading stack");
-            case "army" when request is (null or GameXAction.Random) && !campaign && stock == 0 && Args(60) && v[0] >= 2:
+            case "army" when !searching && request is (null or GameXAction.Random) && !campaign && stock == 0 && Args(60) && v[0] >= 2:
                 stock = v[0];
                 return Event($"Army checked  ·  {stock} units in the leading stack");
-            case "search" when stock > 0 && !searching && Args():
+            case "search" when !searching && (stock > 0 || Assault != 0 && request == GameXAction.Random) && Args():
                 searching = true;
                 return Event("Looking for a new village in the private simulation…");
             case "survey" when searching && !ready && Args(5) && v[0] > 0 && scannedSites > 0:
@@ -209,6 +222,13 @@ internal sealed class VillageContract
             case "scanInfo" when searching && !ready && Args(90, 440, 260, 255, 100, 1000000):
                 scannedRoutes = v[5];
                 return Event($"Field  ·  {v[1]} boundary rows  ·  {v[0]} px card spacing  ·  {v[5]:N0} candidates");
+            case "assault" when Assault is 1 or 2 && searching && !ready && Args(2, 64, 60, 500000, 2) &&
+                v[0] == Assault && v[1] > 0 && v[2] > 0 && v[3] > 0:
+                groups = 1;
+                edgeSource = v[4];
+                header = new[] { groups, v[1], 0, v[3], 0, v[2] };
+                diagram = new int[16][];
+                return null;
             case "approach" when searching && !ready && Args(3, 64, 1000000, 500000, 59, 60) &&
                 v[0] > 0 && v[1] >= v[0] && v[2] > 0 && v[3] > 0 && v[4] + v[0] <= stock && v[5] == stock:
                 header = v;
@@ -221,13 +241,27 @@ internal sealed class VillageContract
                 for (int mask = v[4]; mask != 0; mask &= mask - 1) selected++;
                 diagram[rows++] = v;
                 if (rows < diagram.Length) return null;
-                if (selected != groups || !diagram.Any(r => r[1] != 0) || !diagram.Any(r => r[2] != 0))
+                if (selected != groups || Assault == 0 && (!diagram.Any(r => r[1] != 0) || !diagram.Any(r => r[2] != 0)))
                     throw new InvalidDataException();
                 ready = true;
                 var board = new GameXUpdate { Kind = "approach", Numbers = header, Map = diagram,
                     Text = $"Rust  ·  Entry groups {groups}  ·  {stock - reserve} opening units  ·  {reserve} in reserve" };
+                if (Assault != 0)
+                {
+                    var route = edgeSource switch { 0 => "Observed edge", 1 => "Projected edge", _ => "Estimated edge" };
+                    board.Text = $"Experimental · {(Assault == 1 ? "Wide line" : "Focused push")} · {route}";
+                }
                 diagram = null;
                 return board;
+            case "order" when Assault != 0 && ready && !watching && Args(Orders.Length - 1, 60, 60) &&
+                v[0] > 0 && (slots & (1 << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1]:
+                slots |= 1 << v[0];
+                issued += v[1];
+                confirmed += v[2];
+                return Event($"{Orders[v[0]]} · {v[1]} sent · {v[2]} observed  |  Total {issued} sent · {confirmed} observed");
+            case "siege" when request != null && ready && !watching && airLine && spent == stock && !siege && Args(2):
+                siege = true;
+                return Event(v[0] switch { 2 => "Siege · Deployment observed", 1 => "Siege · Order sent", _ => "Siege · Card unavailable" });
             case "flight" when ready && !watching && spent == 0 && changes == 0 && air == 0 &&
                 stock >= 8 && (Args(31, 1, 96, 96) ||
                     request != null && reserve == 0 && Args(31, 1, 96, 96, 9, 9) &&
@@ -556,6 +590,9 @@ internal sealed class VillageContract
                     Args(34) && v[0] == 34:
                 watching = true;
                 return Event("GX-34 · Field changed after the reserve. Input off · Watching for the result");
+            case "monitor" when Assault != 0 && issued > 0 && !watching && Args():
+                watching = true;
+                return Event($"Experimental · {issued} commands sent · {confirmed} observed · Watching for the result");
             case "monitor" when spent > 0 && !watching && Args():
                 watching = true;
                 return Event("Control released  ·  Watching for the result");
@@ -575,6 +612,7 @@ internal sealed class VillageContract
                 final = true;
                 return Event($"Final screen  ·  {v[1]}%  ·  {v[0]}/3 stars");
             case "done" when watching && Args():
+                if (Assault != 0 && !final) return Event("Experimental attack ended. Final score unavailable.");
                 return Event(final ? "Private battle ended. Final screen confirmed." :
                     "Private deployment observed. No final score confirmed.");
             default: throw new InvalidDataException();

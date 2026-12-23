@@ -172,6 +172,47 @@ foreach($binding in -1..256){
 
 # Generate small labels on a blank surface. No game images or private bindings.
 $px = New-Object byte[] (960*540*4)
+# A blank badge should not lock out another slot. Exercise the actual
+# controller on an inert transport, including the zero-stock Here entry.
+& {
+    $dispatch=(Section 'function Send-AssaultGroup' 'function Start-PrivateVillage').Replace(
+        '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
+    . ([scriptblock]::Create($dispatch))
+    $report=@{snapshot=$px}
+    $phase=@{}
+    function Emit($line){$events.Add($line)}
+    function Observe-VillageDamage {}
+    function Receive-AssaultFrame($delay){return $calls.Count -lt $limit}
+    function Send-PrivateChoice($x,$y,$card){
+        if($card -and ($y -lt 464 -or $y -ge 528)){throw 'Outside hand'}
+        if(!$card -and ($x -lt 192 -or $x -gt 768 -or $y -lt 54 -or $y -gt 426)){throw 'Outside field'}
+        $calls.Add([int]$x)
+    }
+    function Read-Survey($step){
+        if($step -ne 23+$mode){throw 'Wrong opening'}
+        $cards=1..15|ForEach-Object {,@(($_*60-20),57)}
+        return @{cards=$cards;wide=$true;row=@(@(241,192),@(317,134));map=0..15
+                 aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306));edge=2;us=824}
+    }
+    foreach($limit in 70,12){
+        $mode=if($limit -eq 70){1}else{2}
+        $calls=New-Object 'Collections.Generic.List[int]'
+        $events=New-Object 'Collections.Generic.List[string]'
+        $battle=@{experimental=$mode;stock=0;sent=0}
+        Send-Assault
+        $orders=@($events|Where-Object {$_ -like 'order *'})
+        if($events[0] -cne "assault $mode 2 8 824 2" -or $orders[0] -cne 'order 1 8 0' -or
+           $orders[1] -cne 'order 2 1 0' -or ($calls[0..11] -join ',') -cne '160,241,317,241,317,241,317,241,317,280,241,460'){
+            throw 'Lost main wave, siege or support hero priority'
+        }
+        if($limit -eq 70){
+            if($orders.Count -ne 16 -or $battle.sent -ne 37 -or $orders -cnotcontains 'order 16 4 0' -or
+                $orders[-1] -cne 'order 15 2 0' -or ($orders -cnotmatch ' 0$')){throw 'Wrong order totals'}
+        }elseif(!$battle.ended -or $calls.Count -ne 12 -or $orders.Count -ne 2){
+            throw 'Orders continued after losing the field'
+        }
+    }
+}
 # Bright dots and plain orange controls are not campaign nodes. The
 # overlay must contain a complete dark/white double ring at map scale.
 & {

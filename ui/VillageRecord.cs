@@ -88,7 +88,7 @@ internal sealed class VillageRecord
 
     internal void Observe(GameXUpdate update, long ms)
     {
-        if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "escort" or "reframe") return;
+        if (update.Kind is "phase" or "pulse" or "push" or "tracking" or "escort" or "reframe" or "siege") return;
         // History retains a single verified Heal. Leave the primary
         // receipt intact and show any second observation in this session.
         if (update.Kind == "relief")
