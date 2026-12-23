@@ -73,6 +73,17 @@ impl Advance {
     }
 }
 
+// The wide bar leaves the battlefield visible above the cards. A pale
+// tile there can light multiple shortcuts at once. Only the raised rim
+// of the original slot can signal selection, even if the portrait moved.
+fn hero_stroke(px: &[u8], origin: Card, sample: Card) -> usize {
+    if !(54..=60).contains(&origin.width) {
+        return selection(px, sample);
+    }
+    let top = origin.bottom.saturating_sub(origin.width * 5 / 4);
+    super::super::selection_band(px, sample, top.saturating_sub(7), top + 1)
+}
+
 fn portrait(px: &[u8], slot: &Slot, hero: usize, health: bool) -> Result<(Stance, Card), Hold> {
     let c = slot.origin;
     let face = field_portrait(px, c);
@@ -94,7 +105,7 @@ fn portrait(px: &[u8], slot: &Slot, hero: usize, health: bool) -> Result<(Stance
         {
             return Err(Hold::Portrait);
         }
-        let stroke = selection(px, c).max(selection(px, live));
+        let stroke = hero_stroke(px, c, c).max(hero_stroke(px, c, live));
         let state = if health {
             Stance::Health
         } else if stroke < 65 {
@@ -512,6 +523,19 @@ impl Advance {
 }
 
 impl Deck {
+    pub(in super::super) fn maintain_bars(&self, px: &[u8], advance: &mut Advance) {
+        if !advance.line || !self.wide_line() {
+            return;
+        }
+        let Some(group) = &self.heroes else { return };
+        for (rank, hero) in advance.order().into_iter().enumerate() {
+            let c = group[hero].origin;
+            if advance.selected[rank].1 == 2 && hero_stroke(px, c, c) < 65 {
+                advance.bars[rank].maintain(px, c, advance.last);
+            }
+        }
+    }
+
     // One capture and four independent calibrations. Deployment order
     // controls admission, never the identity of an active portrait.
     fn health_rows(&self, px: &[u8], advance: &mut Advance, watching: bool) -> [[usize; 7]; 4] {
@@ -522,7 +546,7 @@ impl Deck {
             if let Some(group) = &self.heroes {
                 let slot = &group[hero];
                 let c = slot.origin;
-                if advance.selected[rank].1 == 2 && selection(px, c) < 65 {
+                if advance.selected[rank].1 == 2 && hero_stroke(px, c, c) < 65 {
                     let face = field_portrait(px, c);
                     let dim = dimmed(&slot.face, &face);
                     if watching {
@@ -1173,6 +1197,33 @@ mod tests {
             paint(&mut px, y, 398, 32, green);
         }
         assert!(health_strip(&px, c));
+    }
+
+    #[test]
+    fn pale_ground_above_the_wide_bar_cannot_select_two_portraits() {
+        let mut px = vec![0; super::super::super::BYTES];
+        let paint = |p: &mut [u8], y: usize, left: usize, n: usize| {
+            let at = (y * W + left) * 4;
+            p[at..at + n * 4].fill(239);
+        };
+        let left = super::super::cell(357, 61);
+        let right = super::super::cell(540, 61);
+        paint(&mut px, 437, 341, 30);
+        paint(&mut px, 451, 525, 29);
+        for c in [left, right] {
+            assert!(selection(&px, c) >= 74);
+            assert_eq!(hero_stroke(&px, c, c), 0);
+            let shifted = Card {
+                x: c.x + 1,
+                bottom: 531,
+                width: 61,
+                ..c
+            };
+            assert_eq!(hero_stroke(&px, c, shifted), 0);
+        }
+        paint(&mut px, 458, 519, 42);
+        assert!(hero_stroke(&px, right, right) >= 74);
+        assert_eq!(hero_stroke(&px, left, left), 0);
     }
 
     #[test]

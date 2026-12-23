@@ -65,8 +65,8 @@ fn measure(px: &[u8], c: Card) -> Option<Fill> {
 }
 
 // Wide cards can carry a five-row gauge above the selection border.
-// The final row is anti-aliased. Register the four solid rows between
-// both end caps, two upper rails and the lower rail. The scenery above
+// Require both end caps and both rails. With a blended fifth row, also
+// require a second upper rail. The scenery above
 // the bar can be green, so color alone is never a deployment receipt.
 fn wide_raised(px: &[u8], c: Card) -> Option<Fill> {
     let half = c.width * 3 / 7;
@@ -80,12 +80,13 @@ fn wide_raised(px: &[u8], c: Card) -> Option<Fill> {
     let rail = |y| (left..=end).filter(|&x| dark(x, y, 105)).count() >= half * 2 - 3;
     let mut found = None;
     for row in top - 16..=top - 10 {
-        if !rail(row - 2) || !rail(row - 1) || !rail(row + 5) {
+        if !rail(row - 1) || !rail(row + 5) {
             continue;
         }
-        let mut lengths = [0; 4];
-        let mut starts = [0; 4];
-        for i in 0..4 {
+        let rows = if rail(row - 2) { 4 } else { 5 };
+        let mut lengths = [0; 5];
+        let mut starts = [0; 5];
+        for i in 0..rows {
             let y = row + i;
             let on = |&x: &usize| bar_green(px, x, y);
             if (left - 5..=left + 1).filter(|&x| dark(x, y, 85)).count() < 2
@@ -104,8 +105,8 @@ fn wide_raised(px: &[u8], c: Card) -> Option<Fill> {
             starts[i] = start;
             lengths[i] = len;
         }
-        if lengths[3] == 0
-            || (1..4).any(|i| starts[i] != starts[0] || lengths[i].abs_diff(lengths[0]) > 1)
+        if lengths[rows - 1] == 0
+            || (1..rows).any(|i| starts[i] != starts[0] || lengths[i].abs_diff(lengths[0]) > 1)
         {
             continue;
         }
@@ -242,6 +243,15 @@ impl Guard {
         })
     }
 
+    // Support can take several seconds. Keep the existing full scale
+    // current on those same frames without granting an ability vote.
+    pub(super) fn maintain(&mut self, px: &[u8], c: Card, stamp: u64) {
+        if self.full.is_some() {
+            self.elevated(px, c, stamp);
+            self.low = 0;
+        }
+    }
+
     // Only a slot observed in its raised selection twice can reach this
     // path. Do not initialize a gauge from a short or displaced segment.
     pub(super) fn elevated(&mut self, px: &[u8], c: Card, stamp: u64) -> Option<[usize; 3]> {
@@ -343,6 +353,29 @@ mod tests {
     }
 
     #[test]
+    fn one_upper_rail_requires_a_fifth_matching_row() {
+        let c = super::super::cell(418, 61);
+        let mut px = vec![156; BYTES];
+        for y in [449, 455] {
+            patch(&mut px, y, 394, 49, [60; 3]);
+        }
+        let row = |px: &mut [u8], y: usize, n: usize| {
+            patch(px, y, 390, 57, [30; 3]);
+            patch(px, y, 395, n, [32, 215, 72]);
+        };
+        for y in 450..=453 {
+            row(&mut px, y, 44);
+        }
+        assert!(raised(&px, c).is_none());
+        row(&mut px, 454, 37);
+        assert!(raised(&px, c).is_none());
+        row(&mut px, 454, 44);
+        assert_eq!(raised(&px, c).unwrap().len, 44);
+        patch(&mut px, 455, 394, 10, [156; 3]);
+        assert!(raised(&px, c).is_none());
+    }
+
+    #[test]
     fn wide_raised_bar_needs_selection_geometry_and_a_stable_decline() {
         let c = super::super::cell(479, 61);
         let mut px = vec![156; BYTES];
@@ -374,6 +407,23 @@ mod tests {
         for i in 1..=3 {
             assert_eq!(guard.elevated(&px, c, i * 1_200_000), Some([0; 3]));
         }
+        // A separate sweep on the same support frames must keep the
+        // scale across a long wave without carrying votes into watch.
+        let mut support = Guard::default();
+        for i in 1..=4 {
+            support.elevated(&px, c, i * 1_200_000);
+        }
+        fill(&mut px, 32);
+        for i in 5..=53 {
+            support.maintain(&px, c, i * 1_200_000);
+        }
+        for i in 54..=56 {
+            assert_eq!(
+                support.elevated(&px, c, i * 1_200_000),
+                Some([45, 32, usize::from(i == 56)])
+            );
+        }
+        fill(&mut px, 45);
         fill(&mut px, 36);
         assert!(Guard::default().elevated(&px, c, 4_800_000).is_none());
         assert_eq!(guard.elevated(&px, c, 4_800_000), Some([45, 36, 0]));
