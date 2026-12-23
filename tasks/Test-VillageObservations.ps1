@@ -178,49 +178,100 @@ $px = New-Object byte[] (960*540*4)
     $dispatch=(Section 'function Send-AssaultGroup' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
-    $battle=@{preceding=8;opening=@{row=@(@(248,168),@(285,129))}}
-    Watch-AssaultEntry 0 -1
-    Watch-AssaultEntry 1 6
-    Watch-AssaultEntry 2 4
-    if($null -ne $battle.follow){throw 'Ambiguous landing was promoted'}
-    Watch-AssaultEntry 3 3
-    Watch-AssaultEntry 4 -1
-    if($battle.follow -ne 1){throw 'Lost the observed entry on a missed reading'}
+    $model=0,30,0,20,1
+    $motion=900,0,0,800,0
+    if((Select-AssaultSector $model $motion 2) -ne 1 -or
+       (Select-AssaultSector $model $motion 3) -ne 3){throw 'Visual mode did not change area ranking'}
+    $rgb=New-Object byte[] 276484
+    $pt=4*(960*152+252)
+    $px[$pt]=19;$px[$pt+2]=72
+    [PracticeHud]::Pair($rgb,0,$px,$px,300,200)
+    if([Text.Encoding]::ASCII.GetString($rgb,0,4) -cne 'VSC1' -or
+       $rgb[4] -ne 72 -or $rgb[27654] -ne 19){throw 'Sector packet was not RGB'}
+    $px[$pt]=$px[$pt+2]=0
     $report=@{snapshot=$px}
     $phase=@{}
     function Emit($line){$events.Add($line)}
     function Observe-VillageDamage {}
-    function Receive-AssaultFrame($delay){return $calls.Count -lt $limit}
+    function Receive-AssaultFrame($delay){return $calls.Count -lt $cutoffAt}
     function Send-PrivateChoice($x,$y,$card){
         if($card -and ($y -lt 464 -or $y -ge 528)){throw 'Outside hand'}
         if(!$card -and ($x -lt 192 -or $x -gt 768 -or $y -lt 54 -or $y -gt 426)){throw 'Outside field'}
         $calls.Add([int]$x)
     }
     function Read-Survey($step){
+        if($step -eq 27){
+            return @{activity=@(25,10,5,4,0);aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306))}
+        }
         if($step -ne 23+$mode){throw 'Wrong opening'}
         $cards=1..15|ForEach-Object {,@(($_*60-20),57)}
         return @{cards=$cards;wide=$true;row=@(@(241,192),@(317,134));map=0..15
-                 aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306));edge=2;us=824}
+                 aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306));edge=1;us=824}
     }
-    foreach($limit in 70,12){
-        $mode=if($limit -eq 70){1}else{2}
+    foreach($cutoffAt in 70,12){
+        $mode=if($cutoffAt -eq 70){1}else{2}
         $calls=New-Object 'Collections.Generic.List[int]'
         $events=New-Object 'Collections.Generic.List[string]'
-        $battle=@{experimental=$mode;stock=0;sent=0}
+        $battle=@{experimental=$mode;engine=0;stock=0;sent=0;zoom=0}
         Send-Assault
         $orders=@($events|Where-Object {$_ -like 'order *'})
         if($null -ne $battle.follow){throw 'A blank badge changed the next landing'}
-        if($events[0] -cne "assault $mode 2 8 824 2" -or $orders[0] -cne 'order 1 8 0' -or
-           $orders[1] -cne 'order 2 1 0' -or ($calls[0..11] -join ',') -cne '160,241,317,241,317,241,317,241,317,280,241,460'){
+        if($events[0] -cne "assault $mode 2 8 824 1" -or $orders[0] -cne 'order 1 8 0' -or
+           $events -cnotcontains 'estimate 1 0' -or $orders[1] -cne 'order 2 1 0' -or
+           $calls[0] -ne 160 -or $calls[1] -eq $calls[2] -or $calls[9] -ne 280 -or $calls[11] -ne 460){
             throw 'Lost main wave, siege or support hero priority'
         }
-        if($limit -eq 70){
+        if($cutoffAt -eq 70){
             if($orders.Count -ne 16 -or $battle.sent -ne 37 -or $orders -cnotcontains 'order 16 4 0' -or
-                $orders[-1] -cne 'order 15 2 0' -or ($orders -cnotmatch ' 0$')){throw 'Wrong order totals'}
+                $orders[-1] -cne 'order 15 2 0' -or ($orders -cnotmatch ' 0$') -or
+                ($orders[0..8] -notmatch '^order [1-9] ') -or $events -cnotcontains 'sectors 0 0 1'){
+                throw 'Expected all troops and heroes before the six spells'
+            }
         }elseif(!$battle.ended -or $calls.Count -ne 12 -or $orders.Count -ne 2){
             throw 'Orders continued after losing the field'
         }
     }
+    # A resumed field with exactly two leftover troops. The retry uses
+    # another confirmed entry and never sends an extra hero or spell.
+    $again=$dispatch.Replace('[PracticeHud]::CardSignal($report.snapshot,$cell[0],$cell[1])','[int]($stockLeft -gt 0)').
+        Replace('[PracticeHud]::CardStock($report.snapshot,$cell[0],534,$cell[1])','$stockLeft').
+        Replace('[PracticeHud]::CardSignal($report.snapshot,$x,$w)','[int]($stockLeft -gt 0)').
+        Replace('[PracticeHud]::CardStock($report.snapshot,$x,534,$w)','$stockLeft')
+    $state=@{left=2}
+    $cutoffAt=70
+    $calls.Clear();$events.Clear()
+    $battle=@{opening=(Read-Survey (23+$mode));experimental=1;follow=0;land=@(241,192);lit=$true
+        spellBudget=21;sent=8;probe=0;start=@(1,1,1);deployed=@{}}
+    function Send-PrivateChoice($x,$y,$card){
+        if(!$card){
+            if($x -notin 241,317){throw 'Unchecked offset'}
+            $state.left--
+        }
+        $calls.Add([int]$x)
+    }
+    . ([scriptblock]::Create($again.Replace('$stockLeft','$state.left')))
+    $queue=,@(1,2,8)
+    Send-AssaultPocket $queue
+    if(($calls -join ',') -cne '160,317,317' -or ($events -join ',') -cne 'order 17 2 2,pocket 2 0 0'){
+        throw "Unspent stack retry failed ($calls / $events)"
+    }
+    $calls.Clear()
+    Send-AssaultPocket $queue
+    if($calls.Count){throw 'Retried an empty stack'}
+    # Do not mistake the adjacent card's selection border for a wing spell.
+    for($y=456;$y -lt 527;$y++){
+        foreach($x in (@(940)+(946..959))){
+            $i=4*(960*$y+$x)
+            if($x -eq 940){$px[$i]=$px[$i+1]=$px[$i+2]=240}
+            elseif($y -lt 465){$px[$i+2]=231;$px[$i+1]=163}
+            else{$px[$i]=136;$px[$i+1]=28;$px[$i+2]=73}
+        }
+    }
+    if([PracticeHud]::RightSpell($px) -ne 1){throw 'Neighbor was marked selected'}
+    for($y=456;$y -lt 527;$y++){$i=4*(960*$y+943);$px[$i]=$px[$i+1]=$px[$i+2]=238}
+    if([PracticeHud]::RightSpell($px) -ne 2){throw 'Missing wing selection'}
+    [Array]::Clear($px,0,$px.Length)
+    if([PracticeHud]::RightSpell($px) -ne 0){throw 'Empty hand showed a reinforcement'}
 }
 # Bright dots and plain orange controls are not campaign nodes. The
 # overlay must contain a complete dark/white double ring at map scale.

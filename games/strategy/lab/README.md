@@ -8,9 +8,22 @@ Studio owns the selected window, cancellation, one-attempt permission and bounde
 
 In **Strategy Games**, switch on **Experimental**, then pick **Random village**, **Random goblins** or **Fight here**. The switch is off on launch and only appears with a signed `Assault/1` profile. A new ordinary match still costs in-game gold. The toggle itself sends no input. Esc, Stop and manual takeover still work.
 
-[The Rust planner](assault.rs) ranks visible entry clusters near textured parts of the field. Missing ground samples can use an offset from the perimeter or an estimated diagonal line. Studio identifies the estimate. The first measured point stays available to the siege machine. When all points are estimates, a single observed drop can guide the next group without another attempt or a delay for confirmation. The controller places the main wave, siege, supporting hero and remaining heroes, then works through the escort, spells and abilities on the two known single-row layouts. Missing counts use the planned quantity. A missed frame waits for the next view without repeating the previous order. A lost field, private session, window or input grant stops dispatch. Unknown layouts, low contrast or motion can still waste orders.
+[The Rust planner](assault.rs) ranks visible entry clusters. If clear ground is scarce, it fits sloping sides of the visible boundary and samples nearby ground outside them. Studio marks these projections. Troops, siege, heroes and retries use only those candidates. A missed frame waits for the next view. A missing edge prompts a short rescan with a troop selected. No usable boundary, a lost field, a changed private session or loss of the input grant stops dispatch. Unknown layouts, low contrast or motion can still waste orders.
 
-The `assault` header identifies the opening, landing count, planned first stack, planning time in microseconds and edge source (observed, projected or estimated). Sixteen map rows follow. Each `order` reports a unique role, commands sent and visible responses separately. A queued click cannot prove an effect. Only a confirmed final score informs [the session selector](../../../ui/AssaultMemory.cs). It compares wide and focused openings per route and profile over at most 16 finals in memory. Scores can reflect map difficulty. Experimental orders do not enter normal village history, train model weights or start another match.
+The opening spends the main stack, siege, support hero, other heroes and escorts on two single-row layouts. Before spells, the controller rereads the bar and makes one pass over confirmed leftovers. A missing count cannot add charges. A clipped purple reinforcement at the end of a wide bar can go first if its own selection rail appears. Spell targets follow five changing areas. This detects motion and appearance changes, including enemy effects. It cannot identify every spell, building or unit.
+
+The signed `Sectors/1` profile adds the **Experimental engine** selector.
+
+| Mode | Opening | First spell target |
+| --- | --- | --- |
+| Default | Session history | Rust movement |
+| Rust only | Fixed wide line | Rust movement |
+| Force AI model | Session history | Local CLIP visual change |
+| Rust + forced AI | Session history | Normalized movement and CLIP scores |
+
+Both AI modes ask the installed [image encoder](../../../src/vision/sectors.rs) to compare five pairs of 96 × 96 crops through a local pipe. The model receives no pointer control. If the package is missing or the four-second budget expires, Live view reports the Rust fallback. No screenshot is written. Later spells follow fresh motion.
+
+The `assault` header identifies the opening, landing count, planned first stack, planning time in microseconds and edge source. Sixteen map rows follow. `estimate` reports uncertain counts and zoom steps, `recovery` reports entry changes, `pocket` reports the second pass and `sectors` identifies the scoring method. Each `order` separates sends from visible responses. Only final scores inform [the session selector](../../../ui/AssaultMemory.cs). It compares wide and focused openings per route, profile and mode over at most 16 finals in memory. Scores can reflect map difficulty. Experimental orders do not enter normal village history, train model weights or start another match.
 
 In standard mode the wide formation can try a recognized siege slot after the main wave. The `siege` event distinguishes an unavailable card, sent order and visible transition. The controller does not tap the machine twice to release its payload.
 

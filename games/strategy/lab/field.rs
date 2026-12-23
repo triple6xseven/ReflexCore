@@ -641,6 +641,7 @@ fn fresh_entry_has_to_win_again_before_sealing() {
 
 #[derive(Default)]
 struct Survey {
+    front: Option<assault::Front>,
     review: EntryReview,
     pending: Option<(Card, Thumb)>,
     roster: Option<u8>,
@@ -665,7 +666,7 @@ impl Survey {
             || source.seq <= self.last_seq
             || source.stamp <= self.tick
             || source.age > 500_000
-            || (if matches!(step, 24 | 25) {
+            || (if matches!(step, 24 | 25 | 27..=33) {
                 stock > 60
             } else if step == 5 {
                 stock != 0
@@ -682,7 +683,15 @@ impl Survey {
             if self.sealed.is_some() || self.original.is_some() {
                 return None;
             }
-            return Some(assault::read(source, px, stock, (step - 23) as u8));
+            let (opening, front) = assault::read(source, px, stock, (step - 23) as u8);
+            self.front = Some(front);
+            return Some(opening);
+        }
+        if (27..=33).contains(&step) {
+            return self.front.as_mut()?.observe(seq, (step - 27) as usize, px);
+        }
+        if self.front.is_some() {
+            return None;
         }
         if matches!(step, 5 | 6) {
             if self.original.is_some() {

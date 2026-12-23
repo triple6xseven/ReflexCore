@@ -48,7 +48,14 @@ public sealed partial class StudioWindow
             Visibility = Visibility.Collapsed,
             ToolTip = "Send the whole army, siege and spells even with uncertain readings. Orders may miss. Only confirmed final scores inform this session. Esc stops control."
         };
-        readonly Dictionary<GameXAction, AssaultMemory> assaults = new();
+        readonly ComboBox engine = new()
+        {
+            ItemsSource = new[] { "Default", "Rust only", "Force AI model", "Rust + forced AI" },
+            SelectedIndex = 0, MinWidth = 154, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 0, 5), Visibility = Visibility.Collapsed,
+            ToolTip = "Experimental only. Default adapts the opening in this session. Rust only fixes a wide opening. AI modes use local CLIP to place spells. Rust takes over if CLIP is unavailable."
+        };
+        readonly Dictionary<(GameXAction Action, int Engine), AssaultMemory> assaults = new();
         readonly Expander training = new() { Header = "Practice" };
         readonly Expander analysis = new() { Header = "Watch & review" };
         readonly List<Button> actions = new();
@@ -139,7 +146,7 @@ public sealed partial class StudioWindow
             here = studio.LivingButton("Fight here", () => Start(GameXAction.Here));
             here.Margin = random.Margin;
             here.Visibility = Visibility.Collapsed;
-            here.ToolTip = "Fight once on the current private field. For single player, open a goblin map at 0% with the army bar visible. No timer or new search required.";
+            here.ToolTip = "Fight on an open private field, including single player. Experimental can resume with a partial army. No timer needed.";
             AutomationProperties.SetAutomationId(here, "Fight here");
             AutomationProperties.SetHelpText(here, (string)here.ToolTip);
             startBar.Children.Add(here);
@@ -173,12 +180,28 @@ public sealed partial class StudioWindow
             startBar.Children.Add(live);
             AutomationProperties.SetAutomationId(experimental, "Experimental attack");
             AutomationProperties.SetHelpText(experimental, (string)experimental.ToolTip);
+            AutomationProperties.SetAutomationId(engine, "Experimental engine");
+            AutomationProperties.SetName(engine, "Experimental engine");
+            ToolTipService.SetShowOnDisabled(engine, true);
+            void ShowEngine()
+            {
+                if (activeRun != null || !experimental.On) return;
+                state.Text = engine.SelectedIndex switch
+                {
+                    1 => "Rust only · Wide opening and live movement. No AI model.",
+                    2 => "Force AI model · Local CLIP ranks spell targets. Rust handles movement and takes over on timeout.",
+                    3 => "Rust + forced AI · Combine movement and local CLIP scores for spells. Rust takes over on timeout.",
+                    _ => "Experimental · Adaptive opening and live targeting. Estimated slots may miss. Session only."
+                };
+            }
+            engine.SelectionChanged += (_, _) => ShowEngine();
             experimental.Changed += on => {
-                if (activeRun == null) state.Text = on ?
-                    "Experimental · Uses estimated positions and counts. Session only. Move the mouse or press Esc to stop." :
-                    "Standard · Check cards and counters before continuing.";
+                engine.IsEnabled = on && experimental.IsEnabled;
+                if (on) ShowEngine();
+                else if (activeRun == null) state.Text = "Standard · Check cards and counters before continuing.";
             };
             startBar.Children.Add(experimental);
+            startBar.Children.Add(engine);
             review = studio.LivingButton("Review scans", () => OpenReview(false));
             review.Margin = live.Margin;
             review.ToolTip = "Try Auto-adjust on a saved field. Rust checks each split on the next view without game input.";
@@ -196,7 +219,7 @@ public sealed partial class StudioWindow
             var practicePanel = new StackPanel();
             practicePanel.Children.Add(practice);
             practicePanel.Children.Add(settings);
-            practicePanel.Children.Add(Detail("Rust only and Bridge apply to practice. Private villages always use the local Rust planner.", 12));
+            practicePanel.Children.Add(Detail("These settings apply to practice. For private fields, choose an engine beside Experimental.", 12));
             training.Content = practicePanel;
             content.Children.Add(training);
             var reviewPanel = new StackPanel();
@@ -323,6 +346,8 @@ public sealed partial class StudioWindow
                 (windows.SelectedItem is VisionWindowSource || windows.Items.Count == 0);
             random.IsEnabled = scout.IsEnabled && random.Visibility == Visibility.Visible;
             experimental.IsEnabled = random.IsEnabled;
+            engine.IsEnabled = experimental.IsEnabled && experimental.On;
+            if (random.Visibility != Visibility.Visible) engine.Visibility = Visibility.Collapsed;
             if (random.Visibility != Visibility.Visible) experimental.Visibility = Visibility.Collapsed;
             here.IsEnabled = scout.IsEnabled && here.Visibility == Visibility.Visible;
             goblins.IsEnabled = scout.IsEnabled && goblins.Visibility == Visibility.Visible;
@@ -576,6 +601,8 @@ public sealed partial class StudioWindow
                 random.Visibility = found.Villages ? Visibility.Visible : Visibility.Collapsed;
                 experimental.Visibility = found.AssaultMode ? Visibility.Visible : Visibility.Collapsed;
                 if (!found.AssaultMode) experimental.Put(false);
+                engine.Visibility = found.Sectors ? Visibility.Visible : Visibility.Collapsed;
+                if (!found.Sectors) engine.SelectedIndex = 0;
                 names = found.Exercises;
                 profile = found.Profile;
                 exercise.ItemsSource = new[] { "Auto-detect" }.Concat(names).ToArray();
@@ -737,10 +764,13 @@ public sealed partial class StudioWindow
             bool current = action == GameXAction.Here;
             if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
             bool rapid = village && experimental.Visibility == Visibility.Visible && experimental.On;
-            if (rapid && (!assaults.TryGetValue(action, out var cached) || cached.Profile != operation.Profile))
-                assaults[action] = new AssaultMemory(operation.Profile);
-            var memory = rapid ? assaults[action] : null;
-            int assault = memory?.Next ?? 0;
+            int mode = rapid && engine.Visibility == Visibility.Visible ? engine.SelectedIndex : 0;
+            var key = (action, mode);
+            if (rapid && (!assaults.TryGetValue(key, out var cached) || cached.Profile != operation.Profile))
+                assaults[key] = new AssaultMemory(operation.Profile);
+            var memory = rapid ? assaults[key] : null;
+            int assault = mode == 1 ? 1 : memory?.Next ?? 0;
+            string Summary() => mode == 1 ? "Rust only · Fixed wide line · No neural model" : memory.Summary;
             int[] scored = null;
             string orders = "";
             string villageScore = null;
@@ -851,7 +881,12 @@ public sealed partial class StudioWindow
                             plan.Text = update.Text;
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
+                        case "estimate": case "sectors": case "recovery": case "pocket":
+                            plan.Text += "\n" + update.Text;
+                            break;
                         case "order":
+                            if (v[0] == 18)
+                                plan.Text += v[2] > 0 ? "\nWing spell · Charge used" : "\nWing spell · Cast sent";
                             orders = update.Text;
                             summary.Text = orders;
                             if (!outcome.Text.Contains("%")) outcome.Text = "Sending orders";
@@ -884,7 +919,7 @@ public sealed partial class StudioWindow
                             break;
                         case "meter": outcome.Text = update.Text; break;
                     }
-                    if (rapid) earlier.Text = memory.Summary;
+                    if (rapid) earlier.Text = Summary();
                     else if (update.Kind is "response" or "deployed" or "meter")
                         earlier.Text = record.ReserveStatus;
                     if (update.Kind is not ("meter" or "pulse" or "survey" or "scanInfo")) Note(update.Text);
@@ -938,7 +973,7 @@ public sealed partial class StudioWindow
                     }
                 }
                 var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, operation.Choice,
-                    operation.Native, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update)), assault));
+                    operation.Native && mode < 2, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update)), assault, mode));
                 run.Token.ThrowIfCancellationRequested();
                 if (result.Kind == "blocked")
                 {
@@ -1026,7 +1061,7 @@ public sealed partial class StudioWindow
                     {
                         if (settledScore && issue == 0 && !run.IsCancellationRequested && orders.Length != 0)
                             memory.Record(assault, scored[0], scored[1]);
-                        earlier.Text = memory.Summary;
+                        earlier.Text = Summary();
                     }
                     else if (record != null)
                     {

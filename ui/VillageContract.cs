@@ -72,12 +72,14 @@ internal sealed class VillageContract
     readonly GameXAction? request;
     // Live, explicit requests only. A sent command never advances a verified counter.
     internal int Assault { get; set; }
+    internal int Engine { get; set; }
+    bool estimated, targeting, switched, inventoried;
     int issued, confirmed, slots, edgeSource;
     bool siege;
     static readonly string[] Orders = {
         "", "Main wave", "Siege", "Support hero", "Hero", "Hero", "Hero", "Escort",
         "Fourth troop", "Archers", "Spell A", "Spell S", "Spell D", "Spell F",
-        "Spell G", "Spell H", "Hero abilities", "Other troops"
+        "Spell G", "Spell H", "Hero abilities", "Remaining army", "Wing spell"
     };
 
     // History replays both routes. A live owner accepts only its requested route.
@@ -161,7 +163,7 @@ internal sealed class VillageContract
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
         if (watching && kind is not ("meter" or "pulse" or "villageScore" or "done")) throw new InvalidDataException();
         if (Assault != 0 && (request == null || kind is not ("reconnect" or "resumed" or "campaign" or "navigation" or
-            "army" or "onField" or "search" or "assault" or "line" or "order" or "meter" or "monitor" or "pulse" or "villageScore" or "done")))
+            "army" or "onField" or "search" or "assault" or "line" or "estimate" or "recovery" or "pocket" or "sectors" or "order" or "meter" or "monitor" or "pulse" or "villageScore" or "done")))
             throw new InvalidDataException();
         if (kind == "reframe" && request != null && airLine && ready && !reframed && Args())
         {
@@ -253,8 +255,33 @@ internal sealed class VillageContract
                 }
                 diagram = null;
                 return board;
+            case "estimate" when Assault != 0 && ready && issued == 0 && !estimated && Args(1, 4):
+                estimated = true;
+                return Event(v[0] == 1
+                    ? "Army not recognized · Trying visible cards outside the boundary"
+                    : $"Army bar located · Zoom steps {v[1]} · No reserve");
+            case "recovery" when Assault != 0 && ready && issued > 0 && !switched && !targeting && Args(16, 1):
+                switched = true;
+                return Event($"Entry changes {v[0]} · " + (v[1] == 1 ? "Stack drop observed" : "Trying alternate sides"));
+            case "pocket" when Assault != 0 && ready && !watching && !targeting && !inventoried && Args(60, 60, 9):
+                inventoried = true;
+                return Event($"Army check · {v[0]} ready · {v[1]} still visible" +
+                    (v[2] > 0 ? $" · {v[2]} unreadable" : ""));
+            case "sectors" when Assault != 0 && ready && !targeting && Args(4, 9999, 5) && v[2] > 0 &&
+                    (Engine < 2 ? v[0] == 0 && v[1] == 0 : v[0] == Engine || v[0] is 1 or 4):
+                targeting = true;
+                string method = v[0] switch
+                {
+                    1 => "CLIP unavailable · Rust fallback",
+                    2 => "Local CLIP",
+                    3 => "Rust + local CLIP",
+                    4 => "CLIP timeout · Rust fallback",
+                    _ => "Rust movement"
+                };
+                return Event($"{method} · Sector {v[2]}/5" + (v[1] > 0 ? $" · {v[1]} ms" : ""));
             case "order" when Assault != 0 && ready && !watching && Args(Orders.Length - 1, 60, 60) &&
-                v[0] > 0 && (slots & (1 << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1]:
+                v[0] > 0 && (slots & (1 << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1] &&
+                (v[0] != 17 || !inventoried && !targeting) && (v[0] != 18 || targeting && v[1] == 1):
                 slots |= 1 << v[0];
                 issued += v[1];
                 confirmed += v[2];
