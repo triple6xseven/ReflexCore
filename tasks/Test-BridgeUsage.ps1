@@ -194,6 +194,26 @@ namespace ReflexCore.Studio {
     Require (!$late.observed_utc -and !$late.windows.Count -and [IO.File]::ReadAllText($cache) -ceq $latest) 'Revoked sample reached the cache'
     Set-Tracking $false
     Require ((Count-Wire $a 'start') -eq 6 -and (Count-Wire $a $usage) -eq 4) 'Unexpected process or measurement count'
+    Set-Tracking $true
+    $scoped=Run-Offline $runner 'slots' 'Usage'
+    Set-Tracking $false
+    $reopened=Run-Offline $runner 'slots' 'Cached'
+    Require ($scoped.saved -and $reopened.state -ceq 'recent_snapshot' -and $scoped.observed_utc -ceq $reopened.observed_utc) 'Reopening changed the sample time'
+    foreach($snapshot in @($scoped,$reopened)){
+        Require ($snapshot.windows.Count -eq 3) 'Lost a valid window or accepted invalid usage'
+        foreach($expected in 'pair/primary','pair/secondary','solo/secondary'){
+            $matchesSlot=@($snapshot.windows|Where-Object {($_.limit+'/'+$_.slot) -ceq $expected})
+            Require ($matchesSlot.Count -eq 1) 'Lost bucket/slot identity'
+        }
+    }
+    $oldShape=Get-Content $cache -Raw|ConvertFrom-Json
+    $oldShape.windows[0].PSObject.Properties.Remove('slot')
+    $oldShape.windows[1].slot='unrecognized'
+    [IO.File]::WriteAllText($cache,($oldShape|ConvertTo-Json -Depth 4 -Compress))
+    $legacy=Run-Offline $runner 'slots' 'Cached'
+    Require ($legacy.windows.Count -eq 3 -and $null -eq $legacy.windows[0].slot -and $null -eq $legacy.windows[1].slot -and
+             $legacy.observed_utc -ceq $scoped.observed_utc) 'A legacy or invalid slot was guessed, or the timestamp changed'
+    Require ((Count-Wire $a $usage) -eq 5) 'Reading window slots made an extra request'
     'PASS: offline CLI and MCP usage gate, two roots, zero implicit account reads, exact timestamps, late sample refusal and independent terminal receipts.'
 } finally {
     $env:PATH=$oldPath

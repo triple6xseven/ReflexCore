@@ -60,6 +60,14 @@ static class ManagedUsageFixture
                         for (var i=0; i<500 && !File.Exists("release"); i++) Thread.Sleep(20);
                     }
                     var window = new {usedPercent=30,windowDurationMins=300,resetsAt=1928374650};
+                    if (mode == "slots")
+                    {
+                        // Deliberately identical windows; values, duration and array position cannot identify a slot.
+                        var pair = new {limitId="pair", primary=window, secondary=window};
+                        var solo = new {limitId="solo", primary=new {usedPercent=999}, secondary=window};
+                        Send(new {id,result=new {rateLimitsByLimitId=new {pair,solo}}});
+                        break;
+                    }
                     var bucket = new {limitId="mock",primary=window,secondary=new {usedPercent=999},ignored="omit"};
                     Send(new {id,result=new {rateLimits=bucket}});
                     break;
