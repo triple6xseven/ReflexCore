@@ -2,6 +2,7 @@ import { disclosureRequest } from "./disclosure-document.js";
 import { runDisclosureDiscovery, runDisclosureGoal, runDisclosurePath } from "./disclosure-policy.js";
 import { pageRequest } from "./document.js";
 import { enableWindowCheck } from "./window-check.js";
+import { TabChanged, TabTarget } from "./tab-document.js";
 
 const status = document.getElementById("status");
 const results = document.getElementById("results");
@@ -33,26 +34,14 @@ let expiry;
 let studioSession;
 let disclosureSession;
 
-async function execute(target, operation, heading) {
-  const tabTarget = { tabId: target.tabId };
-  if (target.documentId) tabTarget.documentIds = [target.documentId];
-  else tabTarget.frameIds = [0];
-  const [reply, extra] = await chrome.scripting.executeScript({
-    target: tabTarget,
-    world: "ISOLATED",
-    func: pageRequest,
-    args: [{ operation, heading: heading ?? null, session: target.session, url: target.url }],
-  });
-  const result = reply?.result;
-  const validResult = operation === "observe"
-    ? validLabels(result?.headings) && validLabels(result.links) && typeof result.complete === "boolean" &&
-      typeof result.exactHeadings === "boolean"
-    : typeof result === "boolean";
-  if (extra || reply?.frameId !== 0 || !reply.documentId || !validResult ||
-      (target.documentId && target.documentId !== reply.documentId)) {
-    throw new Error("Document binding unavailable");
-  }
-  return reply;
+function execute(target, operation, heading) {
+  return target.lease.request(pageRequest,
+    [{ operation, heading: heading ?? null, session: target.session, url: target.tab.url }], {
+      valid: result => operation === "observe"
+        ? validLabels(result?.headings) && validLabels(result.links) && typeof result.complete === "boolean" &&
+          typeof result.exactHeadings === "boolean"
+        : typeof result === "boolean",
+    });
 }
 
 function validLabels(labels) {
@@ -88,7 +77,8 @@ function end(message) {
   // Stop also controls the window check, which can outlive a heading observation.
   stop.disabled = document.getElementById("browser-check").hidden;
   status.textContent = disclosureInterrupted ? message + " A section may have changed; check the page." : message;
-  if (target?.documentId) execute(target, "stop").catch(() => {});
+  target?.stopListening?.();
+  target?.lease.close();
 }
 
 function setPending(value) {
@@ -132,15 +122,16 @@ function renderHeadings() {
   headings.replaceChildren(...items);
 }
 
-async function currentTab(expectedWindowId) {
-  const tab = await chrome.tabs.get(target.tabId);
-  if (!active) return false;
-  if (!tab.active || tab.status !== "complete" || tab.pendingUrl || tab.url !== target.url ||
-      (expectedWindowId !== undefined && tab.windowId !== expectedWindowId)) {
+async function currentTab() {
+  try {
+    await target.tab.check(target.lease.signal);
+    return active;
+  } catch (error) {
+    if (!active) return false;
+    if (!(error instanceof TabChanged)) throw error;
     end("The tab changed. Open the extension again to continue.");
     return false;
   }
-  return true;
 }
 
 function syncDisclosureForm() {
@@ -203,31 +194,22 @@ function disclosureDiscoveryMessage(result, run) {
   return problem + progress + effects;
 }
 
-async function executeDisclosure(run, operation, id, label) {
-  const [reply, extra] = await chrome.scripting.executeScript({
-    target: { tabId: run.tabId, documentIds: [run.documentId] },
-    world: "ISOLATED",
-    func: disclosureRequest,
-    args: [{ operation, url: run.url, session: run.session, ...(run.pathMode ? { pathMode: true } : {}),
-      ...(run.discoveryMode ? { discoveryMode: true } : {}), ...(id === undefined ? {} : { id }),
-      ...(run.discoveryMode && operation === "locate-visible" ? { goal: label } : {}) }],
-  });
-  if (!reply || extra || reply.frameId !== 0 || reply.documentId !== run.documentId) {
-    throw new Error("Document binding unavailable");
-  }
-  return reply.result;
+function disclosureArguments(run, operation, id, label) {
+  return [{ operation, url: run.tab.url, session: run.session, ...(run.pathMode ? { pathMode: true } : {}),
+    ...(run.discoveryMode ? { discoveryMode: true } : {}), ...(id === undefined ? {} : { id }),
+    ...(run.discoveryMode && operation === "locate-visible" ? { goal: label } : {}) }];
 }
 
 function stopDisclosure(run) {
   if (disclosureSession !== run) return;
   disclosureSession = undefined;
-  void executeDisclosure(run, "stop").catch(() => {});
+  run.lease.close();
 }
 
 async function runDisclosure(event) {
   event.preventDefault();
-  if (!active || pending || !inspection || !target?.documentId) return;
-  const url = new URL(target.url);
+  if (!active || pending || !inspection || !target?.lease.documentId) return;
+  const url = new URL(target.tab.url);
   if (url.username || url.password) {
     disclosureStatus.textContent = "Unavailable on a page address containing credentials.";
     return;
@@ -237,15 +219,16 @@ async function runDisclosure(event) {
   const discovery = mode === "discovery";
   const segments = mode === "nested" ? [goal, disclosureChild.value] : null;
   if (segments && disclosureGrandchild.value.trim()) segments.push(disclosureGrandchild.value);
-  const run = { ...target, session: crypto.randomUUID(), segments, pathMode: discovery || segments !== null,
+  const run = { tab: target.tab, session: crypto.randomUUID(), segments, pathMode: discovery || segments !== null,
     discoveryMode: discovery, openRequested: false };
+  run.lease = target.lease.fork({ func: disclosureRequest, args: disclosureArguments(run, "stop") });
   disclosureSession = run;
   setPending(true);
   disclosureStatus.textContent = segments ? "Looking for the sections…" : "Looking for the section…";
   const request = async (operation, id, label) => {
-    if (!(await currentTab(run.windowId)) || disclosureSession !== run) throw new Error("Task stopped");
+    if (!(await currentTab()) || disclosureSession !== run) throw new Error("Task stopped");
     if (operation === "open" || operation === "open-visible") run.openRequested = true;
-    return executeDisclosure(run, operation, id, label);
+    return run.lease.request(disclosureRequest, disclosureArguments(run, operation, id, label));
   };
   try {
     const result = await (discovery ? runDisclosureDiscovery({ goal, request }) :
@@ -268,8 +251,8 @@ async function runDisclosure(event) {
 
 async function applyHighlight(index, exact) {
   const effect = await execute(target, exact ? "highlight-exact" : "highlight", index);
-  if (!active || !effect.result) return false;
-  return (await execute(target, exact ? "verify-exact" : "verify", index)).result === true;
+  if (!active || !effect) return false;
+  return (await execute(target, exact ? "verify-exact" : "verify", index)) === true;
 }
 
 async function highlight(index) {
@@ -356,7 +339,7 @@ async function runStudioTask(event) {
     const reply = await execute(target, "observe");
     if (!active) return;
     cancellation.signal.throwIfAborted();
-    showObservation(reply.result);
+    showObservation(reply);
     const name = query.replace(/\s+/gu, " ").trim().toLowerCase();
     const matching = inspection.headings.flatMap((heading, index) =>
       heading.toLowerCase() === name ? [index] : []);
@@ -364,7 +347,7 @@ async function runStudioTask(event) {
     if (inspection.complete && inspection.exactHeadings) {
       if (matching.length === 0) outcome = "not_found";
       else if (matching.length > 1) outcome = "ambiguous";
-      else if ((await execute(target, "check-exact", matching[0])).result === true) {
+      else if ((await execute(target, "check-exact", matching[0])) === true) {
         await exchangeStudio(session, { operation: "authorize", code }, "authorized", confirmed);
         if (!(await currentTab())) return;
         cancellation.signal.throwIfAborted();
@@ -400,22 +383,26 @@ async function observe() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!active) return;
-    if (tab && !tab.incognito && Number.isInteger(tab.id)) enableWindowCheck(tab);
+    const selected = tab && !tab.incognito && Number.isInteger(tab.id) ? new TabTarget(tab) : null;
+    if (selected) enableWindowCheck(selected);
     const url = tab?.url && new URL(tab.url);
-    if (!url || tab.incognito || url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
-        tab.status !== "complete" || tab.pendingUrl || !Number.isInteger(tab.id)) {
+    if (!url || !selected?.accepts(tab) || url.protocol !== "http:" || url.hostname !== "127.0.0.1") {
       end("Heading search is available on loaded http://127.0.0.1 test pages only.");
       return;
     }
-    target = { tabId: tab.id, windowId: tab.windowId, url: url.href, session: crypto.randomUUID() };
+    const session = crypto.randomUUID();
+    target = { tab: selected, session, lease: selected.document({ func: pageRequest, args: [
+      { operation: "stop", heading: null, session, url: selected.url },
+    ] }) };
+    target.stopListening = selected.onLoss(reason => end({
+      changed: "The tab changed. Open the extension again to continue.",
+      closed: "The tab closed.",
+      deactivated: "The active tab changed.",
+    }[reason]));
     stop.disabled = false;
     const reply = await execute(target, "observe");
-    target.documentId = reply.documentId;
-    if (!active) {
-      execute(target, "stop").catch(() => {});
-      return;
-    }
-    showObservation(reply.result);
+    if (!active) return;
+    showObservation(reply);
     status.textContent = inspection.complete ? "Select a heading to highlight it for five seconds."
       : "Page scan reached its limit. Showing the observed headings and links.";
     results.hidden = false;
@@ -433,15 +420,4 @@ window.addEventListener("pagehide", () => {
 filter.addEventListener("input", renderHeadings);
 studioForm.addEventListener("submit", runStudioTask);
 stop.addEventListener("click", () => end("Stopped. Open the extension again to start a new observation."));
-chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if (target?.tabId === tabId && (change.status === "loading" || change.url !== undefined)) {
-    end("The tab changed. Open the extension again to continue.");
-  }
-});
-chrome.tabs.onRemoved.addListener(tabId => {
-  if (target?.tabId === tabId) end("The tab closed.");
-});
-chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
-  if (target?.windowId === windowId && target.tabId !== tabId) end("The active tab changed.");
-});
 void observe();

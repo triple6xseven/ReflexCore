@@ -19,7 +19,15 @@ replacement until that view closes. The experimental serve-remap mode performs
 the same validation, then opens a new view on the still-pinned file handle.
 This drops the validation mapping from the process and keeps the full integrity
 contract. The lifetime peak includes validation, and Windows may retain file
-pages in its system cache. Rebuild a v1 fixture from the same authorized export
+pages in its system cache. Both framed serving modes share the production
+request/reply transport: a single admitted request, bounded frames, one
+12-second query-and-delivery deadline, and retirement on EOF, overlapping
+requests or ambiguous pipe writes. The mapping remains pinned throughout
+each serving session. Existing sequential requests use the same P/F/E wire
+format; a benchmark owner should await the terminal frame before sending
+another request. Oversized responses still retire the native session rather
+than changing its diagnostic contract. No snapshot
+format, remapping rule, or import contract changes. Rebuild a v1 fixture from the same authorized export
 to read version 2. The v2 executable refuses v1 snapshots.
 
 The v2 importer writes directories, key offsets, metadata rows and the arena

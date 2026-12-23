@@ -26,8 +26,17 @@ $sentinel=[Guid]::NewGuid().ToString('N')
 $record=Join-Path $root '.reflexcore-install.json'
 $uninstall='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ReflexCore.'
 . (Join-Path $PSScriptRoot '../tools/ReflexCore-ReleaseInputs.ps1')
+. (Join-Path $PSScriptRoot '../tools/ReflexCore-WindowsPayload.ps1')
 $candidateVersion=Get-ReflexSetupVersion $CandidateVersion
 if($baselineVersion -ceq $candidateVersion){throw 'Upgrade witness needs distinct package versions.'}
+$repository=Split-Path $PSScriptRoot -Parent
+$copies=@(Get-ReflexWindowsPayloadCopies $repository @(Get-ReflexWindowsDependencyPackages $repository))
+# The previous focused gate required at least 18 Chrome/Bridge sources in
+# addition to three native/Studio binaries. Retain that lower bound rather
+# than letting the much larger source tree mask a missing integration.
+$integrationCopies=@($copies | Where-Object Relative -match '^(browser/chrome|plugins/reflexcore|\.agents/plugins)/')
+if($integrationCopies.Count -lt 18){throw 'Missing product inputs.'}
+$payloadEvidence=@(Get-ReflexWindowsPayloadEvidence $copies)
 
 function Install-Candidate([Reflection.Assembly]$Assembly,[string]$Fault='none') {
     $method=$Assembly.GetType('InstallTransaction',$true).GetMethod('Install',$flags)
@@ -74,16 +83,9 @@ function Read-ManagedInstallation([string]$Version) {
             }
         }
         if([IO.File]::ReadAllText("$root\SOURCE-REVISION.txt").Trim() -cne $SourceRevision){throw 'Wrong installed source.'}
-        $files=@('target/release/reflexcore.exe','ui/bin/Release/net48/ReflexCore.Studio.dll','target/release/reflex-vision-capture.exe')+
-            @(git ls-files browser/chrome plugins/reflexcore .agents/plugins)
-        if($LASTEXITCODE -or $files.Count -lt 21){throw 'Missing product inputs.'}
-        foreach($file in $files){
-            if((Get-FileHash -LiteralPath (Join-Path $root $file)).Hash -cne (Get-FileHash -LiteralPath $file).Hash){
-                throw "Installed bytes differ for $file"
-            }
-        }
-        if((Get-FileHash "$root\ui\bin\Release\net48\ReflexCore.StudioHost.exe").Hash -cne
-           (Get-FileHash 'tools\bin\Release\net48\ReflexCore.StudioHost.exe').Hash){throw 'Studio host mismatch.'}
+        # Verify the complete immutable copy contract, not just a manually
+        # selected set of binaries, extension and plugin paths.
+        Assert-ReflexWindowsPayloadEvidence $root $payloadEvidence -ManagedFiles $current.Files
     }
     return $current
 }

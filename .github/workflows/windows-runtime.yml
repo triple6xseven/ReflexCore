@@ -15,6 +15,9 @@ jobs:
       - name: Reject missing and mismatched Windows package inputs
         shell: powershell
         run: ./tasks/Test-ReleaseInputs.ps1
+      - name: Verify the shared Windows payload copy and installed evidence contract
+        shell: powershell
+        run: ./tasks/Test-WindowsPayload.ps1
       - name: Check protected Setup request qualification
         shell: pwsh
         run: ./tasks/Test-SetupRequest.ps1
@@ -125,6 +128,7 @@ jobs:
             ./tasks/Test-HookIngress.ps1
             ./tasks/Test-ManagedEvents.ps1
             ./tasks/Test-DevGuard.ps1
+            ./tasks/Test-DevCiEvidence.ps1
             ./tasks/Test-EngineeringMemory.ps1
             ./tasks/Test-RepositoryKnowledge.ps1
             ./tasks/Test-TipTopDiscovery.ps1 -Observer ./target/release/reflex-observer.exe
@@ -194,6 +198,7 @@ jobs:
           dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
           ./tasks/Test-StudioWorkerPipes.ps1
+          ./tasks/Test-StudioFileOperations.ps1
           ./tasks/Test-WidgetWriters.ps1
           ./tasks/Test-StrategyGames.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-" + [guid]::NewGuid().ToString('N')))
           ./tasks/Test-PracticeBridge.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-bridge-" + [guid]::NewGuid().ToString('N')))

@@ -1,6 +1,7 @@
 // A watch belongs to one explicitly authorized top document. Only the worker
 // holds the native connection. A popup disappearing does not cancel the watch.
 import { eligiblePage, inspectPngs } from "./png-review.js";
+import { TabTarget } from "./tab-document.js";
 
 const schema = "reflexcore.watch.v1";
 const storageKey = "studioWindowKey";
@@ -14,7 +15,7 @@ let message = "";
 function show(text) {
   message = text;
   for (const [port, tab] of controls) {
-    const other = current && tab !== current.tab;
+    const other = current && tab !== current.target.id;
     try {
       port.postMessage({ active: Boolean(current), message: other ? "Watching another page." : text });
     } catch {
@@ -26,6 +27,9 @@ function show(text) {
 function end(watch, reason = unavailable) {
   if (!watch || watch !== current) return;
   current = undefined;
+  watch.stopListening();
+  watch.lease?.close();
+  watch.abort.abort();
   clearTimeout(watch.timeout);
   clearTimeout(watch.expiry);
   watch.page?.disconnect();
@@ -48,10 +52,8 @@ function active(watch) {
 }
 
 async function checkTab(watch) {
-  const tab = await chrome.tabs.get(watch.tab);
+  const tab = await watch.target.check(watch.abort.signal);
   active(watch);
-  check(tab.active && !tab.incognito && tab.windowId === watch.window && tab.status === "complete" &&
-    !tab.pendingUrl && tab.url && (!watch.url || tab.url === watch.url));
   return tab;
 }
 
@@ -60,15 +62,11 @@ async function start(watch) {
   const url = new URL(tab.url);
   check(eligiblePage(url) && (await chrome.windows.get(tab.windowId)).type === "normal");
   active(watch);
-  watch.url = tab.url;
   watch.origin = url.origin;
-  const [binding, extra] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id, frameIds: [0] }, world: "ISOLATED",
-    func: () => window === top && document.visibilityState === "visible" ? location.origin : null,
-  });
+  watch.lease = watch.target.document();
+  await watch.lease.request(() => window === top && document.visibilityState === "visible" ? location.origin : null,
+    [], { valid: result => result === watch.origin });
   active(watch);
-  check(!extra && binding?.frameId === 0 && binding.result === watch.origin && binding.documentId);
-  watch.document = binding.documentId;
   await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
   const key = (await chrome.storage.local.get(storageKey))[storageKey];
   check(typeof key === "string" && /^[a-f0-9]{32}$/u.test(key));
@@ -83,7 +81,7 @@ async function start(watch) {
   });
   expect(watch, "start", 8_000);
   watch.native.postMessage({ schema, operation: "start", origin: watch.origin, token,
-    session: watch.session, tab: watch.tab, document: watch.document, sampled: Date.now() });
+    session: watch.session, tab: watch.target.id, document: watch.lease.documentId, sampled: Date.now() });
 }
 
 function next(watch) {
@@ -116,11 +114,9 @@ async function receive(watch, reply) {
     expect(watch, "binding", 8_000);
     await checkTab(watch);
     active(watch);
-    const [bound, extra] = await chrome.scripting.executeScript({
-      target: { tabId: watch.tab, documentIds: [watch.document] }, world: "ISOLATED",
-      func: inspectPngs, args: ["watch", null, watch.origin, watch.minimum, watch.includePhotos, watch.filter],
-    });
-    check(!extra && bound?.frameId === 0 && bound.documentId === watch.document && bound.result === true);
+    await watch.lease.request(inspectPngs,
+      ["watch", null, watch.origin, watch.minimum, watch.includePhotos, watch.filter],
+      { valid: result => result === true });
     return;
   }
   if (watch.phase === "submitted") {
@@ -156,8 +152,8 @@ async function submit(watch, item) {
   check(age >= 0 && age < 5_000);
   watch.seen.add(url);
   expect(watch, "submitted", 8_000);
-  watch.native.postMessage({ schema, operation: "png", session: watch.session, tab: watch.tab,
-    document: watch.document, sampled, url, width, height });
+  watch.native.postMessage({ schema, operation: "png", session: watch.session, tab: watch.target.id,
+    document: watch.lease.documentId, sampled, url, width, height });
   show("Watching this page. Sent an image address. Check the result in Studio.");
 }
 
@@ -168,9 +164,10 @@ function control(port, request) {
   controls.set(port, tab);
   if (operation === "stop") end(current, stopped);
   if (operation !== "start" || current) return show(message);
-  const watch = { tab, window, seen: new Set(), session: hex(crypto.getRandomValues(new Uint8Array(16))),
+  const watch = { target: new TabTarget({ id: tab, windowId: window }, { acquireUrl: true }), abort: new AbortController(), seen: new Set(), session: hex(crypto.getRandomValues(new Uint8Array(16))),
     expires: Date.now() + 30 * 60_000 };
   current = watch;
+  watch.stopListening = watch.target.onLoss(() => end(watch, stopped), { keepOnDeactivation: true });
   watch.expiry = setTimeout(() => end(watch, "Watch expired after 30 minutes."), 30 * 60_000);
   expect(watch, "opening", 8_000);
   show("Checking the site rule…");
@@ -186,25 +183,14 @@ chrome.runtime.onConnect.addListener(port => {
     return;
   }
   const watch = current;
-  if (port.name !== "png-watch-page" || watch?.phase !== "binding" || sender.frameId !== 0 ||
-      sender.documentId !== watch.document || sender.documentLifecycle !== "active" ||
-      sender.origin !== watch.origin || sender.url !== watch.url || sender.tab?.id !== watch.tab ||
-      sender.tab.windowId !== watch.window || sender.tab.incognito || !sender.tab.active) return port.disconnect();
+  if (port.name !== "png-watch-page" || watch?.phase !== "binding" ||
+      !watch.lease.matchesSender(sender) || sender.origin !== watch.origin) return port.disconnect();
   watch.page = port;
   port.onDisconnect.addListener(() => { void chrome.runtime.lastError; end(watch, stopped); });
   port.onMessage.addListener(item => submit(watch, item).catch(() => end(watch)));
   next(watch);
 });
 
-function lost(tab) {
-  if (current?.tab === tab) end(current, stopped);
-}
-chrome.tabs.onUpdated.addListener((tab, change) => {
-  if (change.url !== undefined || change.status === "loading") lost(tab);
-});
-chrome.tabs.onRemoved.addListener(lost);
-chrome.tabs.onDetached.addListener(lost);
-chrome.tabs.onReplaced.addListener((_, tab) => lost(tab));
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[storageKey]) end(current, stopped);
 });

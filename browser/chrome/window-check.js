@@ -47,14 +47,13 @@ function measureMedia() {
   return counts;
 }
 
-async function pageCounts(tabId) {
-  const [result, extra] = await chrome.scripting.executeScript({
-    target: { tabId, frameIds: [0] }, world: "ISOLATED", func: measureMedia,
-  });
-  const document = result?.documentId?.replaceAll("-", "").toLowerCase();
-  requireCheck(!extra && result?.frameId === 0 && result.result && hex32.test(document));
-  const { images, videos, width, height, partial } = result.result;
-  return { images, videos, width, height, partial, document };
+async function pageCounts(target, signal) {
+  const lease = target.document();
+  const result = await lease.request(measureMedia, [], { signal, valid: Boolean });
+  const doc = lease.documentId.replaceAll("-", "").toLowerCase();
+  requireCheck(hex32.test(doc));
+  const { images, videos, width, height, partial } = result;
+  return { images, videos, width, height, partial, document: doc };
 }
 
 function exchange(port, request, signal) {
@@ -92,18 +91,11 @@ async function windowFields(target, media, signal) {
   requireCheck(inventory && Number.isInteger(inventory.total) && inventory.total > 0 && inventory.total <= 10_000);
   const { total, pinned, audible, discarded, grouped } = inventory;
   signal.throwIfAborted();
-  const { images, videos, width, height, partial, document } = media ? await pageCounts(tab) :
+  const { images, videos, width, height, partial, document } = media ? await pageCounts(target, signal) :
     { images: 0, videos: 0, width: 0, height: 0, partial: 0, document: "-" };
   return { window, tab, total, pinned, audible, discarded, grouped, images, videos, width, height, partial, document, sampled };
 }
 
-async function checkTarget(target, signal) {
-  signal.throwIfAborted();
-  const current = await chrome.tabs.get(target.id);
-  requireCheck(current.windowId === target.windowId && current.active && !current.incognito &&
-    current.status === "complete" && !current.pendingUrl && current.url === target.url);
-  signal.throwIfAborted();
-}
 
 async function sendObservation(key, target, signal, operation, observe) {
   const selecting = operation === "select_png";
@@ -120,7 +112,7 @@ async function sendObservation(key, target, signal, operation, observe) {
     requireCheck(await crypto.subtle.verify("HMAC", mac, signature, message(role, request)));
     signal.throwIfAborted();
   }
-  await checkTarget(target, signal);
+  await target.check(signal);
   const port = chrome.runtime.connectNative("com.reflexcore.chrome_local_page");
   const disconnect = () => port.disconnect();
   signal.addEventListener("abort", disconnect, { once: true });
@@ -129,14 +121,14 @@ async function sendObservation(key, target, signal, operation, observe) {
     const request = hello?.request;
     requireCheck(typeof request === "string" && hex32.test(request));
     await checkProof(hello, selecting ? "select-png" : "studio", request, 3);
-    await checkTarget(target, signal);
+    await target.check(signal);
     const fields = await observe();
     const proof = hex(await crypto.subtle.sign("HMAC", mac, message(operation, request, Object.values(fields))));
-    await checkTarget(target, signal);
+    await target.check(signal);
     const reply = await exchange(port, { schema, operation, request, ...fields, proof }, signal);
     await checkProof(reply, selecting ? "selected" : "accepted", request, 4);
     requireCheck(reply.accepted === true);
-    await checkTarget(target, signal);
+    await target.check(signal);
     return fields;
   } finally {
     signal.removeEventListener("abort", disconnect);
@@ -160,7 +152,7 @@ export function enableWindowCheck(tab) {
   let remembered;
   let pending;
   let closed = false;
-  const review = enablePngReview(tab, signal => checkTarget(tab, signal),
+  const review = enablePngReview(tab,
     (signal, observe) => sendObservation(remembered, tab, signal, "select_png", observe));
   function show(message) {
     if (closed) return;
@@ -174,7 +166,9 @@ export function enableWindowCheck(tab) {
     review(Boolean(remembered && !pending));
   }
   function stop() {
+    if (closed) return;
     closed = true;
+    stopListening();
     document.getElementById("stop").disabled = true;
     review(false);
     pending?.abort();
@@ -188,15 +182,7 @@ export function enableWindowCheck(tab) {
   document.getElementById("stop").disabled = false;
   document.getElementById("stop").addEventListener("click", stop);
   window.addEventListener("pagehide", stop, { once: true });
-  chrome.tabs.onUpdated.addListener((id, change) => {
-    if (id === tab.id && (change.status === "loading" || change.url !== undefined)) stop();
-  });
-  chrome.tabs.onActivated.addListener(info => {
-    if (info.windowId === tab.windowId && info.tabId !== tab.id) stop();
-  });
-  chrome.tabs.onRemoved.addListener(id => { if (id === tab.id) stop(); });
-  chrome.tabs.onDetached.addListener(id => { if (id === tab.id) stop(); });
-  chrome.tabs.onReplaced.addListener((_, id) => { if (id === tab.id) stop(); });
+  const stopListening = tab.onLoss(stop);
   cancel.addEventListener("click", () => pending?.abort());
   forget.addEventListener("click", async () => {
     if (closed || pending || !remembered) return;

@@ -199,8 +199,10 @@ def reject_wire(workspace, exe, wire, *, disconnect=False):
         return {"exit": session.child.returncode, "emitted_error": answer is not None}
 
 
-def cancel_under_pressure(workspace, exe, request, *, terminal=False, deadline=False, pipeline=False):
-    with SearchSession(workspace, exe) as session:
+def cancel_under_pressure(workspace, exe, request, *, terminal=False, deadline=False,
+                          pipeline=False, session_factory=None):
+    # Both storage backends must pass the same pressure/retirement assertions.
+    with (session_factory() if session_factory else SearchSession(workspace, exe)) as session:
         started = time.perf_counter()
         session.request(request)
         if terminal:

@@ -39,10 +39,7 @@ $stream=$assembly.GetManifestResourceStream('ReflexCore.Payload.zip')
 $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Read)
 [void][IO.Directory]::CreateDirectory($inputs)
 try {
-    foreach($part in @('ReflexCore/runtime/Godot.exe','Prerequisites/net48.exe',
-        'ReflexCore/runtime/LICENSE-GODOT.txt','ReflexCore/runtime/THIRD-PARTY.txt',
-        'ReflexCore/data/companion3d/avatar.vrm','ReflexCore/data/companion3d/avatar-bare-legs.vrm',
-        'ReflexCore/data/companion3d/avatar-zxc.vrm','ReflexCore/data/companion3d/avatar-zxc-stockings.vrm')){
+    foreach($part in (Get-ReflexReleaseInputs).Keys){
         $entries=@($archive.Entries | Where-Object {$_.FullName.Replace('\','/') -ceq $part})
         if($entries.Count -ne 1){throw "Missing or duplicate Beta 1 input $part"}
         $path=Join-Path $inputs ([IO.Path]::GetFileName($part))

@@ -43,7 +43,7 @@ try{
     # independently pinned observer and its own Git state, but no scripts.
     $scripts=Join-Path $a 'tools'
     [void][IO.Directory]::CreateDirectory($scripts)
-    foreach($part in 'ReflexCore-Mcp.ps1','ReflexCore-DevGuard.ps1','Invoke-DevObserver.ps1',
+    foreach($part in 'ReflexCore-Mcp.ps1','ReflexCore-DevGuard.ps1','ReflexCore-DevCi.ps1','Invoke-DevObserver.ps1',
                      'ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../tools/$part") -Destination $scripts
     }
@@ -74,6 +74,59 @@ try{
         throw 'MCP failed to bind launcher code to the exact approved worktree'
     }
     'PASS: guarded MCP reads use the launcher wrapper, target pin and exact checkout identity.'
+    # Correlate a structured checkpoint with its exact CI attempt over the
+    # actual stdio MCP entry point, with no tools or transport in the target.
+    $task=@{
+        version=0;status='active';objective='Correlate the CI attempt'
+        criteria='Use only exact worktree receipts';last_verified='Fixture initialized';next='Read the attempt'
+        ci=@{commit=$bound.head;run=42;attempt=2}
+    }
+    Push-Location $b
+    try{
+        $created=$task|ConvertTo-Json -Depth 6 -Compress | & (Join-Path $location "$expectedHash.exe") task-save auto bridge 'ci-proof'|ConvertFrom-Json
+        if($LASTEXITCODE -or $created.state -cne 'saved'){throw 'Could not save the CI checkpoint'}
+    }finally{Pop-Location}
+    $targetLedger=Join-Path $bound.private 'reflex-ci-observations-v1.json'
+    $launcherLedger=Join-Path $private 'reflex-ci-observations-v1.json'
+    $row=[ordered]@{id='42';commit=$bound.head;attempt=2;status='completed';conclusion='success';observed_utc='2026-12-01T01:02:03.4567890Z'}
+    function Write-CiLedger($Path,$Rows){
+        [IO.File]::WriteAllText($Path,(@{repo='triple6xseven/ReflexCore';runs=@($Rows)}|ConvertTo-Json -Depth 6 -Compress))
+    }
+    Write-CiLedger $launcherLedger @($row)
+    function Read-CiPacket {
+        $messages=@(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+            (@{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=@{cwd=$b;branch='milestone';component='bridge';task_id='ci-proof'}}}|ConvertTo-Json -Depth 7 -Compress)
+        )
+        $before=if([IO.File]::Exists($targetLedger)){(Get-FileHash -LiteralPath $targetLedger).Hash}
+        $lines=@($messages|powershell.exe -NoProfile -File (Join-Path $scripts 'ReflexCore-Mcp.ps1') -DeveloperTools)
+        if($LASTEXITCODE -or $lines.Count -ne 2){throw 'CI recovery MCP exchange failed'}
+        $result=($lines[1]|ConvertFrom-Json).result
+        $after=if([IO.File]::Exists($targetLedger)){(Get-FileHash -LiteralPath $targetLedger).Hash}
+        if($result.isError -or $before -cne $after -or [IO.File]::Exists($targetLedger+'.lock')){throw 'CI recovery changed the evidence ledger'}
+        $result.structuredContent.packet.pending_ci
+    }
+    $absent=Read-CiPacket
+    if($absent.outcome -cne 'unknown' -or $absent.source -cne 'unavailable'){throw 'Launcher CI leaked across worktrees'}
+    $row.status='queued'
+    $row.conclusion=$null
+    Write-CiLedger $targetLedger @($row)
+    $pending=Read-CiPacket
+    if($pending.commit -cne $bound.head -or $pending.run_id -cne '42' -or $pending.attempt -ne 2 -or
+       $pending.outcome -cne 'pending' -or $pending.source -cne 'local_receipt'){throw 'Exact CI attempt was not recovered'}
+    $row.status='completed'
+    $row.conclusion='failure'
+    Write-CiLedger $targetLedger @($row)
+    $failed=Read-CiPacket
+    if($failed.outcome -cne 'failed' -or $failed.source -cne 'local_receipt'){throw 'MCP and continuation disagree on terminal failure'}
+    $row.attempt=1
+    $row.conclusion='success'
+    Write-CiLedger $targetLedger @($row)
+    $other=Read-CiPacket
+    if($other.attempt -ne 2 -or $other.outcome -cne 'unknown' -or $other.source -cne 'unavailable'){throw 'Other CI attempt was substituted'}
+    'PASS: native stdio recovery distinguishes worktree, exact CI attempt, terminal failure and unavailable observations.'
+
     Set-Content -LiteralPath (Join-Path $b 'AGENTS.md') 'operator draft'
     Reject { Resolve-DevTarget $a @{cwd=$b;branch='launcher'} }
     Reject { Resolve-DevTarget $a @{cwd=$c;branch='milestone'} }
@@ -126,3 +179,6 @@ try{
 
 # Exercise the same observer through the optional usage boundary in two isolated projects.
 & (Join-Path $PSScriptRoot 'Test-BridgeUsage.ps1') -Observer $Observer
+
+# Exercise the common writer and continuation with synthetic transport.
+& (Join-Path $PSScriptRoot 'Test-DevCiEvidence.ps1')
