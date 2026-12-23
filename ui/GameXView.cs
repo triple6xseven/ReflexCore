@@ -42,6 +42,13 @@ public sealed partial class StudioWindow
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
         readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here, goblins;
+        readonly Sw experimental = new(false)
+        {
+            Content = "Experimental", Margin = new Thickness(3, 0, 0, 5), Padding = new Thickness(4),
+            Visibility = Visibility.Collapsed,
+            ToolTip = "Send the whole army, siege and spells even with uncertain readings. Orders may miss. Only confirmed final scores inform this session. Esc stops control."
+        };
+        readonly Dictionary<GameXAction, AssaultMemory> assaults = new();
         readonly Expander training = new() { Header = "Practice" };
         readonly Expander analysis = new() { Header = "Watch & review" };
         readonly List<Button> actions = new();
@@ -164,6 +171,14 @@ public sealed partial class StudioWindow
             live.Margin = new Thickness(0, 0, 8, 5);
             live.ToolTip = "Show the field, route scores and live actions in a separate window.";
             startBar.Children.Add(live);
+            AutomationProperties.SetAutomationId(experimental, "Experimental attack");
+            AutomationProperties.SetHelpText(experimental, (string)experimental.ToolTip);
+            experimental.Changed += on => {
+                if (activeRun == null) state.Text = on ?
+                    "Experimental · Uses estimated positions and counts. Session only. Move the mouse or press Esc to stop." :
+                    "Standard · Check cards and counters before continuing.";
+            };
+            startBar.Children.Add(experimental);
             review = studio.LivingButton("Review scans", () => OpenReview(false));
             review.Margin = live.Margin;
             review.ToolTip = "Try Auto-adjust on a saved field. Rust checks each split on the next view without game input.";
@@ -307,6 +322,8 @@ public sealed partial class StudioWindow
             scout.IsEnabled = testVillage.IsEnabled = free && profile != null &&
                 (windows.SelectedItem is VisionWindowSource || windows.Items.Count == 0);
             random.IsEnabled = scout.IsEnabled && random.Visibility == Visibility.Visible;
+            experimental.IsEnabled = random.IsEnabled;
+            if (random.Visibility != Visibility.Visible) experimental.Visibility = Visibility.Collapsed;
             here.IsEnabled = scout.IsEnabled && here.Visibility == Visibility.Visible;
             goblins.IsEnabled = scout.IsEnabled && goblins.Visibility == Visibility.Visible;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
@@ -557,6 +574,8 @@ public sealed partial class StudioWindow
                 goblins.Visibility = found.Campaign ? Visibility.Visible : Visibility.Collapsed;
                 if (!found.Villages) training.IsExpanded = true;
                 random.Visibility = found.Villages ? Visibility.Visible : Visibility.Collapsed;
+                experimental.Visibility = found.AssaultMode ? Visibility.Visible : Visibility.Collapsed;
+                if (!found.AssaultMode) experimental.Put(false);
                 names = found.Exercises;
                 profile = found.Profile;
                 exercise.ItemsSource = new[] { "Auto-detect" }.Concat(names).ToArray();
@@ -717,6 +736,13 @@ public sealed partial class StudioWindow
             bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
             bool current = action == GameXAction.Here;
             if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
+            bool rapid = village && experimental.Visibility == Visibility.Visible && experimental.On;
+            if (rapid && (!assaults.TryGetValue(action, out var cached) || cached.Profile != operation.Profile))
+                assaults[action] = new AssaultMemory(operation.Profile);
+            var memory = rapid ? assaults[action] : null;
+            int assault = memory?.Next ?? 0;
+            int[] scored = null;
+            string orders = "";
             string villageScore = null;
             bool settledScore = false;
             var source = windows.SelectedItem as VisionWindowSource;
@@ -791,7 +817,7 @@ public sealed partial class StudioWindow
                 if (village && update.Kind == "search") searchStarted = lastEvent;
                 if (searchStarted >= 0 && update.Kind is "survey" or "scanInfo" or "approach" or "blocked" or "done")
                     searchStarted = -1;
-                record?.Observe(update, lastEvent);
+                if (!rapid) record?.Observe(update, lastEvent);
                 if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
                 if (update.Kind == "widen") lastScan = -1;
                 signal.Text = "Just updated";
@@ -801,13 +827,14 @@ public sealed partial class StudioWindow
                 if (forecast != null) earlier.Text = forecast.Text;
                 if (village && update.Kind != "phase")
                 {
-                    if (update.Kind == "villageScore") { villageScore = update.Text; return; }
+                    if (update.Kind == "villageScore") { villageScore = update.Text; scored = update.Numbers; return; }
                     var v = update.Numbers;
                     presentation.Observe(update);
                     display?.Present(presentation);
                     state.Text = update.Text;
                     lastScreen = "private";
-                    screen.Text = action == GameXAction.Goblins ? "Random goblins" : current ? "Current battlefield" : "Random village";
+                    screen.Text = (rapid ? "Experimental · " : "") +
+                        (action == GameXAction.Goblins ? "Random goblins" : current ? "Current battlefield" : "Random village");
                     switch (update.Kind)
                     {
                         case "campaign": case "navigation": case "army": case "onField": case "search": case "survey": case "reconnect": case "resumed":
@@ -819,11 +846,17 @@ public sealed partial class StudioWindow
                         case "approach":
                             DrawField(update.Map);
                             outcome.Text = "Plan ready";
-                            steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} candidates  ·  {v[3] / 1000.0:0.0} ms in Rust";
+                            steps.Text = rapid ? $"{v[1]} landing points · {v[3] / 1000.0:0.0} ms in Rust" :
+                                $"{v[1]} entry points  ·  {v[2]:N0} candidates  ·  {v[3] / 1000.0:0.0} ms in Rust";
                             plan.Text = update.Text;
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
-                        case "flight": plan.Text += "\n" + update.Text; break;
+                        case "order":
+                            orders = update.Text;
+                            summary.Text = orders;
+                            if (!outcome.Text.Contains("%")) outcome.Text = "Sending orders";
+                            break;
+                        case "siege": case "flight": plan.Text += "\n" + update.Text; break;
                         case "push": case "reframe": plan.Text += "\n" + update.Text; break;
                         case "escort": case "shortcut": case "tracking": timing.Text = update.Text; break;
                         case "vanguard": case "follow": case "guard":
@@ -851,7 +884,8 @@ public sealed partial class StudioWindow
                             break;
                         case "meter": outcome.Text = update.Text; break;
                     }
-                    if (update.Kind is "response" or "deployed" or "meter")
+                    if (rapid) earlier.Text = memory.Summary;
+                    else if (update.Kind is "response" or "deployed" or "meter")
                         earlier.Text = record.ReserveStatus;
                     if (update.Kind is not ("meter" or "pulse" or "survey" or "scanInfo")) Note(update.Text);
                     return;
@@ -904,7 +938,7 @@ public sealed partial class StudioWindow
                     }
                 }
                 var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, operation.Choice,
-                    operation.Native, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update))));
+                    operation.Native, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update)), assault));
                 run.Token.ThrowIfCancellationRequested();
                 if (result.Kind == "blocked")
                 {
@@ -988,7 +1022,13 @@ public sealed partial class StudioWindow
                 try
                 {
                     owner.Settle(operation, issue);
-                    if (record != null)
+                    if (rapid)
+                    {
+                        if (settledScore && issue == 0 && !run.IsCancellationRequested && orders.Length != 0)
+                            memory.Record(assault, scored[0], scored[1]);
+                        earlier.Text = memory.Summary;
+                    }
+                    else if (record != null)
                     {
                         record.Save(VillageRecord.Location, run.IsCancellationRequested ? 5 : issue);
                         RefreshVillageLog();

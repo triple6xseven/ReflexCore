@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace ReflexCore.Studio;
+
+// A session belongs to one signed profile and route. A dispatch count, an
+// intermediate meter, a disconnect or a stopped request never earns a reward.
+internal sealed class AssaultMemory
+{
+    readonly Queue<(int Plan, int Score)> recent = new();
+    internal string Profile { get; }
+    internal AssaultMemory(string profile) => Profile = profile;
+
+    internal void Record(int plan, int stars, int damage)
+    {
+        if (plan is < 1 or > 2 || stars is < 0 or > 3 || damage is < 0 or > 100 ||
+            (stars == 3) != (damage == 100) || (stars == 0 && damage >= 50) ||
+            (stars > 0 && damage == 0) || (stars > 1 && damage < 50))
+            throw new ArgumentOutOfRangeException();
+        if (recent.Count == 16) recent.Dequeue();
+        recent.Enqueue((plan, damage + stars * 25));
+    }
+
+    internal int Next
+    {
+        get
+        {
+            int a = recent.Count(r => r.Plan == 1), b = recent.Count - a;
+            // Each opening gets two finals. Revisit the other style when
+            // it disappears from the most recent five completed attempts.
+            int explore = a <= b ? 1 : 2;
+            if (Math.Min(a, b) < 2) return explore;
+            int last = recent.Last().Plan;
+            if (recent.Count >= 5 && recent.Skip(recent.Count - 5).All(r => r.Plan == last)) return 3 - last;
+            double Mean(int plan) => recent.Where(r => r.Plan == plan).Average(r => r.Score);
+            double diff = Mean(1) - Mean(2);
+            return Math.Abs(diff) < 6 ? explore : diff > 0 ? 1 : 2;
+        }
+    }
+
+    internal string Summary => $"This session · {recent.Count} final scores · Next {(Next == 1 ? "wide line" : "focused push")}";
+}

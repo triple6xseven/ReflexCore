@@ -66,7 +66,7 @@ internal static class GameXProfile
         catch (FileNotFoundException) { return (Program, Digest); }
     }
 
-    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages, out bool openField, out bool campaign)
+    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages, out bool openField, out bool campaign, out bool assaultMode)
     {
         foreach (var path in new[] { Folder, Program })
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
@@ -88,6 +88,7 @@ internal static class GameXProfile
             villages = reader.ReadLine() == "# GX1 PrivateVillage/1";
             openField = villages && reader.ReadLine() == "# GX1 OpenField/1";
             campaign = openField && reader.ReadLine() == "# GX1 Campaign/1";
+            assaultMode = campaign && reader.ReadLine() == "# GX1 Assault/1";
             return file;
         }
         catch { file.Dispose(); throw; }
@@ -116,9 +117,9 @@ internal static class GameXProfile
         return binary.Length < 256L * 1024 * 1024 && Hash(binary) == digest;
     }
 
-    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign) Scan()
+    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode) Scan()
     {
-        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode);
         var choices = new List<VisionWindowSource>();
         foreach (var source in ObservationWindows.Choices())
             try
@@ -127,7 +128,7 @@ internal static class GameXProfile
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
                                        ArgumentException or IOException or UnauthorizedAccessException) { }
-        return (exercises, choices, profile, villages, openField, campaign);
+        return (exercises, choices, profile, villages, openField, campaign, assaultMode);
     }
 
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -168,10 +169,12 @@ internal static class GameXProfile
     }
 
     internal static GameXUpdate Run(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
-        uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report)
+        uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report, int assault = 0)
     {
         cancel.ThrowIfCancellationRequested();
-        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode);
+        if (assault is < 0 or > 2 || assault != 0 && (!assaultMode || action is not (GameXAction.Random or GameXAction.Here or GameXAction.Goblins)))
+            throw new InvalidDataException();
         if (action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins &&
             (!villages || !nativeOnly || exercise != 0 || action == GameXAction.Here && !openField ||
              action == GameXAction.Goblins && !campaign))
@@ -186,7 +189,7 @@ internal static class GameXProfile
             {
                 update.Profile = profile;
                 report(update);
-            }, file, profile);
+            }, file, profile, assault);
         }
         finally { exclusive.ReleaseMutex(); }
     }
@@ -208,11 +211,13 @@ internal static class GameXProfile
         // module paths to Windows PowerShell, breaking its built-in cmdlets.
         // Let this child rebuild its defaults. Leave the host untouched.
         start.EnvironmentVariables.Remove("PSModulePath");
+        start.EnvironmentVariables.Remove("REFLEX_GAME_X_EXPERIMENTAL");
+        start.EnvironmentVariables.Remove("REFLEX_GAME_X_SIEGE");
         return start;
     }
 
     static GameXUpdate Request(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
-        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report, FileStream verified, string profile)
+        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report, FileStream verified, string profile, int assault)
     {
         var token = id.ToString("N");
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ReflexCore.GameX." + token, out var created);
@@ -237,7 +242,10 @@ internal static class GameXProfile
             start.EnvironmentVariables["REFLEX_GAME_X_KEYS"] = "1";
             start.EnvironmentVariables["REFLEX_GAME_X_ABILITY"] = "1";
             start.EnvironmentVariables["REFLEX_GAME_X_FORMATION"] = "1";
-            string examples = VillageRecord.MatchedAirRuns(VillageRecord.Location, profile, action == GameXAction.Goblins);
+            start.EnvironmentVariables["REFLEX_GAME_X_SIEGE"] = "1";
+            if (assault != 0)
+                start.EnvironmentVariables["REFLEX_GAME_X_EXPERIMENTAL"] = assault.ToString(CultureInfo.InvariantCulture);
+            string examples = assault == 0 ? VillageRecord.MatchedAirRuns(VillageRecord.Location, profile, action == GameXAction.Goblins) : "";
             if (examples.Length > 0) start.EnvironmentVariables["REFLEX_GAME_X_AIR"] = examples;
         }
         cancel.ThrowIfCancellationRequested();
@@ -251,7 +259,7 @@ internal static class GameXProfile
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, expiry.Token);
             using var hardStop = new Timer(_ => owner.Stop(true), null, Timeout.Infinite, Timeout.Infinite);
             using var registration = linked.Token.Register(() => { stop.Set(); hardStop.Change(5000, Timeout.Infinite); });
-            var contract = new GameXContract(action, token, exercise) { NativeOnly = nativeOnly };
+            var contract = new GameXContract(action, token, exercise) { NativeOnly = nativeOnly, Assault = assault };
             GameXUpdate terminal = null;
             linked.Token.ThrowIfCancellationRequested();
             child.StandardInput.WriteLine(FormattableString.Invariant(
@@ -314,6 +322,14 @@ internal sealed class GameXContract
     readonly string prefix;
     readonly int selected;
     readonly VillageContract village;
+    internal int Assault
+    {
+        set
+        {
+            if (value is < 0 or > 2 || value != 0 && village == null || phase != 0) throw new InvalidDataException();
+            if (village != null) village.Assault = value;
+        }
+    }
     bool thinking, planned, acting, watching, opening, early;
     int exercise, views, groups, applied, rows, chosen, widened;
     bool drawingOutline, hasOutline, routes;

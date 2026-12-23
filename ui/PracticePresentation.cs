@@ -33,8 +33,8 @@ internal sealed class PracticePresentation
                 break;
             case "approach":
                 Stage = 1;
-                Total = v[5];
-                Status = $"Private village  ·  {v[2]:N0} candidates";
+                Total = v[2] == 0 ? 0 : v[5];
+                Status = v[2] == 0 ? update.Text : $"Private village  ·  {v[2]:N0} candidates";
                 Comparison = update.Text;
                 break;
             case "flight":
@@ -45,6 +45,7 @@ internal sealed class PracticePresentation
                 Stage = 2;
                 Status = update.Text;
                 break;
+            case "order": case "siege":
             case "escort": case "tracking": case "hero": case "aid": case "shortcut":
             case "vanguard": case "follow": case "guard":
                 Stage = 2;
