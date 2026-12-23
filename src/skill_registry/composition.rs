@@ -10,162 +10,46 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Port {
-    Document,
-    LiveText,
-    Derived,
-    Checked,
-}
-#[derive(Clone, Copy)]
-struct Step {
-    id: &'static str,
-    version: u8,
-    from: Option<usize>,
-    input: Option<Port>,
-    output: Port,
-    permissions: u8,
-}
-const CREATE: u8 = 1;
-const READ: u8 = 2;
-const CONSUME: u8 = 4;
-const DERIVE: u8 = 8;
-const PUBLISH: u8 = 16;
+mod contract;
+pub(crate) use contract::{
+    catalog, CopyCapabilities, CopyEdge, COPY_START, COPY_STEP_COUNT, COPY_TARGET,
+};
+use contract::{
+    copy_edges, Editor, Goal, Intent, Port, Request, Step, Target, Targets, ValidatedIntent,
+};
+
 // Matches the editor producer selected by -UnicodeFixture.
 const NOTEPAD_COMPOSITION_TEXT: &str = "ReflexCore \u{416}\u{3a9}\u{1f600}";
-const GRAPH: [Step; 4] = [
-    Step {
-        id: "editor.create_document",
-        version: 1,
-        from: None,
-        input: None,
-        output: Port::Document,
-        permissions: CREATE,
-    },
-    Step {
-        id: saved_text::ID,
-        version: 1,
-        from: Some(0),
-        input: Some(Port::Document),
-        output: Port::LiveText,
-        permissions: READ,
-    },
-    Step {
-        id: "artifact.derive_text",
-        version: 1,
-        from: Some(1),
-        input: Some(Port::LiveText),
-        output: Port::Derived,
-        permissions: CONSUME | DERIVE,
-    },
-    Step {
-        id: "artifact.verify_derived",
-        version: 1,
-        from: Some(2),
-        input: Some(Port::Derived),
-        output: Port::Checked,
-        permissions: READ | PUBLISH,
-    },
-];
-const CHAIN: [Step; 6] = [
-    GRAPH[0],
-    GRAPH[1],
-    GRAPH[2],
-    GRAPH[3],
-    Step {
-        from: Some(3),
-        input: Some(Port::Checked),
-        ..GRAPH[2]
-    },
-    Step {
-        from: Some(4),
-        ..GRAPH[3]
-    },
-];
-fn preflight(graph: &[Step], grants: u8) -> Result<()> {
-    if !(2..=8).contains(&graph.len()) || graph.last().map(|s| s.output) != Some(Port::Checked) {
-        return Err("Invalid terminal port or size".into());
-    }
-    for (i, s) in graph.iter().enumerate() {
-        let registered = GRAPH
-            .iter()
-            .find(|r| r.id == s.id && r.version == s.version)
-            .ok_or("Unknown skill or version")?;
-        let snapshot_input = registered.output == Port::Derived && s.input == Some(Port::Checked);
-        if s.output != registered.output
-            || (!snapshot_input && s.input != registered.input)
-            || s.permissions != registered.permissions
-            || grants & s.permissions != s.permissions
-            || s.from != i.checked_sub(1)
-            || s.input != i.checked_sub(1).map(|j| graph[j].output)
-        {
-            return Err("Incompatible or unauthorized skill edge".into());
+
+impl Editor {
+    fn adapter(self) -> Adapter {
+        match self {
+            Self::Winforms | Self::BackgroundWinforms => Adapter::Winforms,
+            Self::Notepad => Adapter::Notepad,
         }
     }
-    Ok(())
-}
-pub(crate) const COPY_GOAL_ID: &str = "editor.derive_copy";
-pub(crate) const COPY_START: &str = "new_owned_fixture";
-pub(crate) const COPY_TARGET: &str = "checked_derived_copy";
-pub(crate) const COPY_STEP_COUNT: usize = GRAPH.len();
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CopyCapabilities(u8);
-
-impl CopyCapabilities {
-    pub(crate) const OWNED_WINFORMS_PREVIEW: Self = Self(CREATE | READ | CONSUME | DERIVE | PUBLISH);
-    pub(crate) const VERIFY_ONLY: Self = Self(READ);
-
-    pub(crate) fn includes(self, required: Self) -> bool {
-        self.0 & required.0 == required.0
+    fn background(self) -> bool {
+        self == Self::BackgroundWinforms
     }
-}
 
-impl serde::Serialize for CopyCapabilities {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_seq([
-            (CREATE, "create"), (READ, "verify"), (CONSUME, "consume"),
-            (DERIVE, "derive"), (PUBLISH, "publish"),
-        ].into_iter().filter_map(|(capability, label)| (self.0 & capability != 0).then_some(label)))
+    fn bind(self, goal: Goal) -> Result<&'static Binding> {
+        let skill = &goal.graph()[1];
+        Ok(saved_text::bind(
+            skill.id,
+            u32::from(skill.version),
+            self.adapter(),
+            self.background(),
+        )?)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub(crate) struct CopyEdge {
-    pub id: &'static str,
-    pub version: u8,
-    pub from: &'static str,
-    pub to: &'static str,
-    pub requires: CopyCapabilities,
 }
 
 pub(crate) fn preview_copy(capabilities: CopyCapabilities) -> Result<[CopyEdge; COPY_STEP_COUNT]> {
-    preflight(&GRAPH, capabilities.0)?;
-    saved_text::bind(saved_text::ID, u32::from(GRAPH[1].version), Adapter::Winforms, true)?;
-    let port = |state| match state {
-        Port::Document => "owned_document",
-        Port::LiveText => "verified_live_text",
-        Port::Derived => "derived_document",
-        Port::Checked => COPY_TARGET,
-    };
-    Ok(GRAPH.map(|step| CopyEdge {
-        id: step.id,
-        version: step.version,
-        from: step.input.map_or(COPY_START, port),
-        to: port(step.output),
-        requires: CopyCapabilities(step.permissions),
-    }))
+    Goal::Copy.preflight(capabilities)?;
+    Editor::BackgroundWinforms.bind(Goal::Copy)?;
+    Ok(copy_edges())
 }
 
-pub(crate) fn catalog() -> Vec<serde_json::Value> {
-    [(COPY_GOAL_ID,&GRAPH[..]),("editor.derive_chain",&CHAIN[..])].into_iter().map(|(id,steps)|
-        serde_json::json!({"id":id,"version":1,"submission":"studio_approval","adapters":["winforms","winforms-background","notepad"],
-            "permissions":["create","verify","consume","derive","publish"],
-            "outputs":steps.iter().filter(|s|s.output==Port::Checked).count(),
-            "steps":steps.iter().map(|s|serde_json::json!({"skill":s.id,"version":s.version,"depends_on":s.from,
-                "input":s.input.map(|p|format!("{p:?}")),"output":format!("{:?}",s.output)})).collect::<Vec<_>>()})
-    ).collect()
-}
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Boundary {
     Launch,
@@ -235,22 +119,30 @@ impl QueueEvidence {
 
 pub(crate) struct Plan {
     queue: Option<QueueEvidence>,
-    graph: &'static [Step],
-    second: Option<(PathBuf, String)>,
+    intent: ValidatedIntent<PathBuf>,
     stop_path: PathBuf,
     published: std::cell::Cell<u8>,
     #[cfg(test)]
     probe: Option<Box<dyn Fn(Boundary)>>,
     binding: &'static Binding,
-    adapter: Adapter,
-    grants: u8,
     deadline: Instant,
     started: std::time::SystemTime,
     _scope: local_files::Directory,
-    output: PathBuf,
-    suffix: String,
 }
 impl Plan {
+    fn graph(&self) -> &'static [Step] {
+        self.intent.goal().graph()
+    }
+    fn adapter(&self) -> Adapter {
+        self.intent.editor().adapter()
+    }
+    fn output(&self) -> &PathBuf {
+        &self.intent.targets().first().path
+    }
+    #[cfg(any(test, feature = "composition-benchmark"))]
+    fn suffix(&self) -> &str {
+        &self.intent.targets().first().suffix
+    }
     fn boundary(&self, _at: Boundary, index: usize) -> Result<()> {
         #[cfg(test)]
         if let Some(probe) = &self.probe {
@@ -267,7 +159,12 @@ impl Plan {
             let tmp = path.with_extension("progress.tmp");
             std::fs::write(
                 &tmp,
-                format!("{}\n{}\n{}", queue.attempt, index + 1, self.graph[index].id),
+                format!(
+                    "{}\n{}\n{}",
+                    queue.attempt,
+                    index + 1,
+                    self.graph()[index].id
+                ),
             )?;
             std::fs::rename(tmp, path)?;
         }
@@ -276,9 +173,7 @@ impl Plan {
     fn check(&self, index: usize) -> Result<()> {
         task_integrity::check_cancel()?;
         check_stop_since(&self.stop_path, self.started)?;
-        if Instant::now() >= self.deadline
-            || self.grants & self.graph[index].permissions != self.graph[index].permissions
-        {
+        if Instant::now() >= self.deadline || !self.intent.permits(&self.graph()[index]) {
             return Err("Composition deadline or permission rejected".into());
         }
         Ok(())
@@ -304,10 +199,9 @@ impl Plan {
             Checked(Evidence<'a>, String),
         }
         let mut value = Value::Document;
-        let mut outputs = std::iter::once((&self.output, &self.suffix))
-            .chain(self.second.iter().map(|(p, s)| (p, s)));
-        let mut dest = &self.output;
-        for (index, step) in self.graph.iter().enumerate().skip(1) {
+        let mut outputs = self.intent.targets().iter();
+        let mut dest = self.output();
+        for (index, step) in self.graph().iter().enumerate().skip(1) {
             self.check(index)?;
             self.progress(index)?;
             value = match (step.output, value) {
@@ -316,7 +210,7 @@ impl Plan {
                     let (proof, mut expected) = match input {
                         Value::Live(source) => {
                             self.boundary(Boundary::SourceVerified, index)?;
-                            let (proof, bytes) = source.consume(run, self.adapter)?;
+                            let (proof, bytes) = source.consume(run, self.adapter())?;
                             if !self.binding.matches_snapshot(&bytes, text) {
                                 return Err("Snapshot invalidated".into());
                             }
@@ -325,16 +219,22 @@ impl Plan {
                         Value::Checked(proof, verified_text) => (proof, verified_text),
                         _ => return Err("Missing verified source".into()),
                     };
-                    let (path, suffix) = outputs.next().ok_or("Output budget exhausted")?;
-                    dest = path;
-                    expected.push_str(suffix);
+                    let target = outputs.next().ok_or("Output budget exhausted")?;
+                    dest = &target.path;
+                    expected.push_str(&target.suffix);
                     self.check(index)?;
                     let (writer, identity) = self.create(index, &expected)?;
                     Value::Derived(proof, writer, identity, expected)
                 }
                 (Port::Checked, Value::Derived(proof, writer, identity, expected)) => {
-                    let snapshot =
-                        self.publish_checked(index, dest, writer, identity, &expected, &mut before_publish)?;
+                    let snapshot = self.publish_checked(
+                        index,
+                        dest,
+                        writer,
+                        identity,
+                        &expected,
+                        &mut before_publish,
+                    )?;
                     Value::Checked(proof, snapshot)
                 }
                 _ => return Err("Invalid skill input".into()),
@@ -361,7 +261,9 @@ impl Plan {
         }
         before_publish()?;
         self.boundary(Boundary::Publish, index)?;
-        writer.publish(destination).map_err(|_| "Exclusive publication failed")?;
+        writer
+            .publish(destination)
+            .map_err(|_| "Exclusive publication failed")?;
         self.published.set(self.published.get() + 1);
         self.boundary(Boundary::Published, index)?;
         let snapshot = self.verify_output(index, destination, identity, expected)?;
@@ -371,43 +273,54 @@ impl Plan {
 
     #[cfg(feature = "composition-benchmark")]
     fn manual_benchmark(&self) -> bool {
-        self.adapter == Adapter::Winforms
+        self.adapter() == Adapter::Winforms
             && self.queue.is_none()
-            && self.second.is_some()
-            && std::env::var_os("REFLEXCORE_COMPOSITION_BENCH").as_deref() == Some(std::ffi::OsStr::new("manual"))
+            && self.intent.goal() == Goal::Chain
+            && std::env::var_os("REFLEXCORE_COMPOSITION_BENCH").as_deref()
+                == Some(std::ffi::OsStr::new("manual"))
     }
 
     #[cfg(feature = "composition-benchmark")]
     fn finish_manually<'a>(&self, run: &'a str, text: &str) -> Result<Evidence<'a>> {
-        let (second_path, second_suffix) = self.second.as_ref().ok_or("Missing second output")?;
+        let second_target = self
+            .intent
+            .targets()
+            .second()
+            .ok_or("Missing second output")?;
         self.check(1)?;
         let source = self.binding.artifact(run, text)?;
         self.boundary(Boundary::SourceVerified, 2)?;
-        let (proof, bytes) = source.consume(run, self.adapter)?;
+        let (proof, bytes) = source.consume(run, self.adapter())?;
         if !self.binding.matches_snapshot(&bytes, text) {
             return Err("Snapshot invalidated".into());
         }
-        let first = format!("{text}{}", self.suffix);
+        let first = format!("{text}{}", self.suffix());
         self.check(2)?;
         let (first_stage, first_id) = self.create(2, &first)?;
         self.check(3)?;
         let intermediate =
-            self.publish_checked(3, &self.output, first_stage, first_id, &first, || Ok(()))?;
-        let second = format!("{intermediate}{second_suffix}");
+            self.publish_checked(3, self.output(), first_stage, first_id, &first, || Ok(()))?;
+        let second = format!("{intermediate}{}", second_target.suffix);
         self.check(4)?;
         let (second_stage, second_id) = self.create(4, &second)?;
         self.check(5)?;
-        self.publish_checked(5, second_path, second_stage, second_id, &second, || Ok(()))?;
+        self.publish_checked(
+            5,
+            &second_target.path,
+            second_stage,
+            second_id,
+            &second,
+            || Ok(()),
+        )?;
         Ok(proof)
     }
 
     fn create(&self, index: usize, expected: &str) -> Result<(Staging, (u32, u32, u32))> {
         let path = self
-            .output
+            .output()
             .with_file_name(format!(".reflex-{}.tmp", task_integrity::run_id()));
         self.boundary(Boundary::StageCreate, index)?;
-        let mut writer = Staging::create(path)
-            .map_err(|_| "Exclusive derived creation failed")?;
+        let mut writer = Staging::create(path).map_err(|_| "Exclusive derived creation failed")?;
         let identity = saved_text::file_identity(&writer.file)?;
         self.check(index)?;
         for chunk in expected.as_bytes().chunks(1024) {
@@ -486,11 +399,17 @@ pub(crate) fn execute_owned_copy(
     if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
         return Err("Direct owned fixture required".into());
     }
-    let adapter = Adapter::Winforms;
-    let grants = CopyCapabilities::OWNED_WINFORMS_PREVIEW.0;
-    preflight(&GRAPH, grants)?;
     let source = saved_text::winforms_folder(run)?.join("saved.txt");
-    let (scope, output) = local_files::target(&source.with_file_name(OWNED_COPY_NAME))?;
+    let intent = Intent {
+        editor: Editor::BackgroundWinforms,
+        targets: Targets::Copy(Target {
+            path: source.with_file_name(OWNED_COPY_NAME),
+            suffix: OWNED_COPY_SUFFIX.into(),
+        }),
+        grants: CopyCapabilities::OWNED_WINFORMS_PREVIEW,
+    }
+    .validate()?;
+    let (scope, output) = local_files::target(&intent.targets().first().path)?;
     scope.require_ntfs()?;
     // Deny replacement or writes until the composed effect and final source
     // readback are complete. The model never supplies a path or text.
@@ -501,35 +420,33 @@ pub(crate) fn execute_owned_copy(
     if output.try_exists()? {
         return Err("Owned copy already exists".into());
     }
-    let binding = saved_text::bind(saved_text::ID, 1, adapter, true)?;
+    let intent = intent.try_map_paths(|_, _| Ok(output.clone()))?;
+    let binding = intent.editor().bind(intent.goal())?;
     let plan = Plan {
         queue: None,
-        graph: &GRAPH,
-        second: None,
+        intent,
         stop_path: "data/bridge/global-stop.signal".into(),
         published: 0.into(),
         #[cfg(test)]
         probe: None,
         binding,
-        adapter,
-        grants,
         deadline,
         started,
         _scope: scope,
-        output,
-        suffix: OWNED_COPY_SUFFIX.into(),
     };
     receipt.fixture_run = Some(run.into());
     let mut before_publish = Some(before_publish);
     let result = plan.finish_guarded(run, expected, || {
-        before_publish.take().ok_or("Owned effect already attempted")?()
+        before_publish
+            .take()
+            .ok_or("Owned effect already attempted")?()
     });
     receipt.published_outputs = plan.published.get();
     receipt.elapsed_us = at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
     result?;
     binding.verify_winforms(run, expected)?;
     receipt.verified = true;
-    receipt.completed_steps = COPY_STEP_COUNT as u8;
+    receipt.completed_steps = plan.graph().len() as u8;
     Ok(())
 }
 
@@ -571,17 +488,6 @@ struct Claim {
     task: String,
     attempt: String,
     digest: String,
-}
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Request {
-    version: u8,
-    goal: String,
-    editor: String,
-    destination: String,
-    suffix: String,
-    second_destination: Option<String>,
-    second_suffix: Option<String>,
 }
 fn private_bytes(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let file =
@@ -626,7 +532,7 @@ pub(crate) fn claimed() -> Result<()> {
         return Err("Request differs from approval".into());
     }
     let r: Request = serde_json::from_slice(&bytes)?;
-    let length = if r.editor == "notepad" { 32 } else { 56 };
+    let length = Editor::expected_attempt_len(&r.editor);
     if claim.attempt.len() != length
         || !claim
             .attempt
@@ -636,13 +542,7 @@ pub(crate) fn claimed() -> Result<()> {
     {
         return Err("Incompatible attempt".into());
     }
-    let mut args = vec![r.editor, r.destination, r.suffix];
-    match (r.goal.as_str(), r.second_destination, r.second_suffix) {
-        ("editor.derive_copy", None, None) => {}
-        ("editor.derive_chain", Some(p), Some(s)) => args.extend(["--then".into(), p, s]),
-        _ => return Err("Invalid approved graph".into()),
-    }
-    args.extend(["--create", "--verify", "--consume", "--derive", "--publish"].map(str::to_owned));
+    let (editor, targets) = r.into_targets()?;
     task_integrity::check_cancel()?;
     let spent = OpenOptions::new()
         .create_new(true)
@@ -656,67 +556,53 @@ pub(crate) fn claimed() -> Result<()> {
         return Err("Claim no longer active".into());
     }
     task_integrity::check_cancel()?;
-    execute(&args, Some((&claim, spent)))
+    let intent = Intent::from_approved_parts(&editor, targets)?;
+    execute(intent, Some((&claim, spent)))
 }
 pub(crate) fn run(args: &[String]) -> Result<()> {
     if std::env::var_os("REFLEXCORE_QUEUE_MANIFEST").is_some() {
         return Err("Direct operator approval required".into());
     }
-    execute(args, None)
+    execute(Intent::from_cli(args)?, None)
 }
-fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<()> {
-    let [app, output, suffix, flags @ ..] = args else {
-        return Err("Expected editor, output, suffix and permissions".into());
-    };
-    let (adapter, background) = match app.as_str() {
-        "notepad" => (Adapter::Notepad, false),
-        "winforms" => (Adapter::Winforms, false),
-        "winforms-background" => (Adapter::Winforms, true),
-        _ => return Err("Unsupported editor".into()),
-    };
-    let (second, flags) = match flags {
-        [then, path, value, rest @ ..] if then == "--then" => {
-            (Some((Path::new(path), value)), rest)
+fn execute(intent: Intent<String>, request: Option<(&Claim, std::fs::File)>) -> Result<()> {
+    let intent = intent.validate()?;
+    let editor = intent.editor();
+    let app = editor.name();
+    let adapter = editor.adapter();
+    let background = editor.background();
+    let graph = intent.goal().graph();
+    let binding = editor.bind(intent.goal())?;
+    let mut scope = None;
+    let intent = intent.try_map_paths(|target, first: Option<&Target<PathBuf>>| {
+        if let Some(first) = first {
+            let (_pin, path) = local_files::target(Path::new(&target.path))
+                .map_err(|_| "Invalid second destination")?;
+            if target.suffix.is_empty()
+                || target.suffix.len() + first.suffix.len() > 4096
+                || path.parent() != first.path.parent()
+                || path.try_exists()?
+                || path.to_string_lossy().to_uppercase()
+                    == first.path.to_string_lossy().to_uppercase()
+            {
+                return Err("Invalid second destination or budget".into());
+            }
+            Ok(path)
+        } else {
+            if target.suffix.is_empty() || target.suffix.len() > 4096 {
+                return Err("Invalid suffix size".into());
+            }
+            let (pin, path) = local_files::target(Path::new(&target.path))
+                .map_err(|_| "Unsupported output scope")?;
+            if path.try_exists().map_err(|_| "Output unavailable")? {
+                return Err("Output already exists".into());
+            }
+            pin.require_ntfs()?;
+            scope = Some(pin);
+            Ok(path)
         }
-        _ => (None, flags),
-    };
-    let graph: &[Step] = if second.is_some() { &CHAIN } else { &GRAPH };
-    let mut grants = 0;
-    for flag in flags {
-        grants |= match flag.as_str() {
-            "--create" => CREATE,
-            "--verify" => READ,
-            "--consume" => CONSUME,
-            "--derive" => DERIVE,
-            "--publish" => PUBLISH,
-            _ => return Err("Unknown permission".into()),
-        };
-    }
-    preflight(graph, grants)?;
-    let binding = saved_text::bind(saved_text::ID, 1, adapter, background)?;
-    if suffix.is_empty() || suffix.len() > 4096 {
-        return Err("Invalid suffix size".into());
-    }
-    let (scope, output) =
-        local_files::target(Path::new(output)).map_err(|_| "Unsupported output scope")?;
-    if output.try_exists().map_err(|_| "Output unavailable")? {
-        return Err("Output already exists".into());
-    }
-    scope.require_ntfs()?;
-    let second = if let Some((path, value)) = second {
-        let (_pin, path) = local_files::target(path).map_err(|_| "Invalid second destination")?;
-        if value.is_empty()
-            || value.len() + suffix.len() > 4096
-            || path.parent() != output.parent()
-            || path.try_exists()?
-            || path.to_string_lossy().to_uppercase() == output.to_string_lossy().to_uppercase()
-        {
-            return Err("Invalid second destination or budget".into());
-        }
-        Some((path, value.clone()))
-    } else {
-        None
-    };
+    })?;
+    let scope = scope.ok_or("Missing output scope")?;
     let claim = request.as_ref().map(|(claim, _)| *claim);
     let plan = Plan {
         queue: request.map(|(c, spent)| QueueEvidence {
@@ -725,20 +611,15 @@ fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<
             digest: c.digest.clone(),
             spent,
         }),
-        graph,
-        second,
+        intent,
         stop_path: "data/bridge/global-stop.signal".into(),
         published: 0.into(),
         #[cfg(test)]
         probe: None,
         binding,
-        adapter,
-        grants,
         started: std::time::SystemTime::now(),
         deadline: Instant::now() + Duration::from_secs(60),
         _scope: scope,
-        output,
-        suffix: suffix.clone(),
     };
     let mut run = claim
         .map(|c| c.attempt.clone())
@@ -809,7 +690,7 @@ fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<
             "failed"
         };
         let record = serde_json::json!({"schema":"reflexcore.task.receipt.v1","task_id":c.task,"run_id":c.attempt,
-            "stage":"composition","goal":if plan.second.is_some(){"editor.derive_chain"}else{"editor.derive_copy"},
+            "stage":"composition","goal":plan.intent.goal().id(),
             "version":1,"editor":app,"outcome":outcome,"verification":if execution.is_ok(){"verified"}else{"unknown"},
             "reason":if execution.is_ok(){"verified_goal"}else if cancelled{"cancelled_effect_unknown"}else{"process_failed"},
             "completed_steps":if execution.is_ok(){Some(graph.len())}else{None},"published_outputs":plan.published.get()});
@@ -822,15 +703,19 @@ fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<
         );
         println!(
             "{}",
-            serde_json::json!({"schema":"reflexcore.composed_goal.v1","run_id":run,"goal":if plan.second.is_some(){"editor.derive_chain"}else{"editor.derive_copy"},"version":1,"adapter":adapter,"outcome":if cancelled{"cancelled"}else{"failed"},"published_outputs":plan.published.get(),"derived_effect":if plan.published.get()>0{"published"}else{"not_published"}})
+            serde_json::json!({"schema":"reflexcore.composed_goal.v1","run_id":run,"goal":plan.intent.goal().id(),"version":1,"adapter":adapter,"outcome":if cancelled{"cancelled"}else{"failed"},"published_outputs":plan.published.get(),"derived_effect":if plan.published.get()>0{"published"}else{"not_published"}})
         );
         return Err(error);
     }
-    let receipt = serde_json::json!({"schema":"reflexcore.composed_goal.v1","goal":if plan.second.is_some(){"editor.derive_chain"}else{"editor.derive_copy"},"version":1,"run_id":run,"adapter":adapter,"outcome":"verified","published_outputs":plan.published.get(),"steps":graph.iter().map(|s|(s.id,s.version)).collect::<Vec<_>>() });
+    let receipt = serde_json::json!({"schema":"reflexcore.composed_goal.v1","goal":plan.intent.goal().id(),"version":1,"run_id":run,"adapter":adapter,"outcome":"verified","published_outputs":plan.published.get(),"steps":graph.iter().map(|s|(s.id,s.version)).collect::<Vec<_>>() });
     #[cfg(feature = "composition-benchmark")]
     let receipt = {
         let mut receipt = receipt;
-        receipt["orchestration"] = serde_json::json!(if plan.manual_benchmark() { "manual" } else { "graph" });
+        receipt["orchestration"] = serde_json::json!(if plan.manual_benchmark() {
+            "manual"
+        } else {
+            "graph"
+        });
         receipt
     };
     println!("{receipt}");
@@ -839,6 +724,43 @@ fn execute(args: &[String], request: Option<(&Claim, std::fs::File)>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn copy_intent(path: PathBuf, suffix: &str) -> ValidatedIntent<PathBuf> {
+        Intent {
+            editor: Editor::BackgroundWinforms,
+            grants: CopyCapabilities::OWNED_WINFORMS_PREVIEW,
+            targets: Targets::Copy(Target {
+                path,
+                suffix: suffix.into(),
+            }),
+        }
+        .validate()
+        .unwrap()
+    }
+
+    fn chain_intent(
+        path: PathBuf,
+        suffix: &str,
+        second: PathBuf,
+        next: &str,
+    ) -> ValidatedIntent<PathBuf> {
+        Intent {
+            editor: Editor::BackgroundWinforms,
+            grants: CopyCapabilities::OWNED_WINFORMS_PREVIEW,
+            targets: Targets::Chain(
+                Target {
+                    path,
+                    suffix: suffix.into(),
+                },
+                Target {
+                    path: second,
+                    suffix: next.into(),
+                },
+            ),
+        }
+        .validate()
+        .unwrap()
+    }
 
     #[test]
     fn notepad_composition_uses_the_editor_fixture_codepoints() {
@@ -859,11 +781,15 @@ mod tests {
                 std::fs::write(root.join("saved.txt"), "source").unwrap();
                 let (scope, output) = local_files::target(&root.join("result.txt")).unwrap();
                 let plan = Plan {
-                    queue: None, graph: &GRAPH, second: None, stop_path: root.join("stop"),
-                    published: 0.into(), probe: None,
+                    queue: None,
+                    intent: copy_intent(output, "!"),
+                    stop_path: root.join("stop"),
+                    published: 0.into(),
+                    probe: None,
                     binding: saved_text::bind(saved_text::ID, 1, Adapter::Winforms, true).unwrap(),
-                    adapter: Adapter::Winforms, grants: 31, deadline: Instant::now() + Duration::from_secs(30),
-                    started: std::time::SystemTime::now(), _scope: scope, output, suffix: "!".into(),
+                    deadline: Instant::now() + Duration::from_secs(30),
+                    started: std::time::SystemTime::now(),
+                    _scope: scope,
                 };
                 let start = Instant::now();
                 if arm == 1 {
@@ -873,31 +799,38 @@ mod tests {
                     let artifact = plan.binding.artifact(&run, "source").unwrap();
                     plan.check(2).unwrap();
                     plan.boundary(Boundary::SourceVerified, 2).unwrap();
-                    let (_proof, bytes) = artifact.consume(&run, plan.adapter).unwrap();
+                    let (_proof, bytes) = artifact.consume(&run, plan.adapter()).unwrap();
                     assert!(plan.binding.matches_snapshot(&bytes, "source"));
-                    let expected = format!("source{}", plan.suffix);
+                    let expected = format!("source{}", plan.suffix());
                     plan.check(2).unwrap();
                     let (mut stage, id) = plan.create(2, &expected).unwrap();
                     plan.check(3).unwrap();
                     plan.verify_output(3, &stage.path, id, &expected).unwrap();
                     plan.boundary(Boundary::Publish, 3).unwrap();
-                    stage.publish(&plan.output).unwrap();
+                    stage.publish(plan.output()).unwrap();
                     plan.published.set(1);
                     plan.boundary(Boundary::Published, 3).unwrap();
-                    plan.verify_output(3, &plan.output, id, &expected).unwrap();
+                    plan.verify_output(3, plan.output(), id, &expected).unwrap();
                     plan.check(3).unwrap();
                 }
                 let us = start.elapsed().as_micros();
-                assert_eq!(std::fs::read(&plan.output).unwrap(), b"source!");
-                if pair >= 2 { times[arm].push(us); }
+                assert_eq!(std::fs::read(plan.output()).unwrap(), b"source!");
+                if pair >= 2 {
+                    times[arm].push(us);
+                }
                 drop(plan);
-                for name in ["saved.txt", "result.txt"] { std::fs::remove_file(root.join(name)).unwrap(); }
+                for name in ["saved.txt", "result.txt"] {
+                    std::fs::remove_file(root.join(name)).unwrap();
+                }
                 std::fs::remove_dir(root).unwrap();
             }
         }
         for (arm, values) in times.iter_mut().enumerate() {
             values.sort_unstable();
-            println!("arm={arm} n=30 p50_us={} p95_us={} p99_max_us={}", values[14], values[28], values[29]);
+            println!(
+                "arm={arm} n=30 p50_us={} p95_us={} p99_max_us={}",
+                values[14], values[28], values[29]
+            );
         }
     }
     #[test]
@@ -924,8 +857,7 @@ mod tests {
                     &run,
                     std::fs::File::create_new(root.join("attempt.spent")).unwrap(),
                 )),
-                graph: &CHAIN,
-                second: Some((second, "B".into())),
+                intent: chain_intent(output, "A", second, "B"),
                 stop_path: root.join("stop"),
                 published: 0.into(),
                 probe: Some(Box::new(move |stage| {
@@ -939,13 +871,9 @@ mod tests {
                     }
                 })),
                 binding: saved_text::bind(saved_text::ID, 1, Adapter::Winforms, true).unwrap(),
-                adapter: Adapter::Winforms,
-                grants: 31,
                 deadline: Instant::now() + Duration::from_secs(60),
                 started: std::time::SystemTime::now(),
                 _scope: scope,
-                output,
-                suffix: "A".into(),
             };
             plan.boundary(Launch, 0).unwrap();
             plan.check_editor().unwrap();
@@ -1036,8 +964,7 @@ mod tests {
             let marker = stop.clone();
             let plan = Plan {
                 queue: None,
-                graph: &GRAPH,
-                second: None,
+                intent: copy_intent(path, &"!".repeat(2048)),
                 stop_path: stop.clone(),
                 published: 0.into(),
                 probe: Some(Box::new(move |stage| {
@@ -1051,13 +978,9 @@ mod tests {
                     }
                 })),
                 binding: saved_text::bind(saved_text::ID, 1, Adapter::Winforms, true).unwrap(),
-                adapter: Adapter::Winforms,
-                grants: 31,
                 deadline: Instant::now() + Duration::from_secs(30),
                 started: std::time::UNIX_EPOCH,
                 _scope: scope,
-                output: path,
-                suffix: "!".repeat(2048),
             };
             let original = root.join("saved.txt");
             let result = (|| -> Result<()> {
@@ -1098,19 +1021,14 @@ mod tests {
         let (scope, path) = local_files::target(&output).unwrap();
         let plan = Plan {
             queue: None,
-            graph: &GRAPH,
-            second: None,
+            intent: copy_intent(path, "!"),
             stop_path: root.join("stop"),
             published: 0.into(),
             probe: None,
             binding: saved_text::bind(saved_text::ID, 1, Adapter::Winforms, true).unwrap(),
-            adapter: Adapter::Winforms,
-            grants: 31,
             started: std::time::SystemTime::now(),
             deadline: Instant::now() + Duration::from_secs(30),
             _scope: scope,
-            output: path,
-            suffix: "!".into(),
         };
         (root, output, plan)
     }
@@ -1185,21 +1103,5 @@ mod tests {
         drop(plan);
         std::fs::remove_file(output).unwrap();
         std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn graph_rejects_missing_authority_and_invalid_edges() {
-        for bit in [CREATE, READ, CONSUME, DERIVE, PUBLISH] {
-            assert!(preflight(&GRAPH, 31 ^ bit).is_err())
-        }
-        assert!(preflight(&GRAPH, 31).is_ok());
-        let mut g = GRAPH;
-        g[2].from = Some(2);
-        assert!(preflight(&g, 31).is_err());
-        let mut g = GRAPH;
-        g[3].from = Some(1);
-        assert!(preflight(&g, 31).is_err());
-        let mut g = GRAPH;
-        g[1].version = 2;
-        assert!(preflight(&g, 31).is_err());
     }
 }

@@ -67,6 +67,25 @@ The single-result `reflexcore.folder.inspection.v1` receipt carries `decision_so
 
 Run [the native check](../tasks/Test-FolderDiscovery.py) against the release executable and [the Studio check](../tasks/Test-StudioFolderCheck.ps1) with `-RuntimeRoot` on an interactive Windows desktop. Both create isolated files with independent expected results. The WPF check uses a pasted local path and does not automate the modal picker.
 
+## Composed-goal contract
+
+The private Rust composition contract defines the two existing v1 workflows:
+`editor.derive_copy` (one output) and `editor.derive_chain` (two outputs).
+Direct CLI flags, the approved queue request, and the focused owned supervisor
+converge on an editor and a typed output set. The goal determines the only
+eligible graph; preflight checks the declared grants before a plan can be built.
+Path preparation preserves the selected editor, graph, output count, and
+original suffix bytes. The catalog permissions, planner edges, execution steps,
+and receipt goal identities derive from the same contract.
+
+The queue no longer converts authenticated JSON into synthetic CLI arguments.
+Its existing approval digest, nonce, exclusive consumption marker and recheck
+continue to run before execution. Validation is not consent or evidence of an
+effect. File pinning, independent output readback, publication, Stop checks
+and the source identity required by the focused supervisor stay in their
+existing runtime boundaries. The v1 CLI, catalog, edge and receipt formats
+do not change, and the contract introduces no new callable skills.
+
 ## Receipts, retained experience and other components
 
 `reflexcore.skill.evidence.v1` carries the run ID, skill ID/version, adapter
