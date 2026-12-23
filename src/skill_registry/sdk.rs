@@ -358,19 +358,24 @@ fn read_store() -> Result<Option<Store>> {
     Store::open(&path, false)
 }
 
-fn state(entry: &Entry, expected: Option<&Resolved>) -> Result<State> {
+fn state(entry: &Entry, expected: &Resolved) -> Result<State> {
     if entry.state == State::Revoked {
         return Ok(State::Revoked);
     }
-    if let Some(expected) = expected {
-        if expected.digest()? != entry.proposal.contract_sha256 {
-            return Ok(State::Incompatible);
-        }
+    if expected.digest()? != entry.proposal.contract_sha256 {
+        return Ok(State::Incompatible);
     }
-    if !entry.current()? {
-        return Ok(State::Stale);
+    Ok(runtime_state(entry.state, entry.current()?))
+}
+
+// Catalog rows show compatibility even for revoked records. For the status
+// itself revocation takes precedence and an old approval never becomes current.
+fn runtime_state(recorded: State, compatible: bool) -> State {
+    if compatible || recorded == State::Revoked {
+        recorded
+    } else {
+        State::Stale
     }
-    Ok(entry.state)
 }
 
 fn inspect(resolved: &Resolved, store: Option<&Store>, detailed: bool) -> Result<Value> {
@@ -383,7 +388,7 @@ fn inspect(resolved: &Resolved, store: Option<&Store>, detailed: bool) -> Result
     };
     let status = record
         .as_ref()
-        .map(|entry| state(entry, Some(resolved)))
+        .map(|entry| state(entry, resolved))
         .transpose()?
         .unwrap_or(State::Validated);
     let experience = experience::inspect(
@@ -403,14 +408,15 @@ pub(crate) fn catalog() -> Value {
         if let Some(store) = read_store()? {
             for (_, entry) in Store::sdk_entries(&store.conn)? {
                 let resolved = Resolved::from_contract(&entry.proposal.contract)?;
-                let status = state(&entry, None)?;
+                let compatible = entry.current()?;
+                let status = runtime_state(entry.state, compatible);
                 let package = resolved.package;
                 entries.push(json!({"binding_id":entry.proposal.binding_id,"package_id":package.id,
                     "package_version":package.version,"skill_id":package.skill.id,"skill_version":package.skill.version,
                     "effect":package.skill.expected_effect,"state":status,
                     "adapter":package.skill.binding.adapter,"adapter_version":package.skill.binding.adapter_version,
                     "verifier":package.skill.verifier.id,"verifier_version":package.skill.verifier.version,
-                    "runtime_compatible":entry.current()?,"manifest_required_for_execution":true,
+                    "runtime_compatible":compatible,"manifest_required_for_execution":true,
                     "contract_sha256":entry.proposal.contract_sha256,"qualification_run":entry.proposal.qualification_run,
                     "matching":entry.proposal.matching,"mismatching":entry.proposal.mismatching}));
             }
@@ -449,7 +455,7 @@ fn reuse(resolved: &Resolved) -> Result<Value> {
     let mut store = write_store(&store_path()?)?;
     let key = resolved.key();
     let (prior, entry) = super::active_for(&store, &key)?;
-    if state(&entry, Some(resolved))? != State::Admitted {
+    if state(&entry, resolved)? != State::Admitted {
         return Err(
             "Package or dependency contract changed. Revoke and review the updated binding.".into(),
         );

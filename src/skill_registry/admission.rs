@@ -34,7 +34,14 @@ pub(super) fn fingerprint(value: &impl Serialize) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
 }
 
-fn compatible_runtime() -> String {
+// All inputs are embedded in this executable. Never cache an admission
+// decision, operator approval, live fixture check or external file here.
+fn compatible_runtime() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(compute_runtime_key)
+}
+
+fn compute_runtime_key() -> String {
     // Bind to the source that implements the effect and verifies ownership.
     // An unrelated application or documentation update does not stale the slot.
     // The additive observation module does not participate in skill effects.
@@ -199,7 +206,7 @@ impl Validated<'_> {
             candidate_sha256: proof.candidate_sha256,
             contract_sha256: fingerprint(&contract)?,
             contract,
-            runtime_compatibility: compatible_runtime(),
+            runtime_compatibility: compatible_runtime().to_owned(),
             qualification_run: ids.run.clone(),
             matching: Trial {
                 id: ids.matching.clone(),

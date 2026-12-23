@@ -10,9 +10,14 @@ jobs:
       - name: Check repository consistency
         shell: powershell
         run: ./tasks/Test-RepositoryConsistency.ps1
+      - name: Run offline Python maintenance contracts
+        run: python -B -m unittest discover -s tests -p "test_*.py" -v
       - name: Reject missing and mismatched Windows package inputs
         shell: powershell
         run: ./tasks/Test-ReleaseInputs.ps1
+      - name: Check protected Setup request qualification
+        shell: pwsh
+        run: ./tasks/Test-SetupRequest.ps1
       - name: Validate public Wiki sources and capability labels
         shell: powershell
         run: ./tools/Build-PublicWiki.ps1 -Action DryRun -Revision (git rev-parse HEAD)

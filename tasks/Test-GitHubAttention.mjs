@@ -127,6 +127,19 @@ test("a malformed potentially newer exact run prevents falling back to an old gr
   assert.equal(summary(pull(), [workflow(), unknownOrder]).ci.state, "unknown");
 });
 
+test("impossible calendar times cannot order an exact-head run or produce green", async t => {
+  forbidGlobalFetch(t);
+  for (const created_at of ["2026-02-29T12:00:00Z", "2026-04-31T12:00:00Z", "2026-12-20T24:00:00Z"]) {
+    const { fetchImpl } = mockRepository({ runs: [workflow({ created_at })] });
+    const report = await readAttention({ prNumber: number, fetchImpl, token: fakeToken });
+    assert.equal(report.rows[0].ci.state, "unknown", created_at);
+    assert.equal(report.rows[0].ci.runId, null);
+  }
+  for (const created_at of ["2028-02-29T12:00:00Z", "2026-12-20T23:59:59.1Z"]) {
+    assert.equal(summary(pull(), [workflow({ created_at })]).ci.state, "green", created_at);
+  }
+});
+
 test("same SHA from an unrelated PR must never supply a green result", () => {
   const unrelated = workflow({ pull_requests: [entry({ prNumber: 272, id: prId + 1 })] });
   const observed = summary(pull(), [unrelated]).ci;

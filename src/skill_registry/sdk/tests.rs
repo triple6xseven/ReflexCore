@@ -15,6 +15,19 @@ fn from_value(value: &Value) -> Result<BTreeMap<String, Resolved>> {
 }
 
 #[test]
+fn catalog_status_keeps_revocation_distinct_from_runtime_compatibility() {
+    for recorded in [State::Admitted, State::Rejected, State::Revoked] {
+        assert_eq!(runtime_state(recorded, true), recorded);
+        let expected = if recorded == State::Revoked {
+            State::Revoked
+        } else {
+            State::Stale
+        };
+        assert_eq!(runtime_state(recorded, false), expected);
+    }
+}
+
+#[test]
 fn validates_both_profiles_and_pins_transitive_dependencies() {
     let mut sample = fixture();
     let previous = from_value(&sample).unwrap();
@@ -142,7 +155,7 @@ fn fixture_proof() -> Qualified {
         candidate_sha256: "a".repeat(64),
         contract_sha256: fingerprint(&contract).unwrap(),
         contract,
-        runtime_compatibility: super::super::compatible_runtime(),
+        runtime_compatibility: super::super::compatible_runtime().to_owned(),
         qualification_run: task_integrity::run_id(),
         matching: trial(Outcome::Verified),
         mismatching: trial(Outcome::MismatchRejected),
@@ -182,7 +195,7 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
     let mut altered = a.clone();
     altered.package.id = "examples.other".into();
     let (raw, entry) = Store::existing_for(&store.conn, &a.key()).unwrap().unwrap();
-    assert_eq!(state(&entry, Some(&altered)).unwrap(), State::Incompatible);
+    assert_eq!(state(&entry, &altered).unwrap(), State::Incompatible);
     let answer = format!("revoke {}", entry.proposal_fingerprint);
     super::super::revoke_for(&mut store, &a.key(), &raw, &answer).unwrap();
     let changed_owner = pending(
@@ -203,7 +216,7 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
         .unwrap()
         .unwrap()
         .1;
-    assert_eq!(state(&entry, Some(a)).unwrap(), State::Revoked);
+    assert_eq!(state(&entry, a).unwrap(), State::Revoked);
     drop(reopened);
     let mut downgrade = write_store(&path).unwrap();
     let txn = downgrade.conn.transaction().unwrap();

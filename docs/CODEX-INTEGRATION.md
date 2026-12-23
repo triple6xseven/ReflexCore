@@ -89,7 +89,7 @@ A fresh managed Codex App Server used the migrated registration through mcpServe
 
 The [Studio reset note](STUDIO.md#keep-a-codex-reset-note) has a separate, manual direct reading option. Its [reader](../ui/CodexResetReader.cs) uses a single [Codex App Server](https://developers.openai.com/codex/app-server/) usage read for the note. It never enables managed-task tracking, starts a turn, requests a profile or writes to the Bridge usage cache.
 
-- `get_usage_status` and the CLI default to the local snapshot. A recent snapshot is at most two minutes old. Its account identity remains unverified. Older records with unreliable timestamps are marked historical.
+- `get_usage_status` and the CLI default to the local snapshot. A recent snapshot is at most two minutes old. Its account identity remains unverified. New snapshots label each valid window with its source `slot` (`primary` or `secondary`) inside its limit bucket. Old snapshots without a recognized slot report `null`; do not infer it from position, duration or percentage. Older records with unreliable timestamps are marked historical.
 - With tracking on, request `get_usage_status(refresh="yes")` or `tools/Read-DevUsage.ps1 -Action Usage` for an explicit sample. Managed turns can record matching token totals and request one sample after the terminal receipt. No background poller runs.
 - Turn tracking off to discard pending measurements and prevent new ones. Existing local history stays readable. An unavailable allowance leaves the new sample unknown. It never changes the task outcome.
 

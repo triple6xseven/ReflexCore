@@ -62,26 +62,36 @@ export function inspectPngs(action, session, origin, index, includePhotos, filte
       const shape = item.width === item.height ? "square" : item.width > item.height ? "landscape" : "portrait";
       return filter.shape === "any" || filter.shape === shape;
     }
-    const seen = new Set(), roots = new Set(), pending = [];
+    const seen = new Set(), imageHints = new Set(), roots = new Set(), pending = [];
     let ready = false, closed = false, timer;
     function inspect() {
       timer = undefined;
       if (closed || !ready || document.visibilityState !== "visible") return;
       if (location.origin !== origin || window !== top) return end();
-      if (!pending.length && roots.size) {
+      if (!pending.length && (imageHints.size || roots.size)) {
         const batch = { seen: new Set(seen), probes: 0 };
         let left = 1200;
+        function consider(node) {
+          left--;
+          const item = candidate(node, batch);
+          if (!matches(item)) return;
+          pending.push(node);
+          batch.seen.add(item.url);
+        }
+        // A load gives us the exact node. A broad mutation rescan can exhaust
+        // the whole budget before reaching it on a long or infinite-scroll page.
+        for (const image of imageHints) {
+          consider(image);
+          if (batch.seen.size >= 16) break;
+        }
+        imageHints.clear();
         for (const root of roots) {
+          if (!left || batch.seen.size >= 16) break;
           if (!root.isConnected) continue;
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
           for (let node = root; node && left > 0 && batch.seen.size < 16; node = walker.nextNode()) {
-            left--;
-            const item = candidate(node, batch);
-            if (!matches(item)) continue;
-            pending.push(node);
-            batch.seen.add(item.url);
+            consider(node);
           }
-          if (!left || batch.seen.size >= 16) break;
         }
         roots.clear();
       }
@@ -94,11 +104,14 @@ export function inspectPngs(action, session, origin, index, includePhotos, filte
         port.postMessage({ ...item, sampled });
         return;
       }
-      if (roots.size) schedule();
+      if (imageHints.size || roots.size) schedule();
     }
     function schedule(root) {
       if (closed) return;
-      if (root instanceof Element) {
+      if (root instanceof HTMLImageElement) {
+        if (!imageHints.has(root) && imageHints.size >= 32) imageHints.delete(imageHints.values().next().value);
+        imageHints.add(root);
+      } else if (root instanceof Element) {
         if (roots.size >= 32) {
           roots.clear();
           roots.add(document.documentElement);

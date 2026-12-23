@@ -24,6 +24,8 @@ type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 mod mapping;
 mod pair;
 mod publication;
+#[path = "../../../src/file_intelligence/search_contract.rs"]
+mod search_contract;
 mod search;
 mod source;
 mod store;
@@ -96,7 +98,7 @@ fn serve(path: &Path, remap: bool) -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         };
         let mut delivery = Ok(());
-        let reply = serde_json::from_slice::<search::Request>(&request)
+        let reply = serde_json::from_slice::<search_contract::SearchPreview>(&request)
             .map_err(Box::<dyn std::error::Error>::from)
             .and_then(|query| {
                 search::run(&snapshot, query, |page| {

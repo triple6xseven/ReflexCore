@@ -35,12 +35,13 @@ function Request-UsageSlot([string]$Epoch) {
 function Get-UsageNumber($Value,[long]$Maximum) {
     if(($Value -is [int] -or $Value -is [long]) -and $Value -ge 0 -and $Value -le $Maximum){return $Value}
 }
-function Get-UsageWindow($Label,$Used,$Duration,$Reset) {
+function Get-UsageWindow($Label,$Used,$Duration,$Reset,$Slot) {
     if(($Used -isnot [int] -and $Used -isnot [long] -and $Used -isnot [double]) -or
        !($Used -ge 0 -and $Used -le 100)){return}
     if($Label -isnot [string] -or $Label -cnotmatch '\A[a-zA-Z0-9_.-]{1,64}\z'){$Label=$null}
+    if($Slot -isnot [string] -or $Slot -cnotin 'primary','secondary'){$Slot=$null}
     [ordered]@{
-        limit=$Label;used_percent=$Used;remaining_percent=100-$Used
+        limit=$Label;slot=$Slot;used_percent=$Used;remaining_percent=100-$Used
         window_minutes=(Get-UsageNumber $Duration 5256000)
         reset_unix=(Get-UsageNumber $Reset 253402300799)
     }
@@ -57,11 +58,15 @@ function Read-UsageCache {
         $snapshot=[Text.UTF8Encoding]::new($false,$true).GetString($bytes)|ConvertFrom-Json
         if($snapshot.v -ne 1 -or $snapshot.source -cne 'managed_app_server' -or
             $snapshot.state -cne 'observed' -or $snapshot.windows -isnot [array]){return $cached}
-        $instant=[DateTimeOffset]::Parse($snapshot.observed_utc,[Globalization.CultureInfo]::InvariantCulture)
+        # PowerShell can return an ISO timestamp as either a string or a DateTime.
+        # Do not stringify the latter: that drops its offset and fractional seconds.
+        $instant=if($snapshot.observed_utc -is [DateTime]){[DateTimeOffset]::new($snapshot.observed_utc)}
+            elseif($snapshot.observed_utc -is [string]){[DateTimeOffset]::Parse($snapshot.observed_utc,[Globalization.CultureInfo]::InvariantCulture)}
+            else{return $cached}
         $age=[DateTimeOffset]::UtcNow-$instant
         if($age.TotalSeconds -lt 0){return $cached}
         $windows=@(foreach($w in ($snapshot.windows|Select-Object -First 8)){
-            Get-UsageWindow $w.limit $w.used_percent $w.window_minutes $w.reset_unix
+            Get-UsageWindow $w.limit $w.used_percent $w.window_minutes $w.reset_unix $w.slot
         })
         if(!$windows.Count){return $cached}
         $cached.account_identity='unverified'
@@ -89,8 +94,9 @@ function Read-UsageSample([string]$Kind,[int]$RequestId) {
     $buckets=@($reply.rateLimits)
     if($reply.rateLimitsByLimitId){$buckets=@($reply.rateLimitsByLimitId.psobject.Properties | ForEach-Object {$_.Value})}
     $windows=@(foreach($bucket in ($buckets|Select-Object -First 4)){
-        foreach($w in @($bucket.primary,$bucket.secondary)){
-            Get-UsageWindow $bucket.limitId $w.usedPercent $w.windowDurationMins $w.resetsAt
+        foreach($slotName in 'primary','secondary'){
+            $w=$bucket.$slotName
+            Get-UsageWindow $bucket.limitId $w.usedPercent $w.windowDurationMins $w.resetsAt $slotName
         }
     })
     if(!$windows.Count){return}
