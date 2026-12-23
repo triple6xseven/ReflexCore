@@ -191,6 +191,7 @@ jobs:
         run: |
           dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Native Studio host build failed' }
+          ./tasks/Test-WidgetWriters.ps1
           ./tasks/Test-StrategyGames.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-" + [guid]::NewGuid().ToString('N')))
           ./tasks/Test-PracticeBridge.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-bridge-" + [guid]::NewGuid().ToString('N')))
           python -B tasks/Test-ShelfInterruption.py .

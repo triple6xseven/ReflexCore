@@ -38,6 +38,8 @@ var menu: PanelContainer
 var menu_scroll: ScrollContainer
 var menu_rows: VBoxContainer
 var menu_buttons: Dictionary = {}
+var widget_writer := preload("res://widget_write.gd").new()
+var setting_feedback := Label.new()
 var outside_menu_since := -1.0
 var menu_opened_at := -1.0
 var published_menu_rect := Rect2i()
@@ -263,6 +265,9 @@ func _build_scene() -> void:
 	menu_rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	menu_rows.add_theme_constant_override("separation",2)
 	menu_scroll.add_child(menu_rows)
+	menu_rows.add_child(setting_feedback)
+	setting_feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	setting_feedback.hide()
 	for i in MODE_NAMES.size():
 		_add_menu_button(menu_rows,i,false)
 	menu_rows.add_child(HSeparator.new())
@@ -282,7 +287,16 @@ func _add_menu_button(rows: VBoxContainer, id: int, check: bool) -> void:
 	rows.add_child(button)
 	menu_buttons[id]=button
 
+func _save_feedback() -> void:
+	setting_feedback.text=widget_writer.feedback
+	setting_feedback.visible=not widget_writer.feedback.is_empty()
+	for id in menu_buttons:
+		if id<13 or id==14:
+			menu_buttons[id].disabled=widget_writer.pid>=0
+
 func _show_menu(anchor: Vector2) -> void:
+	widget_writer.poll()
+	_save_feedback()
 	for i in MODE_NAMES.size():
 		menu_buttons[i].text=("●  " if MODE_VALUES[i]==options.mode else "    ")+MODE_NAMES[i]
 	for entry in [[10,"Show status bubble",options.bubble],[11,"Stockings",options[_stocking_key()]],[12,"Magic Platforms",options.magic]]:
@@ -558,6 +572,10 @@ func _restore_position(reset := false) -> void:
 	initial=false
 
 func _poll() -> void:
+	if widget_writer.pid>=0:
+		widget_writer.poll()
+		if menu.visible:
+			_save_feedback()
 	var host_status := _read_json(bridge.path_join("host-status.json"),4096)
 	right_click_ready=host_status.get("right_click_ready",false)==true
 	if FileAccess.file_exists(bridge.path_join("stop.flag")):
@@ -1187,20 +1205,27 @@ func _menu_action(id: int) -> void:
 		_restore_position(true)
 		_write_position()
 		return
-	var values := _read_json(bridge.path_join("settings.json"),16384)
+	var key: String
+	var value: Variant
 	if id>=0 and id<MODE_VALUES.size():
-		values.mode=MODE_VALUES[id]
+		key="mode"
+		value=MODE_VALUES[id]
 	elif id==10:
-		values.bubble=not options.bubble
+		key="bubble"
+		value=not options.bubble
 	elif id==11:
-		var key := _stocking_key()
-		values[key]=not options[key]
+		key=_stocking_key()
+		value=not options[key]
 	elif id==12:
-		values.magic=not options.magic
+		key="magic"
+		value=not options.magic
 	elif id==14:
-		values.clickthrough=menu_buttons[14].button_pressed
-	if _write_json("settings.json",values):
-		poll_clock=0.0
+		key="clickthrough"
+		value=menu_buttons[14].button_pressed
+	else:
+		return
+	widget_writer.change(bridge,key,value)
+	poll_clock=0.0
 
 func _is_midnight_loaded() -> bool:
 	return _loaded_edition() != "original"
@@ -1268,11 +1293,7 @@ func _write_json(name: String,value: Dictionary) -> bool:
 	file.close()
 	if DirAccess.rename_absolute(scratch,dest)==OK:
 		return true
-	# Some Windows file readers briefly lock the destination. Retry the
-	# pending settings after the menu releases native focus.
-	if name=="settings.json":
-		get_tree().create_timer(0.15).timeout.connect(func(): DirAccess.rename_absolute(scratch,dest))
-		poll_clock=0.18
+	DirAccess.remove_absolute(scratch)
 	return false
 
 func _shutdown() -> void:

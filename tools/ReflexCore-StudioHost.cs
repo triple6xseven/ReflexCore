@@ -15,6 +15,15 @@ internal static class StudioHost
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Length != 0 && args[0] == "--companion-setting")
+            return args.Length == 3 ? ReflexCore.Bridge.WidgetPreferences.RendererChange(args[1], args[2]) : 2;
+        return RunStudio(args);
+    }
+
+    // The short-lived settings helper does not initialize WPF or WinForms.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static int RunStudio(string[] args)
+    {
         try
         {
             if (args.Length < 1 || args.Length > 2)
