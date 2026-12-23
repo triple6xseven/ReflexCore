@@ -15,13 +15,8 @@ export function pageRequest(request) {
   function label(element) {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     let value = "";
-    let complete = false;
-    for (let count = 0; count < 48; count++) {
-      const node = walker.nextNode();
-      if (!node) {
-        complete = true;
-        break;
-      }
+    let node = walker.nextNode();
+    for (let count = 0; node && count < 48; count++, node = walker.nextNode()) {
       const parent = node.parentElement;
       if (!parent.closest("input, textarea, select, option, button, [contenteditable]") &&
           parent.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
@@ -30,22 +25,17 @@ export function pageRequest(request) {
         if (node.nodeValue.length > remaining) break;
       }
     }
-    return { text: value.replace(/\s+/gu, " ").trim(), complete };
+    return { text: value.replace(/\s+/gu, " ").trim(), complete: !node };
   }
 
   function scan() {
     const headings = [];
     const links = [];
     const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT);
-    let complete = false;
     let exactHeadings = true;
     let omitted = false;
-    for (let count = 0; count < maxElements; count++) {
-      const element = walker.nextNode();
-      if (!element) {
-        complete = !omitted;
-        break;
-      }
+    let element = walker.nextNode();
+    for (let count = 0; element && count < maxElements; count++, element = walker.nextNode()) {
       const tag = element.tagName;
       const isHeading = /^H[1-6]$/u.test(tag);
       const isLink = tag === "A" && element.hasAttribute("href");
@@ -61,7 +51,7 @@ export function pageRequest(request) {
       else items.push({ element, text });
       if (omitted && headings.length === maxItems && links.length === maxItems) break;
     }
-    return { headings, links, complete, exactHeadings };
+    return { headings, links, complete: !element && !omitted, exactHeadings };
   }
 
   function stop(state) {

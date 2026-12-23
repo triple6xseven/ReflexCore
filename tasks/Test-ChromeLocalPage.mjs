@@ -120,7 +120,11 @@ const server = createServer((request, response) => {
     response.end(body);
     return;
   }
-  const page = request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40) + '<a href="#overview">Last link</a>'
+  // The head, meta and body are also visited. Only the larger fixture
+  // has an element left unexamined at the traversal boundary.
+  const page = request.url === "/limit-exact" || request.url === "/limit-plus-one"
+    ? '<h2 id="boundary">Boundary</h2>' + '<i></i>'.repeat(request.url === "/limit-exact" ? 1196 : 1197)
+    : request.url === "/large" ? "<h1>Overview</h1>" + "<h2>Repeated section</h2>".repeat(40) + '<a href="#overview">Last link</a>'
     : request.url === "/navigation-heavy" ? '<a href="#report">Navigation</a>'.repeat(17) + '<h2 id="report">Report</h2>'
     : request.url === "/media" ? fixture + '<img id="photo" alt="Photo" src="/sample.png">'
     : request.url === "/density" ? fixture + '<img id="photo" alt="Photo" width="16" srcset="/sample.png 2x">'
@@ -242,6 +246,19 @@ try {
   await waitFor(() => status(popup), "Could not verify a new highlight.");
   assert.equal((await outline(overridden, "restore"))[1], "none");
   await closePopup(popup);
+
+  for (const [route, expected] of [
+    ["/limit-exact", "Select a heading to highlight it for five seconds."],
+    ["/limit-plus-one", "Page scan reached its limit. Showing the observed headings and links."],
+  ]) {
+    const boundary = await openPage(origin + route);
+    assert.equal(await boundary.evaluate("document.documentElement.querySelectorAll('*').length"),
+      route === "/limit-exact" ? 1200 : 1201);
+    popup = await openPopup(boundary);
+    await waitFor(() => status(popup), expected);
+    await closePopup(popup);
+    await client.send("Target.closeTarget", { targetId: boundary.id });
+  }
 
   // A full link list must not starve the independent heading list, or vice versa.
   const navigation = await openPage(origin + "/navigation-heavy");
