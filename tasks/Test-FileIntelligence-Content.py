@@ -23,7 +23,9 @@ def qualify(workspace, exe):
     source = workspace.source
     workspace.mkdir(source / "nested")
     target = source / "nested" / "notes.md"
-    text = "Delta Заметка DELTA private-fixture-body".encode("utf-8")
+    wide_query = "a" * 47 + "k"
+    wide_word = "a" * 47 + "K"  # Same lowercase key, but 50 source bytes.
+    text = f"Delta Заметка DELTA private-fixture-body {wide_word} {wide_word}s".encode("utf-8")
     workspace.write(target, text)
     workspace.write(source / "substring.txt", "deltaline Заметка".encode("utf-8"))
     workspace.write(source / "unsupported.json", text)
@@ -55,6 +57,11 @@ def qualify(workspace, exe):
                     and "private-fixture-body" not in json.dumps(result),
                     "Verified whole-word content evidence did not match the fixture")
     checks["unicode_whole_words_alias_size_encoding_and_scope"] = True
+    [wide_hit] = content(dict(query, terms=[wide_query]))["result"]["matches"]
+    fixture.require(Path(wide_hit["entry"]["path"]) == target
+                    and wide_hit["evidence"]["terms"] == [{"term": wide_query, "count": 1}],
+                    "A valid bounded keyword lost a wider equivalent whole word")
+    checks["wider_source_spelling"] = True
     checks["native_lookup"] = {
         key: lookup[key] for key in ("elapsed_ms", "cpu_ms", "peak_working_set_bytes")
     }

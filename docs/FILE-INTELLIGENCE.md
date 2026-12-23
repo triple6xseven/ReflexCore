@@ -95,6 +95,8 @@ identity and current metadata, and reads only the inspected object. It skips
 hard-link aliases, unsupported text and files whose identity or metadata has
 changed. Results record what was read during the request. A new search or
 changed index generation retires the previous display. The keyword rules
+limit each input keyword to 48 UTF-8 bytes and compare lowercase whole words,
+including source spellings that use more bytes than the query. These rules
 are shared with the [FIDX content experiment](../experiments/file-intelligence-native/README.md#selected-text-content).
 This command reuses the saved metadata index and needs no new index or model.
 

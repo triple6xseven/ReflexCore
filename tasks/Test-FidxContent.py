@@ -93,11 +93,13 @@ def verify_files(response, expected, skipped):
 def qualify(workspace, candidate, baseline):
     nested = workspace.source / "notes"
     workspace.mkdir(nested)
+    wide_key = "a" * 47 + "k"
+    wide_word = "a" * 47 + "K"
     files = {
         "alpha.txt": "\ufeffРЕФЛЕКС рефлекс карта. Карта; рефлексы и картами.".encode(),
         "spare.md": "\ufeffРЕФЛЕКС рефлекс карта. Карта; рефлексы и картами.".encode(),
         "bravo.md": "Рефлексы и картами. Сторонняя тема.".encode(),
-        "charlie.txt": "Рефлекс и картами".encode(),
+        "charlie.txt": f"Рефлекс и картами {wide_word} {wide_word}s".encode(),
         "earlier.txt": "Рефлекс и карта".encode(),
         "unselected.txt": b"\xff\xfe\xff",
         "invalid.txt": b"header\xfeinvalid",
@@ -141,6 +143,14 @@ def qualify(workspace, candidate, baseline):
                                   "matching_files": sum(fields[2] for fields in wanted.values()),
                                   "duplicate_content_verified": True,
                                   "one_shot_wall_ms": elapsed}
+    wide, _ = accepted(workspace, candidate, snapshot,
+                       dict(request, ids=[ids["charlie.txt"]], terms=[wide_key]))
+    [hit] = wide["files"]
+    fixture.require(hit["id"] == ids["charlie.txt"] and hit["matched"]
+                    and hit["sha256"] == wanted[ids["charlie.txt"]][0]
+                    and hit["terms"] == [{"term": wide_key, "count": 1}],
+                    "Selected TXT content lost an equivalent wider whole word")
+    checks["wider_source_spelling"] = True
     checks["cutoff_and_unselected"] = True
 
     for name in ("invalid.txt", "binary.txt", "large.txt", "wrong-extension.bin", "unselected.txt"):
