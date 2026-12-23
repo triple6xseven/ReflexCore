@@ -21,6 +21,7 @@
 *.gguf
 /tasks/*
 !/tasks/Test-IntegrationBranches.ps1
+!/tasks/Test-SetupRequest.ps1
 !/tasks/Test-GitHubAttention.mjs
 !/tasks/Test-GitHubAttentionHistory.mjs
 !/tasks/Test-GitHubAttentionNext.mjs
@@ -50,6 +51,7 @@
 !/tasks/MediaSubjectFixtures.mjs
 !/tasks/MediaUhdFixture.mjs
 !/tasks/MediaViewHelpers.ps1
+!/tasks/Test-MediaWatchScheduling.mjs
 !/tasks/Test-MediaSubjects.mjs
 !/tasks/Test-MediaSubjects.ps1
 !/tasks/Measure-MediaRankSession.ps1
