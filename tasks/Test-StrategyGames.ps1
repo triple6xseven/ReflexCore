@@ -62,12 +62,25 @@ function New-VillageRequest {
     Assert-Rejection {Send-Receipt $rush 'pocket 0 0 0'}
     Assert-Rejection {Send-Receipt $rush 'order 18 1 1'}
     Assert-Rejection {Send-Receipt $rush 'sectors 2 150 1'}
+    Assert-Rejection {Send-Receipt $rush 'hand 4 6 32767 0'}
     Send-Receipt $rush 'sectors 0 0 1'|Out-Null
     $siege=Send-Receipt $rush 'order 2 1 0'
     if($event.GetField('Text',$instance).GetValue($siege) -notlike '*Siege*9 sent*5 observed*'){throw 'Estimated dispatch was counted as confirmed'}
     Assert-Rejection {Send-Receipt $rush 'order 2 1 0'}
     Assert-Rejection {Send-Receipt $rush 'order 18 2 1'}
     Send-Receipt $rush 'order 18 1 1'|Out-Null
+    foreach($part in 'hand 3 5 0 0','hand 4 5 16384 0','hand 3 6 16384 0','hand 3 6 0 16384','hand 2 6 0 0','hand 4 6 2 2','hand 4 6 0 -1'){
+        Assert-Rejection {Send-Receipt $rush $part}
+    }
+    # Two distinct card states on a 15-slot bar, with one active troop
+    # and one uncertain spell. The readback cannot change order counts.
+    $hand=Send-Receipt $rush 'hand 4 6 16381 16384'
+    $detail=$event.GetField('Text',$instance).GetValue($hand)
+    if($detail -notlike '*Troops 3/4*Spells 5/6*Siege 1/1*Heroes 4/4*Still lit*T2*Unclear*S6*10 commands sent*6 immediate*'){
+        throw "Card summary mismatch ($detail)"
+    }
+    Assert-Rejection {Send-Receipt $rush 'hand 4 6 32767 0'}
+    Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
     Send-Receipt $rush 'monitor'|Out-Null
     Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
     Send-Receipt $rush 'villageScore 3 100'|Out-Null
@@ -82,6 +95,8 @@ function New-VillageRequest {
             Send-Receipt $test $part|Out-Null
         }
         foreach($row in 0..15){Send-Receipt $test "line $row 0 0 1 $(if($row -eq 6){1}else{0})"|Out-Null}
+        Send-Receipt $test 'order 1 8 4'|Out-Null
+        Send-Receipt $test 'pocket 0 0 0'|Out-Null
         Assert-Rejection {Send-Receipt $test 'sectors 3 180 6'}
         if($engine -eq 1){Assert-Rejection {Send-Receipt $test 'sectors 2 150 3'}}
         else{
@@ -89,6 +104,10 @@ function New-VillageRequest {
             $model=Send-Receipt $test "sectors $engine 235 2"
             if($event.GetField('Text',$instance).GetValue($model) -notlike '*CLIP*2/5*'){throw 'Missing model receipt'}
             Assert-Rejection {Send-Receipt $test 'sectors 1 100 1'}
+            $compact=Send-Receipt $test 'hand 4 5 16383 0'
+            if($event.GetField('Text',$instance).GetValue($compact) -notlike '*Troops 4/4*Spells 5/5*Heroes 4/4*'){
+                throw 'Expected a centered five-spell hand'
+            }
         }
     }
     $normal=New-VillageRequest

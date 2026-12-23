@@ -73,13 +73,13 @@ internal sealed class VillageContract
     // Live, explicit requests only. A sent command never advances a verified counter.
     internal int Assault { get; set; }
     internal int Engine { get; set; }
-    bool estimated, targeting, switched, inventoried;
+    bool estimated, targeting, switched, inventoried, checkedHand;
     int issued, confirmed, slots, edgeSource;
     bool siege;
     static readonly string[] Orders = {
         "", "Main wave", "Siege", "Support hero", "Hero", "Hero", "Hero", "Escort",
-        "Fourth troop", "Archers", "Spell A", "Spell S", "Spell D", "Spell F",
-        "Spell G", "Spell H", "Hero abilities", "Remaining army", "Wing spell"
+        "Fourth troop", "Archers", "Spell 1", "Spell 2", "Spell 3", "Spell 4",
+        "Spell 5", "Spell 6", "Hero abilities", "Remaining army", "Wing spell"
     };
 
     // History replays both routes. A live owner accepts only its requested route.
@@ -117,6 +117,28 @@ internal sealed class VillageContract
         if (role == 1) lastSwitch = spent;
         keyByRole[role - 1] = key;
         return true;
+    }
+
+    // Slots run left to right. A bit represents a dim stack or an observed
+    // actor bar. Neither is evidence that a specific command caused damage.
+    static string Hand(int troops, int spellCount, int seen, int unclear)
+    {
+        int spells = troops + 5;
+        int Count(int first, int length) =>
+            Enumerable.Range(first, length).Count(i => (seen & (1 << i)) != 0);
+        string Name(int i) => i < troops ? $"T{i + 1}" : i == troops ? "Siege" :
+            i < spells ? $"H{i - troops}" : $"S{i - spells + 1}";
+        string List(int bits, string label)
+        {
+            if (bits == 0) return "";
+            var names = Enumerable.Range(0, spells + spellCount).Where(i => (bits & (1 << i)) != 0).Select(Name);
+            return "\n" + label + " · " + string.Join(" ", names);
+        }
+
+        int bright = ((1 << (spells + spellCount)) - 1) & ~(seen | unclear);
+        return $"Empty · Troops {Count(0, troops)}/{troops} · Spells {Count(spells, spellCount)}/{spellCount}" +
+            $"\nBars seen · Siege {Count(troops, 1)}/1 · Heroes {Count(troops + 1, 4)}/4" +
+            List(bright, "Still lit") + List(unclear, "Unclear");
     }
 
     internal GameXUpdate Read(string kind, int[] v)
@@ -163,7 +185,7 @@ internal sealed class VillageContract
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
         if (watching && kind is not ("meter" or "pulse" or "villageScore" or "done")) throw new InvalidDataException();
         if (Assault != 0 && (request == null || kind is not ("reconnect" or "resumed" or "campaign" or "navigation" or
-            "army" or "onField" or "search" or "assault" or "line" or "estimate" or "recovery" or "pocket" or "sectors" or "order" or "meter" or "monitor" or "pulse" or "villageScore" or "done")))
+            "army" or "onField" or "search" or "assault" or "line" or "estimate" or "recovery" or "pocket" or "sectors" or "hand" or "order" or "meter" or "monitor" or "pulse" or "villageScore" or "done")))
             throw new InvalidDataException();
         if (kind == "reframe" && request != null && airLine && ready && !reframed && Args())
         {
@@ -262,10 +284,10 @@ internal sealed class VillageContract
                     : $"Army bar located · Zoom steps {v[1]} · No reserve");
             case "recovery" when Assault != 0 && ready && issued > 0 && !switched && !targeting && Args(16, 1):
                 switched = true;
-                return Event($"Entry changes {v[0]} · " + (v[1] == 1 ? "Stack drop observed" : "Trying alternate sides"));
+                return Event($"Alternate probes {v[0]} · " + (v[1] == 1 ? "Stack drop observed" : "Trying alternate sides"));
             case "pocket" when Assault != 0 && ready && !watching && !targeting && !inventoried && Args(60, 60, 9):
                 inventoried = true;
-                return Event($"Army check · {v[0]} ready · {v[1]} still visible" +
+                return Event($"Army check · {v[0]} before retry · {v[1]} left" +
                     (v[2] > 0 ? $" · {v[2]} unreadable" : ""));
             case "sectors" when Assault != 0 && ready && !targeting && Args(4, 9999, 5) && v[2] > 0 &&
                     (Engine < 2 ? v[0] == 0 && v[1] == 0 : v[0] == Engine || v[0] is 1 or 4):
@@ -279,7 +301,12 @@ internal sealed class VillageContract
                     _ => "Rust movement"
                 };
                 return Event($"{method} · Sector {v[2]}/5" + (v[1] > 0 ? $" · {v[1]} ms" : ""));
-            case "order" when Assault != 0 && ready && !watching && Args(Orders.Length - 1, 60, 60) &&
+            case "hand" when Assault != 0 && ready && issued > 0 && inventoried && targeting && !checkedHand &&
+                Args(4, 6, 32767, 32767) && v[0] >= 3 && v[1] >= 5 && v[0] + v[1] >= 9 &&
+                (v[2] | v[3]) < (1 << (v[0] + v[1] + 5)) && (v[2] & v[3]) == 0:
+                checkedHand = true;
+                return Event(Hand(v[0], v[1], v[2], v[3]) + $"\n{issued} commands sent · {confirmed} immediate changes");
+            case "order" when Assault != 0 && ready && !watching && !checkedHand && Args(Orders.Length - 1, 60, 60) &&
                 v[0] > 0 && (slots & (1 << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1] &&
                 (v[0] != 17 || !inventoried && !targeting) && (v[0] != 18 || targeting && v[1] == 1):
                 slots |= 1 << v[0];
@@ -619,7 +646,7 @@ internal sealed class VillageContract
                 return Event("GX-34 · Field changed after the reserve. Input off · Watching for the result");
             case "monitor" when Assault != 0 && issued > 0 && !watching && Args():
                 watching = true;
-                return Event($"Experimental · {issued} commands sent · {confirmed} observed · Watching for the result");
+                return Event($"Experimental · {issued} sent · {confirmed} immediate changes · Watching for the result");
             case "monitor" when spent > 0 && !watching && Args():
                 watching = true;
                 return Event("Control released  ·  Watching for the result");

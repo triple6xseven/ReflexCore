@@ -348,11 +348,9 @@ public sealed class PracticeHud {
     }
     return true;
  }
- // Recheck borderline digits only if Nearest demonstrably copied columns.
- // An independent reading must agree with the original winner.
- static int[] RecheckNumber(byte[] px,int left,int row,int width,int cut,int sourceWidth,int[] d,ref byte[] band){
-    if(sourceWidth<768 || sourceWidth>=960 || width>45 || d[0]<0 || d[1]>20 || d[2]==0 ||
-       (d[1]<=16 && d[2]>=4))return d;
+ // Only collapse columns duplicated by the source mapping and identical
+ // throughout the entire band. The sign and number are scored separately.
+ static int SourceColumns(byte[] px,int left,int row,int width,int sourceWidth,ref byte[] band){
     int kept=0;
     for(int x=left;x<left+width;x++){
        if(x>left && DoubledColumn(px,x-1,sourceWidth))continue;
@@ -360,6 +358,18 @@ public sealed class PracticeHud {
        for(int y=0;y<13;y++)Buffer.BlockCopy(px,4*((row+y)*960+x),band,4*(y*960+kept),4);
        kept++;
     }
+    return kept;
+ }
+ static bool ScoreSign(byte[] px,int x,int y,int width,int cut,int sourceWidth,ref byte[] band){
+    if(Glyph(px,x,y,width,13,cut,10)<=18)return true;
+    return width==13 && sourceWidth>=768 && sourceWidth<960 &&
+       SourceColumns(px,x,y,width,sourceWidth,ref band)==12 &&
+       Glyph(band,0,0,12,13,cut,10)<=18;
+ }
+ static int[] RecheckNumber(byte[] px,int left,int row,int width,int cut,int sourceWidth,int[] d,ref byte[] band){
+    if(sourceWidth<768 || sourceWidth>=960 || width>45 || d[0]<0 || d[1]>20 || d[2]==0 ||
+       (d[1]<=16 && d[2]>=4))return d;
+    int kept=SourceColumns(px,left,row,width,sourceWidth,ref band);
     if(kept<3 || kept==width)return d;
     int[] retry=ReadRun(band,0,0,kept,13,cut,9);
     return retry[0]==d[0]?retry:d;
@@ -384,7 +394,7 @@ public sealed class PracticeHud {
        if(right-suffix==13){
           if(!DoubledColumn(px,suffix,sourceWidth) || !DoubledColumn(px,right-1,sourceWidth) ||
              Glyph(px,suffix+1,row,12,13,cut,10)>13)continue;
-       }else if(Glyph(px,suffix,row,right-suffix+1,13,cut,10)>18){
+       }else if(!ScoreSign(px,suffix,row,right-suffix+1,cut,sourceWidth,ref band)){
           // A narrow source can lose the left stroke and duplicate a faint
           // column on the right. Only re-register the sign, never the number.
           int edge=0;
@@ -5024,7 +5034,10 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
        }
     }
  }
- if(!$unit -and !$spell -and $observed){$battle.deployed[$role]=$true}
+ if(!$unit -and !$spell -and $observed){
+    $battle.deployed[$role]=$true
+    if($state -eq 2){$battle.bars=$battle.bars -bor (1 -shl $slot)}
+ }
  if($retry){$battle.resent+=$sent;$battle.recovered+=$observed}
  else{Emit "order $role $sent $observed"}
  if(!$battle.ended){Observe-VillageDamage}
@@ -5059,7 +5072,12 @@ function Read-AssaultPocket($queue) {
     $cell=$battle.opening.cards[$part[1]]
     $signal=[PracticeHud]::CardSignal($report.snapshot,$cell[0],$cell[1])
     if(!$battle.lit -and $signal -eq 0){$battle.unknown++;continue}
-    if($signal -eq 0 -or ($id -in 2..6 -and $signal -eq 2)){continue}
+    if($id -in 2..6 -and $signal -eq 2){
+       $battle.bars=$battle.bars -bor (1 -shl $part[1])
+       $battle.deployed[$id]=$true
+       continue
+    }
+    if($signal -eq 0){continue}
     if($id -in 2..6){
        if($signal -eq 1 -and $battle.start[$part[1]] -eq 1 -and !$battle.deployed[$id]){,$part}
        continue
@@ -5229,13 +5247,40 @@ function Send-AssaultAbilities([int[]]$heroes) {
     if($battle.ended -or [ReflexCore.SharedControl.OraclePointer]::TapsLeft() -le 0){break}
     if(!(Receive-AssaultFrame 106)){$battle.ended=$true;break}
     $card=$battle.opening.cards[$index]
-    if($battle.lit -and [PracticeHud]::CardSignal($report.snapshot,$card[0],$card[1]) -eq 0){continue}
+    $signal=[PracticeHud]::CardSignal($report.snapshot,$card[0],$card[1])
+    if($battle.lit -and $signal -eq 0){continue}
+    if($signal -eq 2){$battle.bars=$battle.bars -bor (1 -shl $index)}
     Send-PrivateChoice $card[0] ([math]::Max(472,[int](534-$card[1]*0.72))) $true
     $sent++
     $battle.sent++
  }
  # Activating a hero has no stack decrement. A key press is not proof.
  if($sent){Emit "order 16 $sent 0"}
+}
+# A quick counter change can lag the next order. Keep the final slot
+# readback independent of both the send tally and the mid-wave retry.
+function Read-AssaultHand([int]$siege) {
+ $cells=$battle.opening.cards
+ if(!(Receive-AssaultFrame 65)){return}
+ $first=@(foreach($c in $cells){[PracticeHud]::CardSignal($report.snapshot,$c[0],$c[1])})
+ if(!(Receive-AssaultFrame 100)){return}
+ $seen=[int]$battle.bars
+ $unclear=0
+ for($i=0;$i -lt $cells.Count;$i++){
+    $bit=1 -shl $i
+    if($seen -band $bit){continue}
+    $cell=$cells[$i]
+    $last=[PracticeHud]::CardSignal($report.snapshot,$cell[0],$cell[1])
+    $actor=$i -ge $siege -and $i -lt $siege+5
+    if(!$battle.lit -or $first[$i] -ne $last -or $last -lt 0){$unclear=$unclear -bor $bit;continue}
+    if($last -eq 1){continue}
+    if($actor -and $last -eq 2){$seen=$seen -bor $bit;continue}
+    if(!$actor -and $last -eq 0 -and [PracticeHud]::CardStock($report.snapshot,$cell[0],534,$cell[1]) -lt 1){
+       $seen=$seen -bor $bit
+    }else{$unclear=$unclear -bor $bit}
+ }
+ $spells=$cells.Count-$siege-5
+ Emit "hand $siege $spells $seen $unclear"
 }
 function Send-Assault {
  $phase.state=30
@@ -5257,7 +5302,8 @@ function Send-Assault {
  $battle.opening=$view
  $wide=$view.wide -eq $true
  $siege=if($wide){4}else{3}
- if($view.cards.Count -ne $siege+11 -or !$view.row.Count -or $view.row.Count -gt 7 -or
+ $compact=$wide -and $view.cards.Count -eq 14
+ if((!$compact -and $view.cards.Count -ne $siege+11) -or !$view.row.Count -or $view.row.Count -gt 7 -or
     $view.aim.Count -ne 5 -or $view.map.Count -ne 16 -or $view.edge -notin 0,1 -or
     $view.us -lt 1 -or $view.us -gt 500000){throw 'Incomplete field plan'}
  $main=if($wide){2}else{0}
@@ -5271,8 +5317,9 @@ function Send-Assault {
  $battle.lit=$battle.start -contains 1 -or $battle.start -contains 2
  $battle.partial=$battle.start -contains 0 -or ($read -ge 1 -and $read -lt $full)
  $battle.deployed=@{}
- $battle.wing=$wide -and $view.known -and $view.cards[14][0] -in 898..922 -and [PracticeHud]::RightSpell($report.snapshot) -gt 0
- $battle.spellBudget=21+2*[int]$battle.wing
+ $battle.bars=0
+ $battle.wing=$wide -and !$compact -and $view.known -and $view.cards[14][0] -in 898..922 -and [PracticeHud]::RightSpell($report.snapshot) -gt 0
+ $battle.spellBudget=if($compact){17}else{21+2*[int]$battle.wing}
  if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
  $battle.probe=if($known -or $view.measured){0}else{Get-Random -Maximum $view.row.Count}
  $firstProbe=$battle.probe
@@ -5299,19 +5346,24 @@ function Send-Assault {
  Complete-SectorVote
  if($battle.ended){return}
  $spells=$siege+5
- Send-WingSpell
+ # On the centered five-spell strip the reinforcement is fully visible.
+ # Its charge belongs to the last regular card. Never select beyond it.
+ if($compact){Send-AssaultGroup 14 ($spells+4) 1}else{Send-WingSpell}
  Send-AssaultGroup 12 ($spells+2) 1
- Send-AssaultGroup 11 ($spells+1) 2
+ Send-AssaultGroup 11 ($spells+1) (2-[int]$compact)
  Send-AssaultAbilities $heroes
  if(!$battle.ended){
     Read-AssaultSectors
     $battle.leading=0
  }
- Send-AssaultGroup 10 $spells 4
+ Send-AssaultGroup 10 $spells (4-[int]$compact)
  Send-AssaultGroup 13 ($spells+3) 1 1
- if(!$battle.ended){Read-AssaultSectors}
- Send-AssaultGroup 14 ($spells+4) 1
- Send-AssaultGroup 15 ($spells+5) 2 1
+ if(!$compact -and !$battle.ended){
+    Read-AssaultSectors
+    Send-AssaultGroup 14 ($spells+4) 1
+    Send-AssaultGroup 15 ($spells+5) 2 1
+ }
+ if(!$battle.ended){Read-AssaultHand $siege}
 }
 function Start-PrivateVillage {
  $battle=@{lastFrame=0;stock=0;checked=0;damage=-1;meterFrame=0;lastPct=-1;nextMeter=0}
