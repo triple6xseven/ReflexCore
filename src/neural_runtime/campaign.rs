@@ -87,16 +87,11 @@ impl ReadEvidence {
     }
 
     fn open(path: &Path) -> Result<Self> {
-        if !path.try_exists()? {
+        let Some(db) = existing_connection(path)? else {
             return Ok(Self(None));
-        }
-        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        db.busy_timeout(Duration::from_millis(250))?;
+        };
         db.execute_batch("BEGIN DEFERRED")?;
-        let installed = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='evaluation_receipt')",
-            [], |r| r.get::<_, bool>(0),
-        )?;
+        let installed = has_table(&db, "evaluation_receipt")?;
         Ok(Self(installed.then_some(db)))
     }
 
@@ -109,6 +104,24 @@ impl ReadEvidence {
             params![i64::try_from(attempt)?,study,profile,sha], |r| r.get(0),
         )?)
     }
+}
+
+// A diagnostic reader must not initialize a new profile, migrate an old
+// ledger, or negotiate journal mode while another process owns the writer.
+fn existing_connection(path: &Path) -> Result<Option<Connection>> {
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(Duration::from_millis(250))?;
+    Ok(Some(db))
+}
+
+fn has_table(db: &Connection, name: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [name], |r| r.get(0),
+    )?)
 }
 
 fn ledger_root() -> Result<std::path::PathBuf> {
@@ -217,20 +230,26 @@ pub(crate) fn recover() -> Result<()> {
 }
 
 pub(crate) fn status() -> Result<()> {
-    let ledger = Ledger::host()?;
-    let snapshot = ledger.0.unchecked_transaction()?;
+    println!("{}", status_at(&ledger_root()?.join("campaign-v2.sqlite"))?);
+    Ok(())
+}
+
+fn status_at(path: &Path) -> Result<serde_json::Value> {
+    let Some(db) = existing_connection(path)? else {
+        return Ok(serde_json::json!({"campaign":CAMPAIGN,"active":null,"provider":null,"charges":[]}));
+    };
+    let snapshot = db.unchecked_transaction()?;
     let mut statement=snapshot.prepare("SELECT bucket,COUNT(*),SUM(seconds),SUM(generations),SUM(updates),SUM(microbatches) FROM attempt WHERE campaign=?1 GROUP BY bucket ORDER BY bucket")?;
     let charges=statement.query_map([CAMPAIGN],|r|Ok(serde_json::json!({"bucket":r.get::<_,String>(0)?,
         "attempts":r.get::<_,i64>(1)?,"charged_seconds":r.get::<_,i64>(2)?,"generations":r.get::<_,i64>(3)?,
         "charged_updates":r.get::<_,i64>(4)?,"charged_microbatches":r.get::<_,i64>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
     drop(statement);
     let status = serde_json::json!({
-        "campaign": CAMPAIGN, "active": ledger.active()?, "provider": console::status(&ledger)?,
+        "campaign": CAMPAIGN, "active": active_on(&snapshot)?, "provider": console::status(&snapshot)?,
         "charges": charges,
     });
     snapshot.commit()?;
-    println!("{status}");
-    Ok(())
+    Ok(status)
 }
 
 impl Ledger {
@@ -387,15 +406,16 @@ impl Ledger {
     }
 
     pub(crate) fn active(&self) -> Result<Option<(i64, String)>> {
-        Ok(self
-            .0
-            .query_row(
-                "SELECT id,status FROM attempt WHERE status!='ended'",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?)
+        active_on(&self.0)
     }
+}
+
+fn active_on(db: &Connection) -> Result<Option<(i64, String)>> {
+    Ok(db.query_row(
+        "SELECT id,status FROM attempt WHERE status!='ended'",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional()?)
 }
 
 #[cfg(test)]

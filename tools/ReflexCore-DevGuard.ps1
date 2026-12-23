@@ -140,8 +140,12 @@ function Get-DevRemote([string]$Root,[string]$Branch,[string]$Head,[bool]$Refres
     $sha=$null
     $url=$null
     if($Refresh){
-        $origin=Get-DevGit $Root @('remote','get-url','origin')
-        if($origin -cnotmatch '^https://github\.com/triple6xseven/ReflexCore(?:\.git)?$'){return @{revision=$null;status='unknown'}}
+        # The approved local checkout is required, its remote is not. A
+        # tracking ref can outlive origin; never relabel it as fresh here.
+        $origin=& git -C $Root remote get-url origin 2>$null
+        if($LASTEXITCODE -ne 0 -or $origin -cnotmatch '^https://github\.com/triple6xseven/ReflexCore(?:\.git)?$'){
+            return @{revision=$null;status='unknown'}
+        }
         $url='https://github.com/triple6xseven/ReflexCore.git'
         $probe=Invoke-DevRemoteGit $Root "ls-remote --exit-code $url refs/heads/$Branch" 6000
         if($probe.exit -eq 2){return @{revision=$null;status='unknown'}}

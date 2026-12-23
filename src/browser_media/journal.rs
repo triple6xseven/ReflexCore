@@ -64,7 +64,16 @@ impl Journal {
         change: bool,
         action: impl FnOnce(&mut Queue) -> Checked<T>,
     ) -> Checked<T> {
-        self.transaction(change, Duration::from_secs(3), action)
+        self.update_if_changed(|queue| Ok((action(queue)?, change)))
+    }
+
+    // A worker can discover that there is no work only after reading the
+    // locked queue and claiming its lease. Do not republish history then.
+    pub fn update_if_changed<T>(
+        &self,
+        action: impl FnOnce(&mut Queue) -> Checked<(T, bool)>,
+    ) -> Checked<T> {
+        self.transaction(Duration::from_secs(3), action)
     }
 
     // The subjects.lock owner alone reads and commits this disposable DPAPI
@@ -118,14 +127,13 @@ impl Journal {
     // Let a concurrent status read finish, but skip optional feedback
     // rather than blocking a transfer for the normal three-second timeout.
     pub fn try_update(&self, action: impl FnOnce(&mut Queue) -> Checked<()>) -> Checked<()> {
-        self.transaction(true, Duration::from_millis(60), action)
+        self.transaction(Duration::from_millis(60), |queue| Ok((action(queue)?, true)))
     }
 
     fn transaction<T>(
         &self,
-        change: bool,
         timeout: Duration,
-        action: impl FnOnce(&mut Queue) -> Checked<T>,
+        action: impl FnOnce(&mut Queue) -> Checked<(T, bool)>,
     ) -> Checked<T> {
         let started = std::time::Instant::now();
         let _guard = loop {
@@ -158,7 +166,7 @@ impl Journal {
                 state
             }
         };
-        let result = action(&mut state)?;
+        let (result, change) = action(&mut state)?;
         if change {
             let bytes = protect(&serde_json::to_vec(&state).map_err(|_| ERROR)?, true)?;
             let temp = self

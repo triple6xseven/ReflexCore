@@ -103,6 +103,49 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn paused_worker_recovers_only_after_owner_loss() {
+    let root = std::env::temp_dir().join(format!("rc-drain-{}", task_integrity::run_id()));
+    fs::create_dir(&root).unwrap();
+    let _owned = Fixture(root.clone());
+    let journal = Journal::at(&root).unwrap();
+    let history = root.join("ReflexCore/MediaHunter/queue.bin");
+    let lease = journal.claim(WORKER).unwrap().unwrap();
+    // An approved but not yet published job. Paused and no download server.
+    let mut job = Job::approve(
+        Request {
+            url: "http://127.0.0.1:8081/approved.png".into(),
+            output: root.join("approved.png"),
+            width: 1,
+            height: 1,
+        },
+        true,
+    )
+    .unwrap();
+    job.update("downloading", "fixture");
+    let id = job.id.clone();
+    journal
+        .with(true, |q| {
+            q.paused = true;
+            q.add(job)
+        })
+        .unwrap();
+
+    let before = fs::read(&history).unwrap();
+    drain(&journal).unwrap();
+    assert_eq!(fs::read(&history).unwrap(), before);
+    drop(lease);
+    drain(&journal).unwrap();
+    journal
+        .with(false, |q| {
+            assert!(q.paused);
+            assert_eq!(q.job(&id)?.status, "interrupted");
+            Ok(())
+        })
+        .unwrap();
+    assert!(!root.join("approved.png").exists());
+}
+
+#[test]
 fn cancelled_subject_cache_cannot_publish() {
     check_cancelled_cache(false);
 }
