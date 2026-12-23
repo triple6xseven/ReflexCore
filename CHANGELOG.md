@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Experimental** spreads a troop stack across nearby landing points in order. A successful drop no longer skips the next point or moves the line toward a distant fallback. Heroes still follow the latest confirmed landing.
+
 - **Random goblins** retries the loot label on the same frame when the first reading misses thin letters. This can prevent `GX-40` on an open Single Player map without extra clicks.
 
 - **Strategy Games** follows the centered five-spell bar when a loadout change shifts every card. Studio shows which Experimental cards are still lit or unclear after the last spell. The summary keeps troop and spell stacks, siege and hero health bars, and immediate command responses separate. The final score reader now checks for an exact duplicated column inside the percent sign on narrow captures.

@@ -178,6 +178,24 @@ $px = New-Object byte[] (960*540*4)
     $dispatch=(Section 'function Send-AssaultGroup' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
+    # Each successful drop moves the hero follow point, not the troop line.
+    # The last alternate is outside both spreads even after several drops.
+    $row=@(@(240,190),@(275,190),@(310,190),@(345,190),@(380,190),@(420,190))
+    foreach($style in 1,2){
+        $battle=@{opening=@{row=$row};experimental=$style;probe=0;land=$null}
+        $line=@{}
+        $hits=foreach($i in 0..7){
+            $hit=Get-AssaultEntry $line $true
+            $battle.follow=$hit; $battle.land=$row[$hit]
+            $hit
+        }
+        $want=if($style -eq 1){'01234012'}else{'01201201'}
+        if(($hits -join '') -cne $want -or (Get-AssaultEntry @{} $false) -ne $hits[-1]){
+            throw 'Skipped a nearby entry, drifted to the alternate or lost hero cover'
+        }
+        $battle.land=$null; $battle.probe=5
+        if((Get-AssaultEntry $line $true) -ne 5 -or $null -ne $line.origin){throw 'Stale line after a failed landing'}
+    }
     $model=0,30,0,20,1
     $motion=900,0,0,800,0
     if((Select-AssaultSector $model $motion 2) -ne 1 -or
