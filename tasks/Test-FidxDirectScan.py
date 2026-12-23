@@ -243,6 +243,53 @@ def make_source(workspace, count):
     workspace.write(workspace.outside / "outside-only.txt", b"out of scope")
 
 
+def verify_session_transport(workspace, candidate, profile, snapshot, receipt):
+    scope = {"id": receipt["scope"], "generation": receipt["generation"]}
+    request = wire.query(scope, 71, limit=200)
+    before = signature(snapshot)
+
+    def session_factory():
+        return native.SnapshotSession(workspace, candidate, snapshot, profile)
+
+    # Read a healthy page first to witness the exact preserved generation and
+    # to determine whether this optional fixture is large enough for pressure.
+    with session_factory() as session:
+        session.request(request)
+        page, final, _, _ = wire.body_pair(session, session.started)
+        fixture.require(final["total"] == receipt["rows"] and
+                        page["rows"] == final["rows"] and
+                        final["generation"] == scope["generation"],
+                        "FIDX framed session lost its pinned observation")
+        session.request(wire.query(scope, 72, generation=scope["generation"] + 1))
+        wire.expect_refusal(session)
+        session.request(request)
+        _, reopened, _, _ = wire.body_pair(session, session.started)
+        fixture.require(reopened["rows"] == final["rows"],
+                        "A refused query invalidated the immutable session")
+
+    checks = {"same_generation": True, "refusal_then_recovery": True}
+    # The common helper bounds the real Windows pipe capacity below 32 KiB.
+    # Default CI fixtures easily exceed it; smaller developer fixtures may not.
+    if len(json.dumps(page, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) >= 32_768:
+        for name, options in [
+            ("preview_eof", {}),
+            ("terminal_eof", {"terminal": True}),
+            ("pipeline", {"pipeline": True}),
+        ]:
+            checks[name] = wire.cancel_under_pressure(
+                workspace, candidate, request, session_factory=session_factory, **options)
+        with session_factory() as session:
+            session.request(request)
+            _, recovered, _, _ = wire.body_pair(session, session.started)
+            fixture.require(recovered["rows"] == final["rows"],
+                            "Retired FIDX sessions did not reopen the pinned snapshot")
+    else:
+        checks["pressure_skipped"] = "requested fixture too small to guarantee pipe saturation"
+    fixture.require(signature(snapshot) == before,
+                    "Session retirement modified the sealed snapshot")
+    return checks
+
+
 def verify_content(workspace, candidate, profile, snapshot, receipt, rows):
     row = rows[f"inbox/{TEXT_NAME}"]
     query = {"scope": receipt["scope"], "generation": receipt["generation"],
@@ -321,6 +368,7 @@ def qualify(workspace, candidate, baseline, count):
                     "First direct publication depended on a SQLite fixture or modified source files")
     old_stamp = signature(old)
     rows1 = verify_rows(workspace, baseline, candidate, profile, source, old, phases["1"]["result"], oracle1, 1)
+    checks["framed_session"] = verify_session_transport(workspace, candidate, profile, old, phases["1"]["result"])
     checks["direct_content"] = verify_content(workspace, candidate, profile, old, phases["1"]["result"], rows1)
 
     inbox, archive = (source / name for name in ("inbox", "archive"))

@@ -1,18 +1,17 @@
-use crate::search_contract::SearchPreview;
 use crate::store::{Row, Snapshot};
 use crate::windows_scan::fold;
+use crate::{framed_session, search_contract::SearchPreview};
 use memchr::memmem::Finder;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use std::io;
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::{sync::atomic::AtomicBool, time::Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const TOP_WINDOW: usize = 4_096;
-const DEADLINE: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
@@ -97,6 +96,7 @@ struct Matches<'snapshot, 'query> {
     positions: Range<usize>,
     descending: bool,
     remaining_checks: usize,
+    cancel: &'snapshot AtomicBool,
     deadline: Instant,
 }
 
@@ -112,7 +112,7 @@ impl Matches<'_, '_> {
                 return Ok(None);
             };
             if self.remaining_checks == 0 {
-                require_before_deadline(self.deadline)?;
+                framed_session::check(self.cancel, self.deadline)?;
                 self.remaining_checks = 1_024;
             }
             self.remaining_checks -= 1;
@@ -132,16 +132,6 @@ impl Matches<'_, '_> {
         }
         Ok(count)
     }
-}
-
-fn require_before_deadline(deadline: Instant) -> io::Result<()> {
-    if Instant::now() >= deadline {
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "File search exceeded its time limit",
-        ));
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -307,7 +297,9 @@ fn entry(snapshot: &Snapshot, row: Row<'_>) -> Value {
 pub(crate) fn run(
     snapshot: &Snapshot,
     request: SearchPreview,
-    publish: impl FnOnce(&Value) -> io::Result<()>,
+    cancel: &AtomicBool,
+    deadline: Instant,
+    publish: impl FnOnce(&Value) -> Result<()>,
 ) -> Result<Value> {
     let start = Instant::now();
     let generation = request.pinned_generation()?;
@@ -365,16 +357,22 @@ pub(crate) fn run(
         .as_deref()
         .filter(|value| !value.is_empty())
         .map(|value| fold(&value.replace('/', "\\")));
-    let parents = path.as_deref().map(|path| {
-        let finder = Finder::new(path);
-        (0..snapshot.directory_count())
-            .map(|index| {
-                finder
-                    .find(snapshot.directory_key(index as u32).as_bytes())
-                    .is_some()
-            })
-            .collect::<Vec<_>>()
-    });
+    let parents = path
+        .as_deref()
+        .map(|path| {
+            let finder = Finder::new(path);
+            (0..snapshot.directory_count())
+                .map(|index| {
+                    if index % 1_024 == 0 {
+                        framed_session::check(cancel, deadline)?;
+                    }
+                    Ok(finder
+                        .find(snapshot.directory_key(index as u32).as_bytes())
+                        .is_some())
+                })
+                .collect::<io::Result<Vec<_>>>()
+        })
+        .transpose()?;
     let (positions, substring) = if parents
         .as_ref()
         .is_some_and(|list| !list.iter().any(|hit| *hit))
@@ -409,7 +407,8 @@ pub(crate) fn run(
             metadata,
         },
         remaining_checks: 0,
-        deadline: start + DEADLINE,
+        cancel,
+        deadline,
     };
 
     let (indices, before_count, ranked) = if sort == Sort::Name {
@@ -443,7 +442,7 @@ pub(crate) fn run(
         (page, count, true)
     };
 
-    require_before_deadline(start + DEADLINE)?;
+    framed_session::check(cancel, deadline)?;
     let rows: Vec<_> = indices
         .into_iter()
         .map(|index| entry(snapshot, snapshot.row(index)))
@@ -468,7 +467,7 @@ pub(crate) fn run(
     } else {
         before_count + matches.count()?
     };
-    require_before_deadline(start + DEADLINE)?;
+    framed_session::check(cancel, deadline)?;
     let count_elapsed = count_start.elapsed().as_secs_f64() * 1_000.0;
     response
         .as_object_mut()
