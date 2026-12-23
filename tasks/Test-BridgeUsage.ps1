@@ -116,7 +116,7 @@ namespace ReflexCore.Studio {
             Copy-Item -LiteralPath (Join-Path $root "tools/$file") -Destination $scripts
         }
     }
-    foreach($part in 'ReflexCore-Mcp.ps1','ReflexCore-DevGuard.ps1','ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
+    foreach($part in 'ReflexCore-Mcp.ps1','ReflexCore-DevGuard.ps1','ReflexCore-DevCi.ps1','ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
         Copy-Item -LiteralPath (Join-Path $root "tools/$part") -Destination (Join-Path $a 'tools')
     }
     $settings=[IO.Directory]::CreateDirectory((Join-Path $a 'data/settings')).FullName

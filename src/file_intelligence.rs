@@ -2,6 +2,7 @@ mod agent;
 mod content;
 mod delta;
 mod explorer;
+mod framed_session;
 mod keywords;
 mod live;
 mod notifications;
@@ -12,6 +13,7 @@ mod store;
 mod windows;
 
 use crate::{local_files, skill_registry::Operation, Result};
+use framed_session::{QUERY_TIMEOUT as PREVIEW_TIMEOUT, RESPONSE_LIMIT as MAX_PREVIEW_BYTES};
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, TransactionBehavior};
 use scan_walk::{extension, Totals, MAX_DEPTH, MAX_ENTRIES};
@@ -25,8 +27,6 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_SCOPES: i64 = 24;
-const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
-const PREVIEW_TIMEOUT: Duration = Duration::from_secs(12);
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(18);
 
 #[derive(Deserialize)]
@@ -713,13 +713,7 @@ fn search_with_cancellation(
 }
 
 fn check_preview(cancel: &AtomicBool, deadline: Instant) -> Result<()> {
-    if cancel.load(Ordering::Acquire) {
-        return Err("File search cancelled".into());
-    }
-    if Instant::now() >= deadline {
-        return Err("File search exceeded its time limit".into());
-    }
-    Ok(())
+    Ok(framed_session::check(cancel, deadline)?)
 }
 
 fn publish_first_page(page: Json, cancel: &AtomicBool, deadline: Instant) -> Result<()> {

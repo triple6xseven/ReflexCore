@@ -355,7 +355,7 @@ try {
     assert.equal(await sha256(stagedHost), await sha256(exactStudio.host), "The staged host must match the exact build.");
     const installed = join(runtime, "browser", "chrome");
     await mkdir(installed, { recursive: true });
-    for (const file of ["manifest.json", "popup.css", "popup.html", "popup.js", "document.js", "window-check.js",
+    for (const file of ["manifest.json", "popup.css", "popup.html", "popup.js", "document.js", "tab-document.js", "window-check.js",
       "window-inventory.js", "png-review.js", "png-watch.js", "disclosure-document.js", "disclosure-policy.js"]) {
       const source = join(extensionPath, file), copy = join(installed, file);
       await copyFile(source, copy, constants.COPYFILE_EXCL);

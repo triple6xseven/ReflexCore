@@ -11,6 +11,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using FileOperation = ReflexCore.Studio.FileWorkspaceOperations.Kind;
+using FileSurface = ReflexCore.Studio.FileWorkspaceOperations.Surface;
 
 namespace ReflexCore.Studio;
 
@@ -40,6 +42,7 @@ public sealed partial class StudioWindow
         readonly StudioWindow studio;
         readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(240) };
         readonly SemaphoreSlim querySlot = new(1, 1);
+        readonly FileWorkspaceOperations operations = new();
         readonly ComboBox scopes = new() { MinWidth = 210, MaxWidth = 400 };
         readonly TextBlock scopeState = Detail("");
         readonly TextBlock status = Detail("");
@@ -70,7 +73,7 @@ public sealed partial class StudioWindow
         readonly Button[] sections = new Button[DeltaSection + 1];
         readonly FrameworkElement[] views = new FrameworkElement[DeltaSection + 1];
         Button add, refresh, stopIndex, remove, previous, next, inspect, copyPath, openDirectory, toShelf;
-        CancellationTokenSource scan, removal, query, storage, inspection;
+        CancellationTokenSource scan, removal;
         Task<bool> scopeListing;
         bool shown, closed, listing, listLoaded, changingScopes, removing, scanInProgress;
         int section, offset;
@@ -98,12 +101,10 @@ public sealed partial class StudioWindow
         {
             if (value == shown || closed) return;
             shown = value;
+            PresentOperationContext();
             if (!shown)
             {
                 debounce.Stop();
-                query?.Cancel();
-                storage?.Cancel();
-                inspection?.Cancel();
                 ResetContent();
                 return;
             }
@@ -123,12 +124,14 @@ public sealed partial class StudioWindow
             debounce.Stop();
             scan?.Cancel();
             removal?.Cancel();
-            query?.Cancel();
-            storage?.Cancel();
-            inspection?.Cancel();
-            contentSearch?.Cancel();
+            operations.Close();
             StopDelta();
         }
+
+        static FileObservation ObservationOf(Scope scope) => scope == null ? default :
+            new FileObservation(scope.id, scope.generation, scope.scanned_utc_ms, scope.skipped, scope.root, scope.coverage);
+
+        void PresentOperationContext() => operations.Present(ObservationOf(selected), (FileSurface)section, shown);
 
         static JavaScriptSerializer Json() => new() { MaxJsonLength = JsonLimit, RecursionLimit = 16 };
 
@@ -225,6 +228,7 @@ public sealed partial class StudioWindow
         {
             if (changingScopes) return;
             selected = scopes.SelectedItem as Scope;
+            PresentOperationContext();
             offset = 0;
             verified.Text = "";
             PresentMonitoring();
@@ -240,6 +244,7 @@ public sealed partial class StudioWindow
         {
             bool resetContent = section == ContentSection || index == ContentSection;
             section = index;
+            PresentOperationContext();
             sectionView.Content = views[index];
             if (resetContent) ResetContent();
             for (int i = 0; i < sections.Length; i++)
@@ -248,12 +253,10 @@ public sealed partial class StudioWindow
                 AutomationProperties.SetHelpText(sections[i], i == index ? "Current section" : "");
             }
             if (index == 0) QueueSearch(false);
-            else { debounce.Stop(); query?.Cancel(); }
+            else debounce.Stop();
             if (index == 1) _ = LoadStorage();
-            else storage?.Cancel();
-            if (index != 0) inspection?.Cancel();
             if (index == 2 || index == 3) RenderScopeStats();
-            if (index == DeltaSection && deltaState == null && deltaWork == null && !deltaDelay.IsEnabled)
+            if (index == DeltaSection && deltaState == null && !operations.IsBusy(FileOperation.Delta) && !deltaDelay.IsEnabled)
                 _ = RunDelta("status");
             else if (index == DeltaSection && deltaState?.report is DeltaReport report && deltaResults.Children.Count == 0)
                 RenderDelta(report);
@@ -404,8 +407,8 @@ public sealed partial class StudioWindow
         void QueueSearch(bool reset = true, bool keepRows = false)
         {
             if (reset) offset = 0;
-            query?.Cancel();
-            inspection?.Cancel();
+            operations.Invalidate(FileOperation.Search);
+            operations.Invalidate(FileOperation.Inspect);
             debounce.Stop();
             page = null;
             countError = null;
@@ -425,11 +428,11 @@ public sealed partial class StudioWindow
             debounce.Start();
         }
 
-        Dictionary<string, object> SearchRequest(Scope current)
+        Dictionary<string, object> SearchRequest(FileObservation snapshot)
         {
             var request = new Dictionary<string, object>
             {
-                ["scope"] = current.id, ["generation"] = current.generation,
+                ["scope"] = snapshot.Scope, ["generation"] = snapshot.Generation,
                 ["name"] = name.Text.Trim(), ["exact"] = exact.IsChecked == true,
                 ["sort"] = sort, ["descending"] = descending,
                 ["offset"] = offset, ["limit"] = PageSize
@@ -473,15 +476,13 @@ public sealed partial class StudioWindow
         async Task FindPage()
         {
             if (!shown || section != 0 || selected == null || closed) return;
-            var current = selected;
-            long generation = current.generation;
+            var snapshot = ObservationOf(selected);
             int requestedOffset = offset;
             long id = ++queryId;
             long queuedAt = searchQueuedAt;
-            query?.Cancel();
-            using var cancel = new CancellationTokenSource();
-            query = cancel;
-            CancellationToken token = cancel.Token;
+            using var lease = operations.Begin(FileOperation.Search, snapshot);
+            if (lease == null) return;
+            CancellationToken token = lease.Token;
             var progress = new Progress<string>(async message =>
             {
                 if (!IsCurrent() || page != null) return;
@@ -498,7 +499,7 @@ public sealed partial class StudioWindow
             });
             try
             {
-                var request = new { query_id = id, query = SearchRequest(current) };
+                var request = new { query_id = id, query = SearchRequest(lease.Snapshot) };
                 await querySlot.WaitAsync(token);
                 SearchResult found;
                 try { found = await Run<SearchResult>("search-preview", request, token, progress); }
@@ -526,7 +527,7 @@ public sealed partial class StudioWindow
                 exactCountReadyMs = SearchElapsed(queuedAt);
                 PresentSearchStatus();
             }
-            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error) when (IndexError(error))
             {
                 if (IsCurrent())
@@ -545,19 +546,13 @@ public sealed partial class StudioWindow
             }
             finally
             {
-                if (query == cancel)
-                {
-                    query = null;
-                    if (!closed) UpdateControls();
-                }
+                if (lease.Complete() && !closed) UpdateControls();
             }
 
-            bool IsCurrent() => shown && section == 0 && !closed && query == cancel &&
-                !cancel.IsCancellationRequested && ReferenceEquals(selected, current) &&
-                current.generation == generation && offset == requestedOffset;
+            bool IsCurrent() => lease.CanPublish && offset == requestedOffset;
 
-            bool MatchesRequest(SearchResult found) => found.query_id == id && found.scope == current.id &&
-                found.generation == generation && found.offset == requestedOffset && found.limit == PageSize &&
+            bool MatchesRequest(SearchResult found) => found.query_id == id && found.scope == lease.Snapshot.Scope &&
+                found.generation == lease.Snapshot.Generation && found.offset == requestedOffset && found.limit == PageSize &&
                 found.freshness == "cached" && ValidTime(found.elapsed_ms) && found.rows != null &&
                 found.rows.Length <= PageSize && found.rows.All(row => row != null && row.id > 0 &&
                     !String.IsNullOrEmpty(row.path) && !String.IsNullOrEmpty(row.name) &&
@@ -579,6 +574,7 @@ public sealed partial class StudioWindow
 
         void PublishSearchRows(SearchResult found, long queuedAt)
         {
+            var snapshot = ObservationOf(selected);
             page = found;
             results.ItemsSource = found.rows;
             firstPageLayoutMs = null;
@@ -588,7 +584,7 @@ public sealed partial class StudioWindow
                 // Loaded priority follows layout. This is a grid-ready sample,
                 // which does not establish a desktop presentation timestamp.
                 if (!closed && shown && section == 0 && ReferenceEquals(page, found) &&
-                    selected?.id == found.scope && selected.generation == found.generation &&
+                    snapshot.Equals(ObservationOf(selected)) &&
                     results.IsVisible && results.ItemContainerGenerator.ContainerFromIndex(0) is DataGridRow)
                     firstPageLayoutMs = SearchElapsed(queuedAt);
             }));
@@ -615,7 +611,7 @@ public sealed partial class StudioWindow
 
         async Task LoadStorage()
         {
-            storage?.Cancel();
+            operations.Invalidate(FileOperation.Storage);
             storageContent.Children.Clear();
             if (!shown || closed || selected == null)
             {
@@ -623,24 +619,23 @@ public sealed partial class StudioWindow
                 return;
             }
             var current = selected;
-            using var cancel = new CancellationTokenSource();
-            storage = cancel;
+            using var lease = operations.Begin(FileOperation.Storage, ObservationOf(current));
+            if (lease == null) return;
             storageStatus.Text = "Reading indexed storage totals…";
             try
             {
-                var summary = await Run<StorageResult>("storage", new { scope = current.id }, cancel.Token);
-                if (closed || storage != cancel || !ReferenceEquals(current, selected)) return;
-                if (summary.scope != current.id || summary.generation != current.generation)
+                var summary = await Run<StorageResult>("storage", new { scope = lease.Snapshot.Scope }, lease.Token);
+                if (!lease.CanPublish) return;
+                if (summary.scope != lease.Snapshot.Scope || summary.generation != lease.Snapshot.Generation)
                     throw new InvalidDataException("Storage results do not match the selected snapshot.");
                 storageStatus.Text = $"Cached inventory · {Coverage(current)}";
                 RenderStorage(summary);
             }
-            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (lease.Token.IsCancellationRequested) { }
             catch (Exception error) when (IndexError(error))
             {
-                if (!closed && storage == cancel) storageStatus.Text = ReadableError(error);
+                if (lease.CanPublish) storageStatus.Text = ReadableError(error);
             }
-            finally { if (storage == cancel) storage = null; }
         }
 
         static bool CanOffer(Entry row) => row.kind == "file" && row.path?.Length <= 1024 &&
@@ -652,23 +647,20 @@ public sealed partial class StudioWindow
             if (selected == null || page == null || results.SelectedItem is not Entry row || closed) return;
             var current = selected;
             var currentPage = page;
-            inspection?.Cancel();
-            using var cancel = new CancellationTokenSource();
-            inspection = cancel;
+            using var lease = operations.Begin(FileOperation.Inspect, ObservationOf(current));
+            if (lease == null || currentPage.scope != lease.Snapshot.Scope || currentPage.generation != lease.Snapshot.Generation) return;
             verified.Text = "Checking current filesystem metadata…";
             try
             {
                 var details = await Run<Inspection>("inspect",
-                    new { scope = current.id, generation = currentPage.generation, id = row.id }, cancel.Token);
-                if (closed || inspection != cancel || page != currentPage || !ReferenceEquals(row, results.SelectedItem)) return;
+                    new { scope = lease.Snapshot.Scope, generation = lease.Snapshot.Generation, id = row.id }, lease.Token);
+                if (!lease.CanPublish || page != currentPage || !ReferenceEquals(row, results.SelectedItem)) return;
                 if (details.entry == null || details.freshness != "fresh" || details.entry.id != row.id ||
                     !String.Equals(details.entry.path, row.path, StringComparison.Ordinal))
                     throw new InvalidDataException("The current entry does not match the selected result.");
                 Entry entry = details.entry;
                 if (offer)
                 {
-                    if (cancel.IsCancellationRequested || !shown || section != 0 || current != selected ||
-                        current.generation != currentPage.generation) return;
                     if (!details.matches_snapshot || !SameSearchEntry(row, entry) || !CanOffer(entry))
                     {
                         verified.Text = "The selected file changed or is unavailable. Refresh this scope and select it again.";
@@ -676,7 +668,7 @@ public sealed partial class StudioWindow
                     }
                     var choice = new IndexedOffer
                     {
-                        scope = current.id, generation = currentPage.generation, id = entry.id, path = entry.path,
+                        scope = lease.Snapshot.Scope, generation = lease.Snapshot.Generation, id = entry.id, path = entry.path,
                         volume_id = entry.volume_id, file_id = entry.file_id, size_bytes = entry.size_bytes.Value,
                         created_utc_ms = entry.created_utc_ms.Value, modified_utc_ms = entry.modified_utc_ms.Value,
                         attributes = entry.attributes
@@ -705,12 +697,11 @@ public sealed partial class StudioWindow
                     using var explorer = Process.Start(new ProcessStartInfo(Path.Combine(windows, "explorer.exe"), argument) { UseShellExecute = false });
                 }
             }
-            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (lease.Token.IsCancellationRequested) { }
             catch (Exception error) when (IndexError(error))
             {
-                if (!closed && inspection == cancel) verified.Text = "Could not verify the selected entry. " + ReadableError(error);
+                if (lease.CanPublish) verified.Text = "Could not verify the selected entry. " + ReadableError(error);
             }
-            finally { if (inspection == cancel) inspection = null; }
         }
 
         void CopyIndexedPath()
@@ -723,8 +714,8 @@ public sealed partial class StudioWindow
         void UpdateControls()
         {
             if (closed || add == null) return;
-            bool available = !closingMonitoring && scan == null && !removing && !listing && !deltaWriting && monitorChanges.Count == 0;
-            scopes.IsEnabled = !deltaWriting;
+            bool available = !closingMonitoring && scan == null && !removing && !listing && !operations.WritingCheckpoint && monitorChanges.Count == 0;
+            scopes.IsEnabled = !operations.WritingCheckpoint;
             add.IsEnabled = available;
             refresh.IsEnabled = remove.IsEnabled = available && selected != null;
             UpdateMonitoringControls();

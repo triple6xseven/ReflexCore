@@ -10,6 +10,7 @@ on:
       - 'tasks/Test-Disclosure*.mjs'
       - 'tasks/Test-MediaWatchScheduling.mjs'
       - 'tasks/Test-LocalPageBoundaries.mjs'
+      - 'tasks/Test-TabDocumentBinding.mjs'
 
 permissions:
   contents: read
@@ -26,8 +27,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.24.0'
-      - name: Check disclosure policy, popup cancellation, local scan boundaries and media watch scheduling
-        run: node --test tasks/Test-DisclosurePolicy.mjs tasks/Test-DisclosurePopup.mjs tasks/Test-MediaWatchScheduling.mjs tasks/Test-LocalPageBoundaries.mjs
+      - name: Check disclosure policy, popup cancellation, local scan boundaries, document leases and media watch scheduling
+        run: node --test tasks/Test-DisclosurePolicy.mjs tasks/Test-DisclosurePopup.mjs tasks/Test-MediaWatchScheduling.mjs tasks/Test-LocalPageBoundaries.mjs tasks/Test-TabDocumentBinding.mjs
       - name: Acquire pinned Chrome for Testing (Windows x64)
         shell: pwsh
         run: |

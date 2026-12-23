@@ -54,7 +54,7 @@ internal static class ChromeHost
                 Path.Combine(root, "target"), Path.Combine(root, "target", "release"), Native(root) })
                 if ((File.GetAttributes(component) & FileAttributes.ReparsePoint) != 0)
                     throw new SetupError(InvalidPackage);
-            foreach (string part in new[] { "popup.html", "popup.css", "popup.js", "document.js", "window-inventory.js",
+            foreach (string part in new[] { "popup.html", "popup.css", "popup.js", "document.js", "tab-document.js", "window-inventory.js",
                 "window-check.js", "png-review.js", "png-watch.js", "disclosure-document.js", "disclosure-policy.js" })
             {
                 var asset = new FileInfo(Path.Combine(folder, part));

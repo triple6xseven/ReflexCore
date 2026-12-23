@@ -13,7 +13,10 @@ if($separateRuntime){
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -Path @((Join-Path $PSScriptRoot 'ReflexCore-Queue.cs'),(Join-Path $PSScriptRoot 'ReflexCore-Mcp.cs'),(Join-Path $PSScriptRoot 'ReflexCore-McpLab.cs')) -ReferencedAssemblies 'System.Core.dll','System.Web.Extensions.dll'
-if($DeveloperTools){. (Join-Path $PSScriptRoot 'ReflexCore-DevGuard.ps1')}
+if($DeveloperTools){
+    . (Join-Path $PSScriptRoot 'ReflexCore-DevGuard.ps1')
+    . (Join-Path $PSScriptRoot 'ReflexCore-DevCi.ps1')
+}
 $check = [Func[string]]{
     $record = & (Join-Path $root 'tools/Measure-DevBuild.ps1') -Action Check
     return $record
@@ -121,25 +124,14 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
     if($packet.pending_ci.run_id -or $packet.session_key){
         if($private){
             if($packet.pending_ci.run_id){
-                $path=Join-Path $private 'reflex-ci-observations-v1.json'
-                try {
-                    if((Get-Item -LiteralPath $path -ErrorAction Stop).Length -le 8192){
-                        $observations=Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
-                        $entry=@($observations.runs | Where-Object {$_.id -ceq $packet.pending_ci.run_id -and $_.commit -ceq $packet.pending_ci.commit -and $_.attempt -eq $(if($packet.task.ci.attempt){$packet.task.ci.attempt}else{1})})
-                        if($observations.repo -ceq 'triple6xseven/ReflexCore' -and $entry.Count -eq 1 -and $entry[0].attempt -gt 0){
-                            $status=switch($entry[0].status){
-                                'in_progress' {'pending'}
-                                'queued' {'pending'}
-                                'completed' {
-                                    switch($entry[0].conclusion){'success' {'successful'} 'failure' {'failed'} default {'unknown'}}
-                                }
-                                default {'unknown'}
-                            }
-                            $packet.pending_ci.outcome=$status
-                            $packet.pending_ci | Add-Member -Force -NotePropertyName attempt -NotePropertyValue ([int]$entry[0].attempt)
-                        }
-                    }
-                } catch {}
+                $identity=Get-ReflexCiIdentity $packet
+                $entry=Find-ReflexCiObservation $private $identity
+                $evidence=Get-ReflexCiEvidence $identity $entry 'local_receipt'
+                $packet.pending_ci.outcome=$evidence.outcome
+                $packet.pending_ci | Add-Member -Force -NotePropertyName source -NotePropertyValue $evidence.source
+                if($entry){
+                    $packet.pending_ci | Add-Member -Force -NotePropertyName attempt -NotePropertyValue $evidence.actual_attempt
+                }
             }
             if($packet.session_key -cmatch '^[a-f0-9]{64}$'){
                 $path=Join-Path $private ('reflex-managed-turns/'+$packet.session_key+'.json')

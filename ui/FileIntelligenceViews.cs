@@ -233,7 +233,7 @@ public sealed partial class StudioWindow
             };
             results.SelectionChanged += (_, _) =>
             {
-                inspection?.Cancel();
+                operations.Invalidate(FileWorkspaceOperations.Kind.Inspect);
                 verified.Text = "";
                 UpdateControls();
             };

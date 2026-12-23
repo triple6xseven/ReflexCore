@@ -242,6 +242,7 @@ public sealed partial class StudioWindow
             if (selected?.id != scopeId) return;
             if (published)
             {
+                PresentOperationContext();
                 offset = 0;
                 verified.Text = "";
                 DeltaScopeChanged();
@@ -293,7 +294,7 @@ public sealed partial class StudioWindow
         {
             StopIndex();
             removal?.Cancel();
-            contentSearch?.Cancel();
+            operations.Stop(FileWorkspaceOperations.Kind.Content);
             StopDelta();
             stopBeforeRestore = true;
             var validScopes = scopes.ItemsSource as Scope[] ?? Array.Empty<Scope>();
@@ -304,15 +305,16 @@ public sealed partial class StudioWindow
             }
         }
 
-        bool MonitoringBusy() => deltaWriting || monitorRuns.Count != 0 || monitorChanges.Count != 0 ||
+        bool MonitoringBusy() => operations.WritingCheckpoint || monitorRuns.Count != 0 || monitorChanges.Count != 0 ||
             stopBeforeRestore && !monitorPreferencesLoaded && listing;
 
         internal bool WaitForMonitoringClose()
         {
             if (!MonitoringBusy()) return false;
             closingMonitoring = true;
+            operations.WaitForClose();
             removal?.Cancel();
-            status.Text = deltaWriting ? "Finishing the checkpoint update…" : "Waiting for file monitoring to stop…";
+            status.Text = operations.WritingCheckpoint ? "Finishing the checkpoint update…" : "Waiting for file monitoring to stop…";
             CloseMonitorWorkers();
             UpdateControls();
             return true;

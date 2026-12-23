@@ -12,6 +12,7 @@ param(
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'tools/ReflexCore-ReleaseInputs.ps1')
+. (Join-Path $root 'tools/ReflexCore-WindowsPayload.ps1')
 $Version=Get-ReflexSetupVersion $Version
 $notices=@{'THIRD-PARTY.txt'='COPYRIGHT.txt';'LICENSE-GODOT.txt'='LICENSE.txt'}
 if($CheckInputsOnly -and !$GodotNoticeDirectory){throw 'Use a local notice directory for offline inspection.'}
@@ -70,18 +71,8 @@ try {
     if((git rev-parse --verify HEAD) -cne $revision){throw 'Source revision changed during compilation.'}
     git diff --quiet HEAD --
     Assert-Exit 'Tracked source changed during compilation'
-    $files=git ls-files
-    Assert-Exit 'Source inventory'
-    foreach($name in $files){
-        # Ship fonts beside the Studio assembly. Notices and provenance remain under ui/Fonts.
-        if($name -match '^ui/Fonts/([^/]+\.ttf|catalog\.json)$'){
-            Put $name "ReflexCore/ui/bin/Release/net48/Fonts/$($Matches[1])"
-            if($name -notlike '*catalog.json'){continue}
-        }
-        if($name -match '^(tools|companion3d|examples|tasks|docs|games|assets|src|ui|packaging|sandbox|browser/chrome|plugins/reflexcore)/' -or $name -in @('LICENSE','README.md','CHANGELOG.md','SECURITY.md','Cargo.toml','Cargo.lock','.agents/plugins/marketplace.json')){
-            Put (Join-Path $root $name) "ReflexCore/$name"
-        }
-    }
+    $copies=@(Get-ReflexWindowsPayloadCopies $root @(Get-ReflexWindowsDependencyPackages $root))
+    Copy-ReflexWindowsPayloadFiles $payload $copies
     # The native host and the unpacked extension must ship together. Neither
     # the Chrome connection nor the developer plugin is registered by Setup.
     $chrome=Join-Path $payload 'browser/chrome'
@@ -89,25 +80,11 @@ try {
     if($manifest.manifest_version -ne 3 -or !$manifest.key -or !$manifest.action.default_popup -or !$manifest.background.service_worker){
         throw 'Missing Chrome action, worker or identity.'
     }
-    foreach($part in @($manifest.action.default_popup,$manifest.background.service_worker,'popup.js','popup.css','document.js','png-review.js','png-watch.js','window-check.js','window-inventory.js','disclosure-document.js','disclosure-policy.js')){
+    foreach($part in @($manifest.action.default_popup,$manifest.background.service_worker,'popup.js','popup.css','document.js','tab-document.js','png-review.js','png-watch.js','window-check.js','window-inventory.js','disclosure-document.js','disclosure-policy.js')){
         if(!(Test-Path -LiteralPath (Join-Path $chrome $part) -PathType Leaf)){
             throw "Missing Chrome extension file: $part"
         }
     }
-    $dependencies=cargo metadata --format-version 1 --locked --offline --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
-    Assert-Exit 'Rust dependency inventory'
-    foreach($crate in $dependencies.packages){
-        if(!$crate.source){continue}
-        $sourceFolder=Split-Path $crate.manifest_path -Parent
-        foreach($license in (Get-ChildItem -LiteralPath $sourceFolder -File | Where-Object Name -match '^(LICENSE|LICENCE|COPYING|COPYRIGHT|NOTICE|UNLICENSE)')){
-            Put $license.FullName "ReflexCore/runtime/licenses/$($crate.name)-$($crate.version)/$($license.Name)"
-        }
-    }
-    Put 'target/release/reflexcore.exe' 'ReflexCore/target/release/reflexcore.exe'
-    Put 'target/release/reflex-vision-capture.exe' 'ReflexCore/target/release/reflex-vision-capture.exe'
-    Put 'ui/bin/Release/net48/ReflexCore.Studio.dll' 'ReflexCore/ui/bin/Release/net48/ReflexCore.Studio.dll'
-    Put 'tools/bin/Release/net48/ReflexCore.StudioHost.exe' 'ReflexCore/ui/bin/Release/net48/ReflexCore.StudioHost.exe'
-    Put 'tools/bin/Release/net48/ReflexCore.StudioHost.exe.config' 'ReflexCore/ui/bin/Release/net48/ReflexCore.StudioHost.exe.config'
     foreach($relative in $external.Keys){
         if($sources.ContainsKey($relative)){
             Put $sources[$relative] $relative
@@ -137,6 +114,11 @@ try {
     foreach($relative in $external.Keys){
         Assert-ReflexReleaseInput $relative (Join-Path $scratch $relative)
     }
+    # Verify the same immutable bytes the hosted installation will qualify.
+    Assert-ReflexWindowsPayloadEvidence $payload @(Get-ReflexWindowsPayloadEvidence $copies)
+    if((git rev-parse --verify HEAD) -cne $revision){throw 'Source revision changed during staging.'}
+    git diff --quiet HEAD --
+    Assert-Exit 'Tracked source changed during staging'
     [IO.Compression.ZipFile]::CreateFromDirectory($scratch,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
     $archiveCreated=$true
     $setup=Join-Path $out 'ReflexCore-Setup-win-x64.exe'

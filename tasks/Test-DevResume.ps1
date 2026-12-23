@@ -26,7 +26,7 @@ function Resume([hashtable]$options=@{}) {
 try {
     git init -q
     foreach($dir in 'src','tools','data/settings','.git/reflex-observer'){[void][IO.Directory]::CreateDirectory((Join-Path $root $dir))}
-    foreach($name in 'Record-DevHook.ps1','ReflexCore-DevGuard.ps1','Invoke-DevObserver.ps1','ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
+    foreach($name in 'Record-DevHook.ps1','ReflexCore-DevGuard.ps1','ReflexCore-DevCi.ps1','Invoke-DevObserver.ps1','ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
         Copy-Item -LiteralPath (Join-Path $repo "tools/$name") -Destination tools
     }
     Set-Content src/main.rs 'fn main() {}'

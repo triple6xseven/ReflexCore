@@ -5,13 +5,13 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Threading;
+using FileOperation = ReflexCore.Studio.FileWorkspaceOperations.Kind;
 
 namespace ReflexCore.Studio;
 
@@ -19,7 +19,7 @@ public sealed partial class StudioWindow
 {
     sealed partial class FileWorkspace
     {
-        const int DeltaSection = ContentSection + 1;
+        const int DeltaSection = (int)FileWorkspaceOperations.Surface.Delta;
         const int DeltaFileLimit = 20000;
         readonly TextBlock deltaScope = Detail("Choose an indexed scope to compare file metadata.");
         readonly TextBlock deltaBefore = Detail("");
@@ -31,10 +31,8 @@ public sealed partial class StudioWindow
         readonly Dictionary<(long, string), DeltaBaseline> deltaKnown = new();
         readonly HashSet<(long, string)> deltaMuted = new();
         Button deltaSave, deltaForget, deltaCompare, deltaReload, deltaBatch;
-        CancellationTokenSource deltaWork;
-        bool deltaWriting;
         (long id, string root) deltaKey;
-        long deltaGeneration;
+        FileObservation deltaObservation;
         DeltaState deltaState;
 
         FrameworkElement BuildDelta()
@@ -87,7 +85,7 @@ public sealed partial class StudioWindow
             {
                 deltaDelay.Stop();
                 if (closed || closingMonitoring || selected == null) return;
-                if (deltaWork != null) { ScheduleDelta(); return; }
+                if (operations.IsBusy(FileOperation.Delta)) { ScheduleDelta(); return; }
                 if (AutoCompareDue()) _ = RunDelta("compare", true);
                 else if (shown && section == DeltaSection && deltaState == null) _ = RunDelta("status");
             };
@@ -107,11 +105,11 @@ public sealed partial class StudioWindow
         void StopDelta()
         {
             deltaDelay.Stop();
-            deltaWork?.Cancel();
+            operations.Stop(FileOperation.Delta);
             if (!closed && selected != null)
             {
                 if (deltaKnown.ContainsKey(deltaKey)) deltaMuted.Add(deltaKey);
-                if (deltaState == null && deltaWork == null)
+                if (deltaState == null && !operations.IsBusy(FileOperation.Delta))
                     deltaStatus.Text = "Stopped. Reload the checkpoint to continue.";
                 UpdateDeltaControls();
             }
@@ -121,13 +119,13 @@ public sealed partial class StudioWindow
         // supplies a before/after pair or authorizes another filesystem scan.
         void DeltaScopeChanged()
         {
-            var key = (selected?.id ?? 0, selected?.root);
-            if (deltaKey == key && deltaGeneration == selected?.generation) return;
+            var snapshot = ObservationOf(selected);
+            var key = (snapshot.Scope, snapshot.Root);
+            if (deltaObservation.Equals(snapshot)) return;
             if (deltaKey != key) deltaName.Clear();
             deltaKey = key;
-            deltaGeneration = selected?.generation ?? 0;
+            deltaObservation = snapshot;
             deltaDelay.Stop();
-            if (!deltaWriting) deltaWork?.Cancel();
             studio.ClearDeltaReport();
             deltaState = null;
             deltaResults.Children.Clear();
@@ -151,7 +149,7 @@ public sealed partial class StudioWindow
         void UpdateDeltaControls()
         {
             if (closed || deltaSave == null) return;
-            bool available = selected != null && !closingMonitoring && deltaWork == null && !listing &&
+            bool available = selected != null && !closingMonitoring && !operations.IsBusy(FileOperation.Delta) && !listing &&
                 !removing && scan == null && !monitorChanges.Contains(selected.id);
             bool saved = deltaState?.baseline != null;
             bool eligible = selected != null && selected.files <= DeltaFileLimit;
@@ -171,27 +169,26 @@ public sealed partial class StudioWindow
         async Task RunDelta(string action, bool automatic = false)
         {
             var current = selected;
-            if (current == null || deltaWork != null || closed || closingMonitoring) return;
+            if (current == null || operations.IsBusy(FileOperation.Delta) || closed || closingMonitoring) return;
             var key = deltaKey;
-            long generation = current.generation, scanned = current.scanned_utc_ms;
+            var snapshot = ObservationOf(current);
+            long generation = snapshot.Generation, scanned = snapshot.ScannedUtcMs;
             string coverage = DeltaCoverage(current);
             var before = automatic ? deltaKnown[key] : deltaState?.baseline;
             if (before == null && action is ("compare" or "compare_batch" or "forget")) return;
             string title = deltaName.Text.Trim();
-            bool Current() => !closed && !closingMonitoring && key == deltaKey && selected?.generation == generation &&
-                selected.scanned_utc_ms == scanned && DeltaCoverage(selected) == coverage;
+            bool StillSelected() => !closed && !closingMonitoring && snapshot.Equals(ObservationOf(selected));
             bool writing = action is "save" or "forget";
             if (writing && before != null)
             {
                 string prompt = action == "save" ? $"Replace “{before.name}” with “{title}”?" : $"Forget “{before.name}”?";
                 if (MessageBox.Show(studio, $"{prompt}\n{current.root}\nOnly the saved metadata checkpoint will be removed.",
                     "Reflex Delta", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes ||
-                    !Current() || deltaState?.baseline != before || deltaWork != null) return;
+                    !StillSelected() || deltaState?.baseline != before || operations.IsBusy(FileOperation.Delta)) return;
             }
             deltaDelay.Stop();
-            using var cancel = new CancellationTokenSource();
-            deltaWork = cancel;
-            deltaWriting = writing;
+            using var lease = operations.Begin(FileOperation.Delta, snapshot, writing);
+            if (lease == null) return;
             if (action is "compare" or "compare_batch") before.attempted = generation;
             if (writing)
             {
@@ -207,16 +204,16 @@ public sealed partial class StudioWindow
             UpdateControls();
             try
             {
-                var request = new Dictionary<string, object> { ["scope"] = current.id, ["generation"] = generation,
+                var request = new Dictionary<string, object> { ["scope"] = lease.Snapshot.Scope, ["generation"] = generation,
                     ["action"] = action, ["baseline"] = action == "status" ? null : before?.id };
                 if (action == "save") request.Add("name", title);
                 BatchShelf list = null;
                 if (action == "compare_batch")
                 {
                     if (automatic) throw new InvalidOperationException();
-                    list = await Task.Run(BatchShelf.Load, cancel.Token);
-                    cancel.Token.ThrowIfCancellationRequested();
-                    if (!Current()) return;
+                    list = await Task.Run(BatchShelf.Load, lease.Token);
+                    lease.Token.ThrowIfCancellationRequested();
+                    if (!lease.CanPublish) return;
                     if (list == null)
                     {
                         if (deltaState?.report is DeltaReport previous)
@@ -232,12 +229,12 @@ public sealed partial class StudioWindow
                     if (Encoding.UTF8.GetByteCount(Json().Serialize(request)) >= 65536)
                         throw new InvalidDataException("This saved list exceeds 64 KiB. Try a smaller Batch run.");
                 }
-                var state = await Run<DeltaState>("delta", request, cancel.Token);
-                if (list != null && !list.Matches(await Task.Run(BatchShelf.Load, cancel.Token)))
+                var state = await Run<DeltaState>("delta", request, lease.Token);
+                if (list != null && !list.Matches(await Task.Run(BatchShelf.Load, lease.Token)))
                     throw new InvalidDataException("The saved Batch run changed. Match it again.");
-                cancel.Token.ThrowIfCancellationRequested();
-                if (!Current()) return;
-                if (state.scope != current.id || state.generation != generation || state.root != current.root ||
+                lease.Token.ThrowIfCancellationRequested();
+                if (!lease.CanPublish) return;
+                if (state.scope != lease.Snapshot.Scope || state.generation != generation || state.root != lease.Snapshot.Root ||
                     state.scanned_utc_ms != scanned || state.coverage != coverage ||
                     !ValidDelta(state, action, before, title, list))
                     throw new InvalidDataException("The response did not match the requested observation.");
@@ -264,7 +261,7 @@ public sealed partial class StudioWindow
                     // grid and chart until this workspace is actually shown.
                     if (shown && section == DeltaSection) RenderDelta(report);
                     studio.logs.Record(OperationalEvent.DeltaCompared);
-                    studio.ReportDelta(current.id, generation, report.total, report.added, report.missing,
+                    studio.ReportDelta(lease.Snapshot.Scope, generation, report.total, report.added, report.missing,
                         report.replaced, report.metadata, report.uncertain, report.net_bytes);
                 }
                 else if (current.files > DeltaFileLimit) deltaStatus.Text = "Choose a smaller scope with up to 20,000 files.";
@@ -280,19 +277,18 @@ public sealed partial class StudioWindow
             }
             catch (Exception error) when (error is OperationCanceledException || IndexError(error))
             {
-                if (closed || key != deltaKey || deltaGeneration != generation) return;
-                if (action != "status" && !cancel.IsCancellationRequested) studio.logs.Record(OperationalEvent.DeltaFailed);
+                if (!lease.IsCurrent) return;
+                if (action != "status" && !lease.Token.IsCancellationRequested) studio.logs.Record(OperationalEvent.DeltaFailed);
                 studio.ClearDeltaReport();
                 deltaResults.Children.Clear();
                 deltaState = null;
                 deltaBefore.Text = "";
-                deltaStatus.Text = (cancel.IsCancellationRequested ? "Stopped." : ReadableError(error)) +
+                deltaStatus.Text = (lease.Token.IsCancellationRequested ? "Stopped." : ReadableError(error)) +
                     " Reload the checkpoint to confirm its state.";
             }
             finally
             {
-                deltaWork = null;
-                deltaWriting = false;
+                lease.Complete();
                 if (!closed) { UpdateControls(); FinishMonitoringClose(); }
             }
         }
