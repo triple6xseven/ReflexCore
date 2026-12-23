@@ -437,9 +437,10 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
             Ok(())
         }
         ["experiment"] => experiment(false),
+        ["transfer-lab"] => crate::transfer_lab::run(),
         ["validate", id] => validate_saved(id),
         ["experiment", "--persist"] if Mode::configured()? == Mode::ExperimentalNeural => experiment(true),
-        _ => Err("Usage: learning discover | learning qualify | learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory | learning registry | learning models | learning experiment [--persist with REFLEX_LEARNING_MODE=neural] | learning validate <checkpoint-id>".into()),
+        _ => Err("Usage: learning discover | learning qualify | learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory | learning registry | learning models | learning experiment [--persist with REFLEX_LEARNING_MODE=neural] | learning transfer-lab | learning validate <checkpoint-id>".into()),
     }
 }
 

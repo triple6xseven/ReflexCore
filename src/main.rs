@@ -21,6 +21,8 @@ mod learning;
 #[cfg(windows)]
 mod neural_runtime;
 #[cfg(windows)]
+mod transfer_lab;
+#[cfg(windows)]
 mod skill_registry;
 #[cfg(windows)]
 mod unified;
@@ -70,7 +72,7 @@ fn print_help() {
     println!("cognitive focused --reviewed-fields  Local field suggestion from one bounded Studio request on stdin");
     println!("world track | world reconcile [matching|mismatching|empty|unrecognized|unreadable] | world observe [empty|matching|mismatching]");
     println!("learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory");
-    println!("learning discover (fixture descriptor on stdin) | learning qualify (candidate on stdin) | learning registry | learning models | learning experiment | learning validate <checkpoint-id>");
+    println!("learning discover (fixture descriptor on stdin) | learning qualify (candidate on stdin) | learning registry | learning models | learning experiment | learning transfer-lab | learning validate <checkpoint-id>");
     #[cfg(windows)]
     println!("learning bind <skill-id> <version> <winforms|notepad> <foreground|background>");
     println!(
