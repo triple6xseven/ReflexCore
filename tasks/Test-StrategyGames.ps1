@@ -54,14 +54,43 @@ function New-VillageRequest {
     foreach($part in 'deployed 8 0','order 2 1 2','monitor','villageScore 3 100'){
         Assert-Rejection {Send-Receipt $rush $part}
     }
+    Send-Receipt $rush 'estimate 1 3'|Out-Null
+    Assert-Rejection {Send-Receipt $rush 'estimate 1 3'}
     Send-Receipt $rush 'order 1 8 5'|Out-Null
+    Send-Receipt $rush 'recovery 3 1'|Out-Null
+    Send-Receipt $rush 'pocket 0 0 1'|Out-Null
+    Assert-Rejection {Send-Receipt $rush 'pocket 0 0 0'}
+    Assert-Rejection {Send-Receipt $rush 'order 18 1 1'}
+    Assert-Rejection {Send-Receipt $rush 'sectors 2 150 1'}
+    Send-Receipt $rush 'sectors 0 0 1'|Out-Null
     $siege=Send-Receipt $rush 'order 2 1 0'
     if($event.GetField('Text',$instance).GetValue($siege) -notlike '*Siege*9 sent*5 observed*'){throw 'Estimated dispatch was counted as confirmed'}
     Assert-Rejection {Send-Receipt $rush 'order 2 1 0'}
+    Assert-Rejection {Send-Receipt $rush 'order 18 2 1'}
+    Send-Receipt $rush 'order 18 1 1'|Out-Null
     Send-Receipt $rush 'monitor'|Out-Null
     Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
     Send-Receipt $rush 'villageScore 3 100'|Out-Null
     Send-Receipt $rush 'done'|Out-Null
+    foreach($engine in 1,2,3){
+        $test=New-Request Here
+        Assert-Rejection {$contract.GetProperty('Engine',$instance).SetValue($test,$engine)}
+        $contract.GetProperty('Assault',$instance).SetValue($test,1)
+        $contract.GetProperty('Engine',$instance).SetValue($test,$engine)
+        $contract.GetProperty('NativeOnly',$instance).SetValue($test,($engine -lt 2))
+        foreach($part in 'phase 1','phase 2','phase 3','phase 4','onField 0','assault 1 7 8 25000 2'){
+            Send-Receipt $test $part|Out-Null
+        }
+        foreach($row in 0..15){Send-Receipt $test "line $row 0 0 1 $(if($row -eq 6){1}else{0})"|Out-Null}
+        Assert-Rejection {Send-Receipt $test 'sectors 3 180 6'}
+        if($engine -eq 1){Assert-Rejection {Send-Receipt $test 'sectors 2 150 3'}}
+        else{
+            Assert-Rejection {Send-Receipt $test 'sectors 0 0 4'}
+            $model=Send-Receipt $test "sectors $engine 235 2"
+            if($event.GetField('Text',$instance).GetValue($model) -notlike '*CLIP*2/5*'){throw 'Missing model receipt'}
+            Assert-Rejection {Send-Receipt $test 'sectors 1 100 1'}
+        }
+    }
     $normal=New-VillageRequest
     foreach($row in 0..15){Send-Receipt $normal "line $row 4 8 3 $(if($row -eq 6){3}else{0})"|Out-Null}
     Assert-Rejection {Send-Receipt $normal 'order 1 8 1'}

@@ -97,60 +97,84 @@ fn targets(px: &[u8], perimeter: &[[u16; 3]]) -> Vec<Point> {
     result
 }
 
-// Sample the full edge before dropping to an estimate. A short visible
-// corner can fall entirely between two widely spaced horizontal samples.
-fn projected(perimeter: &[[u16; 3]]) -> Vec<Point> {
-    let mut points = Vec::new();
-    for &[y, l, r] in perimeter {
-        if !(58..=422).contains(&y) {
-            continue;
-        }
-        for (x, dx) in [(i32::from(l), -1), (i32::from(r), 1)] {
-            let Some(x) = [36, 20]
-                .map(|d| x + dx * d)
-                .into_iter()
-                .find(|x| (196..=764).contains(x))
+// The standard sensor already checks red clearance and the outer half-plane.
+// Where a narrow or textured strip fails its floor test, fit the *visible*
+// isometric sides. A partial inner court or a bare screen corner is not a side.
+fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
+    let mut ranked = Vec::new();
+    for (column, sign) in [(1, -1i32), (2, 1)] {
+        for slope in [-1, 1] {
+            let depth = |r: &[u16; 3]| {
+                sign * 3 * (i32::from(r[column]) - 480) + slope * 4 * (i32::from(r[0]) - 240)
+            };
+            // Only admit support values seen along a run. One outlier cannot
+            // turn an inner building into an approach or erase the entire side.
+            let side: Vec<_> = rim.iter().filter(|r| depth(r) >= 680).collect();
+            let Some(support) = side
+                .iter()
+                .map(|r| depth(r))
+                .filter(|&d| side.iter().filter(|r| (depth(r) - d).abs() <= 19).count() >= 5)
+                .max()
             else {
                 continue;
             };
-            let p = [x as u16, y];
-            if points.iter().all(|&q| distance(q, p) > 24 * 24) {
-                points.push(p);
+            for r in side {
+                if (depth(r) - support).abs() > 36 {
+                    continue;
+                }
+                let y = usize::from(r[0]);
+                if !(60..=420).contains(&y) {
+                    continue;
+                }
+                for advance in [15, 21, 28, 36, 44] {
+                    let x = i32::from(r[column]) + sign * advance;
+                    if !(196..=764).contains(&x) || depth(r) + 3 * advance < support + 36 {
+                        continue;
+                    }
+                    // Veto shoulders that run into another visible section.
+                    if rim
+                        .iter()
+                        .any(|q| q[0].abs_diff(r[0]) <= 8 && sign * (x - i32::from(q[column])) < 6)
+                    {
+                        continue;
+                    }
+                    let x = x as usize;
+                    let mut smooth = 0;
+                    let mut middle = 0;
+                    for v in (y - 9..=y + 9).step_by(3) {
+                        for u in (x - 9..=x + 9).step_by(3) {
+                            let p = pixel(px, u, v);
+                            let delta = super::difference(p, pixel(px, u + 2, v))
+                                .max(super::difference(p, pixel(px, u, v + 2)));
+                            if delta < 83 {
+                                smooth += 1;
+                                if u.abs_diff(x) <= 3 && v.abs_diff(y) <= 3 {
+                                    middle += 1;
+                                }
+                            }
+                        }
+                    }
+                    if smooth >= 29 && middle >= 6 {
+                        ranked.push((3 * smooth + 4 * middle - advance, [x as u16, r[0]]));
+                    }
+                }
             }
         }
-        if points.len() >= 60 {
+    }
+    ranked.sort_unstable_by(|a, b| b.cmp(a));
+    let mut out = Vec::new();
+    for (_, p) in ranked {
+        if out.iter().all(|&q| distance(p, q) >= 20 * 20) {
+            out.push(p);
+        }
+        if out.len() == 64 {
             break;
         }
     }
-    points
+    out
 }
 
-// The first site is also the siege and support entry. Keep it even when
-// the only way to spread the opening is to add a projected shoulder.
-fn spread(row: &mut Vec<Point>, perimeter: &[[u16; 3]]) -> bool {
-    if row.len() >= 3 || row.is_empty() {
-        return false;
-    }
-    let before = row.len();
-    let center = row[0];
-    let candidates = projected(perimeter);
-    while row.len() < 3 {
-        let span = |q| row.iter().map(|&p| distance(p, q)).min().unwrap();
-        let best = candidates
-            .iter()
-            .copied()
-            .filter(|&p| distance(p, center) <= 108 * 108 && span(p) >= 16 * 16)
-            .max_by_key(|&p| span(p));
-        if let Some(p) = best {
-            row.push(p);
-        } else {
-            break;
-        }
-    }
-    row.len() > before
-}
-
-fn entry_points(sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> (u8, Vec<Point>) {
+fn entry_points(px: &[u8], sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> (u8, Vec<Point>) {
     let points: Vec<_> = sites
         .iter()
         .filter(|s| (195..=765).contains(&s[0]) && (58..=422).contains(&s[1]))
@@ -159,22 +183,8 @@ fn entry_points(sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> (u8, Vec<Po
     if !points.is_empty() {
         return (0, points);
     }
-    let mut points = projected(perimeter);
-    if !points.is_empty() {
-        return (1, points);
-    }
-    // Do not commit the entire wave to a single estimated map scale.
-    // Fan out across three depths in each corner, inside the play area.
-    for sx in [-1, 1] {
-        for sy in [-1, 1] {
-            for dx in [200, 240, 276] {
-                for dy in [120, 148, 176] {
-                    points.push(landing(480 + sx * dx, 240 + sy * dy));
-                }
-            }
-        }
-    }
-    (2, points)
+    let points = projected(px, perimeter);
+    (if points.is_empty() { 2 } else { 1 }, points)
 }
 
 fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Point>) {
@@ -202,6 +212,16 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
             break;
         }
     }
+    // Keep an alternate approach for the pocket check on an unspent stack.
+    if row.len() < 7 {
+        if let Some(&p) = points
+            .iter()
+            .filter(|p| !row.contains(p))
+            .max_by_key(|&&p| distance(p, center))
+        {
+            row.push(p);
+        }
+    }
     let mut aims = peaks.to_vec();
     aims.sort_unstable_by_key(|&q| distance(q, center));
     aims.truncate(5);
@@ -216,18 +236,102 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
     (row, aims)
 }
 
-pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> String {
+// A fixed-size set of color samples, retained only for this field. Do not
+// compare against the pre-zoom view. Do not return or store the samples.
+pub(super) struct Front {
+    row: Vec<Point>,
+    initial: Vec<[u8; 3]>,
+    previous: Option<Vec<[u8; 3]>>,
+}
+
+impl Front {
+    fn sample(px: &[u8]) -> Vec<[u8; 3]> {
+        (0..420)
+            .step_by(4)
+            .flat_map(|y| (0..960).step_by(4).map(move |x| pixel(px, x, y)))
+            .collect()
+    }
+
+    pub(super) fn observe(&mut self, seq: u64, index: usize, px: &[u8]) -> Option<String> {
+        let entry = *self.row.get(index)?;
+        let current = Self::sample(px);
+        let last = self.previous.as_ref().unwrap_or(&self.initial);
+        let mut candidates = Vec::new();
+        // Prefer live movement near the approach, including a flank, and
+        // downweight changes left behind by a wave that has already moved on.
+        for y in (84..=360).step_by(16) {
+            for x in (196..=764).step_by(16) {
+                let p = [x as u16, y as u16];
+                let d = distance(p, entry);
+                let mut changed = 0;
+                let mut fresh = 0;
+                for v in (y - 28..=y + 28).step_by(4) {
+                    for u in (x - 28..=x + 28).step_by(4) {
+                        let j = (v / 4) * 240 + u / 4;
+                        changed += i32::from(super::difference(current[j], self.initial[j]) >= 122);
+                        fresh += i32::from(super::difference(current[j], last[j]) >= 122);
+                    }
+                }
+                let activity = (changed + fresh * 3) * 1000 / 900;
+                let relevance = activity * 2 + 120 - (d / 450).min(360);
+                candidates.push((relevance, activity, p));
+            }
+        }
+        candidates.sort_unstable_by(|a, b| b.cmp(a));
+        let mut chosen = Vec::new();
+        let mut score = Vec::new();
+        for (_, activity, point) in candidates {
+            if chosen.iter().all(|&q| distance(q, point) >= 67 * 67) {
+                chosen.push(point);
+                score.push(activity);
+                if chosen.len() == 5 {
+                    break;
+                }
+            }
+        }
+        self.previous = Some(current);
+        Some(format!(
+            r#"{{"seq":{seq},"aim":{chosen:?},"activity":{score:?}}}"#
+        ))
+    }
+}
+
+pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (String, Front) {
     let start = Instant::now();
     let mut edge = [0; 16];
     let (sites, perimeter, _, _) = boundary::entries(px, &mut edge);
-    let (mut kind, points) = entry_points(&sites, &perimeter);
+    let (mut kind, points) = entry_points(px, &sites, &perimeter);
     let measured = kind == 0;
     let peaks = targets(px, &perimeter);
-    let (mut row, aim) = route(&points, &peaks, variant == 1);
-    if kind == 0 && spread(&mut row, &perimeter) {
-        kind = 1;
+    let (mut row, aim) = if points.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        route(&points, &peaks, variant == 1)
+    };
+    // A single measured point can sit on an unplayable strip of scenery.
+    // Keep it first. Offer a few alternatives only along supported sides.
+    if measured && row.len() < 3 {
+        let options = projected(px, &perimeter);
+        let before = row.len();
+        while row.len() < 5 {
+            let nearest = |p| row.iter().map(|&q| distance(p, q)).min().unwrap();
+            let Some(p) = options
+                .iter()
+                .copied()
+                .filter(|&p| nearest(p) > 18 * 18)
+                .max_by_key(|&p| nearest(p))
+            else {
+                break;
+            };
+            row.push(p);
+        }
+        if row.len() > before {
+            kind = 1;
+        }
     }
-    let (wide, cards) = slots(source.read_bar(px).as_ref(), stock);
+    let bar = source.read_bar(px);
+    let known = bar.as_ref().is_some_and(|r| r.rails.len() >= 7);
+    let (wide, cards) = slots(bar.as_ref(), stock);
     let mut selected = [0; 16];
     let mut possible = [0; 16];
     let mut target = [0; 16];
@@ -237,30 +341,84 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> String
     for p in points.iter().chain(&row) {
         put(&mut possible, p[0], p[1]);
     }
-    put(&mut selected, row[0][0], row[0][1]);
+    if let Some(&[x, y]) = row.first() {
+        put(&mut selected, x, y);
+    }
     let map: [[u32; 5]; 16] =
         std::array::from_fn(|i| [i as u32, edge[i], target[i], possible[i], selected[i]]);
     let us = start.elapsed().as_micros().max(1);
     let seq = source.seq;
-    format!(
-        r#"{{"seq":{seq},"wide":{wide},"measured":{measured},"cards":{cards:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"us":{us},"map":{map:?}}}"#
+    let result = format!(
+        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"us":{us},"map":{map:?}}}"#
+    );
+    (
+        result,
+        Front {
+            row,
+            initial: Front::sample(px),
+            previous: None,
+        },
     )
 }
 
 #[test]
-fn no_floor_can_use_a_visible_edge_or_mark_a_fully_estimated_front() {
-    let (kind, p) = entry_points(&[], &[[230, 268, 702]]);
-    assert_eq!((kind, p), (1, vec![[232, 230], [738, 230]]));
-    let (kind, p) = entry_points(&[], &[]);
-    assert_eq!(kind, 2);
-    for wide in [false, true] {
-        let (row, aim) = route(&p, &[], wide);
-        assert!(row.len() >= 2 && aim.len() == 5);
-        assert!(row
-            .iter()
-            .chain(&aim)
-            .all(|p| (195..=765).contains(&p[0]) && (58..=422).contains(&p[1])));
+fn follows_an_advancing_wave_without_rewriting_the_entry() {
+    let mut px = vec![0; 960 * 540 * 4];
+    let row = vec![[492, 216]];
+    let mut front = Front {
+        row,
+        initial: Front::sample(&px),
+        previous: None,
+    };
+    assert!(front.observe(0, 7, &px).is_none());
+    for x in [240, 640] {
+        for y in 180..264 {
+            px[(y * 960 + x) * 4..(y * 960 + x + 90) * 4].fill(200);
+        }
+        let status = front.observe(1, 0, &px).unwrap();
+        let best: usize = status
+            .split("[[")
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((x..=x + 90).contains(&best));
     }
+}
+
+#[test]
+fn retry_points_stay_beyond_a_supported_rim_and_avoid_textured_buildings() {
+    let mut px = vec![0u8; 960 * 540 * 4];
+    let rim: Vec<_> = (0..20u16)
+        .map(|i| [90 + 3 * i, 302 - 4 * i, 658 + 4 * i])
+        .collect();
+    let (kind, all) = entry_points(&px, &[], &rim);
+    assert_eq!(kind, 1);
+    assert!(all.len() >= 4);
+    for wide in [true, false] {
+        let (row, _) = route(&all, &[], wide);
+        assert!(row.iter().all(|p| all.contains(p)));
+        for [x, y] in row {
+            let q = rim.iter().find(|r| r[0] == y).unwrap();
+            assert!(x + 12 < q[1] || x > q[2] + 12);
+        }
+    }
+    for y in 55..200 {
+        for x in 150..350 {
+            let i = (y * 960 + x) * 4;
+            px[i..i + 3].fill(if x % 4 < 2 { 255 } else { 0 });
+        }
+    }
+    let right = projected(&px, &rim);
+    assert!(!right.is_empty() && right.iter().all(|p| p[0] > 480));
+    for r in [&rim[..4], &[], &[[230, 268, 702]][..]] {
+        assert_eq!(entry_points(&px, &[], r), (2, vec![]));
+    }
+    let good = [[211, 108, 243, 108, 98, 20]];
+    assert_eq!(entry_points(&px, &good, &rim), (0, vec![[211, 108]]));
 }
 
 #[test]
@@ -280,45 +438,6 @@ fn lost_dividers_do_not_shift_the_siege_or_swallow_the_last_spell() {
     assert_eq!(cells[7][0], 479);
     assert_eq!(cells[14][0], 909);
     assert_eq!(slots(None, 17).1.len(), 14);
-}
-
-#[test]
-fn narrow_corner_keeps_the_main_entry_and_marks_the_extra_points() {
-    let site = [205, 66];
-    let mut row = vec![site];
-    let edge = [
-        [40, 281, 671],
-        [60, 274, 693],
-        [80, 226, 727],
-        [99, 186, 814],
-    ];
-    assert!(spread(&mut row, &edge));
-    assert_eq!(row[0], site);
-    assert_eq!(row.len(), 3);
-    assert!(row[1..]
-        .iter()
-        .all(|&p| p[0] < 270 && distance(p, site) >= 16 * 16));
-    let before = row.clone();
-    assert!(!spread(&mut row, &edge));
-    assert_eq!(row, before);
-    assert!(!spread(&mut vec![site], &[[44, 146, 788]]));
-    assert_eq!(
-        entry_points(&[], &[[42, 155, 790], [68, 218, 807]]),
-        (1, vec![[198, 68]])
-    );
-}
-
-#[test]
-fn blind_line_does_not_depend_on_one_map_scale() {
-    let (_, points) = entry_points(&[], &[]);
-    let depth = |[x, y]: Point| (3 * x.abs_diff(480)) / 4 + y.abs_diff(240);
-    for broad in [false, true] {
-        let (row, _) = route(&points, &[], broad);
-        let mut offsets = row.iter().copied().map(depth).collect::<Vec<_>>();
-        offsets.sort_unstable();
-        assert!(offsets.len() >= 3 && offsets[0] >= 270);
-        assert!(offsets.last().unwrap() - offsets[0] >= 45);
-    }
 }
 
 #[test]

@@ -130,6 +130,9 @@ fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     #[cfg(windows)]
     if let [area, operation] = args.as_slice() {
+        if area == "vision" && operation == "sector-change" {
+            return vision::sectors::run();
+        }
         if area == "batch" && operation == "webp-png" {
             return batch::run();
         }

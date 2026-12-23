@@ -1,4 +1,5 @@
 pub(crate) mod clip;
+pub(crate) mod sectors;
 
 use crate::Result;
 use serde::{Deserialize, Serialize};
