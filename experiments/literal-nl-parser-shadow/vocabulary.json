@@ -1,0 +1,130 @@
+[
+  {
+    "scope": "universal",
+    "subject": "selection-preview",
+    "predicate": "authorizes-conversion",
+    "phase": "preview",
+    "record_id": "semantic-shelf-preview-01",
+    "field": "statement"
+  },
+  {
+    "scope": "universal",
+    "subject": "registered-alias",
+    "predicate": "grants-capability",
+    "phase": "discovery",
+    "record_id": "semantic-folder-discovery-01",
+    "field": "rationale"
+  },
+  {
+    "scope": "bridge",
+    "subject": "firefly-source",
+    "predicate": "incorporated",
+    "phase": "reviewed-design",
+    "record_id": "game-ai-vision-sources-01",
+    "field": "rationale"
+  },
+  {
+    "scope": "bridge",
+    "subject": "owned-notepad-readiness",
+    "predicate": "honors-scoped-cancellation",
+    "phase": "foreground-wait",
+    "record_id": "notepad-cancel-wait-01",
+    "field": "statement"
+  },
+  {
+    "scope": "mcp",
+    "subject": "developer-recovery",
+    "predicate": "validates-intended-branch",
+    "phase": "after-scope-fix",
+    "record_id": "scope-fix-01",
+    "field": "statement"
+  },
+  {
+    "scope": "bridge",
+    "subject": "personal-steam-account-sessions",
+    "predicate": "in-reflexcore-scope",
+    "phase": "routine-development",
+    "record_id": "cs16-account-protection-01",
+    "field": "statement"
+  },
+  {
+    "scope": "universal",
+    "subject": "oracle-label-clock",
+    "predicate": "duration",
+    "phase": "at-capture",
+    "record_id": "oracle-local-ocr-01",
+    "field": "rationale"
+  },
+  {
+    "scope": "universal",
+    "subject": "read-only-discovery-descriptor",
+    "predicate": "maximum-size",
+    "phase": "descriptor-admission",
+    "record_id": "discovery-utf8-01",
+    "field": "statement"
+  },
+  {
+    "scope": "bridge",
+    "subject": "v2-approach-pilot",
+    "predicate": "retained-attempt-count",
+    "phase": "pilot",
+    "record_id": "cs16-approach-acquisition-02",
+    "field": "statement"
+  },
+  {
+    "scope": "universal",
+    "subject": "sdk-v1",
+    "predicate": "validated-owned-saved-text-profile-count",
+    "phase": "validation-contract",
+    "record_id": "phase-f-declarative-sdk-01",
+    "field": "statement"
+  },
+  {
+    "scope": "universal",
+    "subject": "cognitive-routing-budget",
+    "predicate": "max-scoped-refresh-count",
+    "phase": "inspection",
+    "record_id": "cognitive-routing-01",
+    "field": "statement"
+  },
+  {
+    "scope": "bridge",
+    "subject": "new-source-stamps",
+    "predicate": "path-collation",
+    "phase": "new-stamp-contract",
+    "record_id": "provenance-collation-01",
+    "field": "statement"
+  },
+  {
+    "scope": "bridge",
+    "subject": "bridge-usage",
+    "predicate": "default-status-mode",
+    "phase": "updated-bridge-default",
+    "record_id": "bridge-usage-consent-01",
+    "field": "statement"
+  },
+  {
+    "scope": "universal",
+    "subject": "native-ollama",
+    "predicate": "transport",
+    "phase": "opt-in",
+    "record_id": "native-focused-transport-01",
+    "field": "statement"
+  },
+  {
+    "scope": "universal",
+    "subject": "world-state",
+    "predicate": "terminal-proposal-mode",
+    "phase": "pre-queue",
+    "record_id": "world-state-qualification-01",
+    "field": "statement"
+  },
+  {
+    "scope": "bridge",
+    "subject": "renderer-release-marker",
+    "predicate": "requires-entire-active-token-match",
+    "phase": "release-marker-validation",
+    "record_id": "companion-gesture-02",
+    "field": "statement"
+  }
+]
