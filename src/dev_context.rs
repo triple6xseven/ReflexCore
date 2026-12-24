@@ -350,6 +350,42 @@ fn parse_evidence_args<'a>(
     Ok((id, field, expected))
 }
 
+// Catalogue discovery is a distinct, bounded committed-record menu. The
+// continuation token is an exact record ID plus the expected HEAD; neither
+// a free-text query nor a private recovery session can enter this path.
+fn parse_catalogue_args<'a>(
+    session: &str,
+    rest: &'a [String],
+) -> Result<(&'a str, Option<&'a str>, Option<&'a str>)> {
+    if session != "auto" {
+        return Err("Catalogue retrieval requires the auto session".into());
+    }
+    let (prefix, after, expected_head) = match rest {
+        [prefix] => (prefix.as_str(), None, None),
+        [prefix, after, head] => (
+            prefix.as_str(),
+            Some(after.as_str()),
+            Some(head.as_str()),
+        ),
+        _ => return Err("Expected catalogue prefix and optional after-ID and expected HEAD pair".into()),
+    };
+    if prefix != "-" && !engineering_memory::valid_topic(prefix) {
+        return Err("Invalid catalogue topic prefix".into());
+    }
+    if after.is_some_and(|id| !engineering_memory::valid_topic(id)) {
+        return Err("Invalid catalogue after-ID".into());
+    }
+    if expected_head.is_some_and(|head| {
+        head.len() != 40
+            || !head
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) {
+        return Err("Invalid catalogue expected HEAD".into());
+    }
+    Ok((prefix, after, expected_head))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct EvidenceWorktree {
     root: PathBuf,
@@ -390,6 +426,49 @@ fn evidence_worktree() -> Result<EvidenceWorktree> {
         head,
         branch,
     })
+}
+
+// The injected observation/reader seam keeps the binding logic independently
+// testable without inspecting a user's real worktree or importing task state.
+fn catalogue_packet(
+    session: &str,
+    component: &str,
+    rest: &[String],
+    hook: bool,
+    mut observe: impl FnMut() -> Result<EvidenceWorktree>,
+    list: impl FnOnce(&str, &str, &str, Option<&str>) -> Result<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    if hook {
+        return Err("Catalogue retrieval is not a recovery hook operation".into());
+    }
+    if !matches!(component, "bridge" | "mcp" | "universal") {
+        return Err("Unknown component".into());
+    }
+    let (prefix, after, expected_head) = parse_catalogue_args(session, rest)?;
+    let before = observe()?;
+    // The address of a continuation is valid only for the exact expected
+    // committed revision. Fail before reading any catalogue on a mismatch.
+    if expected_head.is_some_and(|head| head != before.head.trim()) {
+        return Err("Catalogue expected HEAD does not match worktree".into());
+    }
+    let tree = format!(
+        "{:x}",
+        Sha256::digest(before.private.as_os_str().as_encoded_bytes())
+    );
+    let catalogue = list(before.head.trim(), component, prefix, after)?;
+    // The same HEAD alone is not enough: linked worktree private/common
+    // directories, canonical root and branch all remain part of the binding.
+    if observe()? != before {
+        return Err("Worktree changed during catalogue retrieval".into());
+    }
+    Ok(json!({
+        "schema": 1,
+        "tree": tree,
+        "scope": component,
+        "branch": before.branch.trim(),
+        "head": before.head.trim(),
+        "catalogue": catalogue,
+    }))
 }
 
 // Windows PowerShell 5.1 can decode native stdout with a legacy code page.
@@ -492,6 +571,18 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
             "{}",
             ascii_evidence_json(&json!({"schema":1,"tree":tree,"scope":component,"branch":before.branch.trim(),"head":before.head.trim(),"evidence":evidence}))
         );
+        return Ok(());
+    }
+    if action == "catalogue" {
+        let packet = catalogue_packet(
+            session,
+            component,
+            rest,
+            hook,
+            evidence_worktree,
+            engineering_memory::repository_knowledge::list_evidence_catalogue,
+        )?;
+        println!("{}", ascii_evidence_json(&packet));
         return Ok(());
     }
     if matches!(action.as_str(), "remember" | "recall" | "recall-history") {
@@ -1188,5 +1279,203 @@ mod evidence_tests {
         ] {
             assert!(parse_evidence_args("auto", &args(&["record-1", "statement", &sha])).is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod catalogue_tests {
+    use super::{ascii_evidence_json, catalogue_packet, parse_catalogue_args, EvidenceWorktree};
+    use sha2::{Digest, Sha256};
+    use std::{cell::Cell, path::PathBuf};
+
+    fn args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    fn worktree() -> EvidenceWorktree {
+        EvidenceWorktree {
+            root: PathBuf::from("fixture/root"),
+            private: PathBuf::from("fixture/private"),
+            common: PathBuf::from("fixture/common"),
+            head: "a".repeat(40) + "\n",
+            branch: "fixture-ветка\n".into(),
+        }
+    }
+
+    #[test]
+    fn exact_first_page_and_paired_continuation_arguments() {
+        let all = args(&["-"]);
+        assert_eq!(parse_catalogue_args("auto", &all).unwrap(), ("-", None, None));
+        let prefix = args(&["Topic-prefix_1"]);
+        assert_eq!(
+            parse_catalogue_args("auto", &prefix).unwrap(),
+            ("Topic-prefix_1", None, None)
+        );
+        let head = "0123456789abcdef0123456789abcdef01234567";
+        let next = args(&["Topic-prefix_1", "record-02_1", head]);
+        assert_eq!(
+            parse_catalogue_args("auto", &next).unwrap(),
+            ("Topic-prefix_1", Some("record-02_1"), Some(head))
+        );
+        let maximal = "x".repeat(64);
+        assert!(parse_catalogue_args("auto", &args(&[&maximal, &maximal, head])).is_ok());
+    }
+
+    #[test]
+    fn refuses_arity_session_noncanonical_head_and_invalid_prefix_or_cursor() {
+        for session in ["AUTO", "other", ""] {
+            assert!(parse_catalogue_args(session, &args(&["-"])).is_err());
+        }
+        let head = "a".repeat(40);
+        let invalid = "x".repeat(65);
+        for values in [
+            &[][..],
+            &["-", "record"][..],
+            &["-", "record", &head, "extra"][..],
+            &[""][..],
+            &["../topic"][..],
+            &["topic with spaces"][..],
+            &["topic.*"][..],
+            &["тема"][..],
+            &[invalid.as_str()][..],
+            &["-", "", &head][..],
+            &["-", "../record", &head][..],
+            &["-", &invalid, &head][..],
+        ] {
+            assert!(
+                parse_catalogue_args("auto", &args(values)).is_err(),
+                "{values:?}"
+            );
+        }
+        for invalid_head in [
+            "".to_owned(),
+            "a".repeat(39),
+            "a".repeat(41),
+            "A".repeat(40),
+            "g".repeat(40),
+            "HEAD".into(),
+            format!("{} ", "a".repeat(39)),
+        ] {
+            assert!(parse_catalogue_args("auto", &args(&["-", "record", &invalid_head])).is_err());
+        }
+    }
+
+    #[test]
+    fn invalid_or_hook_requests_never_observe_or_list() {
+        for (session, scope, rest, hook) in [
+            ("auto", "bridge", args(&["-"]), true),
+            ("other", "bridge", args(&["-"]), false),
+            ("auto", "unknown", args(&["-"]), false),
+            ("auto", "mcp", args(&["-", "unpaired"]), false),
+        ] {
+            let error = catalogue_packet(
+                session,
+                scope,
+                &rest,
+                hook,
+                || panic!("invalid request reached observation"),
+                |_, _, _, _| panic!("invalid request reached catalogue"),
+            );
+            assert!(error.is_err());
+        }
+    }
+
+    #[test]
+    fn continuation_head_mismatch_refused_before_catalogue_reader() {
+        let observed = Cell::new(0);
+        let expected = "b".repeat(40);
+        let error = catalogue_packet(
+            "auto",
+            "bridge",
+            &args(&["topic", "record", &expected]),
+            false,
+            || {
+                observed.set(observed.get() + 1);
+                Ok(worktree())
+            },
+            |_, _, _, _| panic!("mismatched HEAD reached catalogue reader"),
+        )
+        .unwrap_err();
+        assert_eq!(observed.get(), 1);
+        assert_eq!(error.to_string(), "Catalogue expected HEAD does not match worktree");
+    }
+
+    #[test]
+    fn checks_entire_worktree_identity_before_emitting_catalogue() {
+        for change in 0..5 {
+            let observed = Cell::new(0);
+            let listed = Cell::new(0);
+            let error = catalogue_packet(
+                "auto",
+                "universal",
+                &args(&["-"]),
+                false,
+                || {
+                    let count = observed.get();
+                    observed.set(count + 1);
+                    let mut identity = worktree();
+                    if count == 1 {
+                        match change {
+                            0 => identity.root.push("other"),
+                            1 => identity.private.push("other"),
+                            2 => identity.common.push("other"),
+                            3 => identity.head = "b".repeat(40) + "\n",
+                            4 => identity.branch = "other\n".into(),
+                            _ => unreachable!(),
+                        }
+                    }
+                    Ok(identity)
+                },
+                |head, scope, prefix, after| {
+                    listed.set(listed.get() + 1);
+                    assert_eq!(head, "a".repeat(40));
+                    assert_eq!((scope, prefix, after), ("universal", "-", None));
+                    Ok(serde_json::json!({"catalogue_blob":"a".repeat(40),
+                                          "prefix":"-","records":[],"next_after":null}))
+                },
+            )
+            .unwrap_err();
+            assert_eq!(observed.get(), 2);
+            assert_eq!(listed.get(), 1);
+            assert_eq!(error.to_string(), "Worktree changed during catalogue retrieval");
+        }
+    }
+
+    #[test]
+    fn exact_outer_packet_uses_bound_revision_and_ascii_json() {
+        let identity = worktree();
+        let tree = format!("{:x}", Sha256::digest(identity.private.as_os_str().as_encoded_bytes()));
+        let reads = Cell::new(0);
+        let expected_head = identity.head.trim();
+        let catalogue = serde_json::json!({
+            "catalogue_blob":"c".repeat(40),
+            "prefix":"Topic-prefix",
+            "records":[],
+            "next_after":null
+        });
+        let packet = catalogue_packet(
+            "auto",
+            "mcp",
+            &args(&["Topic-prefix", "record-1", expected_head]),
+            false,
+            || {
+                reads.set(reads.get() + 1);
+                Ok(worktree())
+            },
+            |head, scope, prefix, after| {
+                assert_eq!(head, expected_head);
+                assert_eq!((scope, prefix, after), ("mcp", "Topic-prefix", Some("record-1")));
+                Ok(catalogue.clone())
+            },
+        )
+        .unwrap();
+        assert_eq!(reads.get(), 2);
+        assert_eq!(packet, serde_json::json!({
+            "schema":1,"tree":tree,"scope":"mcp",
+            "branch":identity.branch.trim(),"head":expected_head,"catalogue":catalogue,
+        }));
+        let wire = ascii_evidence_json(&packet);
+        assert!(wire.is_ascii());
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&wire).unwrap(), packet);
     }
 }

@@ -676,6 +676,96 @@ fn verify_evidence_admission(catalog: &Catalog, directory: &Directory, shard: &s
     Ok(())
 }
 
+const EVIDENCE_CATALOGUE_PAGE_SIZE: usize = 8;
+
+// A deterministic discovery page contains literal identity and hashes only.
+// This is an immutable committed-catalogue inventory, not evidence status,
+// search ranking, a task checkpoint, or authorization to perform an action.
+pub(in super::super) fn list_evidence_catalogue(
+    head: &str,
+    component: &str,
+    prefix: &str,
+    after: Option<&str>,
+) -> Result<Value> {
+    list_evidence_catalogue_at(&EvidenceGit { directory: None }, head, component, prefix, after)
+}
+
+fn list_evidence_catalogue_at(
+    source: &EvidenceGit<'_>,
+    head: &str,
+    component: &str,
+    prefix: &str,
+    after: Option<&str>,
+) -> Result<Value> {
+    if !oid(head)
+        || !evidence_component(component)
+        || (prefix != "-" && !super::valid_topic(prefix))
+        || after.is_some_and(|id| !super::valid_topic(id))
+    {
+        return Err("Invalid knowledge catalogue discovery request".into());
+    }
+    if source.read(&["cat-file", "-t", head])? != b"commit\n" {
+        return Err("Knowledge source revision is not a commit".into());
+    }
+    let Some((catalogue_blob, bytes)) = source.blob(head, CATALOG)? else {
+        if after.is_some() {
+            return Err("Invalid knowledge catalogue continuation".into());
+        }
+        return Ok(json!({"catalogue_blob":null,"prefix":prefix,"records":[],"next_after":null}));
+    };
+    let header: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "Invalid committed knowledge header")?;
+    let mut records: Vec<Record> = match header["schema"].as_u64() {
+        Some(1) => evidence_catalog(&bytes)?.records,
+        Some(2) => {
+            let directory = evidence_directory(&bytes)?;
+            let shards: std::collections::BTreeSet<_> = directory.routes.iter()
+                .filter(|route| route.component == component)
+                .map(|route| route.shard.as_str())
+                .collect();
+            // Validate every admitted shard in the selected component, even
+            // if none of its topics match this prefix. A shared shard must
+            // match all explicit admissions before any selected row is used.
+            // Never open a shard admitted exclusively to another component.
+            let mut selected = Vec::new();
+            for shard in shards {
+                let file = format!("docs/knowledge/{shard}.json");
+                let (_, bytes) = source.blob(head, &file)?
+                    .ok_or("Missing admitted knowledge shard")?;
+                let catalog = evidence_catalog(&bytes)?;
+                verify_evidence_admission(&catalog, &directory, shard)?;
+                selected.extend(catalog.records.into_iter().filter(|record| record.component == component));
+            }
+            selected
+        }
+        _ => return Err("Invalid committed knowledge schema".into()),
+    };
+    records.retain(|record| record.component == component
+        && (prefix == "-" || record.topic.starts_with(prefix)));
+    records.sort_unstable_by(|a, b| (&a.topic, &a.id).cmp(&(&b.topic, &b.id)));
+    // IDs are unique in the validated scope. The cursor is an explicit ID
+    // within this filtered order, never a topic, index, or search alias. A
+    // continuation after the final row is invalid rather than an empty page.
+    let start = if let Some(id) = after {
+        records.iter().position(|record| record.id == id)
+            .map(|index| index + 1)
+            .filter(|index| *index < records.len())
+            .ok_or("Invalid knowledge catalogue continuation")?
+    } else {
+        0
+    };
+    let end = (start + EVIDENCE_CATALOGUE_PAGE_SIZE).min(records.len());
+    let page = records[start..end].iter().map(|record| json!({
+        "record_id":record.id,
+        "topic":record.topic,
+        "kind":record.kind,
+        "statement_sha256":format!("{:x}", Sha256::digest(record.statement.as_bytes())),
+        "rationale_sha256":format!("{:x}", Sha256::digest(record.rationale.as_bytes())),
+    })).collect::<Vec<_>>();
+    let next_after = if end < records.len() { Some(records[end - 1].id.as_str()) } else { None };
+    Ok(json!({"catalogue_blob":catalogue_blob,"prefix":prefix,"records":page,"next_after":next_after}))
+}
+
 pub(in super::super) fn lookup_evidence(
     head: &str,
     component: &str,
@@ -878,6 +968,10 @@ mod evidence_tests {
             self.commit()
         }
 
+        fn list(&self, head: &str, scope: &str, prefix: &str, after: Option<&str>) -> Result<Value> {
+            list_evidence_catalogue_at(&EvidenceGit { directory: Some(&self.dir) }, head, scope, prefix, after)
+        }
+
         fn lookup(&self, head: &str, scope: &str, id: &str, field: &str,
                   hash: Option<&str>) -> Result<Option<Value>> {
             lookup_evidence_at(&EvidenceGit { directory: Some(&self.dir) }, head, scope, id, field, hash)
@@ -893,6 +987,172 @@ mod evidence_tests {
     fn route(scope: &str, topic: &str, ids: &[&str]) -> Value {
         json!({"component":scope,"topic":topic,"shard":"unit",
                "keys":["exact phrase","topic-only"],"record_ids":ids})
+    }
+
+    fn page_ids(page: &Value) -> Vec<&str> {
+        page["records"].as_array().unwrap().iter()
+            .map(|record| record["record_id"].as_str().unwrap()).collect()
+    }
+
+    fn route_in(scope: &str, topic: &str, shard: &str, ids: &[&str]) -> Value {
+        let mut value = route(scope, topic, ids);
+        value["shard"] = json!(shard);
+        value
+    }
+
+    #[test]
+    fn discovery_legacy_pages_sort_topic_then_id_and_hash_literal_fields() {
+        let f = Fixture::new();
+        let text = "Literal \u{0442}\u{0435}\u{0441}\u{0442} \u{1f4a1}";
+        let mut records = (0..17).rev().map(|i| {
+            let topic = if i % 2 == 0 { "topic-a" } else { "topic-b" };
+            f.record(&format!("id-{i:02}"), topic, "bridge", text)
+        }).collect::<Vec<_>>();
+        records.push(f.record("capital", "Topic-a", "bridge", "Case-sensitive topic"));
+        records.push(f.record("foreign", "topic-a", "mcp", "Foreign assertion"));
+        let head = f.legacy(records);
+        let first = f.list(&head,"bridge","topic-",None).unwrap();
+        assert_eq!(first["catalogue_blob"], f.git(&["rev-parse",&format!("{head}:{CATALOG}")]));
+        assert_eq!(first["prefix"], "topic-");
+        assert_eq!(page_ids(&first), ["id-00","id-02","id-04","id-06","id-08","id-10","id-12","id-14"]);
+        assert_eq!(first["next_after"], "id-14");
+        assert_eq!(first["records"][0], json!({"record_id":"id-00","topic":"topic-a","kind":"decision",
+            "statement_sha256":format!("{:x}", Sha256::digest(text.as_bytes())),
+            "rationale_sha256":format!("{:x}", Sha256::digest(b"An independent rationale."))}));
+        assert_eq!(first.as_object().unwrap().len(),4);
+        assert!(!first.to_string().contains(text));
+        let second = f.list(&head,"bridge","topic-",Some("id-14")).unwrap();
+        assert_eq!(page_ids(&second), ["id-16","id-01","id-03","id-05","id-07","id-09","id-11","id-13"]);
+        assert_eq!(second["next_after"],"id-13");
+        let final_page = f.list(&head,"bridge","topic-",Some("id-13")).unwrap();
+        assert_eq!(page_ids(&final_page),["id-15"]);
+        assert_eq!(final_page["next_after"],Value::Null);
+        // Exactly eight remaining is terminal, not a cursor to an empty page.
+        let eight = f.list(&head,"bridge","topic-",Some("id-16")).unwrap();
+        assert_eq!(page_ids(&eight),["id-01","id-03","id-05","id-07","id-09","id-11","id-13","id-15"]);
+        assert_eq!(eight["next_after"],Value::Null);
+        for invalid in ["id-15","capital","foreign","missing","topic-a","ID-14"] {
+            assert!(f.list(&head,"bridge","topic-",Some(invalid)).is_err(),"{invalid}");
+        }
+        assert_eq!(page_ids(&f.list(&head,"bridge","Topic-",None).unwrap()),["capital"]);
+        assert_eq!(page_ids(&f.list(&head,"bridge","-",None).unwrap())[0],"capital");
+        assert_eq!(page_ids(&f.list(&head,"mcp","-",None).unwrap()),["foreign"]);
+        let empty = f.list(&head,"bridge","TOPIC-",None).unwrap();
+        assert!(page_ids(&empty).is_empty());
+        assert_eq!(empty["catalogue_blob"],first["catalogue_blob"]);
+        assert_eq!(empty["next_after"],Value::Null);
+    }
+
+    #[test]
+    fn discovery_schema2_validates_shared_shards_but_does_not_read_other_scope_only_shards() {
+        let f = Fixture::new();
+        let routes = vec![route_in("bridge","topic-b","shared",&["b"]),
+                          route_in("mcp","topic-c","shared",&["foreign"]),
+                          route_in("bridge","topic-a","second",&["a"]),
+                          route_in("universal","topic-u","missing-other",&["unread"] )];
+        f.json(CATALOG,&json!({"schema":2,"routes":routes}));
+        f.json("docs/knowledge/shared.json",&json!({"schema":1,"records":[
+            f.record("b","topic-b","bridge","Second"),f.record("foreign","topic-c","mcp","Foreign")]}));
+        f.json("docs/knowledge/second.json",&json!({"schema":1,"records":[f.record("a","topic-a","bridge","First")]}));
+        let head = f.commit();
+        let page = f.list(&head,"bridge","-",None).unwrap();
+        assert_eq!(page_ids(&page),["a","b"]);
+        assert_eq!(page["next_after"],Value::Null);
+        assert_eq!(page_ids(&f.list(&head,"bridge","topic-b",None).unwrap()),["b"]);
+        assert_eq!(page_ids(&f.list(&head,"mcp","-",None).unwrap()),["foreign"]);
+        // The missing foreign-only shard is invisible to bridge/MCP, but a
+        // request for its admitted component must refuse, even with no prefix match.
+        assert!(f.list(&head,"universal","not-matching",None).is_err());
+    }
+
+    #[test]
+    fn discovery_rejects_bad_admission_in_any_selected_shard_even_outside_prefix() {
+        for scenario in 0..4 {
+            let f = Fixture::new();
+            let routes = vec![route_in("bridge","topic-a","good",&["good"]),
+                              route_in("bridge","topic-z","other",if scenario == 3 { &[][..] } else { &["z"][..] })];
+            f.json(CATALOG,&json!({"schema":2,"routes":routes}));
+            f.json("docs/knowledge/good.json",&json!({"schema":1,"records":[f.record("good","topic-a","bridge","Good")]}));
+            let bad_records = match scenario {
+                0 => vec![], // missing admitted record
+                1 => vec![f.record("z","topic-z","bridge","Valid"), f.record("x","topic-z","mcp","Unadmitted foreign")],
+                2 => vec![f.record("z","different-topic","bridge","Foreign topic")],
+                _ => vec![f.record("hidden","topic-z","bridge","Hidden in zero-ID route")],
+            };
+            f.json("docs/knowledge/other.json",&json!({"schema":1,"records":bad_records}));
+            let head = f.commit();
+            assert!(f.list(&head,"bridge","topic-a",None).is_err(),"scenario {scenario}");
+        }
+    }
+
+    #[test]
+    fn discovery_rejects_duplicate_ids_and_invalid_full_legacy_catalogue() {
+        let f = Fixture::new();
+        let good = f.record("a","topic-a","bridge","Good");
+        let duplicate = f.record("a","topic-b","bridge","Duplicate");
+        let head = f.legacy(vec![good.clone(),duplicate]);
+        assert!(f.list(&head,"bridge","topic-a",None).is_err());
+        let mut bad = f.record("foreign","topic-z","mcp","Foreign malformed record");
+        bad["reference"] = json!("../invalid");
+        let head = f.legacy(vec![good,bad]);
+        assert!(f.list(&head,"bridge","topic-a",None).is_err());
+        f.json(CATALOG,&json!({"schema":2,"routes":[route_in("bridge","topic-a","s1",&["a"]),
+                 route_in("bridge","topic-b","s2",&["a"])]}));
+        let head = f.commit();
+        assert!(f.list(&head,"bridge","topic-a",None).is_err());
+        let routes = (0..5).map(|i| route_in("bridge",&format!("topic-{i}"),&format!("shard-{i}"),&[])).collect::<Vec<_>>();
+        f.json(CATALOG,&json!({"schema":2,"routes":routes}));
+        let head = f.commit();
+        assert!(f.list(&head,"bridge","topic-a",None).is_err());
+    }
+
+    #[test]
+    fn discovery_missing_catalogue_and_invalid_request_are_fail_closed() {
+        let git = EvidenceGit { directory: Some(Path::new("nonexistent-catalogue-discovery-repo")) };
+        let head = "a".repeat(40);
+        for (revision,scope,prefix,after) in [("HEAD","bridge","-",None),(&head,"unknown","-",None),
+                (&head,"bridge","",None),(&head,"bridge","../topic",None),(&head,"bridge","a b",None),
+                (&head,"bridge","-",Some("")),(&head,"bridge","-",Some("topic/path"))] {
+            let error = list_evidence_catalogue_at(&git,revision,scope,prefix,after).unwrap_err();
+            assert_eq!(error.to_string(),"Invalid knowledge catalogue discovery request");
+        }
+        let f = Fixture::new();
+        assert_eq!(f.list(&f.origin,"bridge","-",None).unwrap(), json!({
+            "catalogue_blob":null,"prefix":"-","records":[],"next_after":null}));
+        assert!(f.list(&f.origin,"bridge","-",Some("missing")).is_err());
+        f.write(CATALOG,&vec![b'x';MAX_EVIDENCE_BLOB+1]);
+        let head = f.commit();
+        assert!(f.list(&head,"bridge","-",None).is_err());
+        let link = f.git(&["hash-object","-w","docs/proof.md"]);
+        f.git(&["update-index","--add","--cacheinfo",&format!("120000,{link},{CATALOG}")]);
+        f.git(&["commit","-qm","nonregular catalogue fixture"]);
+        let head = f.git(&["rev-parse","HEAD"]);
+        assert!(f.list(&head,"bridge","-",None).is_err());
+    }
+
+    #[test]
+    fn discovery_ignores_dirty_staged_index_cache_and_replacement_refs() {
+        let f = Fixture::new();
+        let original = f.routed(vec![route("bridge","topic-a",&["a"])],
+            vec![f.record("a","topic-a","bridge","Original committed literal")]);
+        let expected = f.list(&original,"bridge","-",None).unwrap();
+        let cache = f.dir.join(".git/reflex-knowledge-index-v1.sqlite");
+        assert!(!cache.exists());
+        fs::write(&cache,b"poisoned mutable search cache").unwrap();
+        f.write(CATALOG,b"staged uncommitted malformed directory");
+        f.git(&["add",CATALOG]);
+        f.write("docs/knowledge/unit.json",b"dirty uncommitted malformed shard");
+        let index = f.dir.join(".git/index");
+        let index_before = fs::read(&index).unwrap();
+        assert_eq!(f.list(&original,"bridge","-",None).unwrap(),expected);
+        assert_eq!(fs::read(&index).unwrap(),index_before);
+        assert_eq!(fs::read(&cache).unwrap(),b"poisoned mutable search cache");
+        let replacement = f.routed(vec![route("bridge","topic-a",&["a"])],
+            vec![f.record("a","topic-a","bridge","Replacement literal")]);
+        f.git(&["replace",&original,&replacement]);
+        assert_ne!(f.list(&replacement,"bridge","-",None).unwrap(),expected);
+        assert_eq!(f.list(&original,"bridge","-",None).unwrap(),expected);
+        assert_eq!(fs::read(cache).unwrap(),b"poisoned mutable search cache");
     }
 
     #[test]
