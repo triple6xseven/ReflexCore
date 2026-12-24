@@ -14,6 +14,94 @@ fn from_value(value: &Value) -> Result<BTreeMap<String, Resolved>> {
     parse(&serde_json::to_vec(value)?)
 }
 
+// The public JSON Schema is a file-shape projection, not permission to
+// execute. Pin its representable native constants to the actual catalog
+// and effect profiles. Dependencies, trust and live admission still need
+// the runtime validator. Keep this in the separate test source so adding
+// a check does not change the hashed admission implementation inputs.
+#[test]
+fn public_sdk_schema_tracks_native_registry_and_effect_profiles() {
+    let schema: Value = serde_json::from_str(include_str!("../../../docs/skill-sdk.schema.json"))
+        .unwrap();
+    let defs = &schema["$defs"];
+    assert_eq!(schema["properties"]["schema"]["const"], SCHEMA);
+    assert_eq!(schema["properties"]["packages"]["maxItems"], MAX_PACKAGES);
+    assert_eq!(defs["package"]["properties"]["runtime_contract"]["const"], ABI);
+    assert_eq!(
+        defs["package"]["properties"]["dependencies"]["maxItems"],
+        MAX_DIRECT_DEPENDENCIES
+    );
+    let (skill, binding) = current_binding().unwrap();
+    let catalog = skill.catalog_entry();
+    let fields = &defs["skill"]["properties"];
+    assert_eq!(
+        fields["operation"]["const"],
+        json!({"id": catalog["id"], "version": catalog["version"]})
+    );
+    assert_eq!(fields["inputs"]["const"], catalog["inputs"]);
+    assert_eq!(fields["capabilities"]["const"], catalog["requires"]);
+    assert_eq!(
+        fields["verifier"]["const"],
+        json!({"id": catalog["verifier"], "version": saved_text::VERIFIER_VERSION})
+    );
+    let bound = serde_json::to_value(binding).unwrap();
+    assert_eq!(
+        fields["binding"]["const"],
+        json!({
+            "adapter": bound["adapter"],
+            "adapter_version": bound["adapter_version"],
+            "contract_version": bound["contract_version"],
+            "backend": bound["backend"],
+        })
+    );
+    assert_eq!(
+        fields["restrictions"]["properties"]["max_artifact_bytes"]["const"],
+        catalog["max_bytes"]
+    );
+
+    let declared_profiles = fields["expected_effect"]["enum"].as_array().unwrap();
+    let declared_outputs = fields["outputs"]["enum"].as_array().unwrap();
+    let declared_trials = fields["restrictions"]["properties"]["trials_per_run"]["enum"]
+        .as_array().unwrap();
+    assert_eq!((declared_profiles.len(), declared_outputs.len(), declared_trials.len()), (2, 2, 2));
+    for (profile, branch) in [
+        (Profile::VerifiedMatch, "then"),
+        (Profile::VerifiedMatchWithNegativeControl, "else"),
+    ] {
+        let condition = serde_json::to_value(profile).unwrap();
+        let outputs = json!(profile.outputs());
+        let trials = json!(profile.trials());
+        assert!(declared_profiles.contains(&condition));
+        assert!(declared_outputs.contains(&outputs));
+        assert!(declared_trials.contains(&trials));
+        let rule = &defs["skill"][branch]["properties"];
+        assert_eq!(rule["outputs"]["const"], outputs);
+        assert_eq!(rule["restrictions"]["properties"]["trials_per_run"]["const"], trials);
+    }
+    assert_eq!(
+        defs["skill"]["if"]["properties"]["expected_effect"]["const"],
+        serde_json::to_value(Profile::VerifiedMatch).unwrap()
+    );
+
+    let id_limit = defs["identity"]["maxLength"].as_u64().unwrap() as usize;
+    assert!((3..=128).contains(&id_limit));
+    assert!(identity(&format!("a.{}", "b".repeat(id_limit - 2))));
+    assert!(!identity(&format!("a.{}", "b".repeat(id_limit - 1))));
+    assert_eq!(defs["version"]["minimum"], 1);
+    assert_eq!(defs["version"]["maximum"], u32::MAX);
+
+    // The existing validates_both_profiles_and_pins_transitive_dependencies
+    // test independently checks the parser and graph on these same examples.
+    let examples = fixture();
+    for package in examples["packages"].as_array().unwrap() {
+        let declared = &package["skill"];
+        assert_eq!(declared["preconditions"], fields["preconditions"]["const"]);
+        for key in ["owned_fixture_only", "nonactivating"] {
+            assert_eq!(declared["restrictions"][key], fields["restrictions"]["properties"][key]["const"]);
+        }
+    }
+}
+
 #[test]
 fn catalog_status_keeps_revocation_distinct_from_runtime_compatibility() {
     for recorded in [State::Admitted, State::Rejected, State::Revoked] {
