@@ -22,6 +22,11 @@
 /tasks/*
 !/tasks/Test-IntegrationBranches.ps1
 !/tasks/Test-SetupRequest.ps1
+!/tasks/Test-SetupSafety.ps1
+!/tasks/SetupProcessGuardFixture.cs
+!/tasks/SetupProcessWmiFixture.cs
+!/tasks/SetupRecoveryDataFixture.cs
+!/tasks/SetupBridgeRecoveryFixture.cs
 !/tasks/Test-GitHubAttention.mjs
 !/tasks/Test-GitHubAttentionHistory.mjs
 !/tasks/Test-GitHubAttentionNext.mjs

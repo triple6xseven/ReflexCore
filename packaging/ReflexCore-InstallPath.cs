@@ -83,6 +83,168 @@ internal static class InstallPath
         Directory.Delete(path, true);
     }
 
+    // Windows argv rules: whitespace delimits only outside double quotes;
+    // runs of backslashes before a quote either escape it or halve the slashes.
+    // Keep an incomplete tail for conservative handling of a known launcher.
+    static List<string> WindowsArguments(string command, out bool complete)
+    {
+        var args = new List<string>();
+        complete = true;
+        if (command.Length > 32767 || command.IndexOf('\0') >= 0)
+        {
+            complete = false;
+            return args;
+        }
+        int i = 0;
+        while (i < command.Length)
+        {
+            while (i < command.Length && (command[i] == ' ' || command[i] == '\t')) i++;
+            if (i == command.Length) break;
+            var value = new StringBuilder();
+            bool quoted = false;
+            while (i < command.Length)
+            {
+                if (!quoted && (command[i] == ' ' || command[i] == '\t')) break;
+                int slashes = 0;
+                while (i < command.Length && command[i] == '\\') { slashes++; i++; }
+                if (i < command.Length && command[i] == '"')
+                {
+                    value.Append('\\', slashes / 2);
+                    if (slashes % 2 != 0) { value.Append('"'); i++; }
+                    else
+                    {
+                        i++;
+                        if (quoted && i < command.Length && command[i] == '"') { value.Append('"'); i++; }
+                        else quoted = !quoted;
+                    }
+                }
+                else
+                {
+                    value.Append('\\', slashes);
+                    if (i == command.Length || (!quoted && (command[i] == ' ' || command[i] == '\t'))) break;
+                    value.Append(command[i++]);
+                }
+            }
+            if (quoted) complete = false;
+            args.Add(value.ToString());
+        }
+        return args;
+    }
+
+    static string OptionName(string argument, out string inline)
+    {
+        int separator = argument.IndexOf(':');
+        inline = separator < 0 ? null : argument.Substring(separator + 1);
+        return separator < 0 ? argument : argument.Substring(0, separator);
+    }
+
+    static bool OptionPrefix(string option, string name)
+    {
+        return option.Length > 1 && name.StartsWith(option, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Compare fully-qualified Windows drive paths lexically. Relative, device,
+    // provider and otherwise ambiguous paths cannot exclude this installation.
+    static bool TryDirectoryPath(string path, out string full)
+    {
+        full = null;
+        if (String.IsNullOrEmpty(path) || path.Length < 3 ||
+            !(path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') ||
+            path[1] != ':' || (path[2] != '\\' && path[2] != '/')) return false;
+        var parts = new List<string>();
+        foreach (string part in path.Substring(3).Split('\\', '/'))
+        {
+            if (part.Length == 0 || part == ".") continue;
+            if (part == "..")
+            {
+                if (parts.Count == 0) return false;
+                parts.RemoveAt(parts.Count - 1);
+                continue;
+            }
+            if (part.EndsWith(".", StringComparison.Ordinal) || part.EndsWith(" ", StringComparison.Ordinal) ||
+                part.Any(c => c < 32 || "<>:\"|?*".IndexOf(c) >= 0)) return false;
+            parts.Add(part);
+        }
+        full = path.Substring(0, 2) + "\\" + String.Join("\\", parts);
+        full = full.TrimEnd('\\');
+        return true;
+    }
+
+    // Pure process predicate: do not query or signal any process here.
+    internal static bool UsesInstallation(string root, string processName, string executablePath, string commandLine)
+    {
+        executablePath = executablePath ?? "";
+        commandLine = commandLine ?? "";
+        if (Inside(root, executablePath) || commandLine.IndexOf(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) >= 0)
+            return true;
+        if (!String.Equals(processName, "powershell.exe", StringComparison.OrdinalIgnoreCase)) return false;
+        bool complete;
+        var args = WindowsArguments(commandLine, out complete);
+        for (int i = 1; i < args.Count; i++)
+        {
+            string value, option = OptionName(args[i], out value);
+            // Never interpret script text after a PowerShell command or encoded
+            // command as host options.
+            if (OptionPrefix(option, "-Command") || OptionPrefix(option, "-EncodedCommand") ||
+                String.Equals(option, "-ec", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!OptionPrefix(option, "-File")) continue;
+            if (String.IsNullOrEmpty(value))
+            {
+                if (++i == args.Count) return false;
+                value = args[i];
+            }
+            string script = value.Substring(value.LastIndexOfAny(new[] {'\\', '/'}) + 1);
+            if (!String.Equals(script, "ReflexCore-Mcp.ps1", StringComparison.OrdinalIgnoreCase)) return false;
+            // A recognized external launcher can select the exact installation
+            // without a trailing slash. Reject ambiguous explicit bindings.
+            if (!complete) return true;
+            string directory, scriptPath;
+            if (!TryDirectoryPath(root, out directory) ||
+                !TryDirectoryPath(value, out scriptPath) || Inside(directory, scriptPath)) return true;
+            bool named = false;
+            string positional = null;
+            for (i++; i < args.Count; i++)
+            {
+                // The script has exactly two parameters: the DeveloperTools
+                // switch and RuntimeRoot, which can also be supplied positionally.
+                // Recognize their unambiguous prefixes, including inline values.
+                option = OptionName(args[i], out value);
+                if (option.StartsWith("--", StringComparison.Ordinal) && option.Length > 2)
+                    option = option.Substring(1);
+                if (OptionPrefix(option, "-DeveloperTools")) continue;
+                if (!OptionPrefix(option, "-RuntimeRoot"))
+                {
+                    if (option.Length > 1 && option.StartsWith("-", StringComparison.Ordinal))
+                    {
+                        // An unrelated named script argument is not the runtime
+                        // parameter (nor is its associated value positional).
+                        if (String.IsNullOrEmpty(value) && i + 1 < args.Count &&
+                            !args[i + 1].StartsWith("-", StringComparison.Ordinal)) i++;
+                    }
+                    else if (positional == null) positional = args[i];
+                    continue;
+                }
+                named = true;
+                if (String.IsNullOrEmpty(value))
+                {
+                    if (++i == args.Count) return true;
+                    value = args[i];
+                }
+                string runtime;
+                if (!TryDirectoryPath(value, out runtime) ||
+                    String.Equals(directory, runtime, StringComparison.OrdinalIgnoreCase) || Inside(directory, runtime)) return true;
+            }
+            if (!named && positional != null)
+            {
+                string runtime;
+                if (!TryDirectoryPath(positional, out runtime) ||
+                    String.Equals(directory, runtime, StringComparison.OrdinalIgnoreCase) || Inside(directory, runtime)) return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
     internal static void RequireClosed(string root)
     {
         using (var query = new ManagementObjectSearcher(
@@ -92,9 +254,8 @@ internal static class InstallPath
             foreach (ManagementObject process in results)
             using (process)
             {
-                string exe = Convert.ToString(process["ExecutablePath"]);
-                string command = Convert.ToString(process["CommandLine"]);
-                if (Inside(root, exe) || command.IndexOf(root + "\\", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (UsesInstallation(root, Convert.ToString(process["Name"]),
+                    Convert.ToString(process["ExecutablePath"]), Convert.ToString(process["CommandLine"])))
                     throw new IOException("Exit ReflexCore Studio, the tray, and its workers before changing this installation.");
             }
         }
