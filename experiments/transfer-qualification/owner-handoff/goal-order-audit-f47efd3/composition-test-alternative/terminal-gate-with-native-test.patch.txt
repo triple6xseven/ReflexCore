@@ -1,0 +1,72 @@
+--- a/src/skill_registry/composition.rs
++++ b/src/skill_registry/composition.rs
+@@ -444,7 +444,19 @@
+     receipt.published_outputs = plan.published.get();
+     receipt.elapsed_us = at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+     result?;
+-    binding.verify_winforms(run, expected)?;
++    complete_owned_receipt(&plan, receipt, || {
++        binding.verify_winforms(run, expected)?;
++        Ok(())
++    })
++}
++
++fn complete_owned_receipt(
++    plan: &Plan,
++    receipt: &mut OwnedCopyReceipt,
++    verify_source: impl FnOnce() -> Result<()>,
++) -> Result<()> {
++    verify_source()?;
++    plan.boundary(Boundary::Terminal, plan.graph().len() - 1)?;
+     receipt.verified = true;
+     receipt.completed_steps = plan.graph().len() as u8;
+     Ok(())
+@@ -1034,6 +1046,48 @@
+     }
+ 
+     #[test]
++    fn owned_receipt_terminal_gate_preserves_publication_without_verified_success() {
++        for stop in [false, true] {
++            let (root, output, mut plan) = output_fixture();
++            plan.started = std::time::UNIX_EPOCH;
++            let (stage, id) = plan.create(2, "verified").unwrap();
++            plan.publish_checked(3, &output, stage, id, "verified", || Ok(()))
++                .unwrap();
++            let mut receipt = OwnedCopyReceipt {
++                published_outputs: plan.published.get(),
++                ..OwnedCopyReceipt::default()
++            };
++            let result = complete_owned_receipt(&plan, &mut receipt, || {
++                // Simulate cancellation arriving during the final, separately
++                // checked source readback. Use this test's Stop marker, never
++                // the shared working directory's marker.
++                if stop {
++                    std::fs::write(&plan.stop_path, b"stop")?;
++                }
++                Ok(())
++            });
++            assert_eq!(receipt.published_outputs, 1);
++            assert_eq!(std::fs::read(&output).unwrap(), b"verified");
++            if stop {
++                assert!(matches!(
++                    result.unwrap_err().downcast_ref::<task_integrity::Fault>(),
++                    Some(task_integrity::Fault::Cancelled)
++                ));
++                assert!(!receipt.verified);
++                assert_eq!(receipt.completed_steps, 0);
++                std::fs::remove_file(&plan.stop_path).unwrap();
++            } else {
++                assert!(result.is_ok());
++                assert!(receipt.verified);
++                assert_eq!(receipt.completed_steps, 4);
++            }
++            drop(plan);
++            std::fs::remove_file(output).unwrap();
++            std::fs::remove_dir(root).unwrap();
++        }
++    }
++
++    #[test]
+     fn incomplete_preparation_cannot_publish() {
+         let (root, output, mut plan) = output_fixture();
+         let marker = root.join("attempt.spent");
