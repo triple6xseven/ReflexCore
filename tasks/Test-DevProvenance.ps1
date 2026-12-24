@@ -85,11 +85,13 @@ try{
     $mcpSource=Join-Path $launcher 'tools/ReflexCore-Mcp.cs'
     $queueSource=Join-Path $launcher 'tools/ReflexCore-Queue.cs'
     $labSource=Join-Path $launcher 'tools/ReflexCore-McpLab.cs'
+    $observationSource=Join-Path $launcher 'tools/ReflexCore-OracleObservationProtocol.cs'
     $namespace='ReflexOwned_'+[guid]::NewGuid().ToString('N')
     $oldCode="namespace $namespace { public static class LoadedMcp { public static string Revision() { return `"old`"; } } }"
     Put $mcpSource $oldCode
     Put $queueSource "namespace $namespace { public static class LoadedQueue {} }"
     Put $labSource "namespace $namespace { public static class LoadedLab {} }"
+    Put $observationSource "namespace $namespace { public static class LoadedObservation {} }"
     . (Join-Path $PSScriptRoot '../tools/ReflexCore-DevGuard.ps1')
     if($ReproduceBaseline){
         $loaded=Add-Type -Path $mcpSource -PassThru
@@ -180,13 +182,13 @@ try{
         . ([scriptblock]::Create($defs[0].Extent.Text))
     }
     $sourceDirectory=Split-Path $mcpSource -Parent
-    $names=@('ReflexCore-Queue.cs','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs')
+    $names=@('ReflexCore-Queue.cs','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-OracleObservationProtocol.cs')
     $startupHash=(Get-FileHash -LiteralPath $mcpSource).Hash.ToLowerInvariant()
     $identity=($names | ForEach-Object {"${_}:$((Get-FileHash -LiteralPath (Join-Path $sourceDirectory $_)).Hash.ToLowerInvariant())"}) -join "`n"
     $expected=Get-DevHash $identity
     $pin=Open-ReflexMcpSources $sourceDirectory
     try{
-        Check ($pin.paths.Count -eq 3 -and $pin.streams.Count -eq 3 -and $pin.hashes.Count -eq 3) 'Incomplete source snapshot'
+        Check ($pin.paths.Count -eq $names.Count -and $pin.streams.Count -eq $names.Count -and $pin.hashes.Count -eq $names.Count) 'Incomplete source snapshot'
         Check ($pin.source_set -ceq $expected -and $pin.hashes['ReflexCore-Mcp.cs'] -ceq $startupHash) 'Incorrect source-set digest'
         # Windows FileShare.Read must deny a concurrent writer until Add-Type
         # has compiled. Report the actual portable .NET observation separately.
@@ -247,6 +249,10 @@ try{
     Put $queueSource ($queueCode+' // changed dependency')
     Expect-StaleSource $sourceDirectory $expected 'Queue dependency changed while MCP bytes unchanged'
     Put $queueSource $queueCode
+    $codec=[IO.File]::ReadAllText($observationSource)
+    Put $observationSource ($codec+' // changed dependency')
+    Expect-StaleSource $sourceDirectory $expected 'Observation codec changed while MCP bytes unchanged'
+    Put $observationSource $codec
     $labCode=[IO.File]::ReadAllText($labSource)
     Put $labSource ($labCode+' // changed dependency')
     Expect-StaleSource $sourceDirectory $expected 'Lab dependency changed while MCP bytes unchanged'

@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Use Windows PowerShell for the .NET Framework bridge.' }
 $tools = Join-Path $PSScriptRoot '..\tools'
-Add-Type -Path @((Join-Path $tools 'ReflexCore-Queue.cs'), (Join-Path $tools 'ReflexCore-Mcp.cs'), (Join-Path $tools 'ReflexCore-McpLab.cs')) -ReferencedAssemblies 'System.Core.dll','System.Web.Extensions.dll'
+Add-Type -Path @((Join-Path $tools 'ReflexCore-Queue.cs'), (Join-Path $tools 'ReflexCore-Mcp.cs'), (Join-Path $tools 'ReflexCore-McpLab.cs'), (Join-Path $tools 'ReflexCore-OracleObservationProtocol.cs')) -ReferencedAssemblies 'System.Core.dll','System.Web.Extensions.dll'
 $bridge = [ReflexCore.Bridge.McpServer]
 $flags = [Reflection.BindingFlags]'Static,NonPublic'
 $decode = $bridge.GetMethod('ProbeReceipt', $flags)

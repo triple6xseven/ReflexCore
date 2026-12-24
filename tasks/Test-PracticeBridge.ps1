@@ -66,7 +66,7 @@ function Connect-FixtureClient([switch]$Standard) {
     $null = Send-Method initialize @{protocolVersion='2025-06-18'}
     $client.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
     $tools = (Send-Method 'tools/list' @{}).tools
-    foreach ($name in 'submit_practice','get_control_state','press_control','get_shared_controls','press_shared_button') {
+    foreach ($name in 'submit_practice','get_control_state','press_control','get_shared_controls','press_shared_button','get_window_observation') {
         if ($Standard) {
             if ($tools.name -ccontains $name) { throw "Unexpected developer tool: $name" }
         } elseif ($tools.name -cnotcontains $name) { throw "Missing developer tool: $name" }
@@ -166,6 +166,7 @@ try {
     try {
         $client=$null
         Connect-FixtureClient -Standard
+        $null=Send-PracticeTool get_window_observation @{ticket=('a'*32)} -Reject
         $null = Send-PracticeTool get_control_state @{} -Reject
         $null = Send-PracticeTool press_control @{ticket=$probeTicket;button='probe'} -Reject
         $null = Send-PracticeTool get_shared_controls @{} -Reject
@@ -189,10 +190,20 @@ try {
     Assert-ProbeReceipt (Press-Probe $probeTicket) $probeTicket 'done'
     Assert-Equal (Read-Probe).state 'stale'
     Assert-Equal (Send-InertCommand probe-count) 1
+    $connection=(Send-PracticeTool get_connection_evidence @{}).packet.connection_instance
+    $frameTicket=Send-InertCommand ("frame-arm "+$connection)
+    if ($frameTicket -cnotmatch '^[a-f0-9]{32}$') { throw 'No frame fixture ticket' }
+    $null=Send-PracticeTool get_window_observation @{} -Reject
+    $null=Send-PracticeTool get_window_observation @{ticket=$frameTicket;client=$connection} -Reject
+    $null=Send-PracticeTool get_window_observation @{ticket='A'*32} -Reject
+    $null=Send-PracticeTool get_window_observation @{ticket=$connection} -Reject
+    Assert-Equal (Send-PracticeTool get_window_observation @{ticket=$probeTicket}).packet.status 'unavailable'
     $savedClient=$client
     try {
         $client=$null
         Connect-FixtureClient
+        Assert-Equal (Send-PracticeTool get_window_observation @{ticket=$frameTicket}).packet.status 'unavailable'
+        Assert-Equal (Send-InertCommand frame-count) 0
         Assert-Equal (Read-Probe).state 'busy'
         Assert-Equal (Read-Probe @{ticket=$probeTicket}).state 'busy'
         Assert-Equal (Press-Probe $probeTicket).state 'busy'
@@ -200,6 +211,23 @@ try {
         Assert-Equal (Send-PracticeTool get_shared_controls @{}).packet.state 'busy'
         Assert-Equal (Send-PracticeTool press_shared_button @{ticket=$reply.next;button='reload_game'}).packet.state 'busy'
     } finally {Close-FixtureProcess $client; $client=$savedClient}
+    $frame=(Send-PracticeTool get_window_observation @{ticket=$frameTicket}).packet
+    Assert-Equal $frame.status 'fresh_displayed'
+    Assert-Equal $frame.schema 'reflexcore.oracle.observation.v1'
+    Assert-Equal $frame.execution_authority $false
+    Assert-Equal $frame.width 960
+    Assert-Equal $frame.height 540
+    Assert-Equal $frame.sequence 17
+    Assert-Equal $frame.generation 2
+    Assert-Equal $frame.freshness_limit_ms 650
+    $encoded=$frame | ConvertTo-Json -Compress
+    if ($frame.age_ms -lt 8 -or $frame.age_ms -gt 650 -or $encoded.Contains($connection) -or
+        $encoded.Contains($frameTicket) -or @($frame.psobject.Properties).Count -ne 10) { throw 'Frame projection mismatch' }
+    $repeat=(Send-PracticeTool get_window_observation @{ticket=$frameTicket}).packet
+    Assert-Equal $repeat.status 'unavailable'
+    Assert-Equal @($repeat.psobject.Properties).Count 3
+    Assert-Equal (Send-InertCommand frame-count) 1
+    "PASS: one Oracle metadata read ($([Text.Encoding]::UTF8.GetByteCount($encoded)) bytes). Foreign client, foreign ticket and replay refused."
     $running=(Send-PracticeTool press_shared_button @{button='scan_only';ticket=$reply.next;wait_seconds='0'}).packet
     Assert-Equal $running.state 'running'
     Assert-Equal (Send-PracticeTool get_shared_controls @{ticket=$reply.next}).packet.state 'running'

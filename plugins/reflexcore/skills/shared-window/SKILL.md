@@ -1,6 +1,6 @@
 ---
 name: shared-window
-description: Use ReflexCore Studio for an authorized local test, an idle game reload or a shared Windows button. Includes Reload game, Anyone there and перезагрузи игру.
+description: Use for an explicitly authorized local idle reload or an existing Studio shared-button session, including Reload game, Anyone there and перезагрузи игру. For a new desktop task or Oracle metadata use reflex-desktop.
 ---
 
 Use the connected `reflexcore` developer tools for a user-requested action only. The first client to list shared buttons reserves the session. Never call it to check connectivity or during general discovery. Let Studio perform recognition and verification locally. Respect the user's choice of window, permissions and duration.

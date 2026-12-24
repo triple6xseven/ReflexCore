@@ -112,6 +112,61 @@ internal sealed class OperationalLog
     internal long Dropped { get; private set; }
     internal LogEntry[] Snapshot() => retained.ToArray();
 
+    // Only the latest 32 entries after the opt-in watermark are needed by
+    // the passive activity reader. Keep the existing queue/record/full
+    // snapshot paths; bound the temporary tail to the public event limit.
+    internal LogEntry[] SnapshotRecentAfter(long after)
+    {
+        const int limit = 32;
+        // Versions increase once per admitted event; when the retained
+        // range is positive and non-wrapping, a current watermark cannot
+        // match any entry. Otherwise keep the exact predicate below.
+        if (retained.Count == 0 || (Version >= retained.Count && after >= Version))
+            return Array.Empty<LogEntry>();
+        // For a large queue and only a handful of newly eligible events,
+        // the framework's bulk queue copy was faster than walking all
+        // entries. Use its exact suffix in this narrow, monotone case.
+        if (retained.Count >= 128 && Version >= retained.Count && after >= Version - 4)
+        {
+            int recentCount = (int)(Version - after);
+            var snapshot = retained.ToArray();
+            int start = snapshot.Length - recentCount;
+            bool eligible = true;
+            // Do not infer consent from counter arithmetic: a failed Record
+            // could leave a skipped ID. Check each actual suffix entry.
+            for (int i = start; i < snapshot.Length; i++)
+                if (snapshot[i].Id <= after) { eligible = false; break; }
+            if (eligible)
+            {
+                var recent = new LogEntry[recentCount];
+                Array.Copy(snapshot, start, recent, 0, recentCount);
+                return recent;
+            }
+        }
+        LogEntry[] tail = null;
+        int next = 0, count = 0;
+        foreach (var entry in retained)
+        {
+            if (entry.Id <= after) continue;
+            tail ??= new LogEntry[Math.Min(limit, retained.Count)];
+            tail[next++] = entry;
+            if (next == tail.Length) next = 0;
+            if (count < tail.Length) count++;
+        }
+        if (tail == null) return Array.Empty<LogEntry>();
+        if (count < tail.Length)
+        {
+            Array.Resize(ref tail, count);
+            return tail;
+        }
+        if (next == 0) return tail;
+        // Restore chronological order if the bounded tail wrapped.
+        var entries = new LogEntry[count];
+        Array.Copy(tail, next, entries, 0, count - next);
+        Array.Copy(tail, 0, entries, count - next, next);
+        return entries;
+    }
+
     // Producers provide typed events. Raw worker text, commands, exception
     // messages, and user values are never accepted by this sink.
     internal void Record(OperationalEvent evt, Guid? session = null, long? durationMs = null)

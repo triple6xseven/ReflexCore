@@ -344,7 +344,7 @@ static class McpSubmissionFixture
     {
         Setup(p);string t=Path.Combine(p,"tools"),settings=Path.Combine(p,"data","settings");
         Directory.CreateDirectory(t);Directory.CreateDirectory(settings);
-        foreach(string f in new[]{"ReflexCore-Mcp.ps1","ReflexCore-Mcp.cs","ReflexCore-Queue.cs","ReflexCore-McpLab.cs"})
+        foreach(string f in new[]{"ReflexCore-Mcp.ps1","ReflexCore-Mcp.cs","ReflexCore-Queue.cs","ReflexCore-McpLab.cs","ReflexCore-OracleObservationProtocol.cs"})
             File.Copy(Path.Combine(tools,f),Path.Combine(t,f));
         File.WriteAllText(Path.Combine(settings,"mcp.enabled"),"on");
         File.WriteAllText(Path.Combine(settings,"mcp-projects.json"),Json.Serialize(new Dictionary<string,string>{{"fixture",p}}));
