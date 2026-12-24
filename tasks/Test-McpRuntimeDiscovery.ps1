@@ -62,8 +62,8 @@ function Prove-Discovery([string]$RuntimeRoot,[bool]$Compatible,[string]$Project
         Require ($hello.serverInfo.name -ceq 'reflexcore') 'MCP identity missing'
         Invoke-Method 'notifications/initialized' @{} -Notification
         $catalog=(Invoke-Method 'tools/list' @{}).tools
-        Require ($catalog.Count -eq $(if($Compatible){11}else{10})) 'Wrong regular tool count'
-        foreach($name in 'list_skills','list_projects','submit_handoff_check','submit_saved_handoff','get_task_result','cancel_task'){
+        Require ($catalog.Count -eq $(if($Compatible){12}else{11})) 'Wrong regular tool count'
+        foreach($name in 'list_skills','list_projects','submit_handoff_check','submit_saved_handoff','get_task_result','cancel_task','get_connection_evidence'){
             Require ($catalog.name -ccontains $name) "Lost existing runtime tool: $name"
         }
         Require (($catalog.name -ccontains 'submit_composition') -eq $Compatible) 'MCP discovery disagrees with runtime compatibility'
@@ -95,6 +95,11 @@ function Prove-Discovery([string]$RuntimeRoot,[bool]$Compatible,[string]$Project
                 $plan[0].adapters -ccontains 'winforms-background' -and $plan[0].steps.Count -eq $shape.steps -and
                 $plan[0].outputs -eq $shape.outputs) 'Synthetic plan discoverability changed'
         }
+        $identity=(Invoke-Tool get_connection_evidence @{}).structuredContent.packet
+        Require ($identity.schema -ceq 'reflexcore.connection.evidence.v1' -and $identity.runtime_composition -ceq $expected -and
+            $identity.connection_instance -cmatch '^(?!0{32}$)[0-9a-f]{32}$' -and $identity.mcp_source_state -ceq 'matching_loaded_source' -and
+            $identity.runtime_revision -ceq 'unknown' -and $identity.runtime_revision_state -ceq 'unknown' -and !$identity.developer_tools) 'Wrong connection evidence for the actual launcher'
+        Require ((Invoke-Tool get_connection_evidence @{}).structuredContent.packet.connection_instance -ceq $identity.connection_instance) 'Connection identity changed within one process'
         $projects=Invoke-Tool list_projects @{}
         Require (!$projects.isError -and $projects.structuredContent.projects.Count -eq 1 -and
             $projects.structuredContent.projects[0].project -ceq $Project -and

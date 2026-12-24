@@ -242,4 +242,10 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
 $runtimeCheck=[Func[string]]{
     & (Join-Path $root 'tools/Measure-DevBuild.ps1') -Action Check -Worktree $RuntimeRoot
 }
-[ReflexCore.Bridge.McpServer]::Run($RuntimeRoot,$check,$DeveloperTools.IsPresent,$reader,$separateRuntime,$runtimeCheck)
+# Both tool catalogues can request a bounded comparison of the launcher's
+# startup C# sources. The runtime root is not the launcher source directory.
+# Supplying a delegate does not sample until the server explicitly calls it.
+$sourceState=[Func[string]]{
+    return (Get-ReflexMcpSourceState $mcpSourceDirectory $mcpLoadedSourceSet)
+}
+[ReflexCore.Bridge.McpServer]::Run($RuntimeRoot,$check,$DeveloperTools.IsPresent,$reader,$separateRuntime,$runtimeCheck,$sourceState)

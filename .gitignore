@@ -140,6 +140,10 @@
 !/tasks/Test-McpSubmissionReplay.ps1
 !/tasks/CombinedMcpEvidenceFixture.cs
 !/tasks/Test-CombinedMcpEvidence.ps1
+!/tasks/PresetReadinessFixture.cs
+!/tasks/Test-McpPresetReadiness.ps1
+!/tasks/ConnectionEvidenceFixture.cs
+!/tasks/Test-McpConnectionEvidence.ps1
 !/tasks/Test-FileIntelligence.py
 !/tasks/Test-FileIntelligence-Live.py
 !/tasks/Test-ReflexBatch.py
