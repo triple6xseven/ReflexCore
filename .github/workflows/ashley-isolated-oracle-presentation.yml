@@ -1,0 +1,68 @@
+name: Ashley isolated Oracle presentation witness
+on:
+  push:
+    branches:
+      - ashley/qualify-oracle-presentation-20261224-1449
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 3
+      - name: Confirm exact source and fixture
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          $base='4c4759a50bac17a66f6dd79e4cfe92a64055e792'
+          git merge-base --is-ancestor $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong baseline ancestry' }
+          $expected=@{
+            'ui/OracleFieldReview.cs'='8a15b3ec65c1e48c4a8cf55efd59ab89a2e23246'
+            'ui/OracleFocus.cs'='914532ebff5d023a5c1af314cdebd8c7f66cc6d3'
+            'ui/OracleText.cs'='a6682502a1978549dce881148502ddda4f9f743c'
+            'tasks/Test-AshleyOracleFieldReview.ps1'='d28d5d1e09d41bee7379ced039907997c3089baa'
+          }
+          foreach($path in $expected.Keys) {
+            if ((git hash-object $path) -ne $expected[$path]) { throw "Wrong candidate or fixture: $path" }
+          }
+      - name: Actual baseline component preconditions
+        shell: pwsh
+        run: |
+          $base='4c4759a50bac17a66f6dd79e4cfe92a64055e792'
+          git checkout $base -- ui/OracleFieldReview.cs ui/OracleFocus.cs ui/OracleText.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot obtain baseline source' }
+          $expected=@{
+            'ui/OracleFieldReview.cs'='38c54e28defe36472ad508acd949f087520aa57c'
+            'ui/OracleFocus.cs'='f6e53632a2a37bf8e3e0d5820ae373c6c46bd4f3'
+            'ui/OracleText.cs'='351afdc012cff2bf15717f4908d6aab76f418e9d'
+          }
+          foreach($path in $expected.Keys) {
+            if ((git hash-object $path) -ne $expected[$path]) { throw "Wrong baseline: $path" }
+          }
+          dotnet build ui/ReflexCore.Studio.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
+          & powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyOracleFieldReview.ps1 -Assembly ui/bin/Release/net48/ReflexCore.Studio.dll -BaselinePresentation
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline component proof failed' }
+      - name: Actual corrected presentation witness and existing review controls
+        shell: pwsh
+        run: |
+          git checkout HEAD -- ui/OracleFieldReview.cs ui/OracleFocus.cs ui/OracleText.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot restore candidate source' }
+          $expected=@{
+            'ui/OracleFieldReview.cs'='8a15b3ec65c1e48c4a8cf55efd59ab89a2e23246'
+            'ui/OracleFocus.cs'='914532ebff5d023a5c1af314cdebd8c7f66cc6d3'
+            'ui/OracleText.cs'='a6682502a1978549dce881148502ddda4f9f743c'
+            'tasks/Test-AshleyOracleFieldReview.ps1'='d28d5d1e09d41bee7379ced039907997c3089baa'
+          }
+          foreach($path in $expected.Keys) {
+            if ((git hash-object $path) -ne $expected[$path]) { throw "Wrong candidate or fixture: $path" }
+          }
+          dotnet build ui/ReflexCore.Studio.csproj -c Release --nologo -t:Rebuild
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed' }
+          & powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyOracleFieldReview.ps1 -Assembly ui/bin/Release/net48/ReflexCore.Studio.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate fixture failed' }
+          if (git diff --name-only HEAD) { throw 'Candidate tracked source changed during qualification' }
