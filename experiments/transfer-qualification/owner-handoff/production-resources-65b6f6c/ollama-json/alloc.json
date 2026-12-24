@@ -1,0 +1,57 @@
+{
+  "eight_models": {
+    "allocation": {
+      "calls_after": 118,
+      "calls_before": 305,
+      "requested_bytes_after": 13440,
+      "requested_bytes_before": 23388
+    },
+    "bytes": 3415,
+    "kind": "catalog",
+    "same_result": true
+  },
+  "large_catalog": {
+    "allocation": {
+      "calls_after": 569,
+      "calls_before": 1933,
+      "requested_bytes_after": 66429,
+      "requested_bytes_before": 151990
+    },
+    "bytes": 21345,
+    "kind": "catalog",
+    "same_result": true
+  },
+  "large_request": {
+    "allocation": {
+      "calls_after": 3,
+      "calls_before": 26,
+      "requested_bytes_after": 655,
+      "requested_bytes_before": 7011
+    },
+    "bytes": 3809,
+    "kind": "request",
+    "same_result": true
+  },
+  "one_model": {
+    "allocation": {
+      "calls_after": 19,
+      "calls_before": 45,
+      "requested_bytes_after": 2383,
+      "requested_bytes_before": 4197
+    },
+    "bytes": 468,
+    "kind": "catalog",
+    "same_result": true
+  },
+  "small_request": {
+    "allocation": {
+      "calls_after": 3,
+      "calls_before": 26,
+      "requested_bytes_after": 655,
+      "requested_bytes_before": 3511
+    },
+    "bytes": 309,
+    "kind": "request",
+    "same_result": true
+  }
+}

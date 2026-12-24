@@ -1,0 +1,40 @@
+# Study 34 — Owned SQLite proof-bundle ordering
+
+This is a research-only benign document recovery fixture. It asks whether ordering complementary read-only proofs can reduce resource use under a finite budget while retaining verified completion. It does not use a game, a user database, the production runtime, an externally authorized action, or live timing data.
+
+## Reproduce
+
+```sh
+python3 study.py --out data
+python3 audit.py > data/summary.json
+python3 -m unittest -v test_study.py
+```
+
+All dependencies are Python standard library. The 200 independent IDs are seeds `0x34D220261224+0..199`. Offsets 0–79 train, 80–119 calibrate and 120–199 evaluate; both budgets of one ID stay in the same partition. Every seed creates an actual SQLite file with an immutable owned goal, two independently granted candidate bundles, historical observations, logical costs, source rows, terminal receipts and a destination. Its bytes are cloned exclusively into **18 fresh physical databases** (2 budgets × 9 fixed plan alternatives). Each arm independently reads and, when permitted, exclusively creates at most one destination row. Every initial arm image is SHA-256 checked against the seed snapshot. Arm order alternates; no output, observation, attempt or resource use crosses arms. Temporary files are removed from the owned fixture directory; receipts contain generated opaque identities and digests only.
+
+The corpus comprises 400 seed/budget rows and 3,600 paired plan results. All completed flags are independently obtained from fresh physical readback, not from insertion status, predicted value, or the branch planner. `cases.jsonl` is the specified learner-facing interface. **Do not feed `receipts.jsonl`, IDs, a generated fault type, another arm's result, or the output as predecision features.** The raw receipt is for verification and reproduction only.
+
+## Approved proofs and result semantics
+
+* A/C reads a current typed source row and matches exact document ID, owner, generation, declared kind (bytes), and expected content digest. B/D separately reads a terminal completion receipt with the same exact document ID, owner, generation, expected digest and terminal status. Reads SELECT within the same branch transaction. Each bundle is a separate approved alternative; observed truths of A and D, or C and B, cannot be combined. Shared goal identity does not imply shared proof authority.
+* Predecision metadata contains two per-bundle permissions, a settled hint and declared costs. A settled hint means **verify an existing destination only**; it is deliberately not equivalent to completion. The `none` plan also obtains terminal verification but asks no proof question. A bundle starts only if explicitly granted and the sum of its two declared question costs fits the remaining budget. The first F or U returns from the bundle; the other authorized bundle may then start only if its full pair fits. Questions are never retried. Missing/source mismatch/stale/wrong content are F; ambiguous, NULL and actual SQLite authorizer-denied reads are U, not false successful observations.
+* Both T proofs admit an exclusive INSERT of the actually observed A/C source bytes, after checking the goal identity, generation and selected grant again. No upsert, stale repair, tried-again output or cross-bundle splice. When an unexpected destination conflict rejects the insert, the branch stops without attempting a second write. Tests independently reread every non-destination table before/after crafted branches.
+* After the transaction ends, a distinct read-only connection reads every output row against the original independent physical expected goal bytes. Completing a branch's observation or insertion does not ensure the terminal witness is available. If this verifier's own SQLite authorizer denies the read, `verified=false, completed=null` remains unknown; declared charges and attempted questions remain known. A known missing/wrong output is `verified=true, completed=false`. A preexisting exact output can be independently verified by the no-probe plans. Thus `verified` is witness availability, **not success**. A corrupted settled hint or an existing wrong destination is a verified failure, not authorization to overwrite.
+* Logical cost is the sum of positive integer declared question units, charged for every attempted read including a denied/unsuccessful read. Common predecision metadata, snapshot setup, the bounded destination insertion and independent terminal verification are not charged by this deliberately narrow question-budget objective. Measured disk, CPU, memory, or latency are **not** represented by these units.
+
+## Observable features and hidden family
+
+For each of AB and CD in order: age of the actual stored predecision observation tick (0–20) /20; prior reliability across eight stored historical reviews, T count divided by known [T/F] count (zero sentinel if all unavailable); prior uncertainty U count /8; known workload row count /24. Four features per bundle, all [0,1]. These are read from the initial database metadata/history/workload before any of the four current proof queries. The two declared permissions, settled hint and four positive integer costs in 1..3 are independently observable. No future failure, source or receipt contents inform the feature vector.
+
+The generator injects a new synthetic structured failure family. Each bundle has a concealed quality drawn from .25/.48/.72/.92; historical reviews are noisy and may be unknown. Current row and receipt hazards share a latent quality and occasional shared stale event, but depend asymmetrically on age vs workload. An independent low-rate global outage denies proofs in both bundles. Individual invalidated facts are stale, missing, wrong owner, wrong bytes/status, duplicate or NULL. An independently seeded terminal-denial event affects the verifier, not the proof; settled hints may be invalid and a small fraction of unsettled destination slots are occupied by conflicting bytes. This design creates useful but non-deterministic predecision proxies. The original source rows, receipts, output rows and metadata are actual SQLite data; external time/quality/failure distributions are generated, not recorded from games/apps. Training and evaluation IDs share this declared synthetic family. Publishing an improvement only establishes behavior under this fixture distribution; it does not demonstrate general transfer or a real agent's action quality.
+
+## Verification and limits
+
+`audit.py` independently reconstructs permissible prefixes, exact costs, selected proof bundle, destination byte identity and terminal outcome from the raw fixture receipt across all 3,600 arms. Corpus SHA-256 values reproduced twice on Python 3.12.16/SQLite 3.55.0:
+
+- `cases.jsonl`: `f119e407902d738d10d86b2cef8592e508d91a2e7cde256aa6ffd1a2842de6de`
+- `receipts.jsonl`: `6e2edc8af35a9350ae3dc1e799f3560f9ce578d4ad7aeb1b89b8aeaccd9e3bee`
+
+SQLite image hashes and deterministic byte receipts may depend on SQLite build; no raw binary DBs are necessary. There are 3,384 verified arms and 216 unknown terminal arms (12 IDs × 2 budgets × 9 plans); 1,290 verified completed arms. Eval has 74 known out of 80 distinct IDs for each budget. At least one plan completed in 35/74 at budget 4 and 42/74 at budget 7. These are **hindsight attainability**, not accuracy of a selected policy, and 9 alternative arms per ID are not 9 independent cases.
+
+The ten tests also exercise a minimal off-corpus proof-splice counterexample: A and D are valid but B and C missing; no arm produces an output even with budget 7, because no approved pair is complete. Other tests cover full-pair cost admission, disallowed bundle, unknown fallback, stale/duplicate/null/wrong owner or content, uncertain terminal witness, stale settled hint, unexpected occupied destination, same-source replay, and invariant non-output tables. All fixtures are local and benign, without integration into or assumptions about a game or external service.

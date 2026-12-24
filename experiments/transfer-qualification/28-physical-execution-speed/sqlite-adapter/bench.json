@@ -1,0 +1,86 @@
+{
+  "after": {
+    "n": 1536,
+    "p50_us": 5246.177,
+    "p95_us": 11832.896
+  },
+  "before": {
+    "n": 1536,
+    "p50_us": 5814.3715,
+    "p95_us": 12426.969
+  },
+  "cases": 256,
+  "fresh": 192,
+  "instrumented_paired_orders": 256,
+  "parity_sha256": "61dff5a7df087254656688bc6b85f36d7e2e3ef7a143065fdb9f8c0b0887b179",
+  "physical_paired_orders": 1536,
+  "physical_runs_timed": 3072,
+  "prior_fixtures": 256,
+  "proc_io_after": {
+    "cancelled_write_bytes": 0,
+    "rchar": 23445321,
+    "read_bytes": 0,
+    "syscr": 12405,
+    "syscw": 7836,
+    "wchar": 14990568,
+    "write_bytes": 21774336
+  },
+  "proc_io_before": {
+    "cancelled_write_bytes": 0,
+    "rchar": 49716379,
+    "read_bytes": 0,
+    "syscr": 20970,
+    "syscw": 7836,
+    "wchar": 14990568,
+    "write_bytes": 21782528
+  },
+  "receipt_audit_equal": 1792,
+  "retention": 64,
+  "sql_after": {
+    "adapter_reader_BEGIN": 2445,
+    "adapter_reader_COMMIT": 2445,
+    "adapter_reader_SELECT": 7335,
+    "adapter_reader_opens": 240,
+    "adapter_reader_statements": 12225,
+    "witness_reader_BEGIN": 752,
+    "witness_reader_SELECT": 4576,
+    "witness_reader_opens": 752,
+    "witness_reader_statements": 5328,
+    "writer_BEGIN": 886,
+    "writer_COMMIT": 886,
+    "writer_CREATE": 768,
+    "writer_INSERT": 4096,
+    "writer_PRAGMA": 256,
+    "writer_SELECT": 2146,
+    "writer_UPDATE": 630,
+    "writer_opens": 256,
+    "writer_statements": 9668
+  },
+  "sql_before": {
+    "adapter_reader_BEGIN": 2445,
+    "adapter_reader_COMMIT": 2445,
+    "adapter_reader_SELECT": 7335,
+    "adapter_reader_opens": 2445,
+    "adapter_reader_statements": 12225,
+    "witness_reader_BEGIN": 752,
+    "witness_reader_SELECT": 4576,
+    "witness_reader_opens": 752,
+    "witness_reader_statements": 5328,
+    "writer_BEGIN": 886,
+    "writer_COMMIT": 886,
+    "writer_CREATE": 768,
+    "writer_INSERT": 4096,
+    "writer_PRAGMA": 256,
+    "writer_SELECT": 2146,
+    "writer_UPDATE": 630,
+    "writer_opens": 256,
+    "writer_statements": 9668
+  },
+  "sqlite_version": "3.55.0",
+  "statuses": {
+    "Blocked": 96,
+    "Revoked": 84,
+    "Unknown": 90,
+    "Verified": 1266
+  }
+}

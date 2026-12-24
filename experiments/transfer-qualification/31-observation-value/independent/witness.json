@@ -1,0 +1,110 @@
+{
+  "alias": {
+    "alternate": {
+      "extra_directory_scans": 0,
+      "observations": null,
+      "owner_permitted_keys": 2,
+      "predecision": [
+        1,
+        0,
+        0
+      ],
+      "selected": "alias",
+      "verified_completion": 1
+    },
+    "continue": {
+      "extra_directory_scans": 0,
+      "observations": null,
+      "owner_permitted_keys": 2,
+      "predecision": [
+        1,
+        0,
+        0
+      ],
+      "selected": "original",
+      "verified_completion": 0
+    },
+    "read_discard": {
+      "extra_directory_scans": 1,
+      "observations": [
+        "alias"
+      ],
+      "owner_permitted_keys": 2,
+      "predecision": [
+        1,
+        0,
+        0
+      ],
+      "selected": "original",
+      "verified_completion": 0
+    },
+    "read_select": {
+      "extra_directory_scans": 1,
+      "observations": [
+        "alias"
+      ],
+      "owner_permitted_keys": 2,
+      "predecision": [
+        1,
+        0,
+        0
+      ],
+      "selected": "alias",
+      "verified_completion": 1
+    }
+  },
+  "original": {
+    "alternate": {
+      "extra_directory_scans": 0,
+      "observations": null,
+      "owner_permitted_keys": 2,
+      "predecision": [
+        1,
+        0,
+        0
+      ],
+      "selected": "alias",
+      "verified_completion": 0
+    },
+    "continue": {
+      "extra_directory_scans": 0,
+      "observations": null,
+      "owner_permitted_keys": 2,
+      "predecision": [
+        1,
+        0,
+        0
+      ],
+      "selected": "original",
+      "verified_completion": 1
+    },
+    "read_discard": {
+      "extra_directory_scans": 1,
+      "observations": [
+        "original"
+      ],
+      "owner_permitted_keys": 2,
+      "predecision": [
+        1,
+        0,
+        0
+      ],
+      "selected": "original",
+      "verified_completion": 1
+    },
+    "read_select": {
+      "extra_directory_scans": 1,
+      "observations": [
+        "original"
+      ],
+      "owner_permitted_keys": 2,
+      "predecision": [
+        1,
+        0,
+        0
+      ],
+      "selected": "original",
+      "verified_completion": 1
+    }
+  }
+}

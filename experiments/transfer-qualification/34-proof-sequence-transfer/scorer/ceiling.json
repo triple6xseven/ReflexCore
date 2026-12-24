@@ -1,0 +1,198 @@
+{
+  "file": {
+    "4/0.25": {
+      "best_fixed_hindsight_interval": [
+        0.273046875,
+        0.323046875
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0.05820312499999997,
+        0.158203125
+      ],
+      "hindsight_best_interval": [
+        0.38125,
+        0.43125
+      ],
+      "unknown_any": 4
+    },
+    "4/1": {
+      "best_fixed_hindsight_interval": [
+        0.1171875,
+        0.1671875
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0.12031249999999999,
+        0.22031250000000002
+      ],
+      "hindsight_best_interval": [
+        0.2875,
+        0.3375
+      ],
+      "unknown_any": 4
+    },
+    "4/4": {
+      "best_fixed_hindsight_interval": [
+        0.0875,
+        0.1375
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0,
+        0.05000000000000002
+      ],
+      "hindsight_best_interval": [
+        0.0875,
+        0.1375
+      ],
+      "unknown_any": 4
+    },
+    "7/0.25": {
+      "best_fixed_hindsight_interval": [
+        0.376171875,
+        0.426171875
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0.017968750000000033,
+        0.11796875000000001
+      ],
+      "hindsight_best_interval": [
+        0.444140625,
+        0.494140625
+      ],
+      "unknown_any": 4
+    },
+    "7/1": {
+      "best_fixed_hindsight_interval": [
+        0.0875,
+        0.1375
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0.1765625,
+        0.27656250000000004
+      ],
+      "hindsight_best_interval": [
+        0.3140625,
+        0.3640625
+      ],
+      "unknown_any": 4
+    },
+    "7/4": {
+      "best_fixed_hindsight_interval": [
+        0.0875,
+        0.1375
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0,
+        0.05000000000000002
+      ],
+      "hindsight_best_interval": [
+        0.0875,
+        0.1375
+      ],
+      "unknown_any": 4
+    }
+  },
+  "sql": {
+    "4/0.25": {
+      "best_fixed_hindsight_interval": [
+        0.242578125,
+        0.317578125
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0.08124999999999999,
+        0.23124999999999998
+      ],
+      "hindsight_best_interval": [
+        0.398828125,
+        0.473828125
+      ],
+      "unknown_any": 6
+    },
+    "4/1": {
+      "best_fixed_hindsight_interval": [
+        0.1078125,
+        0.1828125
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0.10000000000000003,
+        0.24999999999999997
+      ],
+      "hindsight_best_interval": [
+        0.2828125,
+        0.3578125
+      ],
+      "unknown_any": 6
+    },
+    "4/4": {
+      "best_fixed_hindsight_interval": [
+        0.075,
+        0.15
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0,
+        0.075
+      ],
+      "hindsight_best_interval": [
+        0.075,
+        0.15
+      ],
+      "unknown_any": 6
+    },
+    "7/0.25": {
+      "best_fixed_hindsight_interval": [
+        0.3640625,
+        0.4390625
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0.03242187499999999,
+        0.182421875
+      ],
+      "hindsight_best_interval": [
+        0.471484375,
+        0.546484375
+      ],
+      "unknown_any": 6
+    },
+    "7/1": {
+      "best_fixed_hindsight_interval": [
+        0.075,
+        0.15
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0.16093749999999998,
+        0.3109375
+      ],
+      "hindsight_best_interval": [
+        0.3109375,
+        0.3859375
+      ],
+      "unknown_any": 6
+    },
+    "7/4": {
+      "best_fixed_hindsight_interval": [
+        0.075,
+        0.15
+      ],
+      "episodes": 80,
+      "headroom_interval": [
+        0,
+        0.075
+      ],
+      "hindsight_best_interval": [
+        0.075,
+        0.15
+      ],
+      "unknown_any": 6
+    }
+  }
+}

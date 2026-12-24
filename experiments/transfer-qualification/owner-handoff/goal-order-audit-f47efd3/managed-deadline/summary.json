@@ -1,0 +1,59 @@
+{
+  "base": "f47efd375dbeb8a7f0d00d98043e0bd40dc2b3de",
+  "production_paths": [
+    "src/neural_runtime/ollama/managed.rs"
+  ],
+  "patch": "managed-deadline.patch",
+  "patch_sha256": "bfd33a0ef3e1972361c28ea092fe79bbbc418f9c9c23587b3b61cf72c346d02a",
+  "defect": {
+    "producer": "ollama.rs:202\u2013254 generate checks deadline before returning and reports complete bounded transport witness",
+    "boundary": "managed.rs:134\u2013155 waits for mandatory SharedRequest::close accounting then checks withdrawn, but not elapsed acceptance deadline",
+    "ordinary_delay": "campaign.rs:187\u2013201 close terminal -> Ledger::finish; transaction immediate at :384, busy timeout 250ms at :263. SQLite lock contention can move completed response beyond original deadline.",
+    "consumer": "handoff/owned_agent.rs:188\u2013229 allows valid complete wire on shape and cancellation; no extra deadline at that point. Last folder inspection result may complete without another budget loop.",
+    "contract": "docs/NEURAL-MANAGED-EXECUTION.md:13 places terminal accounting before semantic eligibility and permits deadline at completed-response boundary to discard proposal while releasing exact reservation."
+  },
+  "change": "Map known transport error as before. After proven successful settlement and owner check, recheck original absolute acceptance deadline before returning successful Wire. Return Timeout on late result; do not hold released slot or pretend provider did not finish.",
+  "tests": {
+    "method": "Exact full managed.rs baseline/candidate compiled in isolated portable Rust harness. Inert model completion witness returns before deadline; actual disposable SQLite WAL database has second connection holding BEGIN IMMEDIATE until 125ms after synthetic response, busy timeout 250ms. No model, network endpoint, user database, desktop, subprocess or process kill.",
+    "baseline": {
+      "passed": 6,
+      "failed": 1,
+      "deadline_ms": 65,
+      "elapsed_ms": 129,
+      "settled": "ended",
+      "accepted": "Ok"
+    },
+    "candidate": {
+      "passed": 7,
+      "failed": 0,
+      "deadline_ms": 65,
+      "elapsed_ms": 129,
+      "settled": "ended",
+      "accepted": "Err(Timeout)"
+    },
+    "repeat_candidate_ms": [
+      129,
+      129,
+      128
+    ],
+    "controls": [
+      "on-time complete result accepted",
+      "owner withdrawal after accounted completion refuses result but releases slot",
+      "unknown submitted result remains unknown",
+      "ineligible before first send refuses and releases not-attempted request",
+      "pre-send timeout classification preserved",
+      "durable accounting failure takes precedence over semantic result"
+    ],
+    "apply_check": "PASS pristine exact source",
+    "source": "src/lib.rs (portable inert transport + isolated SQLite mock storage adapter); src/neural_runtime/ollama/managed.rs (actual candidate module)",
+    "cargo": "offline, no external deps downloaded"
+  },
+  "limits": [
+    "Not a real Ollama or native Windows run. Storage transaction shape modeled using actual SQLite, not actual user ledger.",
+    "Does not make mandatory settlement itself interruptible or promise zero elapsed-time overrun. It refuses late semantic acceptance while preserving truth about provider completion.",
+    "Does not recheck eligible after POST because reviewed-field capture freshness is intentionally a pre-submit requirement; the consumer revalidates the live scene separately.",
+    "No claim that owned process drain is fully bounded under all filesystem/job API behaviors; no actual process kill test."
+  ],
+  "production_changes": false,
+  "integrator_action": "Review patch against latest main; add deterministic post-settlement deadline regression to existing managed receiver/fake provider harness, qualify native Windows runtime. Do not drop terminal reservation confirmation or change pre-POST eligibility semantics."
+}

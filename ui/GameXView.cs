@@ -41,7 +41,7 @@ public sealed partial class StudioWindow
         IDisposable glow;
         readonly ComboBox windows = new() { MinWidth = 128, VerticalAlignment = VerticalAlignment.Center };
         readonly ComboBox exercise = new() { MinWidth = 152, VerticalAlignment = VerticalAlignment.Center };
-        readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here, goblins;
+        readonly Button refresh, stop, scout, testVillage, tryAdjustment, random, here, goblins, reload;
         readonly Sw experimental = new(false)
         {
             Content = "Experimental", Margin = new Thickness(3, 0, 0, 5), Padding = new Thickness(4),
@@ -178,6 +178,12 @@ public sealed partial class StudioWindow
             live.Margin = new Thickness(0, 0, 8, 5);
             live.ToolTip = "Show the field, route scores and live actions in a separate window.";
             startBar.Children.Add(live);
+            reload = studio.LivingButton("Reload game", () => Start(GameXAction.Reload));
+            reload.Margin = live.Margin;
+            reload.Visibility = Visibility.Collapsed;
+            reload.ToolTip = "Resume an idle private game once. Check Home without opening a battle.";
+            AutomationProperties.SetHelpText(reload, (string)reload.ToolTip);
+            startBar.Children.Add(reload);
             AutomationProperties.SetAutomationId(experimental, "Experimental attack");
             AutomationProperties.SetHelpText(experimental, (string)experimental.ToolTip);
             AutomationProperties.SetAutomationId(engine, "Experimental engine");
@@ -191,7 +197,7 @@ public sealed partial class StudioWindow
                     1 => "Rust only · Wide opening and live movement. No AI model.",
                     2 => "Force AI model · Local CLIP ranks spell targets. Rust handles movement and takes over on timeout.",
                     3 => "Rust + forced AI · Combine movement and local CLIP scores for spells. Rust takes over on timeout.",
-                    _ => "Experimental · Adaptive opening and live targeting. Estimated slots may miss. Session only."
+                    _ => "Experimental · Adaptive opening and live targeting. Review results in Watch & review."
                 };
             }
             engine.SelectionChanged += (_, _) => ShowEngine();
@@ -230,6 +236,7 @@ public sealed partial class StudioWindow
             training.Expanded += (_, _) => analysis.IsExpanded = false;
             analysis.Expanded += (_, _) => training.IsExpanded = false;
             top.Children.Add(startBar);
+            AddCodexControl(top);
             top.Children.Add(permission);
             AutomationProperties.SetName(state, "Practice status");
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
@@ -263,6 +270,7 @@ public sealed partial class StudioWindow
             tryAdjustment.Margin = live.Margin;
             tools.Children.Add(tryAdjustment);
             reviewPanel.Children.Add(Detail("Review scans and Try Auto-adjust use saved fields. Study attacks compares past practice decisions with their results.", 12));
+            AddExperimentalHistory(reviewPanel);
             var left = studio.LivingCard(observed);
             left.Margin = new Thickness(0, 0, 5, 0);
             cards.Children.Add(left);
@@ -336,7 +344,7 @@ public sealed partial class StudioWindow
 
         void Buttons()
         {
-            bool free = !scanning && activeRun == null && !owner.Armed;
+            bool free = !scanning && activeRun == null && !owner.Armed && studio.control == null;
             if (!free && !ReferenceEquals(scroll.Content, content)) CloseStudy(false);
             study.IsEnabled = free;
             free &= ReferenceEquals(scroll.Content, content);
@@ -346,13 +354,16 @@ public sealed partial class StudioWindow
                 (windows.SelectedItem is VisionWindowSource || windows.Items.Count == 0);
             random.IsEnabled = scout.IsEnabled && random.Visibility == Visibility.Visible;
             experimental.IsEnabled = random.IsEnabled;
+            saveResults.IsEnabled = free && experimental.Visibility == Visibility.Visible;
             engine.IsEnabled = experimental.IsEnabled && experimental.On;
             if (random.Visibility != Visibility.Visible) engine.Visibility = Visibility.Collapsed;
             if (random.Visibility != Visibility.Visible) experimental.Visibility = Visibility.Collapsed;
             here.IsEnabled = scout.IsEnabled && here.Visibility == Visibility.Visible;
             goblins.IsEnabled = scout.IsEnabled && goblins.Visibility == Visibility.Visible;
+            reload.IsEnabled = scout.IsEnabled && reload.Visibility == Visibility.Visible;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
-            stop.IsEnabled = pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
+            stop.IsEnabled = studio.control != null || pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
+            SetControlButtons(free);
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
                 (windows.SelectedItem != null || windows.Items.Count == 0);
         }
@@ -392,7 +403,7 @@ public sealed partial class StudioWindow
         {
             if (studio.active != GameXPage || activeRun != null || owner.Armed || scanning ||
                 windows.SelectedItem is not VisionWindowSource source) return;
-            if (!GameXProfile.Current(source))
+            if (!ControlWindow.Current(source))
             {
                 state.Text = "The selected window changed. Refresh windows and select it again.";
                 return;
@@ -407,7 +418,7 @@ public sealed partial class StudioWindow
         {
             if (studio.active != OraclePage || studio.WindowState == WindowState.Minimized ||
                 activeRun != null || owner.Armed || scanning || !ReferenceEquals(windows.SelectedItem, expected) ||
-                !GameXProfile.Current(expected)) return;
+                !ControlWindow.Current(expected)) return;
             studio.SelectPage(GameXPage);
             if (studio.active != GameXPage) return;
             state.Text = $"Scout snapshot · {scene} · Capture off";
@@ -597,6 +608,7 @@ public sealed partial class StudioWindow
                 target.Text = found.Villages ? "Village battle" : "Solo training";
                 here.Visibility = found.OpenField ? Visibility.Visible : Visibility.Collapsed;
                 goblins.Visibility = found.Campaign ? Visibility.Visible : Visibility.Collapsed;
+                reload.Visibility = found.Reload ? Visibility.Visible : Visibility.Collapsed;
                 if (!found.Villages) training.IsExpanded = true;
                 random.Visibility = found.Villages ? Visibility.Visible : Visibility.Collapsed;
                 experimental.Visibility = found.AssaultMode ? Visibility.Visible : Visibility.Collapsed;
@@ -636,6 +648,7 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
+            if (studio.control?.Game == true) studio.EndControl();
             ClearGlow();
             pendingObservation = false;
             if (!owner.Armed && (activeRun == null || activeRun.IsCancellationRequested)) return;
@@ -737,15 +750,16 @@ public sealed partial class StudioWindow
         {
             bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
             if (village && !(action == GameXAction.Here ? here : action == GameXAction.Goblins ? goblins : random).IsEnabled) return;
-            int choice = village ? 0 : exercise.SelectedIndex;
+            if (action == GameXAction.Reload && !reload.IsEnabled) return;
+            int choice = village || action == GameXAction.Reload ? 0 : exercise.SelectedIndex;
             if (activeRun != null || scanning || owner.Armed || studio.active != GameXPage || choice < 0) return;
             if (windows.SelectedItem == null && windows.Items.Count > 0) return;
             try
             {
-                var mark = action is GameXAction.Check or GameXAction.Plan ? 0 : GameXProfile.InputMark();
+                var mark = action is GameXAction.Check or GameXAction.Plan ? 0 : ControlWindow.InputMark();
                 bool adapt = !fast.On && action is (GameXAction.Plan or GameXAction.Play) &&
                     new PracticeForecast(null, false, recent, readings, requests).PreferRust(profile, choice);
-                Execute(owner.Begin(action, choice, village || fast.On || adapt, profile, mark));
+                Execute(owner.Begin(action, choice, village || action == GameXAction.Reload || fast.On || adapt, profile, mark));
             }
             catch (Exception ex) when (BrowserCheckError(ex))
             {
@@ -759,6 +773,7 @@ public sealed partial class StudioWindow
             if (display?.Reviewing == true) display.Close();
             var run = operation.Stop;
             var id = operation.Id;
+            var bridge = studio.control?.Owns(id) == true ? studio.control : null;
             var action = operation.Action;
             bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
             bool current = action == GameXAction.Here;
@@ -785,6 +800,7 @@ public sealed partial class StudioWindow
             int issue = 90;
             bool recoverScan = false;
             var requested = DateTime.UtcNow;
+            var experiment = rapid ? new AssaultResult(id, requested, operation.Profile, ReadStudioRevision() ?? "local", action, mode, assault) : null;
             var record = village ? new VillageRecord(id, requested, operation.Profile) : null;
             var clock = operation.Clock;
             Buttons();
@@ -828,7 +844,7 @@ public sealed partial class StudioWindow
             summary.Text = "";
             DrawField();
             ResetChoices();
-            presentation.Begin(operation.Intent?.Bridge == true, !input);
+            presentation.Begin(bridge != null || operation.Intent?.Bridge == true, !input);
             display?.Present(presentation);
             bool hasPlan = false, fullMap = false;
             lastScreen = null;
@@ -841,13 +857,15 @@ public sealed partial class StudioWindow
             {
                 if (activeRun != run || run.IsCancellationRequested) return;
                 operation.Observe(update);
+                if (bridge != null) ReportControlStep(bridge, id, update);
                 if (update.Kind == "phase" && update.Numbers[0] == 4)
                     glow ??= studio.CaptureLight(source);
                 lastEvent = clock.ElapsedMilliseconds;
                 if (village && update.Kind == "search") searchStarted = lastEvent;
                 if (searchStarted >= 0 && update.Kind is "survey" or "scanInfo" or "approach" or "blocked" or "done")
                     searchStarted = -1;
-                if (!rapid) record?.Observe(update, lastEvent);
+                if (rapid) experiment.Observe(update);
+                else record?.Observe(update, lastEvent);
                 if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
                 if (update.Kind == "widen") lastScan = -1;
                 signal.Text = "Just updated";
@@ -938,9 +956,9 @@ public sealed partial class StudioWindow
                 run.Token.ThrowIfCancellationRequested();
                 // A window can close and reopen while the page is already
                 // visible. Rebind only an unambiguous automatic selection.
-                if (!GameXProfile.Current(source))
+                if (!ControlWindow.Current(source))
                 {
-                    if (operation.Intent?.Bridge == true)
+                    if (bridge != null || operation.Intent?.Bridge == true)
                     {
                         issue = 1;
                         final = "Authorized window changed. Refresh windows and allow a new request.";
@@ -968,7 +986,9 @@ public sealed partial class StudioWindow
                 if (input)
                 {
                     display?.CheckPosition(source.Window);
-                    if (!await GameXProfile.Focus(source, mark, run.Token))
+                    if ((bridge != null && (!bridge.Executing(id) || !studio.ControlAvailable() ||
+                        !studio.IsActive && display?.IsActive != true && !ControlWindow.Foreground(source))) ||
+                        !await ControlWindow.Focus(source, mark, run.Token))
                     {
                         issue = 5;
                         final = "Could not take control. Leave the window visible and release the mouse after pressing the button.";
@@ -982,7 +1002,7 @@ public sealed partial class StudioWindow
                 {
                     issue = result.Numbers[0];
                     final = action == GameXAction.Check || village ? $"GX-{issue:00} · {result.Text}" : result.Text;
-                    recoverScan = result.ReaderUnavailable;
+                    recoverScan = bridge == null && result.ReaderUnavailable;
                 }
                 else
                 {
@@ -1006,9 +1026,10 @@ public sealed partial class StudioWindow
                         GameXAction.Open or GameXAction.Again => "Field ready. Choose Plan only or Scan & Battle.",
                         GameXAction.Check => "Screen checked. No input sent.",
                         GameXAction.Plan => "Plan ready. Nothing deployed.",
-                        GameXAction.Random or GameXAction.Here or GameXAction.Goblins => result.Text,
+                        GameXAction.Random or GameXAction.Here or GameXAction.Goblins or GameXAction.Reload => result.Text,
                         _ => "Attempt complete. Control released."
                     };
+                    if (action == GameXAction.Reload) outcome.Text = final;
                 }
             }
             catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidDataException or InvalidOperationException or
@@ -1062,8 +1083,10 @@ public sealed partial class StudioWindow
                     owner.Settle(operation, issue);
                     if (rapid)
                     {
-                        if (settledScore && issue == 0 && !run.IsCancellationRequested && orders.Length != 0)
-                            memory.Record(assault, scored[0], scored[1]);
+                        bool confirmed = terminal == OperationalEvent.GameXFinished && settledScore &&
+                            issue == 0 && !run.IsCancellationRequested && orders.Length != 0;
+                        if (confirmed) memory.Record(assault, scored[0], scored[1]);
+                        RememberExperimental(experiment, run.IsCancellationRequested ? 5 : issue, confirmed ? scored : null);
                         earlier.Text = Summary();
                     }
                     else if (record != null)
@@ -1081,6 +1104,7 @@ public sealed partial class StudioWindow
                 catch (Exception ex) when (BrowserCheckError(ex))
                 {
                     recoverScan = false;
+                    if (bridge != null) issue = 93;
                     final += " Could not verify the local receipt. Do not retry until you check the result.";
                     ShowAttempts();
                 }
@@ -1095,6 +1119,8 @@ public sealed partial class StudioWindow
                 state.Text = final;
                 Note(final);
                 studio.logs.Record(terminal, id, clock.ElapsedMilliseconds);
+                if (bridge != null)
+                    CompleteControl(bridge, id, action, run.IsCancellationRequested, issue, settledScore ? scored : null, reading);
                 Buttons();
             }
             // Settle and release the private reader first. Never carry input

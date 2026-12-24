@@ -1,0 +1,15 @@
+fn terminal_reply<T>(
+    status: Result<T>,
+    accounted: Result<()>,
+    output: Result<Vec<u8>>,
+    diagnostics: Result<u64>,
+) -> Result<(T, Vec<u8>, u64)> {
+    accounted?;
+    let bytes = output?;
+    let diagnostic_bytes = diagnostics?;
+    if diagnostic_bytes > 65536 {
+        return Err("oversized backend diagnostics".into());
+    }
+    let status = status?;
+    Ok((status, bytes, diagnostic_bytes))
+}

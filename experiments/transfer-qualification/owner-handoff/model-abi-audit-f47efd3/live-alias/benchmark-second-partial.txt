@@ -1,0 +1,5 @@
+SQLite bundled version 3.54.1
+single-scope metadata rows=999990
+single-refresh-8 diagnostic prior_plan=["SEARCH e USING INDEX entry_size (scope=?)", "SEARCH d USING INTEGER PRIMARY KEY (rowid=?)"] batch_plan=["SCAN e", "SEARCH d USING INTEGER PRIMARY KEY (rowid=?)"]
+single-refresh-8 diagnostic: rows=16 ms=7109.902->75.385 tx_ms=7109.933->75.415 vm=39999992->9000265 ratio=94.315 all_ms=[7109.902151]/[75.384697]
+single-refresh-32 diagnostic prior_plan=["SEARCH e USING INDEX entry_size (scope=?)", "SEARCH d USING INTEGER PRIMARY KEY (rowid=?)"] batch_plan=["SCAN e", "SEARCH d USING INTEGER PRIMARY KEY (rowid=?)"]

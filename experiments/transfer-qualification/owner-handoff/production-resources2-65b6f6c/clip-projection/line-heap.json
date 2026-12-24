@@ -1,0 +1,78 @@
+{
+  "generated_vocab_entries": 80590,
+  "package_two_assets_both": {
+    "after": {
+      "alloc_calls": 80611,
+      "peak_live_requested_bytes": 7168547,
+      "retained_bytes": 5759875,
+      "summed_requested_bytes": 9069729
+    },
+    "before": {
+      "alloc_calls": 80611,
+      "peak_live_requested_bytes": 8131287,
+      "retained_bytes": 5759875,
+      "summed_requested_bytes": 11605453
+    }
+  },
+  "package_two_assets_projection_only": {
+    "after": {
+      "alloc_calls": 80610,
+      "peak_live_requested_bytes": 8131287,
+      "retained_bytes": 5759875,
+      "summed_requested_bytes": 10032469
+    },
+    "before": {
+      "alloc_calls": 80611,
+      "peak_live_requested_bytes": 8131287,
+      "retained_bytes": 5759875,
+      "summed_requested_bytes": 11605453
+    }
+  },
+  "projection_bit_count": 393216,
+  "projection_bytes": 1572984,
+  "projection_parse": {
+    "after": {
+      "alloc_calls": 1,
+      "peak_live_requested_bytes": 1572864,
+      "retained_bytes": 1572864,
+      "summed_requested_bytes": 1572864
+    },
+    "before": {
+      "alloc_calls": 2,
+      "peak_live_requested_bytes": 3145848,
+      "retained_bytes": 1572864,
+      "summed_requested_bytes": 3145848
+    }
+  },
+  "projection_verified": {
+    "after": {
+      "alloc_calls": 2,
+      "peak_live_requested_bytes": 1572864,
+      "retained_bytes": 1572864,
+      "summed_requested_bytes": 1572928
+    },
+    "before": {
+      "alloc_calls": 3,
+      "peak_live_requested_bytes": 3145848,
+      "retained_bytes": 1572864,
+      "summed_requested_bytes": 3145912
+    }
+  },
+  "same_maps_and_projection_bits": true,
+  "scope": "owned synthetic asset files, no actual models/WinML; same verification and parse, excludes unchanged ONNX files",
+  "vocab_bytes": 995526,
+  "vocab_verified": {
+    "after": {
+      "alloc_calls": 80609,
+      "peak_live_requested_bytes": 5595683,
+      "retained_bytes": 4187011,
+      "summed_requested_bytes": 7496801
+    },
+    "before": {
+      "alloc_calls": 80608,
+      "peak_live_requested_bytes": 6558423,
+      "retained_bytes": 4187011,
+      "summed_requested_bytes": 8459541
+    }
+  }
+}

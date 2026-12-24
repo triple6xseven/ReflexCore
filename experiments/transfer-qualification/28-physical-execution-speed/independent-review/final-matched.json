@@ -1,0 +1,80 @@
+{
+  "file": {
+    "after": {
+      "close": 31632,
+      "fstat": 16587,
+      "ftruncate": 603,
+      "open": 31632,
+      "read": 12426,
+      "read_bytes": 397632,
+      "scandir": 4272,
+      "stat": 18240,
+      "write": 5211,
+      "write_bytes": 333504
+    },
+    "attempts": 288,
+    "before": {
+      "close": 31632,
+      "fstat": 16587,
+      "ftruncate": 603,
+      "open": 31632,
+      "read": 12426,
+      "read_bytes": 397632,
+      "scandir": 4272,
+      "stat": 18240,
+      "write": 5211,
+      "write_bytes": 333504
+    },
+    "effect_reads": 585,
+    "logical_probes": 2220,
+    "status": {
+      "Blocked": 18,
+      "Revoked": 18,
+      "Unknown": 18,
+      "Verified": 234
+    },
+    "writes": 603
+  },
+  "sqlite": {
+    "after": {
+      "close": 288,
+      "fstat": 288,
+      "open": 288,
+      "scandir": 288,
+      "sql_BEGIN": 4674,
+      "sql_COMMIT": 3918,
+      "sql_CREATE": 864,
+      "sql_INSERT": 4608,
+      "sql_PRAGMA": 288,
+      "sql_SELECT": 12114,
+      "sql_UPDATE": 714,
+      "sql_connect": 1314,
+      "stat": 21504
+    },
+    "attempts": 288,
+    "before": {
+      "close": 288,
+      "fstat": 288,
+      "open": 288,
+      "scandir": 288,
+      "sql_BEGIN": 4674,
+      "sql_COMMIT": 3918,
+      "sql_CREATE": 864,
+      "sql_INSERT": 4608,
+      "sql_PRAGMA": 288,
+      "sql_SELECT": 16146,
+      "sql_UPDATE": 714,
+      "sql_connect": 3960,
+      "stat": 576
+    },
+    "effect_reads": 696,
+    "logical_probes": 2220,
+    "status": {
+      "Blocked": 18,
+      "Revoked": 18,
+      "Unknown": 18,
+      "Verified": 234
+    },
+    "writes": 714
+  }
+}

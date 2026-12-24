@@ -1,0 +1,58 @@
+{
+  "final_evaluate_with_receipt_witness_digest": {
+    "baseline": {
+      "alloc_or_realloc_calls": 1421,
+      "peak_live_requested_bytes": 40536,
+      "summed_requested_bytes": 628506
+    },
+    "buffered": {
+      "alloc_or_realloc_calls": 436,
+      "peak_live_requested_bytes": 40536,
+      "summed_requested_bytes": 65818
+    },
+    "direct": {
+      "alloc_or_realloc_calls": 436,
+      "peak_live_requested_bytes": 40536,
+      "summed_requested_bytes": 65818
+    }
+  },
+  "final_hash_workload": {
+    "baseline": {
+      "alloc_or_realloc_calls": 1229,
+      "peak_live_requested_bytes": 32768,
+      "summed_requested_bytes": 578304
+    },
+    "buffered": {
+      "alloc_or_realloc_calls": 244,
+      "peak_live_requested_bytes": 64,
+      "summed_requested_bytes": 15616
+    },
+    "direct": {
+      "alloc_or_realloc_calls": 244,
+      "peak_live_requested_bytes": 64,
+      "summed_requested_bytes": 15616
+    }
+  },
+  "final_identity_values": 244,
+  "final_receipts": 240,
+  "large_serializable_value_bytes": 249643,
+  "large_serialize_hash": {
+    "baseline": {
+      "alloc_or_realloc_calls": 13,
+      "peak_live_requested_bytes": 262144,
+      "summed_requested_bytes": 524224
+    },
+    "buffered": {
+      "alloc_or_realloc_calls": 1,
+      "peak_live_requested_bytes": 64,
+      "summed_requested_bytes": 64
+    },
+    "direct": {
+      "alloc_or_realloc_calls": 1,
+      "peak_live_requested_bytes": 64,
+      "summed_requested_bytes": 64
+    }
+  },
+  "same_digests_and_report": true,
+  "scope": "generated evaluation fixtures; production scoring and receipt witness digest, no SQL/network/actual predictions"
+}

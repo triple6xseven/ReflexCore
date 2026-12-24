@@ -1,0 +1,11 @@
+{
+  "freeze": {
+    "blind": "bec50ccf14c3a8e28c2d82f8db863491ce51b74529b1476949fa6dfeaa5c4d3a",
+    "decisions": "133e60cde999677b7e70ab3ff0a2a828cfa2acf139e0bc8a841099273e527ed3",
+    "dev": "b799927b222cf9259583949fd24aa8b3419e6d89ee36eb91d2a44d11e3faa299",
+    "inputs": "5f5cffb0d26fb769969db55e1541f07925237de80da8249dddff310bbfce5ca7",
+    "models": "00d7ff411a54a7fe8be2cab39a8030bd00c5189a55da3d4832a2ba204ab3c8bd",
+    "sealed": "1aa99e1e8fb6dc1fa3959667b6a0c44148f4a687729608ec146dcfd95905fe06"
+  },
+  "report_exists_at_check": true
+}

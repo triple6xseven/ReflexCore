@@ -89,6 +89,8 @@ The CS 1.6 sandbox lets us test observation, decisions and verification in a pri
 
 ## Developer integration
 
+**On current source** · [Share buttons with Codex](docs/MCP.md#control-one-window). Choose a Windows app and the buttons Codex may press, or run one Studio test with the private lab adapter. The local client can wait for an outcome without sending screen frames.
+
 The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. Beta 1 includes the Codex plugin files. Setup leaves enrollment to the developer. [Intelligence Bridge 0.4.2][developer] remains a [separate developer download][developer-zip]. Its [Tip-Top workflow](docs/TIP-TOP.md) recovers an enrolled development task, evidence and a verified next prompt.
 
 ## Project Genesis

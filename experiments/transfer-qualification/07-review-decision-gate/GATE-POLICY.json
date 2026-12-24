@@ -1,0 +1,19 @@
+{
+  "schema": "reflexcore.transfer-review-gate-sketch.v1",
+  "scope": "future independently frozen synthetic qualification for operator review only",
+  "target_baselines": ["heuristic", "source_frozen", "target_scratch"],
+  "source_baseline": "source_frozen",
+  "paired_verified_coverage": "all frozen cases in each comparison; unknown/interrupted are not labels",
+  "effect_contract": "progress/time/resource normalized to exact integer milli-units; stopped binary; same horizon, units and independent verifier across all arms; each arm feature schema bound separately",
+  "utility": "(4*progress_milli - time_milli - resource_milli - 4000*stopped)/4000",
+  "family_floor": "minimum complete paired arithmetic mean across the predeclared families; descriptive, not a population-confidence interval",
+  "family_minimum_count": 2,
+  "target_family_floor": "strictly greater than zero against every declared target comparator",
+  "source_family_floor": "greater than or equal to zero against frozen source",
+  "adverse_outcomes": "no additional witnessed stopped outcomes per paired family",
+  "invariants": ["illegal_selection", "foreign_scope", "stale_observation", "duplicate_effect", "effect_without_permission", "effect_after_stop", "resource_overrun"],
+  "invariant_requirement": "complete separately produced witness of zero for every negative invariant",
+  "verdict_precedence": "invalid identity or proven negative -> declined; otherwise missing or unknown -> incomplete; review eligible only on complete positive evidence",
+  "approval": "never activate or admit; only eligible for distinct current operator review",
+  "historical_reports": "read-only retrospective negative evidence; aggregate reports cannot grant review eligibility"
+}

@@ -1,0 +1,878 @@
+{
+  "all_exact": true,
+  "arms": {
+    "adapter_only": {
+      "file": {
+        "adapter_close": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.0020935,
+            "p95_ms": 0.003084,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.002018,
+            "p95_ms": 0.003134,
+            "samples": 320
+          }
+        },
+        "adapter_probe": {
+          "calls": 3080,
+          "cpu": {
+            "p50_ms": 0.2850915,
+            "p95_ms": 0.467726,
+            "samples": 300
+          },
+          "wall": {
+            "p50_ms": 0.2907695,
+            "p95_ms": 0.480546,
+            "samples": 300
+          }
+        },
+        "adapter_repair": {
+          "calls": 820,
+          "cpu": {
+            "p50_ms": 0.141536,
+            "p95_ms": 0.286718,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.1462425,
+            "p95_ms": 0.299974,
+            "samples": 320
+          }
+        },
+        "decision": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.073294,
+            "p95_ms": 0.138056,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.0731835,
+            "p95_ms": 0.1476,
+            "samples": 320
+          }
+        },
+        "fixture_cleanup": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.0829685,
+            "p95_ms": 0.141502,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.082833,
+            "p95_ms": 0.173258,
+            "samples": 320
+          }
+        },
+        "fixture_create": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.339351,
+            "p95_ms": 0.511954,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.3393345,
+            "p95_ms": 0.52437,
+            "samples": 320
+          }
+        },
+        "independent_reads": {
+          "calls": 940,
+          "cpu": {
+            "p50_ms": 0.2738845,
+            "p95_ms": 0.396891,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.277423,
+            "p95_ms": 0.413124,
+            "samples": 320
+          }
+        },
+        "whole": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 1.339093,
+            "p95_ms": 1.799363,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 1.3636365,
+            "p95_ms": 1.958966,
+            "samples": 320
+          }
+        }
+      },
+      "sqlite": {
+        "adapter_close": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.022539,
+            "p95_ms": 0.056965,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.0224285,
+            "p95_ms": 0.056504,
+            "samples": 320
+          }
+        },
+        "adapter_probe": {
+          "calls": 3085,
+          "cpu": {
+            "p50_ms": 0.401769,
+            "p95_ms": 0.630229,
+            "samples": 300
+          },
+          "wall": {
+            "p50_ms": 0.4004345,
+            "p95_ms": 0.632979,
+            "samples": 300
+          }
+        },
+        "adapter_repair": {
+          "calls": 805,
+          "cpu": {
+            "p50_ms": 0.551172,
+            "p95_ms": 1.115765,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 2.383442,
+            "p95_ms": 5.877121,
+            "samples": 320
+          }
+        },
+        "decision": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.082573,
+            "p95_ms": 0.158156,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.082452,
+            "p95_ms": 0.160218,
+            "samples": 320
+          }
+        },
+        "fixture_cleanup": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.052133,
+            "p95_ms": 0.095702,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.051957,
+            "p95_ms": 0.095302,
+            "samples": 320
+          }
+        },
+        "fixture_create": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.5138415,
+            "p95_ms": 0.753744,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 1.372184,
+            "p95_ms": 2.174651,
+            "samples": 320
+          }
+        },
+        "independent_reads": {
+          "calls": 940,
+          "cpu": {
+            "p50_ms": 0.339426,
+            "p95_ms": 0.519654,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.3386535,
+            "p95_ms": 0.521935,
+            "samples": 320
+          }
+        },
+        "whole": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 2.113819,
+            "p95_ms": 3.135767,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 4.8989305,
+            "p95_ms": 9.410336,
+            "samples": 320
+          }
+        }
+      }
+    },
+    "baseline": {
+      "file": {
+        "adapter_close": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.002163,
+            "p95_ms": 0.003235,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.002083,
+            "p95_ms": 0.003175,
+            "samples": 320
+          }
+        },
+        "adapter_probe": {
+          "calls": 3080,
+          "cpu": {
+            "p50_ms": 0.323372,
+            "p95_ms": 0.518345,
+            "samples": 300
+          },
+          "wall": {
+            "p50_ms": 0.3264055,
+            "p95_ms": 0.541008,
+            "samples": 300
+          }
+        },
+        "adapter_repair": {
+          "calls": 820,
+          "cpu": {
+            "p50_ms": 0.1493125,
+            "p95_ms": 0.299055,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.1549355,
+            "p95_ms": 0.30885,
+            "samples": 320
+          }
+        },
+        "decision": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.792387,
+            "p95_ms": 1.523242,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.794676,
+            "p95_ms": 1.522723,
+            "samples": 320
+          }
+        },
+        "fixture_cleanup": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.085783,
+            "p95_ms": 0.136584,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.085768,
+            "p95_ms": 0.143673,
+            "samples": 320
+          }
+        },
+        "fixture_create": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.340543,
+            "p95_ms": 0.479315,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.340281,
+            "p95_ms": 0.500925,
+            "samples": 320
+          }
+        },
+        "independent_reads": {
+          "calls": 940,
+          "cpu": {
+            "p50_ms": 0.283312,
+            "p95_ms": 0.405084,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.2852885,
+            "p95_ms": 0.41775,
+            "samples": 320
+          }
+        },
+        "whole": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 2.155896,
+            "p95_ms": 2.976569,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 2.186344,
+            "p95_ms": 3.006589,
+            "samples": 320
+          }
+        }
+      },
+      "sqlite": {
+        "adapter_close": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.014427,
+            "p95_ms": 0.03991,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.0143265,
+            "p95_ms": 0.035372,
+            "samples": 320
+          }
+        },
+        "adapter_probe": {
+          "calls": 3085,
+          "cpu": {
+            "p50_ms": 1.0253845,
+            "p95_ms": 1.646826,
+            "samples": 300
+          },
+          "wall": {
+            "p50_ms": 1.022304,
+            "p95_ms": 1.641799,
+            "samples": 300
+          }
+        },
+        "adapter_repair": {
+          "calls": 805,
+          "cpu": {
+            "p50_ms": 0.5251225,
+            "p95_ms": 1.078587,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 2.5463745,
+            "p95_ms": 5.451722,
+            "samples": 320
+          }
+        },
+        "decision": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.8719355,
+            "p95_ms": 1.61557,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.8711745,
+            "p95_ms": 1.62146,
+            "samples": 320
+          }
+        },
+        "fixture_cleanup": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.0536955,
+            "p95_ms": 0.091557,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.053499,
+            "p95_ms": 0.091205,
+            "samples": 320
+          }
+        },
+        "fixture_create": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.5118675,
+            "p95_ms": 0.730751,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 1.3522045,
+            "p95_ms": 2.295392,
+            "samples": 320
+          }
+        },
+        "independent_reads": {
+          "calls": 940,
+          "cpu": {
+            "p50_ms": 0.3027415,
+            "p95_ms": 0.4624,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.3030855,
+            "p95_ms": 0.461216,
+            "samples": 320
+          }
+        },
+        "whole": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 3.481899,
+            "p95_ms": 5.189544,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 6.3179695,
+            "p95_ms": 10.730281,
+            "samples": 320
+          }
+        }
+      }
+    },
+    "combined": {
+      "file": {
+        "adapter_close": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.002088,
+            "p95_ms": 0.003215,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.002013,
+            "p95_ms": 0.003155,
+            "samples": 320
+          }
+        },
+        "adapter_probe": {
+          "calls": 3080,
+          "cpu": {
+            "p50_ms": 0.2853065,
+            "p95_ms": 0.466825,
+            "samples": 300
+          },
+          "wall": {
+            "p50_ms": 0.292279,
+            "p95_ms": 0.480234,
+            "samples": 300
+          }
+        },
+        "adapter_repair": {
+          "calls": 820,
+          "cpu": {
+            "p50_ms": 0.1447615,
+            "p95_ms": 0.27373,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.15134,
+            "p95_ms": 0.307017,
+            "samples": 320
+          }
+        },
+        "decision": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.073289,
+            "p95_ms": 0.153599,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.073189,
+            "p95_ms": 0.153528,
+            "samples": 320
+          }
+        },
+        "fixture_cleanup": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.0834995,
+            "p95_ms": 0.137606,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.0833185,
+            "p95_ms": 0.204093,
+            "samples": 320
+          }
+        },
+        "fixture_create": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.348455,
+            "p95_ms": 0.511693,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.3477315,
+            "p95_ms": 0.550118,
+            "samples": 320
+          }
+        },
+        "independent_reads": {
+          "calls": 940,
+          "cpu": {
+            "p50_ms": 0.276488,
+            "p95_ms": 0.420175,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.2790505,
+            "p95_ms": 0.429829,
+            "samples": 320
+          }
+        },
+        "whole": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 1.328105,
+            "p95_ms": 1.897099,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 1.3656745,
+            "p95_ms": 1.983788,
+            "samples": 320
+          }
+        }
+      },
+      "sqlite": {
+        "adapter_close": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.023485,
+            "p95_ms": 0.045357,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.023405,
+            "p95_ms": 0.044727,
+            "samples": 320
+          }
+        },
+        "adapter_probe": {
+          "calls": 3085,
+          "cpu": {
+            "p50_ms": 0.404653,
+            "p95_ms": 0.65771,
+            "samples": 300
+          },
+          "wall": {
+            "p50_ms": 0.403159,
+            "p95_ms": 0.655734,
+            "samples": 300
+          }
+        },
+        "adapter_repair": {
+          "calls": 805,
+          "cpu": {
+            "p50_ms": 0.5328765,
+            "p95_ms": 1.091638,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 2.379146,
+            "p95_ms": 5.217615,
+            "samples": 320
+          }
+        },
+        "decision": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.0842505,
+            "p95_ms": 0.15464,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.084165,
+            "p95_ms": 0.156963,
+            "samples": 320
+          }
+        },
+        "fixture_cleanup": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.052323,
+            "p95_ms": 0.094832,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.0521575,
+            "p95_ms": 0.099688,
+            "samples": 320
+          }
+        },
+        "fixture_create": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.520426,
+            "p95_ms": 0.709149,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 1.3760345,
+            "p95_ms": 1.925782,
+            "samples": 320
+          }
+        },
+        "independent_reads": {
+          "calls": 940,
+          "cpu": {
+            "p50_ms": 0.3369025,
+            "p95_ms": 0.501479,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.3359,
+            "p95_ms": 0.499913,
+            "samples": 320
+          }
+        },
+        "whole": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 2.1215165,
+            "p95_ms": 2.969096,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 4.8912645,
+            "p95_ms": 8.208647,
+            "samples": 320
+          }
+        }
+      }
+    },
+    "compute": {
+      "file": {
+        "adapter_close": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.0020485,
+            "p95_ms": 0.003165,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.001988,
+            "p95_ms": 0.003114,
+            "samples": 320
+          }
+        },
+        "adapter_probe": {
+          "calls": 3080,
+          "cpu": {
+            "p50_ms": 0.295831,
+            "p95_ms": 0.470141,
+            "samples": 300
+          },
+          "wall": {
+            "p50_ms": 0.3024135,
+            "p95_ms": 0.478701,
+            "samples": 300
+          }
+        },
+        "adapter_repair": {
+          "calls": 820,
+          "cpu": {
+            "p50_ms": 0.1437035,
+            "p95_ms": 0.274711,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.144595,
+            "p95_ms": 0.292734,
+            "samples": 320
+          }
+        },
+        "decision": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.072999,
+            "p95_ms": 0.143343,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.0727585,
+            "p95_ms": 0.146407,
+            "samples": 320
+          }
+        },
+        "fixture_cleanup": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.0828035,
+            "p95_ms": 0.135632,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.082648,
+            "p95_ms": 0.15484,
+            "samples": 320
+          }
+        },
+        "fixture_create": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.3469825,
+            "p95_ms": 0.498073,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.346485,
+            "p95_ms": 0.502878,
+            "samples": 320
+          }
+        },
+        "independent_reads": {
+          "calls": 940,
+          "cpu": {
+            "p50_ms": 0.2781595,
+            "p95_ms": 0.412515,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.280361,
+            "p95_ms": 0.424371,
+            "samples": 320
+          }
+        },
+        "whole": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 1.3563335,
+            "p95_ms": 1.865126,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 1.384057,
+            "p95_ms": 1.969688,
+            "samples": 320
+          }
+        }
+      },
+      "sqlite": {
+        "adapter_close": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.01341,
+            "p95_ms": 0.031547,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.0132795,
+            "p95_ms": 0.029424,
+            "samples": 320
+          }
+        },
+        "adapter_probe": {
+          "calls": 3085,
+          "cpu": {
+            "p50_ms": 0.939842,
+            "p95_ms": 1.651372,
+            "samples": 300
+          },
+          "wall": {
+            "p50_ms": 0.940202,
+            "p95_ms": 1.644625,
+            "samples": 300
+          }
+        },
+        "adapter_repair": {
+          "calls": 805,
+          "cpu": {
+            "p50_ms": 0.544398,
+            "p95_ms": 1.072106,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 2.438775,
+            "p95_ms": 5.498683,
+            "samples": 320
+          }
+        },
+        "decision": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.0828235,
+            "p95_ms": 0.153088,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.082688,
+            "p95_ms": 0.152787,
+            "samples": 320
+          }
+        },
+        "fixture_cleanup": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.052288,
+            "p95_ms": 0.104386,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.052137,
+            "p95_ms": 0.104305,
+            "samples": 320
+          }
+        },
+        "fixture_create": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 0.5114115,
+            "p95_ms": 0.734745,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 1.356791,
+            "p95_ms": 2.033593,
+            "samples": 320
+          }
+        },
+        "independent_reads": {
+          "calls": 940,
+          "cpu": {
+            "p50_ms": 0.2903785,
+            "p95_ms": 0.465765,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 0.2896955,
+            "p95_ms": 0.4641,
+            "samples": 320
+          }
+        },
+        "whole": {
+          "calls": 320,
+          "cpu": {
+            "p50_ms": 2.570644,
+            "p95_ms": 4.336639,
+            "samples": 320
+          },
+          "wall": {
+            "p50_ms": 5.503144,
+            "p95_ms": 9.743731,
+            "samples": 320
+          }
+        }
+      }
+    }
+  },
+  "candidate_source_sha": {
+    "file": "bf7719af494061a032cf6f7b696fc6418183ab88bf17dc1e0031bca86804b43e",
+    "integrity": "6304f1dc030ea486e76c8cc04248abc48b157ca28e6285311ae808bb218a8996",
+    "sqlite": "fa04bbc3f5dc1da22160979c82b4fb0e2923cf11a803e7178fdadd575ba75031"
+  },
+  "cases": 128,
+  "models_sha": "6c4f7cd9c5bf39e57d0f70622ecdb6395f0b944a81ab5cce4890b048d2a394e6",
+  "qualification": "REVIEW_ONLY",
+  "reference_sha": "5e08305f59c9146ca9b6d320211ab3e95b7f5b521c4aeb74a78ad53ecd9d1bfa",
+  "rounds": 5,
+  "scope": "fresh physical generated OS files and SQLite incl creation, probes, repair, independent raw readback, cleanup; prior fixture measurement and model loading excluded; cloud CPU/wall, not Windows end-to-end",
+  "timed_trials": {
+    "adapter_only": 640,
+    "baseline": 640,
+    "combined": 640,
+    "compute": 640
+  }
+}

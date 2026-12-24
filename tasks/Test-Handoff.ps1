@@ -36,6 +36,18 @@ if($PSBoundParameters.ContainsKey('CompareMcpReaders')){
     }
     Write-Host 'The four MCP queue reader files matched on disk. Check a fresh process separately.'
 }
+if($Mcp){
+    # Pure typed receipt regression runs before any worker fixture.
+    & (Join-Path $PSScriptRoot 'Test-RetainedReceipts.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpRuntimeDiscovery.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpPresetReadiness.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpConnectionEvidence.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpTaskLifecycle.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpSubmissionReplay.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpSubmissionLookup.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpReconnectRecovery.ps1')
+    & (Join-Path $PSScriptRoot 'Test-CombinedMcpEvidence.ps1')
+}
 $temp=[IO.Path]::GetTempPath()
 $fixture=Join-Path $temp ('ReflexHandoff-'+[guid]::NewGuid().ToString('N'))
 $folder=Join-Path $fixture 'folder'
@@ -692,8 +704,10 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $hello=Invoke-Mcp 'initialize' @{protocolVersion='2025-06-18';capabilities=@{};clientInfo=@{name='test';version='1'}}
             Require ($hello.serverInfo.name -eq 'reflexcore') 'MCP server identity not found'
             Invoke-Mcp 'notifications/initialized' @{} -Notification
-            Require ((Invoke-Mcp 'tools/list' @{}).tools.Count -eq 11) 'Wrong MCP tools'
+            Require ((Invoke-Mcp 'tools/list' @{}).tools.Count -eq 13) 'Wrong MCP tools'
             Require ((Invoke-Tool 'list_skills' @{}).isError) 'MCP did not honor the off switch'
+            Require ((Invoke-Tool 'get_connection_evidence' @{}).isError) 'Connection evidence bypassed the off switch'
+            Require ((Invoke-Tool 'get_submission_status' @{method='submit_saved_handoff';submission_id='0123456789abcdef0123456789abcdef';project='reflexcore';preset='release'}).isError) 'Submission lookup bypassed the off switch'
             [IO.File]::WriteAllText((Join-Path $settings 'mcp.enabled'),'on')
             # The live MCP connection must address an exact ID beyond Studio's
             # first 100 rows. These fixtures never call the tray pump.
@@ -718,6 +732,9 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             Require (@($store.Snapshot()|Where-Object State -eq 'pending').Count -eq 100 -and
                 !($store.Snapshot()|Where-Object Id -ceq $exact)) 'Studio projection no longer exercises the 100-row boundary'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'pending_approval') 'MCP lost exact task beyond projection'
+            $lifecycle=(Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.lifecycle
+            Require ($lifecycle.workflow_kind -ceq 'handoff' -and $lifecycle.approval_state -ceq 'awaiting_operator' -and $lifecycle.cancellation_state -ceq 'not_observed' -and $lifecycle.receipt_state -ceq 'absent') 'Pending lifecycle not truthful'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact;extra='fixture'}).isError -and (Invoke-Tool 'cancel_task' @{task_id=$exact;extra='fixture'}).isError -and !(Test-Path -LiteralPath $marker)) 'Extra task arguments could change the queue'
             $lock=[Threading.Mutex]::new($false,"Local\ReflexCoreQueueDecision-$exact")
             try{
                 Require ($lock.WaitOne(1000)) 'Fixture decision lock unavailable'
@@ -729,6 +746,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             }finally{$lock.Dispose()}
             Require ($store.ApproveHandoff($exact,$store.ReviewHandoff($exact))) 'Fixture could not record approval'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'queued') 'Approval status was lost'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.lifecycle.approval_state -ceq 'recorded') 'Lifecycle lost validated approval evidence'
             [IO.File]::Copy($pendingPath,$runningPath)
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).isError -and
                 (Invoke-Tool 'cancel_task' @{task_id=$exact}).isError -and
@@ -740,10 +758,12 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                 (Test-Path -LiteralPath $marker)) 'Exact cancellation marker was not published'
             Require (@(Get-ChildItem (Split-Path $marker -Parent) -Filter '*.cancel').Count -eq 1) 'Cancellation affected another task'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'stopping') 'Stop was not observed on the running task'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.lifecycle.cancellation_state -ceq 'requested') 'Stop request reported as terminal'
             $store.Finish($runningPath,'cancelled')
             $terminal=(Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent
             Require ($terminal.state -ceq 'cancelled' -and $terminal.receipt.task_id -ceq $exact -and
                 (Test-Path -LiteralPath $terminalPath) -and !(Test-Path -LiteralPath $marker)) 'Exact terminal receipt did not match persisted effect'
+            Require ($terminal.lifecycle.cancellation_state -ceq 'confirmed' -and $terminal.lifecycle.receipt_state -ceq 'not_verified') 'Terminal cancellation was confused with verified execution'
             Require (!(Invoke-Tool 'cancel_task' @{task_id=$exact}).structuredContent.cancellation_requested) 'Terminal task accepted another cancellation'
             $bad=$inert[99]
             $badPath=Join-Path $pendingDir "$bad.job"
@@ -765,8 +785,14 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             [IO.File]::Delete($terminalPath)
             Write-Host 'MCP exact queue lookup passed 101 inert entries, contention, scope, transition and terminal readback.'
             $catalog=(Invoke-Tool 'list_skills' @{}).content[0].text|ConvertFrom-Json
-            $chain=@($catalog.compositions|Where-Object id -eq 'editor.derive_chain')
-            Require ($chain.Count -eq 1 -and $chain[0].steps.Count -eq 6 -and $chain[0].submission -ceq 'studio_approval') 'Incorrect composition discovery contract'
+            Require ($catalog.runtime_composition -ceq 'same_installation') 'Composition fixture is not from its compatible runtime'
+            $copySteps=@('editor.create_document','artifact.verify_saved_text','artifact.derive_text','artifact.verify_derived')
+            foreach($shape in @(@{goal='editor.derive_copy';steps=$copySteps;outputs=1},@{goal='editor.derive_chain';steps=($copySteps+@('artifact.derive_text','artifact.verify_derived'));outputs=2})){
+                $plan=@($catalog.compositions|Where-Object id -ceq $shape.goal)
+                Require ($plan.Count -eq 1 -and $plan[0].version -eq 1 -and (($plan[0].steps.skill -join ',') -ceq ($shape.steps -join ',')) -and
+                    @($plan[0].steps|Where-Object version -ne 1).Count -eq 0 -and $plan[0].outputs -eq $shape.outputs -and $plan[0].submission -ceq 'studio_approval' -and
+                    $plan[0].adapters -ccontains 'winforms-background') 'Incorrect background composition discovery contract'
+            }
             $saved=@($catalog.skills|Where-Object id -ceq 'artifact.verify_saved_text')
             Require ($catalog.schema -ceq 'reflexcore.skill_catalog.v1' -and $saved.Count -eq 1 -and
                 $saved[0].bindings.adapter -ccontains 'notepad' -and $saved[0].bindings.adapter -ccontains 'winforms') 'Missing saved-text skill bindings'
@@ -847,6 +873,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             Copy-Item -LiteralPath $list -Destination (Join-Path $presetRoot 'reflexcore.release.json')
             $projects=Invoke-Tool 'list_projects' @{}
             Require ($projects.structuredContent.projects[0].presets[0] -eq 'release') 'Saved preset not present in structured discovery'
+            Require ($projects.structuredContent.projects[0].preset_readiness.release -ceq 'available') 'Saved preset readiness not available in structured discovery'
             $saved=Invoke-Tool 'submit_saved_handoff' @{project='reflexcore';preset='release'}
             $savedId=$saved.structuredContent.task_id
             $pending=Invoke-Tool 'get_task_result' @{task_id=$savedId}

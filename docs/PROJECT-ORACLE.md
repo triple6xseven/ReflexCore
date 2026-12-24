@@ -4,6 +4,8 @@ Project Oracle studies a practical question for software testing. Can a local ag
 
 ## From one scan to a verified result
 
+On current source, **Share buttons…** offers an independent, optional [Codex control session](MCP.md#control-one-window). Choose a main window and review the buttons before sharing. Only the chosen captions and short IDs are exposed. A requested invocation uses the Windows accessibility provider. Capture and button sharing are mutually exclusive. Observation by itself grants no input.
+
 **How much strategy can a PC evaluate before the screen changes?** In three recorded Game X practice observations, the local Rust planner evaluated **721, 981 and 1,175 candidate entry combinations**. Each pass took **under 120 ms** after reading its frame. These are three individual measurements across different builds. Each count describes alternative ways to approach one field. No full battle was simulated for each candidate.
 
 | Private lab observation | Candidates | Native time | What happened next |
@@ -33,11 +35,11 @@ Open **Studio → Project Oracle** in Beta 1 on a Windows desktop with Windows G
 
 **Window capture style (unreleased).** In **Appearance → Window capture**, turn on **Sun** for a soft indigo-to-gold glow without a solid outline in Oracle, ReflexVision and Strategy Games. All four edges follow window moves together. The light stays on a stationary window while the capture session is healthy. Expired images still clear. Minimizing the source or stopping observation removes the light.
 
-- **Advanced glow** lights the edges of the display containing the focused source in indigo, violet and gold. New profiles start with Sun, Advanced glow and Cursor glow enabled. Windows can draw a separate capture indicator.
+- **Advanced glow** adds slowly drifting violet, pink and gold light around the observed display. It stays above a pinned Live strategy panel, even when the panel has focus. Turn off **Theme animations** for steady light. New profiles start with Sun, Advanced glow and Cursor glow enabled.
 - **Cursor glow** lights the area around the real pointer over the exposed window. The pointer tip stays clear. A press produces a brief glow with no trail. Turn off **Theme animations** for steady light.
-- Changing any of these switches shows a four-second preview on Studio without starting a capture. Use **Preview 4s** to replay it. Stop it early with **Stop preview**, by switching pages, or by leaving Studio.
+- While Sun is on, changing a lighting switch shows a four-second preview on Studio without starting a capture. Use **Preview 4s** to replay it. Stop it early with **Stop preview**, by switching pages, or by leaving Studio.
 
-Turn off **Sun** to use Classic. High contrast also uses Classic. The Windows capture indicator remains enabled. The lights are separate from the captured image.
+Turn off **Sun** to use Classic. Classic and high contrast add no Studio overlay. Windows controls its own capture indicator. If you see a solid line even after **Stop**, check for another active capture session. Studio's lights are click-through and separate from the captured image.
 
 1. Restore the application you are authorized to observe. Choose **Refresh windows** if it opened after Oracle.
 2. Select its process, window handle and client size. Different windows can belong to the same process. Leave observation off if the source is ambiguous.

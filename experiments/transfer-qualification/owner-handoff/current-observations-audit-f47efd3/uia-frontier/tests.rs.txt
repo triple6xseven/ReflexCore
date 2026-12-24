@@ -1,0 +1,70 @@
+    (nodes,stop_reason,walker.child_calls.get(),walker.sibling_calls.get())
+}
+fn flat(n:usize)->Vec<Vec<usize>> {
+    let mut g=vec![vec![];n+1];g[0]=(1..=n).collect();g
+}
+fn ids(v:&[ElementInfo])->Vec<usize>{v.iter().map(|n|n.id).collect()}
+#[test] fn broad_root_drains_every_reserved_slot() {
+    let (a,r,c,s)=collect(&flat(3),3,0,100);
+    assert_eq!(ids(&a),[0,1,2]); assert_eq!(r,Some("node_budget"));
+    assert_eq!(c,1); assert_eq!(s,2); assert_eq!(a[2].parent,Some(0));
+    assert_eq!(a[2].path,"0/1");assert_eq!(a[2].index,2);
+}
+#[test] fn wide_and_every_budget() {
+    for cap in 1..=30 {
+        let(a,r,_,_)=collect(&flat(31),cap,0,1000);
+        assert_eq!(a.len(),cap,"limit {cap}");
+        assert_eq!(r,Some("node_budget"));
+    }
+}
+#[test] fn nested_overflow_preserves_already_reserved_other_sibling() {
+    let g=[vec![1,2],vec![3,4,5],vec![],vec![],vec![],vec![]];
+    let(a,r,c,_)=collect(&g,4,0,100);
+    assert_eq!(ids(&a),[0,1,3,2]);assert_eq!(r,Some("node_budget"));
+    assert_eq!(c,2);assert_eq!(a[3].parent,Some(0));assert_eq!(a[2].parent,Some(1));
+    assert_eq!(a[2].depth,2);assert_eq!(a[3].path,"0/1");
+}
+#[test] fn exactly_full_complete_is_not_truncated() {
+    let(a,r,_,_)=collect(&flat(3),4,0,100);assert_eq!(a.len(),4);assert_eq!(r,None);
+}
+#[test] fn unchanged_unlimited_depth_first() {
+    let g=[vec![1,2],vec![3],vec![],vec![]];
+    let(a,r,_,_)=collect(&g,0,0,100);assert_eq!(ids(&a),[0,1,3,2]);assert_eq!(r,None);
+}
+#[test] fn limited_depth_without_node_overflow() {
+    let g=[vec![1,2],vec![3],vec![],vec![]];
+    let(a,r,_,_)=collect(&g,10,1,100);assert_eq!(ids(&a),[0,1,2]);assert_eq!(r,Some("depth_budget"));
+}
+#[test] fn timeout_does_not_drain_reserved_nodes() {
+    let (a,r,_,_)=collect(&flat(9),10,0,3);
+    assert_eq!(ids(&a),[0]);assert_eq!(r,Some("time_budget"));
+}
+#[test] fn timeout_supersedes_known_budget_while_draining() {
+    let(a,r,_,_)=collect(&flat(5),3,0,4);assert_eq!(ids(&a),[0]);assert_eq!(r,Some("time_budget"));
+}
+#[test] fn broad_tree_observation_count() {
+    let (a,r,c,s)=collect(&flat(1000),256,0,5000);
+    println!("budget=256 children=1000 emitted={} first_child_calls={c} next_sibling_calls={s} reason={r:?}",a.len());
+    assert_eq!(a.len(),256);assert_eq!((c,s),(1,255));assert_eq!(r,Some("node_budget"));
+}
+#[test] fn all_ordered_parent_assignments_to_seven_nodes_and_all_budgets() {
+    for size in 1usize..=7 {
+        let cases=(1..size).product::<usize>();
+        for mut variant in 0..cases {
+            let mut graph=vec![vec![];size];
+            for i in 1..size {graph[variant%i].push(i);variant/=i;}
+            for cap in 1..=size+1 {
+                let (nodes,r,_,_)=collect(&graph,cap,0,1000);
+                assert_eq!(nodes.len(),cap.min(size));
+                assert_eq!(r,if size>cap{Some("node_budget")}else{None});
+                let mut ids=std::collections::BTreeSet::new();
+                for (idx,node) in nodes.iter().enumerate(){
+                    assert_eq!(node.index,idx);assert!(ids.insert(node.id));
+                    if let Some(p)=node.parent{
+                        assert!(p<idx && graph[nodes[p].id].contains(&node.id));
+                    } else {assert_eq!(idx,0);}
+                }
+            }
+        }
+    }
+}

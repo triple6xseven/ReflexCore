@@ -138,6 +138,12 @@ internal sealed class PracticeOwner
         return Accept(Guid.NewGuid(), action, choice, native, verifiedProfile, inputMark, false);
     }
 
+    internal PracticeRun BeginControl(Guid ticket, GameXAction action, int choice, string verifiedProfile, uint inputMark)
+    {
+        if (ticket == Guid.Empty || Armed || Active != null) throw new InvalidOperationException();
+        return Accept(ticket, action, choice, true, verifiedProfile, inputMark, true);
+    }
+
     PracticeRun Accept(Guid id, GameXAction action, int choice, bool native, string verifiedProfile, uint inputMark, bool bridge)
     {
         var run = new PracticeRun(id, action, choice, native, verifiedProfile, inputMark, bridge);

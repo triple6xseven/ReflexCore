@@ -1,0 +1,4 @@
+{"after_us_calls_bytes":[0,13,1110],"before_us_calls_bytes":[0,13,1110],"case":"empty","changed":0,"pairs":15,"rows_each":0}
+{"after_us_calls_bytes":[32266,45,7473770],"before_us_calls_bytes":[41875,1866,8317538],"case":"equal","changed":0,"pairs":15,"rows_each":20000}
+{"after_us_calls_bytes":[28301,1681,7661116],"before_us_calls_bytes":[36534,3596,8515620],"case":"mostly_shared","changed":2000,"pairs":15,"rows_each":20000}
+{"after_us_calls_bytes":[39856,1704,7666519],"before_us_calls_bytes":[50929,5345,8714255],"case":"disjoint","changed":40000,"pairs":15,"rows_each":20000}

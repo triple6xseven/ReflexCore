@@ -87,6 +87,9 @@ fn slots(bar: Option<&strategy::ruler::Ruler>, stock: u16) -> (bool, Vec<[usize;
 // Texture clusters inside the outline are potential targets. Avoid claiming
 // a specific building identity or relying on one terrain color.
 fn targets(px: &[u8], perimeter: &[[u16; 3]]) -> Vec<Point> {
+    if perimeter.is_empty() {
+        return Vec::new();
+    }
     let mut peaks = Vec::new();
     for y in (90..404).step_by(18) {
         let section = perimeter.iter().min_by_key(|p| p[0].abs_diff(y as u16));
@@ -128,6 +131,38 @@ fn targets(px: &[u8], perimeter: &[[u16; 3]]) -> Vec<Point> {
     result
 }
 
+// A short red fragment may be too small to contribute to a fitted side,
+// but it is still evidence against a clear landing disk. Use the same
+// local chroma and 15px clearance as the silhouette sensor; color alone
+// (including a uniformly tinted floor) is not sufficient for this veto.
+fn projected_clearance(px: &[u8], x: usize, y: usize) -> bool {
+    let delta = |u, v| {
+        let [b, g, r] = pixel(px, u, v).map(i32::from);
+        (2 * r - b - g, r, g, b)
+    };
+    for v in y - 15..=y + 15 {
+        for u in x - 15..=x + 15 {
+            if u.abs_diff(x).pow(2) + v.abs_diff(y).pow(2) > 225 {
+                continue;
+            }
+            let (s, r, g, b) = delta(u, v);
+            if r < 60 {
+                continue;
+            }
+            let (up, ru, gu, bu) = delta(u, v - 4);
+            let (lo, rl, gl, bl) = delta(u, v + 4);
+            let visible = r >= g + 19 && r >= b + 17 && s >= 68;
+            let mixed = r - g > (ru - gu).max(rl - gl) + 26
+                && r - b > (ru - bu).max(rl - bl) + 26
+                && r >= (ru + rl) / 2 - 12;
+            if s > up.max(lo) + 34 && (visible || mixed) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 // The standard sensor already checks red clearance and the outer half-plane.
 // Where a narrow or textured strip fails its floor test, fit the *visible*
 // isometric sides. A partial inner court or a bare screen corner is not a side.
@@ -138,9 +173,33 @@ fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
             let depth = |r: &[u16; 3]| {
                 sign * 3 * (i32::from(r[column]) - 480) + slope * 4 * (i32::from(r[0]) - 240)
             };
-            // Only admit support values seen along a run. One outlier cannot
-            // turn an inner building into an approach or erase the entire side.
-            let side: Vec<_> = rim.iter().filter(|r| depth(r) >= 680).collect();
+            // Keep the most external supported depth. A detached outer
+            // witness must not cause us to fall back to a shallower court.
+            let mut side: Vec<_> = rim.iter().filter(|r| depth(r) >= 680).collect();
+            side.sort_unstable_by_key(|r| r[0]);
+            // The sensor samples every fourth row. Allow a single missing
+            // sample, but never combine detached fragments or duplicate rows.
+            let backed = |d: i32, at: u16| {
+                let mut first = 0;
+                let mut last = None::<u16>;
+                let mut count = 0;
+                for r in side.iter().filter(|r| (depth(r) - d).abs() <= 19) {
+                    let y = r[0];
+                    if last == Some(y) {
+                        continue;
+                    }
+                    if last.is_none_or(|p| y - p > 8) {
+                        first = y;
+                        count = 0;
+                    }
+                    last = Some(y);
+                    count += 1;
+                    if count >= 5 && (first..=y).contains(&at) {
+                        return true;
+                    }
+                }
+                false
+            };
             let Some(support) = side
                 .iter()
                 .map(|r| depth(r))
@@ -149,8 +208,8 @@ fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
             else {
                 continue;
             };
-            for r in side {
-                if (depth(r) - support).abs() > 36 {
+            for r in &side {
+                if (depth(r) - support).abs() > 36 || !backed(support, r[0]) {
                     continue;
                 }
                 let y = usize::from(r[0]);
@@ -185,7 +244,7 @@ fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
                             }
                         }
                     }
-                    if smooth >= 29 && middle >= 6 {
+                    if smooth >= 29 && middle >= 6 && projected_clearance(px, x, y) {
                         ranked.push((3 * smooth + 4 * middle - advance, [x as u16, r[0]]));
                     }
                 }
@@ -219,6 +278,22 @@ fn entry_points(px: &[u8], sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> 
 }
 
 fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Point>) {
+    let mut unique = Vec::with_capacity(points.len());
+    for &p in points {
+        if !unique.contains(&p) {
+            unique.push(p);
+        }
+    }
+    let points = unique.as_slice();
+    if points.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    // Match Get-AssaultEntry's fixed-origin ellipse. A texture hint cannot
+    // displace a usable line with one isolated point. Rank by realizable
+    // opening width first, then retain the existing target-quality heuristic.
+    let (span, cap) = if wide { (175, 7) } else { (94, 3) };
+    let eligible = |p: Point, q: Point| distance(p, q) <= span * span;
+    let coverage = |p: Point| points.iter().filter(|&&q| eligible(p, q)).count().min(cap);
     let quality = |p: Point| {
         let coverage = points
             .iter()
@@ -229,13 +304,15 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
         let travel = nearby.iter().take(4).map(|d| d.min(&60000)).sum::<i32>();
         coverage * if wide { 4200 } else { 1200 } - travel
     };
-    let center = *points.iter().max_by_key(|&&p| quality(p)).unwrap();
+    let center = *points
+        .iter()
+        .max_by_key(|&&p| (coverage(p), quality(p)))
+        .unwrap();
     let mut row = vec![center];
-    let span = if wide { 215 } else { 108 };
-    while row.len() < if wide { 7 } else { 3 } {
+    while row.len() < cap {
         let next = points
             .iter()
-            .filter(|&&q| distance(q, center) <= span * span && !row.contains(&q))
+            .filter(|&&q| eligible(q, center) && !row.contains(&q))
             .max_by_key(|&&q| row.iter().map(|&p| distance(p, q)).min().unwrap());
         if let Some(&next) = next {
             row.push(next)
@@ -243,11 +320,17 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
             break;
         }
     }
-    // Keep an alternate approach for the pocket check on an unspent stack.
+    // Keep a separately observed alternate for recovery. When a usable
+    // line exists, do not append an isolated probe: with unknown stock the
+    // consumer can start at any row position, including the alternate.
     if row.len() < 7 {
         if let Some(&p) = points
             .iter()
-            .filter(|p| !row.contains(p))
+            .filter(|&&p| {
+                !eligible(p, center)
+                    && !row.contains(&p)
+                    && (row.len() < 3 || row.iter().filter(|&&q| eligible(p, q)).count() >= 2)
+            })
             .max_by_key(|&&p| distance(p, center))
         {
             row.push(p);
@@ -506,4 +589,271 @@ fn a_new_dense_target_group_changes_the_entry() {
         let (row, _) = route(&points, &[[x, 224], [x, 186]], true);
         assert_eq!(row[0][0] < 480, x < 480);
     }
+}
+
+#[cfg(test)]
+mod opening_geometry {
+    use super::*;
+
+    fn reachable(row: &[Point], origin: Point, limit: i32) -> usize {
+        row.iter()
+            .filter(|&&p| distance(p, origin) <= limit * limit)
+            .count()
+    }
+
+    #[test]
+    fn dispersed_opening_uses_the_consumer_radius_not_the_texture_peak() {
+        // Three distinct observed sites fit either consumer radius. A near
+        // texture peak must not buy an isolated origin instead.
+        for (mirror, shift) in [(false, [0, 0]), (true, [0, 0]), (false, [24, 12])] {
+            let transform =
+                |[x, y]: Point| [if mirror { 960 - x } else { x } + shift[0], y + shift[1]];
+            let points = [[240, 230], [545, 230], [590, 230], [635, 230]].map(transform);
+            let peaks = [[245, 230]].map(transform);
+            for (wide, limit) in [(true, 175), (false, 94)] {
+                let (row, _) = route(&points, &peaks, wide);
+                assert!(row.iter().all(|p| points.contains(p)));
+                assert_eq!(
+                    reachable(&row, row[0], limit),
+                    3,
+                    "{wide} {mirror} {shift:?} {row:?}"
+                );
+                assert!(
+                    row.iter().all(|&p| reachable(&row, p, limit) >= 2),
+                    "isolated retry {row:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn line_uses_observed_positions_and_does_not_inflate_sparse_counts() {
+        let points = [
+            [300, 80],
+            [472, 80],
+            [644, 80],
+            [334, 80],
+            [610, 80],
+            [368, 80],
+            [576, 80],
+        ];
+        for n in [1, 2, 3, 5, 7] {
+            let sites = &points[..n];
+            for (wide, limit, cap) in [(true, 175, 7), (false, 94, 3)] {
+                let best = sites
+                    .iter()
+                    .map(|&p| reachable(sites, p, limit))
+                    .max()
+                    .unwrap()
+                    .min(cap);
+                let (row, _) = route(sites, &[], wide);
+                assert!(row.len() <= 7 && row.iter().all(|p| sites.contains(p)));
+                assert!(row.iter().enumerate().all(|(i, p)| !row[..i].contains(p)));
+                assert_eq!(
+                    reachable(&row, row[0], limit),
+                    best,
+                    "n={n} wide={wide} {row:?}"
+                );
+            }
+        }
+        assert_eq!(route(&[], &[], true), (vec![], vec![]));
+        let (dedup, _) = route(&[[300, 80], [300, 80], [340, 80]], &[], true);
+        assert_eq!(dedup.len(), 2);
+        let isolated = [[200, 80], [480, 80], [760, 80]];
+        for wide in [false, true] {
+            let (row, _) = route(&isolated, &[], wide);
+            assert_eq!(reachable(&row, row[0], if wide { 175 } else { 94 }), 1);
+            assert!(row.len() >= 2); // a separate observed retry is still useful
+        }
+    }
+
+    #[test]
+    fn measured_textured_field_preserves_an_actual_opening() {
+        let source = Source {
+            w: 960,
+            h: 540,
+            seq: 1,
+            epoch: 1,
+            stamp: 1,
+            age: 0,
+        };
+        for mirror in [false, true] {
+            let mut px = vec![0; 960 * 540 * 4];
+            for y in 0i32..540 {
+                for x in 0i32..960 {
+                    let u = if mirror { 959 - x } else { x };
+                    let d = 3 * (u - 480).abs() + 4 * (y - 235).abs();
+                    let color = if (d - 670).abs() < 5 {
+                        [70, 72, 153]
+                    } else if (d > 686 && u < 540 && (u - 220).pow(2) + (y - 235).pow(2) > 18 * 18)
+                        || (d < 640 && u < 385 && (y - 235).abs() < 60)
+                    {
+                        [if (u / 3 + y / 3) % 2 == 0 { 10 } else { 235 }; 3]
+                    } else {
+                        [100; 3]
+                    };
+                    let i = (y as usize * 960 + x as usize) * 4;
+                    px[i..i + 3].copy_from_slice(&color);
+                }
+            }
+            let (sites, rim, _, _) = boundary::entries(&px, &mut [0; 16]);
+            let (kind, all) = entry_points(&px, &sites, &rim);
+            assert_eq!(kind, 0);
+            assert!(all.len() >= 3);
+            for (variant, limit, cap) in [(1, 175, 7), (2, 94, 3)] {
+                let (_, front) = read(source, &px, 8, variant);
+                let row = &front.row;
+                let best = all
+                    .iter()
+                    .map(|&p| reachable(&all, p, limit))
+                    .max()
+                    .unwrap()
+                    .min(cap);
+                assert_eq!(
+                    reachable(row, row[0], limit),
+                    best,
+                    "mirror={mirror} variant={variant} all={} row={row:?}",
+                    all.len()
+                );
+                assert!(row.iter().all(|p| all.contains(p)));
+                assert!(row.iter().all(|&[x, y]| {
+                    let u = if mirror { 959 - x } else { x };
+                    3 * u.abs_diff(480) + 4 * y.abs_diff(235) >= 670 + 5 * 18
+                }));
+                eprintln!("measured={} variant={variant} mirror={mirror} selected={} eligible={} min-origin={}", all.len(), row.len(), reachable(row,row[0],limit), row.iter().map(|&p| reachable(row,p,limit)).min().unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn projected_requires_local_contiguous_support() {
+        let mut px = vec![0; 960 * 540 * 4];
+        let disconnected = [
+            [84, 350, 600],
+            [108, 318, 600],
+            [132, 286, 600],
+            [156, 254, 600],
+            [180, 222, 600],
+        ];
+        assert_eq!(entry_points(&px, &[], &disconnected), (2, vec![]));
+        let mut connected: Vec<_> = (0..5u16)
+            .map(|i| [84 + i * 4, 350 - i * 5, 610 + i * 5])
+            .collect();
+        connected.push([180, 222, 738]); // same line, but not part of its run
+        for rim in [
+            connected.clone(),
+            connected
+                .iter()
+                .map(|&[y, l, r]| [y, 960 - r, 960 - l])
+                .collect(),
+        ] {
+            let out = projected(&px, &rim);
+            assert!(!out.is_empty());
+            assert!(out.iter().all(|p| p[1] < 180));
+        }
+        // A disconnected outer witness may not lend authority to a
+        // connected but shallower inner court of the same side family.
+        let mut nested = disconnected.to_vec();
+        nested.extend((0..5u16).map(|i| [188 + i * 4, 292 - i * 5, 600]));
+        nested.sort_unstable_by_key(|r| r[0]);
+        assert!(projected(&px, &nested).iter().all(|p| p[0] > 480));
+        // Independent source image: three disconnected red strokes, then
+        // connect exactly the same synthetic sides as positive control.
+        for broken in [true, false] {
+            px.fill(0);
+            for y in 76i32..164 {
+                if broken
+                    && !(76..92).contains(&y)
+                    && !(112..128).contains(&y)
+                    && !(148..164).contains(&y)
+                {
+                    continue;
+                }
+                let x = 350 - (4 * (y - 84)).div_euclid(3);
+                for center in [x, 960 - x] {
+                    for u in center - 1..=center + 1 {
+                        let i = (y as usize * 960 + u as usize) * 4;
+                        px[i..i + 3].copy_from_slice(&[10, 70, 200]);
+                    }
+                }
+            }
+            let (sites, rim, _, _) = boundary::entries(&px, &mut [0; 16]);
+            assert!(sites.is_empty() && !rim.is_empty());
+            let (kind, all) = entry_points(&px, &sites, &rim);
+            assert_eq!(kind, if broken { 2 } else { 1 }, "rim={rim:?} all={all:?}");
+        }
+    }
+
+    #[test]
+    fn target_texture_requires_an_observed_outline() {
+        let mut px = vec![0; 960 * 540 * 4];
+        for y in 209..225 {
+            for x in 398..414 {
+                if x % 6 >= 3 {
+                    px[(y * 960 + x) * 4..(y * 960 + x) * 4 + 3].fill(255);
+                }
+            }
+        }
+        assert!(targets(&px, &[]).is_empty());
+        assert_eq!(targets(&px, &[[216, 380, 430]]), vec![[405, 216]]);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn projection_keeps_a_clear_disk_around_short_red_fragments() {
+    let mut px = vec![0; 960 * 540 * 4];
+    for y in 76i32..164 {
+        let x = 350 - (4 * (y - 84)).div_euclid(3);
+        for center in [x, 960 - x] {
+            for u in center - 1..=center + 1 {
+                let i = (y as usize * 960 + u as usize) * 4;
+                px[i..i + 3].copy_from_slice(&[10, 70, 200]);
+            }
+        }
+    }
+    let (sites, rim, _, _) = boundary::entries(&px, &mut [0; 16]);
+    assert!(sites.is_empty() && !rim.is_empty());
+    let clean = projected(&px, &rim);
+    assert!(!clean.is_empty());
+    eprintln!("clean projected: {}", clean.len());
+    for [x, y] in [[735u16, 144u16], [225, 144]] {
+        let mut changed = px.clone();
+        for u in x - 4..=x + 4 {
+            let i = (usize::from(y) * 960 + usize::from(u)) * 4;
+            changed[i..i + 3].copy_from_slice(&[10, 70, 200]);
+        }
+        let (measured, observed, _, _) = boundary::entries(&changed, &mut [0; 16]);
+        assert!(measured.is_empty());
+        assert_eq!(observed, rim); // short obstacle is not an isometric side
+        let proposals = projected(&changed, &observed);
+        assert!(!proposals.is_empty());
+        eprintln!("short fragment [{x},{y}], remaining={} ", proposals.len());
+        for p in &proposals {
+            let dx = i32::from(p[0].abs_diff(x).saturating_sub(4));
+            let dy = i32::from(p[1].abs_diff(y));
+            assert!(
+                dx * dx + dy * dy > 225,
+                "candidate intersects red fragment: {p:?}, [{x},{y}]"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn projection_clearance_is_a_local_chroma_veto_not_a_color_mask() {
+    let mut px = vec![0; 960 * 540 * 4];
+    for p in px.chunks_exact_mut(4) {
+        p[..3].copy_from_slice(&[10, 70, 200]);
+    }
+    assert!(projected_clearance(&px, 480, 240)); // uniformly tinted floor
+    for p in px.chunks_exact_mut(4) {
+        p[..3].fill(0);
+    }
+    px[(240 * 960 + 480) * 4..(240 * 960 + 480) * 4 + 3].fill(255);
+    assert!(projected_clearance(&px, 480, 240)); // achromatic highlight
+    px[(240 * 960 + 495) * 4..(240 * 960 + 495) * 4 + 3].copy_from_slice(&[10, 70, 200]);
+    assert!(!projected_clearance(&px, 480, 240)); // exact disk boundary included
+    assert!(projected_clearance(&px, 479, 240)); // outside disk, no broad veto
 }

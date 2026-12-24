@@ -1,0 +1,186 @@
+{
+  "actual_cases": 512,
+  "all_exact": true,
+  "fixture_sha": "699f319010984ba48f577747de9ed787a04f6e2741f4fad265a9fde42cebb5d9",
+  "malformed_cases": 9,
+  "note": "whole request/response IPC p50/p95 includes parent validation equally, child CPU includes one warmup+startup; process RSS and HWM from Linux /proc while idle, no file effects or runtime installation",
+  "qualification": "REVIEW_ONLY",
+  "request_bytes": 40,
+  "response_bytes": 72,
+  "response_sha": "efb30688a857875c4ab15439cbccfe584515f05cb99b1217ed9355f376be237b",
+  "rounds": {
+    "native": [
+      {
+        "checked": 2048,
+        "child_cpu_ms": 17.629000000000005,
+        "hot": {
+          "n": 2048,
+          "p50_us": 16.995,
+          "p95_us": 20.911
+        },
+        "rss_kib": {
+          "VmHWM": 1076,
+          "VmRSS": 1076,
+          "VmSize": 3076
+        },
+        "startup_first_us": 1199.042
+      },
+      {
+        "checked": 2048,
+        "child_cpu_ms": 16.276999999999987,
+        "hot": {
+          "n": 2048,
+          "p50_us": 14.872,
+          "p95_us": 29.324
+        },
+        "rss_kib": {
+          "VmHWM": 1080,
+          "VmRSS": 1080,
+          "VmSize": 3076
+        },
+        "startup_first_us": 1301.204
+      },
+      {
+        "checked": 2048,
+        "child_cpu_ms": 17.92499999999997,
+        "hot": {
+          "n": 2048,
+          "p50_us": 18.878,
+          "p95_us": 23.304
+        },
+        "rss_kib": {
+          "VmHWM": 1080,
+          "VmRSS": 1080,
+          "VmSize": 3076
+        },
+        "startup_first_us": 1713.637
+      },
+      {
+        "checked": 2048,
+        "child_cpu_ms": 18.19399999999993,
+        "hot": {
+          "n": 2048,
+          "p50_us": 19.068,
+          "p95_us": 24.056
+        },
+        "rss_kib": {
+          "VmHWM": 1076,
+          "VmRSS": 1076,
+          "VmSize": 3076
+        },
+        "startup_first_us": 1538.606
+      },
+      {
+        "checked": 2048,
+        "child_cpu_ms": 15.341000000000049,
+        "hot": {
+          "n": 2048,
+          "p50_us": 17.176,
+          "p95_us": 20.921
+        },
+        "rss_kib": {
+          "VmHWM": 1076,
+          "VmRSS": 1076,
+          "VmSize": 3076
+        },
+        "startup_first_us": 1457.446
+      }
+    ],
+    "python": [
+      {
+        "checked": 2048,
+        "child_cpu_ms": 212.738,
+        "hot": {
+          "n": 2048,
+          "p50_us": 98.151,
+          "p95_us": 171.485
+        },
+        "rss_kib": {
+          "VmHWM": 7884,
+          "VmRSS": 7884,
+          "VmSize": 20012
+        },
+        "startup_first_us": 15435.039
+      },
+      {
+        "checked": 2048,
+        "child_cpu_ms": 171.54699999999994,
+        "hot": {
+          "n": 2048,
+          "p50_us": 74.1455,
+          "p95_us": 155.632
+        },
+        "rss_kib": {
+          "VmHWM": 7884,
+          "VmRSS": 7884,
+          "VmSize": 20012
+        },
+        "startup_first_us": 17913.477
+      },
+      {
+        "checked": 2048,
+        "child_cpu_ms": 195.35800000000003,
+        "hot": {
+          "n": 2048,
+          "p50_us": 87.74,
+          "p95_us": 165.285
+        },
+        "rss_kib": {
+          "VmHWM": 7888,
+          "VmRSS": 7888,
+          "VmSize": 20012
+        },
+        "startup_first_us": 17359.048
+      },
+      {
+        "checked": 2048,
+        "child_cpu_ms": 226.94900000000007,
+        "hot": {
+          "n": 2048,
+          "p50_us": 92.372,
+          "p95_us": 181.72
+        },
+        "rss_kib": {
+          "VmHWM": 7884,
+          "VmRSS": 7884,
+          "VmSize": 20012
+        },
+        "startup_first_us": 16011.446
+      },
+      {
+        "checked": 2048,
+        "child_cpu_ms": 154.26300000000003,
+        "hot": {
+          "n": 2048,
+          "p50_us": 63.75,
+          "p95_us": 142.852
+        },
+        "rss_kib": {
+          "VmHWM": 7884,
+          "VmRSS": 7884,
+          "VmSize": 20012
+        },
+        "startup_first_us": 21821.189
+      }
+    ]
+  },
+  "stress_cases": 256,
+  "summary": {
+    "native": {
+      "median_VmHWM_KiB": 1076,
+      "median_VmRSS_KiB": 1076,
+      "median_child_cpu_ms": 17.629000000000005,
+      "median_hot_p50_us": 17.176,
+      "median_hot_p95_us": 23.304,
+      "median_startup_first_us": 1457.446
+    },
+    "python": {
+      "median_VmHWM_KiB": 7884,
+      "median_VmRSS_KiB": 7884,
+      "median_child_cpu_ms": 195.35800000000003,
+      "median_hot_p50_us": 87.74,
+      "median_hot_p95_us": 165.285,
+      "median_startup_first_us": 17359.048
+    }
+  }
+}

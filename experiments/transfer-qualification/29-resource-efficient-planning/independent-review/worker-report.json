@@ -1,0 +1,115 @@
+{
+  "cases": 384,
+  "invalid_frames": 11,
+  "rounds": {
+    "native": [
+      {
+        "child_cpu_ms": 6.033000000000001,
+        "cold_first_us": 1264.178,
+        "hot_us": {
+          "max": 277.993,
+          "min": 12.639,
+          "p50": 13.289,
+          "p95": 16.665
+        },
+        "idle_process_kib": {
+          "VmHWM": 1076,
+          "VmRSS": 1076,
+          "VmSize": 3076
+        },
+        "n": 779,
+        "response_sha": "e97acf4300988d08cf3be95c025894ef0133eb8717321cdf34754addbad3a341"
+      },
+      {
+        "child_cpu_ms": 7.3659999999999854,
+        "cold_first_us": 1064.011,
+        "hot_us": {
+          "max": 78.347,
+          "min": 16.314,
+          "p50": 17.827,
+          "p95": 24.126
+        },
+        "idle_process_kib": {
+          "VmHWM": 1080,
+          "VmRSS": 1080,
+          "VmSize": 3076
+        },
+        "n": 779,
+        "response_sha": "e97acf4300988d08cf3be95c025894ef0133eb8717321cdf34754addbad3a341"
+      },
+      {
+        "child_cpu_ms": 5.843999999999994,
+        "cold_first_us": 1356.526,
+        "hot_us": {
+          "max": 190.333,
+          "min": 7.341,
+          "p50": 13.37,
+          "p95": 16.625
+        },
+        "idle_process_kib": {
+          "VmHWM": 1076,
+          "VmRSS": 1076,
+          "VmSize": 3076
+        },
+        "n": 779,
+        "response_sha": "e97acf4300988d08cf3be95c025894ef0133eb8717321cdf34754addbad3a341"
+      }
+    ],
+    "python": [
+      {
+        "child_cpu_ms": 45.507000000000005,
+        "cold_first_us": 11824.563,
+        "hot_us": {
+          "max": 749.313,
+          "min": 16.595,
+          "p50": 39.329,
+          "p95": 106.018
+        },
+        "idle_process_kib": {
+          "VmHWM": 7900,
+          "VmRSS": 7900,
+          "VmSize": 20012
+        },
+        "n": 779,
+        "response_sha": "e97acf4300988d08cf3be95c025894ef0133eb8717321cdf34754addbad3a341"
+      },
+      {
+        "child_cpu_ms": 55.07800000000003,
+        "cold_first_us": 16746.08,
+        "hot_us": {
+          "max": 1612.065,
+          "min": 16.094,
+          "p50": 43.585,
+          "p95": 109.663
+        },
+        "idle_process_kib": {
+          "VmHWM": 7896,
+          "VmRSS": 7896,
+          "VmSize": 20012
+        },
+        "n": 779,
+        "response_sha": "e97acf4300988d08cf3be95c025894ef0133eb8717321cdf34754addbad3a341"
+      },
+      {
+        "child_cpu_ms": 48.55299999999997,
+        "cold_first_us": 12597.571,
+        "hot_us": {
+          "max": 637.688,
+          "min": 20.29,
+          "p50": 41.021,
+          "p95": 103.053
+        },
+        "idle_process_kib": {
+          "VmHWM": 7900,
+          "VmRSS": 7900,
+          "VmSize": 20012
+        },
+        "n": 779,
+        "response_sha": "e97acf4300988d08cf3be95c025894ef0133eb8717321cdf34754addbad3a341"
+      }
+    ]
+  },
+  "serialization_controls": 4,
+  "truncated_and_eof_controls": 6,
+  "valid_frames": 768
+}

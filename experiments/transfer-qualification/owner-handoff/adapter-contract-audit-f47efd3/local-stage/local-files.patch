@@ -1,0 +1,80 @@
+--- a/src/local_files.rs
++++ b/src/local_files.rs
+@@ -484,18 +484,17 @@
+     }
+ 
+     fn rename_open_file(&mut self, output: &Path, replace: bool) -> io::Result<()> {
+-        let mut name: Vec<_> = output.as_os_str().encode_wide().collect();
++        // Every publication must remain in the stage's own validated local
++        // directory, regardless of the path length or replacement mode.
++        let (parent, normal) = target(output)?;
++        if self.path.parent() != Some(&parent.path) {
++            return Err(invalid());
++        }
++        let mut name: Vec<_> = normal.as_os_str().encode_wide().collect();
+         // FileRenameInfo still applies MAX_PATH to an ordinary DOS name.
+-        // Rebuild only a validated local path in the stage's own directory.
+-        // Never take a device path or a verbatim name from the caller.
+-        let _pin;
++        // Only the validated, pinned local name may receive a verbatim prefix.
+         if name.len() >= 260 {
+-            let (parent, normal) = target(output)?;
+-            if self.path.parent() != Some(&parent.path) {
+-                return Err(invalid());
+-            }
+-            _pin = parent;
+-            name = r"\\?\".encode_utf16().chain(normal.as_os_str().encode_wide()).collect();
++            name = r"\\?\".encode_utf16().chain(name).collect();
+         }
+         let size = std::mem::size_of::<FILE_RENAME_INFO>() + name.len() * 2;
+         let mut words = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
+@@ -541,3 +540,49 @@
+     }
+     Ok(file)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::{fs, io::Write};
++
++    #[test]
++    fn short_publication_cannot_leave_its_own_directory() -> io::Result<()> {
++        let root = Directory::owned_parent(&std::env::temp_dir())?;
++        let fixture = root
++            .path
++            .join(format!("reflex-stage-{}", crate::task_integrity::run_id()));
++        // The distinct short-path case must exercise the formerly unchecked arm.
++        let other = fixture.join("other");
++        let redirect = other.join("result.txt");
++        assert!(redirect.as_os_str().encode_wide().count() < 260);
++        fs::create_dir(&fixture)?;
++        fs::create_dir(&other)?;
++        let stage_path = fixture.join("stage.tmp");
++        let output = fixture.join("result.txt");
++        let mut stage = StagedFile::create(stage_path.clone())?;
++        stage.file.write_all(b"owned bytes")?;
++        let blocked = stage.publish(&redirect).is_err();
++        let ordinary = if blocked {
++            stage.publish(&output).is_ok()
++        } else {
++            false
++        };
++        drop(stage);
++        let observed = fs::read(&output).ok();
++        let foreign_exists = redirect.try_exists()?;
++        if foreign_exists {
++            fs::remove_file(redirect)?;
++        }
++        if output.try_exists()? {
++            fs::remove_file(output)?;
++        }
++        fs::remove_dir(other)?;
++        fs::remove_dir(fixture)?;
++        assert!(blocked, "short cross-directory publication reached the OS");
++        assert!(!foreign_exists);
++        assert!(ordinary);
++        assert_eq!(observed.as_deref(), Some(&b"owned bytes"[..]));
++        Ok(())
++    }
++}

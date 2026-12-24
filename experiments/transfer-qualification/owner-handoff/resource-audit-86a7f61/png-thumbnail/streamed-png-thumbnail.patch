@@ -1,0 +1,330 @@
+--- a/src/batch/shelf/inventory/thumbnail.rs
++++ b/src/batch/shelf/inventory/thumbnail.rs
+@@ -15,12 +15,39 @@
+     }
+ }
+ 
+-fn png_image(bytes: &[u8]) -> Checked<Image> {
+-    let mut input = Cursor::new(bytes);
++// The decoder may ignore out-of-order ancillary animation chunks. Walk
++// only the bounded chunk headers in the already digest-checked byte buffer;
++// the decoder still validates all CRCs and the full image payload.
++fn static_png(bytes: &[u8]) -> Checked<()> {
++    let mut chunks = bytes
++        .strip_prefix(b"\x89PNG\r\n\x1a\n")
++        .ok_or(UNSUPPORTED)?;
++    while chunks.len() >= 12 {
++        let size = u32::from_be_bytes(chunks[..4].try_into().unwrap()) as usize;
++        let end = size
++            .checked_add(12)
++            .filter(|&n| n <= chunks.len())
++            .ok_or(UNSUPPORTED)?;
++        match &chunks[4..8] {
++            b"acTL" | b"fcTL" | b"fdAT" => return Err(UNSUPPORTED),
++            b"IEND" => {
++                return if size == 0 && end == chunks.len() {
++                    Ok(())
++                } else {
++                    Err(UNSUPPORTED)
++                }
++            }
++            _ => chunks = &chunks[end..],
++        }
++    }
++    Err(UNSUPPORTED)
++}
++
++fn read_png<R: BufRead + Seek>(source: R) -> Checked<png::Reader<R>> {
+     let mut options = png::DecodeOptions::default();
+     options.set_ignore_checksums(false);
+     options.set_skip_ancillary_crc_failures(false);
+-    let mut decoder = png::Decoder::new_with_options(&mut input, options);
++    let mut decoder = png::Decoder::new_with_options(source, options);
+     decoder.set_limits(png::Limits {
+         bytes: 16 * 1024 * 1024,
+     });
+@@ -29,25 +56,35 @@
+     decoder.set_transformations(png::Transformations::normalize_to_color8());
+     let head = decoder.read_header_info().map_err(|_| UNSUPPORTED)?;
+     media::check_decode_budget(head.width, head.height).map_err(preview_error)?;
+-    let mut reader = decoder.read_info().map_err(|_| UNSUPPORTED)?;
++    let reader = decoder.read_info().map_err(|_| UNSUPPORTED)?;
+     let info = reader.info();
+-    let (width, height) = (info.width, info.height);
+     if info.animation_control.is_some() || info.frame_control.is_some() {
+         return Err(UNSUPPORTED);
+     }
++    Ok(reader)
++}
++
++fn read_whole_png<R: BufRead + Seek>(
++    reader: &mut png::Reader<R>,
++) -> Checked<(png::OutputInfo, Vec<u8>)> {
++    let (width, height) = (reader.info().width, reader.info().height);
+     let mut pixels =
+         media::image_buffer(width, height, reader.output_buffer_size()).map_err(preview_error)?;
+     let count = pixels.len();
+     let frame = reader.next_frame(&mut pixels).map_err(|_| UNSUPPORTED)?;
+-    reader.finish().map_err(|_| UNSUPPORTED)?;
+-    drop(reader);
+-    if input.position() != bytes.len() as u64
+-        || (width, height) != (frame.width, frame.height)
++    finish_png(reader)?;
++    if (width, height) != (frame.width, frame.height)
+         || frame.bit_depth != png::BitDepth::Eight
+         || frame.buffer_size() != count
+     {
+         return Err(UNSUPPORTED);
+     }
++    Ok((frame, pixels))
++}
++
++fn png_frame_image(frame: png::OutputInfo, mut pixels: Vec<u8>) -> Checked<Image> {
++    let (width, height) = (frame.width, frame.height);
++    let count = pixels.len();
+     let alpha = matches!(
+         frame.color_type,
+         png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
+@@ -82,6 +119,26 @@
+     })
+ }
+ 
++fn png_image(bytes: &[u8]) -> Checked<Image> {
++    static_png(bytes)?;
++    let mut input = Cursor::new(bytes);
++    let mut reader = read_png(&mut input)?;
++    let (frame, pixels) = read_whole_png(&mut reader)?;
++    drop(reader);
++    if input.position() != bytes.len() as u64 {
++        return Err(UNSUPPORTED);
++    }
++    png_frame_image(frame, pixels)
++}
++
++fn finish_png<R: BufRead + Seek>(reader: &mut png::Reader<R>) -> Checked<()> {
++    reader.finish().map_err(|_| UNSUPPORTED)?;
++    if reader.info().animation_control.is_some() || reader.info().frame_control.is_some() {
++        return Err(UNSUPPORTED);
++    }
++    Ok(())
++}
++
+ fn decode(ext: &str, bytes: Vec<u8>) -> Checked<Image> {
+     match ext {
+         "webp" => Image::decode(bytes, WebpUse::Preview).map_err(preview_error),
+@@ -119,24 +176,35 @@
+         .ok_or(UNSUPPORTED)
+ }
+ 
++fn valid_preview_bounds(bounds: (usize, usize)) -> bool {
++    (1..=MAX_WIDTH).contains(&bounds.0) && (1..=MAX_HEIGHT).contains(&bounds.1)
++}
++
++fn scaled_dimensions(w: usize, h: usize, bounds: (usize, usize)) -> (usize, usize) {
++    let (max_width, max_height) = bounds;
++    let (tw, th) = if w <= max_width && h <= max_height {
++        (w, h)
++    } else if w * max_height >= h * max_width {
++        (max_width, (h * max_width + w / 2) / w)
++    } else {
++        ((w * max_height + h / 2) / h, max_height)
++    };
++    (tw.max(1), th.max(1))
++}
++
+ // Average whole source regions in premultiplied space. A fully transparent
+ // pixel cannot bleed color into a neighboring opaque pixel.
+ fn scale(image: &Image, bounds: (usize, usize)) -> Checked<(usize, usize, Vec<u8>)> {
+     let (max_width, max_height) = bounds;
+     let (w, h) = (image.width as usize, image.height as usize);
+     let channels = 3 + usize::from(image.alpha);
+-    if !media::valid_dimensions(image.width, image.height) || image.pixels.len() != w * h * channels
++    if !valid_preview_bounds(bounds)
++        || !media::valid_dimensions(image.width, image.height)
++        || image.pixels.len() != w * h * channels
+     {
+         return Err(UNSUPPORTED);
+     }
+-    let (tw, th) = if w <= max_width && h <= max_height {
+-        (w, h)
+-    } else if w * max_height >= h * max_width {
+-        (max_width, (h * max_width + w / 2) / w)
+-    } else {
+-        ((w * max_height + h / 2) / h, max_height)
+-    };
+-    let (tw, th) = (tw.max(1), th.max(1));
++    let (tw, th) = scaled_dimensions(w, h, (max_width, max_height));
+     let mut result = Vec::with_capacity(tw * th * 4);
+     for y in 0..th {
+         let (top, bottom) = (y * h / th, (y + 1) * h / th);
+@@ -161,6 +229,115 @@
+     Ok((tw, th, result))
+ }
+ 
++// Accumulate exactly the same integer premultiplied sums as scale(), but
++// take each normalized PNG row once. Gray inputs keep their original one or
++// two channels. Const layout avoids a branch on alpha/color for every pixel.
++fn png_row<const N: usize>(row: &[u8], spans: &[(usize, usize)], sums: &mut [[u64; 4]]) {
++    for (&(left, right), sum) in spans.iter().zip(sums) {
++        for p in row[left * N..right * N].chunks_exact(N) {
++            let a = if N == 2 || N == 4 {
++                u64::from(p[N - 1])
++            } else {
++                255
++            };
++            if N < 3 {
++                let gray = u64::from(p[0]) * a;
++                sum[0] += gray;
++                sum[1] += gray;
++                sum[2] += gray;
++            } else {
++                sum[0] += u64::from(p[2]) * a;
++                sum[1] += u64::from(p[1]) * a;
++                sum[2] += u64::from(p[0]) * a;
++            }
++            sum[3] += 255 * a;
++        }
++    }
++}
++
++fn png_rows_preview<R: BufRead + Seek>(
++    reader: &mut png::Reader<R>,
++    bounds: (usize, usize),
++) -> Checked<(usize, usize, Vec<u8>)> {
++    let (w, h) = (reader.info().width as usize, reader.info().height as usize);
++    let (color, depth) = reader.output_color_type();
++    let channels = match color {
++        png::ColorType::Grayscale => 1,
++        png::ColorType::GrayscaleAlpha => 2,
++        png::ColorType::Rgb => 3,
++        png::ColorType::Rgba => 4,
++        _ => return Err(UNSUPPORTED),
++    };
++    if !valid_preview_bounds(bounds)
++        || depth != png::BitDepth::Eight
++        || reader.output_buffer_size() != Some(w * h * channels)
++    {
++        return Err(UNSUPPORTED);
++    }
++    let (tw, th) = scaled_dimensions(w, h, bounds);
++    let mut result = Vec::with_capacity(tw * th * 4);
++    let mut sums = vec![[0u64; 4]; tw];
++    let spans: Vec<_> = (0..tw).map(|x| (x * w / tw, (x + 1) * w / tw)).collect();
++    for y in 0..th {
++        let (top, bottom) = (y * h / th, (y + 1) * h / th);
++        sums.fill([0; 4]);
++        for _ in top..bottom {
++            let row = reader
++                .next_row()
++                .map_err(|_| UNSUPPORTED)?
++                .ok_or(UNSUPPORTED)?;
++            let bytes = row.data();
++            if bytes.len() != w * channels {
++                return Err(UNSUPPORTED);
++            }
++            match channels {
++                1 => png_row::<1>(bytes, &spans, &mut sums),
++                2 => png_row::<2>(bytes, &spans, &mut sums),
++                3 => png_row::<3>(bytes, &spans, &mut sums),
++                4 => png_row::<4>(bytes, &spans, &mut sums),
++                _ => unreachable!(),
++            }
++        }
++        for (&(left, right), sum) in spans.iter().zip(&sums) {
++            let divisor = 255 * ((bottom - top) * (right - left)) as u64;
++            result.extend(sum.map(|v| ((v + divisor / 2) / divisor) as u8));
++        }
++    }
++    if reader.next_row().map_err(|_| UNSUPPORTED)?.is_some() {
++        return Err(UNSUPPORTED);
++    }
++    finish_png(reader)?;
++    Ok((tw, th, result))
++}
++
++fn png_preview(bytes: &[u8], bounds: (usize, usize)) -> Checked<(u32, u32, usize, usize, Vec<u8>)> {
++    static_png(bytes)?;
++    let mut input = Cursor::new(bytes);
++    let mut reader = read_png(&mut input)?;
++    let (source_width, source_height) = (reader.info().width, reader.info().height);
++    if reader.info().interlaced
++        || (source_width as usize <= bounds.0 && source_height as usize <= bounds.1)
++    {
++        // Adam7 rows are not in display order; small images gain no memory
++        // savings from tiling. Keep the same whole-frame path, without
++        // reparsing or opening a new source.
++        let (frame, pixels) = read_whole_png(&mut reader)?;
++        drop(reader);
++        if input.position() != bytes.len() as u64 {
++            return Err(UNSUPPORTED);
++        }
++        let image = png_frame_image(frame, pixels)?;
++        let (w, h, pixels) = scale(&image, bounds)?;
++        return Ok((source_width, source_height, w, h, pixels));
++    }
++    let (w, h, pixels) = png_rows_preview(&mut reader, bounds)?;
++    drop(reader);
++    if input.position() != bytes.len() as u64 {
++        return Err(UNSUPPORTED);
++    }
++    Ok((source_width, source_height, w, h, pixels))
++}
++
+ pub(super) fn frame(
+     output: &Path,
+     stamp: &Stamp,
+@@ -168,6 +345,9 @@
+     file: &mut File,
+     bounds: (usize, usize),
+ ) -> Checked<serde_json::Value> {
++    if !valid_preview_bounds(bounds) {
++        return Err(UNSUPPORTED);
++    }
+     let suffix = output
+         .extension()
+         .and_then(|v| v.to_str())
+@@ -187,14 +367,21 @@
+     {
+         return Err(UNAVAILABLE);
+     }
+-    let image = decode(&suffix, bytes)?;
+-    let (width, height, pixels) = scale(&image, bounds)?;
++    let (source_width, source_height, width, height, pixels) = if suffix == "png" {
++        let preview = png_preview(&bytes, bounds)?;
++        drop(bytes);
++        preview
++    } else {
++        let image = decode(&suffix, bytes)?;
++        let (width, height, pixels) = scale(&image, bounds)?;
++        (image.width, image.height, width, height, pixels)
++    };
+     if Stamp::capture(file).as_ref() != Some(stamp) {
+         return Err(UNAVAILABLE);
+     }
+     Ok(json!({
+         "status":"preview","width":width,"height":height,
+-        "source_width":image.width,"source_height":image.height,"pbgra":STANDARD.encode(pixels)
++        "source_width":source_width,"source_height":source_height,"pbgra":STANDARD.encode(pixels)
+     }))
+ }
+ 
+@@ -223,6 +410,19 @@
+ mod tests {
+     use super::*;
+     #[test]
++    fn preview_bounds_require_small_nonzero_axes() {
++        let image = Image {
++            width: 1,
++            height: 1,
++            alpha: false,
++            pixels: vec![0; 3],
++        };
++        for bounds in [(0, 1), (1, 0), (MAX_WIDTH + 1, 1), (1, MAX_HEIGHT + 1)] {
++            assert_eq!(scale(&image, bounds), Err(UNSUPPORTED));
++        }
++    }
++
++    #[test]
+     fn bounded_premultiplied_samples() {
+         let pair = [255, 0, 0, 0, 0, 50, 200, 255];
+         let image = Image {

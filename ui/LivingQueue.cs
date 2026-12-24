@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -7,16 +9,107 @@ using System.Windows.Input;
 
 namespace ReflexCore.Studio;
 
+// Only the currently inspected task can own a command notice or offer actions.
+// This state has no transport or execution authority.
+internal sealed class QueueInspectorSelection
+{
+    string selected;
+    internal long Revision { get; private set; }
+    internal string Notice { get; private set; } = "";
+
+    void Invalidate()
+    {
+        Revision++;
+        Notice = "";
+    }
+
+    internal bool Record(string id, long revision, string message)
+    {
+        if (id == null || id != selected || revision != Revision) return false;
+        Notice = message ?? "";
+        return true;
+    }
+
+    internal StudioQueueRow Read(StudioQueueRow visible, Func<string, StudioQueueRow> inspect)
+    {
+        string id = visible?.Id;
+        if (id != selected) { selected = id; Invalidate(); }
+        if (id == null) return null;
+        long revision = Revision;
+        try
+        {
+            var current = inspect?.Invoke(id);
+            if (current?.Id == id && selected == id && Revision == revision)
+            {
+                // The exact state is authoritative. A live list row can supply
+                // last-observed progress only for the same running task/state.
+                return WithObservedProgress(current, visible);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        if (selected == id && Revision == revision) Invalidate();
+        return null;
+    }
+
+    static StudioQueueRow WithObservedProgress(StudioQueueRow current, StudioQueueRow visible)
+    {
+        if (current.Progress == null && current.State == "running" && visible?.Id == current.Id &&
+            visible.State == current.State && visible.Task == current.Task && visible.Progress != null)
+            current.Progress = visible.Progress.StartsWith("Last observed: ", StringComparison.Ordinal) ?
+                visible.Progress : "Last observed: " + visible.Progress;
+        return current;
+    }
+
+    internal static bool Matches(StudioQueueRow row, string query) => query.Length == 0 ||
+        row.Id?.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+        row.Task?.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+        row.Status?.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+
+    internal static bool ExactId(string query) => query.Length == 50 &&
+        Regex.IsMatch(query, @"\A[0-9]{17}-[0-9a-f]{32}\z");
+
+    static bool InFilter(StudioQueueRow row, string filter) => filter == "All" ||
+        filter == "Awaiting approval" && row.Status == "Awaiting approval" ||
+        filter == "In progress" && (row.State == "running" || row.State == "stopping") ||
+        filter == "Verified" && row.Status == "Verified" ||
+        filter == "History" && row.State != "pending" && row.State != "running" && row.State != "stopping";
+
+    internal static StudioQueueRow[] Project(StudioQueueRow[] recent, string query, string filter,
+        Func<string, StudioQueueRow> inspect)
+    {
+        if (!ExactId(query)) return recent.Where(row => InFilter(row, filter) && Matches(row, query)).ToArray();
+        // A pasted canonical ID is an explicit one-row lookup, not a request to
+        // enumerate more history. Never use a cached match if the read failed.
+        try
+        {
+            var current = inspect?.Invoke(query);
+            if (current?.Id == query && InFilter(current, filter))
+                return new[] { WithObservedProgress(current, recent.FirstOrDefault(row => row.Id == query)) };
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return Array.Empty<StudioQueueRow>();
+    }
+
+    internal static bool Allows(StudioQueueRow row, string command) => row != null &&
+        (command == "approve" && row.Approve || command == "cancel" && row.Cancel ||
+         command == "report" && row.Report || command == "continue" && row.Continue);
+}
+
 public sealed partial class StudioWindow
 {
     readonly Grid queueWorkspace = new();
     readonly TextBlock queueNotice = new(), inspectorTitle = new(), inspectorStatus = new(), inspectorEvidence = new();
     readonly TextBlock queueEmpty = new();
+    readonly TextBox inspectorId = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
+    readonly QueueInspectorSelection queueSelection = new();
+    bool replacingQueueItems;
     readonly ListBox queueList = new();
     readonly WrapPanel queueFilters = new();
     string queueFilter = "All";
     TextBox queueSearch;
-    Button approveTask, cancelTask, openTaskReport, nextTaskStep;
+    Button approveTask, cancelTask, openTaskReport, nextTaskStep, refreshTaskState;
 
     void BuildQueueWorkspace()
     {
@@ -41,7 +134,7 @@ public sealed partial class StudioWindow
         queueSearch.SetResourceReference(StyleProperty, "LivingInput");
         AutomationProperties.SetName(queueSearch, "Search tasks");
         queueSearch.TextChanged += (_, _) => FilterQueue();
-        Space(controls, Detail("Search by workflow or status", 12), 11);
+        Space(controls, Detail("Search by task ID, workflow or status", 12), 11);
         Space(controls, queueSearch, 5);
         foreach (string value in new[] { "All", "Awaiting approval", "In progress", "Verified", "History" })
         {
@@ -58,7 +151,7 @@ public sealed partial class StudioWindow
         queueList.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = Resources["LivingScroll"];
         AutomationProperties.SetName(queueList, "Task queue");
         queueList.SelectedValuePath = "Id";
-        queueList.SelectionChanged += (_, _) => UpdateInspector();
+        queueList.SelectionChanged += (_, _) => { if (!replacingQueueItems) UpdateInspector(); };
         listArea.Children.Add(queueList);
         queueEmpty.Text = "No matching tasks";
         queueEmpty.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
@@ -79,6 +172,10 @@ public sealed partial class StudioWindow
         inspectorTitle.TextWrapping = TextWrapping.Wrap;
         inspectorTitle.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         Space(inspector, inspectorTitle, 19);
+        inspectorId.SetResourceReference(StyleProperty, "LivingInput");
+        AutomationProperties.SetName(inspectorId, "Selected task ID");
+        inspectorId.ToolTip = "Task ID · select and copy to identify this exact request";
+        Space(inspector, inspectorId, 7);
         inspectorStatus.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
         Space(inspector, inspectorStatus, 7);
         inspectorEvidence.TextWrapping = TextWrapping.Wrap;
@@ -95,6 +192,13 @@ public sealed partial class StudioWindow
         openTaskReport = LivingButton("Open report", () => SendQueue("report"));
         nextTaskStep = LivingButton("Preview next step", () => SendQueue("continue"));
         Space(inspector,openTaskReport,7); Space(inspector,nextTaskStep,7);
+        refreshTaskState = LivingButton("Refresh task state", () =>
+        {
+            if (snapshotSignature == null) RefreshLiving();
+            else if (QueueInspectorSelection.ExactId(queueSearch?.Text.Trim() ?? "")) FilterQueue();
+            else UpdateInspector();
+        });
+        Space(inspector, refreshTaskState, 7);
         queueNotice.TextWrapping = TextWrapping.Wrap;
         queueNotice.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
         Space(inspector, queueNotice, 10);
@@ -132,46 +236,76 @@ public sealed partial class StudioWindow
 
     void SendQueue(string command)
     {
-        if (!(queueList.SelectedItem is StudioQueueRow row)) return;
-        Dispatch(() => queueNotice.Text = actions?.QueueCommand?.Invoke(row.Id, command) ?? "");
+        // Re-read the exact selection immediately before dispatch. The queue's
+        // own reviewed-command checks still authorize (or reject) the operation.
+        var row = UpdateInspector();
+        if (!QueueInspectorSelection.Allows(row, command) || actions?.QueueCommand == null) return;
+        long revision = queueSelection.Revision;
+        queueSelection.Record(row.Id, revision, "");
+        queueNotice.Text = "";
+        Dispatch(() =>
+        {
+            string result = actions.QueueCommand.Invoke(row.Id, command);
+            // A modal review pumps dispatcher events. Do not attach its result
+            // to a different selection or to an inspection that became invalid.
+            if (queueList.SelectedValue as string == row.Id && queueSelection.Record(row.Id, revision, result))
+                queueNotice.Text = queueSelection.Notice;
+        });
+        // An off-projection request may change without changing the recent-list
+        // signature. Read its current state even after a successful command reply.
+        if (snapshotSignature != null && QueueInspectorSelection.ExactId(queueSearch?.Text.Trim() ?? "")) FilterQueue();
     }
 
     void FilterQueue()
     {
         string selected = queueList.SelectedValue as string;
         string query = queueSearch?.Text.Trim() ?? "";
-        var visible = latest.Where(row =>
-            (queueFilter == "All" || queueFilter == "Awaiting approval" && row.Status == "Awaiting approval" ||
-             queueFilter == "In progress" && (row.State == "running" || row.State == "stopping") ||
-             queueFilter == "Verified" && row.Status == "Verified" ||
-             queueFilter == "History" && row.State != "pending" && row.State != "running" && row.State != "stopping") &&
-            (query.Length == 0 || row.Task.IndexOf(query,StringComparison.OrdinalIgnoreCase) >= 0 ||
-             row.Status.IndexOf(query,StringComparison.OrdinalIgnoreCase) >= 0)).ToArray();
-        queueList.ItemsSource = visible;
-        if (selected != null) queueList.SelectedValue = selected;
-        queueEmpty.Text = latest.Length == 0 ? "No tasks yet. Add one from Agent." : "No matching tasks.";
+        bool exact = QueueInspectorSelection.ExactId(query);
+        var visible = QueueInspectorSelection.Project(latest, query, queueFilter,
+            snapshotSignature == null ? null : actions?.Inspect);
+        // ItemsSource temporarily clears selection even when the exact task is
+        // still visible. Preserve its notice only if the final selection agrees.
+        replacingQueueItems = true;
+        try
+        {
+            queueList.ItemsSource = visible;
+            if (exact && visible.Length == 1) queueList.SelectedIndex = 0;
+            else if (selected != null) queueList.SelectedValue = selected;
+        }
+        finally { replacingQueueItems = false; }
+        queueEmpty.Text = exact ? "Task unavailable or outside this filter. Check its ID or choose All." :
+            latest.Length == 0 ? "No tasks yet. Add one from Agent." : "No matching tasks.";
         queueEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        UpdateInspector();
+        // An exact projection just inspected this single row. Do not re-read its
+        // report twice in one refresh; SendQueue always re-inspects before use.
+        UpdateInspector(exact && visible.Length == 1 ? visible[0] : null);
     }
 
-    void UpdateInspector()
+    StudioQueueRow UpdateInspector(StudioQueueRow inspected = null)
     {
-        if (approveTask == null) return;
-        var row = queueList.SelectedItem as StudioQueueRow;
-        if (row != null && actions?.Inspect != null)
-        {
-            try { row = actions.Inspect(row.Id) ?? row; }
-            catch (System.IO.IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-        inspectorTitle.Text = row?.Task ?? "Choose a task";
-        inspectorStatus.Text = row?.Status ?? "";
-        inspectorEvidence.Text = row == null ? "Select a task to see its outcome and verification evidence." :
+        if (approveTask == null) return null;
+        var visible = queueList.SelectedItem as StudioQueueRow;
+        var row = queueSelection.Read(visible, inspected != null && visible == inspected ?
+            new Func<string, StudioQueueRow>(_ => inspected) : actions?.Inspect);
+        // Showing a list entry is not equivalent to inspecting its current task.
+        // Retain the ID for recovery, but never its stale approval or evidence.
+        inspectorTitle.Text = row?.Task ?? visible?.Task ?? "Choose a task";
+        inspectorId.Text = visible?.Id ?? "";
+        inspectorId.Visibility = visible == null ? Visibility.Collapsed : Visibility.Visible;
+        inspectorStatus.Text = row?.Status ?? (visible == null ? "" : "Task state unavailable");
+        inspectorEvidence.Text = row == null ? (visible == null ?
+            "Select a task to see its outcome and verification evidence." :
+            "This task could not be inspected. Refresh or search for its exact ID before submitting another request.") :
             (row.Progress == null ? "" : row.Progress + "\n") + row.Evidence;
-        approveTask.IsEnabled = row?.Approve == true;
-        cancelTask.IsEnabled = row?.Cancel == true;
-        openTaskReport.Visibility = row?.Report == true ? Visibility.Visible : Visibility.Collapsed;
-        nextTaskStep.Visibility = row?.Continue == true ? Visibility.Visible : Visibility.Collapsed;
+        queueNotice.Text = row == null ? "" : queueSelection.Notice;
+        bool canDispatch = actions?.QueueCommand != null;
+        approveTask.IsEnabled = canDispatch && QueueInspectorSelection.Allows(row, "approve");
+        cancelTask.IsEnabled = canDispatch && QueueInspectorSelection.Allows(row, "cancel");
+        openTaskReport.Visibility = canDispatch && QueueInspectorSelection.Allows(row, "report") ? Visibility.Visible : Visibility.Collapsed;
+        nextTaskStep.Visibility = canDispatch && QueueInspectorSelection.Allows(row, "continue") ? Visibility.Visible : Visibility.Collapsed;
+        refreshTaskState.Visibility = visible != null && row == null || QueueInspectorSelection.ExactId(queueSearch?.Text.Trim() ?? "")
+            ? Visibility.Visible : Visibility.Collapsed;
+        return row;
     }
 
     void ShowCommandPalette()

@@ -1,0 +1,2 @@
+# Owner proposals (not integrated)
+Baseline f47efd375dbeb8a7f0d00d98043e0bd40dc2b3de. Two separate candidate patches applied together on a fresh isolated copy and passed cargo check --offline --locked --tests --target x86_64-pc-windows-gnu, 10.64s warm including tests and the existing unused matches_site warning. No native Windows/UI/latency acceptance. Codex owns production integration. See each directory for source-bound replay and limitations.

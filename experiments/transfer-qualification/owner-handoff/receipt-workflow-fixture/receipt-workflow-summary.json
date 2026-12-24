@@ -1,0 +1,68 @@
+{
+  "base_commit": "e464ce4835fe2d5d761093b702e2c2d539ba30c0",
+  "candidate": "disposable patch only; no repository write, commit, push or live input",
+  "compile": {
+    "compiler": "Roslyn 8.0.428, Windows .NET Framework 4.8 references",
+    "log": "managed-check.log",
+    "result": "all passed",
+    "source_sets": {
+      "Mcp.dll": 3,
+      "ReflexCore.Studio.dll": 113,
+      "ReflexCore.StudioHost.exe": 12,
+      "Tray.dll": 9
+    }
+  },
+  "finding": {
+    "live": "Native worker classifies unreadable or changed files as EffectUnknown (src/handoff.rs:348,405-408), but Queue baseline IsComplete/ReadWorkerReceipt (tools/ReflexCore-Queue.cs:48-54,606-609) allowed verified disk_readback with unreadable/changed findings. FinishWorker then claimed confirmed.",
+    "retained": "ExactTaskLocked and Snapshot treated matching task ID as sufficient to consume retained evidence, even if saved-text Notepad evidence belonged to a handoff manifest, or verified receipt contradicted failed history. Studio ControlCenter:981-984 counts completed typed evidence; incorrect receipt association corrupts reuse statistics.",
+    "typed": "JavaScriptSerializer coerced missing count/zero model-call fields and numeric-string counts to legitimate zero/int values, creating false certainty from malformed evidence."
+  },
+  "integrator_action": "Review owner-only patch against current main, add equivalent exact History/FinishWorker fixtures to native Windows queue/MCP tests, then run existing Handoff and Queue regression acceptance. Verify no unrelated composition/rename regression.",
+  "limits": "Compile and portable Mono harness only; no native Windows Handoff worker, actual UIA/Studio execution, installer, live desktop or MCP transport run; malformed evidence injection fixtures not evidence that native producers emit these receipts today.",
+  "patch": "receipt-workflow-binding.patch",
+  "patch_invariants": [
+    "One shared workflow receipt matcher used for live worker, retained exact rows and Snapshot.",
+    "Explicit verified handoff requires zero unreadable and changed counts; missing/mismatched remain verified negative findings.",
+    "Retained successful or cancelled-but-verified effects must match terminal state.",
+    "Mandate wire-typed ready, five counts and model_calls when provided; preserve optional historical digest and two-line legacy display.",
+    "No new format, permission, authorization, attempt binding or cancellation behavior; no claim of adversarial tamper resistance."
+  ],
+  "patch_sha256": "2d6b777d728e409fcf446acd3a5e5bb1473886f2bffd82d557fbb993119cc8cb",
+  "production_paths": [
+    "tools/ReflexCore-Queue.cs"
+  ],
+  "test_method": "Roslyn compile and Mono run against full exact Queue.cs at base and patched; fresh synthetic isolated queue history and sidecar receipts, no desktop inputs",
+  "tests": {
+    "baseline": {
+      "failed": 8,
+      "log": "Baseline.log",
+      "passed": 8
+    },
+    "before_only_failures": [
+      "verified unreadable handoff",
+      "verified changed handoff",
+      "foreign Notepad evidence in handoff history",
+      "retained verified changed handoff",
+      "verified skill in failed terminal",
+      "missing unreadable count",
+      "numeric-string count",
+      "missing model_calls"
+    ],
+    "candidate": {
+      "failed": 0,
+      "log": "Candidate.log",
+      "passed": 16
+    },
+    "passing_controls": [
+      "verified missing handoff",
+      "verified mismatch handoff",
+      "unverified incomplete handoff",
+      "verified ready handoff",
+      "cancelled verified effect not successful",
+      "matching retained Notepad receipt",
+      "two-line legacy terminal",
+      "complete historical Handoff without digest"
+    ],
+    "source": "ReceiptWitness.cs"
+  }
+}

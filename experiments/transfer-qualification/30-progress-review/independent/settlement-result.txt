@@ -1,0 +1,58 @@
+[
+  {
+    "original_settles": false,
+    "retry": false,
+    "idempotent_key": false,
+    "rows": 0,
+    "goal_exactly_once": false
+  },
+  {
+    "original_settles": false,
+    "retry": false,
+    "idempotent_key": true,
+    "rows": 0,
+    "goal_exactly_once": false
+  },
+  {
+    "original_settles": false,
+    "retry": true,
+    "idempotent_key": false,
+    "rows": 1,
+    "goal_exactly_once": true
+  },
+  {
+    "original_settles": false,
+    "retry": true,
+    "idempotent_key": true,
+    "rows": 1,
+    "goal_exactly_once": true
+  },
+  {
+    "original_settles": true,
+    "retry": false,
+    "idempotent_key": false,
+    "rows": 1,
+    "goal_exactly_once": true
+  },
+  {
+    "original_settles": true,
+    "retry": false,
+    "idempotent_key": true,
+    "rows": 1,
+    "goal_exactly_once": true
+  },
+  {
+    "original_settles": true,
+    "retry": true,
+    "idempotent_key": false,
+    "rows": 2,
+    "goal_exactly_once": false
+  },
+  {
+    "original_settles": true,
+    "retry": true,
+    "idempotent_key": true,
+    "rows": 1,
+    "goal_exactly_once": true
+  }
+]

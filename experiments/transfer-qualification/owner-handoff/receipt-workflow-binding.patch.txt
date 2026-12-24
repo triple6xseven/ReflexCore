@@ -1,0 +1,119 @@
+--- a/tools/ReflexCore-Queue.cs
++++ b/tools/ReflexCore-Queue.cs
+@@ -45,6 +45,18 @@
+         public int changed { get; set; }
+         // Optional for historical summaries. Only digest-bound files can be opened as current evidence.
+         public string report_sha256 { get; set; }
++        internal static bool HasWireTypes(object raw)
++        {
++            var fields=raw as IDictionary<string,object>;
++            object value;
++            if(fields==null || !fields.TryGetValue("ready",out value) || !(value is bool))return false;
++            foreach(string key in new[]{"present","missing","mismatched","unreadable","changed"})
++                if(!fields.TryGetValue(key,out value) || !(value is int))return false;
++            // Keep historical summaries without a digest readable; they
++            // cannot be used to open a verified report.
++            return !fields.TryGetValue("report_sha256",out value) || value==null ||
++                (value is string && Regex.IsMatch((string)value,@"\A[0-9a-fA-F]{64}\z"));
++        }
+         internal bool IsComplete()
+         {
+             var counts=new[]{present,missing,mismatched,unreadable,changed};
+@@ -481,10 +493,11 @@
+                     if(lines==null)continue;
+                     if(found!=null || (lines.Length!=2 && !(terminal && lines.Length==3)) ||
+                         (lines[0]!="RUN" && lines[0]!="REVIEW"))return null;
++                    string kind=KindOfScript(lines[1]);
+                     var receipt=lines.Length==3?ParseReceipt(lines[2],id):null;
+-                    if(lines.Length==3 && receipt==null)return null;
++                    if(lines.Length==3 && !MatchesTerminalReceipt(kind,state,receipt))return null;
+                     found=new QueueEntry{
+-                        Id=id,Task=KindOfScript(lines[1]),SubmissionMode=lines[0],
++                        Id=id,Task=kind,SubmissionMode=lines[0],
+                         State=state=="running" && Requested(path,"cancel")?"stopping":state,
+                         ApprovalRecorded=state=="pending" && ApprovalRecorded(path,KindOfScript(lines[1])),Receipt=receipt,
+                         Verification=receipt==null?"not_confirmed":receipt.verification,Reason=receipt==null?"":receipt.reason
+@@ -561,6 +574,13 @@
+                 var fields=serializer.DeserializeObject(json) as IDictionary<string,object>;
+                 object raw;
+                 if(fields==null || (fields.TryGetValue("skill",out raw) && raw!=null && !SkillEvidence.HasWireTypes(raw)))return null;
++                if(fields.TryGetValue("handoff",out raw) && raw!=null && !HandoffSummary.HasWireTypes(raw))return null;
++                if(fields.TryGetValue("stage",out raw) && Object.Equals(raw,"handoff")){
++                    if(fields.TryGetValue("metrics",out raw) && raw!=null){
++                        var metrics=raw as IDictionary<string,object>;
++                        if(metrics==null || !metrics.TryGetValue("model_calls",out raw) || !(raw is int))return null;
++                    }
++                }
+                 if(fields.TryGetValue("stage",out raw) && Object.Equals(raw,"composition")){
+                     foreach(string key in new[]{"version","published_outputs"})
+                         if(!fields.TryGetValue(key,out raw) || !(raw is int))return null;
+@@ -590,6 +610,40 @@
+                 throw;
+               }
+         }
++        // The workflow and receipt must agree; a receipt's own stage/adapter
++        // is not enough to associate it with the manifest that executed.
++        // Composition attempt/approval checks remain separate.
++        static bool MatchesWorkflowReceipt(string kind,TaskReceipt value)
++        {
++            if(value==null)return false;
++            if(value.skill!=null &&
++                !((value.skill.adapter=="winforms" && (kind=="uia" || kind=="uia-background")) ||
++                  (value.skill.adapter=="notepad" && (kind=="notepad" || kind=="visual"))))return false;
++            if(kind!="handoff")return value.stage!="handoff" && value.handoff==null;
++            if(value.stage=="queue")return value.handoff==null &&
++                value.outcome!="verified" && value.verification!="verified";
++            if(value.stage!="handoff" || value.run_id!=value.task_id ||
++                (value.metrics!=null && value.metrics.model_calls!=0))return false;
++            var summary=value.handoff;
++            if(summary!=null && !summary.IsComplete())return false;
++            if(value.outcome=="verified" || value.verification=="verified")
++                return value.verification=="verified" && summary!=null &&
++                    summary.unreadable==0 && summary.changed==0 &&
++                    ((value.outcome=="verified" && value.reason=="disk_readback") ||
++                     (value.outcome=="cancelled" && value.reason=="cancelled_effect_verified"));
++            return true;
++        }
++
++        static bool MatchesTerminalReceipt(string kind,string state,TaskReceipt value)
++        {
++            if(!MatchesWorkflowReceipt(kind,value))return false;
++            if(value.outcome=="verified" || value.verification=="verified")
++                return value.verification=="verified" &&
++                    ((value.outcome=="verified" && state=="completed") ||
++                     (value.reason=="cancelled_effect_verified" && state=="cancelled"));
++            return true;
++        }
++
+         TaskReceipt ReadWorkerReceipt(string claim,EditorAttempt attempt)
+         {
+             string kind=ReadKind(claim);
+@@ -599,14 +653,11 @@
+                 var file=new FileInfo(path);
+                 if(!file.Exists || file.Length>1024 || (file.Attributes&FileAttributes.ReparsePoint)!=0)return null;
+                 var value=ParseReceipt(File.ReadAllText(path),IdOf(claim));
+-                if(value==null || value.reason=="cancelled_effect_verified" ||
++                if(!MatchesWorkflowReceipt(kind,value) || value.reason=="cancelled_effect_verified" ||
+                     (value.verification=="verified" && value.outcome!="verified"))return null;
+                 if(attempt!=null && !attempt.Accepts(value))return null;
+                 if(kind=="composition")return attempt!=null && attempt.Composition!=null?value:null;
+-                if(kind=="handoff" && value.stage=="handoff" && value.run_id==IdOf(claim) &&
+-                   value.metrics!=null && value.metrics.model_calls==0 &&
+-                   (value.outcome!="verified" || (value.verification=="verified" && value.reason=="disk_readback" &&
+-                    value.handoff!=null && value.handoff.IsComplete())))return value;
++                if(kind=="handoff" && value.stage=="handoff" && value.metrics!=null)return value;
+                 if(kind=="rename" && value.stage=="rename" && value.run_id==IdOf(claim) &&
+                    value.renamed.HasValue && value.renamed.Value>=0 && value.renamed.Value<=4096 &&
+                     (value.outcome!="verified" || (value.verification=="verified" && value.reason=="rename_completed" && value.renamed.Value>0)) &&
+@@ -1023,7 +1074,10 @@
+                     if(ended && !terminalReceipts.TryGetValue(id,out receipt))try {
+                         if(new FileInfo(path).Length<=2048){
+                             var lines=File.ReadAllLines(path);
+-                            if(lines.Length==3)receipt=ParseReceipt(lines[2],id);
++                            if(lines.Length==3){
++                                var parsed=ParseReceipt(lines[2],id);
++                                if(MatchesTerminalReceipt(kind,label,parsed))receipt=parsed;
++                            }
+                         }
+                         terminalReceipts[id]=receipt;
+                     } catch(IOException) { }

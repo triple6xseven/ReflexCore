@@ -160,7 +160,116 @@ function Get-DevRemote([string]$Root,[string]$Branch,[string]$Head,[bool]$Refres
     $result
 }
 
-function Get-DevPreflight($Target,[string]$Launcher,[string]$Runtime) {
+# Disk-cache equivalence only: a running Codex process may still hold another
+# skill catalogue. Keep this check private, read-only and bounded.
+function Get-DevPluginChildDirectory([string]$Parent,[string]$Name) {
+    $item=Get-Item -LiteralPath (Join-Path $Parent $Name) -Force -ErrorAction Stop
+    if(!($item -is [IO.DirectoryInfo]) -or $item.Name -cne $Name -or
+       ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       ($item.PSObject.Properties['LinkType'] -and $item.LinkType)){
+        throw 'Plugin directory unavailable'
+    }
+    $item.FullName
+}
+
+function Get-DevPluginRoot([string]$Path) {
+    # This is a local disk observation, not worktree enrollment. Check each
+    # component from the volume root before following a descendant.
+    if(!$Path -or $Path.Length -gt 4096 -or ![IO.Path]::IsPathRooted($Path) -or
+       ([IO.Path]::DirectorySeparatorChar -eq '\' -and $Path -notmatch '^[a-zA-Z]:[\\/]')){
+        throw 'Expected an absolute local plugin path'
+    }
+    $full=[IO.Path]::GetFullPath($Path)
+    $root=[IO.Path]::GetPathRoot($full)
+    $item=Get-Item -LiteralPath $root -Force -ErrorAction Stop
+    if(!($item -is [IO.DirectoryInfo]) -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       ($item.PSObject.Properties['LinkType'] -and $item.LinkType)){throw 'Plugin volume unavailable'}
+    $parent=$item.FullName
+    $separator=if([IO.Path]::DirectorySeparatorChar -eq '\'){'[\\/]'}else{'/'}
+    $parts=@($full.Substring($root.Length) -split $separator | Where-Object {$_})
+    if($parts.Count -gt 64){throw 'Plugin path count exceeds its budget'}
+    foreach($part in $parts){$parent=Get-DevPluginChildDirectory $parent $part}
+    $parent
+}
+
+function Read-DevPluginFile($Item,[string]$Name,[long]$Limit,[switch]$Manifest) {
+    if(!($Item -is [IO.FileInfo]) -or $Item.Name -cne $Name -or
+       ($Item.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Device)) -or
+       ($Item.PSObject.Properties['LinkType'] -and $Item.LinkType) -or
+       $Item.Length -lt 1 -or $Item.Length -gt $Limit){throw 'Plugin file unavailable'}
+    $stream=[IO.File]::Open($Item.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try{
+        # Enforce the budget on the open stream, not just the preceding stat.
+        if($stream.Length -lt 1 -or $stream.Length -gt $Limit){throw 'Plugin file exceeds its budget'}
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$hash=([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','').ToLowerInvariant()}
+        finally{$sha.Dispose()}
+        $text=$null
+        if($Manifest){
+            $stream.Position=0
+            $reader=[IO.StreamReader]::new($stream,[Text.UTF8Encoding]::new($false,$true),$true,1024,$true)
+            try{$text=$reader.ReadToEnd()}finally{$reader.Dispose()}
+        }
+        @{hash=$hash;text=$text}
+    }finally{$stream.Dispose()}
+}
+
+function Get-DevPluginSkillHashes([string]$PluginRoot) {
+    $root=Get-DevPluginChildDirectory $PluginRoot 'skills'
+    # The current plugin has one SKILL.md per direct skill directory. Refuse
+    # unknown layout rather than recursively scanning arbitrary cached files.
+    $directories=@(Get-ChildItem -LiteralPath $root -Force -ErrorAction Stop | Select-Object -First 65)
+    if(!$directories.Count -or $directories.Count -gt 64){throw 'Plugin skill count unavailable'}
+    $hashes=@{}
+    foreach($entry in $directories){
+        if($entry.Name -cnotmatch '^[a-z0-9][a-z0-9-]{0,63}$' -or $hashes.ContainsKey($entry.Name)){
+            throw 'Invalid plugin skill name'
+        }
+        $directory=Get-DevPluginChildDirectory $root $entry.Name
+        $files=@(Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop | Select-Object -First 2)
+        if($files.Count -ne 1){throw 'Unexpected plugin skill files'}
+        $hashes[$entry.Name]=(Read-DevPluginFile $files[0] 'SKILL.md' 2097152).hash
+    }
+    $hashes
+}
+
+function Get-DevPluginCacheState([string]$Launcher,[string]$UserDir) {
+    $result=@{version=$null;state='stale_or_unavailable'}
+    try{
+        # Check each component before opening its descendants, including the
+        # launcher and user-directory ancestors.
+        $source=Get-DevPluginChildDirectory (Get-DevPluginRoot $Launcher) 'plugins'
+        $source=Get-DevPluginChildDirectory $source 'reflexcore'
+        $manifestDir=Get-DevPluginChildDirectory $source '.codex-plugin'
+        $manifestFile=Get-Item -LiteralPath (Join-Path $manifestDir 'plugin.json') -Force -ErrorAction Stop
+        $sourceManifest=Read-DevPluginFile $manifestFile 'plugin.json' 65536 -Manifest
+        $manifest=$sourceManifest.text | ConvertFrom-Json -ErrorAction Stop
+        if(!($manifest.version -is [string]) -or $manifest.version.Length -gt 32 -or
+           $manifest.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$'){return $result}
+        $result.version=$manifest.version
+        if($manifest.name -cne 'reflexcore' -or $manifest.skills -cne './skills/'){return $result}
+        $cache=Get-DevPluginRoot $UserDir
+        foreach($part in 'plugins','cache','reflexcore-local','reflexcore',$result.version){
+            $cache=Get-DevPluginChildDirectory $cache $part
+        }
+        $cacheManifestDir=Get-DevPluginChildDirectory $cache '.codex-plugin'
+        $cacheManifestFile=Get-Item -LiteralPath (Join-Path $cacheManifestDir 'plugin.json') -Force -ErrorAction Stop
+        if((Read-DevPluginFile $cacheManifestFile 'plugin.json' 65536).hash -cne $sourceManifest.hash){return $result}
+        $sourceSkills=Get-DevPluginSkillHashes $source
+        $cacheSkills=Get-DevPluginSkillHashes $cache
+        if($sourceSkills.Count -ne $cacheSkills.Count){return $result}
+        foreach($skill in $sourceSkills.Keys){
+            if(!$cacheSkills.ContainsKey($skill) -or $cacheSkills[$skill] -cne $sourceSkills[$skill]){return $result}
+        }
+        $result.state='matching_cache'
+    }catch{
+        # An absent, unreadable, invalid or redirected input cannot attest the
+        # disk cache. Preserve the source version only if already validated.
+    }
+    $result
+}
+
+function Get-DevPreflight($Target,[string]$Launcher,[string]$Runtime,[string]$LoadedMcpImplementation) {
     $dirty=@(Get-DevGit $Target.root @('status','--porcelain=v1','--untracked-files=normal'))
     $instructions=[ordered]@{}
     $dir=Get-Item -LiteralPath $Target.cwd
@@ -178,23 +287,22 @@ function Get-DevPreflight($Target,[string]$Launcher,[string]$Runtime) {
     }
     $protocol='reflex.guard.1'
     $pin=Join-Path $Target.private 'reflex-observer/active-v2'
-    $manifest=Join-Path $Launcher 'plugins/reflexcore/.codex-plugin/plugin.json'
-    $version=(Get-Content -Raw -LiteralPath $manifest|ConvertFrom-Json).version
     $userDir=if($env:CODEX_HOME){$env:CODEX_HOME}else{Join-Path ([Environment]::GetFolderPath('UserProfile')) '.codex'}
-    $installed=Join-Path $userDir "plugins/cache/reflexcore-local/reflexcore/$version/.codex-plugin/plugin.json"
-    $plugin=if([IO.File]::Exists($installed) -and (Get-FileHash -LiteralPath $installed).Hash -ceq (Get-FileHash -LiteralPath $manifest).Hash){'matching_cache'}else{'stale_or_unavailable'}
-    if($plugin -eq 'matching_cache'){
-        $cache=Split-Path (Split-Path $installed -Parent) -Parent
-        $source=Join-Path $Launcher 'plugins/reflexcore'
-        foreach($skill in (Get-ChildItem -LiteralPath (Join-Path $source 'skills') -Directory | Sort-Object Name | ForEach-Object Name)){
-            $relative="skills/$skill/SKILL.md"
-            $cached=Join-Path $cache $relative
-            if(![IO.File]::Exists($cached) -or (Get-FileHash -LiteralPath $cached).Hash -cne (Get-FileHash -LiteralPath (Join-Path $source $relative)).Hash){$plugin='stale_or_unavailable';break}
-        }
-    }
+    $plugin=Get-DevPluginCacheState $Launcher $userDir
     $globalInstruction=Join-Path $userDir 'AGENTS.override.md'
     if(![IO.File]::Exists($globalInstruction)){$globalInstruction=Join-Path $userDir 'AGENTS.md'}
     $runtimeExecutable=Join-Path $Runtime 'target/release/reflexcore.exe'
+    $mcpImplementation=$null
+    if($PSBoundParameters.ContainsKey('LoadedMcpImplementation')){
+        # The launcher pins this digest from the source actually compiled.
+        # Do not silently substitute changed on-disk bytes for that identity.
+        if($LoadedMcpImplementation -cmatch '^[a-f0-9]{64}$'){$mcpImplementation=$LoadedMcpImplementation}
+    }else{
+        # Legacy/direct callers have only a disk observation, not a loaded
+        # process attestation. Missing or unreadable source stays unknown.
+        try{$mcpImplementation=(Get-FileHash -LiteralPath (Join-Path $Launcher 'tools/ReflexCore-Mcp.cs') -ErrorAction Stop).Hash.ToLowerInvariant()}
+        catch{}
+    }
     @{
         repository='triple6xseven/ReflexCore'
         repository_key=(Get-DevHash $Target.common)
@@ -202,11 +310,11 @@ function Get-DevPreflight($Target,[string]$Launcher,[string]$Runtime) {
         dirty=($dirty.Count -gt 0)
         instructions=$instructions
         global_instructions=$(if([IO.File]::Exists($globalInstruction)){(Get-FileHash -LiteralPath $globalInstruction).Hash.ToLowerInvariant()})
-        mcp_implementation=(Get-FileHash -LiteralPath (Join-Path $Launcher 'tools/ReflexCore-Mcp.cs')).Hash.ToLowerInvariant()
+        mcp_implementation=$mcpImplementation
         observer_protocol=$protocol
         observer_implementation=[IO.File]::ReadAllText($pin).ToLowerInvariant()
-        plugin_version=$version
-        plugin_state=$plugin
+        plugin_version=$plugin.version
+        plugin_state=$plugin.state
         runtime_key=(Get-DevHash $Runtime)
         runtime_head=(& git -C $Runtime rev-parse HEAD 2>$null)
         runtime_executable=$(if([IO.File]::Exists($runtimeExecutable)){(Get-FileHash -LiteralPath $runtimeExecutable).Hash.ToLowerInvariant()})

@@ -97,19 +97,21 @@ public sealed partial class StudioWindow : Window
             ApplyBackdrop();
         };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
-        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){oracle?.Stop();gameX?.Stop();} UpdateStatusPolling(); RefreshBackground(); };
-        IsVisibleChanged+=(_,_)=>{if(!IsVisible){oracle?.Stop();gameX?.Stop();}UpdateStatusPolling();};
+        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){EndControl();mcpProbe?.Revoke();oracle?.Stop();gameX?.Stop();} mcpProbe?.Refresh(); UpdateStatusPolling(); RefreshBackground(); };
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible){EndControl();mcpProbe?.Revoke();oracle?.Stop();gameX?.Stop();}mcpProbe?.Refresh();UpdateStatusPolling();};
         SizeChanged+=(_,_)=>{
             SizeRail();
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
         };
         MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{
+            EndControl();
+            mcpProbe?.Revoke();
             gameX?.Stop();
             if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
             if(!e.Cancel && fileWorkspace?.WaitForMonitoringClose()==true)e.Cancel=true;
         };
-        Closed+=(_,_)=>{oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
+        Closed+=(_,_)=>{mcpProbe?.Revoke();oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
     void UpdateStatusPolling() => pulse.IsEnabled=IsVisible && WindowState!=WindowState.Minimized;
     static Color Col(string hex)=>(Color)ColorConverter.ConvertFromString(hex);
@@ -160,6 +162,7 @@ public sealed partial class StudioWindow : Window
         }
         UpdateMcpLabel();
         mcpToggle.Changed+=enabled=>{
+            if(!enabled)mcpProbe?.Revoke();
             try {
                 if(enabled){
                     System.IO.Directory.CreateDirectory(mcpSettingsPath);
@@ -168,7 +171,9 @@ public sealed partial class StudioWindow : Window
             }catch(System.IO.IOException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
              catch(UnauthorizedAccessException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
             mcpToggle.Put(System.IO.File.Exists(mcpEnabledPath));
+            mcpProbe?.Refresh();
             ChangeActivitySharing();
+            if (!McpOn()) EndControl();
             gameX?.UpdateBridge();
             UpdateMcpLabel();
         };
@@ -285,7 +290,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             if(history.Count==64)history.RemoveAt(0);
             history.Add(index);historyIndex=history.Count-1;
         }
-        if (active!=index) alternatePage=active;
+        if (active!=index) { EndControl(); alternatePage=active; }
         active=index;title.Text=names[index];
         bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;

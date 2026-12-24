@@ -1,5 +1,25 @@
 ## Unreleased
 
+- **Codex development plugin (source 0.6.1)** reconciles a lost typed submission reply with one read-only lookup of the recorded original request. A missing or staged reservation is not approval, completion, or permission to replay. Observation does not create, lock, or rename ledger records. Exact typed task reads distinguish REVIEW, accepted cancellation, terminal cancellation and retained receipt verification; pending tasks with an accepted Stop no longer ask for approval. Read/cancel requests reject extra fields. This does not change execution or approval authority.
+
+- **Codex development plugin (source 0.5.2)** can read the current MCP connection instance, launcher source comparison and declared local runtime stamp before an approved typed workflow. Reconnects do not renew grants or prove receipt continuity. No queue or Studio effect is performed by the read.
+
+- **Codex development plugin (source 0.5.1)** documents the existing approved background composition fixture. Saved release-check presets report bounded advisory readiness before submission, without queue changes or extra permissions.
+
+- **MCP settings** can arm a one-time Studio connection test. The developer Bridge can request only the local test indicator, then read the same receipt without repeating the action. Closing or stopping the grant revokes it; no application input or expanded desktop permissions.
+
+- Studio now counts time spent sending a media request toward its deadline. Cancelling a blocked Shelf lookup releases the reader. A save that has already published can still return its receipt.
+
+- **Sun** stays above pinned Live strategy panels. Advanced glow adds drifting violet, pink and gold light on the observed display. The Classic preview no longer draws a second outline. Windows controls its own capture indicator.
+
+- **Strategy Games → Watch & review** separates Experimental results from live damage, stopped attempts and ability commands. Optional local saving keeps up to 24 attempts across restarts. It starts off. The selector still learns only from confirmed finals in the current session.
+
+- **Codex plugin 0.6.0** adds [local Studio control](docs/MCP.md#control-one-window). Share selected Windows buttons in Project Oracle or allow tests on a private Strategy Games window for 15 minutes. **Reload game** checks Home without entering a battle. The developer MCP client waits locally and can recover a reply by ticket.
+
+- **Experimental** spreads a troop stack across nearby landing points in order. A successful drop no longer skips the next point or moves the line toward a distant fallback. Heroes still follow the latest confirmed landing.
+
+- **Random goblins** retries the loot label on the same frame when the first reading misses thin letters. This can prevent `GX-40` on an open Single Player map without extra clicks.
+
 - **Strategy Games** follows the centered five-spell bar when a loadout change shifts every card. Studio shows which Experimental cards are still lit or unclear after the last spell. The summary keeps troop and spell stacks, siege and hero health bars, and immediate command responses separate. The final score reader now checks for an exact duplicated column inside the percent sign on narrow captures.
 
 - **Experimental** keeps the wave on the measured or projected boundary. A quick check sends confirmed leftovers before spells. A clipped reinforcement on the wide bar can cast first. Choose Default, Rust only, Force AI model or Rust + forced AI with a compatible private profile. Local CLIP ranks changing regions for the first cast. Live view reports the actual method and any fallback.

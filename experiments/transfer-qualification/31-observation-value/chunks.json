@@ -1,0 +1,23 @@
+[
+  {
+    "parts": [
+      "file/proof/witness-00.jsonl",
+      "file/proof/witness-01.jsonl",
+      "file/proof/witness-02.jsonl"
+    ],
+    "reconstruct": "file/proof/witness.jsonl",
+    "sha256": "5e76c0582a4724ebdadebad9980f76fa6f83a45e13c5bd522cdf363685f4b564",
+    "size": 180093
+  },
+  {
+    "parts": [
+      "sql/data/receipts-00.jsonl",
+      "sql/data/receipts-01.jsonl",
+      "sql/data/receipts-02.jsonl",
+      "sql/data/receipts-03.jsonl"
+    ],
+    "reconstruct": "sql/data/receipts.jsonl",
+    "sha256": "962661bd057c230e39b4aa943923ded2a1de606abf389b53a1e4becc890bbc4e",
+    "size": 318791
+  }
+]

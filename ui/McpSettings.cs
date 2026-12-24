@@ -39,7 +39,7 @@ public sealed partial class StudioWindow
         }
 
         var window=new Window {Title="MCP settings",Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Width=690,Height=535,MinWidth=530,MinHeight=465,ShowInTaskbar=false,FontFamily=FontFamily};
+            Width=690,Height=650,MinWidth=530,MinHeight=565,ShowInTaskbar=false,FontFamily=FontFamily};
         window.Resources.MergedDictionaries.Add(Resources);
         window.Background=Brush(current.Bg);
         window.Foreground=Brush(current.Text);
@@ -91,6 +91,9 @@ public sealed partial class StudioWindow
         AutomationProperties.SetHelpText(usage, detail.Text);
         footer.Children.Add(usage);
         footer.Children.Add(detail);
+        var probe = new StudioProbePanel(this, window);
+        mcpProbe = probe;
+        footer.Children.Add(probe.View);
         footer.Children.Add(status);
         DockPanel.SetDock(footer,Dock.Bottom);
         content.Children.Add(footer);
@@ -177,11 +180,17 @@ public sealed partial class StudioWindow
             path.Text=key==null?"":projects[key];
         };
         window.PreviewKeyDown+=(_,args)=>{if(args.Key==System.Windows.Input.Key.Escape){args.Handled=true;window.Close();}};
-        window.Closed+=(_,_)=>mcpSettingsWindow=null;
+        window.Closing+=(_,_)=>probe.Revoke();
+        window.Closed+=(_,_)=>{
+            probe.Revoke();
+            if(mcpProbe==probe)mcpProbe=null;
+            mcpSettingsWindow=null;
+        };
         SetThemedDialogContent(window,content);
         change.IsEnabled=remove.IsEnabled=false;
         Refresh(null);
         mcpSettingsWindow=window;
         window.Show();
+        probe.Refresh();
     }
 }

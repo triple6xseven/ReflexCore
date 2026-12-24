@@ -1,0 +1,207 @@
+{
+  "actual_render_shapes": [
+    {
+      "base_ok": false,
+      "new_frame": [
+        201,
+        151
+      ],
+      "new_wire_bytes": 162120,
+      "old_encoded_bytes": 181760,
+      "old_frame": [
+        213,
+        160
+      ],
+      "source": [
+        640,
+        480
+      ],
+      "streamed_ok": false
+    },
+    {
+      "base_ok": true,
+      "new_frame": [
+        224,
+        126
+      ],
+      "new_wire_bytes": 150776,
+      "old_encoded_bytes": 150528,
+      "old_frame": [
+        224,
+        126
+      ],
+      "source": [
+        640,
+        360
+      ],
+      "streamed_ok": true
+    },
+    {
+      "base_ok": false,
+      "new_frame": [
+        206,
+        147
+      ],
+      "new_wire_bytes": 161752,
+      "old_encoded_bytes": 191148,
+      "old_frame": [
+        224,
+        160
+      ],
+      "source": [
+        224,
+        160
+      ],
+      "streamed_ok": false
+    },
+    {
+      "base_ok": false,
+      "new_frame": [
+        206,
+        147
+      ],
+      "new_wire_bytes": 161752,
+      "old_encoded_bytes": 189104,
+      "old_frame": [
+        223,
+        159
+      ],
+      "source": [
+        223,
+        159
+      ],
+      "streamed_ok": false
+    },
+    {
+      "base_ok": true,
+      "new_frame": [
+        224,
+        126
+      ],
+      "new_wire_bytes": 150778,
+      "old_encoded_bytes": 150528,
+      "old_frame": [
+        224,
+        126
+      ],
+      "source": [
+        1920,
+        1080
+      ],
+      "streamed_ok": true
+    },
+    {
+      "base_ok": true,
+      "new_frame": [
+        160,
+        160
+      ],
+      "new_wire_bytes": 136784,
+      "old_encoded_bytes": 136536,
+      "old_frame": [
+        160,
+        160
+      ],
+      "source": [
+        640,
+        640
+      ],
+      "streamed_ok": true
+    },
+    {
+      "base_ok": true,
+      "new_frame": [
+        224,
+        1
+      ],
+      "new_wire_bytes": 1441,
+      "old_encoded_bytes": 1196,
+      "old_frame": [
+        224,
+        1
+      ],
+      "source": [
+        8192,
+        1
+      ],
+      "streamed_ok": true
+    },
+    {
+      "base_ok": true,
+      "new_frame": [
+        1,
+        160
+      ],
+      "new_wire_bytes": 1101,
+      "old_encoded_bytes": 856,
+      "old_frame": [
+        1,
+        160
+      ],
+      "source": [
+        1,
+        8192
+      ],
+      "streamed_ok": true
+    },
+    {
+      "base_ok": false,
+      "new_frame": [
+        217,
+        140
+      ],
+      "new_wire_bytes": 162276,
+      "old_encoded_bytes": 172032,
+      "old_frame": [
+        224,
+        144
+      ],
+      "source": [
+        997,
+        643
+      ],
+      "streamed_ok": false
+    },
+    {
+      "base_ok": true,
+      "new_frame": [
+        160,
+        96
+      ],
+      "new_wire_bytes": 82166,
+      "old_encoded_bytes": 81920,
+      "old_frame": [
+        160,
+        96
+      ],
+      "source": [
+        160,
+        96
+      ],
+      "streamed_ok": true
+    },
+    {
+      "base_ok": false,
+      "new_frame": [
+        201,
+        151
+      ],
+      "new_wire_bytes": 162120,
+      "old_encoded_bytes": 181760,
+      "old_frame": [
+        213,
+        160
+      ],
+      "source": [
+        320,
+        240
+      ],
+      "streamed_ok": false
+    }
+  ],
+  "all_exact": true,
+  "dimension_shapes": 25628662,
+  "max_envelope": 250,
+  "max_wire_bound": 163530,
+  "shrunk_shapes": 1304092
+}

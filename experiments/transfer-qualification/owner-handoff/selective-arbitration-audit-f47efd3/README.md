@@ -1,0 +1,2 @@
+# Owner handoffs (not production changes)
+Baseline f47efd375dbeb8a7f0d00d98043e0bd40dc2b3de. Two separate candidate patches; exact scope and portable replay in each directory. Both applied together to a clean baseline archive and passed cargo check --offline --locked --tests --target x86_64-pc-windows-gnu (2.75 seconds warm; existing unused matches_site warning). Native Windows UI, full runtime and deployment remain owner acceptance gates. No changes to Studio/controller, main, installer or other branches.

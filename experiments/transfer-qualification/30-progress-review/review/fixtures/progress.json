@@ -1,0 +1,71 @@
+{
+  "scope": {
+    "run_id": "synthetic-review",
+    "session_id": "synthetic-source",
+    "generation": 1,
+    "goal_id": "review-neutral-count"
+  },
+  "expected_source": "synthetic-source",
+  "total": 10,
+  "policy": {
+    "min_samples": 3,
+    "min_plateau_ms": 400,
+    "max_gap_ms": 250,
+    "max_age_ms": 100
+  },
+  "cutoff_ms": 430,
+  "seal": {
+    "first_seq": 0,
+    "last_seq": 2,
+    "attempted": 3,
+    "closed_at_ms": 430,
+    "scope": {
+      "run_id": "synthetic-review",
+      "session_id": "synthetic-source",
+      "generation": 1,
+      "goal_id": "review-neutral-count"
+    },
+    "decision_cutoff_ms": 430
+  },
+  "frames": [
+    {
+      "header": {
+        "schema": "reflexcore.world.labels.v1",
+        "source": "synthetic-source",
+        "status": "observed",
+        "generation": 1,
+        "sequence": 1,
+        "captured": 0
+      },
+      "attempt_seq": 0,
+      "available_100ns": 100000,
+      "reviewed_completed": 4
+    },
+    {
+      "header": {
+        "schema": "reflexcore.world.labels.v1",
+        "source": "synthetic-source",
+        "status": "observed",
+        "generation": 1,
+        "sequence": 4,
+        "captured": 2000000
+      },
+      "attempt_seq": 1,
+      "available_100ns": 2100000,
+      "reviewed_completed": 4
+    },
+    {
+      "header": {
+        "schema": "reflexcore.world.labels.v1",
+        "source": "synthetic-source",
+        "status": "observed",
+        "generation": 1,
+        "sequence": 7,
+        "captured": 4000000
+      },
+      "attempt_seq": 2,
+      "available_100ns": 4100000,
+      "reviewed_completed": 5
+    }
+  ]
+}

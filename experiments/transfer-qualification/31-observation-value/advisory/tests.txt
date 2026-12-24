@@ -1,0 +1,16 @@
+
+running 12 tests
+test tests::a_read_alone_cannot_borrow_the_value_of_a_repair ... ok
+test tests::artifact_and_owner_metadata_mismatches ... ok
+test tests::bound_to_exact_owner_decision_and_clock ... ok
+test tests::budget_treated_as_hard_upper_bound_not_model_mean ... ok
+test tests::crosses_zero_if_naively_reduced ... ok
+test tests::default_and_missing_model_fail_closed ... ok
+test tests::exact_clock_cutoff_and_age_inclusive ... ok
+test tests::no_imputation_or_nonfinite_input ... ok
+test tests::nonfinite_or_overflow_is_not_clamped_into_advice ... ok
+test tests::stop_and_denial_override_any_prediction ... ok
+test tests::supports_all_weights_and_correct_order ... ok
+test tests::ties_are_not_advice_boundary_is_strict ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

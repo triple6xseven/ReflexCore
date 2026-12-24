@@ -1,0 +1,1 @@
+{"fields":["id","budget","plan_indices_in_policy_order"],"plan_order":["abcd","abdc","bacd","badc","cdab","cdba","dcab","dcba","none"],"policy_order":["cheapest","native_conservative","native_point","never","retention","rule","scratch_conservative","scratch_point","shuffled_conservative","shuffled_point","warm_conservative","warm_point","zero_shot"]}
