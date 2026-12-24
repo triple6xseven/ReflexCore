@@ -1,0 +1,125 @@
+--- a/src/file_intelligence/content.rs
++++ b/src/file_intelligence/content.rs
+@@ -84,6 +84,102 @@
+     Ok(scope)
+ }
+ 
++const SAMPLE_PREFIX_ROWS: i64 = 8_192;
++
++fn collect_sample(
++    db: &Connection,
++    scope: &Scope,
++    tables: &str,
++    cutoff: Option<i64>,
++) -> Result<Vec<(Entry, String)>> {
++    let bound = if cutoff.is_some() { " AND e.id<?2" } else { "" };
++    let mut statement = db.prepare(&format!(
++        "SELECT {ENTRY_COLUMNS},d.relative {tables}
++         WHERE e.scope=?1 AND NOT e.is_directory AND e.extension IN ('TXT','MD'){bound}
++         ORDER BY e.id LIMIT ?3"
++    ))?;
++    let rows = statement.query_map(params![scope.id, cutoff, (MAX_FILES + 1) as i64], |row| {
++        Ok((entry_row(row, scope)?, row.get::<_, String>(10)?))
++    })?;
++    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
++}
++
++fn sampled_entries(db: &Connection, scope: &Scope) -> Result<Vec<(Entry, String)>> {
++    if scope.files >= 4_096 {
++        // The committed index admits the first 17 joined text rows in
++        // entry-ID order. Probe at most a small global rowid prefix; using
++        // the table's order avoids sorting a large dense indexed scope.
++        // Derive the bound from an actual row, not arithmetic on IDs (which
++        // may be sparse or shared across multiple indexed scopes).
++        let cutoff = db
++            .query_row(
++                "SELECT id FROM entry ORDER BY id LIMIT 1 OFFSET ?",
++                [SAMPLE_PREFIX_ROWS],
++                |row| row.get::<_, i64>(0),
++            )
++            .optional()?;
++        let prefix = collect_sample(
++            db,
++            scope,
++            "FROM entry e NOT INDEXED CROSS JOIN directory d
++             ON d.id=e.parent AND d.scope=e.scope",
++            cutoff,
++        )?;
++        if cutoff.is_none() || prefix.len() == MAX_FILES + 1 {
++            // Exhausted table, or complete first page in the prefix.
++            // No later entry ID can precede any returned row.
++            return Ok(prefix);
++        }
++        // Sparse/late text rows: discard the incomplete prefix before
++        // falling back to the full joined domain in the same read snapshot.
++        drop(prefix);
++        if store::has_parent_search(db)? {
++            // The parent-extension index can test extension before loading
++            // unrelated file metadata. Scope and directory join stay exact.
++            return collect_sample(
++                db,
++                scope,
++                "FROM entry e INDEXED BY entry_parent_extension CROSS JOIN directory d
++                 ON d.id=e.parent AND d.scope=e.scope",
++                None,
++            );
++        }
++    }
++    collect_sample(db, scope, ENTRY_TABLES, None)
++}
++
++#[cfg(test)]
++#[test]
++fn sparse_content_sample_retains_exact_first_joined_rows() -> Result<()> {
++    let db = Connection::open_in_memory()?;
++    db.execute_batch(
++        "CREATE TABLE directory(id INTEGER PRIMARY KEY,scope INTEGER,relative TEXT);
++         CREATE TABLE entry(id INTEGER PRIMARY KEY,scope INTEGER,parent INTEGER,name TEXT,
++             is_directory INTEGER,extension TEXT,size INTEGER,created INTEGER,modified INTEGER,
++             attributes INTEGER,file_id TEXT);
++         INSERT INTO directory VALUES(1,1,'local'),(2,2,'other');
++         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<8220)
++         INSERT INTO entry SELECT i*1000,1,1,printf('file%d',i),0,
++             CASE WHEN i<=10 OR i>8195 THEN 'TXT' ELSE 'PNG' END,1,1,1,32,NULL FROM n;
++         INSERT INTO entry VALUES(1,1,2,'wrong-parent',0,'TXT',1,1,1,32,NULL);
++         CREATE INDEX entry_parent_extension ON entry(scope,parent,extension);",
++    )?;
++    let scope = db.query_row(
++        r"SELECT 1,'C:\Fixture',1,8220,1,0,'complete',10,1,5,NULL,NULL,NULL",
++        [],
++        scope_row,
++    )?;
++    let expected: Vec<_> = (1..=10).chain(8196..=8202).map(|id| id*1000).collect();
++    for index in [true, false] {
++        if !index {
++            db.execute("DROP INDEX entry_parent_extension", [])?;
++        }
++        let rows = sampled_entries(&db, &scope)?;
++        assert_eq!(rows.into_iter().map(|(entry, _)| entry.id).collect::<Vec<_>>(), expected);
++    }
++    Ok(())
++}
++
+ pub(super) fn query(input: &[u8]) -> Result<Json> {
+     let request: Request = decode(input)?;
+     if request.query_id <= 0 || request.scope <= 0 || request.generation <= 0 {
+@@ -101,18 +197,7 @@
+         |db| {
+             let tx = db.transaction()?;
+             let scope = selected_scope(&tx, &request)?;
+-            let entries = {
+-                let mut statement = tx.prepare(&format!(
+-                    "SELECT {ENTRY_COLUMNS},d.relative {ENTRY_TABLES}
+-                     WHERE e.scope=? AND NOT e.is_directory AND e.extension IN ('TXT','MD')
+-                     ORDER BY e.id LIMIT ?"
+-                ))?;
+-                let rows = statement
+-                    .query_map(params![scope.id, (MAX_FILES + 1) as i64], |row| {
+-                        Ok((entry_row(row, &scope)?, row.get::<_, String>(10)?))
+-                    })?;
+-                rows.collect::<rusqlite::Result<Vec<_>>>()?
+-            };
++            let entries = sampled_entries(&tx, &scope)?;
+             tx.commit()?;
+             Ok((scope, entries))
+         },

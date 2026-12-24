@@ -1,0 +1,21 @@
+        const int ToolResponseChars=65536;
+        // Drain both redirected pipes even after detecting an oversized reply.
+        // This keeps the child able to finish, without retaining its logs.
+        static async Task<string> ReadToolOutputAsync(TextReader reader)
+        {
+            var buffer=new char[1024];
+            var text=new StringBuilder();
+            int count;
+            while((count=await reader.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0){
+                if(text!=null){
+                    if(count>ToolResponseChars-text.Length)text=null;
+                    else text.Append(buffer,0,count);
+                }
+            }
+            return text==null?null:text.ToString();
+        }
+        static async Task DrainToolErrorsAsync(TextReader reader)
+        {
+            var buffer=new char[1024];
+            while((await reader.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0){}
+        }

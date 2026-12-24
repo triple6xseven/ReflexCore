@@ -1,0 +1,390 @@
+{
+  "multi_other_rows": 200000,
+  "multi_selected_rows": 200000,
+  "paired_sample_oracles": 144,
+  "physical_cases": "16 matched initially; 8 verified after adverse files; both stop/deadline/generation/root refusals",
+  "single_rows": 995999,
+  "sqlite": "3.54.1",
+  "workloads": {
+    "absent": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 5700.0,
+          "p95": 5700.0
+        },
+        "allocations": {
+          "p50": 58.0,
+          "p95": 58.0
+        },
+        "cache_hits": {
+          "p50": 184.0,
+          "p95": 184.0
+        },
+        "cache_misses": {
+          "p50": 4925.0,
+          "p95": 4925.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 1825.0,
+          "p95": 1825.0
+        },
+        "host_witness_per_run": [
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 106544.0,
+          "p95": 106544.0
+        },
+        "thread_cpu_ms": {
+          "p50": 47.348122,
+          "p95": 75.806749
+        },
+        "wall_ms": {
+          "p50": 47.44628,
+          "p95": 75.863343
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 5040.0,
+          "p95": 5040.0
+        },
+        "allocations": {
+          "p50": 56.0,
+          "p95": 56.0
+        },
+        "cache_hits": {
+          "p50": 1948427.0,
+          "p95": 1948473.0
+        },
+        "cache_misses": {
+          "p50": 47255.0,
+          "p95": 47255.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 1825.0,
+          "p95": 1825.0
+        },
+        "host_witness_per_run": [
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 106480.0,
+          "p95": 106480.0
+        },
+        "thread_cpu_ms": {
+          "p50": 245.859531,
+          "p95": 452.068305
+        },
+        "wall_ms": {
+          "p50": 246.013687,
+          "p95": 454.137877
+        }
+      },
+      "matches": 0,
+      "rounds": 11,
+      "sample_vm_1k_hooks_after": 6073,
+      "sample_vm_1k_hooks_before": 7938,
+      "sampled": 0,
+      "truncated": false,
+      "verified": 0
+    },
+    "dense": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 185849.0,
+          "p95": 185849.0
+        },
+        "allocations": {
+          "p50": 1752.0,
+          "p95": 1752.0
+        },
+        "cache_hits": {
+          "p50": 16.0,
+          "p95": 192.0
+        },
+        "cache_misses": {
+          "p50": 176.0,
+          "p95": 176.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 141897.0,
+          "p95": 141897.0
+        },
+        "host_witness_per_run": [
+          17,
+          49,
+          16,
+          16,
+          48,
+          48,
+          470
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 14352.0,
+          "p95": 14352.0
+        },
+        "thread_cpu_ms": {
+          "p50": 0.615518,
+          "p95": 0.976186
+        },
+        "wall_ms": {
+          "p50": 0.614744,
+          "p95": 0.9747589999999999
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 185981.0,
+          "p95": 185981.0
+        },
+        "allocations": {
+          "p50": 1752.0,
+          "p95": 1752.0
+        },
+        "cache_hits": {
+          "p50": 2047080.0,
+          "p95": 2047087.0
+        },
+        "cache_misses": {
+          "p50": 47199.0,
+          "p95": 47199.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 141897.0,
+          "p95": 141897.0
+        },
+        "host_witness_per_run": [
+          17,
+          49,
+          16,
+          16,
+          48,
+          48,
+          470
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 106480.0,
+          "p95": 106480.0
+        },
+        "thread_cpu_ms": {
+          "p50": 348.579109,
+          "p95": 403.715058
+        },
+        "wall_ms": {
+          "p50": 348.586876,
+          "p95": 403.72623899999996
+        }
+      },
+      "matches": 16,
+      "rounds": 11,
+      "sample_vm_1k_hooks_after": 18,
+      "sample_vm_1k_hooks_before": 9033,
+      "sampled": 16,
+      "truncated": true,
+      "verified": 16
+    },
+    "late": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 187224.0,
+          "p95": 187224.0
+        },
+        "allocations": {
+          "p50": 1754.0,
+          "p95": 1754.0
+        },
+        "cache_hits": {
+          "p50": 8807.0,
+          "p95": 8807.0
+        },
+        "cache_misses": {
+          "p50": 5729.0,
+          "p95": 5974.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 142129.0,
+          "p95": 142129.0
+        },
+        "host_witness_per_run": [
+          17,
+          49,
+          16,
+          16,
+          48,
+          48,
+          470
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 106544.0,
+          "p95": 106544.0
+        },
+        "thread_cpu_ms": {
+          "p50": 80.268715,
+          "p95": 126.831914
+        },
+        "wall_ms": {
+          "p50": 80.276837,
+          "p95": 126.829659
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 186564.0,
+          "p95": 186564.0
+        },
+        "allocations": {
+          "p50": 1752.0,
+          "p95": 1752.0
+        },
+        "cache_hits": {
+          "p50": 1952454.0,
+          "p95": 1952496.0
+        },
+        "cache_misses": {
+          "p50": 47767.0,
+          "p95": 47767.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 142129.0,
+          "p95": 142129.0
+        },
+        "host_witness_per_run": [
+          17,
+          49,
+          16,
+          16,
+          48,
+          48,
+          470
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 106480.0,
+          "p95": 106480.0
+        },
+        "thread_cpu_ms": {
+          "p50": 337.988102,
+          "p95": 344.204364
+        },
+        "wall_ms": {
+          "p50": 338.120162,
+          "p95": 345.243169
+        }
+      },
+      "matches": 16,
+      "rounds": 11,
+      "sample_vm_1k_hooks_after": 6130,
+      "sample_vm_1k_hooks_before": 8040,
+      "sampled": 16,
+      "truncated": true,
+      "verified": 16
+    },
+    "multi": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 187224.0,
+          "p95": 187224.0
+        },
+        "allocations": {
+          "p50": 1754.0,
+          "p95": 1754.0
+        },
+        "cache_hits": {
+          "p50": 36039.0,
+          "p95": 36039.0
+        },
+        "cache_misses": {
+          "p50": 5047.0,
+          "p95": 5293.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 142129.0,
+          "p95": 142129.0
+        },
+        "host_witness_per_run": [
+          17,
+          49,
+          16,
+          16,
+          48,
+          48,
+          470
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 106544.0,
+          "p95": 106544.0
+        },
+        "thread_cpu_ms": {
+          "p50": 18.318513,
+          "p95": 31.75933
+        },
+        "wall_ms": {
+          "p50": 18.343508,
+          "p95": 31.827356
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 186564.0,
+          "p95": 186564.0
+        },
+        "allocations": {
+          "p50": 1752.0,
+          "p95": 1752.0
+        },
+        "cache_hits": {
+          "p50": 399072.0,
+          "p95": 399342.0
+        },
+        "cache_misses": {
+          "p50": 8601.0,
+          "p95": 8601.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 142129.0,
+          "p95": 142129.0
+        },
+        "host_witness_per_run": [
+          17,
+          49,
+          16,
+          16,
+          48,
+          48,
+          470
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 106480.0,
+          "p95": 106480.0
+        },
+        "thread_cpu_ms": {
+          "p50": 41.102266,
+          "p95": 64.963987
+        },
+        "wall_ms": {
+          "p50": 41.13037,
+          "p95": 64.98884600000001
+        }
+      },
+      "matches": 16,
+      "rounds": 11,
+      "sample_vm_1k_hooks_after": 1504,
+      "sample_vm_1k_hooks_before": 1861,
+      "sampled": 16,
+      "truncated": true,
+      "verified": 16
+    }
+  }
+}

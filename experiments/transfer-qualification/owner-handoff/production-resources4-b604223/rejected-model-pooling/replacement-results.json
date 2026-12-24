@@ -1,0 +1,50 @@
+{
+  "after": {
+    "accepted_by": [
+      {
+        "connection_header": null,
+        "provider": "old"
+      },
+      {
+        "connection_header": null,
+        "provider": "old"
+      }
+    ],
+    "observed": [
+      "old:instance",
+      "old:instance"
+    ]
+  },
+  "after-close": {
+    "accepted_by": [
+      {
+        "connection_header": "close",
+        "provider": "old"
+      },
+      {
+        "connection_header": "close",
+        "provider": "old"
+      }
+    ],
+    "observed": [
+      "old:instance",
+      "old:instance"
+    ]
+  },
+  "before": {
+    "accepted_by": [
+      {
+        "connection_header": null,
+        "provider": "old"
+      },
+      {
+        "connection_header": null,
+        "provider": "new"
+      }
+    ],
+    "observed": [
+      "old:instance",
+      "new:instance"
+    ]
+  }
+}
