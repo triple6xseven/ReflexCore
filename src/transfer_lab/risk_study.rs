@@ -110,7 +110,7 @@ fn raw_batch(domain:super::selective_fixtures::Domain,wave:u8,seen:&mut BTreeSet
     let report=json!({"receipt_sha256":b.receipt_sha256,"verified":b.verified,"unknown":b.unknown,"interrupted":b.interrupted});
     Ok((b.samples,report))
 }
-fn raw_models()->Result<(Model,Vec<Model>,Value),String>{
+pub(super) fn raw_models()->Result<(Model,Vec<Model>,Value),String>{
     use super::selective_fixtures::Domain as RawDomain;
     let mut seen=BTreeSet::new();
     let mut source=Model::seeded(RAW_SEED);let mut source_samples=Vec::new();let mut records=Vec::new();

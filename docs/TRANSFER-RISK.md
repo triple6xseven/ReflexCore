@@ -279,3 +279,8 @@ P3 uses no real CoC/game, desktop, external agent or model, private
 history, screenshots, coordinates, click replay, permission transfer or
 persistent experience/weight store. It adds no executable skill, control
 mechanism, live policy or installation claim.
+
+Follow-up [P4 evidence acquisition](TRANSFER-ACQUISITION.md) compares
+label-blind targeted sampling against uniform collection at matched reset
+and optimizer budgets on fresh synthetic task families. It does not
+retroactively tune P3 thresholds or change the incumbent.

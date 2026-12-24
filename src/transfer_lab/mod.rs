@@ -18,6 +18,11 @@ mod risk_fixtures;
 mod risk_model;
 mod risk_evidence;
 mod risk_calibration;
+mod acquisition_fixtures;
+mod acquisition_select;
+mod acquisition_metrics;
+mod acquisition_budget;
+mod acquisition_study;
 #[cfg(test)]
 mod qualification;
 
@@ -39,5 +44,10 @@ pub(crate) fn run_selective() -> Result<(), Box<dyn std::error::Error>> {
 
 pub(crate) fn run_risk() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", serde_json::to_string_pretty(&risk_study::run()?)?);
+    Ok(())
+}
+
+pub(crate) fn run_acquisition() -> Result<(), Box<dyn std::error::Error>> {
+    println!("{}", serde_json::to_string_pretty(&acquisition_study::run()?)?);
     Ok(())
 }

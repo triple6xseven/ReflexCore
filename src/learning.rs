@@ -441,9 +441,10 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         ["transfer-progress"] => crate::transfer_lab::run_progression(),
         ["transfer-selective"] => crate::transfer_lab::run_selective(),
         ["transfer-risk"] => crate::transfer_lab::run_risk(),
+        ["transfer-acquisition"] => crate::transfer_lab::run_acquisition(),
         ["validate", id] => validate_saved(id),
         ["experiment", "--persist"] if Mode::configured()? == Mode::ExperimentalNeural => experiment(true),
-        _ => Err("Usage: learning discover | learning qualify | learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory | learning registry | learning models | learning experiment [--persist with REFLEX_LEARNING_MODE=neural] | learning transfer-lab | learning transfer-progress | learning transfer-selective | learning transfer-risk | learning validate <checkpoint-id>".into()),
+        _ => Err("Usage: learning discover | learning qualify | learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory | learning registry | learning models | learning experiment [--persist with REFLEX_LEARNING_MODE=neural] | learning transfer-lab | learning transfer-progress | learning transfer-selective | learning transfer-risk | learning transfer-acquisition | learning validate <checkpoint-id>".into()),
     }
 }
 

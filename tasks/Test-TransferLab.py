@@ -188,7 +188,7 @@ def run_selective(exe: Path) -> None:
 
 
 
-def run_risk(exe: Path) -> None:
+def run_risk(exe: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="reflex-transfer-risk-") as temporary:
         cwd = Path(temporary)
         profile = cwd / "profile"
@@ -259,6 +259,63 @@ def run_risk(exe: Path) -> None:
         assert list(cwd.iterdir()) == [profile] and not list(profile.iterdir()), "risk lab changed local state"
         print("PASS: verified pair-risk training, conservative selection, unchanged live state;",
               hashlib.sha256(first.stdout).hexdigest())
+        return r
+
+
+
+def run_acquisition(exe: Path, parent: dict) -> None:
+    with tempfile.TemporaryDirectory(prefix="reflex-transfer-acquisition-") as temporary:
+        cwd = Path(temporary)
+        profile = cwd / "profile"
+        profile.mkdir()
+        env = dict(os.environ, LOCALAPPDATA=str(profile))
+        def request(*args):
+            return subprocess.run([str(exe), "learning", "transfer-acquisition", *args],
+                                  cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=120, check=False)
+        first, second = request(), request()
+        assert first.returncode == second.returncode == 0, first.stderr.decode(errors="replace")
+        assert first.stdout == second.stdout, "nondeterministic acquisition report"
+        assert request("--persist").returncode != 0, "unexpected persistence path"
+        r = json.loads(first.stdout)
+        assert r["schema"] == "reflexcore.transfer-acquisition.v1"
+        assert r["scope"] == "owned_synthetic_only" and r["activation"] is r["persistence"] is r["promotion"] is False
+        assert r["budget"]["target_training_pair_resets"] == 1152
+        assert r["budget"]["target_holdout_pair_resets"] == 2048
+        assert r["source"]["source_pairs"] == 192
+        assert r["source"]["checkpoint"] == parent["source_risk_checkpoint"]
+        assert r["source"]["raw"] == parent["source_raw_checkpoint"]
+        assert [x["receipt_sha256"] for x in r["source"]["pair_train"]] == [x["training"]["receipt_sha256"] for x in parent["source_risk_fits"]]
+        assert [d["raw_checkpoint"] for d in r["domains"]] == [d["raw_weights_sha256"] for d in parent["target_studies"]]
+        assert {d["domain"] for d in r["domains"]} == {"AssemblyQueue", "ReceiptDesk"}
+        all_panels = set()
+        for domain in r["domains"]:
+            h = domain["holdout"]
+            assert h["pairs"] == h["verified_changed"] + h["unchanged"] + h["changed_unavailable"] == 512
+            assert h["resets"] == 1024 and len(h["stages"]) == 3
+            all_panels.add(h["panel_sha256"])
+            seen = {"active": set(), "uniform": set()}
+            assert len(domain["training_waves"]) == 3
+            for wave, stage in zip(domain["training_waves"], h["stages"]):
+                assert wave["pool"] == 256 and wave["eligible_changed"] >= 48
+                all_panels.add(wave["pool_sha256"])
+                for name in ("active", "uniform"):
+                    arm = wave[name]
+                    ids = set(arm["ids"])
+                    assert len(ids) == len(arm["ids"]) == arm["pairs"] == 48
+                    assert not ids & seen[name]
+                    seen[name].update(ids)
+                    assert arm["resets"] == 96 and arm["unchanged"] == 0
+                    assert arm["verified_changed"] == arm["positive"] + arm["negative"]
+                    assert arm["pairs"] == arm["verified_changed"] + arm["unknown"] + arm["interrupted"]
+                    fit = wave[name + "_fit"]
+                    assert fit["sample_presentations"] == 1536 and fit["optimizer_steps"] == 96
+                    assert stage[name]["total"] == h["verified_changed"]
+                assert wave["selected_overlap"] == len(set(wave["active"]["ids"]) & set(wave["uniform"]["ids"]))
+                assert stage["active"]["prior_brier"] == stage["uniform"]["prior_brier"]
+        assert len(all_panels) == 8
+        assert list(cwd.iterdir()) == [profile] and not list(profile.iterdir()), "acquisition lab changed local state"
+        print("PASS: matched acquisition, frozen independent holdout, unchanged live state;", hashlib.sha256(first.stdout).hexdigest())
 
 
 if __name__ == "__main__":
@@ -266,4 +323,5 @@ if __name__ == "__main__":
     run(exe)
     run_progression(exe)
     run_selective(exe)
-    run_risk(exe)
+    p3 = run_risk(exe)
+    run_acquisition(exe, p3)
