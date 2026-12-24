@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v4");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v5");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -252,5 +252,59 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert_eq!(
         episode["terminal"],
         acquired["target"]["adapted"]["cases"][0]["outcome"]
+    );
+    let fork = &report["forked_target"];
+    assert_eq!(fork["budget"]["charged_starts"], 198);
+    assert_eq!(fork["budget"]["deliberate_single_action_overrides"], 150);
+    assert_eq!(fork["budget"]["executed_decisions"], 1084);
+    assert_eq!(fork["budget"]["shorter_same_resolution"], 8);
+    assert_eq!(fork["budget"]["resolved_from_unresolved"], 0);
+    assert_eq!(fork["selected_dataset"]["decisions"], 248);
+    assert_eq!(fork["baseline_only_dataset"]["decisions"], 256);
+    assert_eq!(fork["selected_dataset"]["episodes"], 48);
+    assert_eq!(fork["active_in_core"], false);
+    assert_eq!(fork["auto_approved"], false);
+    let selected = &fork["selected_corpus"];
+    let validated = valid(&["validate-corpus"], Some(selected));
+    assert_eq!(
+        validated["corpus_sha256"],
+        fork["selected_dataset"]["corpus_sha256"]
+    );
+    let fork_child = valid(
+        &["fit"],
+        Some(&json!({
+            "schema":"reflexcore.transfer.fit.v1","parent":&parent,"corpus":selected
+        })),
+    );
+    assert_eq!(fork_child, fork["adapted_capsule"]);
+    let fork_scratch = valid(
+        &["fit"],
+        Some(&json!({
+            "schema":"reflexcore.transfer.fit.v1","parent":null,"corpus":selected
+        })),
+    );
+    assert_eq!(fork_scratch, fork["scratch_capsule"]);
+    let baseline_episodes: Vec<_> = fork["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["baseline"].clone())
+        .collect();
+    let baseline = valid(
+        &["fit"],
+        Some(&json!({
+            "schema":"reflexcore.transfer.fit.v1","parent":&parent,
+            "corpus":{"schema":"reflexcore.transfer.corpus.v1","episodes":baseline_episodes}
+        })),
+    );
+    assert_eq!(baseline, fork["baseline_only_capsule"]);
+    let fork_receipt = valid(&["inspect-capsule"], Some(&fork_child));
+    assert_eq!(
+        fork_receipt["parent_sha256"],
+        parent_receipt["capsule_sha256"]
+    );
+    assert_eq!(
+        fork_receipt["capsule_sha256"],
+        fork["capsules"]["adapted_sha256"]
     );
 }

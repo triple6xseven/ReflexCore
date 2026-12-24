@@ -128,16 +128,16 @@ struct CollectorEvidence {
 }
 
 #[derive(Debug, Serialize)]
-struct AcquisitionSet {
-    target_only: Arm,
-    adapted: Arm,
-    adapted_vs_fixed: Paired,
-    adapted_vs_parent: Paired,
-    adapted_vs_target_only: Paired,
-    adapted_vs_teacher_fit: Paired,
+pub(super) struct AcquisitionSet {
+    pub(super) target_only: Arm,
+    pub(super) adapted: Arm,
+    pub(super) adapted_vs_fixed: Paired,
+    pub(super) adapted_vs_parent: Paired,
+    pub(super) adapted_vs_target_only: Paired,
+    pub(super) adapted_vs_teacher_fit: Paired,
 }
 
-fn evaluate_acquired(
+pub(super) fn evaluate_acquired(
     domain: Domain,
     held: &CorpusV1,
     baseline: &SetReport,

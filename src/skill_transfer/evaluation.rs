@@ -1,6 +1,7 @@
 //! Fixed-budget, paired evaluation of the synthetic pending-effect research
 //! skill. No live controller, automatic admission, or active model update.
 mod acquisition;
+mod forks;
 
 use super::{
     capsule::CapsuleV1,
@@ -359,6 +360,7 @@ pub struct BenchmarkReport {
     target: SetReport,
     gates: Gate,
     acquired_target: acquisition::AcquisitionReport,
+    forked_target: forks::ForkReport,
 }
 
 fn validate_panel(
@@ -524,6 +526,7 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let scratch = fit(None, &target_training)?;
     let adapted = fit(Some(&parent), &target_training)?;
     let prepared = acquisition::prepare(&parent, &target_training)?;
+    let prepared_forks = forks::prepare(&parent)?;
     let source_holdout = collect(Domain::Source, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
     let target_holdout = collect(Domain::Target, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
     for (training, train_domain) in [
@@ -577,13 +580,21 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &source,
         &target,
     )?;
+    let forked_target = forks::study(
+        prepared_forks,
+        &parent,
+        &source_holdout,
+        &target_holdout,
+        &source,
+        &target,
+    )?;
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v4",
+        schema: "reflexcore.transfer.benchmark.v5",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
         auto_approved: false,
-        source_train, target_train, capsules, behavior, source, target, gates, acquired_target,
+        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target,
     })
 }
 
@@ -761,7 +772,7 @@ mod tests {
             report.target.frozen_teacher_corpus.unique_configurations,
             43
         );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v4");
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v5");
         assert_eq!(
             report.source_train.corpus_sha256,
             "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"
