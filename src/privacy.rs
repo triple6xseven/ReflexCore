@@ -52,22 +52,6 @@ pub fn sanitize_window_report(value: &mut Value) {
     }
 }
 
-pub fn sanitize_window_diff(value: &mut Value) {
-    for key in ["added", "removed"] {
-        if let Some(windows) = value.get_mut(key).and_then(Value::as_array_mut) {
-            for window in windows {
-                sanitize_window(window);
-            }
-        }
-    }
-    if let Some(changed) = value.get_mut("changed").and_then(Value::as_array_mut) {
-        for entry in changed {
-            if let Some(before) = entry.get_mut("before") { sanitize_window(before); }
-            if let Some(after) = entry.get_mut("after") { sanitize_window(after); }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,19 +79,5 @@ mod tests {
         sanitize_window_report(&mut observation);
         assert_eq!(observation["windows"][0]["title"], MASK);
         assert_eq!(observation["windows"][0]["pid"], 99);
-    }
-
-    #[test]
-    fn window_diff_titles_are_private() {
-        let mut report = json!({
-            "added": [{"title": "Account Name"}],
-            "removed": [{"title": "Secret"}],
-            "changed": [{"before": {"title": "Old"}, "after": {"title": "New"}}]
-        });
-        sanitize_window_diff(&mut report);
-        assert_eq!(report["added"][0]["title"], MASK);
-        assert_eq!(report["removed"][0]["title"], MASK);
-        assert_eq!(report["changed"][0]["before"]["title"], MASK);
-        assert_eq!(report["changed"][0]["after"]["title"], MASK);
     }
 }
