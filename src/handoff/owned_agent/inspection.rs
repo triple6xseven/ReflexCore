@@ -286,6 +286,12 @@ fn registered(brief: &str, allow_shelf: bool) -> Option<&'static crate::skill_re
 // A brief proposes a contract only. Both adapters require separate, explicit
 // selections. The original inspection protocol must remain folder-only.
 pub(super) fn preview(wire: &[u8], selection: bool) -> AgentResult<()> {
+    // Serde's derived struct decoder also accepts positional arrays.
+    // Preview's wire contract requires one named field in a JSON object.
+    let payload = wire.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(wire);
+    if payload.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err("invalid preview request object".into());
+    }
     let request: Preview = decode(wire)?;
     let schema = if selection {
         "reflexcore.selection.preview.v1"
@@ -457,6 +463,26 @@ mod tests {
         );
         assert_eq!(cancelled.unwrap().to_string(), "folder inspection stopped");
         assert_eq!(ties.groups, [["candidate.txt"], ["prior.txt"]]);
+    }
+
+    #[test]
+    fn preview_requires_a_named_brief_object() {
+        for selection in [false, true] {
+            for malformed in [
+                br#"["List biggest files."]"#.as_slice(),
+                br#"["List smallest files."]"#.as_slice(),
+                br#"{"brief":"List biggest files.","brief":"List empty files"}"#.as_slice(),
+                br#"{"brief":"List biggest files.","permission":"all"}"#.as_slice(),
+            ] {
+                assert!(preview(malformed, selection).is_err());
+            }
+            assert!(preview(br#"{"brief":"List biggest files."}"#, selection).is_ok());
+            assert!(preview(
+                b"\xef\xbb\xbf \t\r{\"brief\":\"List biggest files.\"}",
+                selection
+            )
+            .is_ok());
+        }
     }
 
     #[test]
