@@ -9,6 +9,7 @@
 //! contributes at most eight pseudocounts per cell; this is a bounded, lossy
 //! prior, not full replay or a guarantee of retention. Evaluation must measure
 //! retention against the frozen parent before a candidate can be considered.
+pub(super) mod admission;
 pub(super) mod preference;
 pub(super) mod probe;
 

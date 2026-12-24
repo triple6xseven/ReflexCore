@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v7");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v8");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -366,6 +366,44 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     );
     assert_eq!(probe["active_in_core"], false);
     assert_eq!(probe["auto_approved"], false);
+    let admitted = &report["admitted_training"];
+    assert_eq!(admitted["reused_teacher_starts"], 64);
+    assert_eq!(admitted["new_autonomous_collection_starts"], 8);
+    assert_eq!(admitted["source_audit"]["credited_configurations"], 30);
+    assert_eq!(admitted["target_audit"]["credited_configurations"], 10);
+    assert_eq!(admitted["source_audit"]["unresolved_starts"], 18);
+    assert_eq!(admitted["target_audit"]["unresolved_starts"], 6);
+    assert_eq!(admitted["autonomous_audit"]["credited_configurations"], 5);
+    assert_eq!(
+        admitted["autonomous_candidate"]["cumulative_charged_starts"],
+        72
+    );
+    assert_eq!(
+        admitted["autonomous_candidate"]["cumulative_credited_configurations"],
+        45
+    );
+    assert_eq!(
+        admitted["autonomous_candidate"]["cumulative_attempt_keys"],
+        72
+    );
+    assert_eq!(admitted["autonomous_candidate"]["generation"], 3);
+    assert_eq!(admitted["admitted_adapted_vs_legacy"]["changed_classes"], 0);
+    assert_eq!(
+        admitted["autonomous_vs_admitted_parent"]["changed_classes"],
+        0
+    );
+    let sealed_candidate = &admitted["autonomous_candidate"]["capsule"];
+    let receipt = valid(&["inspect-capsule"], Some(sealed_candidate));
+    assert_eq!(
+        receipt["capsule_sha256"],
+        admitted["autonomous_candidate"]["capsule_sha256"]
+    );
+    assert_eq!(
+        receipt["parent_sha256"],
+        admitted["adapted_candidate"]["capsule_sha256"]
+    );
+    assert_eq!(receipt["active_in_core"], false);
+    assert_eq!(admitted["auto_approved"], false);
 }
 
 #[test]

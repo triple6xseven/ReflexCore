@@ -384,6 +384,7 @@ pub struct BenchmarkReport {
     forked_target: forks::ForkReport,
     preference_target: forks::preference::Report,
     probe_target: forks::probes::Report,
+    admitted_training: super::policy::admission::Report,
 }
 
 fn validate_panel(
@@ -531,8 +532,16 @@ fn qualify(
 /// whether the original effect occurred. Independently verified mismatch is
 /// distinct from a confirmed effect and both differ from unknown.
 pub fn benchmark() -> TransferResult<BenchmarkReport> {
-    let source_training = collect(Domain::Source, Split::Train, SOURCE_TRAIN, &TeacherPolicy)?;
-    let target_training = collect(Domain::Target, Split::Train, TARGET_TRAIN, &TeacherPolicy)?;
+    let source_batch = super::policy::admission::collect_teacher(
+        Domain::Source,
+        &(0..SOURCE_TRAIN).collect::<Vec<_>>(),
+    )?;
+    let target_batch = super::policy::admission::collect_teacher(
+        Domain::Target,
+        &(0..TARGET_TRAIN).collect::<Vec<_>>(),
+    )?;
+    let source_training = source_batch.raw().clone();
+    let target_training = target_batch.raw().clone();
     let source_train = Dataset::from_corpus(
         &source_training,
         Domain::Source,
@@ -548,6 +557,8 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let parent = fit(None, &source_training)?;
     let scratch = fit(None, &target_training)?;
     let adapted = fit(Some(&parent), &target_training)?;
+    let admitted_training =
+        super::policy::admission::study(source_batch, target_batch, &parent, &scratch, &adapted)?;
     let prepared = acquisition::prepare(&parent, &target_training)?;
     let prepared_forks = forks::prepare(&parent)?;
     let prepared_preference = forks::preference::prepare(&prepared_forks, &parent)?;
@@ -617,12 +628,12 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &target,
     )?;
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v7",
+        schema: "reflexcore.transfer.benchmark.v8",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
         auto_approved: false,
-        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target, preference_target, probe_target,
+        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target, preference_target, probe_target, admitted_training,
     })
 }
 
@@ -800,7 +811,7 @@ mod tests {
             report.target.frozen_teacher_corpus.unique_configurations,
             43
         );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v7");
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v8");
         assert_eq!(
             report.source_train.corpus_sha256,
             "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"

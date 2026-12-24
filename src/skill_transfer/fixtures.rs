@@ -567,6 +567,77 @@ pub(super) fn matches_fixture_case(
         && episode.contract == Contract::pending()
 }
 
+/// Minted exclusively by the actual owned fixture execution below. No
+/// Deserialize, Clone, public fields, or conversion from EpisodeV1.
+pub(super) struct OwnedReceipt {
+    domain: Domain,
+    split: Split,
+    case: u16,
+    revision: String,
+    episode: EpisodeV1,
+    witness: Option<OwnedWitness>,
+}
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub(super) struct OwnedWitness {
+    sequence: u16,
+    channel: Intent,
+    finding: Outcome,
+}
+impl OwnedReceipt {
+    pub(super) fn episode(&self) -> &EpisodeV1 {
+        &self.episode
+    }
+    pub(super) fn verify_train_case(
+        &self,
+        domain: Domain,
+        case: u16,
+        revision: &str,
+    ) -> TransferResult<Option<OwnedWitness>> {
+        self.episode.validate()?;
+        if self.domain != domain
+            || self.split != Split::Train
+            || self.case != case
+            || self.revision != revision
+            || !matches_fixture_case(&self.episode, domain, Split::Train, case, revision)
+        {
+            return Err("owned training receipt does not match frozen allocation".into());
+        }
+        let resolved = matches!(
+            self.episode.terminal,
+            Outcome::Confirmed | Outcome::Mismatch
+        );
+        match (resolved, self.witness) {
+            (true, Some(w))
+                if self.episode.decisions.last().is_some_and(|d| {
+                    d.sequence == w.sequence
+                        && d.intent == w.channel
+                        && d.finding == w.finding
+                        && w.finding == self.episode.terminal
+                        && matches!(w.channel, Intent::Reobserve | Intent::AlternateCheck)
+                }) =>
+            {
+                Ok(Some(w))
+            }
+            (false, None) => Ok(None),
+            _ => Err("owned receipt lacks the actual terminal readback witness".into()),
+        }
+    }
+}
+
+/// A trusted *research* issuer, not an external adapter registration or a
+/// general authorization. The admission module pins the allocation and the
+/// exact teacher/previously admitted candidate policy before calling it.
+pub(super) fn issue_teacher_receipt(domain: Domain, case: u16) -> TransferResult<OwnedReceipt> {
+    run_owned_episode(domain, Split::Train, case, &TeacherPolicy)
+}
+pub(super) fn issue_candidate_receipt(
+    domain: Domain,
+    case: u16,
+    policy: &super::policy::TablePolicy,
+) -> TransferResult<OwnedReceipt> {
+    run_owned_episode(domain, Split::Train, case, policy)
+}
+
 /// One isolated episode, no access to an existing task or artifact. Repeated
 /// evaluations of the identical case/policy use the same opaque episode ID;
 /// the physical target root is newly allocated every time and never exported.
@@ -576,6 +647,15 @@ pub fn run_episode(
     case: u16,
     policy: &dyn Policy,
 ) -> TransferResult<EpisodeV1> {
+    Ok(run_owned_episode(domain, split, case, policy)?.episode)
+}
+
+fn run_owned_episode(
+    domain: Domain,
+    split: Split,
+    case: u16,
+    policy: &dyn Policy,
+) -> TransferResult<OwnedReceipt> {
     if case > 4095 {
         return Err("fixture case exceeds supported range".into());
     }
@@ -596,6 +676,7 @@ pub fn run_episode(
     let mut decisions = Vec::new();
     let mut terminal = Outcome::Unknown;
     let mut interventions = 0;
+    let mut witness = None;
     for sequence in 1..=MAX_STEPS {
         let proposed = policy.propose_history(PolicyInput::new(&obs, &decisions)?);
         let intent = if obs.permits(proposed) {
@@ -635,7 +716,16 @@ pub fn run_episode(
                 };
                 next = reading.observation(now, reads, plan.alternate);
                 match terminal_for_reading(reading) {
-                    Some(result) => (result, true),
+                    Some(result) => {
+                        // This value came from the owned mailbox or reopened
+                        // file verifier, not from a submitted observation.
+                        witness = Some(OwnedWitness {
+                            sequence,
+                            channel: intent,
+                            finding: result,
+                        });
+                        (result, true)
+                    }
                     None => (Outcome::Unknown, false),
                 }
             }
@@ -659,13 +749,20 @@ pub fn run_episode(
         family,
         contract: Contract::pending(),
         binding: domain.binding(),
-        policy_sha256: revision,
+        policy_sha256: revision.clone(),
         decisions,
         terminal,
         interventions,
     };
     episode.validate()?;
-    Ok(episode)
+    Ok(OwnedReceipt {
+        domain,
+        split,
+        case,
+        revision,
+        episode,
+        witness,
+    })
 }
 
 #[cfg(test)]
