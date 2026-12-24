@@ -32,6 +32,9 @@ assert.equal(game.focusAt(8,12),false,'Arbitrary point may not select distant bu
 assert(game.activateSkill('rage'));assert(game.snapshot().overdrive);
 const healed=game.activateSkill('heal');assert(healed);
 assert.equal(game.snapshot().stats.deployed,1);
+// The strengthened defenses punish a lone tank trying to cross the entire
+// field. Use the already observed wall as a close positive damage target.
+assert(game.focusAt(640,170));
 assert(game.snapshot().events.some(x=>x.kind==='deploy'),'Expected visible deployment log');
 for(let i=1;i<=1300;i++)frame(i*50);
 let snap=game.snapshot();
@@ -41,4 +44,21 @@ assert(snap.effects.length<=90,'FX bounded');
 assert(snap.projectiles.length<=150,'Projectiles bounded');
 game.reset();snap=game.snapshot();
 assert.equal(snap.stats.damage,0);assert.equal(snap.units.length,0);assert.equal(snap.focusTargetId,null);
+// An idle medic stays away from every defense; exercise the exact fractional
+// clock boundary without using invisible frame manipulation or resetting time.
+game.launch();assert(game.deployAt('medic',70,320));
+let clock=1300*50;
+for(let i=0;i<226;i++)frame(clock+=50);
+assert(game.activateSkill('rage'));
+const deadline=game.snapshot().cooldowns.rage;
+for(let i=0;i<599;i++)frame(clock+=50);
+assert(game.snapshot().elapsed<deadline-.01);
+assert.equal(game.activateSkill('rage'),false,'Meaningfully early spell must still be refused');
+frame(clock+=50);
+assert(Math.abs(game.snapshot().elapsed-deadline)<0.0001);
+const P=require('./agent-policy');
+assert.equal(P.decideCombat(game.snapshot()).name,'rage','Policy sees the cooldown as ready');
+assert(game.activateSkill('rage'),'Game and policy must agree at the fractional boundary');
+assert(game.snapshot().cooldowns.rage>deadline);
+
 console.log('Citadel warfare: abilities, cooldown, priority targets, verified damage, VFX caps, reset PASSED');
