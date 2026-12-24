@@ -10,11 +10,33 @@ function RunObserver([string[]]$Arguments){(& ./tools/Invoke-DevObserver.ps1 -Ob
 function Fire($event,$tool,$inputData){
     @{cwd=$root;session_id='original';hook_event_name=$event;tool_name=$tool;tool_input=$inputData}|ConvertTo-Json -Compress | powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Record-DevHook.ps1 -Worktree $root
 }
+# Windows PowerShell 5.1's pipeline to its native child did not preserve
+# raw Cyrillic in both native CI witnesses. JSON escapes are ASCII on the
+# wire yet decode to the same UTF-16 code units (including surrogate pairs).
+# Escape only non-ASCII characters of the serialized JSON; do not normalize
+# or replace query text. The independent Python fixture still sends real
+# raw UTF-8 bytes directly to the production MCP entry point.
+function ConvertTo-ResumeWireJson([string]$Json) {
+    $escaped=[regex]::Replace($Json,'[^\x00-\x7F]',[Text.RegularExpressions.MatchEvaluator]{
+        param($match)
+        '\u{0:x4}' -f [int][char]$match.Value[0]
+    })
+    if($escaped -cmatch '[^\x00-\x7F]'){throw 'Resume JSON wire encoding is not ASCII'}
+    return $escaped
+}
 function Resume([hashtable]$options=@{}) {
     $OutputEncoding=New-Object Text.UTF8Encoding($false)
     $arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}
     foreach($key in $options.Keys){$arguments[$key]=$options[$key]}
-    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress))
+    $requestJson=@{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress
+    $wireJson=ConvertTo-ResumeWireJson $requestJson
+    $wireArguments=($wireJson|ConvertFrom-Json).params.arguments
+    foreach($key in $arguments.Keys){
+        if($arguments[$key] -is [string] -and ![string]::Equals($arguments[$key],$wireArguments.$key,[StringComparison]::Ordinal)){
+            throw 'Resume JSON changed an argument'
+        }
+    }
+    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',$wireJson)
     # Exercise the stdio child with an isolated module search path like a desktop host.
     $savedModulePath=$env:PSModulePath
     try {
@@ -205,6 +227,15 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
     git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'semantic directory'
     if($LASTEXITCODE){throw 'Could not commit semantic fixture'}
     $ru=-join (@(0x43E,0x447,0x435,0x440,0x435,0x434,0x44C,0x20,0x43A,0x44D,0x448) | ForEach-Object {[char]$_})
+    # Verify both code-unit escaping and literal backslash preservation
+    # before the actual PowerShell child round-trip.
+    $literal='quote"\u043e'+$ru+[char]::ConvertFromUtf32(0x1F600)
+    $wireWitness=ConvertTo-ResumeWireJson (@{text=$literal}|ConvertTo-Json -Compress)
+    if(!$wireWitness.Contains('\\u043e') -or $wireWitness -notmatch '\\ud83d\\ude00' -or
+        ![string]::Equals(($wireWitness|ConvertFrom-Json).text,$literal,[StringComparison]::Ordinal)){
+        throw 'Resume wire encoder did not preserve exact Unicode/literal JSON text'
+    }
+    'PASS: ASCII JSON wire escape preserves exact Unicode and literal backslashes.'
     # Run independent byte-level transport witnesses before failing on any
     # one variant. This distinguishes catalogue/provenance, Unicode argv,
     # MCP JSON decoding, and the original PowerShell pipeline. The emitted
@@ -218,6 +249,7 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
     if($semantic.isError){$semanticFailure+='tool-error'}
     if(!$semanticPacket){$semanticFailure+='missing-packet'}
     if($semanticPacket.task){$semanticFailure+='unexpected-task'}
+    if($semanticPacket.scope -cne 'universal'){$semanticFailure+='wrong-scope'}
     if($semanticPacket.knowledge.Count -ne 1){$semanticFailure+='wrong-count'}
     else{
         if($semanticPacket.knowledge[0].id -cne 'fixture-report-01'){$semanticFailure+='wrong-record'}
@@ -225,13 +257,21 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
         if($semanticPacket.knowledge[0].commit -cne $commit){$semanticFailure+='wrong-commit'}
     }
     if($semanticPacket.details_omitted -contains 'knowledge'){$semanticFailure+='knowledge-omitted'}
-    if($semanticFailure.Count){Write-Host ('FAIL PowerShell raw Cyrillic: '+($semanticFailure -join ','))}
-    else{Write-Host 'PASS PowerShell raw Cyrillic: exact historical fixture'}
+    if($semanticFailure.Count){Write-Host ('FAIL PowerShell escaped Cyrillic: '+($semanticFailure -join ','))}
+    else{Write-Host 'PASS PowerShell escaped Cyrillic: exact historical fixture'}
     $foreign=Resume @{component='bridge';recovery_mode='lookup';memory_query=$ru}
-    $foreignFailure=$foreign.isError -or !$foreign.structuredContent.packet -or $foreign.structuredContent.packet.knowledge.Count -or
-        ($foreign.structuredContent.packet.details_omitted -contains 'knowledge')
-    if($foreignFailure){Write-Host 'FAIL PowerShell raw Cyrillic foreign-scope lookup'}
-    if($transportExit -or $semanticFailure.Count -or $foreignFailure){throw 'Cyrillic lookup differential failed; inspect per-transport fixture classifications'}
+    $foreignPacket=$foreign.structuredContent.packet
+    $foreignFailure=$foreign.isError -or !$foreignPacket -or $foreignPacket.scope -cne 'bridge' -or
+        !$foreignPacket.PSObject.Properties['knowledge'] -or $foreignPacket.knowledge.Count -or
+        ($foreignPacket.details_omitted -contains 'knowledge')
+    if($foreignFailure){Write-Host 'FAIL PowerShell escaped Cyrillic foreign-scope lookup'}
+    else{Write-Host 'PASS PowerShell escaped Cyrillic foreign-scope lookup'}
+    # An encoding-loss sentinel is not a valid query and must fail closed.
+    $corrupt=Resume @{component='universal';recovery_mode='lookup';memory_query=($ru+'?')}
+    $corruptFailure=!$corrupt.isError -or $null -ne $corrupt.structuredContent.packet
+    if($corruptFailure){Write-Host 'FAIL PowerShell invalid Cyrillic sentinel'}
+    else{Write-Host 'PASS PowerShell invalid Cyrillic sentinel refused'}
+    if($transportExit -or $semanticFailure.Count -or $foreignFailure -or $corruptFailure){throw 'Cyrillic lookup differential failed; inspect per-transport fixture classifications'}
     'PASS: scoped Cyrillic multi-term lookup through actual MCP stdio and pinned observer.'
     [IO.File]::WriteAllText((Join-Path $root '.git/reflex-observer/active-v2'),'invalid')
     if(!(Resume).isError){throw 'Unknown observer executed'}
