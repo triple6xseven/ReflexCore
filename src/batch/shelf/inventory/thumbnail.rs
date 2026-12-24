@@ -147,27 +147,140 @@ fn scale(image: &Image, bounds: (usize, usize)) -> Checked<(usize, usize, Vec<u8
     }
     let (tw, th) = thumbnail_size(w, h, bounds);
     let mut result = Vec::with_capacity(tw * th * 4);
-    for y in 0..th {
-        let (top, bottom) = (y * h / th, (y + 1) * h / th);
-        for x in 0..tw {
-            let (left, right) = (x * w / tw, (x + 1) * w / tw);
-            let mut sum = [0u64; 4];
-            for row in top..bottom {
-                let pixels =
-                    &image.pixels[(row * w + left) * channels..(row * w + right) * channels];
-                for p in pixels.chunks_exact(channels) {
-                    let a = if image.alpha { u64::from(p[3]) } else { 255 };
-                    for c in 0..3 {
-                        sum[c] += u64::from(p[2 - c]) * a;
-                    }
-                    sum[3] += 255 * a;
-                }
+    if (tw, th) == (w, h) {
+        // Each output region contains one source pixel, so the exact
+        // original division/rounding reduces to its premultiplied BGRA.
+        if image.alpha {
+            for p in image.pixels.chunks_exact(4) {
+                let a = u32::from(p[3]);
+                let premul = |v| ((u32::from(v) * a + 127) / 255) as u8;
+                result.extend([premul(p[2]), premul(p[1]), premul(p[0]), p[3]]);
             }
-            let divisor = 255 * ((bottom - top) * (right - left)) as u64;
-            result.extend(sum.map(|v| ((v + divisor / 2) / divisor) as u8));
+        } else {
+            for p in image.pixels.chunks_exact(3) {
+                result.extend([p[2], p[1], p[0], 255]);
+            }
         }
+        return Ok((tw, th, result));
+    }
+    // Format is fixed for the decoded image. Keep the original integer
+    // premultiplied sums, but avoid alpha and channel dispatch per pixel.
+    if image.alpha {
+        scale_rows::<true>(image, tw, th, &mut result);
+    } else {
+        scale_rows::<false>(image, tw, th, &mut result);
     }
     Ok((tw, th, result))
+}
+
+fn scale_rows<const ALPHA: bool>(image: &Image, tw: usize, th: usize, result: &mut Vec<u8>) {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let channels = if ALPHA { 4 } else { 3 };
+    // A one-column target covers complete contiguous source rows. A
+    // one-row source also gives contiguous output regions. Neither needs
+    // row scratch or repeated one-pixel row dispatch.
+    if tw == 1 {
+        for y in 0..th {
+            let (top, bottom) = (y * h / th, (y + 1) * h / th);
+            let mut sum = [0; 4];
+            accumulate::<ALPHA>(
+                &mut sum,
+                &image.pixels[top * w * channels..bottom * w * channels],
+            );
+            push_average::<ALPHA>(sum, (bottom - top) * w, result);
+        }
+        return;
+    }
+    if h == 1 {
+        for x in 0..tw {
+            let (left, right) = (x * w / tw, (x + 1) * w / tw);
+            let mut sum = [0; 4];
+            accumulate::<ALPHA>(
+                &mut sum,
+                &image.pixels[left * channels..right * channels],
+            );
+            push_average::<ALPHA>(sum, right - left, result);
+        }
+        return;
+    }
+    // Official Shelf/Media bounds are at most MAX_WIDTH. Keep the row
+    // scratch on the stack; retain exact behavior for any wider internal
+    // caller rather than introducing another limit or a persistent cache.
+    if tw <= MAX_WIDTH {
+        let mut sums = [[0u64; 4]; MAX_WIDTH];
+        let mut columns = [(0usize, 0usize); MAX_WIDTH];
+        scale_columns::<ALPHA>(image, tw, th, result, &mut sums[..tw], &mut columns[..tw]);
+    } else {
+        let mut sums = vec![[0u64; 4]; tw];
+        let mut columns = vec![(0usize, 0usize); tw];
+        scale_columns::<ALPHA>(image, tw, th, result, &mut sums, &mut columns);
+    }
+}
+
+#[inline]
+fn accumulate<const ALPHA: bool>(sum: &mut [u64; 4], pixels: &[u8]) {
+    let channels = if ALPHA { 4 } else { 3 };
+    for p in pixels.chunks_exact(channels) {
+        if ALPHA {
+            let a = u64::from(p[3]);
+            sum[0] += u64::from(p[2]) * a;
+            sum[1] += u64::from(p[1]) * a;
+            sum[2] += u64::from(p[0]) * a;
+            sum[3] += 255 * a;
+        } else {
+            sum[0] += u64::from(p[2]);
+            sum[1] += u64::from(p[1]);
+            sum[2] += u64::from(p[0]);
+        }
+    }
+}
+
+#[inline]
+fn push_average<const ALPHA: bool>(mut sum: [u64; 4], count: usize, result: &mut Vec<u8>) {
+    let divisor = 255 * count as u64;
+    if !ALPHA {
+        // For opaque RGB, distribute the constant alpha multiplier
+        // over the integer sum, then use the same rounding/divisor.
+        for v in &mut sum[..3] {
+            *v *= 255;
+        }
+        sum[3] = 255 * divisor;
+    }
+    result.extend(sum.map(|v| ((v + divisor / 2) / divisor) as u8));
+}
+
+fn scale_columns<const ALPHA: bool>(
+    image: &Image,
+    tw: usize,
+    th: usize,
+    result: &mut Vec<u8>,
+    sums: &mut [[u64; 4]],
+    columns: &mut [(usize, usize)],
+) {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let channels = if ALPHA { 4 } else { 3 };
+    // Visit each source row in order, as in the streamed PNG path.
+    for (x, column) in columns.iter_mut().enumerate() {
+        *column = (x * w / tw * channels, (x + 1) * w / tw * channels);
+    }
+    let row_bytes = w * channels;
+    for y in 0..th {
+        let (top, bottom) = (y * h / th, (y + 1) * h / th);
+        sums.fill([0; 4]);
+        for row in top..bottom {
+            let pixels = &image.pixels[row * row_bytes..(row + 1) * row_bytes];
+            for (sum, &(left, right)) in sums.iter_mut().zip(columns.iter()) {
+                accumulate::<ALPHA>(sum, &pixels[left..right]);
+            }
+        }
+        for (&sum, &(left, right)) in sums.iter().zip(columns.iter()) {
+            push_average::<ALPHA>(
+                sum,
+                (bottom - top) * ((right - left) / channels),
+                result,
+            );
+        }
+    }
 }
 
 // Stream previews for noninterlaced PNGs: only one output row of sums is
@@ -433,6 +546,98 @@ mod tests {
             writer.finish().unwrap();
             assert!(full_preview(&animated, (96, 64)).is_err());
             assert_png_parity(&animated);
+        }
+    }
+
+    // Frozen scalar implementation for differential qualification.
+    fn scalar_scale(image: &Image, bounds: (usize, usize)) -> Checked<(usize, usize, Vec<u8>)> {
+        let (w, h) = (image.width as usize, image.height as usize);
+        let channels = 3 + usize::from(image.alpha);
+        if !media::valid_dimensions(image.width, image.height) || image.pixels.len() != w * h * channels
+        {
+            return Err(UNSUPPORTED);
+        }
+        let (tw, th) = thumbnail_size(w, h, bounds);
+        let mut result = Vec::with_capacity(tw * th * 4);
+        for y in 0..th {
+            let (top, bottom) = (y * h / th, (y + 1) * h / th);
+            for x in 0..tw {
+                let (left, right) = (x * w / tw, (x + 1) * w / tw);
+                let mut sum = [0u64; 4];
+                for row in top..bottom {
+                    let pixels =
+                        &image.pixels[(row * w + left) * channels..(row * w + right) * channels];
+                    for p in pixels.chunks_exact(channels) {
+                        let a = if image.alpha { u64::from(p[3]) } else { 255 };
+                        for c in 0..3 {
+                            sum[c] += u64::from(p[2 - c]) * a;
+                        }
+                        sum[3] += 255 * a;
+                    }
+                }
+                let divisor = 255 * ((bottom - top) * (right - left)) as u64;
+                result.extend(sum.map(|v| ((v + divisor / 2) / divisor) as u8));
+            }
+        }
+        Ok((tw, th, result))
+    }
+
+
+
+    #[test]
+    fn exact_thumbnail_scale_matches_scalar_reference() {
+        for (w, h) in [
+            (1, 1), (96, 64), (224, 160), (223, 161), (225, 160),
+            (439, 317), (640, 480), (1920, 1080), (3840, 2160),
+            (2160, 3840), (2880, 2880), (8192, 1), (1, 8192), (23, 8192),
+        ] {
+            for alpha in [false, true] {
+                let channels = if alpha { 4 } else { 3 };
+                let bytes: Vec<u8> = (0..w as usize * h as usize * channels)
+                    .map(|i| {
+                        if alpha && i % channels == 3 {
+                            [0, 1, 127, 254, 255][(i / channels) % 5]
+                        } else {
+                            ((i * 17 + (i / (w as usize * channels)) * 29) % 256) as u8
+                        }
+                    })
+                    .collect();
+                let image = Image { width: w, height: h, alpha, pixels: bytes };
+                for bounds in [(96, 64), (MAX_WIDTH, MAX_HEIGHT)] {
+                    assert_eq!(
+                        scale(&image, bounds),
+                        scalar_scale(&image, bounds),
+                        "{w}x{h}, alpha={alpha}, bounds={bounds:?}",
+                    );
+                }
+            }
+        }
+
+        // Exercise wider private bounds: the fallback scratch remains exact.
+        let wide = Image { width: 640, height: 480, alpha: true, pixels: vec![73; 640 * 480 * 4] };
+        for bounds in [(224, 160), (225, 160), (300, 200), (512, 384), (0, 0)] {
+            assert_eq!(scale(&wide, bounds), scalar_scale(&wide, bounds));
+        }
+        for alpha in [false, true] {
+            let channels = if alpha { 4 } else { 3 };
+            let thin = Image {
+                width: 3, height: 8192, alpha,
+                pixels: vec![127; 3 * 8192 * channels],
+            };
+            assert_eq!(scale(&thin, (224, 160)), scalar_scale(&thin, (224, 160)));
+            let flat = Image {
+                width: 8192, height: 1, alpha,
+                pixels: vec![254; 8192 * channels],
+            };
+            assert_eq!(scale(&flat, (8191, 1)), scalar_scale(&flat, (8191, 1)));
+        }
+        let wrong = Image { width: 2, height: 2, alpha: true, pixels: vec![0; 15] };
+        assert!(scale(&wrong, (96, 64)).is_err());
+        let wrong = Image { width: 2, height: 2, alpha: false, pixels: vec![0; 13] };
+        assert!(scale(&wrong, (96, 64)).is_err());
+        for (w, h) in [(0, 1), (1, 0), (8193, 1), (3841, 2160)] {
+            let bad = Image { width: w, height: h, alpha: false, pixels: vec![] };
+            assert_eq!(scale(&bad, (96, 64)), Err(UNSUPPORTED));
         }
     }
 
