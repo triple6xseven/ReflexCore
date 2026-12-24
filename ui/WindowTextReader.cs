@@ -3,6 +3,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -641,10 +642,13 @@ internal sealed class WindowTextReader : IDisposable
     readonly Stopwatch clock = Stopwatch.StartNew();
     Task<Message> pending;
     VisionFrameInfo submitted;
-    // The single pipe worker retains only frame metadata from the previous reply.
+    // One bounded, private previous-reading witness. No text or pixels are retained here.
     VisionFrameInfo prior;
     bool priorRevised;
     int priorCount;
+    LayoutWitness[] priorLayout;
+    bool priorInterrupted;
+    byte[] layoutKey;
     byte[] pixels, evidencePixels;
     long lastStart;
     bool stopped;
@@ -773,9 +777,10 @@ internal sealed class WindowTextReader : IDisposable
                     Encoding.UTF8.GetByteCount(w.text) > 96 || w.text.Any(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069'))) throw new InvalidDataException();
             if (countersOnly && (r.labels.Any(w => !IsCounter(w.text)) || r.spatial?.cue != null ||
                 (reply.status == "observed" && r.scale != 1))) throw new InvalidDataException();
+            LayoutWitness[] layout = null;
             if (reply.status == "observed")
             {
-                ValidateLayout(r, frame);
+                layout = ValidateLayout(r, frame);
                 if (r.field?.context?.ValidFor(r, frame.Width, frame.Height) == false ||
                     r.field?.estimates?.BoundTo(frame.Sequence) == false ||
                     r.field?.estimates?.TrialData == true || r.field?.estimates?.adjustment != null ||
@@ -795,10 +800,8 @@ internal sealed class WindowTextReader : IDisposable
                 r.Timings = gains.Summary;
                 reserveHistory.Observe(r, frame.Sequence, frame.Captured100ns / 10000);
             }
-            prior = reply.status == "observed" ? frame : null;
-            priorRevised = r.field?.estimates?.Revised == true;
-            priorCount = r.labels.Length;
             if (Interlocked.Exchange(ref returned, 1) != 0) throw new TimeoutException();
+            RememberLayout(r, frame, layout, r.field?.estimates?.Revised == true);
             return reply;
         }
         finally { Interlocked.Exchange(ref returned, 1); }
@@ -1060,7 +1063,92 @@ internal sealed class WindowTextReader : IDisposable
             (!percent || digits.Length < 3 || digits == "100");
     }
 
-    void ValidateLayout(Reading r, VisionFrameInfo frame)
+    // Match exact text without retaining the OCR string in the validation witness.
+    // The reader-specific key and tags never leave this reader and are not logged.
+    sealed class LayoutWitness
+    {
+        internal readonly int Left, Top, Right, Bottom, Ordinal;
+        internal readonly long First, Seen;
+        internal readonly int? RightOf;
+        internal readonly byte[] Tag;
+
+        internal LayoutWitness(Word word, Anchor anchor, byte[] tag)
+        {
+            Left = word.left; Top = word.top; Right = word.right; Bottom = word.bottom;
+            First = anchor.first; Ordinal = anchor.ordinal; Seen = anchor.seen; RightOf = anchor.right_of;
+            Tag = tag;
+        }
+    }
+
+    LayoutWitness[] SnapshotLayout(Reading reading)
+    {
+        if (reading.labels.Length == 0) return Array.Empty<LayoutWitness>();
+        if (layoutKey == null)
+        {
+            layoutKey = new byte[32];
+            using (var random = RandomNumberGenerator.Create()) random.GetBytes(layoutKey);
+        }
+        var result = new LayoutWitness[reading.labels.Length];
+        var encoding = new UTF8Encoding(false, true);
+        using (var hash = new HMACSHA256(layoutKey))
+        {
+            for (int i = 0; i < result.Length; i++)
+            {
+                var bytes = encoding.GetBytes(reading.labels[i].text);
+                try { result[i] = new LayoutWitness(reading.labels[i], reading.spatial.anchors[i], hash.ComputeHash(bytes)); }
+                finally { Array.Clear(bytes, 0, bytes.Length); }
+            }
+        }
+        return result;
+    }
+
+    static bool Corresponds(LayoutWitness a, LayoutWitness b)
+    {
+        long overlap = (long)Math.Max(0, Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left)) *
+            Math.Max(0, Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top));
+        long union = (long)(a.Right - a.Left) * (a.Bottom - a.Top) +
+            (long)(b.Right - b.Left) * (b.Bottom - b.Top) - overlap;
+        return 4 * overlap >= 3 * union && a.Tag.SequenceEqual(b.Tag);
+    }
+
+    static int UniqueMatch(LayoutWitness[] candidates, LayoutWitness target)
+    {
+        int match = -1;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            if (!Corresponds(candidates[i], target)) continue;
+            if (match >= 0) return -1;
+            match = i;
+        }
+        return match;
+    }
+
+    void RememberLayout(Reading reading, VisionFrameInfo frame, LayoutWitness[] layout, bool revised)
+    {
+        prior = layout != null ? frame : null;
+        priorRevised = revised;
+        priorCount = reading.labels.Length;
+        ForgetLayout();
+        priorLayout = layout;
+        // Keep the input's interruption, not the boundary inherited from an older frame.
+        priorInterrupted = layout != null && (reading.clipped || reading.rejected != 0 || reading.spatial.cue != null);
+    }
+
+    void ForgetLayout()
+    {
+        if (priorLayout != null)
+            foreach (var witness in priorLayout) Array.Clear(witness.Tag, 0, witness.Tag.Length);
+        priorLayout = null;
+    }
+
+    void ReleaseLayoutWitness()
+    {
+        ForgetLayout();
+        if (layoutKey != null) Array.Clear(layoutKey, 0, layoutKey.Length);
+        layoutKey = null;
+    }
+
+    LayoutWitness[] ValidateLayout(Reading r, VisionFrameInfo frame)
     {
         var s = r.spatial;
         if (s?.anchors == null || s.anchors.Length != r.labels.Length ||
@@ -1072,6 +1160,7 @@ internal sealed class WindowTextReader : IDisposable
         if (s.previous.HasValue != linked || s.unmatched.HasValue != linked || measured != s.changed_tiles.HasValue ||
             (linked && s.changed_tiles is < 0 or >= 48) || (!linked && s.changed_tiles is < 48 or > 192) ||
             measured && (s.cue != null || r.clipped || r.rejected != 0 || prior == null ||
+                priorLayout == null || priorInterrupted ||
                 frame.Generation != prior.Generation || frame.Capture != prior.Capture ||
                 frame.Width != prior.Width || frame.Height != prior.Height ||
                 frame.Captured100ns - prior.Captured100ns is <= 0 or > 6500000) ||
@@ -1098,7 +1187,33 @@ internal sealed class WindowTextReader : IDisposable
             if (a.seen > 1) linkedCount++;
         }
         if (linked && (linkedCount > priorCount || s.unmatched != priorCount - linkedCount)) throw new InvalidDataException();
-        if (s.fields == null || s.fields.Length == 0) return;
+        var witnesses = SnapshotLayout(r);
+        var matched = new int[witnesses.Length];
+        for (int i = 0; i < witnesses.Length; i++)
+        {
+            matched[i] = -1;
+            var witness = witnesses[i];
+            if (witness.Seen == 1) continue;
+            // An ID is not a correspondence unless the exact immediate prior frame witnesses it.
+            int previous = UniqueMatch(priorLayout, witness);
+            if (previous < 0 || UniqueMatch(witnesses, priorLayout[previous]) != i) throw new InvalidDataException();
+            var old = priorLayout[previous];
+            if (witness.First != old.First || witness.Ordinal != old.Ordinal ||
+                witness.Seen != Math.Min((long)uint.MaxValue, old.Seen + 1)) throw new InvalidDataException();
+            matched[i] = previous;
+        }
+        if (s.fields == null || s.fields.Length == 0) return witnesses;
+
+        bool RepeatedEdge(int index)
+        {
+            if (matched[index] < 0) return false;
+            var left = witnesses[index].RightOf;
+            var before = priorLayout[matched[index]].RightOf;
+            if (!left.HasValue || !before.HasValue) return left == before;
+            var now = witnesses[left.Value - 1];
+            var old = priorLayout[before.Value - 1];
+            return now.First == old.First && now.Ordinal == old.Ordinal;
+        }
         if (!linked || countersOnly || s.fields.Length > 6) throw new InvalidDataException();
         var claimed = new System.Collections.Generic.HashSet<int>();
         foreach (var group in s.fields)
@@ -1107,16 +1222,19 @@ internal sealed class WindowTextReader : IDisposable
                 group.unit is not ("number" or "quantity" or "percent")) throw new InvalidDataException();
             int current = group.value;
             if (current < 1 || current > s.anchors.Length || !s.anchors[current - 1].number_like ||
-                s.anchors[current - 1].seen < 2 || !claimed.Add(current)) throw new InvalidDataException();
+                s.anchors[current - 1].seen < 2 || !RepeatedEdge(current - 1) || !claimed.Add(current))
+                throw new InvalidDataException();
             for (int k = group.words.Length - 1; k >= 0; --k)
             {
                 int n = group.words[k];
                 if (n < 1 || n > s.anchors.Length || s.anchors[current - 1].right_of != n ||
-                    s.anchors[n - 1].number_like || s.anchors[n - 1].seen < 2 || !claimed.Add(n))
+                    s.anchors[n - 1].number_like || s.anchors[n - 1].seen < 2 ||
+                    !RepeatedEdge(n - 1) || !claimed.Add(n))
                     throw new InvalidDataException();
                 current = n;
             }
         }
+        return witnesses;
     }
 
     // A window can stop repainting before OCR finishes. Only expose the
@@ -1206,7 +1324,16 @@ internal sealed class WindowTextReader : IDisposable
         worker.Stop(false);
         var task = pending;
         pending = null;
-        if (task == null) worker.Child.Dispose();
-        else task.ContinueWith(t => { _ = t.Exception; worker.Child.Dispose(); }, TaskScheduler.Default);
+        if (task == null)
+        {
+            ReleaseLayoutWitness();
+            worker.Child.Dispose();
+        }
+        else task.ContinueWith(t =>
+        {
+            _ = t.Exception;
+            ReleaseLayoutWitness();
+            worker.Child.Dispose();
+        }, TaskScheduler.Default);
     }
 }
