@@ -28,7 +28,7 @@ def observation(i):
                 remaining_reads=32, alternate_available=False)
 
 
-def measure(binaries, name, args, data, canonical_bytes, episodes, decisions, pairs):
+def measure(binaries, name, args, data, canonical_bytes, episodes, decisions, pairs, *, valid=True):
     samples = [[], []]
     expected = None
     # Same prewritten stdin bytes for each child and alternate execution order.
@@ -51,19 +51,23 @@ def measure(binaries, name, args, data, canonical_bytes, episodes, decisions, pa
                 out.seek(0)
                 result = out.read()
                 err.seek(0)
-                if child.returncode != 0:
-                    raise RuntimeError(err.read().decode(errors="replace"))
-                if expected is None:
-                    expected = result
-                if result != expected:
-                    raise RuntimeError(f"{name}: output differs across exact paired invocations")
+                if valid:
+                    if child.returncode != 0:
+                        raise RuntimeError(err.read().decode(errors="replace"))
+                    if expected is None:
+                        expected = result
+                    if result != expected:
+                        raise RuntimeError(f"{name}: output differs across exact paired invocations")
+                elif child.returncode == 0 or result:
+                    raise RuntimeError(f"{name}: bad input was not refused")
                 if i:
                     samples[k].append((wall_ms, (usage.ru_utime + usage.ru_stime) * 1000))
     old, new = [[statistics.median(column) for column in zip(*arm)] for arm in samples]
     print(json.dumps(dict(test=name, wire_bytes=len(data), canonical_corpus_bytes=canonical_bytes,
                           episodes=episodes, decisions=decisions, pairs=pairs,
                           old_wall_cpu_ms=old, new_wall_cpu_ms=new,
-                          same_output_sha256=hashlib.sha256(expected).hexdigest())), flush=True)
+                          both_refused=not valid,
+                          same_output_sha256=hashlib.sha256(expected).hexdigest() if valid else None)), flush=True)
 
 
 def main():

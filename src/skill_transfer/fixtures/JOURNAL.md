@@ -817,3 +817,38 @@ integration tests. Only import of the large unresolved corpus was measured,
 not training on those invented labels. Whitespace-control and small-fit
 wall times vary between runs; no p95 or peak-RSS improvement is claimed.
 No policy behavior, new training claim, live adapter or activation is added.
+
+### Bounded capsule decoding and inspected identity (2026-12-24)
+
+Before this change the 64 KiB artifact limit was checked only after serde
+had decoded the entire byte array. A nested parent in a 9 MiB fit envelope
+could therefore request decoding of millions of bytes before rejection.
+A minimum counterexample places a string after 65,537 valid bytes: the old
+fit replies `invalid type: string ... expected u8`, proving it decoded past
+the declared limit. The bounded visitor now refuses the first extra byte
+before that string, with `transfer artifact exceeds size bound`. The
+constructed-value limit, digest, backend and lineage validation remain.
+The inspector also reuses the loaded backend's already validated capsule
+revision instead of recomputing the canonical capsule digest.
+
+Reproduce using the locked Linux release builds of base `b6e5a96` and this
+candidate: `python3 -B src/skill_transfer/fixtures/measure_capsule.py OLD NEW`.
+The seven actual exported benchmark backends (artifact sizes 5,614–40,375
+bytes) produced identical `inspect-capsule` and `run-fixture` stdout in
+14 positive pairs; 14 corrupted-hash pairs refused without stdout. The
+separate exact 65,536-byte decode boundary and malformed nested oversized
+parent are covered by tests. Native Linux: 101/101 module, 4/4 CLI tests.
+
+Median wall/child CPU milliseconds, same compiler/lockfile and prewritten
+stdin, alternating pairs after one warm-up:
+
+| Workload | Wire bytes | Pairs | Wall old → new | CPU old → new |
+|---|---:|---:|---:|---:|
+| Largest valid inspect (second correction) | 133,018 | 25 | 6.22 → 4.85 | 5.99 → 4.54 |
+| Base valid inspect | 18,623 | 25 | 3.35 → 3.08 | 3.10 → 2.57 |
+| Oversized nested parent refusal (2,000,000 bytes) | 4,030,074 | 18 | 36.42 → 6.16 | 36.15 → 5.29 |
+
+Both versions refuse the oversize request; this is cheaper refusal, not
+successful training. All accepted output identities remain unchanged. No
+extra fixture authority, policy change, live deployment, p95 or peak-RSS
+claim. The measurement harness shares the prior paired wire runner.

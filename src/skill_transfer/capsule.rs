@@ -2,7 +2,11 @@
 //! future admission are separate: successful validation checks data identity
 //! and bounds only. This module has no executor, loader, or persistence.
 use super::contract::{canonical_digest, sha256, valid_hash, Contract, TransferResult};
-use serde::{Deserialize, Serialize};
+use serde::{
+    de::{Error, SeqAccess, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
+use std::fmt;
 use std::io::Read;
 
 const SCHEMA: &str = "reflexcore.transfer.capsule.v1";
@@ -21,7 +25,40 @@ pub struct CapsuleV1 {
     pub parent_sha256: Option<String>,
     pub corpus_sha256: String,
     pub artifact_sha256: String,
+    #[serde(deserialize_with = "bounded_artifact")]
     pub artifact: Vec<u8>,
+}
+
+// Enforce the artifact size at the wire boundary, not just after allocating
+// and decoding an entire integer array. This also applies to the nested
+// capsule inside a larger fit request or an overlay artifact. Metadata and
+// content-digest validation still apply to every constructed capsule.
+fn bounded_artifact<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<u8>, D::Error> {
+    struct BoundedArtifact;
+    impl<'de> Visitor<'de> for BoundedArtifact {
+        type Value = Vec<u8>;
+
+        fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(out, "a byte array of at most {MAX_ARTIFACT_BYTES} elements")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            if seq.size_hint().is_some_and(|len| len > MAX_ARTIFACT_BYTES) {
+                return Err(A::Error::custom("transfer artifact exceeds size bound"));
+            }
+            // Do not reserve a size supplied by an external array. Grow only
+            // for actual bytes, and never push the element beyond the cap.
+            let mut artifact = Vec::new();
+            while let Some(byte) = seq.next_element::<u8>()? {
+                if artifact.len() == MAX_ARTIFACT_BYTES {
+                    return Err(A::Error::custom("transfer artifact exceeds size bound"));
+                }
+                artifact.push(byte);
+            }
+            Ok(artifact)
+        }
+    }
+    input.deserialize_seq(BoundedArtifact)
 }
 
 fn valid_backend(id: &str) -> bool {
@@ -113,6 +150,7 @@ impl CapsuleV1 {
         }
         let capsule: Self = serde_json::from_slice(&bytes)
             .map_err(|_| "invalid transfer capsule JSON".to_owned())?;
+        drop(bytes); // Release the wire buffer before validating the payload.
         capsule.validate()?;
         Ok(capsule)
     }
@@ -172,6 +210,35 @@ mod tests {
         json.as_object_mut().unwrap().remove("activate");
         json["artifact"] = serde_json::json!([256]);
         assert!(CapsuleV1::read_json(json.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn wire_artifact_limit_stops_before_decoding_the_remaining_array() {
+        // Put a malformed element *after* the first out-of-budget byte. The
+        // size error must occur before the decoder reaches the trailing value.
+        let prefix = format!("{{\"schema\":\"{SCHEMA}\",\"artifact\":[");
+        let mut wire = prefix.into_bytes();
+        for _ in 0..=MAX_ARTIFACT_BYTES {
+            wire.extend_from_slice(b"0,");
+        }
+        wire.extend_from_slice(b"\"must not decode\"]}");
+        let err = serde_json::from_slice::<CapsuleV1>(&wire).unwrap_err();
+        assert!(err.to_string().contains("transfer artifact exceeds size bound"));
+        assert!(err.column() < wire.len());
+
+        // The exact-boundary decode still works, independent of validation.
+        let max = CapsuleV1::new(
+            "recovery.table",
+            1,
+            None,
+            "a".repeat(64),
+            vec![255; MAX_ARTIFACT_BYTES],
+        )
+        .unwrap();
+        let wire = serde_json::to_vec(&max).unwrap();
+        let decoded: CapsuleV1 = serde_json::from_slice(&wire).unwrap();
+        assert_eq!(decoded.artifact.len(), MAX_ARTIFACT_BYTES);
+        assert_eq!(decoded.digest().unwrap(), max.digest().unwrap());
     }
 
     #[test]

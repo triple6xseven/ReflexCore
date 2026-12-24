@@ -150,6 +150,12 @@ fn fits_then_reloads_the_same_parent_and_target_capsule() {
     // episode identity that fails the structural check.
     let mut invalid = request.clone();
     invalid["corpus"] = duplicate_corpus;
+    let mut oversized_parent = request.clone();
+    oversized_parent["parent"]["artifact"] = json!(vec![0u8; 64 * 1024 + 1]);
+    let rejected = invoke(&["fit"], Some(&oversized_parent));
+    assert!(!rejected.status.success());
+    assert!(rejected.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("transfer artifact exceeds size bound"));
     for input in [invalid, {
         let mut bad_parent = request.clone();
         bad_parent["parent"]["artifact_sha256"] = json!("0".repeat(64));

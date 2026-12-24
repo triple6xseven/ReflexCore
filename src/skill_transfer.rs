@@ -13,6 +13,7 @@ use self::{
     contract::{Contract, Outcome, TransferResult},
     corpus::CorpusV1,
     fixtures::{Domain, Split, TeacherPolicy},
+    policy::Policy,
 };
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
@@ -127,9 +128,12 @@ pub(crate) fn run(args: &[String]) -> crate::Result<()> {
         ["fit"] => print(&fit_json(io::stdin().lock())?),
         ["inspect-capsule"] => {
             let capsule = CapsuleV1::read_json(io::stdin().lock())?;
-            let _validated_backend = policy::load(&capsule)?;
+            let validated_backend = policy::load(&capsule)?;
+            // Every backend binds its revision to the validated input envelope.
+            // Use that exact digest rather than encoding and hashing it again.
+            let revision = validated_backend.revision();
             print(
-                &serde_json::json!({"schema":"reflexcore.transfer.capsule-report.v1","state":"candidate","capsule_sha256":capsule.digest()?,"contract":capsule.contract,"backend":capsule.backend,"backend_version":capsule.backend_version,"parent_sha256":capsule.parent_sha256,"corpus_sha256":capsule.corpus_sha256,"artifact_sha256":capsule.artifact_sha256,"artifact_bytes":capsule.artifact.len(),"active_in_core":false}),
+                &serde_json::json!({"schema":"reflexcore.transfer.capsule-report.v1","state":"candidate","capsule_sha256":revision,"contract":capsule.contract,"backend":capsule.backend,"backend_version":capsule.backend_version,"parent_sha256":capsule.parent_sha256,"corpus_sha256":capsule.corpus_sha256,"artifact_sha256":capsule.artifact_sha256,"artifact_bytes":capsule.artifact.len(),"active_in_core":false}),
             )
         }
         ["run-fixture", env, mode, case] => {
