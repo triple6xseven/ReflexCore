@@ -1,3 +1,4 @@
+use super::replanning::{self, Reason};
 use super::{dist, same_site, site_xy, Blob, Point, Site, W};
 use std::time::{Duration, Instant};
 // The proposal describes spatial coverage under two travel hypotheses. Neither
@@ -320,29 +321,8 @@ impl Choice {
         Some(found)
     }
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u32)]
-pub(super) enum Reason {
-    #[default]
-    NoChoice = 0,
-    New = 1,
-    Stable = 2,
-    Margin = 3,
-    Changed = 4,
-    Fallback = 5,
-}
 fn retain(incumbent: Option<Plan>, challenger: Option<Plan>) -> (Option<Plan>, Reason) {
-    match (incumbent, challenger) {
-        (None, None) => (None, Reason::NoChoice),
-        (None, Some(p)) => (Some(p), Reason::New),
-        (Some(p), None) => (Some(p), Reason::Fallback),
-        (Some(p), Some(q)) if p == q => (Some(q), Reason::Stable),
-        (Some(p), Some(q))
-            if q.cost * 100 < p.cost * 95
-                || q.uncovered.saturating_add(2) < p.uncovered && q.cost < p.cost =>
-        {
-            (Some(q), Reason::Changed)
-        }
-        (Some(p), Some(_)) => (Some(p), Reason::Margin),
-    }
+    replanning::retain(incumbent, challenger, |p, q| {
+        q.cost * 100 < p.cost * 95 || q.uncovered.saturating_add(2) < p.uncovered && q.cost < p.cost
+    })
 }

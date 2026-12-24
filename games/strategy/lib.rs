@@ -8,6 +8,9 @@ pub mod outlook;
 #[cfg(test)]
 mod palette;
 mod planner;
+// The standalone reader and library share the same pure selection contract.
+#[path = "../../src/replanning.rs"]
+pub mod replanning;
 mod review;
 pub use self::review::Replan;
 pub mod ruler;
