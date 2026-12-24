@@ -23,6 +23,29 @@ fn bounded_episodes<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<EpisodeV1
     super::wire::bounded_seq(input, MAX_EPISODES, "transfer corpus exceeds episode limit")
 }
 
+/// A validated, content-addressed owned corpus. The digest cannot be supplied
+/// by a caller or detached from the immutable value it identifies. This
+/// is structural evidence only; it confers no training or execution authority.
+pub(super) struct SealedCorpus {
+    corpus: CorpusV1,
+    digest: String,
+}
+
+impl SealedCorpus {
+    pub(super) fn new(episodes: Vec<EpisodeV1>) -> TransferResult<Self> {
+        let (corpus, digest) = CorpusV1::new_and_digest(episodes)?;
+        Ok(Self { corpus, digest })
+    }
+
+    pub(super) fn corpus(&self) -> &CorpusV1 {
+        &self.corpus
+    }
+
+    pub(super) fn digest(&self) -> &str {
+        &self.digest
+    }
+}
+
 impl CorpusV1 {
     pub fn new(episodes: Vec<EpisodeV1>) -> TransferResult<Self> {
         let corpus = Self {

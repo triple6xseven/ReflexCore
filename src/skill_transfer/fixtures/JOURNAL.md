@@ -890,3 +890,55 @@ ms. No general accepted-input speedup or peak-RSS gain is claimed; the
 measured gain is earlier refusal, and small valid workloads vary between
 runs. The seven supported backend capsules passed 14 exact positive and 14
 corrupted-hash refusal pairs. Native Linux: 105/105 module + 4/4 CLI tests.
+
+### Immutable admitted corpus: reuse the checked identity during refit (2026-12-24)
+
+Once the owned issuer verifies actual readback and seals the eligible subset,
+the old fitter performed two additional full canonical corpus passes: one
+before fitting and another to compare its output corpus identity. Both
+repeated per-episode validation, serialization, uniqueness and hashing.
+`SealedCorpus` now owns the exact validated typed corpus and its computed
+digest. Its fields are private, it has no deserializer or caller-supplied
+digest, and only an immutable corpus reference can leave it. The sealed
+admission path reuses its digest both before and after refitting, checking that
+the audit refers to precisely that evidence. The raw JSON fitter still
+validates from scratch and still cannot admit Journal or held-out data.
+Independent readback, duplicate-config refusal, lineage, parent checks and
+the adapted candidate's behavioral retention check are unchanged. Recipe
+preflight derives the case/configuration and attempt IDs from the same
+computed configuration rather than hashing it three times per case.
+
+Native Linux locked release test `sealed_fit_matches_full_validation_in_all_three_domains`
+compares the old full-validation fitter and sealed path byte-for-byte, with
+and without a parent, in Source, Target and Journal (six pairs). It also
+refuses tampered audit digests on both a verified and an unresolved batch.
+The original archived v9 table recipe (72 actual starts) and v12 contextual
+recipe (248 actual replay starts) requalify, including fresh-process controls.
+
+Reproduce the isolated fit measurement with:
+`cargo test --locked --release --bin reflexcore measure_sealed_fit -- --ignored --nocapture --test-threads=1`.
+The actual owned batch has 256 Source TRAIN starts, 160 eligible unique
+configurations and 772 eligible decisions; the adapted arm uses a frozen
+Target parent. After sealing, 15 alternating pairs of 100 fits each, with
+identical candidate bytes, yield median wall ms per fit:
+
+| Fit and post-fit corpus identity check only | Old | New |
+|---|---:|---:|
+| Scratch | 4.2394 | 0.0760 |
+| Adapted | 4.5415 | 0.7972 |
+
+These timings exclude acquisition, admission sealing and the remaining
+lineage accounting; they are not whole-agent or training-quality gains.
+For the complete existing benchmark, compare locked release Linux builds at
+base `8243195` and this candidate:
+`python3 -B src/skill_transfer/fixtures/measure_admission.py OLD NEW --pairs 15`.
+Single-worker, one warm-up pair, 15 alternating measured pairs. Median
+whole-study wall **999.59 → 914.26 ms** (8.5% less), child CPU
+**972.24 → 900.43 ms** (7.4% less). An initial three-pair control measured
+902.11 → 798.03 ms wall and 882.55 → 786.05 ms CPU. All reports within a
+build are byte-identical; between builds exactly twelve expected
+implementation/recipe fingerprint fields change. Every measured outcome,
+policy capsule, evidence/corpus/lineage identity, physical start and
+qualification result is unchanged. No peak-RSS or installed Windows claim.
+Linux: 106 module tests passed, one opt-in timing test separately passed,
+4/4 CLI tests passed.

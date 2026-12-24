@@ -262,14 +262,10 @@ fn preflight(export: &Export, pinned_sha: &str, max_starts: usize) -> TransferRe
         }
         let mut configs = BTreeSet::new();
         for c in &s.cases {
-            if c.case_id != fixture_case_id(s.domain.domain(), Split::Train, c.ordinal)
-                || c.configuration_sha256
-                    != fixture_config_id(s.domain.domain(), Split::Train, c.ordinal)
-                || !attempted.insert(attempt_key(
-                    s.domain.domain(),
-                    c.ordinal,
-                    &s.collector_policy_sha256,
-                )?)
+            let (case_id, config) = fixture_ids(s.domain.domain(), Split::Train, c.ordinal);
+            if c.case_id != case_id
+                || c.configuration_sha256 != config
+                || !attempted.insert(attempt_key_bound(&case_id, &s.collector_policy_sha256)?)
                 || (s.acquisition == Acquisition::PreviousAdmitted
                     && credited.contains(&c.configuration_sha256))
             {

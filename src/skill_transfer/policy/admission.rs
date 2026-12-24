@@ -66,7 +66,7 @@ struct BatchAudit {
 /// Private fields and no Deserialize/Clone or raw-corpus constructor.
 pub(in crate::skill_transfer) struct Batch {
     raw: CorpusV1,
-    eligible: Option<CorpusV1>,
+    eligible: Option<SealedCorpus>,
     audit: BatchAudit,
     manifest_sha256: String,
     credited: BTreeSet<String>,
@@ -185,7 +185,8 @@ fn seal(
     let (eligible, fit_corpus_sha256) = if eligible.is_empty() {
         (None, None)
     } else {
-        let (corpus, digest) = CorpusV1::new_and_digest(eligible)?;
+        let corpus = SealedCorpus::new(eligible)?;
+        let digest = corpus.digest().to_owned();
         (Some(corpus), Some(digest))
     };
     let audit = BatchAudit {
@@ -350,10 +351,14 @@ fn fit_batch(parent: Option<&Candidate>, batch: &Batch) -> TransferResult<Candid
         .checked_add(batch.audit.charged_starts)
         .filter(|&n| n <= MAX_LINEAGE_STARTS && n == attempted.len())
         .ok_or("owned training lineage allocation exhausted or mismatched")?;
+    if batch.audit.fit_corpus_sha256.as_deref() != batch.eligible.as_ref().map(SealedCorpus::digest)
+    {
+        return Err("owned batch fit corpus does not match sealed evidence".into());
+    }
     let (capsule, generation, fitted) = if let Some(corpus) = &batch.eligible {
         let capsule = fit_core(parent.map(|p| &p.capsule), corpus)?;
         let expected_parent = parent.map(|p| p.capsule.digest()).transpose()?;
-        if capsule.parent_sha256 != expected_parent || capsule.corpus_sha256 != corpus.digest()? {
+        if capsule.parent_sha256 != expected_parent || capsule.corpus_sha256 != corpus.digest() {
             return Err("owned candidate fitter returned mismatched provenance".into());
         }
         // Verify materialized support as well as digest. Each credited
@@ -366,6 +371,7 @@ fn fit_batch(parent: Option<&Candidate>, batch: &Batch) -> TransferResult<Candid
         };
         expected.extend(
             corpus
+                .corpus()
                 .episodes
                 .iter()
                 .map(|e| sha256(e.episode_id.as_bytes())),
@@ -504,6 +510,110 @@ pub(in crate::skill_transfer) fn study(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sealed_fit_matches_full_validation_in_all_three_domains() {
+        let source = collect_teacher(Domain::Source, &(0..48).collect::<Vec<_>>()).unwrap();
+        let parent = fit_batch(None, &source).unwrap();
+        for (domain, ordinals) in [
+            (Domain::Source, (64..80).collect::<Vec<_>>()),
+            (Domain::Target, (0..16).collect::<Vec<_>>()),
+            (Domain::Journal, (0..16).collect::<Vec<_>>()),
+        ] {
+            let mut batch = collect_teacher(domain, &ordinals).unwrap();
+            let sealed = batch.eligible.as_ref().unwrap();
+            assert_eq!(sealed.digest(), sealed.corpus().digest().unwrap());
+            for prior in [None, Some(&parent)] {
+                let capsule = fit_batch(prior, &batch).unwrap().capsule;
+                // The old path revalidated and rehashed the exact corpus on
+                // every fit; reference the unmodified public validation path.
+                let full = fit_checked(
+                    prior.map(|p| &p.capsule),
+                    FitInput::new(sealed.corpus()).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(
+                    serde_json::to_vec(&capsule).unwrap(),
+                    serde_json::to_vec(&full).unwrap()
+                );
+            }
+            if domain == Domain::Journal {
+                assert!(fit(None, batch.raw()).is_err());
+            }
+            batch.audit.fit_corpus_sha256 = Some("0".repeat(64));
+            assert!(fit_batch(None, &batch)
+                .err()
+                .unwrap()
+                .contains("does not match sealed evidence"));
+        }
+
+        let mut unresolved = collect_teacher(Domain::Source, &[5, 13]).unwrap();
+        assert!(unresolved.eligible.is_none());
+        unresolved.audit.fit_corpus_sha256 = Some("0".repeat(64));
+        assert!(fit_batch(Some(&parent), &unresolved).is_err());
+    }
+
+    /// Opt-in, Linux/Windows release microbenchmark using real owned receipts.
+    /// No new attempts, no fit admission bypass and no model activation.
+    #[test]
+    #[ignore = "paired research timing; run explicitly in a release build"]
+    fn measure_sealed_fit() {
+        use std::{hint::black_box, time::Instant};
+        let batch = collect_teacher(Domain::Source, &(0..256).collect::<Vec<_>>()).unwrap();
+        let corpus = batch.eligible.as_ref().unwrap();
+        let parent_batch =
+            collect_teacher(Domain::Target, &(0..16).collect::<Vec<_>>()).unwrap();
+        let parent = fit_batch(None, &parent_batch).unwrap();
+        for (name, prior) in [("scratch", None), ("adapted", Some(&parent.capsule))] {
+            let repetitions = 100;
+            let mut old_times = Vec::new();
+            let mut new_times = Vec::new();
+            let old = || {
+                // Previous fit path, including the repeated post-fit corpus
+                // digest comparison in the old caller.
+                let fitted =
+                    fit_checked(prior, FitInput::new(corpus.corpus()).unwrap()).unwrap();
+                assert_eq!(fitted.corpus_sha256, corpus.corpus().digest().unwrap());
+                fitted
+            };
+            let new = || {
+                let fitted = fit_core(prior, corpus).unwrap();
+                assert_eq!(fitted.corpus_sha256, corpus.digest());
+                fitted
+            };
+            assert_eq!(
+                serde_json::to_vec(&old()).unwrap(),
+                serde_json::to_vec(&new()).unwrap()
+            );
+            for i in 0..15 {
+                let time = |f: &dyn Fn() -> CapsuleV1| {
+                    let t = Instant::now();
+                    for _ in 0..repetitions {
+                        black_box(f());
+                    }
+                    t.elapsed().as_secs_f64() * 1_000.0 / repetitions as f64
+                };
+                let (a, b) = if i % 2 == 0 {
+                    (time(&old), time(&new))
+                } else {
+                    let b = time(&new);
+                    (time(&old), b)
+                };
+                old_times.push(a);
+                new_times.push(b);
+            }
+            old_times.sort_by(f64::total_cmp);
+            new_times.sort_by(f64::total_cmp);
+            println!(
+                "SEALED_FIT: {name} starts={} eligible={} decisions={} median_ms={:.4}->{:.4}",
+                batch.raw.episodes.len(),
+                corpus.corpus().episodes.len(),
+                corpus.corpus().episodes.iter().map(|e| e.decisions.len()).sum::<usize>(),
+                old_times[old_times.len() / 2],
+                new_times[new_times.len() / 2],
+            );
+        }
+    }
+
     #[test]
     fn actual_policy_salted_repeat_cannot_multiply_verified_configuration_support() {
         let batch = collect_teacher(Domain::Target, &[0]).unwrap();

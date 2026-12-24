@@ -22,7 +22,7 @@ use super::{
         canonical_digest, sha256, valid_hash, EffectState, EpisodeV1, Freshness, Intent,
         Observation, Outcome, PolicyInput, TransferResult, MAX_PENDING_MS,
     },
-    corpus::CorpusV1,
+    corpus::{CorpusV1, SealedCorpus},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -538,8 +538,14 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
 
 // Only the sealed owned admission child may call this without the legacy
 // raw import allowlist; it already checked actual fixture issuer and split.
-fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<CapsuleV1> {
-    fit_checked(parent, FitInput::new(corpus)?)
+fn fit_core(parent: Option<&CapsuleV1>, corpus: &SealedCorpus) -> TransferResult<CapsuleV1> {
+    fit_checked(
+        parent,
+        FitInput {
+            corpus: corpus.corpus(),
+            digest: corpus.digest().to_owned(),
+        },
+    )
 }
 
 // A digest belongs to the exact immutable input, not a separately supplied
