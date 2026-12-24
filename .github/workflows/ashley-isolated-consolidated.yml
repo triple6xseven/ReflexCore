@@ -1,0 +1,55 @@
+name: Ashley isolated consolidated Windows verification
+on:
+  push:
+    branches:
+      - 'ashley/qualify-consolidated-20261224-1206'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Confirm exact source
+        shell: powershell
+        run: |
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Source revision mismatch' }
+      - name: Build candidate Studio
+        shell: powershell
+        run: |
+          dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Studio build failed' }
+      - name: Actual Windows reader witness 25-case fixture
+        shell: powershell
+        run: ./tasks/Test-AshleyWindowTextReader.ps1 -Assembly ui/bin/Release/net48/ReflexCore.Studio.dll
+      - name: Actual Windows Oracle field 45-case fixture
+        shell: powershell
+        run: ./tasks/Test-AshleyOracleFieldReview.ps1 -Assembly ui/bin/Release/net48/ReflexCore.Studio.dll
+      - name: Actual Windows folder receipt 66-case fixture
+        shell: powershell
+        run: ./tasks/Test-AshleyFolderInspection.ps1 -Assembly ui/bin/Release/net48/ReflexCore.Studio.dll
+      - name: Actual Citadel JS regression and syntax checks
+        shell: powershell
+        run: ./tasks/Test-Citadel.ps1
+      - name: Actual canonical headless Citadel missions
+        shell: powershell
+        run: |
+          foreach ($mission in 'destroy-core','disable-defenses','no-giants') {
+            $result = & node sandbox/citadel-zero/agent-headless.js "--mission=$mission"
+            if ($LASTEXITCODE -ne 0) { throw "Citadel $mission failed" }
+            $result | Write-Host
+            if (!(($result | ConvertFrom-Json).verified)) { throw "Citadel $mission not verified" }
+          }
+      - name: Build actual native runtime
+        id: runtime
+        if: always()
+        run: cargo build --release --locked
+      - name: Semantic preview corpus against actual runtime
+        if: ${{ always() && steps.runtime.outcome == 'success' }}
+        run: python -B tasks/Test-AshleyWorldSemantic.py target/release/reflexcore.exe
+      - name: Actual native Citadel parity and mission receipts
+        if: ${{ always() && steps.runtime.outcome == 'success' }}
+        run: node tasks/Test-AshleyCitadelNative.cjs .
