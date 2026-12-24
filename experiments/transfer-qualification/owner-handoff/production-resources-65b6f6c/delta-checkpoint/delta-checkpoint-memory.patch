@@ -1,0 +1,163 @@
+--- a/src/file_intelligence/delta.rs
++++ b/src/file_intelligence/delta.rs
+@@ -247,7 +247,13 @@
+     }
+ }
+ 
+-fn load(db: &Connection, scope: &Scope) -> Result<Option<Checkpoint>> {
++// A readback owns the statement and verifies the actual persisted blob before
++// either parsing it or comparing it with the requested document.
++fn read_document<T>(
++    db: &Connection,
++    scope: &Scope,
++    read: impl FnOnce(&[u8]) -> Result<T>,
++) -> Result<Option<T>> {
+     if !table_exists(db)? {
+         return Ok(None);
+     }
+@@ -261,22 +267,34 @@
+     if bytes.len() > MAX_DOCUMENT || &Sha256::digest(bytes)[..] != row.get_ref(1)?.as_blob()? {
+         return Err(INVALID.into());
+     }
+-    let record: Checkpoint = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+-    let saved = &record.observation;
+-    if record.version != 1
+-        || !valid_name(&record.name)
+-        || !identity(&record.id, 56)
+-        || saved.scope != scope.id
+-        || saved.root != scope.root
+-        || saved.generation > scope.generation
+-    {
+-        return Err(INVALID.into());
++    Ok(Some(read(bytes)?))
++}
++
++impl Checkpoint {
++    fn validate(&self, scope: &Scope) -> Result<()> {
++        let saved = &self.observation;
++        if self.version != 1
++            || !valid_name(&self.name)
++            || !identity(&self.id, 56)
++            || saved.scope != scope.id
++            || saved.root != scope.root
++            || saved.generation > scope.generation
++        {
++            return Err(INVALID.into());
++        }
++        saved.validate()
+     }
+-    saved.validate()?;
+-    Ok(Some(record))
+ }
+ 
+-fn save(db: &Connection, record: &Checkpoint) -> Result<()> {
++fn load(db: &Connection, scope: &Scope) -> Result<Option<Checkpoint>> {
++    read_document(db, scope, |bytes| {
++        let record: Checkpoint = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
++        record.validate(scope)?;
++        Ok(record)
++    })
++}
++
++fn save(db: &Connection, record: &Checkpoint) -> Result<Vec<u8>> {
+     let bytes = serde_json::to_vec(record)?;
+     if bytes.len() > MAX_DOCUMENT {
+         return Err(LIMIT.into());
+@@ -288,8 +306,19 @@
+     db.execute(
+         "INSERT INTO file_delta_checkpoint(scope,document,digest) VALUES(?,?,?)
+          ON CONFLICT(scope) DO UPDATE SET document=excluded.document,digest=excluded.digest",
+-        params![record.observation.scope, bytes, &hash[..]],
++        params![record.observation.scope, &bytes, &hash[..]],
+     )?;
++    Ok(bytes)
++}
++
++fn verify_saved(db: &Connection, scope: &Scope, expected: &[u8]) -> Result<()> {
++    // All typed record checks run before serialization. Exact persisted
++    // bytes plus an independent digest check establish the same document;
++    // a second large parsed tree is unnecessary and ID equality alone
++    // would not detect a different valid document bearing the same ID.
++    if read_document(db, scope, |bytes| Ok(bytes == expected))? != Some(true) {
++        return Err(INVALID.into());
++    }
+     Ok(())
+ }
+ 
+@@ -537,6 +566,9 @@
+         let mut report = Json::Null;
+         match self.action.as_str() {
+             "save" => {
++                // The old record was checked above; it is no longer needed
++                // for this replacement. Do not retain both observation trees.
++                drop(baseline.take());
+                 let record = Checkpoint {
+                     version: 1,
+                     id: crate::task_integrity::run_id(),
+@@ -544,11 +576,10 @@
+                     saved_utc_ms: SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64,
+                     observation: Observation::collect(&tx, &scope)?,
+                 };
+-                save(&tx, &record)?;
+-                baseline = load(&tx, &scope)?;
+-                if baseline.as_ref().map(|b| &b.id) != Some(&record.id) {
+-                    return Err(INVALID.into());
+-                }
++                record.validate(&scope)?;
++                let encoded = save(&tx, &record)?;
++                verify_saved(&tx, &scope, &encoded)?;
++                baseline = Some(record);
+             }
+             "compare" | "compare_batch" => {
+                 let checkpoint = baseline.as_ref().ok_or(STALE)?;
+@@ -568,6 +599,7 @@
+                 report = compare(prior, &current, effects.as_ref())?;
+             }
+             "forget" => {
++                drop(baseline.take());
+                 if tx.execute(
+                     "DELETE FROM file_delta_checkpoint WHERE scope=?",
+                     [scope.id],
+@@ -576,7 +608,6 @@
+                 {
+                     return Err(STALE.into());
+                 }
+-                baseline = None;
+             }
+             "status" => {}
+             _ => return Err(INVALID.into()),
+@@ -652,6 +683,34 @@
+     }
+ 
+     #[test]
++    fn exact_readback_binds_more_than_checkpoint_id() -> Result<()> {
++        let db = Connection::open_in_memory()?;
++        db.execute_batch(
++            "CREATE TABLE scope(id INTEGER PRIMARY KEY); INSERT INTO scope VALUES(1);",
++        )?;
++        let scope = db.query_row(
++            r"SELECT 1,'C:\Fixture',1,1,1,0,'complete',10,1,5,NULL,NULL,NULL",
++            [],
++            scope_row,
++        )?;
++        let mut record = Checkpoint {
++            version: 1,
++            id: crate::task_integrity::run_id(),
++            name: "Original".into(),
++            saved_utc_ms: 11,
++            observation: observation(&[("a", 1, 5)]),
++        };
++        record.validate(&scope)?;
++        let expected = save(&db, &record)?;
++        verify_saved(&db, &scope, &expected)?;
++        record.name = "Different".into();
++        save(&db, &record)?;
++        assert_eq!(load(&db, &scope)?.unwrap().id, record.id);
++        assert!(verify_saved(&db, &scope, &expected).is_err());
++        Ok(())
++    }
++
++    #[test]
+     fn exact_names_and_identities_are_separate_evidence() -> Result<()> {
+         let old = observation(&[
+             ("a", 1, 100),

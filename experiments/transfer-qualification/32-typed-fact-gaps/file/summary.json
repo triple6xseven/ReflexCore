@@ -1,0 +1,261 @@
+{
+  "all": {
+    "answer_histogram": {
+      "absent": 32,
+      "ambiguous": 24,
+      "match": 48,
+      "mismatch": 8,
+      "missing_at_path": 32,
+      "present": 64,
+      "unique": 16,
+      "unknown": 64
+    },
+    "cases": 288,
+    "counters": {
+      "full": {
+        "bytes_read": 11757621,
+        "entries_examined": 22584,
+        "entries_returned": 22200,
+        "list_attempts": 864,
+        "list_failures": 72,
+        "list_incomplete": 48,
+        "open_attempts": 7076,
+        "open_failed": 0,
+        "stat_attempts": 14976,
+        "stat_failed": 120
+      },
+      "scan_first": {
+        "bytes_read": 6843710,
+        "entries_examined": 11152,
+        "entries_returned": 10976,
+        "list_attempts": 480,
+        "list_failures": 32,
+        "list_incomplete": 24,
+        "open_attempts": 4477,
+        "open_failed": 0,
+        "stat_attempts": 9432,
+        "stat_failed": 96
+      },
+      "targeted": {
+        "bytes_read": 6001531,
+        "entries_examined": 10280,
+        "entries_returned": 10152,
+        "list_attempts": 416,
+        "list_failures": 32,
+        "list_incomplete": 16,
+        "open_attempts": 4189,
+        "open_failed": 0,
+        "stat_attempts": 8832,
+        "stat_failed": 120
+      }
+    },
+    "no_read_wrong": 168,
+    "targeted_bytes_vs_fair": {
+      "cheaper": 8,
+      "dearer": 0,
+      "equal": 280
+    },
+    "targeted_zero_listing": 144,
+    "wall": {
+      "full": {
+        "p50_ns": 376133.5,
+        "p95_ns": 2851295
+      },
+      "targeted": {
+        "p50_ns": 107810.5,
+        "p95_ns": 2337071
+      }
+    }
+  },
+  "exact_path": {
+    "answer_histogram": {
+      "match": 48,
+      "mismatch": 8,
+      "missing_at_path": 32,
+      "unknown": 8
+    },
+    "cases": 96,
+    "counters": {
+      "full": {
+        "bytes_read": 94108,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 56,
+        "open_failed": 0,
+        "stat_attempts": 96,
+        "stat_failed": 40
+      },
+      "scan_first": {
+        "bytes_read": 94108,
+        "entries_examined": 0,
+        "entries_returned": 0,
+        "list_attempts": 0,
+        "list_failures": 0,
+        "list_incomplete": 0,
+        "open_attempts": 56,
+        "open_failed": 0,
+        "stat_attempts": 96,
+        "stat_failed": 40
+      },
+      "targeted": {
+        "bytes_read": 94108,
+        "entries_examined": 0,
+        "entries_returned": 0,
+        "list_attempts": 0,
+        "list_failures": 0,
+        "list_incomplete": 0,
+        "open_attempts": 56,
+        "open_failed": 0,
+        "stat_attempts": 96,
+        "stat_failed": 40
+      }
+    },
+    "no_read_wrong": 48,
+    "targeted_bytes_vs_fair": {
+      "cheaper": 0,
+      "dearer": 0,
+      "equal": 96
+    },
+    "targeted_zero_listing": 96,
+    "wall": {
+      "full": {
+        "p50_ns": 89477.5,
+        "p95_ns": 208139
+      },
+      "targeted": {
+        "p50_ns": 24846.5,
+        "p95_ns": 63574
+      }
+    }
+  },
+  "identity_exists": {
+    "answer_histogram": {
+      "absent": 16,
+      "present": 64,
+      "unknown": 16
+    },
+    "cases": 96,
+    "counters": {
+      "full": {
+        "bytes_read": 5938904,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 3535,
+        "open_failed": 0,
+        "stat_attempts": 7440,
+        "stat_failed": 40
+      },
+      "scan_first": {
+        "bytes_read": 2438725,
+        "entries_examined": 3624,
+        "entries_returned": 3576,
+        "list_attempts": 192,
+        "list_failures": 8,
+        "list_incomplete": 8,
+        "open_attempts": 1658,
+        "open_failed": 0,
+        "stat_attempts": 3440,
+        "stat_failed": 24
+      },
+      "targeted": {
+        "bytes_read": 1596546,
+        "entries_examined": 2752,
+        "entries_returned": 2752,
+        "list_attempts": 128,
+        "list_failures": 8,
+        "list_incomplete": 0,
+        "open_attempts": 1370,
+        "open_failed": 0,
+        "stat_attempts": 2832,
+        "stat_failed": 40
+      }
+    },
+    "no_read_wrong": 32,
+    "targeted_bytes_vs_fair": {
+      "cheaper": 8,
+      "dearer": 0,
+      "equal": 88
+    },
+    "targeted_zero_listing": 48,
+    "wall": {
+      "full": {
+        "p50_ns": 734711.5,
+        "p95_ns": 3073415
+      },
+      "targeted": {
+        "p50_ns": 166858.5,
+        "p95_ns": 2220818
+      }
+    }
+  },
+  "unique_path": {
+    "answer_histogram": {
+      "absent": 16,
+      "ambiguous": 24,
+      "unique": 16,
+      "unknown": 40
+    },
+    "cases": 96,
+    "counters": {
+      "full": {
+        "bytes_read": 5724609,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 3485,
+        "open_failed": 0,
+        "stat_attempts": 7440,
+        "stat_failed": 40
+      },
+      "scan_first": {
+        "bytes_read": 4310877,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 2763,
+        "open_failed": 0,
+        "stat_attempts": 5896,
+        "stat_failed": 32
+      },
+      "targeted": {
+        "bytes_read": 4310877,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 2763,
+        "open_failed": 0,
+        "stat_attempts": 5904,
+        "stat_failed": 40
+      }
+    },
+    "no_read_wrong": 88,
+    "targeted_bytes_vs_fair": {
+      "cheaper": 0,
+      "dearer": 0,
+      "equal": 96
+    },
+    "targeted_zero_listing": 0,
+    "wall": {
+      "full": {
+        "p50_ns": 707485.5,
+        "p95_ns": 2915490
+      },
+      "targeted": {
+        "p50_ns": 470414.0,
+        "p95_ns": 2632450
+      }
+    }
+  }
+}

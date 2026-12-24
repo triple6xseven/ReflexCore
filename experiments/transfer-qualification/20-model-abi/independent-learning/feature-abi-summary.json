@@ -1,0 +1,180 @@
+{
+  "standalone_executable": "feature_abi_witness.py",
+  "sha256": "67171a81c72db765d462b2515c22f5141f7082568f90cc341631bea9daeed164",
+  "run": [
+    "python3 feature_abi_witness.py",
+    "python3 feature_abi_witness.py --json"
+  ],
+  "results": {
+    "passed": 8,
+    "failed": 0,
+    "result_sha256": "48a483948f192146c8c4b48f5de13ac5d615462cb31924a7ccdbbf9b72d98d20",
+    "repeat": "study-repeat.json byte-identical to study.json"
+  },
+  "initial_falsified_expectation": {
+    "logs": [
+      "initial-predeclared.py",
+      "initial-test.log",
+      "initial-study.json"
+    ],
+    "finding": "For old source-only model, naive positional aggregate target MAE was slightly lower than canonical mapping due to intentionally correlated source data, contrary to initial expectation. This does not qualify mapping semantically; explicit mapping preserves predictions exactly. No data, permutation, training parameters, weights or heldout gate changed; only invalid expectation replaced by exact invariant. All frozen fit and gate outputs compared bitwise-identical from first run."
+  },
+  "actual_learning": {
+    "parameters": 5,
+    "algorithm": "full-batch gradient of MSE, deterministic f64 weights",
+    "source_fit": {
+      "mse_after": 4.1088763100078965e-06,
+      "mse_before": 0.1934301820575508,
+      "updates": 420,
+      "weight_sha_after": "4d819653d1cdcf26e3e16e5f322fd2a5cb3d677626d00933ad22786794327db5",
+      "weight_sha_before": "6272f089c03d185a319a0daad58bb1454125f8e30f2338923ebdb25c8986cd6d"
+    },
+    "candidate_fit": {
+      "mse_after": 7.149235170398355e-07,
+      "mse_before": 0.002581447399575672,
+      "updates": 600,
+      "weight_sha_after": "340b8c6065ce11b97c2b3e76daa90f18b299afb80c201dff0f3929ac90c2aad5",
+      "weight_sha_before": "4d819653d1cdcf26e3e16e5f322fd2a5cb3d677626d00933ad22786794327db5"
+    },
+    "wrong_order_fit": {
+      "mse_after": 7.479110730536162e-07,
+      "mse_before": 0.004758779931742787,
+      "updates": 600,
+      "weight_sha_after": "a350a3684508e2f90836a76582d1ca13e52ea51a6ae133f83a6de589dcd21d57",
+      "weight_sha_before": "4d819653d1cdcf26e3e16e5f322fd2a5cb3d677626d00933ad22786794327db5"
+    },
+    "canonical_abi_sha": "762ee63086d602513943b1e99ae335aff15871f05d3bf04cf305ef6aab7ca0ba",
+    "permuted_abi_sha": "e754edc53f8ff60e9b52ec9db3bf7c29d58407da58faafd5a7beab5e38b881b7",
+    "mapping": [
+      1,
+      3,
+      2,
+      0
+    ],
+    "features": [
+      {
+        "id": "file_size",
+        "maximum": 256,
+        "minimum": 0,
+        "scaler": "linear_minmax_v1",
+        "semantics": "bytes of independently identified input, divided by 1024",
+        "unit": "KiB"
+      },
+      {
+        "id": "record_count",
+        "maximum": 96,
+        "minimum": 0,
+        "scaler": "linear_minmax_v1",
+        "semantics": "number of existing records independently enumerated before action",
+        "unit": "count"
+      },
+      {
+        "id": "stale_fraction",
+        "maximum": 1,
+        "minimum": 0,
+        "scaler": "linear_minmax_v1",
+        "semantics": "fraction of input records independently found stale, not attempted repairs",
+        "unit": "ratio"
+      },
+      {
+        "id": "readback_count",
+        "maximum": 16,
+        "minimum": 0,
+        "scaler": "linear_minmax_v1",
+        "semantics": "required independently checked readback operations",
+        "unit": "count"
+      }
+    ]
+  },
+  "heldout": {
+    "synthetic_cost_units": "generated ms labels (not timings)",
+    "source_fit_n": 96,
+    "target_fit_n": 80,
+    "source_holdout_n": 64,
+    "target_holdout_n": 64,
+    "fixed_seeds": {
+      "source_holdout": 7381,
+      "source_train": 1761,
+      "target_holdout": 9803,
+      "target_train": 4811,
+      "weights": 611
+    },
+    "thresholds": {
+      "max_target_mae_ms": 0.65,
+      "min_target_gain_ms": 0.25,
+      "retention_tolerance_ms": 0.15
+    },
+    "old_target_naive_mae": 4.394192264419284,
+    "old_target_mapped_mae": 4.784294321006089,
+    "old_prediction_drift_mae": 0.45029816025858554,
+    "candidate_naive_target_mae": 6.080964944936876,
+    "wrong_order_candidate_wrong_evaluation_mae": 0.04989446020780045,
+    "candidate_gate": {
+      "absolute_target_pass": true,
+      "authority": "none",
+      "candidate_status": "AcceptedForSyntheticFixture",
+      "improvement_pass": true,
+      "retention_pass": true,
+      "source_candidate_mae_ms": 0.03649949498099675,
+      "source_old_mae_ms": 0.12589398988129244,
+      "target_candidate_mae_ms": 0.04960347561813183,
+      "target_gain_ms": 4.7346908453879575,
+      "target_old_mae_ms": 4.784294321006089
+    },
+    "wrong_order_gate": {
+      "absolute_target_pass": false,
+      "authority": "none",
+      "candidate_status": "Rejected",
+      "improvement_pass": false,
+      "retention_pass": false,
+      "source_candidate_mae_ms": 0.6802198526773785,
+      "source_old_mae_ms": 0.12589398988129244,
+      "target_candidate_mae_ms": 6.0813180189563365,
+      "target_gain_ms": -1.2970236979502472,
+      "target_old_mae_ms": 4.784294321006089
+    },
+    "drift_refusal": {
+      "model_artifact_abi": {
+        "reason": "model_artifact_abi",
+        "same_weight_digest": true,
+        "status": "Refused",
+        "updates": 0
+      },
+      "scaler": {
+        "reason": "scaler_or_bounds:file_size",
+        "same_weight_digest": true,
+        "status": "Refused",
+        "updates": 0
+      },
+      "semantic": {
+        "reason": "semantics:stale_fraction",
+        "same_weight_digest": true,
+        "status": "Refused",
+        "updates": 0
+      },
+      "unit": {
+        "reason": "unit:file_size",
+        "same_weight_digest": true,
+        "status": "Refused",
+        "updates": 0
+      }
+    }
+  },
+  "code_lines": {
+    "mapping": 47,
+    "encoding": 69,
+    "split": 91,
+    "gradient": 126,
+    "admit_fit": 156,
+    "heldout_gate": 172,
+    "study": 187,
+    "tests": "245\u2013299"
+  },
+  "limits": [
+    "Synthetic generated benign cost labels, not measured file IO performance or production learned skill.",
+    "Only a tiny linear regressor and bounded fixed feature vocabulary; no cross-domain generalization or deployment claims.",
+    "Feature mapping is a semantic contract bound to trusted descriptors; no inference from count/order or metric success. Descriptor claims require provenance/qualification outside fixture.",
+    "Heldout candidate acceptance only for this exact synthetic fixture, no real action/permission/promotion authority.",
+    "No game, user data, live training/production modification or Git."
+  ]
+}

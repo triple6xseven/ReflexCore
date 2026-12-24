@@ -1,0 +1,9 @@
+# Durable execution audit — three owner patches
+
+Refreshed main stayed f47efd375dbeb8a7f0d00d98043e0bd40dc2b3de. All three proposals applied together in a fresh source archive and passed cargo check --offline --locked --tests --target x86_64-pc-windows-gnu (12.85s, preexisting matches_site warning). Native execution remains owner work; no production edit, deployment, or merge.
+
+- Llama terminal status (src/neural_runtime/llama.rs): after confirmed wait terminal error, secondary reader/accounting/diagnostic failures previously displaced cancellation/deadline/resource-floor classification. Portable red→green, 3/3 tests, successful result still requires accounted/bounded reply. Ledger finish attempted and readers drained before priority selection. No real model launched or process killed.
+- Shelf generation release (src/batch/shelf/inventory/store.rs): old struct field drop order released lock before still-open DELETE-capable head and directory pin; next serialized contender could fail share-read acquisition. Exact declaration portable real files with POSIX sharing stand-in 4/5→5/5, explicit drop-event order/head close before guard release; 6/6 independent thumbnail/frame controls. Actual Windows share/NTFS fixture still pending, not a native race measurement.
+- File Intelligence cancellation (src/file_intelligence/live/reconcile.rs): an already canceled 2,048-event batch continued expansion inside SQLite transaction. Exact real SQLite schema + generated directory events: 65,536 progress hooks before vs 15 after, returns File monitoring cancelled. Progress hook toggled cancellation at first instruction, not a wall latency measurement; existing apply/publication logic unchanged. Native test added. A separate alias-stamp hypothesis for directory-only events was not qualified; no extra patch.
+
+All unified diff files are owner proposals; only apply after checking fresh path ownership and native CI on exact head.

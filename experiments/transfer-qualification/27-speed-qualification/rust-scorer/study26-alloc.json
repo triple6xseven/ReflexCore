@@ -1,0 +1,17 @@
+{
+  "allocation_calls": {
+    "after": 0,
+    "before": 2880,
+    "requested_bytes_after": 0,
+    "requested_bytes_before": 23040
+  },
+  "bit_mismatches_before_after": 0,
+  "cases": 512,
+  "choice_mismatches_before_after": 0,
+  "feature_scalars": 67584,
+  "orders": 3072,
+  "panel_sha256": "73a9f2de1d1cedc7fa7e0472f5ff28951b89a68e0f92f0c13ae0f200c00181cc",
+  "python_score_bit_mismatches": 0,
+  "scope": "hot six-order scoring; decoded immutable cases, parameter admission outside timed path; no adapter or I/O",
+  "score_scalars": 9216
+}

@@ -1,0 +1,189 @@
+{
+  "file": {
+    "calibration": {
+      "admissible": 46,
+      "checked": 64,
+      "joint_unavailable": 2,
+      "latest_gate_mismatches": 0
+    },
+    "eval": {
+      "admissible": 80,
+      "checked": 128,
+      "joint_unavailable": 9,
+      "latest_gate_mismatches": 0
+    },
+    "independent_comparisons": {
+      "always": {
+        "identification_interval": [
+          -0.0945473190681931,
+          -0.016422319068193095
+        ],
+        "uncertain_disagreements": 5
+      },
+      "rule": {
+        "identification_interval": [
+          -0.05432220503021283,
+          -0.007447205030212844
+        ],
+        "uncertain_disagreements": 3
+      },
+      "scratch_conservative": {
+        "identification_interval": [
+          0.002571953667534722,
+          0.002571953667534722
+        ],
+        "uncertain_disagreements": 0
+      },
+      "shuffled_conservative": {
+        "identification_interval": [
+          0.002571953667534722,
+          0.002571953667534722
+        ],
+        "uncertain_disagreements": 0
+      },
+      "zero_shot": {
+        "identification_interval": [
+          -0.02193088944340165,
+          -0.02193088944340165
+        ],
+        "uncertain_disagreements": 0
+      }
+    },
+    "raw_gate_mismatches": {
+      "calibration": 9,
+      "eval": 21,
+      "train": 14
+    },
+    "train": {
+      "admissible": 90,
+      "checked": 128,
+      "joint_unavailable": 4,
+      "latest_gate_mismatches": 0
+    }
+  },
+  "fit_and_decisions": {
+    "file": {
+      "max_observed_error": 4.163336342344337e-17,
+      "paired_bootstrap_endpoints": {
+        "always": [
+          -0.13422439817398313,
+          0.02782775086241883
+        ],
+        "rule": [
+          -0.08902241320149035,
+          0.02946090588149914
+        ],
+        "scratch_conservative": [
+          -0.00080108642578125,
+          0.008516947428385416
+        ],
+        "shuffled_conservative": [
+          -0.00080108642578125,
+          0.008516947428385416
+        ],
+        "zero_shot": [
+          -0.040340968540736606,
+          -0.007642618815104168
+        ]
+      },
+      "rule_candidates": 254,
+      "verified_calibration_rule": [
+        "rule",
+        11,
+        0.1
+      ],
+      "verified_choice_entries": 1664,
+      "verified_weight_entries_including_repeated_point_and_conservative": 208
+    },
+    "sql": {
+      "max_observed_error": 6.938893903907228e-17,
+      "paired_bootstrap_endpoints": {
+        "always": [
+          -0.08721427532157512,
+          -0.039132399786086305
+        ],
+        "rule": [
+          -0.04037212465404604,
+          -0.009443724000608765
+        ],
+        "scratch_conservative": [
+          -0.017885736022332704,
+          0.0769140378393308
+        ],
+        "shuffled_conservative": [
+          0.0019130822383996208,
+          0.0722321349304992
+        ],
+        "zero_shot": [
+          -0.01961651426373106,
+          0.07601695535502909
+        ]
+      },
+      "rule_candidates": 254,
+      "verified_calibration_rule": [
+        "rule",
+        6,
+        0.2
+      ],
+      "verified_choice_entries": 1664,
+      "verified_weight_entries_including_repeated_point_and_conservative": 208
+    }
+  },
+  "sql": {
+    "calibration": {
+      "admissible": 40,
+      "checked": 64,
+      "joint_unavailable": 2,
+      "latest_gate_mismatches": 0
+    },
+    "eval": {
+      "admissible": 91,
+      "checked": 128,
+      "joint_unavailable": 3,
+      "latest_gate_mismatches": 0
+    },
+    "independent_comparisons": {
+      "always": {
+        "identification_interval": [
+          -0.062211802649119546,
+          -0.062211802649119546
+        ],
+        "uncertain_disagreements": 0
+      },
+      "rule": {
+        "identification_interval": [
+          -0.023484813255321067,
+          -0.023484813255321067
+        ],
+        "uncertain_disagreements": 0
+      },
+      "scratch_conservative": {
+        "identification_interval": [
+          0.014917696778048342,
+          0.04616769677804834
+        ],
+        "uncertain_disagreements": 2
+      },
+      "shuffled_conservative": {
+        "identification_interval": [
+          0.028692221813559706,
+          0.0443172218135597
+        ],
+        "uncertain_disagreements": 1
+      },
+      "zero_shot": {
+        "identification_interval": [
+          0.013934352594020564,
+          0.045184352594020566
+        ],
+        "uncertain_disagreements": 2
+      }
+    },
+    "train": {
+      "admissible": 105,
+      "checked": 128,
+      "joint_unavailable": 2,
+      "latest_gate_mismatches": 0
+    }
+  }
+}

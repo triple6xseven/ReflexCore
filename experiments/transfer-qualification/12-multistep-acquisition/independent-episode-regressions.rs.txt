@@ -1,0 +1,45 @@
+#[test]
+fn skeptic_missing_between_step_readback_closes_unknown() {
+    let w=Owned::new([false,false]);
+    let mut p=RunPlan::new(&[(10,Panel::TargetAdapt)]).unwrap();
+    let mut e=p.enroll(10,&w).unwrap();
+    step(&mut e,&w,10,0,Mode::Copy);
+    assert_eq!(e.state,State::Ready);
+    let path=w.output(1);
+    let moved=w.root.join("retained-output");
+    fs::rename(&path,&moved).unwrap();
+    assert!(e.start(&w,20,1).is_err());
+    assert_eq!(e.state,State::Unknown);
+    fs::rename(&moved,&path).unwrap();
+    assert!(e.start(&w,21,1).is_err());
+    assert_eq!(e.eligible(),1);
+    assert_eq!(fs::read(w.output(1)).unwrap(),b"0000");
+    println!("fixed missing between-step readback closes Unknown; restoring inode cannot reopen");
+}
+#[test]
+fn skeptic_trajectory_cannot_be_split_across_episode_panels() {
+    let w=Owned::new([false,false]);
+    let independent=Owned::new([false,false]);
+    let mut p=RunPlan::new(&[(10,Panel::TargetAdapt),(11,Panel::TargetTest),(12,Panel::SourceTest)]).unwrap();
+    let mut train=p.enroll(10,&w).unwrap();
+    assert!(p.enroll(11,&w).is_err());
+    step(&mut train,&w,10,0,Mode::Copy);
+    assert_eq!(train.state,State::Ready);
+    assert!(p.enroll(11,&w).is_err());
+    assert!(p.enroll(12,&w).is_err());
+    assert_eq!(train.eligible(),1);
+    // Foreign root request is refused, but legitimate next step is not erased.
+    assert!(train.start(&independent,20,1).is_err());
+    assert_eq!(train.state,State::Ready);
+    step(&mut train,&w,20,1,Mode::Copy);
+    assert_eq!(train.state,State::Complete);
+    assert!(p.enroll(11,&w).is_err());
+    assert!(p.enroll(12,&w).is_err());
+    // Distinct new root can use the unused, frozen holdout ID. No assertion
+    // of abstract layout fingerprint independence from distinct inodes.
+    let mut held=p.enroll(11,&independent).unwrap();
+    step(&mut held,&independent,30,0,Mode::Copy);
+    assert_eq!(held.eligible(),0);
+    assert!(p.enroll(12,&independent).is_err());
+    println!("fixed physical trajectory partition: same root refused before/intermediate/terminal; independent root holdout succeeds with zero eligible rows");
+}

@@ -1,0 +1,74 @@
+    #[test]
+    fn confirmed_stop_reason_survives_secondary_readback_errors() {
+        use crate::task_integrity::Fault;
+        let typed = terminal_reply::<()>(
+            Err(Fault::Cancelled.into()),
+            Ok(()),
+            Err("reader interrupted".into()),
+            Ok(0),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            typed.downcast_ref::<Fault>(),
+            Some(Fault::Cancelled)
+        ));
+        assert_eq!(
+            terminal_reply::<()>(
+                Err("lab_cancelled".into()),
+                Ok(()),
+                Ok(b"copy".to_vec()),
+                Ok(65537),
+            )
+            .unwrap_err()
+            .to_string(),
+            "lab_cancelled"
+        );
+        assert_eq!(
+            terminal_reply::<()>(
+                Err("deadline".into()),
+                Err("ledger unavailable".into()),
+                Err("reader interrupted".into()),
+                Err("diagnostics interrupted".into()),
+            )
+            .unwrap_err()
+            .to_string(),
+            "deadline"
+        );
+        assert_eq!(
+            terminal_reply::<()>(
+                Err("resource_floor".into()),
+                Ok(()),
+                Ok(b"inspect".to_vec()),
+                Err("diagnostics interrupted".into()),
+            )
+            .unwrap_err()
+            .to_string(),
+            "resource_floor"
+        );
+    }
+
+    #[test]
+    fn terminal_success_still_requires_accounting_and_bounded_readback() {
+        assert_eq!(
+            terminal_reply(Ok(()), Ok(()), Ok(b"copy".to_vec()), Ok(65536)).unwrap(),
+            ((), b"copy".to_vec(), 65536)
+        );
+        assert_eq!(
+            terminal_reply(Ok(()), Err("ledger unavailable".into()), Ok(vec![]), Ok(0))
+                .unwrap_err()
+                .to_string(),
+            "ledger unavailable"
+        );
+        assert_eq!(
+            terminal_reply(Ok(()), Ok(()), Err("reader interrupted".into()), Ok(0))
+                .unwrap_err()
+                .to_string(),
+            "reader interrupted"
+        );
+        assert_eq!(
+            terminal_reply(Ok(()), Ok(()), Ok(vec![]), Ok(65537))
+                .unwrap_err()
+                .to_string(),
+            "oversized backend diagnostics"
+        );
+    }

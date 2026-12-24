@@ -1,0 +1,6 @@
+[package]
+name="reconcile_cancel_fixture"
+version="0.0.0"
+edition="2021"
+[dependencies]
+rusqlite={version="=0.43.0",features=["bundled","hooks"]}

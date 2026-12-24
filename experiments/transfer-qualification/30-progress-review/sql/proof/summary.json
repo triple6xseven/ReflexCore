@@ -1,0 +1,182 @@
+{
+  "schema": "sqlite-owned-progress-diagnosis-v1",
+  "evidence_kind": "generated task; real local DB effects",
+  "dev_seeds": [
+    1379009122,
+    1379009142
+  ],
+  "holdout_seeds": [
+    3815738369,
+    831400227,
+    3130603137,
+    4082426037,
+    1065782372,
+    2523616112,
+    1085608034,
+    2955886319
+  ],
+  "profile_order": [
+    "progress",
+    "slow",
+    "stalled",
+    "no_authority",
+    "missing",
+    "locked",
+    "gap",
+    "duplicate",
+    "wrong_generation",
+    "corrupt",
+    "cancelled",
+    "stale_before_retry"
+  ],
+  "case_count": 96,
+  "frame_count": 672,
+  "cases_sha256": "516061c75b1c870f22cd0701303f2e92cab5e81aaff4e2ab3893b58f7a44664c",
+  "frames_sha256": "e34e1f0cd0a50171e556c95bf6984c8199de0a72b6fec5e940dd3a3fcf9a2462",
+  "logical_time_ms": true,
+  "limits_ms": {
+    "plateau": 300,
+    "max_gap": 150
+  },
+  "per_profile": {
+    "progress": {
+      "decision": {
+        "advanced": 8
+      },
+      "retry": {
+        "ineligible": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    },
+    "slow": {
+      "decision": {
+        "observed_plateau": 8
+      },
+      "retry": {
+        "stale": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    },
+    "stalled": {
+      "decision": {
+        "observed_plateau": 8
+      },
+      "retry": {
+        "committed": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    },
+    "no_authority": {
+      "decision": {
+        "observed_plateau": 8
+      },
+      "retry": {
+        "not_allowed": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    },
+    "missing": {
+      "decision": {
+        "baseline": 8
+      },
+      "retry": {
+        "ineligible": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    },
+    "locked": {
+      "decision": {
+        "baseline": 8
+      },
+      "retry": {
+        "ineligible": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    },
+    "gap": {
+      "decision": {
+        "waiting": 8
+      },
+      "retry": {
+        "ineligible": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    },
+    "duplicate": {
+      "decision": {
+        "unknown": 8
+      },
+      "retry": {
+        "ineligible": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    },
+    "wrong_generation": {
+      "decision": {
+        "unknown": 8
+      },
+      "retry": {
+        "ineligible": 8
+      },
+      "final_receipt": {
+        "unknown": 8
+      }
+    },
+    "corrupt": {
+      "decision": {
+        "failed": 8
+      },
+      "retry": {
+        "ineligible": 8
+      },
+      "final_receipt": {
+        "failed": 8
+      }
+    },
+    "cancelled": {
+      "decision": {
+        "cancelled": 8
+      },
+      "retry": {
+        "ineligible": 8
+      },
+      "final_receipt": {
+        "cancelled": 8
+      }
+    },
+    "stale_before_retry": {
+      "decision": {
+        "observed_plateau": 8
+      },
+      "retry": {
+        "stale": 8
+      },
+      "final_receipt": {
+        "verified": 8
+      }
+    }
+  },
+  "benchmark": {
+    "elapsed_ms": 132.201,
+    "verify_read_count": 848,
+    "verify_p50_us": 62.678,
+    "verify_p95_us": 169.442,
+    "sqlite_version": "3.55.0"
+  }
+}

@@ -1,0 +1,1 @@
+proof/freshness cases=480, accepted=33; rank/budget/order cases=7776

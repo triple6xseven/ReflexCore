@@ -1,0 +1,16 @@
+{
+  "cases": 32,
+  "changed_records": 435,
+  "evidence_sequence_sha256": "373bf95398650cff906f48bd97dc81c4e208f7819b6292ba763bc557b15000ba",
+  "observation_sequence_sha256": "335ddc2bdc3716927c9a9b8a672d5aefd6503a66a780008b468d4ec0f6cef3ab",
+  "status": {
+    "Blocked": 12,
+    "Revoked": 12,
+    "Unknown": 12,
+    "Verified": 156
+  },
+  "witnessed": {
+    "file": 96,
+    "sqlite": 96
+  }
+}

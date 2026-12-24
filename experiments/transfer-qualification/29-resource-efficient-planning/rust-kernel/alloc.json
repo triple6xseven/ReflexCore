@@ -1,0 +1,58 @@
+{
+  "dot_scratch_bytes_design": {
+    "new_13": 104,
+    "new_22": 176,
+    "new_8": 64,
+    "old": 176
+  },
+  "five_channel_stress": {
+    "allocations": {
+      "calls_after": 0,
+      "calls_before": 0,
+      "requested_bytes_after": 0,
+      "requested_bytes_before": 0
+    },
+    "bit_mismatches": 0,
+    "cases": 256,
+    "channels": 5,
+    "feature_scalars": 33792,
+    "orders": 1536,
+    "picks_mismatches": 0,
+    "scalar_scores": 9216
+  },
+  "five_channels": {
+    "allocations": {
+      "calls_after": 0,
+      "calls_before": 0,
+      "requested_bytes_after": 0,
+      "requested_bytes_before": 0
+    },
+    "bit_mismatches": 0,
+    "cases": 512,
+    "channels": 5,
+    "feature_scalars": 67584,
+    "orders": 3072,
+    "picks_mismatches": 0,
+    "scalar_scores": 18432
+  },
+  "local_channels_sha256": "19d0b0af90b449e889d0f03918ab4310df33f66985f2e0c705c3100cb08ce8f6",
+  "panel_sha256": "73a9f2de1d1cedc7fa7e0472f5ff28951b89a68e0f92f0c13ae0f200c00181cc",
+  "python_multi_bit_mismatches": 0,
+  "python_multi_scores": 15360,
+  "scope": "hot validated six-order case with picks; same typed model lifetime; all N candidate channels share base in both arms; no I/O",
+  "two_channels": {
+    "allocations": {
+      "calls_after": 0,
+      "calls_before": 0,
+      "requested_bytes_after": 0,
+      "requested_bytes_before": 0
+    },
+    "bit_mismatches": 0,
+    "cases": 512,
+    "channels": 2,
+    "feature_scalars": 67584,
+    "orders": 3072,
+    "picks_mismatches": 0,
+    "scalar_scores": 9216
+  }
+}

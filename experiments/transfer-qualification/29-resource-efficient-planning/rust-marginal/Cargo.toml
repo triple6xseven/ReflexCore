@@ -1,0 +1,13 @@
+[package]
+name = "bounded-marginal"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Exact bounded marginalization for generated dependency fixtures"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "bench-marginal"
+path = "src/main.rs"

@@ -1,0 +1,722 @@
+{
+  "foreign_same_bytes|0|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|0|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|0|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|0|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|1|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "foreign_same_bytes|1|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|1|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|1|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|2|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "foreign_same_bytes|2|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "foreign_same_bytes|2|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|2|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "foreign_same_bytes|2|only_identity": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "foreign_same_bytes|2|only_receipt": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "foreign_same_bytes|2|pair": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "identity_known|0|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "identity_known|0|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "identity_known|0|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "identity_known|0|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "identity_known|1|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "identity_known|1|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "identity_known|1|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "identity_known|1|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "identity_known|2|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "identity_known|2|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "identity_known|2|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "identity_known|2|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "identity_known|2|only_identity": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "identity_known|2|only_receipt": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "identity_known|2|pair": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "pair_needed|0|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|0|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|0|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|0|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|1|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "pair_needed|1|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|1|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|1|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|2|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 32
+  },
+  "pair_needed|2|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 32
+  },
+  "pair_needed|2|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|2|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "pair_needed|2|only_identity": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "pair_needed|2|only_receipt": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "pair_needed|2|pair": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 32
+  },
+  "receipt_known|0|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_known|0|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_known|0|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_known|0|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_known|1|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "receipt_known|1|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "receipt_known|1|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_known|1|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "receipt_known|2|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "receipt_known|2|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "receipt_known|2|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_known|2|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "receipt_known|2|only_identity": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "receipt_known|2|only_receipt": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_known|2|pair": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 16
+  },
+  "receipt_stale|0|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|0|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|0|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|0|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|1|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "receipt_stale|1|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|1|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|1|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|2|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "receipt_stale|2|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "receipt_stale|2|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|2|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_stale|2|only_identity": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "receipt_stale|2|only_receipt": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "receipt_stale|2|pair": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "receipt_unknown|0|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|0|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|0|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|0|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|1|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "receipt_unknown|1|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|1|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|1|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|2|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "receipt_unknown|2|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "receipt_unknown|2|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|2|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "receipt_unknown|2|only_identity": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "receipt_unknown|2|only_receipt": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "receipt_unknown|2|pair": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 32
+  },
+  "replace_after_reads|0|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|0|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|0|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|0|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|1|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "replace_after_reads|1|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|1|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|1|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|2|corrected32": {
+    "cases": 16,
+    "changed": 16,
+    "verified": 0,
+    "work": 32
+  },
+  "replace_after_reads|2|lookahead2": {
+    "cases": 16,
+    "changed": 16,
+    "verified": 0,
+    "work": 32
+  },
+  "replace_after_reads|2|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|2|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 0
+  },
+  "replace_after_reads|2|only_identity": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "replace_after_reads|2|only_receipt": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 0,
+    "work": 16
+  },
+  "replace_after_reads|2|pair": {
+    "cases": 16,
+    "changed": 16,
+    "verified": 0,
+    "work": 32
+  },
+  "settled|0|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|0|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|0|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|0|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|1|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|1|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|1|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|1|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|2|corrected32": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|2|lookahead2": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|2|none": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|2|one_step": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|2|only_identity": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|2|only_receipt": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  },
+  "settled|2|pair": {
+    "cases": 16,
+    "changed": 0,
+    "verified": 16,
+    "work": 0
+  }
+}

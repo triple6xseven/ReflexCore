@@ -1,0 +1,235 @@
+{
+  "standalone_fixture": "capability_storage_witness.py",
+  "sha256": "6399d24582fc6582d38ecafae9089b5e24a9701d35567efd057fd71eee8a3edf",
+  "run": "python3 capability_storage_witness.py",
+  "log": "witness.log",
+  "result": {
+    "passed": 12,
+    "failed": 0,
+    "reported_cases": 14
+  },
+  "actual_evidence": [
+    {
+      "case": "adapter_swapped",
+      "new_counts": [
+        0,
+        0
+      ],
+      "original_counts": [
+        0,
+        0
+      ],
+      "result": {
+        "detail": "CapabilityMismatch",
+        "status": "Refused"
+      }
+    },
+    {
+      "case": "atomic_failure",
+      "counts": [
+        0,
+        0
+      ],
+      "fault": "after-output",
+      "result": {
+        "detail": "injected late error",
+        "status": "RolledBack"
+      }
+    },
+    {
+      "case": "atomic_failure",
+      "counts": [
+        0,
+        0
+      ],
+      "fault": "wrong-readback",
+      "result": {
+        "detail": "EffectReadbackMismatch",
+        "status": "Refused"
+      }
+    },
+    {
+      "case": "atomic_failure",
+      "counts": [
+        0,
+        0
+      ],
+      "fault": "after-receipt",
+      "result": {
+        "detail": "injected terminal error",
+        "status": "RolledBack"
+      }
+    },
+    {
+      "action": "generate_owned_copy",
+      "case": "transactional_action",
+      "counts": [
+        1,
+        1
+      ],
+      "declared_caps": [
+        "atomic_effect_receipt",
+        "read_source",
+        "verify_exact",
+        "write_owned_output"
+      ],
+      "result": {
+        "digest": "3dcfcd2a14fdb834e8989c55ed1599be77e422cca0593c4a668874551a41bba3",
+        "status": "Verified"
+      },
+      "same_resource": true
+    },
+    {
+      "admitted_dispatch": "Refused",
+      "case": "external_capability_mismatch",
+      "declared_caps": [
+        "read_source",
+        "verify_exact",
+        "write_owned_output"
+      ],
+      "forged_descriptor_valid": false,
+      "outside_contract_negative": {
+        "file_exists": true,
+        "file_hash": "3dcfcd2a14fdb834e8989c55ed1599be77e422cca0593c4a668874551a41bba3",
+        "receipt_rows": 0
+      },
+      "same_resource": false
+    },
+    {
+      "case": "committed_readback_negative",
+      "counts": [
+        1,
+        1
+      ],
+      "owner_replaced": true,
+      "same_bytes": true,
+      "verified": false
+    },
+    {
+      "case": "revocation_epoch",
+      "counts": [
+        1,
+        1
+      ],
+      "fresh_plan": {
+        "digest": "3dcfcd2a14fdb834e8989c55ed1599be77e422cca0593c4a668874551a41bba3",
+        "status": "Verified"
+      },
+      "old_plan_after_regrant": {
+        "detail": "GrantEpochChanged",
+        "status": "Refused"
+      },
+      "regranted_epoch": 3,
+      "revoked": {
+        "detail": "PermissionRevoked",
+        "status": "Refused"
+      },
+      "selected_epoch": 1
+    },
+    {
+      "altered_expected_effect": "Refused",
+      "altered_plan_scope": "Refused",
+      "case": "exact_scope_and_proposal",
+      "changed_scope": {
+        "detail": "PermissionRevoked",
+        "status": "Refused"
+      },
+      "counts": [
+        0,
+        0
+      ]
+    },
+    {
+      "atomic_action": "Refused",
+      "case": "read_only",
+      "counts": [
+        0,
+        0
+      ],
+      "direct_db_write": "SQLite OperationalError",
+      "inspection": {
+        "digest": "e2dcd5e16bd74f3ac145e6b9b5a37c12612890bb55b0dbffe0621b9f7c56c5a3",
+        "status": "Inspected"
+      }
+    },
+    {
+      "case": "same_capability_different_resource",
+      "new_counts": [
+        0,
+        0
+      ],
+      "original_counts": [
+        0,
+        0
+      ],
+      "result": {
+        "detail": "AdapterChanged",
+        "status": "Refused"
+      },
+      "same_capabilities": true,
+      "same_resource": false
+    },
+    {
+      "case": "source_content_changed",
+      "counts": [
+        0,
+        0
+      ],
+      "result": {
+        "detail": "SourceProofChanged",
+        "status": "Refused"
+      },
+      "same_digest": false,
+      "same_identity": true
+    },
+    {
+      "case": "same_bytes_source_substitution",
+      "counts": [
+        0,
+        0
+      ],
+      "result": {
+        "detail": "SourceProofChanged",
+        "status": "Refused"
+      },
+      "same_digest": true,
+      "same_identity": false
+    },
+    {
+      "case": "unqualified_same_sqlite_storage",
+      "counts": [
+        0,
+        0
+      ],
+      "declared_caps": [
+        "read_source",
+        "verify_exact",
+        "write_owned_output"
+      ],
+      "status": "Refused"
+    }
+  ],
+  "mechanism": {
+    "action": "generate_owned_copy, requires read_source + write_owned_output + verify_exact + atomic_effect_receipt",
+    "trusted_adapter_gate": "Concrete fixture registry plus descriptor capability/domain binding; SQLite effect/receipt same actual database file identity. Unqualified SQLite and read-only adapters do not advertise atomic write; external file + DB are distinct resource domains.",
+    "selection": "Exact descriptor key, authorized scope/grant epoch, source row incarnation and digest, expected derived digest.",
+    "dispatch": "Admit again, exact same descriptor resource and scope; inside BEGIN IMMEDIATE recheck grant and source proof, regenerate expected bytes. Insert artifact and exact token+byte readback-bound receipt in same transaction or rollback. Independently reopen committed readback for effect proof; historic evidence is not permission.",
+    "negative_external": "Outside admitted dispatch solely as controlled witness: actually publish generated file and insert receipt in SQLite txn, then roll back; file remains with expected bytes, receipt absent. Demonstrates inability to claim cross-resource atomic effect+receipt.",
+    "code_lines": {
+      "contract": 134,
+      "admit": 142,
+      "select": 153,
+      "verify_current": 173,
+      "dispatch": 190,
+      "external_negative": 245
+    }
+  },
+  "limits": [
+    "Synthetic trusted adapter registry/grant rows, not authentication or a production ACL. No claims against an adversary rewriting all local state.",
+    "SQLite atomicity holds only for effects wholly inside one SQLite resource. File counterexample external; legitimate external operations need separate explicitly weaker capability/uncertainty/reconciliation contract.",
+    "Synthetic row incarnation identity is not Windows filesystem identity. Read-only DB uses actual SQLite URI mode=ro; examples use generated local fixture files only.",
+    "Fault rollback in this test, not abrupt power-loss qualification or real Windows/model/UI execution. No new engineering performance claims.",
+    "Revocation before dispatch is checked in same write transaction. An already committed effect remains evidence, not ongoing authority; no claim that an in-flight authorized operation can be instantly revoked.",
+    "No production edits, Git, model, game or external service."
+  ]
+}

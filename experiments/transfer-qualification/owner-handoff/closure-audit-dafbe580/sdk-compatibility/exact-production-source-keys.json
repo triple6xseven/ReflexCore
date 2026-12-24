@@ -1,0 +1,8 @@
+{
+  "old_effect_only_key": "e1a5827894402c2c192b47a10deebcaf4287e7e5b0ed71afcb206bf788a3d77c",
+  "old_dispatch_mutation_effect_only_key": "e1a5827894402c2c192b47a10deebcaf4287e7e5b0ed71afcb206bf788a3d77c",
+  "candidate_exact_production_source_key": "6c8905751a6cf187c7f39fd1ccc997a25ddd01a52a68bdb7b6ee600f4aadf67b",
+  "candidate_dispatch_mutation_key": "f71de23ec7ca5b6c7b9a2e7e50ccb4658deb448c2faa73b089b9c47b0b2ebc0c",
+  "candidate_crlf_source_key": "6c8905751a6cf187c7f39fd1ccc997a25ddd01a52a68bdb7b6ee600f4aadf67b",
+  "method": "Offline Python reimplementation of the exact Rust length-prefix + normalized source SHA256 on untouched actual production source files; distinct from portable extracted Rust test key."
+}

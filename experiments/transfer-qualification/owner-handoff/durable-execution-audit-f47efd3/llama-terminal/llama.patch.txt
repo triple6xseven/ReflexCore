@@ -1,0 +1,144 @@
+--- a/src/neural_runtime/llama.rs
++++ b/src/neural_runtime/llama.rs
+@@ -51,6 +51,24 @@
+     }
+ }
+ 
++// The job has already reached confirmed terminal ownership evidence. Attempt
++// accounting and drain both readers, but do not replace a known stop or
++// resource/deadline error with a secondary accounting/readback failure.
++fn terminal_reply<T>(
++    status: Result<T>,
++    accounted: Result<()>,
++    output: Result<Vec<u8>>,
++    diagnostics: Result<u64>,
++) -> Result<(T, Vec<u8>, u64)> {
++    let status = crate::task_integrity::with_evidence(status, accounted, "CPU backend ledger")?;
++    let bytes = output?;
++    let diagnostic_bytes = diagnostics?;
++    if diagnostic_bytes > 65536 {
++        return Err("oversized backend diagnostics".into());
++    }
++    Ok((status, bytes, diagnostic_bytes))
++}
++
+ pub(crate) fn inspect(example: &str) -> Result<()> {
+     let phrase = match example {
+         "inspect" => "Is the original identical to the expected version?",
+@@ -202,23 +220,24 @@
+     let (status, minimum, job_accounting) =
+         super::owned::wait(&mut child, &job, deadline, &stop, initial, headroom)?;
+     let elapsed = admitted.elapsed().as_millis().div_ceil(1000);
+-    ledger.finish(
++    let accounted = ledger.finish(
+         reserved,
+         Units {
+             seconds: elapsed.try_into()?,
+             ..amount
+         },
+-    )?;
+-    let bytes = reader.join().map_err(|_| "reader interrupted")??;
+-    let diagnostic_bytes = diagnostics
+-        .join()
+-        .map_err(|_| "diagnostics interrupted")??;
+-    if diagnostic_bytes > 65536 {
+-        return Err("oversized backend diagnostics".into());
+-    }
++    );
++    let output =
++        (|| -> Result<Vec<u8>> { Ok(reader.join().map_err(|_| "reader interrupted")??) })();
++    let diagnostics = (|| -> Result<u64> {
++        Ok(diagnostics
++            .join()
++            .map_err(|_| "diagnostics interrupted")??)
++    })();
++    let (status, bytes, diagnostic_bytes) = terminal_reply(status, accounted, output, diagnostics)?;
+     let output_bytes = bytes.len();
+     let output_digest = format!("{:x}", Sha256::digest(&bytes));
+-    if !status?.success() {
++    if !status.success() {
+         return Err("backend_failed".into());
+     }
+     check(deadline, &stop)?;
+@@ -248,6 +267,81 @@
+     }
+ 
+     #[test]
++    fn confirmed_stop_reason_survives_secondary_readback_errors() {
++        use crate::task_integrity::Fault;
++        let typed = terminal_reply::<()>(
++            Err(Fault::Cancelled.into()),
++            Ok(()),
++            Err("reader interrupted".into()),
++            Ok(0),
++        )
++        .unwrap_err();
++        assert!(matches!(
++            typed.downcast_ref::<Fault>(),
++            Some(Fault::Cancelled)
++        ));
++        assert_eq!(
++            terminal_reply::<()>(
++                Err("lab_cancelled".into()),
++                Ok(()),
++                Ok(b"copy".to_vec()),
++                Ok(65537),
++            )
++            .unwrap_err()
++            .to_string(),
++            "lab_cancelled"
++        );
++        assert_eq!(
++            terminal_reply::<()>(
++                Err("deadline".into()),
++                Err("ledger unavailable".into()),
++                Err("reader interrupted".into()),
++                Err("diagnostics interrupted".into()),
++            )
++            .unwrap_err()
++            .to_string(),
++            "deadline"
++        );
++        assert_eq!(
++            terminal_reply::<()>(
++                Err("resource_floor".into()),
++                Ok(()),
++                Ok(b"inspect".to_vec()),
++                Err("diagnostics interrupted".into()),
++            )
++            .unwrap_err()
++            .to_string(),
++            "resource_floor"
++        );
++    }
++
++    #[test]
++    fn terminal_success_still_requires_accounting_and_bounded_readback() {
++        assert_eq!(
++            terminal_reply(Ok(()), Ok(()), Ok(b"copy".to_vec()), Ok(65536)).unwrap(),
++            ((), b"copy".to_vec(), 65536)
++        );
++        assert_eq!(
++            terminal_reply(Ok(()), Err("ledger unavailable".into()), Ok(vec![]), Ok(0))
++                .unwrap_err()
++                .to_string(),
++            "ledger unavailable"
++        );
++        assert_eq!(
++            terminal_reply(Ok(()), Ok(()), Err("reader interrupted".into()), Ok(0))
++                .unwrap_err()
++                .to_string(),
++            "reader interrupted"
++        );
++        assert_eq!(
++            terminal_reply(Ok(()), Ok(()), Ok(vec![]), Ok(65537))
++                .unwrap_err()
++                .to_string(),
++            "oversized backend diagnostics"
++        );
++    }
++
++    #[test]
+     fn identity_stop_and_deadline_precede_launch() {
+         let scope = std::env::temp_dir().join(crate::task_integrity::run_id());
+         std::fs::create_dir(&scope).unwrap();

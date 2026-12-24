@@ -1,0 +1,33 @@
+#![allow(dead_code, unused_variables)]
+use sha2::{Digest,Sha256};
+use std::io::{self,Write,Read};
+use std::sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}};
+use std::path::PathBuf;
+type Checked<T>=Result<T,&'static str>;
+const MISMATCH:&str="PNG readback did not match the decoded source.";
+const CANCEL:&str="Cancelled before publication.";
+fn active(stop:&AtomicBool)->Checked<()>{if stop.load(Ordering::Acquire){Err(CANCEL)}else{Ok(())}}
+static N:AtomicUsize=AtomicUsize::new(0);
+struct File {
+    inner:std::fs::File, path:PathBuf, stop:Arc<AtomicBool>,
+    count:usize, reads:usize, trip:usize, cap:usize, interrupt_first:bool,
+}
+impl File {
+    fn new(data:&[u8], trip:usize, cap:usize)->Self{
+        let path=std::env::temp_dir().join(format!("batch-readback-{}-{}",std::process::id(),N.fetch_add(1,Ordering::Relaxed)));
+        let mut out=std::fs::File::create_new(&path).unwrap();out.write_all(data).unwrap();drop(out);
+        Self{inner:std::fs::File::open(&path).unwrap(),path,stop:Arc::new(AtomicBool::new(trip==0)),count:0,reads:0,trip,cap,interrupt_first:false}
+    }
+}
+impl Drop for File{fn drop(&mut self){std::fs::remove_file(&self.path).unwrap();}}
+impl Read for File{
+ fn read(&mut self, buf:&mut[u8])->io::Result<usize>{
+    self.reads+=1;
+    if self.reads==self.trip{self.stop.store(true,Ordering::Release);}
+    if self.reads==1 && self.interrupt_first{return Err(io::Error::from(io::ErrorKind::Interrupted));}
+    let n=buf.len().min(self.cap);
+    let read=self.inner.read(&mut buf[..n])?;
+    self.count+=read;
+    Ok(read)
+ }
+}

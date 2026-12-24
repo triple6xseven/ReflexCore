@@ -1,0 +1,45 @@
+--- a/tools/ReflexCore-ModelPanel.cs
++++ b/tools/ReflexCore-ModelPanel.cs
+@@ -249,6 +249,27 @@
+             busy=false;
+             Call("StopAll",false);
+         }
++        const int ToolResponseChars=65536;
++        // Drain both redirected pipes even after detecting an oversized reply.
++        // This keeps the child able to finish, without retaining its logs.
++        static async Task<string> ReadToolOutputAsync(TextReader reader)
++        {
++            var buffer=new char[1024];
++            var text=new StringBuilder();
++            int count;
++            while((count=await reader.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0){
++                if(text!=null){
++                    if(count>ToolResponseChars-text.Length)text=null;
++                    else text.Append(buffer,0,count);
++                }
++            }
++            return text==null?null:text.ToString();
++        }
++        static async Task DrainToolErrorsAsync(TextReader reader)
++        {
++            var buffer=new char[1024];
++            while((await reader.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))!=0){}
++        }
+         void Call(string action,bool requiresModel)
+         {
+             if(busy)return;
+@@ -270,12 +291,12 @@
+                             if(myOperation!=operation)return;
+                             if(!p.Start())throw new Exception("Tool start failed");
+                         }
+-                        var outTask=p.StandardOutput.ReadToEndAsync();var errTask=p.StandardError.ReadToEndAsync();
++                        var outTask=ReadToolOutputAsync(p.StandardOutput);var errTask=DrainToolErrorsAsync(p.StandardError);
+                         if(!p.WaitForExit(action=="Load"?270000:110000)){
+                             try{p.Kill();}catch{}throw new Exception("Timeout");
+                         }
+                         response=outTask.GetAwaiter().GetResult();errTask.GetAwaiter().GetResult();
+-                        if(response.Length>65536)throw new Exception("Local tool response exceeded size limit");
++                        if(response==null)throw new Exception("Local tool response exceeded size limit");
+                         // Failed fixed-model tasks still provide a sanitized result record.
+                         if(p.ExitCode!=0 && action!="Benchmark" && action!="Stop" && action!="StopAll")throw new Exception("Local manager returned error code "+p.ExitCode);
+                     }

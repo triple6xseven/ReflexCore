@@ -1,0 +1,63 @@
+--- a/src/privacy.rs
++++ b/src/privacy.rs
+@@ -31,11 +31,16 @@
+             redact_field(element, "automation_id");
+         }
+     }
+-    // COM error descriptions normally contain HRESULTs only. Suppress them if
+-    // a provider returns what looks like a path or an email address.
+-    if let Some(Value::String(message)) = value.get_mut("error") {
+-        if message.contains('@') || message.contains("\\Users\\") || message.contains("/Users/") {
+-            *message = "[private error text]".to_owned();
++    // Provider errors can contain arbitrary control values, not just paths and
++    // addresses. Retain only exact, non-interpolated local diagnostics.
++    if let Some(error) = value.get_mut("error") {
++        if !matches!(error.as_str(),
++            Some("[private error text]" | "Missing action" | "Missing value" | "Unsupported action"
++                | "Target element is disabled or its state is unavailable"
++                | "Refusing to set a password element via CLI" | "Target value is read-only"))
++            && !error.is_null()
++        {
++            *error = Value::String("[private error text]".to_owned());
+         }
+     }
+ }
+@@ -110,4 +115,37 @@
+         assert_eq!(report["changed"][0]["before"]["title"], MASK);
+         assert_eq!(report["changed"][0]["after"]["title"], MASK);
+     }
++
++    #[test]
++    fn provider_error_text_is_not_a_public_diagnostic() {
++        for detail in [
++            json!("Fixture document title"),
++            json!("Target value is read-only: Fixture document title"),
++            json!("C:\\Work\\Fixture document title"),
++            json!({"message": "Fixture document title"}),
++        ] {
++            let mut report = json!({"status":"action_error", "verification":"not_applicable",
++                "error":detail});
++            sanitize_uia_report(&mut report);
++            assert_eq!(report["error"], "[private error text]");
++            assert_eq!(report["status"], "action_error");
++            assert_eq!(report["verification"], "not_applicable");
++            let once = report.clone();
++            sanitize_uia_report(&mut report);
++            assert_eq!(report, once);
++        }
++    }
++
++    #[test]
++    fn local_diagnostics_and_absent_errors_keep_their_shape() {
++        for original in [
++            json!({"error":"Target value is read-only"}),
++            json!({"error":null}),
++            json!({}),
++        ] {
++            let mut report = original.clone();
++            sanitize_uia_report(&mut report);
++            assert_eq!(report, original);
++        }
++    }
+ }
+\ No newline at end of file

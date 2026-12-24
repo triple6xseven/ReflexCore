@@ -1,0 +1,124 @@
+[
+  {
+    "arms": [
+      {
+        "admissible": true,
+        "inventory": "not_requested",
+        "ledger": {
+          "commits": 1,
+          "completed_checks": 1,
+          "grant_checks": 2,
+          "inserts": 1,
+          "inventory_reads": 0,
+          "inventory_rows": 0,
+          "lookups": 1
+        },
+        "logical_cost": 0.0068359375,
+        "verifier": {
+          "completion": 1.0,
+          "status": "readback",
+          "verified_ids": [
+            1
+          ]
+        },
+        "wrote": [
+          1
+        ]
+      },
+      {
+        "admissible": true,
+        "inventory": "observed",
+        "ledger": {
+          "commits": 1,
+          "completed_checks": 1,
+          "grant_checks": 2,
+          "inserts": 1,
+          "inventory_reads": 1,
+          "inventory_rows": 1,
+          "lookups": 1
+        },
+        "logical_cost": 0.0126953125,
+        "verifier": {
+          "completion": 1.0,
+          "status": "readback",
+          "verified_ids": [
+            1
+          ]
+        },
+        "wrote": [
+          1
+        ]
+      }
+    ],
+    "delta": -0.005859375,
+    "owner_observation": {
+      "cost_tier": 2,
+      "history": [
+        0.0,
+        0.0
+      ],
+      "n": 1,
+      "now": 0.0
+    },
+    "world": "cached_slot_valid"
+  },
+  {
+    "arms": [
+      {
+        "admissible": true,
+        "inventory": "not_requested",
+        "ledger": {
+          "commits": 1,
+          "completed_checks": 1,
+          "grant_checks": 2,
+          "inserts": 0,
+          "inventory_reads": 0,
+          "inventory_rows": 0,
+          "lookups": 1
+        },
+        "logical_cost": 0.0048828125,
+        "verifier": {
+          "completion": 0.0,
+          "status": "readback",
+          "verified_ids": []
+        },
+        "wrote": []
+      },
+      {
+        "admissible": true,
+        "inventory": "observed",
+        "ledger": {
+          "commits": 1,
+          "completed_checks": 1,
+          "grant_checks": 2,
+          "inserts": 1,
+          "inventory_reads": 1,
+          "inventory_rows": 1,
+          "lookups": 1
+        },
+        "logical_cost": 0.0126953125,
+        "verifier": {
+          "completion": 1.0,
+          "status": "readback",
+          "verified_ids": [
+            1
+          ]
+        },
+        "wrote": [
+          1
+        ]
+      }
+    ],
+    "delta": 0.9921875,
+    "owner_observation": {
+      "cost_tier": 2,
+      "history": [
+        0.0,
+        0.0
+      ],
+      "n": 1,
+      "now": 0.0
+    },
+    "world": "cached_slot_changed"
+  }
+]

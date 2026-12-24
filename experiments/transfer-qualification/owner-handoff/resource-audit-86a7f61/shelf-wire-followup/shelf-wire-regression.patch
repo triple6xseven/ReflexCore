@@ -1,0 +1,44 @@
+--- a/tasks/Test-ShelfInventory.py
++++ b/tasks/Test-ShelfInventory.py
+@@ -190,7 +190,9 @@
+     media = runpy.run_path(str(Path(__file__).with_name("Test-BrowserMediaRecovery.py")))
+     jpeg = media["jpeg_sample"]()
+     files = [("RGB.jpg", jpeg), ("cut.jpeg", jpeg[:72]), ("wrong.webp", jpeg),
+-             ("trailing.png", media["png"]((10, 20, 30)) + b"trailing"), ("sample.txt", b"no")]
++             ("trailing.png", media["png"]((10, 20, 30)) + b"trailing"), ("sample.txt", b"no"),
++             ("wire-4x3.png", media["png"]((10, 20, 30), 640, 480)),
++             ("wire-16x9.png", media["png"]((10, 20, 30), 640, 360))]
+     for name, data in files:
+         workspace.write(workspace.source / name, data)
+     secret = secrets.token_hex(32)
+@@ -208,7 +210,20 @@
+     original, webp_cost = check_image(workspace, exe, webp_key, webp, 256, 128)
+     require(hashlib.sha256(original).hexdigest() == workspace.report["checks"]["png_preview"]["pixel_digest"],
+             "The same image decoded differently from verified Batch PNG and WebP")
+-    cases = [select(name) for name, _ in files[1:]]
++    wire_previews = {}
++    for filename, source_height, expected in (("wire-4x3.png", 480, (201, 151)),
++                                              ("wire-16x9.png", 360, (224, 126))):
++        preview, costs = invoke(workspace, exe, dict(action="thumbnail", **select(filename)))
++        require(preview["status"] == "preview"
++                and (preview["source_width"], preview["source_height"]) == (640, source_height)
++                and (preview["width"], preview["height"]) == expected
++                and preview["expires_utc_ms"] == items[filename]["expires_utc_ms"],
++                "Preview fit or reply-budget boundary changed")
++        pixels = base64.b64decode(preview["pbgra"], validate=True)
++        require(pixels == bytes((30, 20, 10, 255)) * (expected[0] * expected[1]),
++                "Wire-bound preview changed pixel values")
++        wire_previews[filename] = costs
++    cases = [select(name) for name, _ in files[1:5]]
+     cases += [dict(webp_key, owner=secret), dict(webp_key, revision=1), dict(webp_key, item=items["RGB.jpg"]["id"])]
+     for case in cases:
+         denied, _ = invoke(workspace, exe, dict(action="thumbnail", **case))
+@@ -216,7 +231,7 @@
+     require(before == (fixture.source_witness(workspace.source), fixture.source_witness(workspace.profile)),
+             "Preview changed source or inventory")
+     workspace.report["checks"]["local_previews"] = dict(webp=webp_cost, jpeg=jpeg_cost, preserved=True,
+-                                                        refused=len(cases), max_response_bytes=160 * 1024)
++                                                        refused=len(cases), wire_previews=wire_previews, max_response_bytes=160 * 1024)
+ 
+ 
+ def check_batch_input(workspace, exe):

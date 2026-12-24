@@ -1,0 +1,232 @@
+{
+  "actual_shapes": [
+    {
+      "after": [
+        191,
+        160
+      ],
+      "base_accepted": true,
+      "before": [
+        191,
+        160
+      ],
+      "source": [
+        191,
+        160
+      ],
+      "wire_with_newline": 163236
+    },
+    {
+      "after": [
+        191,
+        159
+      ],
+      "base_accepted": false,
+      "before": [
+        192,
+        160
+      ],
+      "source": [
+        192,
+        160
+      ],
+      "wire_with_newline": 162216
+    },
+    {
+      "after": [
+        224,
+        136
+      ],
+      "base_accepted": true,
+      "before": [
+        224,
+        136
+      ],
+      "source": [
+        224,
+        136
+      ],
+      "wire_with_newline": 162724
+    },
+    {
+      "after": [
+        223,
+        136
+      ],
+      "base_accepted": false,
+      "before": [
+        224,
+        137
+      ],
+      "source": [
+        224,
+        137
+      ],
+      "wire_with_newline": 162000
+    },
+    {
+      "after": [
+        206,
+        147
+      ],
+      "base_accepted": true,
+      "before": [
+        207,
+        148
+      ],
+      "source": [
+        207,
+        148
+      ],
+      "wire_with_newline": 161752
+    },
+    {
+      "after": [
+        192,
+        159
+      ],
+      "base_accepted": true,
+      "before": [
+        192,
+        159
+      ],
+      "source": [
+        192,
+        159
+      ],
+      "wire_with_newline": 163064
+    },
+    {
+      "after": [
+        156,
+        160
+      ],
+      "base_accepted": true,
+      "before": [
+        156,
+        160
+      ],
+      "source": [
+        173,
+        177
+      ],
+      "wire_with_newline": 133368
+    },
+    {
+      "after": [
+        114,
+        160
+      ],
+      "base_accepted": true,
+      "before": [
+        114,
+        160
+      ],
+      "source": [
+        160,
+        224
+      ],
+      "wire_with_newline": 97528
+    },
+    {
+      "after": [
+        224,
+        1
+      ],
+      "base_accepted": true,
+      "before": [
+        224,
+        1
+      ],
+      "source": [
+        8192,
+        1
+      ],
+      "wire_with_newline": 1441
+    },
+    {
+      "after": [
+        1,
+        160
+      ],
+      "base_accepted": true,
+      "before": [
+        1,
+        160
+      ],
+      "source": [
+        1,
+        8192
+      ],
+      "wire_with_newline": 1101
+    },
+    {
+      "after": [
+        1,
+        1
+      ],
+      "base_accepted": true,
+      "before": [
+        1,
+        1
+      ],
+      "source": [
+        1,
+        1
+      ],
+      "wire_with_newline": 248
+    },
+    {
+      "after": [
+        217,
+        140
+      ],
+      "base_accepted": false,
+      "before": [
+        224,
+        144
+      ],
+      "source": [
+        997,
+        643
+      ],
+      "wire_with_newline": 162276
+    },
+    {
+      "after": [
+        169,
+        160
+      ],
+      "base_accepted": true,
+      "before": [
+        169,
+        160
+      ],
+      "source": [
+        513,
+        487
+      ],
+      "wire_with_newline": 144464
+    },
+    {
+      "after": [
+        224,
+        126
+      ],
+      "base_accepted": true,
+      "before": [
+        224,
+        126
+      ],
+      "source": [
+        640,
+        360
+      ],
+      "wire_with_newline": 150776
+    }
+  ],
+  "changed_shapes": 4,
+  "invalid_dimensions_refused": 6,
+  "metadata_checks": 42,
+  "stamp_and_current_checks": 28
+}

@@ -1,0 +1,86 @@
+--- a/src/agent/runtime.rs
++++ b/src/agent/runtime.rs
+@@ -57,6 +57,24 @@
+     Ok(())
+ }
+ 
++// The Flow has already completed. Cancellation or an unavailable assertion
++// at this boundary cannot establish the final effect.
++fn verify_postcondition(observed: Result<bool>) -> Result<()> {
++    match observed {
++        Ok(true) => Ok(()),
++        Ok(false) => Err(Fault::VerificationFailed.into()),
++        Err(error)
++            if matches!(
++                error.downcast_ref::<Fault>(),
++                Some(Fault::Cancelled | Fault::CancelledUnknown)
++            ) =>
++        {
++            Err(Fault::CancelledUnknown.into())
++        }
++        Err(_) => Err(Fault::EffectUnknown.into()),
++    }
++}
++
+ pub(super) fn execute(
+     goal: &Goal,
+     planned: &[usize],
+@@ -121,18 +139,8 @@
+                 }
+                 target.run_flow(input)?;
+                 task_integrity::check_cancel().map_err(|_| Fault::CancelledUnknown)?;
+-                let verify = |state: &str| -> Result<()> {
+-                    match target.observe(&guard.states[state]) {
+-                        Ok(true) => Ok(()),
+-                        Ok(false) => Err(Fault::VerificationFailed.into()),
+-                        Err(error)
+-                            if matches!(error.downcast_ref::<Fault>(), Some(Fault::Cancelled)) =>
+-                        {
+-                            Err(Fault::CancelledUnknown.into())
+-                        }
+-                        Err(_) => Err(Fault::EffectUnknown.into()),
+-                    }
+-                };
++                let verify =
++                    |state: &str| verify_postcondition(target.observe(&guard.states[state]));
+                 verify(&skill.to)?;
+                 if step + 1 == total {
+                     verify(&goal.goal_state)?;
+@@ -171,6 +179,37 @@
+ mod tests {
+     use super::*;
+     #[test]
++    fn postcondition_worker_cancellation_keeps_cancelled_unknown_effect() {
++        for cancelled in [Fault::Cancelled, Fault::CancelledUnknown] {
++            let result = verify_postcondition(Err(cancelled.into()));
++            let fault = task_integrity::fault_of(&result).unwrap();
++            assert!(
++                matches!(fault, Fault::CancelledUnknown),
++                "postcondition fault = {fault:?}"
++            );
++            assert_eq!(fault.outcome(), "cancelled");
++            assert_eq!(fault.code(), "cancelled_effect_unknown");
++        }
++        assert!(verify_postcondition(Ok(true)).is_ok());
++        assert!(matches!(
++            task_integrity::fault_of(&verify_postcondition(Ok(false))),
++            Some(Fault::VerificationFailed)
++        ));
++        for unavailable in [
++            Fault::FocusLost,
++            Fault::Infrastructure,
++            Fault::PreconditionFailed,
++            Fault::EffectUnknown,
++        ] {
++            let result = verify_postcondition(Err(unavailable.into()));
++            assert!(matches!(
++                task_integrity::fault_of(&result),
++                Some(Fault::EffectUnknown)
++            ));
++        }
++    }
++
++    #[test]
+     fn event_publication_preserves_the_first_complete_record() -> Result<()> {
+         let event = Event {
+             schema: "reflexcore.agent.event.v1",

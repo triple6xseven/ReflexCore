@@ -1,0 +1,35 @@
+{
+  "cases": 184,
+  "counts": {
+    "full": {
+      "fact_queries": 136,
+      "fact_rows": 104112,
+      "queries": 360,
+      "rows": 104312
+    },
+    "targeted": {
+      "fact_queries": 136,
+      "fact_rows": 712,
+      "queries": 360,
+      "rows": 912
+    }
+  },
+  "facts": {
+    "absent": 24,
+    "ambiguous_alias": 16,
+    "incomplete_scope": 24,
+    "null": 8,
+    "observed": 48,
+    "observed_inventory_count": 8,
+    "read_denied": 8,
+    "scope_unavailable": 8,
+    "stale_row": 8,
+    "stale_scope": 8,
+    "unauthorized": 8,
+    "wrong_type": 16
+  },
+  "route_count": {
+    "inventory_fallback": 8,
+    "targeted": 176
+  }
+}

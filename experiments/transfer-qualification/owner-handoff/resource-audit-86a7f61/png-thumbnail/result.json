@@ -1,0 +1,371 @@
+{
+  "bad_bounds_refusals": 5,
+  "independent_rgba_oracle": 16,
+  "late_animation_refusals": 3,
+  "malformed_refusals": 6,
+  "preview_parity": 68,
+  "subject_parity": 28,
+  "witness_refusals": 8,
+  "workloads": {
+    "gray_alpha_1080p": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 3986531.0,
+          "p95": 3986531.0
+        },
+        "allocations": {
+          "p50": 29.0,
+          "p95": 29.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 3552949.0,
+          "p95": 3552949.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 13.689168,
+          "p95": 15.672181
+        },
+        "wall_ms": {
+          "p50": 13.688343,
+          "p95": 15.670653
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 16413539.0,
+          "p95": 16413539.0
+        },
+        "allocations": {
+          "p50": 28.0,
+          "p95": 28.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 11438141.0,
+          "p95": 11438141.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 16.654441,
+          "p95": 19.249642
+        },
+        "wall_ms": {
+          "p50": 16.653209,
+          "p95": 19.247925
+        }
+      },
+      "bounds": [
+        224,
+        160
+      ],
+      "compressed_bytes": 3143738,
+      "rounds": 15
+    },
+    "gray_uhd": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 9140051.0,
+          "p95": 9140051.0
+        },
+        "allocations": {
+          "p50": 29.0,
+          "p95": 29.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 8706469.0,
+          "p95": 8706469.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 9.027756,
+          "p95": 9.760989
+        },
+        "wall_ms": {
+          "p50": 9.035728,
+          "p95": 9.759483
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 42303059.0,
+          "p95": 42303059.0
+        },
+        "allocations": {
+          "p50": 28.0,
+          "p95": 28.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 33180461.0,
+          "p95": 33180461.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 20.150065,
+          "p95": 24.873209
+        },
+        "wall_ms": {
+          "p50": 20.148533,
+          "p95": 24.871542
+        }
+      },
+      "bounds": [
+        224,
+        160
+      ],
+      "compressed_bytes": 8297258,
+      "rounds": 15
+    },
+    "interlace_control": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 6492801.0,
+          "p95": 6492801.0
+        },
+        "allocations": {
+          "p50": 35.0,
+          "p95": 35.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 5860355.0,
+          "p95": 5860355.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 12.030724,
+          "p95": 14.151477
+        },
+        "wall_ms": {
+          "p50": 12.029618000000001,
+          "p95": 14.150329999999999
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 6492801.0,
+          "p95": 6492801.0
+        },
+        "allocations": {
+          "p50": 35.0,
+          "p95": 35.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 5860355.0,
+          "p95": 5860355.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 12.111375,
+          "p95": 24.6724
+        },
+        "wall_ms": {
+          "p50": 12.110918999999999,
+          "p95": 24.670893
+        }
+      },
+      "bounds": [
+        224,
+        160
+      ],
+      "compressed_bytes": 2428712,
+      "rounds": 15
+    },
+    "rgb_uhd": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 25393732.0,
+          "p95": 25393732.0
+        },
+        "allocations": {
+          "p50": 29.0,
+          "p95": 29.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 25205910.0,
+          "p95": 25205910.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 23.320594,
+          "p95": 27.490003
+        },
+        "wall_ms": {
+          "p50": 23.319876,
+          "p95": 27.488471
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 50260804.0,
+          "p95": 50260804.0
+        },
+        "allocations": {
+          "p50": 27.0,
+          "p95": 27.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 50052246.0,
+          "p95": 50052246.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 26.224485,
+          "p95": 59.133524
+        },
+        "wall_ms": {
+          "p50": 26.223091,
+          "p95": 65.774419
+        }
+      },
+      "bounds": [
+        96,
+        64
+      ],
+      "compressed_bytes": 24887323,
+      "rounds": 15
+    },
+    "rgba_uhd": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 33791111.0,
+          "p95": 33791111.0
+        },
+        "allocations": {
+          "p50": 29.0,
+          "p95": 29.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 33357529.0,
+          "p95": 33357529.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 95.876032,
+          "p95": 193.755425
+        },
+        "wall_ms": {
+          "p50": 95.96547199999999,
+          "p95": 201.996723
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 66942599.0,
+          "p95": 66942599.0
+        },
+        "allocations": {
+          "p50": 27.0,
+          "p95": 27.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 66396121.0,
+          "p95": 66396121.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 95.871906,
+          "p95": 107.57965
+        },
+        "wall_ms": {
+          "p50": 95.90248799999999,
+          "p95": 107.681153
+        }
+      },
+      "bounds": [
+        224,
+        160
+      ],
+      "compressed_bytes": 32936798,
+      "rounds": 15
+    },
+    "small_rgba_control": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 554040.0,
+          "p95": 554040.0
+        },
+        "allocations": {
+          "p50": 27.0,
+          "p95": 27.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 265610.0,
+          "p95": 265610.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 0.438304,
+          "p95": 0.473426
+        },
+        "wall_ms": {
+          "p50": 0.438251,
+          "p95": 0.473223
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 554040.0,
+          "p95": 554040.0
+        },
+        "allocations": {
+          "p50": 27.0,
+          "p95": 27.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 265610.0,
+          "p95": 265610.0
+        },
+        "stamp_captures": {
+          "p50": 2.0,
+          "p95": 2.0
+        },
+        "thread_cpu_ms": {
+          "p50": 0.427518,
+          "p95": 0.473025
+        },
+        "wall_ms": {
+          "p50": 0.42733499999999996,
+          "p95": 0.472793
+        }
+      },
+      "bounds": [
+        224,
+        160
+      ],
+      "compressed_bytes": 61199,
+      "rounds": 15
+    }
+  }
+}
