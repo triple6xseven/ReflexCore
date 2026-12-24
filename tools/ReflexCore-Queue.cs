@@ -186,13 +186,34 @@ namespace ReflexCore.Bridge
         public string verification { get; set; }
         public string reason { get; set; }
     }
+    public sealed class McpSubmission
+    {
+        public string TaskId { get; private set; }
+        public bool Replayed { get; private set; }
+        internal McpSubmission(string taskId,bool replayed){TaskId=taskId;Replayed=replayed;}
+    }
     public sealed class QueueStore
     {
         readonly string bridge, history, requests, tasks;
-        readonly Dictionary<string,string> terminalKinds=new Dictionary<string,string>(StringComparer.Ordinal);
-        readonly Dictionary<string,TaskReceipt> terminalReceipts=new Dictionary<string,TaskReceipt>(StringComparer.Ordinal);
+        // Only a winning, synchronous typed MCP callback may publish its
+        // reserved task ID, once. Replay never receives an active reservation.
+        readonly Dictionary<string,int> activeMcpSubmissions=new Dictionary<string,int>(StringComparer.Ordinal);
+        sealed class RetainedRecord
+        {
+            internal string Path, Kind, Mode;
+            internal long Length;
+            internal DateTime Modified;
+            internal TaskReceipt Receipt;
+        }
+        // Terminal manifests are normally immutable. Invalidate the UI cache
+        // when their pathname or metadata changes, rather than pinning a result
+        // to an ID forever. Exact lookup always reads the bounded manifest anew.
+        readonly Dictionary<string,RetainedRecord> terminalRecords=new Dictionary<string,RetainedRecord>(StringComparer.Ordinal);
         static readonly Regex IdPattern=new Regex(@"\A[0-9]{17}-[0-9a-f]{32}\z");
         const int HistoryLimit=100;
+        // Claims (including abandoned stages) are intentionally independent of
+        // queue history: deleting a receipt must not make its key reusable.
+        const int McpSubmissionLimit=4096;
         public QueueStore(string project)
         {
             bridge=Path.Combine(project,"data","bridge");
@@ -202,9 +223,155 @@ namespace ReflexCore.Bridge
         }
         public static bool ValidId(string id){return id!=null && IdPattern.IsMatch(id);}
         string HandoffInput(string id) { return Path.Combine(Path.GetDirectoryName(bridge),"private","handoff",id+".json"); }
-        public string SubmitComposition(CompositionInput input){
+        public string SubmitComposition(CompositionInput input){return SubmitComposition(input,null);}
+        internal string SubmitComposition(CompositionInput input,string reservedId){
             if(input==null || !input.Valid())throw new ArgumentException("Invalid composition request");
-            return Submit("compose-text",false,new JavaScriptSerializer().Serialize(input));
+            return Submit("compose-text",false,new JavaScriptSerializer().Serialize(input),null,reservedId);
+        }
+
+        static bool CanonicalRequestId(string text)
+        {
+            Guid value;
+            return Guid.TryParseExact(text,"N",out value) && value!=Guid.Empty && value.ToString("N")==text;
+        }
+        static bool RequestFingerprint(string text)
+        {
+            return text!=null && Regex.IsMatch(text,@"\A[0-9a-f]{64}\z");
+        }
+        static string NewTaskId()
+        {
+            return DateTime.UtcNow.ToString("yyyyMMddHHmmssfff",System.Globalization.CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N");
+        }
+        static bool AttributesIfPresent(string path,out FileAttributes attributes)
+        {
+            try{attributes=File.GetAttributes(path);return true;}
+            catch(FileNotFoundException){attributes=0;return false;}
+            catch(DirectoryNotFoundException){attributes=0;return false;}
+        }
+        // Check the whole directory chain, not just its leaf: a private
+        // directory underneath an existing junction is not an owned ledger.
+        static bool PlainDirectory(string directory,bool create)
+        {
+            string full=Path.GetFullPath(directory),current=Path.GetPathRoot(full);
+            FileAttributes attributes;
+            if(!AttributesIfPresent(current,out attributes) ||
+                (attributes&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)
+                throw new IOException("Invalid queue directory root.");
+            foreach(string part in full.Substring(current.Length).Split(new[]{Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar},StringSplitOptions.RemoveEmptyEntries)){
+                current=Path.Combine(current,part);
+                if(!AttributesIfPresent(current,out attributes)){
+                    if(!create)return false;
+                    Directory.CreateDirectory(current);
+                    attributes=File.GetAttributes(current);
+                }
+                if((attributes&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)
+                    throw new IOException("Linked or invalid queue directory.");
+            }
+            return true;
+        }
+        static bool PlainFileIfPresent(string path)
+        {
+            FileAttributes attributes;
+            if(!AttributesIfPresent(path,out attributes))return false;
+            if((attributes&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)
+                throw new IOException("Linked or invalid MCP reservation.");
+            return true;
+        }
+        static FileStream LockMcpSubmissions(string ledger)
+        {
+            string path=Path.Combine(ledger,"ledger.lock");
+            // A stable file lock serializes even processes in different
+            // desktop sessions. Release it before invoking the typed callback.
+            var wait=System.Diagnostics.Stopwatch.StartNew();
+            for(;;){
+                if(!PlainDirectory(ledger,false))throw new IOException("MCP reservation ledger is missing.");
+                PlainFileIfPresent(path);
+                FileStream file;
+                try{file=new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+                catch(IOException){
+                    if(wait.ElapsedMilliseconds>=1000)throw new IOException("MCP reservation ledger is busy.");
+                    Thread.Sleep(20);continue;
+                }
+                try{
+                    if(!PlainDirectory(ledger,false) || !PlainFileIfPresent(path) || file.Length!=0)
+                        throw new IOException("Invalid MCP reservation lock.");
+                    return file;
+                }catch{file.Dispose();throw;}
+            }
+        }
+        static McpSubmission ReadMcpSubmission(string path,string requestId,string fingerprint)
+        {
+            string[] fields=ReadUtf8(path,256).Split(' ');
+            if(fields.Length!=4 || fields[0]!="RCMCP1" || fields[1]!=requestId ||
+                !RequestFingerprint(fields[2]) || !ValidId(fields[3]))
+                throw new IOException("MCP reservation is incomplete or invalid; review the local queue.");
+            if(fields[2]!=fingerprint)throw new ArgumentException("Request ID was already used for a different request.");
+            return new McpSubmission(fields[3],true);
+        }
+        void RequireUnusedMcpTaskId(string id)
+        {
+            foreach(string dir in new[]{Path.Combine(bridge,"pending"),Path.Combine(bridge,"running"),
+                history,Path.Combine(history,"recovery"),requests,Path.GetDirectoryName(HandoffInput(id)),
+                Path.GetDirectoryName(ResultLink(id))}){
+                if(PlainDirectory(dir,false) && Directory.EnumerateFileSystemEntries(dir,id+".*").Any())
+                    throw new IOException("Reserved MCP task ID conflicts with existing queue data.");
+            }
+        }
+        public McpSubmission SubmitMcpOnce(string requestId,string requestFingerprint,Func<string,string> submit)
+        {
+            if(!CanonicalRequestId(requestId) || !RequestFingerprint(requestFingerprint) || submit==null)
+                throw new ArgumentException("Invalid MCP request reservation.");
+            string data=Path.GetDirectoryName(bridge);
+            if(!PlainDirectory(Path.GetDirectoryName(data),false))
+                throw new IOException("MCP queue installation is missing.");
+            string ledger=Path.Combine(data,"private","mcp-submissions");
+            PlainDirectory(ledger,true);
+            string claim=Path.Combine(ledger,requestId+".claim"),stage=Path.Combine(ledger,requestId+".stage");
+            string id;
+            using(LockMcpSubmissions(ledger)){
+                if(PlainFileIfPresent(claim))return ReadMcpSubmission(claim,requestId,requestFingerprint);
+                // An interrupted publication is never reopened for writing.
+                // Return its complete identity, or require local review if partial.
+                if(PlainFileIfPresent(stage))return ReadMcpSubmission(stage,requestId,requestFingerprint);
+                if(Directory.EnumerateFileSystemEntries(ledger).Where(path=>
+                    !String.Equals(Path.GetFileName(path),"ledger.lock",StringComparison.OrdinalIgnoreCase))
+                    .Take(McpSubmissionLimit).Count()==McpSubmissionLimit)
+                    throw new IOException("MCP reservation ledger is full; existing requests remain recoverable.");
+                id=NewTaskId();
+                RequireUnusedMcpTaskId(id);
+                using(var file=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                    byte[] bytes=Encoding.ASCII.GetBytes("RCMCP1 "+requestId+" "+requestFingerprint+" "+id);
+                    file.Write(bytes,0,bytes.Length);
+                    file.Flush(true);
+                }
+                if(!PlainDirectory(ledger,false) || !PlainFileIfPresent(stage))
+                    throw new IOException("MCP reservation location changed.");
+                File.Move(stage,claim);
+            }
+            // The immutable claim is durable before dispatch. A crash or
+            // exception after publication leaves an unknown/known task ID,
+            // never an invitation to dispatch again.
+            lock(activeMcpSubmissions)activeMcpSubmissions.Add(id,Thread.CurrentThread.ManagedThreadId);
+            try{
+                string published=submit(id);
+                lock(activeMcpSubmissions){
+                    if(published!=id || activeMcpSubmissions.ContainsKey(id))
+                        throw new InvalidOperationException("MCP reservation was not published through its typed queue callback.");
+                }
+                return new McpSubmission(id,false);
+            }finally{lock(activeMcpSubmissions)activeMcpSubmissions.Remove(id);}
+        }
+        void ConsumeMcpSubmission(string id,string task,bool run)
+        {
+            if(!ValidId(id) || run || (task!="verify-handoff" && task!="compose-text"))
+                throw new ArgumentException("Invalid reserved MCP queue task.");
+            lock(activeMcpSubmissions){
+                int thread;
+                if(!activeMcpSubmissions.TryGetValue(id,out thread) || thread!=Thread.CurrentThread.ManagedThreadId)
+                    throw new InvalidOperationException("MCP task ID is not an active one-time reservation.");
+                activeMcpSubmissions.Remove(id);
+            }
+            RequireUnusedMcpTaskId(id);
         }
         public string ReviewComposition(string id){
             string mode;
@@ -337,7 +504,8 @@ namespace ReflexCore.Bridge
             }catch(IOException){}
              catch(UnauthorizedAccessException){}
         }
-        public string SubmitFolderCheck(FolderResultLink link,bool run=true)
+        public string SubmitFolderCheck(FolderResultLink link,bool run=true){return SubmitFolderCheck(link,run,null);}
+        internal string SubmitFolderCheck(FolderResultLink link,bool run,string reservedId)
         {
             if(link==null)throw new ArgumentNullException("link");
             // Freeze the caller's fields without mutating a reusable draft.
@@ -357,7 +525,7 @@ namespace ReflexCore.Bridge
                 new[]{link.folder,link.checklist,link.report}.Any(x=>String.IsNullOrWhiteSpace(x) || x.Any(Char.IsControl)) ||
                 Encoding.UTF8.GetByteCount(input)>16384 || Encoding.UTF8.GetByteCount(resultLink)>16384)
                 throw new ArgumentException("Cannot review this folder request");
-            return Submit("verify-handoff",run,input,resultLink);
+            return Submit("verify-handoff",run,input,resultLink,reservedId);
         }
         public FolderResultLink ReadFolderResult(string id)
         {
@@ -376,37 +544,52 @@ namespace ReflexCore.Bridge
             return Submit("rename-extensions",true,new JavaScriptSerializer().Serialize(new {folder,source,destination,fingerprint,guard}));
         }
         public string Submit(string task,bool run) { return Submit(task,run,null); }
-        string Submit(string task,bool run,string input,string resultLink=null)
+        string Submit(string task,bool run,string input,string resultLink=null,string reservedId=null)
         {
             if(task==null || !Regex.IsMatch(task,@"\A[a-zA-Z0-9_-]{1,70}\z"))throw new ArgumentException("Invalid local task name");
+            bool reserved=reservedId!=null;
+            if(reserved){
+                ConsumeMcpSubmission(reservedId,task,run);
+                if(!PlainDirectory(tasks,false))throw new IOException("Local task directory missing.");
+            }
             string script=Path.Combine(tasks,task+".ps1");
             if(!File.Exists(script) || (File.GetAttributes(script)&FileAttributes.ReparsePoint)!=0)
                 throw new IOException("Local task missing or linked");
             string pending=Path.Combine(bridge,"pending");
-            Directory.CreateDirectory(pending);
-            string id=DateTime.UtcNow.ToString("yyyyMMddHHmmssfff",System.Globalization.CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N");
+            if(reserved)PlainDirectory(pending,true);else Directory.CreateDirectory(pending);
+            string id=reservedId??NewTaskId();
             string dest=Path.Combine(pending,id+".job");
             string staging=dest+".tmp";
-            bool approved=false;
+            bool approved=false,inputOwned=false,linkOwned=false,stageOwned=false;
             try{
                 if(input!=null){
                     var privatePath=HandoffInput(id);
-                    Directory.CreateDirectory(Path.GetDirectoryName(privatePath));
-                    using(var writer=new StreamWriter(new FileStream(privatePath,FileMode.CreateNew,FileAccess.Write,FileShare.None))){writer.Write(input);}
+                    if(reserved)PlainDirectory(Path.GetDirectoryName(privatePath),true);else Directory.CreateDirectory(Path.GetDirectoryName(privatePath));
+                    using(var file=new FileStream(privatePath,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                        inputOwned=true;
+                        using(var writer=new StreamWriter(file)){writer.Write(input);}
+                    }
                 }
                 if(resultLink!=null){
                     var linkPath=ResultLink(id);
-                    Directory.CreateDirectory(Path.GetDirectoryName(linkPath));
-                    using(var writer=new StreamWriter(new FileStream(linkPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))){writer.Write(resultLink);}
+                    if(reserved)PlainDirectory(Path.GetDirectoryName(linkPath),true);else Directory.CreateDirectory(Path.GetDirectoryName(linkPath));
+                    using(var file=new FileStream(linkPath,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                        linkOwned=true;
+                        using(var writer=new StreamWriter(file)){writer.Write(resultLink);}
+                    }
                 }
-                File.WriteAllText(staging,(run?"RUN":"REVIEW")+"\n"+task+".ps1");
+                using(var file=new FileStream(staging,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                    stageOwned=true;
+                    using(var writer=new StreamWriter(file)){writer.Write((run?"RUN":"REVIEW")+"\n"+task+".ps1");}
+                }
                 if(run && task=="verify-handoff" && input!=null){
                     approved=PublishApproval(id,HandoffDigest(id,"RUN",input));
                     if(!approved)throw new IOException("Conflicting handoff approval");
                 }
                 File.Move(staging,dest);
-            }catch{if(approved)DeleteMarker(Marker(id,"approve"));if(input!=null)DeleteMarker(HandoffInput(id));if(resultLink!=null)DeleteMarker(ResultLink(id));throw;}
-            finally{if(File.Exists(staging))File.Delete(staging);}
+                stageOwned=false;
+            }catch{if(approved)DeleteMarker(Marker(id,"approve"));if(inputOwned)DeleteMarker(HandoffInput(id));if(linkOwned)DeleteMarker(ResultLink(id));throw;}
+            finally{if(stageOwned)DeleteMarker(staging);}
             return id;
         }
         static string ReadKind(string path)
@@ -481,12 +664,13 @@ namespace ReflexCore.Bridge
                     if(lines==null)continue;
                     if(found!=null || (lines.Length!=2 && !(terminal && lines.Length==3)) ||
                         (lines[0]!="RUN" && lines[0]!="REVIEW"))return null;
-                    var receipt=lines.Length==3?ParseReceipt(lines[2],id):null;
+                    string kind=KindOfScript(lines[1]);
+                    var receipt=lines.Length==3?ParseRetainedReceipt(lines[2],id,kind,state):null;
                     if(lines.Length==3 && receipt==null)return null;
                     found=new QueueEntry{
-                        Id=id,Task=KindOfScript(lines[1]),SubmissionMode=lines[0],
+                        Id=id,Task=kind,SubmissionMode=lines[0],
                         State=state=="running" && Requested(path,"cancel")?"stopping":state,
-                        ApprovalRecorded=state=="pending" && ApprovalRecorded(path,KindOfScript(lines[1])),Receipt=receipt,
+                        ApprovalRecorded=state=="pending" && ApprovalRecorded(path,kind),Receipt=receipt,
                         Verification=receipt==null?"not_confirmed":receipt.verification,Reason=receipt==null?"":receipt.reason
                     };
                 }
@@ -589,6 +773,138 @@ namespace ReflexCore.Bridge
                     cause is NullReferenceException || cause is NotSupportedException)return null;
                 throw;
               }
+        }
+        // A retained receipt is not a new disk readback. The original private
+        // request/claim may already have been deleted. Reapply the structural
+        // workflow and terminal-state invariants that remain independently
+        // checkable; neither history timestamps nor a successful exit can
+        // supply missing evidence.
+        static bool RetainedReceiptMatches(TaskReceipt receipt,string id,string kind,string state)
+        {
+            bool verified=receipt.outcome=="verified";
+            bool cancelledVerified=receipt.outcome=="cancelled" && receipt.reason=="cancelled_effect_verified";
+            bool effectVerified=verified || cancelledVerified;
+            if(state=="completed"){
+                if(!verified && receipt.outcome!="unverified" && receipt.outcome!="partial")return false;
+            }else if(!Terminal(state) || receipt.outcome!=state)return false;
+            if((receipt.verification=="verified")!=effectVerified ||
+               (!effectVerified && receipt.outcome!="failed" && receipt.verification=="failed"))return false;
+            if(receipt.reason=="rename_partial" && (receipt.stage!="rename" || receipt.outcome!="partial"))return false;
+            if(!effectVerified && new[]{"verified_goal","disk_readback","rename_completed","cancelled_effect_verified"}.Contains(receipt.reason))
+                return false;
+            if(receipt.reason=="interrupted" && state!="interrupted")return false;
+            if(new[]{"operator_cancelled","cancelled_effect_unknown","cleanup_unconfirmed"}.Contains(receipt.reason) && state!="cancelled")
+                return false;
+            bool plan=receipt.goal!=null || receipt.editor!=null || receipt.version.HasValue || receipt.completed_steps.HasValue;
+            if(receipt.stage=="queue"){
+                // Older and interrupted jobs use a queue-level fallback. A
+                // cancelled composition or rename can retain a partial count,
+                // but the fallback never verifies any effect.
+                if(effectVerified || receipt.outcome=="partial" || receipt.skill!=null ||
+                   receipt.handoff!=null || receipt.metrics!=null || plan ||
+                   (receipt.verification!="unknown" && receipt.verification!="not_confirmed"))return false;
+                if(receipt.published_outputs.HasValue &&
+                    (kind!="composition" || state!="cancelled" || receipt.published_outputs<0 || receipt.published_outputs>2))return false;
+                if(receipt.renamed.HasValue &&
+                    (kind!="rename" || state!="cancelled" || receipt.renamed<0 || receipt.renamed>4096))return false;
+                if(receipt.run_id==id)return true;
+                return kind=="composition"?AttemptId(receipt.run_id,32) || AttemptId(receipt.run_id,56):
+                    kind=="uia" || kind=="uia-background"?AttemptId(receipt.run_id,56):
+                    (kind=="notepad" || kind=="visual") && AttemptId(receipt.run_id,32);
+            }
+            if(receipt.stage=="handoff"){
+                if(kind!="handoff" || receipt.run_id!=id || !RetainedMetricsValid(receipt.metrics) ||
+                   receipt.skill!=null || plan || receipt.published_outputs.HasValue || receipt.renamed.HasValue)return false;
+                // A historical report digest is optional. When present, it
+                // must be a hash; the report itself is checked separately.
+                if(receipt.handoff!=null && (!receipt.handoff.IsComplete() ||
+                    (receipt.handoff.report_sha256!=null && !Regex.IsMatch(receipt.handoff.report_sha256,@"\A[0-9a-f]{64}\z")) ||
+                    (!effectVerified && receipt.handoff.ready) ||
+                    (effectVerified && (receipt.handoff.changed!=0 || receipt.handoff.unreadable!=0))))return false;
+                return effectVerified?receipt.handoff!=null && (cancelledVerified || receipt.reason=="disk_readback"):
+                    receipt.outcome=="unverified" || receipt.outcome=="failed" || receipt.outcome=="cancelled";
+            }
+            if(receipt.stage=="rename"){
+                if(kind!="rename" || receipt.run_id!=id || receipt.handoff!=null || receipt.metrics!=null || receipt.skill!=null ||
+                   plan || receipt.published_outputs.HasValue || !receipt.renamed.HasValue || receipt.renamed<0 || receipt.renamed>4096)return false;
+                return effectVerified?receipt.renamed>0 && (cancelledVerified || receipt.reason=="rename_completed"):
+                    receipt.outcome=="partial" || receipt.outcome=="failed" || receipt.outcome=="cancelled";
+            }
+            if(receipt.stage=="composition"){
+                if(kind!="composition" || receipt.handoff!=null || receipt.metrics!=null || receipt.skill!=null || receipt.renamed.HasValue ||
+                   receipt.version!=1 || !new[]{"editor.derive_copy","editor.derive_chain"}.Contains(receipt.goal) ||
+                   !new[]{"winforms","winforms-background","notepad"}.Contains(receipt.editor) ||
+                   !AttemptId(receipt.run_id,receipt.editor=="notepad"?32:56))return false;
+                int count=receipt.goal=="editor.derive_chain"?2:1, steps=2+2*count;
+                if(!receipt.published_outputs.HasValue || receipt.published_outputs<0 || receipt.published_outputs>count)return false;
+                if(effectVerified)return verified && receipt.reason=="verified_goal" &&
+                    receipt.published_outputs==count && receipt.completed_steps==steps;
+                return (receipt.outcome=="cancelled" || receipt.outcome=="failed") && receipt.verification=="unknown" &&
+                    (!receipt.completed_steps.HasValue || receipt.completed_steps>=0 && receipt.completed_steps<=steps);
+            }
+            if(receipt.handoff!=null || receipt.metrics!=null || plan || receipt.published_outputs.HasValue || receipt.renamed.HasValue)
+                return false;
+            if(receipt.stage=="goal"){
+                if((kind!="uia" && kind!="uia-background") || (receipt.run_id!=id && !AttemptId(receipt.run_id,56)))return false;
+                if(!effectVerified)return receipt.skill==null && receipt.outcome!="partial";
+                // The old direct Goal demo did not always supply versioned
+                // skill evidence. Keep that Studio history readable; MCP
+                // exposes editor evidence only when the typed skill matches.
+                return verified && receipt.reason=="verified_goal" &&
+                    ((kind=="uia" && receipt.skill==null) ||
+                     (AttemptId(receipt.run_id,56) && receipt.skill!=null &&
+                      receipt.skill.adapter=="winforms" && receipt.skill.Matches(receipt)));
+            }
+            if(receipt.stage=="notepad"){
+                return (kind=="notepad" || kind=="visual") && AttemptId(receipt.run_id,32) &&
+                    verified && receipt.reason=="disk_readback" && receipt.skill!=null &&
+                    receipt.skill.adapter=="notepad" && receipt.skill.Matches(receipt);
+            }
+            return false;
+        }
+        static bool RetainedMetricsValid(HandoffMetrics metrics)
+        {
+            return metrics!=null && metrics.model_calls==0 &&
+                !(metrics.queue_wait_us<0 || metrics.worker_startup_us<0 || metrics.peak_private_bytes<0) &&
+                metrics.check_us>=0 && metrics.write_us>=0 && metrics.readback_us>=0 &&
+                metrics.worker_us>=0 && metrics.bytes_hashed>=0;
+        }
+        static bool AttemptId(string value,int length){
+            return value!=null && value.Length==length && Regex.IsMatch(value,@"\A[a-f0-9]+\z");
+        }
+        static bool IntWire(IDictionary<string,object> fields,string key,bool optional)
+        {
+            object value;
+            return fields.TryGetValue(key,out value)?value is int || optional && value==null:optional;
+        }
+        static TaskReceipt ParseRetainedReceipt(string json,string id,string kind,string state)
+        {
+            var receipt=ParseReceipt(json,id);
+            if(receipt==null || !RetainedReceiptMatches(receipt,id,kind,state))return null;
+            // Do not let the .NET JSON converter turn strings or omitted
+            // values into a proof count or boolean verdict.
+            try{
+                var fields=new JavaScriptSerializer {MaxJsonLength=1024,RecursionLimit=4}.DeserializeObject(json)
+                    as IDictionary<string,object>;
+                if(fields==null || !IntWire(fields,"published_outputs",true) || !IntWire(fields,"renamed",true))return null;
+                if(receipt.handoff!=null){
+                    object raw,ready,hash;
+                    if(!fields.TryGetValue("handoff",out raw))return null;
+                    var summary=raw as IDictionary<string,object>;
+                    if(summary==null || !summary.TryGetValue("ready",out ready) || !(ready is bool) ||
+                       (summary.TryGetValue("report_sha256",out hash) && hash!=null && !(hash is string)))return null;
+                    foreach(string count in new[]{"present","missing","mismatched","unreadable","changed"})
+                        if(!IntWire(summary,count,false))return null;
+                }
+                if(receipt.metrics!=null){
+                    object raw;
+                    if(!fields.TryGetValue("metrics",out raw))return null;
+                    var metrics=raw as IDictionary<string,object>;
+                    if(metrics==null || !IntWire(metrics,"model_calls",false))return null;
+                }
+                return receipt;
+            }catch(ArgumentException){return null;}
+             catch(InvalidOperationException){return null;}
         }
         TaskReceipt ReadWorkerReceipt(string claim,EditorAttempt attempt)
         {
@@ -993,45 +1309,83 @@ namespace ReflexCore.Bridge
             var path=Path.Combine(history,id+"."+state);
             if(!File.Exists(path))return false;
             File.Delete(path);
-            terminalKinds.Remove(id);
+            terminalRecords.Remove(id);
             DeleteMarker(ResultLink(id));
             DeleteInterruptionEvidence(id);
             return true;
+        }
+        bool RetainedDirectorySafe()
+        {
+            try{
+                foreach(var path in new[]{Path.GetDirectoryName(bridge),bridge,history})
+                    if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return false;
+                return true;
+            }catch(IOException){return false;}
+             catch(UnauthorizedAccessException){return false;}
+        }
+        void RetainedForSnapshot(FileInfo file,string id,string state,bool safe,out string kind,out string mode,out TaskReceipt receipt)
+        {
+            kind="local";mode=null;receipt=null;
+            try{
+                if(!safe || !file.Exists || file.Length>2048 || (file.Attributes&FileAttributes.ReparsePoint)!=0){
+                    terminalRecords.Remove(id);return;
+                }
+                long length=file.Length;
+                DateTime modified=file.LastWriteTimeUtc;
+                RetainedRecord prior;
+                if(terminalRecords.TryGetValue(id,out prior) && prior.Path==file.FullName &&
+                    prior.Length==length && prior.Modified==modified){
+                    kind=prior.Kind;mode=prior.Mode;receipt=prior.Receipt;return;
+                }
+                terminalRecords.Remove(id);
+                var lines=ReadExactManifest(file.FullName,history);
+                if(lines==null || (lines.Length!=2 && lines.Length!=3) ||
+                    (lines[0]!="RUN" && lines[0]!="REVIEW"))return;
+                string currentKind=KindOfScript(lines[1]);
+                TaskReceipt currentReceipt=lines.Length==3?ParseRetainedReceipt(lines[2],id,currentKind,state):null;
+                file.Refresh();
+                if(!file.Exists || file.Length!=length || file.LastWriteTimeUtc!=modified ||
+                    (file.Attributes&FileAttributes.ReparsePoint)!=0)return;
+                kind=currentKind;mode=lines[0];receipt=currentReceipt;
+                terminalRecords[id]=new RetainedRecord{Path=file.FullName,Length=length,Modified=modified,
+                    Kind=kind,Mode=mode,Receipt=receipt};
+            }catch(IOException){terminalRecords.Remove(id);}
+             catch(UnauthorizedAccessException){terminalRecords.Remove(id);}
         }
         public List<QueueEntry> Snapshot()
         {
             var result=new List<QueueEntry>();
             var seen=new HashSet<string>(StringComparer.Ordinal);
+            var activeIds=new HashSet<string>(StringComparer.Ordinal);
             var retained=new HashSet<string>(StringComparer.Ordinal);
             foreach(string state in new[]{"running","pending","history"}){
                 bool ended=state=="history";
                 string dir=ended?history:Path.Combine(bridge,state);
-                var paths=ended?RecentTerminals().Select(f=>f.FullName):
-                    Files(dir,"*.job").OrderBy(x=>x,StringComparer.Ordinal);
+                var paths=ended?RecentTerminals().ToArray():
+                    Files(dir,"*.job").OrderBy(x=>x,StringComparer.Ordinal).Select(path=>new FileInfo(path)).ToArray();
+                var ambiguous=ended?new HashSet<string>(paths.GroupBy(file=>IdOf(file.Name))
+                    .Where(group=>group.Count()>1).Select(group=>group.Key),StringComparer.Ordinal):null;
+                if(!ended)foreach(var file in paths)activeIds.Add(IdOf(file.Name));
+                bool safe=ended && RetainedDirectorySafe();
                 int shown=0;
-                foreach(string path in paths){
-                    string id=IdOf(path);
+                foreach(var file in paths){
+                    string path=file.FullName,id=IdOf(file.Name);
                     if(!ValidId(id))continue;
-                    string label=ended?Path.GetExtension(path).TrimStart('.'):state;
+                    string label=ended?file.Extension.TrimStart('.'):state;
                     if((ended && !Terminal(label)) || !seen.Add(id))continue;
-                    string kind;
-                    string mode=null;
-                    if(!ended || !terminalKinds.TryGetValue(id,out kind))kind=ReadKind(path,out mode);
-                    if(ended){retained.Add(id);terminalKinds[id]=kind;}
-                    if(label=="running" && Requested(path,"cancel"))label="stopping";
+                    string kind,mode;
                     TaskReceipt receipt=null;
-                    if(ended && !terminalReceipts.TryGetValue(id,out receipt))try {
-                        if(new FileInfo(path).Length<=2048){
-                            var lines=File.ReadAllLines(path);
-                            if(lines.Length==3)receipt=ParseReceipt(lines[2],id);
-                        }
-                        terminalReceipts[id]=receipt;
-                    } catch(IOException) { }
+                    if(ended){
+                        retained.Add(id);
+                        RetainedForSnapshot(file,id,label,safe,out kind,out mode,out receipt);
+                        if(ambiguous.Contains(id) || activeIds.Contains(id))receipt=null;
+                    }else kind=ReadKind(path,out mode);
+                    if(label=="running" && Requested(path,"cancel"))label="stopping";
                     string progress=null;
                     if(!ended && kind=="composition" && state=="running")try{
-                        var file=new FileInfo(Path.ChangeExtension(path,"progress"));
-                        if(file.Exists && file.Length<=160 && (file.Attributes&FileAttributes.ReparsePoint)==0){
-                            var fields=File.ReadAllLines(file.FullName);
+                        var status=new FileInfo(Path.ChangeExtension(path,"progress"));
+                        if(status.Exists && status.Length<=160 && (status.Attributes&FileAttributes.ReparsePoint)==0){
+                            var fields=File.ReadAllLines(status.FullName);
                             if(fields.Length==3 && Regex.IsMatch(fields[1],@"\A[1-6]\z") && new[]{"editor.create_document","artifact.verify_saved_text","artifact.derive_text","artifact.verify_derived"}.Contains(fields[2]))progress="Step "+fields[1]+" · "+fields[2];
                         }
                     }catch(IOException){}
@@ -1041,10 +1395,7 @@ namespace ReflexCore.Bridge
                     if(++shown==100)break;
                 }
             }
-            foreach(string id in terminalKinds.Keys.Where(key=>!retained.Contains(key)).ToArray()){
-                terminalKinds.Remove(id);
-                terminalReceipts.Remove(id);
-            }
+            foreach(string id in terminalRecords.Keys.Where(key=>!retained.Contains(key)).ToArray())terminalRecords.Remove(id);
             return result;
         }
     }

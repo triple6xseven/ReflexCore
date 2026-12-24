@@ -38,6 +38,14 @@
 !/tasks/Test-VillageObservations.ps1
 !/tasks/Test-PracticeBridge.ps1
 !/tasks/PracticeBridgeFixture.cs
+!/tasks/StudioProbeStateFixture.cs
+!/tasks/Test-StudioProbeState.ps1
+!/tasks/Test-StudioProbeContract.ps1
+!/tasks/RetainedReceiptFixture.cs
+!/tasks/Test-RetainedReceipts.ps1
+!/tasks/QueueInspectorFixture.cs
+!/tasks/Test-QueueInspector.ps1
+!/tasks/Test-McpRuntimeDiscovery.ps1
 !/tasks/OracleObservationFixture.cs
 !/tasks/OracleFieldSample.cs
 !/tasks/vision/
@@ -95,6 +103,9 @@
 !/tasks/CS16PracticeResources.ps1
 !/tasks/Test-DevContinuation.ps1
 !/tasks/Test-DevGuardShallow.ps1
+!/tasks/Test-DevProvenance.ps1
+!/tasks/RuntimeBuildBindingFixture.cs
+!/tasks/Test-RuntimeBuildBinding.ps1
 !/tasks/Test-FlowAttribution.ps1
 !/tasks/Test-ReleaseInputs.ps1
 !/tasks/Test-BridgeUsage.ps1
@@ -124,6 +135,10 @@
 !/tasks/Test-SupervisorIdentity.ps1
 !/tasks/verify-handoff.ps1
 !/tasks/Test-Handoff.ps1
+!/tasks/McpSubmissionFixture.cs
+!/tasks/Test-McpSubmissionReplay.ps1
+!/tasks/CombinedMcpEvidenceFixture.cs
+!/tasks/Test-CombinedMcpEvidence.ps1
 !/tasks/Test-FileIntelligence.py
 !/tasks/Test-FileIntelligence-Live.py
 !/tasks/Test-ReflexBatch.py

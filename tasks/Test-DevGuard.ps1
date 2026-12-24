@@ -176,6 +176,8 @@ try{
 }
 
 & (Join-Path $PSScriptRoot 'Test-DevGuardShallow.ps1')
+& (Join-Path $PSScriptRoot 'Test-DevProvenance.ps1')
+& (Join-Path $PSScriptRoot 'Test-RuntimeBuildBinding.ps1')
 
 # Exercise the same observer through the optional usage boundary in two isolated projects.
 & (Join-Path $PSScriptRoot 'Test-BridgeUsage.ps1') -Observer $Observer

@@ -51,6 +51,16 @@ The separate native observer is built from the shared context module, probed for
 
 Enable DeveloperTools on the existing MCP launcher to discover get_development_context, get_checkpoint, get_validation_evidence and get_usage_status. The first two return a scoped, bounded packet. get_development_context additionally checks current release provenance. The default component is bridge; request mcp for MCP-specific tasks. Automatic selection requires exactly one declared session in that component. Evidence without a matching independent verifier is unknown. Declare a new next step when the objective changes. Source freshness covers listed inputs and their ancestor AGENTS.md files. A change outside the known dependency boundary needs independent inspection.
 
+### Identify the connected MCP source
+
+At a development boundary, request `get_development_context` with `preflight=yes` on the existing registered connection. Current source provides these separate observations in `binding.preflight`:
+
+- `mcp_implementation` is the startup SHA-256 of `ReflexCore-Mcp.cs`. `mcp_source_set` is the SHA-256 fingerprint of the fixed ordered hashes of the three C# compilation inputs: `ReflexCore-Queue.cs`, `ReflexCore-Mcp.cs` and `ReflexCore-McpLab.cs`.
+- `mcp_source_state=matching_loaded_source` means those three current source files match the recorded startup compile inputs. `stale_or_unavailable` means that comparison failed or could not be established. This is a bounded source observation, not a hash of CLR memory, an attestation of the current PowerShell launcher or DevGuard scripts, or evidence of the running Studio, runtime or worker version.
+- `plugin_version` is the expected source manifest version. `plugin_state=matching_cache` verifies the manifest and exact skill set on disk; `stale_or_unavailable` does not. Neither establishes the plugin contents or skills loaded by this Codex session.
+
+For explicit preflight, compact `binding.mcp_source_state` repeats the source comparison even when packet trimming omits the detailed preflight. If both source-state fields are absent, or present but disagree, the loaded source is unknown. An older server may provide only an on-disk `mcp_implementation` hash; do not reinterpret it as startup identity. Omitted hashes and cache observations stay unknown; a compact match alone cannot supply them or identify a loaded Codex skill. A matching build, Git revision, continuation prompt or plugin cache cannot replace this observation. For scoped validation, `build` describes the selected worktree while `runtime_build` independently describes the configured runtime on disk; sharing launcher/root paths does not make these interchangeable. For stale or unknown source state, report the limitation and ask the operator to reconnect the matching MCP in a fresh Codex session. Discover the actual tools with a fresh `tools/list` on that connection and reconcile the intended runtime and any pending receipts before relying on newer contracts. A native observer may still recover a read-only checkpoint; it cannot qualify an MCP effect. Do not reconnect automatically, install or deploy software, change permissions, or replay a pending request to resolve this state.
+
 ## Earlier Windows fixture measurements
 
 The deterministic acceptance script tasks/Test-DevResume.ps1 uses a real MCP process and an isolated Git repository with no main executable. It declares a task, changes source, observes a test start, omits its completion, and retrieves the declared next step from a fresh client. Two warm-host / cold-server observations took 1595 and 1627 ms; packet sizes differed across revisions. These figures include PowerShell startup and C# compilation. After adding current release provenance, a cold MCP call took 1580 ms and the packet was 894 bytes, with zero model requests by the bridge. The fixture also covers disabled MCP, a foreign observer pointer and ambiguous sessions.
@@ -94,6 +104,16 @@ The [Studio reset note](STUDIO.md#keep-a-codex-reset-note) has a separate, manua
 - Turn tracking off to discard pending measurements and prevent new ones. Existing local history stays readable. An unavailable allowance leaves the new sample unknown. It never changes the task outcome.
 
 The installed connection measured 2623 ms and 1064 serialized packet bytes for a cold recovery. A warm unchanged reply took 925 ms and returned 107 bytes. A warm cache read took 144 ms. These are individual measurements with zero additional model turns. Component CPU costs, private memory and token savings remain unmeasured.
+
+## Studio connection test source qualification
+
+Source plugin 0.5.0 adds the `studio-control` skill for an inert [Studio connection test](MCP.md#studio-connection-test-development-source). The public Bridge 0.4.2 ZIP above is unchanged. This source milestone does not qualify or install a live runtime and provides no external window or emulator control.
+
+Before considering installation, build a matching isolated Studio and use the exact source's MCP launcher with `-DeveloperTools`. Use the established single `reflexcore` server registration rather than adding another. Preserve `-RuntimeRoot` if used, the runtime directory, queue and approvals, project settings and developer pointers. Start a fresh client connection. Inspect tool discovery for both `get_control_state` and `press_control`, and verify that a normal non-developer launcher does not expose them. A cached skill or an on-disk manifest alone is not functional verification.
+
+Acceptance is one locally armed 90-second test in the isolated Studio, a single `probe`, matching ticket receipt and exactly one local indicator acknowledgement. Repeat discovery, stale receipts, wrong tickets, expiry, cancellation and revocation without invoking another probe; a removed or expired grant must not produce an effect. Existing handoff and recovery commands remain separate. This does not measure game automation, token savings, model speed or machine performance.
+
+Keep the current registration, plugin marketplace/source selection and installed version available for rollback. Use the supported local plugin installation process in the [MCP guide](MCP.md#local-codex-plugin) only after qualification and operator approval. Preserve existing settings by restoring the prior documented registration and plugin source/version if the switch fails; reconnect to the previous client/Studio combination and check its tool catalogue. Do not edit the installed plugin cache by hand, persist an old grant or overwrite the live SQLite database. A mismatched or unavailable combination is a blocker, not a reason to use another computer-control path.
 
 ## Historical DI qualification
 

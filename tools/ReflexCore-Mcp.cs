@@ -113,7 +113,7 @@ namespace ReflexCore.Bridge
                     var version=StringArg(Object(Get(message,"params")),"protocolVersion");
                     initialized=true;
                     Reply(id,new {protocolVersion=version=="2024-11-05" || version=="2025-11-25"?version:"2025-06-18",
-                        capabilities=new {tools=new {}},serverInfo=new {name="reflexcore",version="0.3.0"}});
+                        capabilities=new {tools=new {}},serverInfo=new {name="reflexcore",version="0.4.0"}});
                     return;
                 }
                 if(method=="ping"){Reply(id,new {});return;}
@@ -144,8 +144,10 @@ namespace ReflexCore.Bridge
         static object Tool(string name,string description,string[] output,string[] fields=null,string[] optional=null,bool readOnly=true)
         {
             fields=fields??new string[0];
-            var properties=fields.ToDictionary(field=>field,field=>new {type="string"});
-            foreach(var field in optional??new string[0])properties.Add(field,new {type="string"});
+            var properties=fields.ToDictionary(field=>field,field=>(object)new {type="string"});
+            foreach(var field in optional??new string[0])
+                properties.Add(field,field=="submission_id"?(object)new {type="string",minLength=32,maxLength=32,
+                    pattern="^(?!0{32}$)[0-9a-f]{32}$",description="Optional recovery identity for this exact submission. Preserve it and all arguments if the reply is lost."}:new {type="string"});
             var resultProperties=output.ToDictionary(key=>key,key=>new {type=
                 new[]{"projects","skills","compositions","bounded_replay_statistics","workflows","runs"}.Contains(key)?(object)"array":
                 key=="cancellation_requested"?"boolean":new[]{"handoff_feedback","run","baseline","candidate","packet"}.Contains(key)?"object":key=="receipt"?new[]{"object","null"}:(object)"string"});
@@ -154,26 +156,47 @@ namespace ReflexCore.Bridge
                 annotations=new {readOnlyHint=readOnly,destructiveHint=false,openWorldHint=false}};
         }
 
+        // Source-built Studio probe only. No window, application or arbitrary control target.
+        static object ProbeTool(bool press)
+        {
+            var ticketSchema=new {type="string",pattern="^[0-9a-f]{32}$"};
+            var argumentProperties=new Dictionary<string,object>{{"ticket",ticketSchema}};
+            if(press)argumentProperties.Add("button",new {type="string",@enum=new[]{"probe","stop"}});
+            var packetProperties=new Dictionary<string,object>{
+                {"state",new {type="string",@enum=new[]{"ready","done","stopped","unconfirmed","invalid","busy","stale","expired","unavailable"}}},
+                {"ticket",ticketSchema},
+                {"buttons",new {type="array",items=new {type="string",@enum=new[]{"probe"}},minItems=1,maxItems=1}},
+                {"next_action",new {type="string",@enum=new[]{"check_ticket_in_studio","open_studio_and_arm_probe"}}}};
+            return new {name=press?"press_control":"get_control_state",description=press?
+                "Use the exact locally armed Studio probe ticket once, or stop that ticket. This is a Studio-owned connection test, not application or desktop control.":
+                "Discover the locally armed Studio connection probe, or read the receipt for one exact ticket.",
+                inputSchema=new {type="object",required=press?new[]{"ticket","button"}:new string[0],additionalProperties=false,properties=argumentProperties},
+                outputSchema=new {type="object",required=new[]{"packet"},additionalProperties=false,properties=new {
+                    packet=new {type="object",required=new[]{"state"},additionalProperties=false,properties=packetProperties}}},
+                annotations=new {readOnlyHint=!press,destructiveHint=false,openWorldHint=false,idempotentHint=true}};
+        }
+
         object[] Tools()
         {
             return new[]{
-                Tool("list_skills","Inspect executable editor bindings, verification requirements and experimental movement skills.",new[]{"skills","compositions","bounded_replay_statistics","memory_state","memory_source","workflows","handoff_feedback"}),
-                Tool("submit_composition","Queue a text composition for exact Studio approval. Output names are project-relative .txt files.",new[]{"task_id","state","next_action"},new[]{"project","goal","editor","destination","suffix"},new[]{"second_destination","second_suffix"},false),
+                Tool("list_skills","Inspect runtime editor bindings and verification requirements. Read runtime_composition for queue compatibility.",new[]{"skills","compositions","bounded_replay_statistics","memory_state","memory_source","workflows","handoff_feedback","runtime_composition"}),
+                separateRuntime?null:Tool("submit_composition","Queue a text composition for exact Studio approval. Output names are project-relative .txt files.",new[]{"task_id","state","next_action"},new[]{"project","goal","editor","destination","suffix"},new[]{"second_destination","second_suffix","submission_id"},false),
                 Tool("list_projects","Discover configured projects and locally saved handoff presets. A preset can be run without entering paths.",new[]{"projects"}),
                 Tool("submit_handoff_check","Submit a handoff check for Studio approval. All paths are relative to the selected project.",new[]{"task_id","state","next_action"},
-                    new[]{"folder","checklist","report"},new[]{"project"},false),
+                    new[]{"folder","checklist","report"},new[]{"project","submission_id"},false),
                 Tool("submit_saved_handoff","Request a saved check for Studio approval. Choose a project and preset returned by list_projects.",new[]{"task_id","state","next_action"},
-                    new[]{"project","preset"},null,false),
+                    new[]{"project","preset"},new[]{"submission_id"},false),
                 Tool("get_task_result","Read a queue receipt or a locally authorized practice result by task ID.",new[]{"task_id","state","next_action","receipt"},new[]{"task_id"}),
                 Tool("cancel_task","Request cancellation. Read get_task_result for terminal confirmation.",new[]{"task_id","cancellation_requested"},new[]{"task_id"},null,false),
                 Tool("list_lab_runs","Read recent summaries from owned offline matches.",new[]{"runs"}),
                 Tool("list_combat_runs","Discover measured offline combat trials. Results use engine evidence, with no visual detector in the loop.",new[]{"runs"}),
                 Tool("get_combat_run","Read the stage and evidence for a specific offline combat trial.",new[]{"run"},new[]{"run_id"}),
                 Tool("compare_combat_runs","Compare a completed baseline and candidate from the same controlled scenario and suite.",
-                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
+                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Where(tool=>tool!=null).Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
                     Tool("submit_practice","Start one Rust-only solo attempt using the 90-second permission from Studio > Strategy Games. Use the exact request_id and exercise (auto, 1 or 2) from Studio. No input instructions.",new[]{"task_id","state","next_action","receipt"},new[]{"request_id","exercise"},null,false),
                     Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),
+                    ProbeTool(false),ProbeTool(true),
                     Tool("get_usage_status","Read the local usage snapshot. Pass refresh to query the signed-in account.",new[]{"packet"},null,new[]{"refresh"}),
                     Tool("get_validation_evidence","Check the local development release against current build inputs.",new[]{"build","profile","worktree_recovery_test","runtime_build","runtime_composition"},null,new[]{"cwd","branch","historical_head"})} : new object[0]).ToArray();
         }
@@ -181,8 +204,10 @@ namespace ReflexCore.Bridge
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
         static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint pid);
 
-        string StudioExchange(string request,out string instance)
+        string StudioExchange(string request,out string instance,bool probe=false)
         {
+            if(probe ? request==null || !request.StartsWith("SC1 ",StringComparison.Ordinal) :
+                request!=null && !request.StartsWith("GXB1 ",StringComparison.Ordinal))throw new InvalidDataException();
             var marker=Path.Combine(root,"data","bridge","supervisor-Studio.txt");
             var record=new FileInfo(marker);
             if(!record.Exists || record.Length<1 || record.Length>256 ||
@@ -198,7 +223,7 @@ namespace ReflexCore.Bridge
             using(var studio=Process.GetProcessById(pid))
             using(var self=Process.GetCurrentProcess())
             using(var pipe=new System.IO.Pipes.NamedPipeClientStream(".",
-                (request==null?"ReflexCore.Studio.Activity.":"ReflexCore.Studio.Practice.")+generation.ToString("N"),
+                (request==null?"ReflexCore.Studio.Activity.":probe?"ReflexCore.Studio.Probe.":"ReflexCore.Studio.Practice.")+generation.ToString("N"),
                 request==null?System.IO.Pipes.PipeDirection.In:System.IO.Pipes.PipeDirection.InOut,
                 System.IO.Pipes.PipeOptions.Asynchronous,
                 System.Security.Principal.TokenImpersonationLevel.Identification))
@@ -329,6 +354,51 @@ namespace ReflexCore.Bridge
             }
         }
 
+        // This ID is scoped to the current stdio connection, not supplied by a caller.
+        readonly string probeOwner=Guid.NewGuid().ToString("N");
+
+        static bool ProbeId(string value)
+        {
+            Guid id;
+            return Guid.TryParseExact(value,"N",out id) && id!=Guid.Empty && value==id.ToString("N");
+        }
+
+        static object ProbeReceipt(string response,string requested,string op)
+        {
+            var p=response.Split(' ');
+            if(p.Length<2 || p[0]!="SC1")throw new InvalidDataException();
+            string state=p[1];
+            if(p.Length==2 && new[]{"invalid","busy","stale","expired"}.Contains(state))return new {state};
+            if(p.Length!=3 || !ProbeId(p[2]))throw new InvalidDataException();
+            if(state=="ready" && requested=="-" && op=="read")
+                return new {state,ticket=p[2],buttons=new[]{"probe"}};
+            if(requested!="-" && p[2]==requested && new[]{"done","stopped","unconfirmed"}.Contains(state))
+                return new {state,ticket=p[2]};
+            throw new InvalidDataException();
+        }
+
+        object Probe(Dictionary<string,object> args,bool press)
+        {
+            if(!developerTools || args.Keys.Any(k=>k!="ticket" && (!press || k!="button")))
+                throw new ArgumentException("Unsupported Studio probe fields.");
+            string ticket=press || args.ContainsKey("ticket")?StringArg(args,"ticket"):"-";
+            string op=press?StringArg(args,"button"):"read";
+            if(((press || args.ContainsKey("ticket")) && !ProbeId(ticket)) || (press && op!="probe" && op!="stop"))
+                throw new ArgumentException("Use the exact Studio probe ticket and probe or stop.");
+            try
+            {
+                string generation;
+                string response=StudioExchange("SC1 "+probeOwner+" "+op+" "+ticket,out generation,true);
+                return new {packet=ProbeReceipt(response,ticket,op)};
+            }
+            catch(Exception)
+            {
+                // No retry: a missing reply is not proof that the local probe was not consumed.
+                if(ticket!="-")return new {packet=new {state="unavailable",ticket,next_action="check_ticket_in_studio"}};
+                return new {packet=new {state="unavailable",next_action="open_studio_and_arm_probe"}};
+            }
+        }
+
         object Call(string name,Dictionary<string,object> args)
         {
             switch(name)
@@ -338,6 +408,8 @@ namespace ReflexCore.Bridge
                     var selection=StringArg(args,"exercise");
                     if(!new[]{"auto","1","2"}.Contains(selection))throw new ArgumentException("Invalid exercise.");
                     return Practice("start",StringArg(args,"request_id"),selection=="auto"?"0":selection);
+                case "get_control_state": case "press_control":
+                    return Probe(args,name=="press_control");
                 case "get_studio_activity":
                     if(!developerTools || args.Count!=0)throw new ArgumentException("Only a local activity read is supported.");
                     return StudioActivity();
@@ -367,15 +439,18 @@ namespace ReflexCore.Bridge
                 case "get_validation_evidence":
                     if(!developerTools || args.Keys.Any(k=>!new[]{"cwd","branch","historical_head"}.Contains(k)))throw new ArgumentException("Unsupported tool or arguments.");
                     Dictionary<string,object> validation;
-                    if(separateRuntime || args.Count!=0){
+                    bool scopedValidation=separateRuntime || args.Count!=0;
+                    if(scopedValidation){
                         var scoped=Object(json.DeserializeObject(readDeveloper(name,"auto","bridge",args)));
                         validation=new Dictionary<string,object>{{"build",scoped["release_build"]},{"profile","release"},
                             {"worktree_recovery_test",scoped["worktree_recovery_test"]},{"binding",scoped["binding"]}};
                     }else{
                         validation=BuildEvidence();
                     }
-                    validation["runtime_build"]=separateRuntime?RuntimeBuildStatus():validation["build"];
-                    validation["runtime_composition"]=separateRuntime?"incompatible_queue":"same_installation";
+                    // Scoped build evidence may belong to another approved worktree,
+                    // even when the launcher and runtime share one installation.
+                    validation["runtime_build"]=scopedValidation?RuntimeBuildStatus():validation["build"];
+                    validation["runtime_composition"]=RuntimeComposition();
                     return validation;
                 case "list_skills": return ReadRegistry();
                 case "list_projects":
@@ -385,23 +460,26 @@ namespace ReflexCore.Bridge
                             presets=PresetNames(presets,item.Key)}).ToArray()};
                 case "submit_composition":
                     if(separateRuntime)throw new ArgumentException("Text composition requires a matching Studio queue and worker installation.");
-                    if(args.Keys.Any(k=>!new[]{"project","goal","editor","destination","suffix","second_destination","second_suffix"}.Contains(k)))throw new ArgumentException("Unknown composition field.");
-                    var baseDir=ProjectRoot(StringArg(args,"project"),Projects());
-                    var input=new CompositionInput{version=1,goal=StringArg(args,"goal"),editor=StringArg(args,"editor"),suffix=StringArg(args,"suffix"),destination=Scoped(baseDir,StringArg(args,"destination"),true)};
-                    if(args.ContainsKey("second_destination"))input.second_destination=Scoped(baseDir,StringArg(args,"second_destination"),true);
-                    if(args.ContainsKey("second_suffix"))input.second_suffix=StringArg(args,"second_suffix");
-                    return new {task_id=queue.SubmitComposition(input),state="pending_approval",next_action="approve_in_studio"};
+                    return SubmitMcp(name,args,"composition",reservedId=>{
+                        var baseDir=ProjectRoot(StringArg(args,"project"),Projects());
+                        var input=new CompositionInput{version=1,goal=StringArg(args,"goal"),editor=StringArg(args,"editor"),suffix=StringArg(args,"suffix"),destination=Scoped(baseDir,StringArg(args,"destination"),true)};
+                        if(args.ContainsKey("second_destination"))input.second_destination=Scoped(baseDir,StringArg(args,"second_destination"),true);
+                        if(args.ContainsKey("second_suffix"))input.second_suffix=StringArg(args,"second_suffix");
+                        return queue.SubmitComposition(input,reservedId);
+                    });
                 case "submit_saved_handoff":
-                    return SubmitSaved(StringArg(args,"project"),StringArg(args,"preset"));
+                    return SubmitMcp(name,args,"handoff",reservedId=>SubmitSaved(StringArg(args,"project"),StringArg(args,"preset"),reservedId));
                 case "submit_handoff_check":
-                    var projects=Projects();
-                    var project=Get(args,"project") as string;
-                    if(project==null && projects.Count==1)project=projects.Keys.Single();
-                    var scope=ProjectRoot(project,projects);
-                    var folder=Scoped(scope,StringArg(args,"folder"),false);
-                    var checklist=Scoped(scope,StringArg(args,"checklist"),false);
-                    var report=Scoped(scope,StringArg(args,"report"),true);
-                    return SubmitCheck(folder,checklist,report);
+                    return SubmitMcp(name,args,"handoff",reservedId=>{
+                        var projects=Projects();
+                        var project=Get(args,"project") as string;
+                        if(project==null && projects.Count==1)project=projects.Keys.Single();
+                        var scope=ProjectRoot(project,projects);
+                        var folder=Scoped(scope,StringArg(args,"folder"),false);
+                        var checklist=Scoped(scope,StringArg(args,"checklist"),false);
+                        var report=Scoped(scope,StringArg(args,"report"),true);
+                        return SubmitCheck(folder,checklist,report,reservedId);
+                    });
                 case "list_lab_runs":
                     return new {runs=LabEvidence.ReadRecent(root)};
                 case "list_combat_runs":
@@ -439,20 +517,91 @@ namespace ReflexCore.Bridge
                         throw new ArgumentException("Task unavailable for this operation.");
             if(row.Task!="handoff" && row.Task!="composition")return new {task_id=id,state=row.State,next_action="review_result",
                         receipt=row.Receipt,workflow=new {id=row.Receipt.skill.skill_id,version=row.Receipt.skill.skill_version}};
-                    string state=row.State;
-                    if(state=="pending")
-                        state=row.ApprovalRecorded?"queued":"pending_approval";
-                    var next=state=="pending_approval"?"approve_in_studio":
-                        new[]{"queued","pending","running","stopping"}.Contains(state)?"wait_for_status":"review_result";
+                    string state=QueueState(row);
+                    var next=QueueNextAction(state);
             if(row.Task=="composition")return new {task_id=id,state,next_action=next,receipt=row.Receipt};
-                    string verdict=row.Receipt!=null && row.Receipt.handoff!=null?
-                        (row.Receipt.handoff.ready?"ready":"needs_attention"):null;
+                    // A cancelled or unconfirmed task is not a successful workflow,
+                    // even when a cancelled receipt retains independently verified counts.
+                    string verdict=VerifiedHandoff(row)?(row.Receipt.handoff.ready?"ready":"needs_attention"):null;
                     // Keep the private report fingerprint local to Studio and queue history.
                     if(row.Receipt!=null && row.Receipt.handoff!=null)row.Receipt.handoff.report_sha256=null;
                     return new {task_id=id,state,next_action=next,receipt=row.Receipt,folder_verdict=verdict,
                         workflow=new {id="verify_handoff",version=1}};
                 default: throw new ArgumentException("Unknown tool.");
             }
+        }
+
+        // Validate every typed argument before consulting the request identity.
+        // Fingerprint the logical request, not the current project registry,
+        // resolved paths, preset contents or checklist bytes. Those are read
+        // only if the queue reserves this identity for its first submission.
+        static string SubmissionFingerprint(string method,Dictionary<string,object> args)
+        {
+            string[] required,optional;
+            switch(method)
+            {
+                case "submit_composition": required=new[]{"project","goal","editor","destination","suffix"};
+                    optional=new[]{"second_destination","second_suffix"}; break;
+                case "submit_handoff_check": required=new[]{"folder","checklist","report"};
+                    optional=new[]{"project"}; break;
+                case "submit_saved_handoff": required=new[]{"project","preset"};
+                    optional=new string[0]; break;
+                default: throw new ArgumentException("Unknown submission method.");
+            }
+            if(args.Keys.Any(k=>k!="submission_id" && !required.Contains(k) && !optional.Contains(k)))
+                throw new ArgumentException("Unknown submission field.");
+            foreach(string k in required)StringArg(args,k);
+            foreach(string k in optional)if(args.ContainsKey(k))StringArg(args,k);
+            if(!args.ContainsKey("submission_id"))return null;
+            string requestId=StringArg(args,"submission_id");
+            Guid id;
+            if(!Guid.TryParseExact(requestId,"N",out id) || id==Guid.Empty || id.ToString("N")!=requestId)
+                throw new ArgumentException("submission_id must be a nonzero lowercase GUID without dashes.");
+            var keys=args.Keys.Where(k=>k!="submission_id").OrderBy(k=>k,StringComparer.Ordinal).ToArray();
+            using(var buffer=new MemoryStream())
+            using(var writer=new BinaryWriter(buffer,new UTF8Encoding(false,true)))
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+            {
+                // Length-prefixed strict UTF-8 makes keys, values and method
+                // unambiguous. StringArg and the fixed field list bound size.
+                writer.Write("reflexcore.mcp.submission.v1");
+                writer.Write(method);
+                writer.Write(keys.Length);
+                foreach(string key in keys){writer.Write(key); writer.Write((string)args[key]);}
+                writer.Flush();
+                buffer.Position=0;
+                return BitConverter.ToString(sha.ComputeHash(buffer)).Replace("-","").ToLowerInvariant();
+            }
+        }
+
+        static string QueueState(QueueEntry row)
+        {
+            if(row.State=="pending")return row.ApprovalRecorded?"queued":"pending_approval";
+            return new[]{"queued","running","stopping","completed","cancelled","failed","interrupted"}.Contains(row.State)?row.State:"unknown";
+        }
+
+        static string QueueNextAction(string state)
+        {
+            return state=="pending_approval"?"approve_in_studio":
+                new[]{"queued","running","stopping"}.Contains(state)?"wait_for_status":
+                state=="unknown"?"check_in_studio":"review_result";
+        }
+
+        static object SubmissionStatus(string taskId,string expectedKind,QueueEntry row)
+        {
+            string state=row!=null && row.Id==taskId && row.Task==expectedKind?QueueState(row):"unknown";
+            return new {task_id=taskId,state,next_action=QueueNextAction(state)};
+        }
+
+        object SubmitMcp(string method,Dictionary<string,object> args,string expectedKind,Func<string,string> submit)
+        {
+            string fingerprint=SubmissionFingerprint(method,args);
+            if(fingerprint==null)return new {task_id=submit(null),state="pending_approval",next_action="approve_in_studio"};
+            var result=queue.SubmitMcpOnce((string)args["submission_id"],fingerprint,submit);
+            // Read the current state after either the first bound publication
+            // or replay: Studio may have approved or cancelled it already.
+            // A missing, contended or ambiguous row cannot justify another job.
+            return SubmissionStatus(result.TaskId,expectedKind,queue.ExactTask(result.TaskId));
         }
 
         static bool SafeName(string name)
@@ -486,7 +635,7 @@ namespace ReflexCore.Bridge
             return presets.TryGetValue(key,out saved)?saved.Keys.Where(SafeName).OrderBy(name=>name,StringComparer.OrdinalIgnoreCase).ToArray():new string[0];
         }
 
-        object SubmitSaved(string project,string preset)
+        string SubmitSaved(string project,string preset,string reservedId)
         {
             var scope=ProjectRoot(project,Projects());
             Dictionary<string,string> saved;
@@ -500,10 +649,10 @@ namespace ReflexCore.Bridge
             var reportDir=Path.Combine(privateDir,"mcp-reports");
             Directory.CreateDirectory(reportDir);
             var report=Scoped(privateDir,Path.Combine("mcp-reports",Guid.NewGuid().ToString("N")+".json"),true);
-            return SubmitCheck(folder,checklist,report);
+            return SubmitCheck(folder,checklist,report,reservedId);
         }
 
-        object SubmitCheck(string folder,string checklist,string report)
+        string SubmitCheck(string folder,string checklist,string report,string reservedId)
         {
             if(!Directory.Exists(folder) || !File.Exists(checklist) || !String.Equals(Path.GetExtension(report),".json",StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Select a folder, an existing checklist and a new JSON report.");
@@ -514,8 +663,7 @@ namespace ReflexCore.Bridge
                 if(file.Length>512*1024)throw new ArgumentException("The checklist exceeds the supported size.");
                 digest=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
             }
-            var id=queue.SubmitFolderCheck(new FolderResultLink {folder=folder,checklist=checklist,report=report,checklist_sha256=digest},false);
-            return new {task_id=id,state="pending_approval",next_action="approve_in_studio"};
+            return queue.SubmitFolderCheck(new FolderResultLink {folder=folder,checklist=checklist,report=report,checklist_sha256=digest},false,reservedId);
         }
 
         Dictionary<string,string> Projects()
@@ -581,6 +729,21 @@ namespace ReflexCore.Bridge
             } catch { }
             return evidence;
         }
+        string RuntimeComposition()
+        {
+            return separateRuntime?"incompatible_queue":"same_installation";
+        }
+
+        static bool VerifiedHandoff(QueueEntry row)
+        {
+            var receipt=row.Receipt;
+            return row.Task=="handoff" && row.State=="completed" && receipt!=null &&
+                receipt.task_id==row.Id && receipt.run_id==row.Id && receipt.stage=="handoff" &&
+                receipt.outcome=="verified" && receipt.verification=="verified" && receipt.reason=="disk_readback" &&
+                receipt.metrics!=null && receipt.metrics.model_calls==0 && receipt.handoff!=null && receipt.handoff.IsComplete() &&
+                receipt.handoff.changed==0 && receipt.handoff.unreadable==0;
+        }
+
         string RuntimeBuildStatus()
         {
             if(inspectRuntime==null)return "unknown";
@@ -633,10 +796,10 @@ namespace ReflexCore.Bridge
                     "database_missing":((System.Collections.IList)registry["bounded_replay_statistics"]).Count==0?"no_movement_samples":"available";
                 registry["workflows"]=new[]{new {id="verify_handoff",version=1,approval="studio",
                     inputs=new[]{"project","preset"},verifier="independent_disk_readback",model_calls=0}};
-                var attempts=queue.Snapshot().Where(row=>row.Task=="handoff" && row.Receipt!=null)
-                    .Select(row=>row.Receipt).ToArray();
-                var verified=attempts.Where(receipt=>receipt.stage=="handoff" && receipt.outcome=="verified" &&
-                    receipt.verification=="verified" && receipt.reason=="disk_readback" && receipt.handoff!=null).ToArray();
+                registry["runtime_composition"]=RuntimeComposition();
+                var rows=queue.Snapshot().Where(row=>row.Task=="handoff" && row.Receipt!=null).ToArray();
+                var attempts=rows.Select(row=>row.Receipt).ToArray();
+                var verified=rows.Where(VerifiedHandoff).Select(row=>row.Receipt).ToArray();
                 registry["handoff_feedback"]=new {workflow_version=1,retained_terminal=attempts.Length,
                     verified=verified.Length,verified_needs_attention=verified.Count(receipt=>!receipt.handoff.ready),
                     cancelled=attempts.Count(receipt=>receipt.outcome=="cancelled"),
