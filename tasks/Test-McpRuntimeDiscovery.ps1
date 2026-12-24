@@ -67,12 +67,34 @@ function Prove-Discovery([string]$RuntimeRoot,[bool]$Compatible,[string]$Project
             Require ($catalog.name -ccontains $name) "Lost existing runtime tool: $name"
         }
         Require (($catalog.name -ccontains 'submit_composition') -eq $Compatible) 'MCP discovery disagrees with runtime compatibility'
+        if($Compatible){
+            $submit=$catalog|Where-Object name -ceq 'submit_composition'
+            $schema=$submit.inputSchema
+            Require ($schema.additionalProperties -eq $false -and (($schema.required|Sort-Object) -join ',') -ceq 'destination,editor,goal,project,suffix' -and
+                (($schema.properties.PSObject.Properties.Name|Sort-Object) -join ',') -ceq 'destination,editor,goal,project,second_destination,second_suffix,submission_id,suffix') 'Composition client schema not exact'
+            Require ($schema.properties.submission_id.type -ceq 'string' -and $schema.properties.submission_id.minLength -eq 32 -and
+                $schema.properties.submission_id.maxLength -eq 32) 'Missing submission identity capability'
+            # Old or unknown client fields must not become a general input proxy.
+            $bad=@{project=$Project;goal='editor.derive_copy';editor='winforms-background';destination='new.txt';suffix=' fixture';submission_id=('0'*32)}
+            Require ((Invoke-Tool submit_composition $bad).isError) 'Zero submission identity accepted'
+            $bad.submission_id='0123456789abcdef0123456789abcdef';$bad.text='ignored fixture'
+            Require ((Invoke-Tool submit_composition $bad).isError) 'Unknown editor text argument accepted'
+        }
         $listSkills=$catalog|Where-Object name -ceq 'list_skills'
         Require ($listSkills.outputSchema.required -ccontains 'runtime_composition') 'Runtime composition status missing from output schema'
         $skills=Invoke-Tool list_skills @{}
         Require (!$skills.isError) 'Synthetic installed registry unavailable'
         $expected=if($Compatible){'same_installation'}else{'incompatible_queue'}
         Require ($skills.structuredContent.runtime_composition -ceq $expected) 'Runtime composition status misreported'
+        # The compatible and split registries can both expose native plans;
+        # only compatible discovery is permitted to expose the submit method.
+        Require ($skills.structuredContent.compositions.Count -eq 2) 'Synthetic native plan catalogue lost'
+        foreach($shape in @(@{goal='editor.derive_copy';steps=4;outputs=1},@{goal='editor.derive_chain';steps=6;outputs=2})){
+            $plan=@($skills.structuredContent.compositions|Where-Object id -ceq $shape.goal)
+            Require ($plan.Count -eq 1 -and $plan[0].version -eq 1 -and $plan[0].submission -ceq 'studio_approval' -and
+                $plan[0].adapters -ccontains 'winforms-background' -and $plan[0].steps.Count -eq $shape.steps -and
+                $plan[0].outputs -eq $shape.outputs) 'Synthetic plan discoverability changed'
+        }
         $projects=Invoke-Tool list_projects @{}
         Require (!$projects.isError -and $projects.structuredContent.projects.Count -eq 1 -and
             $projects.structuredContent.projects[0].project -ceq $Project -and
@@ -81,12 +103,13 @@ function Prove-Discovery([string]$RuntimeRoot,[bool]$Compatible,[string]$Project
             # A syntactically valid request to the synthetic installation is
             # still forbidden. There is deliberately no tray or worker process.
             $denied=Invoke-Tool submit_composition @{
-                project=$Project;goal='editor.derive_copy';editor='winforms-background';destination='new.txt';suffix=' fixture'
+                project=$Project;goal='editor.derive_copy';editor='winforms-background';destination='new.txt';suffix=' fixture';submission_id='0123456789abcdef0123456789abcdef'
             }
             Require ($denied.isError -and ($denied.content[0].text -like '*matching Studio queue and worker installation*')) 'Split runtime direct submission was not rejected by compatibility guard'
         }
         foreach($base in $launcher,$separate){
             Require (!(Test-Path -LiteralPath (Join-Path $base 'data\bridge\pending'))) 'Discovery or denied submission changed the queue'
+            Require (!(Test-Path -LiteralPath (Join-Path $base 'data\private\mcp-submissions'))) 'Denied submission reserved an identity'
             Require (!(Test-Path -LiteralPath (Join-Path $base 'scope\new.txt'))) 'Synthetic output unexpectedly created'
         }
     }finally{Close-Client}
@@ -101,7 +124,11 @@ using System.IO;
 static class RegistryFixture {
     static int Main(string[] args) {
         if(args.Length!=2 || args[0]!="learning" || args[1]!="registry" || !File.Exists("fixture.owned"))return 3;
-        Console.WriteLine("{\"schema\":\"reflexcore.skill_catalog.v1\",\"skills\":[],\"compositions\":[],\"bounded_replay_statistics\":[]}");
+        string derive="{\"skill\":\"artifact.derive_text\",\"version\":1},{\"skill\":\"artifact.verify_derived\",\"version\":1}";
+        string copy="{\"skill\":\"editor.create_document\",\"version\":1},{\"skill\":\"artifact.verify_saved_text\",\"version\":1},"+derive;
+        Console.WriteLine("{\"schema\":\"reflexcore.skill_catalog.v1\",\"skills\":[],\"compositions\":["+
+            "{\"id\":\"editor.derive_copy\",\"version\":1,\"submission\":\"studio_approval\",\"adapters\":[\"winforms-background\"],\"outputs\":1,\"steps\":["+copy+"]},"+
+            "{\"id\":\"editor.derive_chain\",\"version\":1,\"submission\":\"studio_approval\",\"adapters\":[\"winforms-background\"],\"outputs\":2,\"steps\":["+copy+","+derive+"]}],\"bounded_replay_statistics\":[]}");
         return 0;
     }
 }

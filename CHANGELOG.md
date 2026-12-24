@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Codex development plugin (source 0.5.1)** documents the existing approved background composition fixture. Saved release-check presets report bounded advisory readiness before submission, without queue changes or extra permissions.
+
 - **MCP settings** can arm a one-time Studio connection test. The developer Bridge can request only the local test indicator, then read the same receipt without repeating the action. Closing or stopping the grant revokes it; no application input or expanded desktop permissions.
 
 - Studio now counts time spent sending a media request toward its deadline. Cancelling a blocked Shelf lookup releases the reader. A save that has already published can still return its receipt.
