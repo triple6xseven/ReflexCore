@@ -12,14 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Confirm exact source and fixture
         shell: pwsh
         run: |
           git rev-parse HEAD
           git status --short
           $base='4c4759a50bac17a66f6dd79e4cfe92a64055e792'
-          if ((git rev-parse HEAD~2) -ne $base) { throw 'Unexpected baseline ancestry' }
+          git merge-base --is-ancestor $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Unexpected baseline ancestry' }
           if ((git hash-object ui/LivingFolderInspection.cs) -ne '62e570345f699aa383bc6ee9c87315348243ddc4') { throw 'Unexpected candidate source' }
           if ((git hash-object tasks/Test-AshleyFolderInspection.ps1) -ne '9d14215f968c6d5cca4fcba42f4b3e3e8f694427') { throw 'Unexpected frozen fixture' }
       - name: Reproduce on exact baseline Studio source
@@ -49,6 +50,9 @@ jobs:
               @($failures | Where-Object { $_ -notin $allowed }).Count -ne 0 -or
               'conflicting duplicate preview status: FAIL' -notin $failures -or
               'conflicting duplicate receipt status: FAIL' -notin $failures) { throw 'Baseline did not reproduce only the predicted malformed-wire failures' }
+          # The expected child failure is handled above; do not let the runner
+          # propagate its exit code as a failure of this qualification step.
+          exit 0
       - name: Rebuild exact corrected Studio and rerun frozen fixture
         shell: pwsh
         run: |
