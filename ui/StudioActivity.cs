@@ -132,8 +132,7 @@ public sealed partial class StudioWindow
                 using var close = owner.Token.Register(() => pipe.Dispose());
                 await pipe.WaitForConnectionAsync(owner.Token);
                 if (activityOwner != owner || !ActivityAllowed() || ActivityGeneration() != generation) break;
-                var recent = logs.Snapshot().Where(e => e.Id > shareAfter)
-                    .Reverse().Take(32).Reverse().Select(e => new {
+                var recent = logs.SnapshotRecentAfter(shareAfter).Select(e => new {
                         id = e.Id, utc_ms = new DateTimeOffset(e.Utc).ToUnixTimeMilliseconds(),
                         component = e.Component, severity = e.Severity, code = e.Event.ToString()
                     }).ToArray();
