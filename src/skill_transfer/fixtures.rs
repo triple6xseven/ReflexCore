@@ -484,6 +484,89 @@ fn terminal_for_reading(reading: Reading) -> Option<Outcome> {
     }
 }
 
+/// Frozen fixture identity is separate from the policy-specific episode ID.
+/// The effective configuration includes domain (adapter/timing semantics), but
+/// excludes case ordinal, split label and policy. Equal parameterizations have
+/// equal configuration IDs even when they are separately charged starts.
+pub(super) fn fixture_config_id(domain: Domain, split: Split, case: u16) -> String {
+    let p = scenario(domain, split, case);
+    let primary = match p.primary {
+        Primary::Healthy => (0, 0),
+        Primary::StaleUntil(ms) => (1, ms),
+        Primary::UnavailableUntil(ms) => (2, ms),
+        Primary::AmbiguousUntil(ms) => (3, ms),
+    };
+    let time = |value: Option<u32>| value.map_or_else(|| "-".into(), |ms| ms.to_string());
+    sha256(
+        format!(
+            "reflexcore.transfer.fixture-config.v1:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+            domain.name(),
+            time(p.due),
+            p.wrong,
+            primary.0,
+            primary.1,
+            p.alternate,
+            time(p.cancel),
+            p.reads,
+            MAX_STEPS,
+            domain.elapsed(Intent::Wait),
+            domain.elapsed(Intent::Reobserve),
+            domain.elapsed(Intent::AlternateCheck)
+        )
+        .as_bytes(),
+    )
+}
+
+pub(super) fn fixture_case_id(domain: Domain, split: Split, case: u16) -> String {
+    sha256(
+        format!(
+            "reflexcore.transfer.fixture-case.v1:{}:{}:{case}:{}",
+            domain.name(),
+            split.name(),
+            fixture_config_id(domain, split, case)
+        )
+        .as_bytes(),
+    )
+}
+
+fn fixture_episode_id(domain: Domain, split: Split, case: u16, revision: &str) -> String {
+    // Preserve the published EpisodeV1 identity exactly.
+    sha256(
+        format!(
+            "reflexcore.transfer.fixture.v1:{}:{}:{case}:{revision}",
+            domain.name(),
+            split.name()
+        )
+        .as_bytes(),
+    )
+}
+
+fn fixture_family(domain: Domain, split: Split, case: u16) -> String {
+    format!(
+        "{}.{}.{:05}",
+        domain.name(),
+        split.name(),
+        case % N_FAMILIES
+    )
+}
+
+/// Validate each episode against its own expected policy and case ordinal
+/// before attaching a policy-independent scoring identity. This is only
+/// for generated, owned fixture panels, not arbitrary imported episodes.
+pub(super) fn matches_fixture_case(
+    episode: &EpisodeV1,
+    domain: Domain,
+    split: Split,
+    case: u16,
+    revision: &str,
+) -> bool {
+    episode.episode_id == fixture_episode_id(domain, split, case, revision)
+        && episode.policy_sha256 == revision
+        && episode.family == fixture_family(domain, split, case)
+        && episode.binding == domain.binding()
+        && episode.contract == Contract::pending()
+}
+
 /// One isolated episode, no access to an existing task or artifact. Repeated
 /// evaluations of the identical case/policy use the same opaque episode ID;
 /// the physical target root is newly allocated every time and never exported.
@@ -505,20 +588,8 @@ pub fn run_episode(
         Domain::Source => Box::new(MemoryFixture::new(plan)),
         Domain::Target => Box::new(FileFixture::new(plan)?),
     };
-    let family = format!(
-        "{}.{}.{:05}",
-        domain.name(),
-        split.name(),
-        case % N_FAMILIES
-    );
-    let episode_id = sha256(
-        format!(
-            "reflexcore.transfer.fixture.v1:{}:{}:{case}:{revision}",
-            domain.name(),
-            split.name()
-        )
-        .as_bytes(),
-    );
+    let family = fixture_family(domain, split, case);
+    let episode_id = fixture_episode_id(domain, split, case, &revision);
     let mut obs = fixture
         .primary(0)
         .observation(0, plan.reads, plan.alternate);

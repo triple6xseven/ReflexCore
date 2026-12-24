@@ -84,9 +84,10 @@ fn fits_then_reloads_the_same_parent_and_target_capsule() {
     let adapted = valid(&["fit"], Some(&request));
     let candidate = valid(&["inspect-capsule"], Some(&adapted));
     assert_eq!(candidate["active_in_core"], false);
+    assert_eq!(candidate["backend_version"], 2);
     assert_eq!(
         candidate["capsule_sha256"],
-        "d55a4bccec60408cc1a198345b76ca48ce2e995a795c2bcd42b681289aaaa234"
+        "3fac0e99e1ad6c7e4c55055d74ce615ab0692189be1613f361fb8b0195dee8b1"
     );
     assert_eq!(candidate["parent_sha256"], frozen_parent["capsule_sha256"]);
     assert_eq!(candidate["corpus_sha256"], scratch["corpus_sha256"]);
@@ -144,4 +145,43 @@ fn fits_then_reloads_the_same_parent_and_target_capsule() {
     assert!(!invoke(&["validate-corpus"], Some(&duplicate_corpus))
         .status
         .success());
+}
+
+#[test]
+fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
+    // These are actual outputs of the original 1951421 native executable,
+    // captured before the v2 fitter was implemented.
+    let old: Value =
+        serde_json::from_str(include_str!("fixtures/skill-transfer-legacy-v1.json")).unwrap();
+    let old_case: Value =
+        serde_json::from_str(include_str!("fixtures/skill-transfer-legacy-case-v1.json")).unwrap();
+    let receipt = valid(&["inspect-capsule"], Some(&old));
+    assert_eq!(receipt["backend_version"], 1);
+    assert_eq!(
+        receipt["capsule_sha256"],
+        "d55a4bccec60408cc1a198345b76ca48ce2e995a795c2bcd42b681289aaaa234"
+    );
+    assert_eq!(
+        valid(&["run-fixture", "target", "holdout", "0"], Some(&old)),
+        old_case
+    );
+    let additional = valid(&["fixture-corpus", "target", "17"], None);
+    let new_episode = additional["episodes"][16].clone();
+    let request = json!({"schema":"reflexcore.transfer.fit.v1","parent":old,
+        "corpus":{"schema":"reflexcore.transfer.corpus.v1","episodes":[new_episode]}});
+    let child = valid(&["fit"], Some(&request));
+    let child_receipt = valid(&["inspect-capsule"], Some(&child));
+    assert_eq!(child_receipt["backend_version"], 2);
+    assert_eq!(child_receipt["parent_sha256"], receipt["capsule_sha256"]);
+    assert_eq!(
+        valid(&["inspect-capsule"], Some(&request["parent"])),
+        receipt
+    );
+    assert_eq!(
+        valid(
+            &["run-fixture", "target", "holdout", "0"],
+            Some(&request["parent"])
+        ),
+        old_case
+    );
 }

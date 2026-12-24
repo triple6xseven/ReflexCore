@@ -12,7 +12,7 @@ pub type TransferResult<T> = Result<T, String>;
 const EPISODE_SCHEMA: &str = "reflexcore.transfer.episode.v1";
 const CONTRACT_DOMAIN: &str = "reflexcore.transfer.contract.v1";
 const MAX_STEPS: usize = 128;
-const MAX_PENDING_MS: u32 = 120_000;
+pub(super) const MAX_PENDING_MS: u32 = 120_000;
 const MAX_READS: u8 = 32;
 
 pub fn sha256(bytes: &[u8]) -> String {

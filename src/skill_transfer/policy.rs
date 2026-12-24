@@ -13,7 +13,7 @@ use super::{
     capsule::CapsuleV1,
     contract::{
         sha256, valid_hash, EffectState, EpisodeV1, Freshness, Intent, Observation, Outcome,
-        TransferResult,
+        TransferResult, MAX_PENDING_MS,
     },
     corpus::CorpusV1,
 };
@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 const BACKEND: &str = "recovery.table";
-const BACKEND_VERSION: u32 = 1;
+const BASE_BACKEND_VERSION: u32 = 1;
+// Same inference table/contract; v2 identifies the corrected adaptation recipe.
+const ADAPTED_BACKEND_VERSION: u32 = 2;
 const TABLE_SCHEMA: &str = "reflexcore.transfer.recovery-table.v1";
 const PRIOR_LIMIT: u16 = 8;
 const MIN_SUPPORT: u16 = 2;
@@ -175,27 +177,13 @@ impl Policy for TablePolicy {
         let Some(counts) = self.counts.get(&context(observation)) else {
             return FixedPolicy.propose(observation);
         };
-        let mut best = None;
-        let mut best_count = 0;
-        let mut tie = false;
-        for (intent, count) in INTENTS.into_iter().zip(*counts) {
-            if !observation.permits(intent) || count == 0 {
-                continue;
-            }
-            if count > best_count {
-                best_count = count;
-                best = Some(intent);
-                tie = false;
-            } else if count == best_count {
-                tie = true;
+        let mut permitted = *counts;
+        for (index, intent) in INTENTS.into_iter().enumerate() {
+            if !observation.permits(intent) {
+                permitted[index] = 0;
             }
         }
-        if best_count >= MIN_SUPPORT && !tie {
-            if let Some(intent) = best {
-                return intent;
-            }
-        }
-        FixedPolicy.propose(observation)
+        learned_intent(permitted).unwrap_or_else(|| FixedPolicy.propose(observation))
     }
 
     fn revision(&self) -> String {
@@ -203,13 +191,41 @@ impl Policy for TablePolicy {
     }
 }
 
-/// Keep at most eight votes in each parent context. Largest-remainder
-/// rescaling preserves a deterministic approximation to the old distribution
-/// without giving a large source corpus unbounded weight over new data.
-fn prior(counts: [u16; 4]) -> [u16; 4] {
+// A unique winner with sufficient support is distinct from fixed fallback.
+// The same helper drives inference and the compression invariant.
+fn learned_intent(counts: [u16; 4]) -> Option<Intent> {
+    let best = *counts.iter().max()?;
+    if best < MIN_SUPPORT || counts.iter().filter(|&&c| c == best).count() != 1 {
+        return None;
+    }
+    counts.iter().position(|&c| c == best).map(|i| INTENTS[i])
+}
+
+fn prior_signature(
+    counts: [u16; 4],
+    preserve_without_wait: bool,
+) -> (Option<Intent>, Option<Intent>) {
+    let mut without_wait = counts;
+    without_wait[intent_index(Intent::Wait)] = 0;
+    (
+        learned_intent(counts),
+        if preserve_without_wait {
+            learned_intent(without_wait)
+        } else {
+            None
+        },
+    )
+}
+
+/// At most eight parent votes per context. Use the original deterministic
+/// largest-remainder approximation when its selection class is unchanged.
+/// Otherwise minimize exact quota error under the original decision class
+/// and support, including the no-Wait mask at the terminal time boundary.
+/// New evidence may still change the preferred intent; rounding alone may not.
+fn prior(counts: [u16; 4], preserve_without_wait: bool) -> TransferResult<[u16; 4]> {
     let total: u32 = counts.iter().map(|&count| u32::from(count)).sum();
     if total <= u32::from(PRIOR_LIMIT) {
-        return counts;
+        return Ok(counts);
     }
     let scaled = counts.map(|count| u32::from(count) * u32::from(PRIOR_LIMIT));
     let mut result = scaled.map(|count| (count / total) as u16);
@@ -219,10 +235,45 @@ fn prior(counts: [u16; 4]) -> [u16; 4] {
     for &index in order.iter().take(usize::from(remainder)) {
         result[index] += 1;
     }
-    result
+    let signature = prior_signature(counts, preserve_without_wait);
+    if prior_signature(result, preserve_without_wait) == signature {
+        return Ok(result);
+    }
+    // Only 165 full-budget compositions of four columns. We prefer the
+    // maximum feasible bounded budget, then minimal exact L1 error, then
+    // lexicographic order. No count can exceed its original support.
+    for budget in (1..=PRIOR_LIMIT).rev() {
+        let mut best = None;
+        for a in 0..=budget {
+            for b in 0..=budget - a {
+                for c in 0..=budget - a - b {
+                    let candidate = [a, b, c, budget - a - b - c];
+                    if candidate.iter().zip(counts).any(|(&q, old)| q > old)
+                        || prior_signature(candidate, preserve_without_wait) != signature
+                    {
+                        continue;
+                    }
+                    let error: u32 = candidate
+                        .iter()
+                        .zip(counts)
+                        .map(|(&q, old)| {
+                            (u32::from(q) * total).abs_diff(u32::from(old) * u32::from(budget))
+                        })
+                        .sum();
+                    let key = (error, candidate);
+                    if best.is_none_or(|current| key < current) {
+                        best = Some(key);
+                    }
+                }
+            }
+        }
+        if let Some((_, candidate)) = best {
+            return Ok(candidate);
+        }
+    }
+    Err("could not preserve bounded parent decision class".into())
 }
-
-/// v1 only fits the two owned fixtures. Matching these descriptive identities
+/// This recovery backend only fits the two owned fixtures. Matching these descriptive identities
 /// is a compatibility check, not proof that external JSON is authentic or
 /// authorized. Holdout families never enter the learner, even if unresolved.
 fn is_training_fixture(episode: &EpisodeV1) -> bool {
@@ -261,15 +312,20 @@ fn is_training_fixture(episode: &EpisodeV1) -> bool {
 pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<CapsuleV1> {
     corpus.validate()?;
     if !corpus.episodes.iter().all(is_training_fixture) {
-        return Err("recovery.table v1 requires compatible owned training fixtures".into());
+        return Err("recovery.table requires compatible owned training fixtures".into());
     }
     let (mut counts, mut eligible_ids) = if let Some(parent) = parent {
         let parent = load(parent)?;
         let counts = parent
             .counts
             .into_iter()
-            .map(|(key, count)| (key, prior(count)))
-            .collect::<BTreeMap<_, _>>();
+            .map(|(key, count)| {
+                let mut at_limit = representative(key);
+                at_limit.pending_ms = MAX_PENDING_MS;
+                let shared_wait_boundary = context(&at_limit) == key;
+                prior(count, shared_wait_boundary).map(|q| (key, q))
+            })
+            .collect::<TransferResult<BTreeMap<_, _>>>()?;
         (counts, parent.eligible_ids)
     } else {
         (BTreeMap::new(), BTreeSet::new())
@@ -328,7 +384,11 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
     let parent_sha256 = parent.map(CapsuleV1::digest).transpose()?;
     CapsuleV1::new(
         BACKEND,
-        BACKEND_VERSION,
+        if parent.is_some() {
+            ADAPTED_BACKEND_VERSION
+        } else {
+            BASE_BACKEND_VERSION
+        },
         parent_sha256,
         corpus.digest()?,
         bytes,
@@ -340,7 +400,13 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
 /// authority and does not turn an inactive candidate into a live policy.
 pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     capsule.validate()?;
-    if capsule.backend != BACKEND || capsule.backend_version != BACKEND_VERSION {
+    if capsule.backend != BACKEND
+        || !matches!(
+            capsule.backend_version,
+            BASE_BACKEND_VERSION | ADAPTED_BACKEND_VERSION
+        )
+        || (capsule.backend_version == ADAPTED_BACKEND_VERSION && capsule.parent_sha256.is_none())
+    {
         return Err("unsupported recovery policy backend".into());
     }
     let artifact: TableArtifact =
@@ -372,6 +438,8 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
         };
     let mut counts = BTreeMap::new();
     let mut previous = None;
+    let lineage = artifact.eligible_ids.len();
+    let mut total_support = 0usize;
     for row in artifact.rows {
         if row.context >= CONTEXTS
             || previous.is_some_and(|key| key >= row.context)
@@ -383,15 +451,33 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
         }
         previous = Some(row.context);
         let observation = representative(row.context);
-        if observation.validate().is_err()
-            || INTENTS
-                .into_iter()
-                .zip(row.counts)
-                .any(|(intent, count)| count > cap || (count != 0 && !observation.permits(intent)))
+        // Each eligible episode can contribute at most one vote to a
+        // context/intent pair; excess above this fit's new demonstrations
+        // must come from the single bounded parent prior.
+        let prior_excess: u32 = row
+            .counts
+            .iter()
+            .map(|&count| u32::from(count.saturating_sub(artifact.demonstrations)))
+            .sum();
+        total_support += row
+            .counts
+            .iter()
+            .map(|&count| usize::from(count))
+            .sum::<usize>();
+        if prior_excess > u32::from(PRIOR_LIMIT)
+            || observation.validate().is_err()
+            || INTENTS.into_iter().zip(row.counts).any(|(intent, count)| {
+                count > cap
+                    || usize::from(count) > lineage
+                    || (count != 0 && !observation.permits(intent))
+            })
         {
             return Err("invalid recovery table row votes".into());
         }
         counts.insert(row.context, row.counts);
+    }
+    if total_support < usize::from(artifact.demonstrations) {
+        return Err("recovery table lacks support for claimed demonstrations".into());
     }
     Ok(TablePolicy {
         counts,
@@ -570,8 +656,240 @@ mod tests {
             load(&successor).unwrap().counts[&context(&observation())],
             [0, 0, PRIOR_LIMIT, 0]
         );
-        assert_eq!(prior([40, 40, 40, 40]), [2, 2, 2, 2]);
-        assert_eq!(prior([99, 1, 0, 0]).iter().sum::<u16>(), PRIOR_LIMIT);
+        assert_eq!(prior([40, 40, 40, 40], false).unwrap(), [2, 2, 2, 2]);
+        assert_eq!(
+            prior([99, 1, 0, 0], false).unwrap().iter().sum::<u16>(),
+            PRIOR_LIMIT
+        );
+    }
+
+    #[test]
+    fn unrelated_adaptation_does_not_change_parent_choice() {
+        let target = || {
+            let mut other = target_demonstration("new-context", Intent::Reobserve);
+            other.decisions[0].observation.pending_ms = 2500;
+            other.decisions[0].next.pending_ms = 2510;
+            corpus(vec![other])
+        };
+        let source = corpus(
+            (0..9)
+                .map(|i| {
+                    demonstration(
+                        &format!("old-{i}"),
+                        if i < 5 {
+                            Intent::Reobserve
+                        } else {
+                            Intent::AlternateCheck
+                        },
+                    )
+                })
+                .collect(),
+        );
+        let parent = fit(None, &source).unwrap();
+        let child = fit(Some(&parent), &target()).unwrap();
+        assert_eq!(
+            load(&parent).unwrap().propose(&observation()),
+            Intent::Reobserve
+        );
+        assert_eq!(
+            load(&child).unwrap().propose(&observation()),
+            Intent::Reobserve
+        );
+
+        // A legal waiting demonstration must end with an independent read.
+        let mut wait = demonstration("wait", Intent::Reobserve);
+        let before = observation();
+        let mut after = before.clone();
+        after.pending_ms += 10;
+        after.freshness = Freshness::Stale;
+        wait.decisions[0].sequence = 2;
+        wait.decisions[0].observation = after.clone();
+        wait.decisions[0].next.pending_ms += 10;
+        wait.decisions.insert(
+            0,
+            Decision {
+                sequence: 1,
+                observation: before,
+                intent: Intent::Wait,
+                next: after,
+                finding: Outcome::Unknown,
+            },
+        );
+        let mut examples: Vec<_> = (0..8)
+            .map(|i| {
+                demonstration(
+                    &format!("tie-{i}"),
+                    if i < 4 {
+                        Intent::Reobserve
+                    } else {
+                        Intent::AlternateCheck
+                    },
+                )
+            })
+            .collect();
+        examples.push(wait);
+        let parent = fit(None, &corpus(examples)).unwrap();
+        let child = fit(Some(&parent), &target()).unwrap();
+        assert_eq!(load(&parent).unwrap().propose(&observation()), Intent::Wait);
+        assert_eq!(load(&child).unwrap().propose(&observation()), Intent::Wait);
+    }
+
+    #[test]
+    fn unrelated_adaptation_preserves_the_terminal_wait_mask() {
+        let mut examples = Vec::new();
+        for i in 0..16 {
+            let intent = if i < 12 {
+                Intent::Reobserve
+            } else {
+                Intent::AlternateCheck
+            };
+            let mut episode = demonstration(&format!("late-{i}"), intent);
+            episode.decisions[0].observation.pending_ms = 8_000;
+            episode.decisions[0].next.pending_ms = 8_010;
+            if i < 7 {
+                let before = episode.decisions[0].observation.clone();
+                let mut after = before.clone();
+                after.pending_ms += 10;
+                after.freshness = Freshness::Stale;
+                episode.decisions[0].sequence = 2;
+                episode.decisions[0].observation = after.clone();
+                episode.decisions[0].next.pending_ms += 10;
+                episode.decisions.insert(
+                    0,
+                    Decision {
+                        sequence: 1,
+                        observation: before,
+                        intent: Intent::Wait,
+                        next: after,
+                        finding: Outcome::Unknown,
+                    },
+                );
+            }
+            examples.push(episode);
+        }
+        let parent = fit(None, &corpus(examples)).unwrap();
+        let other = corpus(vec![target_demonstration(
+            "different-late",
+            Intent::Reobserve,
+        )]);
+        let child = fit(Some(&parent), &other).unwrap();
+        let parent = load(&parent).unwrap();
+        let child = load(&child).unwrap();
+        let mut near_limit = observation();
+        near_limit.pending_ms = MAX_PENDING_MS - 1;
+        assert_eq!(parent.propose(&near_limit), Intent::Wait);
+        assert_eq!(child.propose(&near_limit), Intent::Wait);
+        near_limit.pending_ms = MAX_PENDING_MS;
+        assert_eq!(parent.propose(&near_limit), Intent::Reobserve);
+        assert_eq!(child.propose(&near_limit), Intent::Reobserve);
+    }
+
+    #[test]
+    fn bounded_prior_preserves_both_selection_masks_without_inventing_support() {
+        // Original full winner can survive while the no-Wait runner-up is lost.
+        for counts in [
+            [3, 3, 3, 0],
+            [7, 5, 4, 0],
+            [5, 4, 3, 0],
+            [0, 5, 4, 0],
+            [1, 4, 4, 0],
+        ] {
+            let compressed = prior(counts, true).unwrap();
+            assert_eq!(
+                prior_signature(counts, true),
+                prior_signature(compressed, true)
+            );
+        }
+        // At most eight votes; for larger counts, relevant capacities saturate
+        // at eight and three higher ranks fit in 8..10. Check all such triples.
+        for a in 0..=10 {
+            for b in 0..=10 {
+                for c in 0..=10 {
+                    let counts = [a, b, c, 0];
+                    let q = prior(counts, true).unwrap();
+                    assert_eq!(prior_signature(counts, true), prior_signature(q, true));
+                    assert!(q.iter().zip(counts).all(|(&x, y)| x <= y));
+                    assert_eq!(
+                        q.iter().sum::<u16>(),
+                        counts.iter().sum::<u16>().min(PRIOR_LIMIT)
+                    );
+                    assert_eq!(prior(q, true).unwrap(), q);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn canonical_capsule_cannot_claim_more_votes_than_its_lineage() {
+        let one = corpus(vec![demonstration("one", Intent::Reobserve)]);
+        let two = corpus(vec![target_demonstration("two", Intent::Reobserve)]);
+        let parent = fit(None, &one).unwrap();
+        let child = fit(Some(&parent), &two).unwrap();
+        let mut artifact: TableArtifact = serde_json::from_slice(&child.artifact).unwrap();
+        artifact.rows[0].counts[1] = 3;
+        let impossible = CapsuleV1::new(
+            BACKEND,
+            child.backend_version,
+            child.parent_sha256.clone(),
+            child.corpus_sha256.clone(),
+            serde_json::to_vec(&artifact).unwrap(),
+        )
+        .unwrap();
+        assert!(load(&impossible).is_err());
+    }
+
+    #[test]
+    fn canonical_capsules_reject_insufficient_or_excessive_support() {
+        let two = corpus(vec![
+            demonstration("one", Intent::Reobserve),
+            demonstration("two", Intent::Reobserve),
+        ]);
+        let root = fit(None, &two).unwrap();
+        let mut artifact: TableArtifact = serde_json::from_slice(&root.artifact).unwrap();
+        artifact.rows[0].counts[1] = 1;
+        let insufficient = CapsuleV1::new(
+            BACKEND,
+            BASE_BACKEND_VERSION,
+            None,
+            root.corpus_sha256.clone(),
+            serde_json::to_vec(&artifact).unwrap(),
+        )
+        .unwrap();
+        assert!(load(&insufficient).is_err());
+        let orphan = CapsuleV1::new(
+            BACKEND,
+            ADAPTED_BACKEND_VERSION,
+            None,
+            root.corpus_sha256.clone(),
+            root.artifact.clone(),
+        )
+        .unwrap();
+        assert!(load(&orphan).is_err());
+        let parent = fit(
+            None,
+            &corpus(
+                (0..12)
+                    .map(|i| demonstration(&format!("old-{i}"), Intent::AlternateCheck))
+                    .collect(),
+            ),
+        )
+        .unwrap();
+        let child = fit(
+            Some(&parent),
+            &corpus(vec![target_demonstration("new", Intent::Reobserve)]),
+        )
+        .unwrap();
+        let mut artifact: TableArtifact = serde_json::from_slice(&child.artifact).unwrap();
+        artifact.rows[0].counts = [5, 5, 5, 0];
+        let excess = CapsuleV1::new(
+            BACKEND,
+            child.backend_version,
+            child.parent_sha256.clone(),
+            child.corpus_sha256.clone(),
+            serde_json::to_vec(&artifact).unwrap(),
+        )
+        .unwrap();
+        assert!(load(&excess).is_err());
     }
 
     #[test]
@@ -657,7 +975,7 @@ mod tests {
         assert!(load(&bad_backend).is_err());
         let bad_version = CapsuleV1::new(
             BACKEND,
-            2,
+            3,
             None,
             source.digest().unwrap(),
             original.artifact.clone(),

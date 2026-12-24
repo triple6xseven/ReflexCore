@@ -3,7 +3,10 @@
 use super::{
     contract::{EpisodeV1, Outcome, TransferResult},
     corpus::CorpusV1,
-    fixtures::{run_episode, Domain, Split, TeacherPolicy},
+    fixtures::{
+        fixture_case_id, fixture_config_id, matches_fixture_case, run_episode, Domain, Split,
+        TeacherPolicy,
+    },
     policy::{fit, load, FixedPolicy, Policy},
 };
 use serde::Serialize;
@@ -20,11 +23,19 @@ struct Dataset {
     confirmed_without_intervention: usize,
     resolved_without_intervention: usize,
     families: usize,
+    // Distinct parameterizations, not independent samples or trajectories.
+    unique_configurations: usize,
     corpus_sha256: String,
 }
 
 impl Dataset {
-    fn from_corpus(corpus: &CorpusV1) -> TransferResult<Self> {
+    fn from_corpus(
+        corpus: &CorpusV1,
+        domain: Domain,
+        split: Split,
+        revision: &str,
+    ) -> TransferResult<Self> {
+        validate_panel(corpus, domain, split, revision)?;
         Ok(Self {
             episodes: corpus.episodes.len(),
             decisions: corpus.episodes.iter().map(|e| e.decisions.len()).sum(),
@@ -52,6 +63,10 @@ impl Dataset {
                 .map(|e| &e.family)
                 .collect::<BTreeSet<_>>()
                 .len(),
+            unique_configurations: (0..corpus.episodes.len())
+                .map(|case| fixture_config_id(domain, split, case as u16))
+                .collect::<BTreeSet<_>>()
+                .len(),
             corpus_sha256: corpus.digest()?,
         })
     }
@@ -73,6 +88,8 @@ struct Capsules {
 #[derive(Debug, Serialize)]
 struct CaseScore {
     case: usize,
+    case_id: String,
+    configuration_sha256: String,
     episode_id: String,
     outcome: Outcome,
     decisions: usize,
@@ -108,14 +125,15 @@ struct Arm {
 }
 
 impl Arm {
-    fn from_corpus(corpus: &CorpusV1) -> TransferResult<Self> {
+    fn from_corpus(
+        corpus: &CorpusV1,
+        domain: Domain,
+        split: Split,
+        revision: &str,
+    ) -> TransferResult<Self> {
+        validate_panel(corpus, domain, split, revision)?;
         let corpus_sha256 = corpus.digest()?;
-        let policy_sha256 = corpus
-            .episodes
-            .first()
-            .ok_or("empty evaluation arm")?
-            .policy_sha256
-            .clone();
+        let policy_sha256 = revision.to_owned();
         let mut totals = Totals::default();
         let mut cases = Vec::with_capacity(corpus.episodes.len());
         for (case, episode) in corpus.episodes.iter().enumerate() {
@@ -124,6 +142,8 @@ impl Arm {
             }
             let score = CaseScore {
                 case,
+                case_id: fixture_case_id(domain, split, case as u16),
+                configuration_sha256: fixture_config_id(domain, split, case as u16),
                 episode_id: episode.episode_id.clone(),
                 outcome: episode.terminal,
                 decisions: episode.decisions.len(),
@@ -174,7 +194,10 @@ fn paired(candidate: &Arm, baseline: &Arm) -> TransferResult<Paired> {
     }
     let mut p = Paired::default();
     for (a, b) in candidate.cases.iter().zip(&baseline.cases) {
-        if a.case != b.case {
+        if a.case != b.case
+            || a.case_id != b.case_id
+            || a.configuration_sha256 != b.configuration_sha256
+        {
             return Err("unmatched evaluation case order".into());
         }
         p.starts += 1;
@@ -254,6 +277,24 @@ pub struct BenchmarkReport {
     gates: Gate,
 }
 
+fn validate_panel(
+    corpus: &CorpusV1,
+    domain: Domain,
+    split: Split,
+    revision: &str,
+) -> TransferResult<()> {
+    corpus.validate()?;
+    if corpus
+        .episodes
+        .iter()
+        .enumerate()
+        .any(|(case, episode)| !matches_fixture_case(episode, domain, split, case as u16, revision))
+    {
+        return Err("unmatched frozen fixture identity or order".into());
+    }
+    Ok(())
+}
+
 fn collect(
     domain: Domain,
     split: Split,
@@ -266,36 +307,34 @@ fn collect(
     CorpusV1::new(episodes)
 }
 
-fn ensure_disjoint(a: &CorpusV1, b: &CorpusV1) -> TransferResult<()> {
+fn ensure_disjoint(
+    a: &CorpusV1,
+    a_domain: Domain,
+    b: &CorpusV1,
+    b_domain: Domain,
+) -> TransferResult<()> {
     let families: BTreeSet<_> = a.episodes.iter().map(|e| &e.family).collect();
-    if b.episodes.iter().any(|e| families.contains(&e.family)) {
-        return Err("training and evaluation scenario families overlap".into());
+    let configurations: BTreeSet<_> = (0..a.episodes.len())
+        .map(|case| fixture_config_id(a_domain, Split::Train, case as u16))
+        .collect();
+    if b.episodes.iter().enumerate().any(|(case, e)| {
+        families.contains(&e.family)
+            || configurations.contains(&fixture_config_id(b_domain, Split::Holdout, case as u16))
+    }) {
+        return Err("training and evaluation scenario families or configurations overlap".into());
     }
     Ok(())
 }
 
 fn evaluate(domain: Domain, teacher: &CorpusV1, policy: &dyn Policy) -> TransferResult<Arm> {
     let corpus = collect(domain, Split::Holdout, HOLDOUT, policy)?;
-    // Same deterministic case order, environment and evidence contract as
-    // the frozen scenario family. No holdout records enter fit().
-    if corpus.episodes.len() != teacher.episodes.len()
-        || corpus
-            .episodes
-            .iter()
-            .zip(&teacher.episodes)
-            .any(|(actual, frozen)| {
-                actual.family != frozen.family
-                    || actual.binding != frozen.binding
-                    || actual.contract != frozen.contract
-            })
-    {
-        return Err("evaluation scenario or binding changed".into());
+    // Validate the teacher's own episode identities and the candidate's
+    // own policy-salted IDs against the same frozen ordinal/configuration.
+    validate_panel(teacher, domain, Split::Holdout, &TeacherPolicy.revision())?;
+    if corpus.episodes.len() != teacher.episodes.len() {
+        return Err("evaluation panel length changed".into());
     }
-    let arm = Arm::from_corpus(&corpus)?;
-    if arm.policy_sha256 != policy.revision() {
-        return Err("evaluation policy identity mismatch".into());
-    }
-    Ok(arm)
+    Arm::from_corpus(&corpus, domain, Split::Holdout, &policy.revision())
 }
 
 fn evaluate_set(
@@ -310,8 +349,13 @@ fn evaluate_set(
     let target_only = evaluate(domain, teacher, scratch)?;
     let adapted = evaluate(domain, teacher, adapted)?;
     Ok(SetReport {
-        frozen_teacher_corpus: Dataset::from_corpus(teacher)?,
-        teacher: Arm::from_corpus(teacher)?,
+        frozen_teacher_corpus: Dataset::from_corpus(
+            teacher,
+            domain,
+            Split::Holdout,
+            &TeacherPolicy.revision(),
+        )?,
+        teacher: Arm::from_corpus(teacher, domain, Split::Holdout, &TeacherPolicy.revision())?,
         adapted_vs_fixed: paired(&adapted, &fixed)?,
         adapted_vs_parent: paired(&adapted, &frozen_parent)?,
         adapted_vs_target_only: paired(&adapted, &target_only)?,
@@ -332,13 +376,29 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let target_training = collect(Domain::Target, Split::Train, TARGET_TRAIN, &TeacherPolicy)?;
     let source_holdout = collect(Domain::Source, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
     let target_holdout = collect(Domain::Target, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
-    for training in [&source_training, &target_training] {
-        for held in [&source_holdout, &target_holdout] {
-            ensure_disjoint(training, held)?;
+    for (training, train_domain) in [
+        (&source_training, Domain::Source),
+        (&target_training, Domain::Target),
+    ] {
+        for (held, held_domain) in [
+            (&source_holdout, Domain::Source),
+            (&target_holdout, Domain::Target),
+        ] {
+            ensure_disjoint(training, train_domain, held, held_domain)?;
         }
     }
-    let source_train = Dataset::from_corpus(&source_training)?;
-    let target_train = Dataset::from_corpus(&target_training)?;
+    let source_train = Dataset::from_corpus(
+        &source_training,
+        Domain::Source,
+        Split::Train,
+        &TeacherPolicy.revision(),
+    )?;
+    let target_train = Dataset::from_corpus(
+        &target_training,
+        Domain::Target,
+        Split::Train,
+        &TeacherPolicy.revision(),
+    )?;
     let parent = fit(None, &source_training)?;
     let scratch = fit(None, &target_training)?;
     let adapted = fit(Some(&parent), &target_training)?;
@@ -393,8 +453,8 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
             && target.adapted.totals.interventions == 0,
     };
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v1",
-        scope: "synthetic owned fixtures; no Game X observations, live inference, gameplay, or desktop authority",
+        schema: "reflexcore.transfer.benchmark.v2",
+        scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
         auto_approved: false,
@@ -407,10 +467,75 @@ mod tests {
     use super::*;
 
     #[test]
+    fn same_family_reordering_cannot_pass_pair_validation() {
+        let frozen = collect(Domain::Source, Split::Holdout, HOLDOUT, &TeacherPolicy).unwrap();
+        let candidate = collect(Domain::Source, Split::Holdout, HOLDOUT, &FixedPolicy).unwrap();
+        let revision = TeacherPolicy.revision();
+        let other_revision = FixedPolicy.revision();
+        let arm = Arm::from_corpus(&frozen, Domain::Source, Split::Holdout, &revision).unwrap();
+        let valid =
+            Arm::from_corpus(&candidate, Domain::Source, Split::Holdout, &other_revision).unwrap();
+        assert_ne!(valid.cases[0].episode_id, arm.cases[0].episode_id);
+        assert_eq!(valid.cases[0].case_id, arm.cases[0].case_id);
+        assert!(paired(&valid, &arm).is_ok());
+        let mut swapped = candidate.clone();
+        swapped.episodes.swap(0, 8);
+        assert_eq!(swapped.episodes[0].family, candidate.episodes[0].family);
+        assert!(
+            Arm::from_corpus(&swapped, Domain::Source, Split::Holdout, &other_revision).is_err()
+        );
+        let mut swapped_teacher = frozen.clone();
+        swapped_teacher.episodes.swap(0, 8);
+        assert!(
+            Arm::from_corpus(&swapped_teacher, Domain::Source, Split::Holdout, &revision).is_err()
+        );
+        let mut transplanted = candidate.clone();
+        transplanted.episodes[0].episode_id = frozen.episodes[0].episode_id.clone();
+        assert!(Arm::from_corpus(
+            &transplanted,
+            Domain::Source,
+            Split::Holdout,
+            &other_revision
+        )
+        .is_err());
+        let mut wrong_policy = candidate.clone();
+        wrong_policy.episodes[0].policy_sha256 = revision.clone();
+        assert!(Arm::from_corpus(
+            &wrong_policy,
+            Domain::Source,
+            Split::Holdout,
+            &other_revision
+        )
+        .is_err());
+    }
+
+    #[test]
     fn all_starts_are_scored_without_forcing_a_positive_result() {
         let report = benchmark().unwrap();
         assert_eq!(report.source_train.episodes, SOURCE_TRAIN as usize);
         assert_eq!(report.target_train.episodes, TARGET_TRAIN as usize);
+        assert_eq!(report.source_train.unique_configurations, 43);
+        assert_eq!(report.target_train.unique_configurations, 15);
+        assert_eq!(
+            report.source.frozen_teacher_corpus.unique_configurations,
+            43
+        );
+        assert_eq!(
+            report.target.frozen_teacher_corpus.unique_configurations,
+            43
+        );
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v2");
+        // Distinct starts of the same effective scenario stay charged; their
+        // case identities are different, their configuration identity is not.
+        let cases = &report.source.teacher.cases;
+        assert_ne!(cases[5].case_id, cases[13].case_id);
+        assert_eq!(
+            cases[5].configuration_sha256,
+            cases[13].configuration_sha256
+        );
+        assert_ne!(cases[0].configuration_sha256, cases[8].configuration_sha256);
+        assert!(paired(&report.source.adapted, &report.target.adapted).is_err());
+
         assert_eq!(
             report.capsules.adaptation_and_scratch_corpus_sha256,
             report.target_train.corpus_sha256
