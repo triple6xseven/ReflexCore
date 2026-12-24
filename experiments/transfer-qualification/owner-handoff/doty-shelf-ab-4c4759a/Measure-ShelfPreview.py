@@ -91,7 +91,7 @@ def summary(samples):
         require(all(set(v)=={"A","B"} and v["A"]["order"]==v["B"]["order"] for v in bypair.values())
                 and len(bypair)%2==0 and sum(v["A"]["order"]=="AB" for v in bypair.values())==len(bypair)//2,
                 "Unbalanced A/B samples")
-        for metric in ("process_ms","cpu_ms","peak_working_set_bytes","read_bytes","write_bytes","peak_commit_bytes"):
+        for metric in ("process_ms","cpu_ms","cpu_cycles","peak_working_set_bytes","read_bytes","write_bytes","peak_commit_bytes"):
             out={arm:percentile([s[metric] for s in rows if s["arm"]==arm]) for arm in ("A","B")}
             values=[v["B"][metric]-v["A"][metric] for v in bypair.values()]
             out["paired_delta_B_minus_A"]=dict(median=statistics.median(values),wins=sum(v<0 for v in values),
@@ -130,6 +130,9 @@ def extended_metrics(fixture):
     io_fn=kernel.GetProcessIoCounters
     io_fn.argtypes=[wintypes.HANDLE,ctypes.POINTER(IO)]
     io_fn.restype=wintypes.BOOL
+    cycles_fn=kernel.QueryProcessCycleTime
+    cycles_fn.argtypes=[wintypes.HANDLE,ctypes.POINTER(ctypes.c_ulonglong)]
+    cycles_fn.restype=wintypes.BOOL
     mem_fn=psapi.GetProcessMemoryInfo
     mem_fn.argtypes=[wintypes.HANDLE,ctypes.POINTER(fixture.ProcessMemory),wintypes.DWORD]
     mem_fn.restype=wintypes.BOOL
@@ -137,11 +140,13 @@ def extended_metrics(fixture):
         costs=sample(process)
         handle=wintypes.HANDLE(int(process._handle))
         counters=IO()
+        cycles=ctypes.c_ulonglong()
+        require(cycles_fn(handle,ctypes.byref(cycles)) and cycles.value>0,"Process cycle counter unavailable")
         mem=fixture.ProcessMemory()
         mem.cb=ctypes.sizeof(mem)
         require(io_fn(handle,ctypes.byref(counters)) and mem_fn(handle,ctypes.byref(mem),mem.cb),
                 "Process IO/commit unavailable")
-        costs.update(read_bytes=counters.ReadTransferCount,write_bytes=counters.WriteTransferCount,
+        costs.update(cpu_cycles=cycles.value,read_bytes=counters.ReadTransferCount,write_bytes=counters.WriteTransferCount,
                      peak_commit_bytes=mem.PeakPagefileUsage)
         require(all(type(v) in (int,float) and v>=0 for v in costs.values())
                 and costs["peak_working_set_bytes"]>0 and costs["peak_commit_bytes"]>0,"Invalid process metric")
@@ -198,6 +203,22 @@ def admission(shelf,workspace,exe,cases):
         selections[case["name"]]=(dict(owner=owner,revision=2,id=cid,item=shelf.check_id(item["id"])),item)
     return owner,state,selections
 
+def operation_cases(cases):
+    # List includes the shared journal/DPAPI read, check includes the actual
+    # source pin and digest. They are controls, not subtractable stage timers.
+    return [("list",None,"list")]+[("check/"+c["name"],c,"check") for c in cases]+[
+        (c["name"],c,"thumbnail") for c in cases]
+
+def paired_operations(cases,pair):
+    operations=operation_cases(cases)
+    offset=pair%len(operations)
+    for i in list(range(offset,len(operations)))+list(range(offset)):
+        name,case,action=operations[i]
+        yield name,case,action,"AB" if (pair+i)%2==0 else "BA"
+
+def check_control(reply,state):
+    require(reply==state,"Read-only control reply differed from admitted inventory")
+
 def run(args,cases):
     require(os.name=="nt","Windows qualification only")
     for p in (args.baseline,args.candidate):
@@ -216,7 +237,7 @@ def run(args,cases):
     require(min(initial_memory["available_physical_bytes"],initial_memory["available_commit_bytes"])>=512*1024*1024,"Insufficient UHD memory before fixture")
     workspace=fixture.Workspace()
     samples=[]; arms={"A":args.baseline,"B":args.candidate}
-    report=dict(schema="dot-y.shelf.preview-ab.v1",status="in_progress",fixture_sha256=FIXTURE,
+    report=dict(schema="dot-y.shelf.preview-ab.v2",status="in_progress",fixture_sha256=FIXTURE,
                 harness_sha256=file_sha(Path(__file__)),provenance=provenance,
                 host=dict(os=platform.platform(),release=platform.release(),version=platform.version(),
                           machine=platform.machine(),logical_cpus=os.cpu_count(),python=platform.python_version()),
@@ -224,7 +245,8 @@ def run(args,cases):
                 fixture_cases=[dict(name=c["name"],bytes=len(c["source"]),image_sha256=sha(c["source"]),
                                     independent_pixel_sha256=sha(c["expected"]),tolerance=c["tolerance"]) for c in cases],
                 target="Positive JPEG/WebP: >=10% process CPU median reduction, no >5% p95 regression if noise permits; streaming PNG negative control, investigate systematic shift; no automatic pass from performance numbers.",
-                method="Same isolated profile, same source and receipt; fresh process each call after four balanced warmups; filesystem cache not flushed; elapsed launch-through-readback; process-only CPU, IO and memory, not sampled tree or device GPU.")
+                cycle_target="Positive JPEG/WebP: >=10% process cycle p50 reduction with stable PNG/list/check controls and <=5% p95 regression where noise permits; no conversion from cycles to time, CPU-ms retained as separate coarse metric.",
+                method="Same isolated profile, same source and receipt; fresh process each call after four balanced warmups; filesystem cache not flushed; elapsed launch-through-stdout/exit; process-only CPU cycles, CPU-ms, IO and memory, not sampled tree or device GPU. List and check controls bound mixed costs; not subtractable decomposition.")
     def persist():
         # Unique runner-owned output file (no raw pixels, paths, or capabilities).
         args.output.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
@@ -262,35 +284,39 @@ def run(args,cases):
             memory=headroom()
             require(min(memory["available_physical_bytes"],memory["available_commit_bytes"])>=512*1024*1024,
                     "Insufficient UHD memory headroom")
-            # Rotate case order and balance AB/BA within each case.
-            rotated=cases[pair%len(cases):]+cases[:pair%len(cases)]
-            for case in rotated:
-                name=case["name"]; key,item=selected[name]
-                order="AB" if (pair+cases.index(case))%2==0 else "BA"
+            # Every operation is paired, including the read-only controls.
+            for name,case,action,order in paired_operations(cases,pair):
+                key,item=selected[case["name"]] if case else (dict(owner=owner),None)
                 observations={}; records=[]
                 for arm in order:
-                    reply,cost=shelf.invoke(workspace,arms[arm],dict(action="thumbnail",**key))
-                    require(reply.get("expires_utc_ms")==item["expires_utc_ms"],"Receipt expiry changed")
-                    pixels=check_pixels(case,reply)
+                    reply,cost=shelf.invoke(workspace,arms[arm],dict(action=action,**key))
+                    record=dict(case=name,operation=action,pair=pair,order=order,arm=arm,**cost,
+                                available_physical_bytes=memory["available_physical_bytes"],
+                                available_commit_bytes=memory["available_commit_bytes"])
+                    if action=="thumbnail":
+                        require(reply.get("expires_utc_ms")==item["expires_utc_ms"],"Receipt expiry changed")
+                        pixels=check_pixels(case,reply)
+                        digest=sha(pixels)
+                        require(digests.setdefault(name,digest)==digest,"Repeated pixels changed")
+                        record["pixel_sha256"]=digest
+                    else:
+                        check_control(reply,state)
+                        record["verified_readback"]=True
                     observations[arm]=reply
-                    digest=sha(pixels)
-                    require(digests.setdefault(name,digest)==digest,"Repeated pixels changed")
-                    records.append(dict(case=name,pair=pair,order=order,arm=arm,pixel_sha256=digest,**cost,
-                                        available_physical_bytes=memory["available_physical_bytes"],
-                                        available_commit_bytes=memory["available_commit_bytes"]))
-                require(observations["A"]==observations["B"],"Exact A/B preview mismatch")
+                    records.append(record)
+                require(observations["A"]==observations["B"],"Exact A/B reply mismatch")
                 if pair>=0:
                     samples.extend(records)
             persist()
         stage="final readback"
-        require(len(samples)==args.pairs*len(cases)*2,"Incomplete samples")
+        require(len(samples)==args.pairs*len(operation_cases(cases))*2,"Incomplete samples")
         for arm,exe in arms.items():
             result,_=shelf.invoke(workspace,exe,dict(action="list",owner=owner))
             require(result==state,"Read-only benchmark changed inventory")
         require(before==(fixture.source_witness(workspace.source),fixture.source_witness(workspace.outside),fixture.source_witness(store)),
                 "Source or inventory changed")
         require(file_sha(args.baseline)==args.baseline_sha and file_sha(args.candidate)==args.candidate_sha,"Binary changed")
-        report.update(status="passed",headroom_after=headroom(),checks=dict(negative_cases=3,exact_pixels=digests,receipt=True,source_and_store_preserved=True),
+        report.update(status="passed",headroom_after=headroom(),checks=dict(negative_cases=3,exact_pixels=digests,receipt=True,exact_read_only_control_replies=True,source_and_store_preserved=True),
                       summary=summary(samples))
     except BaseException as error:
         # Keep the error type only: upstream exception text can include paths

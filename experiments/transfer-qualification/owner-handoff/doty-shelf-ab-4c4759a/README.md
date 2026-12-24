@@ -93,3 +93,41 @@ difference JPEG 1 (limit 2), WebP 0 (exact). This is a portable correctness
 preflight, not Windows file/lease/resource-admission or performance proof.
 All four portable harness tests pass (including inconsistent common expiry
 inside the correct creation window). No other files changed.
+
+## Completed Windows result and targeted attribution follow-up
+
+Run 51612398729 passed after the fixture fix, with 30 pairs per format and
+180 measured fresh processes. Exact logs and artifact:
+https://github.com/triple6xseven/ReflexCore/actions/runs/51612398729/artifacts/17779743173
+(SHA256 `4fd47f70ad06ce178ea0e0cab333730d3e16e8eb1b0f94d6b65aeb2d0699879c`).
+JPEG elapsed p50/p95 A→B 77.889/85.140→71.743/75.883 ms (30/30 paired
+wins); WebP 102.291/107.699→96.334/101.212 ms (29/30); PNG control
+53.509/58.806→52.843/57.772 ms. Exact pixels/receipts, source and journal
+passed, peak RAM virtually unchanged, logical I/O exactly unchanged.
+CPU-ms granularity was 15.625 ms; both positive paired median CPU differences
+were zero, WebP p95 increased one tick. The original CPU-ms gate is therefore
+partial/inconclusive, not an unconditional efficiency pass.
+
+The follow-up preserves both frozen trees, fixture, runner scope, source and
+receipt checks, and previous metrics. Collect native `QueryProcessCycleTime`
+([Microsoft documentation](https://learn.microsoft.com/en-us/windows/win32/api/realtimeapiset/nf-realtimeapiset-queryprocesscycletime))
+on the same retained process handle after exit; require successful nonzero
+cycles as a separate unit, never convert to CPU-ms or clock frequency. Before
+building, the Windows-only preflight measures a known short Python child after
+its verified exit. Linux skips this platform test. The timer still ends before
+resource sampling, so the added counter is not charged to process elapsed.
+
+Add four read-only controls: actual inventory list and exact check of each
+of the three admitted files. Rotate seven operations, four balanced warmups
+and 30 AB/BA pairs per operation, 420 timed invocations. Every list/check reply
+must exactly match the admitted state; previews retain pixel/receipt checks,
+all negative selections, headroom and cleanup checks. The list includes
+process launch, JSON, journal/DPAPI and reply transport. Check additionally
+includes current source identity/content verification. These are comparison
+controls, not pure startup timers or independently subtractable stages.
+Neither an arbitrarily resident process nor a cache is justified by this
+probe alone. The goal is >=10% reduction in process cycle p50 for both
+positives without material cycle p95/memory regressions; unchanged PNG,
+list and check controls must be stable enough to interpret. CPU-ms/wall/p95,
+paired deltas and unchanged resource/functional evidence remain mandatory.
+No automatic performance PASS. No code change to production runtime.
