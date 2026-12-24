@@ -200,13 +200,35 @@ The prefix is a case-sensitive ASCII topic prefix (literal starts-with match); p
 .\target\release\reflex-observer.exe catalogue auto bridge observer-pin
 ```
 
-The reply has `schema: 1`, `tree`, `scope`, `branch`, `head` and `catalogue`. The catalogue object contains `catalogue_blob`, `prefix`, `records` and `next_after`. Each page returns up to eight records sorted ordinally by topic, then record ID. A missing committed catalogue returns an empty first page with a null catalogue_blob and cursor. Each record contains exactly `record_id`, `topic`, `kind`, `statement_sha256` and `rationale_sha256`. The reader uses committed schema-1 data or the committed schema-2 directory and validated relevant shards directly; it does not read working-copy replacements or create, refresh or write the SQLite index, cache or task store. No literal field text, status, model inference, semantic ranking or live-effect verification is returned. A listed record or its kind/hash is not a current fact or authority to act.
+Alternatively, discover by an exact alias already declared in the committed schema-2 route `keys`:
 
-A non-null `next_after` is returned only for a page of eight records with more remaining. Follow it by supplying both that last exact record ID and the preceding packet's `head` as `after head`, with the same component, prefix, worktree and branch. A null cursor marks completion, including a final page of exactly eight records. The reader refuses changed HEADs, IDs outside the filtered set and continuations after the final record. Restart from the first page if the snapshot changes; never splice old and new pages together.
+```powershell
+.\target\release\reflex-observer.exe catalogue-key auto <component> <key> [after head]
+```
+
+For example:
+
+```powershell
+.\target\release\reflex-observer.exe catalogue-key auto bridge 'Provenance'
+```
+
+A key must be 1–128 ASCII characters using letters, digits, `.`, `_`, `/`, `-` and space, not all spaces. Matching uses exact ASCII case-insensitive equality and does not trim the key. It returns every record in every matching route in the selected component, without substring, topic, record-ID, filesystem/path or semantic ranking fallback. A path-looking key is compared to registered aliases only; `-` is not an alias wildcard. For the public `bridge` alias `Provenance` at source `eaca0ad`, the matching route records in ordinal topic/ID order are:
+
+| Topic | Exact record ID |
+| --- | --- |
+| `build-provenance` | `provenance-collation-01` |
+| `observer-pin` | `observer-pin-01` |
+| `observer-pin` | `observer-pin-02` |
+
+No preferred record is inferred by the alias reader. These are catalogue identities only, not current evidence.
+
+The reply has `schema: 1`, `tree`, `scope`, `branch`, `head` and `catalogue`. The catalogue object contains `catalogue_blob`, `records`, `next_after` and `prefix` for prefix browsing or the echoed `key` in its place for alias discovery. Each page returns up to eight records sorted ordinally by topic, then record ID. A missing committed catalogue returns an empty first page with a null `catalogue_blob` and cursor. Schema-1 catalogues have no route keys, so alias discovery returns an empty result with a null cursor rather than falling back to prefix or lexical search. Each record contains exactly `record_id`, `topic`, `kind`, `statement_sha256` and `rationale_sha256`. The reader uses committed schema-1 data or the committed schema-2 directory and validated relevant shards directly; it does not read working-copy replacements or create, refresh or write the SQLite index, cache or task store. No literal field text, status, model inference, semantic ranking or live-effect verification is returned. A listed record or its kind/hash is not a current fact or authority to act.
+
+A non-null `next_after` is returned only for a page of eight records with more remaining. Follow it by supplying both that last exact record ID and the preceding packet's `head` as `after head`, with the same component, selector and its value, worktree and branch. A null cursor marks completion, including a final page of exactly eight records. The reader refuses changed HEADs, IDs outside the filtered set and continuations after the final record. Restart from the first page if the snapshot changes; never splice old and new pages together.
 
 Choose one exact record ID and either `statement` or `rationale`. Revalidate HEAD separately and use the corresponding returned SHA-256 in the [literal field read](#read-one-literal-knowledge-field), for example the statement of `observer-pin-01` if the observed page supplies its field hash. Require the exact scope, branch and HEAD from the discovery page in the subsequent evidence packet before interpreting the field. A hash binds bytes, not status or the snapshot by itself; use the evidence read's existing status and source provenance. Stale, uncertain, historical, superseded or invalidated evidence is not current. No browse or read operation verifies a live effect or grants permission.
 
-The same bounded lookup is available on the existing [developer MCP method](MCP.md#committed-catalogue-browsing-development-source), with `memory_catalogue_prefix` and optional paired `memory_catalogue_after` and `memory_catalogue_head`, exclusive of combined recovery, preflight, other memory and evidence arguments. An older client or pinned observer may not advertise this contract. For rollback, restore the previous qualified launcher and observer pin via the established recovery path and omit these catalogue arguments; ordinary `memory_query`, exact recall and the existing literal evidence lookup are unchanged. No cache or task-state migration is required. This is a source contract, not an installed-version or CI qualification claim.
+The same bounded lookup is available on the existing [developer MCP method](MCP.md#committed-catalogue-browsing-development-source), with exactly one of `memory_catalogue_prefix` or `memory_catalogue_key` and optional paired `memory_catalogue_after` and `memory_catalogue_head`, exclusive of combined recovery, preflight, other memory and evidence arguments. An older client or pinned observer may not advertise this contract. For rollback, restore the previous qualified launcher and observer pin via the established recovery path and omit these catalogue arguments; ordinary `memory_query`, exact recall and the existing literal evidence lookup are unchanged. If only alias discovery is unavailable, the previously qualified prefix mode remains usable without `memory_catalogue_key`. No cache or task-state migration is required. This is a source contract, not an installed-version or CI qualification claim.
 
 ### Read one literal knowledge field
 

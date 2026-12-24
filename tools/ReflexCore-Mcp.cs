@@ -160,14 +160,23 @@ namespace ReflexCore.Bridge
         static readonly string[] MemoryEvidenceFields={"memory_evidence_id","memory_evidence_field","memory_evidence_sha256"};
         static readonly string[] MemoryEvidenceConflicts={"task_id","detail_cursor","memory_topic","memory_query","memory_history","since_commit","preflight","known_revision","historical_head"};
         static readonly string[] MemoryEvidenceRequired={"memory_evidence_id","memory_evidence_field","recovery_mode","cwd","branch"};
-        static readonly string[] MemoryCatalogueFields={"memory_catalogue_prefix","memory_catalogue_after","memory_catalogue_head"};
+        static readonly string[] MemoryCatalogueFields={"memory_catalogue_prefix","memory_catalogue_key","memory_catalogue_after","memory_catalogue_head"};
         static readonly string[] MemoryCatalogueRequired={"memory_catalogue_prefix","component","recovery_mode","cwd","branch"};
+        static readonly string[] MemoryCatalogueKeyRequired={"memory_catalogue_key","component","recovery_mode","cwd","branch"};
         static readonly string[] MemoryCatalogueCursor={"memory_catalogue_after","memory_catalogue_head"};
 
         static object MissingAll(string[] names)
         {
             // Every required-only schema detects a field even if the value is null.
             return new {@not=new {anyOf=names.Select(name=>new {required=new[]{name}}).ToArray()}};
+        }
+
+        static object CatalogueLookupInput(string[] required,string otherSelector,Dictionary<string,object> lookupProperties)
+        {
+            // Exactly one selector and an optional complete page continuation.
+            return new {required,properties=lookupProperties,allOf=new object[]{
+                MissingAll(MemoryEvidenceConflicts.Concat(MemoryEvidenceFields).Concat(new[]{otherSelector}).ToArray()),
+                new {oneOf=new object[]{MissingAll(MemoryCatalogueCursor),new {required=MemoryCatalogueCursor}}}}};
         }
 
         static object DevelopmentContextInput(string[] required,Dictionary<string,object> properties)
@@ -179,6 +188,8 @@ namespace ReflexCore.Bridge
                 pattern="^[0-9a-f]{64}$",description="Optional expected SHA-256 of the literal field."};
             properties["memory_catalogue_prefix"]=new {type="string",minLength=1,maxLength=64,
                 pattern=@"^[A-Za-z0-9_-]{1,64}(?![\s\S])",description="Exact case-sensitive committed topic prefix; '-' lists all admitted records in the explicit scope."};
+            properties["memory_catalogue_key"]=new {type="string",minLength=1,maxLength=128,
+                pattern=@"^(?=[A-Za-z0-9._/ -]{0,127}[A-Za-z0-9._/-])[A-Za-z0-9._/ -]{1,128}(?![\s\S])",description="Exact case-insensitive ASCII catalogue alias key in the explicit scope, not free-text search. Do not trim or combine with a topic prefix."};
             properties["memory_catalogue_after"]=new {type="string",minLength=1,maxLength=64,
                 pattern=@"^[A-Za-z0-9_-]{1,64}(?![\s\S])",description="Optional last record ID from the previous page. Supply its catalogue HEAD as well."};
             properties["memory_catalogue_head"]=new {type="string",minLength=40,maxLength=40,
@@ -190,16 +201,14 @@ namespace ReflexCore.Bridge
                 {"cwd",new {type="string",minLength=1,maxLength=512,pattern=@"\S"}},
                 {"branch",new {type="string",minLength=1,maxLength=512,pattern=@"\S"}}};
             // Existing recovery remains unchanged. Literal evidence and
-            // committed catalogue pages are two mutually exclusive lookups,
-            // neither combined with adaptive context or another selector.
-            // A continuation is either absent or the exact ID+HEAD pair.
+            // either committed catalogue selector are exclusive lookups,
+            // never combined with adaptive context or another selector.
             return new {type="object",required,additionalProperties=false,properties,oneOf=new object[]{
                 MissingAll(MemoryEvidenceFields.Concat(MemoryCatalogueFields).ToArray()),
                 new {required=MemoryEvidenceRequired,properties=lookupProperties,allOf=new[]{
                     MissingAll(MemoryEvidenceConflicts.Concat(MemoryCatalogueFields).ToArray())}},
-                new {required=MemoryCatalogueRequired,properties=lookupProperties,allOf=new object[]{
-                    MissingAll(MemoryEvidenceConflicts.Concat(MemoryEvidenceFields).ToArray()),
-                    new {oneOf=new object[]{MissingAll(MemoryCatalogueCursor),new {required=MemoryCatalogueCursor}}}}}}};
+                CatalogueLookupInput(MemoryCatalogueRequired,"memory_catalogue_key",lookupProperties),
+                CatalogueLookupInput(MemoryCatalogueKeyRequired,"memory_catalogue_prefix",lookupProperties)}};
         }
 
         static bool HasMemoryEvidence(Dictionary<string,object> args)
@@ -217,11 +226,19 @@ namespace ReflexCore.Bridge
         static void ValidateMemoryCatalogue(Dictionary<string,object> args)
         {
             bool after=args.ContainsKey("memory_catalogue_after"),head=args.ContainsKey("memory_catalogue_head");
-            if(MemoryCatalogueRequired.Any(key=>!args.ContainsKey(key)) || MemoryEvidenceConflicts.Any(args.ContainsKey) ||
+            bool prefix=args.ContainsKey("memory_catalogue_prefix"),alias=args.ContainsKey("memory_catalogue_key");
+            if(prefix && alias)throw new ArgumentException("Choose either committed catalogue topic prefix or exact alias key, not both.");
+            var required=alias?MemoryCatalogueKeyRequired:MemoryCatalogueRequired;
+            if(required.Any(key=>!args.ContainsKey(key)) || MemoryEvidenceConflicts.Any(args.ContainsKey) ||
                 MemoryEvidenceFields.Any(args.ContainsKey) || after!=head || StringArg(args,"recovery_mode")!="lookup" ||
                 (args.ContainsKey("session") && StringArg(args,"session")!="auto"))
-                throw new ArgumentException("Committed catalogue discovery requires an exclusive lookup with prefix, explicit scope and worktree binding; a continuation requires both last ID and HEAD.");
-            if(!System.Text.RegularExpressions.Regex.IsMatch(StringArg(args,"memory_catalogue_prefix"),@"\A[A-Za-z0-9_-]{1,64}\z") ||
+                throw new ArgumentException(alias?
+                    "Committed catalogue key discovery requires an exclusive lookup with key, explicit scope and worktree binding; a continuation requires both last ID and HEAD.":
+                    "Committed catalogue discovery requires an exclusive lookup with prefix, explicit scope and worktree binding; a continuation requires both last ID and HEAD.");
+            // StringArg rejects all-whitespace strings without trimming; the
+            // admitted ASCII key is passed through unchanged for native lookup.
+            if((prefix && !System.Text.RegularExpressions.Regex.IsMatch(StringArg(args,"memory_catalogue_prefix"),@"\A[A-Za-z0-9_-]{1,64}\z")) ||
+                (alias && !System.Text.RegularExpressions.Regex.IsMatch(StringArg(args,"memory_catalogue_key"),@"\A[A-Za-z0-9._/ -]{1,128}\z")) ||
                 (after && (!System.Text.RegularExpressions.Regex.IsMatch(StringArg(args,"memory_catalogue_after"),@"\A[A-Za-z0-9_-]{1,64}\z") ||
                     !System.Text.RegularExpressions.Regex.IsMatch(StringArg(args,"memory_catalogue_head"),@"\A[0-9a-f]{40}\z"))) ||
                 !new[]{"mcp","bridge","universal"}.Contains(StringArg(args,"component")) ||
@@ -367,7 +384,7 @@ namespace ReflexCore.Bridge
                 Tool("list_combat_runs","Discover measured offline combat trials. Results use engine evidence, with no visual detector in the loop.",new[]{"runs"}),
                 Tool("get_combat_run","Read the stage and evidence for a specific offline combat trial.",new[]{"run"},new[]{"run_id"}),
                 Tool("compare_combat_runs","Compare a completed baseline and candidate from the same controlled scenario and suite.",
-                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Where(tool=>tool!=null).Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task, compare a known recovery revision, or exclusively read one exact committed engineering-memory field or one bounded catalogue page with recovery_mode=lookup and an active worktree binding. Catalogue discovery requires an explicit scope; it cannot be combined with exact evidence or other selectors.",new[]{"packet"},null,DeveloperBindingFields.Concat(DeveloperContextFields).Concat(MemoryEvidenceFields).Concat(MemoryCatalogueFields).ToArray()),
+                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Where(tool=>tool!=null).Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task, compare a known recovery revision, or exclusively read one exact committed engineering-memory field or one bounded catalogue page with recovery_mode=lookup and an active worktree binding. Catalogue discovery requires an explicit scope and either a topic prefix or an exact alias key; it cannot be combined with exact evidence or other selectors.",new[]{"packet"},null,DeveloperBindingFields.Concat(DeveloperContextFields).Concat(MemoryEvidenceFields).Concat(MemoryCatalogueFields).ToArray()),
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
                     Tool("submit_practice","Start one Rust-only solo attempt using the 90-second permission from Studio > Strategy Games. Use the exact request_id and exercise (auto, 1 or 2) from Studio. No input instructions.",new[]{"task_id","state","next_action","receipt"},new[]{"request_id","exercise"},null,false),
                     Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),

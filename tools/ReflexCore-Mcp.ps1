@@ -94,23 +94,36 @@ $check = [Func[string]]{
 $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[string,object],string]]{
     param($name,$session,$scope,$request)
     # Catalogue pages are exclusive committed-record discovery, not resume or evidence.
-    $catalogueLookup=@($request.Keys | Where-Object {$_ -in 'memory_catalogue_prefix','memory_catalogue_after','memory_catalogue_head'}).Count -ne 0
+    $catalogueLookup=@($request.Keys | Where-Object {$_ -in 'memory_catalogue_prefix','memory_catalogue_key','memory_catalogue_after','memory_catalogue_head'}).Count -ne 0
     if($catalogueLookup){
-        $catalogueAllowed=@('component','session','cwd','branch','recovery_mode','memory_catalogue_prefix','memory_catalogue_after','memory_catalogue_head')
+        $catalogueAllowed=@('component','session','cwd','branch','recovery_mode','memory_catalogue_prefix','memory_catalogue_key','memory_catalogue_after','memory_catalogue_head')
         if(!$DeveloperTools.IsPresent -or $name -cne 'get_development_context' -or $session -cne 'auto' -or
            @($request.Keys | Where-Object {$_ -cnotin $catalogueAllowed}).Count -ne 0 -or
            !$request.ContainsKey('component') -or !$request.ContainsKey('cwd') -or !$request.ContainsKey('branch') -or
-           !$request.ContainsKey('memory_catalogue_prefix') -or !$request.ContainsKey('recovery_mode') -or
+           ($request.ContainsKey('memory_catalogue_prefix') -eq $request.ContainsKey('memory_catalogue_key')) -or !$request.ContainsKey('recovery_mode') -or
            ($request.ContainsKey('memory_catalogue_after') -ne $request.ContainsKey('memory_catalogue_head'))){
             throw [ArgumentException]::new('Invalid engineering catalogue lookup.')
         }
-        $cataloguePrefix=$request['memory_catalogue_prefix']
+        $catalogueByKey=$request.ContainsKey('memory_catalogue_key')
+        $cataloguePrefix=$null
+        $catalogueKey=$null
+        if($catalogueByKey){
+            $catalogueKey=$request['memory_catalogue_key']
+            if($catalogueKey -isnot [string] -or $catalogueKey -cnotmatch '\A[A-Za-z0-9._/ -]{1,128}\z' -or
+               [string]::IsNullOrWhiteSpace($catalogueKey)){
+                throw [ArgumentException]::new('Invalid engineering catalogue lookup.')
+            }
+        }else{
+            $cataloguePrefix=$request['memory_catalogue_prefix']
+            if($cataloguePrefix -isnot [string] -or $cataloguePrefix -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'){
+                throw [ArgumentException]::new('Invalid engineering catalogue lookup.')
+            }
+        }
         if($scope -cnotin 'bridge','mcp','universal' -or $request['component'] -isnot [string] -or $request['component'] -cne $scope -or
            ($request.ContainsKey('session') -and ($request['session'] -isnot [string] -or $request['session'] -cne 'auto')) -or
            $request['cwd'] -isnot [string] -or [string]::IsNullOrWhiteSpace($request['cwd']) -or
            $request['branch'] -isnot [string] -or [string]::IsNullOrWhiteSpace($request['branch']) -or
-           $request['recovery_mode'] -isnot [string] -or $request['recovery_mode'] -cne 'lookup' -or
-           $cataloguePrefix -isnot [string] -or $cataloguePrefix -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'){
+           $request['recovery_mode'] -isnot [string] -or $request['recovery_mode'] -cne 'lookup'){
             throw [ArgumentException]::new('Invalid engineering catalogue lookup.')
         }
         $catalogueAfter=$null
@@ -175,7 +188,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
             if($null -ne $catalogueHead -and $catalogueHead -cne $target.head){throw 'Worktree changed during catalogue lookup'}
             $expectedObserver=[IO.File]::ReadAllText($launcherPin)
             if([IO.File]::ReadAllText($targetPin) -cne $expectedObserver){throw 'Installed observer changed before catalogue lookup'}
-            $catalogueArguments=@('catalogue','auto',$scope,$cataloguePrefix)
+            $catalogueArguments=if($catalogueByKey){@('catalogue-key','auto',$scope,$catalogueKey)}else{@('catalogue','auto',$scope,$cataloguePrefix)}
             if($null -ne $catalogueAfter){$catalogueArguments+=@($catalogueAfter,$catalogueHead)}
             $invoke=Join-Path $root 'tools/Invoke-DevObserver.ps1'
             $raw=@(& $invoke -Worktree $target.root -RequireGuard -ObserverArgs $catalogueArguments)
@@ -197,10 +210,15 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
                 throw 'Observer returned a foreign or incomplete catalogue binding'
             }
             $page=$packet.catalogue
-            $pageKeys=@('catalogue_blob','prefix','records','next_after')
+            # The observer validates exact case-insensitive alias membership.
+            # Preserve the caller's raw key byte-for-byte; never apply topic
+            # prefix matching to alias results or normalize the echoed key.
+            $pageSelector=if($catalogueByKey){'key'}else{'prefix'}
+            $expectedSelector=if($catalogueByKey){$catalogueKey}else{$cataloguePrefix}
+            $pageKeys=@('catalogue_blob',$pageSelector,'records','next_after')
             if(@($page.PSObject.Properties).Count -ne $pageKeys.Count -or
                @($page.PSObject.Properties.Name | Where-Object {$_ -cnotin $pageKeys}).Count -ne 0 -or
-               $page.prefix -isnot [string] -or $page.prefix -cne $cataloguePrefix -or
+               $page.$pageSelector -isnot [string] -or ![string]::Equals($page.$pageSelector,$expectedSelector,[StringComparison]::Ordinal) -or
                $page.records -isnot [array] -or $page.records.Count -gt 8 -or
                ($null -ne $page.catalogue_blob -and ($page.catalogue_blob -isnot [string] -or $page.catalogue_blob -cnotmatch '\A[a-f0-9]{40}\z')) -or
                ($null -eq $page.catalogue_blob -and ($page.records.Count -ne 0 -or $null -ne $page.next_after)) -or
@@ -219,7 +237,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
                    $row.kind -isnot [string] -or $row.kind -cnotin 'decision','alternative','defect','regression','experiment','performance','constraint','contract','compatibility','milestone','research','unresolved','invalidation' -or
                    $row.statement_sha256 -isnot [string] -or $row.statement_sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
                    $row.rationale_sha256 -isnot [string] -or $row.rationale_sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
-                   ($cataloguePrefix -cne '-' -and !$row.topic.StartsWith($cataloguePrefix,[StringComparison]::Ordinal)) -or
+                   (!$catalogueByKey -and $cataloguePrefix -cne '-' -and !$row.topic.StartsWith($cataloguePrefix,[StringComparison]::Ordinal)) -or
                    ($null -ne $catalogueAfter -and $row.record_id -ceq $catalogueAfter) -or !$ids.Add($row.record_id)){
                     throw 'Observer returned an invalid catalogue record'
                 }
