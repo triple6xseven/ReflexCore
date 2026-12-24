@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v6");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v7");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -340,4 +340,30 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert_eq!(trial["terminal"], "mismatch");
     assert_eq!(preference["active_in_core"], false);
     assert_eq!(preference["auto_approved"], false);
+    let probe = &report["probe_target"];
+    assert_eq!(probe["alias"]["current_keys"], 25);
+    assert_eq!(probe["alias"]["complete_prefix_keys"], 25);
+    assert_eq!(probe["charged_starts"], 78);
+    assert_eq!(probe["charged_decisions"], 409);
+    assert_eq!(probe["reused_train_baseline_starts"], 96);
+    assert_eq!(probe["train_replay_starts"], 96);
+    assert_eq!(probe["holdout_starts"], 336);
+    assert_eq!(probe["verdict"], "not_proven");
+    let history = &probe["history"];
+    let receipt = valid(&["inspect-capsule"], Some(history));
+    assert_eq!(receipt["backend"], "recovery.probe");
+    assert_eq!(receipt["parent_sha256"], parent_receipt["capsule_sha256"]);
+    let trial = valid(&["run-fixture", "target", "train", "4"], Some(history));
+    assert_eq!(
+        trial["episode_id"],
+        probe["train"]["history"]["cases"][4]["episode_id"]
+    );
+    assert_eq!(trial["decisions"][0]["intent"], "alternate_check");
+    assert_eq!(trial["decisions"][1]["intent"], "wait");
+    assert_eq!(
+        trial,
+        valid(&["run-fixture", "target", "train", "4"], Some(history))
+    );
+    assert_eq!(probe["active_in_core"], false);
+    assert_eq!(probe["auto_approved"], false);
 }

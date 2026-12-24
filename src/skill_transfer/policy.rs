@@ -10,12 +10,13 @@
 //! prior, not full replay or a guarantee of retention. Evaluation must measure
 //! retention against the frozen parent before a candidate can be considered.
 pub(super) mod preference;
+pub(super) mod probe;
 
 use super::{
     capsule::CapsuleV1,
     contract::{
         canonical_digest, sha256, valid_hash, EffectState, EpisodeV1, Freshness, Intent,
-        Observation, Outcome, TransferResult, MAX_PENDING_MS,
+        Observation, Outcome, PolicyInput, TransferResult, MAX_PENDING_MS,
     },
     corpus::CorpusV1,
 };
@@ -46,6 +47,9 @@ const INTENTS: [Intent; 4] = [
 /// conservative sentinel for terminal or invalid input (not a dispatch).
 pub trait Policy {
     fn propose(&self, observation: &Observation) -> Intent;
+    fn propose_history(&self, input: PolicyInput<'_>) -> Intent {
+        self.propose(input.observation())
+    }
     fn revision(&self) -> String;
 }
 
@@ -170,6 +174,7 @@ pub struct TablePolicy {
     eligible_ids: BTreeSet<String>,
     revision: String,
     preferences: Vec<preference::Row>,
+    probe: Option<probe::Rules>,
 }
 
 impl TablePolicy {
@@ -201,6 +206,12 @@ impl Policy for TablePolicy {
                     && observation.permits(row.alternative)
             })
             .map_or(baseline, |row| row.alternative)
+    }
+    fn propose_history(&self, input: PolicyInput<'_>) -> Intent {
+        let baseline = self.propose(input.observation());
+        self.probe
+            .as_ref()
+            .map_or(baseline, |rules| rules.choose(input, baseline))
     }
     fn revision(&self) -> String {
         self.revision.clone()
@@ -374,7 +385,11 @@ pub(super) fn compare_behavior(
     candidate: &TablePolicy,
     corpus: &CorpusV1,
 ) -> TransferResult<BehaviorComparison> {
-    if !parent.preferences.is_empty() || !candidate.preferences.is_empty() {
+    if !parent.preferences.is_empty()
+        || !candidate.preferences.is_empty()
+        || parent.probe.is_some()
+        || candidate.probe.is_some()
+    {
         return Err("table partition is not an exact census of a preference overlay".into());
     }
     let touched: BTreeSet<_> = corpus
@@ -524,6 +539,9 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
 /// authority and does not turn an inactive candidate into a live policy.
 pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     capsule.validate()?;
+    if capsule.backend == probe::BACKEND {
+        return probe::load(capsule);
+    }
     if capsule.backend == preference::BACKEND {
         return preference::load(capsule);
     }
@@ -611,6 +629,7 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
         eligible_ids: artifact.eligible_ids.into_iter().collect(),
         revision: capsule.digest()?,
         preferences: Vec::new(),
+        probe: None,
     })
 }
 

@@ -383,6 +383,7 @@ pub struct BenchmarkReport {
     acquired_target: acquisition::AcquisitionReport,
     forked_target: forks::ForkReport,
     preference_target: forks::preference::Report,
+    probe_target: forks::probes::Report,
 }
 
 fn validate_panel(
@@ -550,6 +551,7 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let prepared = acquisition::prepare(&parent, &target_training)?;
     let prepared_forks = forks::prepare(&parent)?;
     let prepared_preference = forks::preference::prepare(&prepared_forks, &parent)?;
+    let prepared_probe = forks::probes::prepare(&prepared_forks, &parent)?;
     let source_holdout = collect(Domain::Source, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
     let target_holdout = collect(Domain::Target, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
     for (training, train_domain) in [
@@ -605,6 +607,7 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     )?;
     let preference_target =
         forks::preference::study(prepared_preference, &prepared_forks, &parent)?;
+    let probe_target = forks::probes::study(prepared_probe, &parent)?;
     let forked_target = forks::study(
         prepared_forks,
         &parent,
@@ -614,12 +617,12 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &target,
     )?;
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v6",
+        schema: "reflexcore.transfer.benchmark.v7",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
         auto_approved: false,
-        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target, preference_target,
+        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target, preference_target, probe_target,
     })
 }
 
@@ -797,7 +800,7 @@ mod tests {
             report.target.frozen_teacher_corpus.unique_configurations,
             43
         );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v6");
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v7");
         assert_eq!(
             report.source_train.corpus_sha256,
             "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"

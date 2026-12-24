@@ -270,6 +270,45 @@ impl Decision {
     }
 }
 
+/// A policy sees only the completed, nonterminal decisions of this reset.
+/// It never receives the episode identity, final outcome or future evidence.
+#[derive(Clone, Copy)]
+pub struct PolicyInput<'a> {
+    observation: &'a Observation,
+    prefix: &'a [Decision],
+}
+impl<'a> PolicyInput<'a> {
+    pub fn new(observation: &'a Observation, prefix: &'a [Decision]) -> TransferResult<Self> {
+        observation.validate()?;
+        if prefix.len() >= MAX_STEPS {
+            return Err("policy history exceeds bound".into());
+        }
+        for (i, d) in prefix.iter().enumerate() {
+            d.validate()?;
+            if usize::from(d.sequence) != i + 1
+                || d.is_terminal()
+                || d.next
+                    != *prefix
+                        .get(i + 1)
+                        .map(|n| &n.observation)
+                        .unwrap_or(observation)
+            {
+                return Err("policy history is not a continuous nonterminal prefix".into());
+            }
+        }
+        Ok(Self {
+            observation,
+            prefix,
+        })
+    }
+    pub fn observation(&self) -> &'a Observation {
+        self.observation
+    }
+    pub fn prefix(&self) -> &'a [Decision] {
+        self.prefix
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EpisodeV1 {

@@ -3,7 +3,7 @@
 //! `pending_ms` is deterministic simulated time, NOT host latency.
 use super::contract::{
     sha256, Binding, Contract, Decision, EffectState, EpisodeV1, Freshness, Intent, Observation,
-    Outcome, TransferResult,
+    Outcome, PolicyInput, TransferResult,
 };
 use super::policy::Policy;
 use std::{
@@ -597,7 +597,7 @@ pub fn run_episode(
     let mut terminal = Outcome::Unknown;
     let mut interventions = 0;
     for sequence in 1..=MAX_STEPS {
-        let proposed = policy.propose(&obs);
+        let proposed = policy.propose_history(PolicyInput::new(&obs, &decisions)?);
         let intent = if obs.permits(proposed) {
             proposed
         } else {

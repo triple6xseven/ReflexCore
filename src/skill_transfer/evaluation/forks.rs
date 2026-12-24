@@ -3,12 +3,14 @@
 //! continuation. This is not a per-action reward, a live policy, or a Game X
 //! adapter. The ordinary trainer still imitates full selected verified episodes.
 pub(super) mod preference;
+pub(super) mod probes;
 
 use super::{
     acquisition::{evaluate_acquired, AcquisitionSet},
     *,
 };
-use crate::skill_transfer::contract::{Intent, Observation};
+use crate::skill_transfer::contract::{Intent, Observation, PolicyInput};
+#[cfg(test)]
 use std::cell::Cell;
 
 const TRAIN_CASES: u16 = 48;
@@ -77,26 +79,26 @@ struct ForkPolicy<'a> {
     spec: ForkSpec,
     expected: &'a Decision,
     revision: String,
-    calls: Cell<usize>,
-    invoked: Cell<bool>,
-    invalid: Cell<bool>,
+    prefix: &'a [Decision],
 }
 impl Policy for ForkPolicy<'_> {
     fn propose(&self, observation: &Observation) -> Intent {
-        let index = self.calls.get();
-        self.calls.set(index + 1);
-        if index != self.spec.index {
-            return self.parent.propose(observation);
+        self.parent.propose(observation)
+    }
+    fn propose_history(&self, input: PolicyInput<'_>) -> Intent {
+        let observation = input.observation();
+        let baseline = self.parent.propose_history(input);
+        if input.prefix().len() != self.spec.index {
+            return baseline;
         }
-        if *observation != self.expected.observation
-            || self.parent.propose(observation) != self.expected.intent
+        if input.prefix() != self.prefix
+            || *observation != self.expected.observation
+            || baseline != self.expected.intent
             || !observation.permits(self.spec.alternative)
-            || self.spec.alternative == self.expected.intent
+            || self.spec.alternative == baseline
         {
-            self.invalid.set(true);
             return Intent::Stop;
         }
-        self.invoked.set(true);
         self.spec.alternative
     }
 
@@ -111,14 +113,18 @@ struct BranchReceipt {
     episode: EpisodeV1,
 }
 
+fn matches_policy(parent: &dyn Policy, e: &EpisodeV1, start: usize) -> bool {
+    e.decisions.iter().enumerate().skip(start).all(|(i, d)| {
+        PolicyInput::new(&d.observation, &e.decisions[..i])
+            .is_ok_and(|input| parent.propose_history(input) == d.intent)
+    })
+}
+
 fn validate_base(parent: &dyn Policy, case: u16, base: &EpisodeV1) -> TransferResult<()> {
     base.validate()?;
     if !matches_fixture_case(base, Domain::Target, Split::Train, case, &parent.revision())
         || base.interventions != 0
-        || base
-            .decisions
-            .iter()
-            .any(|d| d.intent != parent.propose(&d.observation))
+        || !matches_policy(parent, base, 0)
     {
         return Err("unmatched or intervened frozen-parent training rollout".into());
     }
@@ -158,9 +164,7 @@ fn validate_branch(
         || changed.observation != at.observation
         || changed.sequence != at.sequence
         || changed.intent != expected.alternative
-        || e.decisions[expected.index + 1..]
-            .iter()
-            .any(|d| d.intent != parent.propose(&d.observation))
+        || !matches_policy(parent, e, expected.index + 1)
     {
         return Err(
             "fork violated binding, prefix, single intervention or frozen continuation".into(),
@@ -184,14 +188,9 @@ fn run_fork(
         spec,
         expected,
         revision: revision(parent, case, base, spec)?,
-        calls: Cell::new(0),
-        invoked: Cell::new(false),
-        invalid: Cell::new(false),
+        prefix: &base.decisions[..spec.index],
     };
     let episode = run_episode(Domain::Target, Split::Train, case, &policy)?;
-    if !policy.invoked.get() || policy.invalid.get() {
-        return Err("declared fork action was not executed".into());
-    }
     let branch = BranchReceipt { spec, episode };
     validate_branch(parent, case, base, spec, &branch)?;
     Ok(branch)
