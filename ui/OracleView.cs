@@ -57,12 +57,12 @@ public sealed partial class StudioWindow
             var panel = new DockPanel { Margin = new Thickness(14, 8, 14, 14) };
             var header = new StackPanel { Margin = new Thickness(14, 10, 14, 10) };
             var bar = new DockPanel();
-            var badge = Label("OBSERVATION ONLY", 11, "Accent2");
+            var badge = Label("LOCAL WINDOW", 11, "Accent2");
             DockPanel.SetDock(badge, Dock.Right);
             bar.Children.Add(badge);
             bar.Children.Add(Heading("Observe a window", 17));
             header.Children.Add(bar);
-            Space(header, Detail("Experimental · Observe authorized windows only. No input or recording. Local model runs only when asked.", 12), 4);
+            Space(header, Detail("Observation sends no input. To let Codex press selected buttons, use Share buttons separately.", 12), 4);
             var pick = new DockPanel();
             refresh = studio.LivingButton("Refresh windows", Refresh);
             DockPanel.SetDock(refresh, Dock.Right);
@@ -98,6 +98,7 @@ public sealed partial class StudioWindow
             trialButton.Margin = new Thickness(0, 0, 10, 0);
             controls.Children.Add(trialButton);
             AddTextControls(controls);
+            AddSharedButtons(controls);
             controls.Children.Add(state);
             Space(header, controls, 8);
             var top = studio.LivingCard(header);
@@ -155,7 +156,7 @@ public sealed partial class StudioWindow
             if (studio.active != OraclePage || session != null || expected == null) return;
             Refresh();
             var matches = windows.Items.OfType<VisionWindowSource>().Where(expected.SameWindow).Take(2).ToArray();
-            if (matches.Length != 1 || !GameXProfile.Current(matches[0]))
+            if (matches.Length != 1 || !ControlWindow.Current(matches[0]))
             {
                 prompt.Text = "The selected window changed. Return to Strategy Games and refresh windows.";
                 return;
@@ -180,8 +181,9 @@ public sealed partial class StudioWindow
 
         void UpdateButtons()
         {
-            windows.IsEnabled = refresh.IsEnabled = session == null;
-            start.IsEnabled = session == null && windows.SelectedItem is VisionWindowSource;
+            windows.IsEnabled = refresh.IsEnabled = session == null && !sharing && provider == null;
+            start.IsEnabled = windows.IsEnabled && windows.SelectedItem is VisionWindowSource;
+            share.IsEnabled = sharing || start.IsEnabled;
             stop.IsEnabled = session != null;
             trialButton.IsEnabled = start.IsEnabled;
         }
@@ -195,7 +197,7 @@ public sealed partial class StudioWindow
 
         void Start()
         {
-            if (studio.active != OraclePage || session != null || windows.SelectedItem is not VisionWindowSource source) return;
+            if (studio.active != OraclePage || sharing || provider != null || session != null || windows.SelectedItem is not VisionWindowSource source) return;
             if (!ObservationWindows.Measure(source.Window, source.Pid, out _))
             {
                 Refresh();
@@ -231,6 +233,8 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
+            if (sharing) studio.EndControl();
+            provider?.Cancel();
             if (session != null) Finish("Observation stopped.", OperationalEvent.VisionStopped);
             CloseTrialReview();
         }

@@ -4,6 +4,8 @@ Project Oracle studies a practical question for software testing. Can a local ag
 
 ## From one scan to a verified result
 
+On current source, **Share buttons…** offers an independent, optional [Codex control session](MCP.md#control-one-window). Choose a main window and review the buttons before sharing. Only the chosen captions and short IDs are exposed. A requested invocation uses the Windows accessibility provider. Capture and button sharing are mutually exclusive. Observation by itself grants no input.
+
 **How much strategy can a PC evaluate before the screen changes?** In three recorded Game X practice observations, the local Rust planner evaluated **721, 981 and 1,175 candidate entry combinations**. Each pass took **under 120 ms** after reading its frame. These are three individual measurements across different builds. Each count describes alternative ways to approach one field. No full battle was simulated for each candidate.
 
 | Private lab observation | Candidates | Native time | What happened next |

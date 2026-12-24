@@ -8,6 +8,8 @@
 
 ## Use on Windows
 
+The [source plugin 0.6.0](../plugins/reflexcore/skills/shared-window/SKILL.md) includes [Studio control](MCP.md#control-one-window). It requires a matching Studio and a fresh developer MCP process. The linked 0.4.2 ZIP predates this feature.
+
 From the selected worktree root, run the following commands with a session identifier unique to the task. Use `bridge` or `mcp` as the component.
 
 ```powershell

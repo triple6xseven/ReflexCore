@@ -1,5 +1,27 @@
 # Local MCP server
 
+## Control one window
+
+On current source, use the [0.6.0 plugin](../plugins/reflexcore/skills/shared-window/SKILL.md) with the matching Studio and the `-DeveloperTools` MCP launcher. Start a fresh connection after updating both. The published 0.4.2 ZIP and existing sessions can lack the new tools.
+
+1. Enable **MCP**. Logging and activity sharing are optional. Choose one mode below.
+2. **Project Oracle** · Select an application's visible main window, click **Share buttons…**, review up to eight named controls and click **Share for 15 min**. Only share buttons that are safe to press repeatedly. The connected client can read those labels. Keep either Studio or the chosen window active. Duplicate captions, hidden controls, unavailable UI Automation providers and custom canvas buttons can be absent.
+3. **Strategy Games** · With a signed private profile, select the emulator, exercise and engine. Choose **Allow Codex tests · 15 min**. Try “Reload the idle game and stop at Home.” The optional **Include battles** switch must be selected before granting access for a fight. A random match can spend in-game gold. This permission is independent of **Allow Bridge once**.
+4. **Disconnect Codex**, Esc, leaving the page, minimizing Studio or turning off MCP ends the grant. An invocation already delivered to another application cannot be undone. No access is restored on restart.
+
+The two tools use a dedicated current-user pipe to the running Studio process. The first local developer client that requests the button list gets exclusive access. Other processes receive `busy` without any labels or ticket. Chats using the same stdio process share its identity. If the connection drops, disconnect and grant access again after checking the last result. Keep Studio or the selected window active during input. Commands carry no coordinates, arbitrary keys, scripts, screenshots, paths or window titles.
+
+| Request | Result |
+|---|---|
+| `get_shared_controls {}` | A short button list and a fresh ticket, or the active request. |
+| `press_shared_button {"button":"reload_game","ticket":"<ticket>"}` | One action with a local wait of up to 15 seconds by default. A verified home screen distinguishes an actual reload from an already connected game. |
+| `get_shared_controls {"ticket":"<same ticket>","wait_seconds":"20"}` | Read the same request after a delay or lost reply. Waiting takes place in the local client. |
+| `press_shared_button {"button":"stop","ticket":"<running ticket>"}` | Request cancellation of that operation. Use Studio to revoke the session. |
+
+Each ticket accepts one button. A repeat can read its receipt while it is the most recent request. A different button conflicts. Use `next` only for a new command. A missing receipt leaves the outcome unknown. Check the target before deciding whether a new action is appropriate. A desktop `invoked` result distinguishes a changed button from an unknown effect. Verify the actual task separately. Unconfirmed battles carry no final score.
+
+The [stdio fixture](../tasks/Test-PracticeBridge.ps1) measures UTF-8 bytes of compact packets. Tool schemas, MCP wrappers, images, model usage and account limits are separate costs. [Test-ControlButtons](../tasks/Test-ControlButtons.ps1) is an interactive Windows PowerShell `-MTA` check with a disposable window.
+
 ## Studio connection test (development source)
 
 The 0.5.0 source milestone introduced an opt-in [connection test skill](../plugins/reflexcore/skills/studio-control/SKILL.md). It requires a matching Studio build and a fresh `reflexcore` developer MCP process (`-DeveloperTools`). This is not a feature claim for the published 0.4.2 ZIP, an older Studio, a cached plugin or an already open Codex session.
@@ -11,7 +33,7 @@ The 0.5.0 source milestone introduced an opt-in [connection test skill](../plugi
 
 For cancellation before invocation, send `press_control {"ticket":"<same ticket>","button":"stop"}` or choose **Stop** in Studio. Stop cannot undo an already acknowledged test. Closing the settings dialog (including Esc), minimizing, hiding or closing Studio, or switching MCP off revokes the grant. No permission persists on restart. A busy, stale, expired, invalid or unavailable state is not permission to act.
 
-Only the local operator can grant access. The first local developer MCP connection to submit the exact ticket owns its receipt; this does not authenticate a particular Codex chat. The developer-only MCP methods accept the opaque ticket and the fixed `probe`/`stop` buttons; they do not accept coordinates, keys, window names, scripts, arbitrary text, paths or visual input. A consumed grant has a bounded receipt; later discovery cannot create another command. The only effect of the connection test is the Studio-owned observation itself.
+Only the local operator can grant access. The first local developer MCP connection to submit the exact ticket owns its receipt; this does not authenticate a particular Codex chat. The two probe methods accept the opaque ticket and the fixed `probe`/`stop` buttons; they do not accept coordinates, keys, window names, scripts, arbitrary text, paths or visual input. A consumed grant has a bounded receipt; later discovery cannot create another command. The only effect of the connection test is the Studio-owned observation itself.
 
 ## Read current Studio activity
 
@@ -94,7 +116,7 @@ The client has no permission to set a window handle, supply an endpoint, run a s
 
 ## Local Codex plugin
 
-The source checkout includes the ReflexCore plugin catalog: release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control, studio-activity and studio-composition. The studio-control skill is a Studio-only connection test introduced in source 0.5.0, not a released desktop automation capability. The source 0.5.1 catalogue adds the background-only studio-composition fixture skill. Source 0.5.2 adds the read-only connection evidence preflight to the same catalogue; it does not add another registration or grant. The studio-activity skill and revised release-check guidance are source updates, not changes to the published 0.4.2 ZIP, its installed cache or an already open client session. The Windows app package does not install this Codex plugin. The plugin contributes skills, not its own MCP registration; it uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings. Keep the published 0.4.2 installation unchanged until the new source combination is independently qualified.
+The source checkout includes the ReflexCore plugin catalog with release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control, studio-activity, studio-composition and shared-window. Use studio-control for the inert connection test introduced in source 0.5.0. Version 0.5.1 added studio-composition for approved background fixtures. Version 0.5.2 added the read-only `get_connection_evidence` preflight. It creates no grants or registrations. Only shared-window in 0.6.0 handles the buttons you explicitly grant in Studio. These additions and the revised release-check guidance leave the published 0.4.2 ZIP, its installed cache or an already open client session unchanged. The Windows app package does not install this Codex plugin. The plugin contributes skills and uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings. Qualify the new source combination before updating a working 0.4.2 installation.
 
 ~~~powershell
 codex plugin marketplace add (Get-Location).Path
