@@ -159,12 +159,29 @@ public static class AshleyFolderSemanticQualification
                 "a/b.txt","a\\b.txt","C:\\a.txt","..","trailing.","trailing ","CON.txt","COM\u00B9"})
             Check("invalid leaf "+Q(invalid),Name(invalid)==null);
 
+        Check("lone low surrogate",Name("a\uDC00b.txt")==null);
+        Check("interrupted surrogate pair",Name("a\uD800x\uDC00b.txt")==null);
+        Check("two high surrogates",Name("a\uD800\uD801b.txt")==null);
+        Check("low then high surrogate",Name("a\uDC00\uD800b.txt")==null);
+        Check("valid escaped surrogate pair",Name("a\U0001F600b.txt")!=null &&
+            Name("a\U0001F600b.txt").Contains("a\U0001F600b.txt"));
+        Check("legitimate replacement character",Name("a\uFFFDb.txt")!=null &&
+            Name("a\uFFFDb.txt").Contains("a\uFFFDb.txt"));
+        string face=Receipt(0,Objectives[0],new[]{new[]{"a\U0001F600b.txt"}},1);
+        Check("valid literal surrogate pair",Render(0,face.Replace("\\uD83D\\uDE00","\U0001F600"))!=null);
+        string high=Receipt(0,Objectives[0],new[]{new[]{"a\uD800b.txt"}},1);
+        Check("invalid literal high surrogate",Render(0,high.Replace("\\uD800","\uD800"))==null);
+        Check("single-quoted invalid surrogate rejected",Render(0,high.Replace("\"a\\uD800b.txt\"","'a\\uD800b.txt'"))==null);
+
         string local="{\"schema\":"+Q(ReceiptSchema)+",\"status\":\"completed\",\"decision_source\":\"local_model\""+
             ",\"verification\":\"pinned_inventory\",\"model\":\"fixture:local\",\"model_requests\":[{},{}],\"decision_count\":2"+
             ",\"objective\":\"Find exact duplicates. If none are found, show largest files\",\"files_witnessed\":2,\"elapsed_ms\":1"+
             ",\"decision_trace\":[],\"changed_inventory\":0,\"results\":[{\"tool\":\"find_duplicate_content\",\"groups\":[]}"+
             ",{\"tool\":\"find_largest\",\"groups\":[[\"one.txt\"]]}]}";
         Check("local model fallback objective preserved",modelDisplay.Invoke(null,new object[]{local,"fixture:local"})!=null);
+        Check("escaped literal backslash is not a Unicode escape",
+            modelDisplay.Invoke(null,new object[]{local.Replace(Q("Find exact duplicates. If none are found, show largest files"),
+                Q("Literal \\uD800 text in the objective")),"fixture:local"})!=null);
         Console.WriteLine("Passed {0}/{1}; mismatches={2}",checks-failures,checks,failures);
         return failures;
     }

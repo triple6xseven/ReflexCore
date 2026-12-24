@@ -153,6 +153,54 @@ public static class FolderInspectionResult
         return shown.Append('"').ToString();
     }
 
+    // JavaScriptSerializer can repair unpaired escaped UTF-16 to U+FFFD.
+    // Refuse the malformed wire value before that lossy conversion, without
+    // rejecting a genuine replacement character or an escaped literal backslash.
+    static bool JsonCodeUnit(string output, int start, out int unit)
+    {
+        unit = 0;
+        if (start + 4 > output.Length) return false;
+        for (int i = start; i < start + 4; i++)
+        {
+            char c = output[i];
+            int digit = c is >= '0' and <= '9' ? c - '0' :
+                c is >= 'a' and <= 'f' ? c - 'a' + 10 :
+                c is >= 'A' and <= 'F' ? c - 'A' + 10 : -1;
+            if (digit < 0) return false;
+            unit = unit * 16 + digit;
+        }
+        return true;
+    }
+
+    static bool ValidJsonUnicode(string output)
+    {
+        if (output == null || output.Length > 16384) return false;
+        try { StrictUtf8.GetByteCount(output); }
+        catch (EncoderFallbackException) { return false; }
+        bool quoted = false;
+        for (int i = 0; i < output.Length; i++)
+        {
+            if (output[i] == '"') { quoted = !quoted; continue; }
+            if (!quoted)
+            {
+                if (output[i] == '\'' || output[i] == '\\') return false;
+                continue;
+            }
+            if (output[i] != '\\') continue;
+            if (++i >= output.Length) return false;
+            if (output[i] != 'u') continue;
+            if (!JsonCodeUnit(output, i + 1, out int unit)) return false;
+            i += 4;
+            if (Char.IsLowSurrogate((char)unit)) return false;
+            if (!Char.IsHighSurrogate((char)unit)) continue;
+            if (i + 6 >= output.Length || output[i + 1] != '\\' || output[i + 2] != 'u' ||
+                !JsonCodeUnit(output, i + 3, out int low) ||
+                !Char.IsLowSurrogate((char)low)) return false;
+            i += 6;
+        }
+        return !quoted;
+    }
+
     static string RegisteredObjective(string tool) => tool switch
     {
         "find_empty" => "List files with zero bytes",
@@ -165,6 +213,7 @@ public static class FolderInspectionResult
 
     internal static string Display(string output, string model, Preview approved)
     {
+        if (!ValidJsonUnicode(output)) return null;
         var receipt = new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 12 }.Deserialize<Receipt>(output);
         if (receipt?.schema != "reflexcore.folder.inspection.v1" || receipt.model != model ||
             receipt.status != "completed" ||

@@ -32,6 +32,9 @@ jobs:
         shell: powershell
         run: ./tasks/Test-AshleyFolderInspection.ps1 -Assembly ui/bin/Release/net48/ReflexCore.Studio.dll
       - name: Build actual native runtime
+        id: runtime
+        if: always()
         run: cargo build --release --locked
       - name: Semantic preview corpus against actual runtime
+        if: ${{ always() && steps.runtime.outcome == 'success' }}
         run: python -B tasks/Test-AshleyWorldSemantic.py target/release/reflexcore.exe
