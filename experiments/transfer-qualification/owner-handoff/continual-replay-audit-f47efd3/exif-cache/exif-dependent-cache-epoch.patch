@@ -1,0 +1,143 @@
+--- a/src/browser_media/queue/subjects.rs
++++ b/src/browser_media/queue/subjects.rs
+@@ -11,6 +11,9 @@
+ const BUSY: &str = "Subject matching is already in use. Try again when it finishes.";
+ const CAPACITY: usize = 16;
+ const CACHE_ERROR: &str = "The saved vectors could not be verified. No cache was cleared.";
++// Version the source-to-model input separately from the graph/tokenizer.
++// Epoch 0 used coded JPEG orientation; epoch 1 uses display orientation.
++const PREPROCESSING_EPOCH: u8 = 1;
+ 
+ #[derive(Deserialize)]
+ #[serde(deny_unknown_fields)]
+@@ -58,6 +61,8 @@
+ #[serde(deny_unknown_fields)]
+ struct Cache {
+     version: String,
++    #[serde(default)]
++    preprocessing_epoch: u8,
+     images: Vec<CachedImage>,
+ }
+ 
+@@ -65,12 +70,18 @@
+     fn empty() -> Self {
+         Self {
+             version: model::VERSION.to_string(),
++            preprocessing_epoch: PREPROCESSING_EPOCH,
+             images: Vec::new(),
+         }
+     }
+ 
+     fn valid(&self) -> bool {
++        self.preprocessing_epoch == PREPROCESSING_EPOCH && self.known()
++    }
++
++    fn known(&self) -> bool {
+         self.version == model::VERSION
++            && matches!(self.preprocessing_epoch, 0 | PREPROCESSING_EPOCH)
+             && self.images.len() <= MAX_JOBS
+             && self.images.iter().enumerate().all(|(i, e)| {
+                 e.sha256.len() == 64
+@@ -80,7 +91,21 @@
+             })
+     }
+ 
++    // Distinguish a missing cache, a recognized old one and an unknown or
++    // malformed file. Old vectors cannot supply evidence for new pixels.
++    // Replace a recognized old cache only after fresh encoding is successful.
++    fn resume(previous: Option<Option<Self>>) -> (Self, bool, bool) {
++        let previous = previous.filter(|value| value.as_ref().is_none_or(Self::known));
++        let can_save = previous.is_some();
++        let replacing = matches!(previous, Some(Some(_)));
++        let cache = previous.flatten().filter(Self::valid).unwrap_or_else(Self::empty);
++        (cache, can_save, replacing)
++    }
++
+     fn reuse(&mut self, digest: &str) -> bool {
++        if self.preprocessing_epoch != PREPROCESSING_EPOCH {
++            return false;
++        }
+         let Some(position) = self.images.iter().position(|r| r.sha256 == digest) else {
+             return false;
+         };
+@@ -105,7 +130,7 @@
+     let _lease = journal.claim("subjects.lock")?.ok_or(BUSY)?;
+     let saved = journal.subject_cache::<Cache>().map_err(|_| CACHE_ERROR)?;
+     if let Some(cache) = saved {
+-        if !cache.valid() {
++        if !cache.known() {
+             return Err(CACHE_ERROR);
+         }
+         if !cache.images.is_empty() {
+@@ -202,17 +227,12 @@
+         let text_ms = start.elapsed().as_millis();
+         active(stop)?;
+         let previous = if request.remember {
+-            journal
+-                .subject_cache::<Cache>()
+-                .ok()
+-                .filter(|value| value.as_ref().is_none_or(Cache::valid))
++            journal.subject_cache::<Cache>().ok()
+         } else {
+             None
+         };
+         // An unknown or damaged cache may be ignored, never replaced.
+-        let can_save = previous.is_some();
+-        let replacing = matches!(previous, Some(Some(_)));
+-        let mut cache = previous.flatten().unwrap_or_else(Cache::empty);
++        let (mut cache, can_save, replacing) = Cache::resume(previous);
+ 
+         let mut pins = Vec::new();
+         let mut rows = Vec::new();
+@@ -405,4 +425,51 @@
+         c.images[0].sha256 = first;
+         assert!(!c.valid());
+     }
++
++    #[test]
++    fn pre_orientation_vectors_do_not_survive_the_preprocessing_change() {
++        let digest = "a".repeat(64);
++        let mut vector = vec![0.0; 512];
++        vector[7] = 1.0;
++        // Exact old persisted shape: known model, no preprocessing epoch.
++        let old = json!({"version":model::VERSION,"images":[{"sha256":digest,"embedding":vector}]});
++        let mut legacy: Cache = serde_json::from_value(old).unwrap();
++        assert!(!legacy.valid());
++        assert!(!legacy.reuse(&digest));
++    }
++
++    #[test]
++    fn cache_migration_preserves_only_known_replacement_authority() {
++        let digest = "a".repeat(64);
++        let mut vector = vec![0.0; 512];
++        vector[7] = 1.0;
++        let old = json!({"version":model::VERSION,"images":[{"sha256":digest,"embedding":vector}]});
++        let legacy: Cache = serde_json::from_value(old.clone()).unwrap();
++        assert!(legacy.known());
++        let (mut cache, can_save, replacing) = Cache::resume(Some(Some(legacy)));
++        assert!(can_save && replacing);
++        assert!(cache.valid() && cache.images.is_empty());
++        assert!(!cache.reuse(&digest));
++        cache.insert(&digest, vector);
++        assert!(cache.reuse(&digest));
++        let current = serde_json::to_value(&cache).unwrap();
++        assert_eq!(current["preprocessing_epoch"], PREPROCESSING_EPOCH);
++        let (mut cache, can_save, replacing) =
++            Cache::resume(Some(Some(serde_json::from_value(current).unwrap())));
++        assert!(can_save && replacing && cache.valid() && cache.reuse(&digest));
++
++        let mut unknown = old.clone();
++        unknown["preprocessing_epoch"] = json!(PREPROCESSING_EPOCH + 1);
++        let mut damaged = old;
++        damaged["images"][0]["embedding"] = json!([1.0]);
++        for value in [unknown, damaged] {
++            let cache = serde_json::from_value(value).unwrap();
++            let (mut cache, can_save, replacing) = Cache::resume(Some(Some(cache)));
++            assert!(!can_save && !replacing && !cache.reuse(&digest));
++        }
++        let (_, can_save, replacing) = Cache::resume(Some(None));
++        assert!(can_save && !replacing);
++        let (_, can_save, replacing) = Cache::resume(None);
++        assert!(!can_save && !replacing);
++    }
+ }

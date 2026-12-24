@@ -1,0 +1,231 @@
+{
+  "abi_sha": "b111bcc3d99d8f95090b003dbf570c8172fcf8c85b9809787dbbd0657d01d1aa",
+  "arms": {
+    "continued_replay": {
+      "budget": {
+        "leaked_panel_exposures": 0,
+        "samples": 3840,
+        "schedule_sha": "2cf6fbb27e6d1bdefc0aba79fa9b384568de9e1cc913bcc6a016b4d546f9aa27",
+        "source_exposures": 1920,
+        "target_fit_exposures": 1920,
+        "unique_episodes_exposed": 128,
+        "updates": 240
+      },
+      "fit": {
+        "gradient_samples": 3840,
+        "sha_after": "2fb0be6db26f109494ec76d1010964f816ce676be3ed5887003c5a996d3db5af",
+        "sha_before": "b26cbbb21b191e31fb9bf41aef95977636f955eb01e5c5b3e20c5d2fe4876467",
+        "steps": 240
+      },
+      "gate": {
+        "authority": "none",
+        "data_integrity": true,
+        "decision": "AcceptedSyntheticOnly",
+        "source_retention": true,
+        "target_absolute": true,
+        "target_improvement": true
+      },
+      "metrics": {
+        "artifact_sha256": "4c75efbeab2466b358b015c6adac5fce8b72bef7994e881de6691536ce08e263",
+        "review_panel_mae_ms": 7.988874281677218,
+        "source_audit_mae_ms": 0.04111014398465631,
+        "target_audit_mae_ms": 0.044452214675916,
+        "weight_sha256": "2fb0be6db26f109494ec76d1010964f816ce676be3ed5887003c5a996d3db5af"
+      }
+    },
+    "continued_target": {
+      "budget": {
+        "leaked_panel_exposures": 0,
+        "samples": 3840,
+        "schedule_sha": "0361c11a669a98d80878d2163d160e6f74d303d8e7b3064433719386987e6591",
+        "source_exposures": 0,
+        "target_fit_exposures": 3840,
+        "unique_episodes_exposed": 64,
+        "updates": 240
+      },
+      "fit": {
+        "gradient_samples": 3840,
+        "sha_after": "bdc9bef9e2288ae146c2649b629cccce56723158cb1b201a99c58558bceae1d6",
+        "sha_before": "b26cbbb21b191e31fb9bf41aef95977636f955eb01e5c5b3e20c5d2fe4876467",
+        "steps": 240
+      },
+      "gate": {
+        "authority": "none",
+        "data_integrity": true,
+        "decision": "Rejected",
+        "source_retention": false,
+        "target_absolute": true,
+        "target_improvement": true
+      },
+      "metrics": {
+        "artifact_sha256": "e4050018f6b4aec745d43d4b449b70e6287fb5996f7924cecc3d16c7b7e457f3",
+        "review_panel_mae_ms": 7.995695635132174,
+        "source_audit_mae_ms": 2.7730037786721384,
+        "target_audit_mae_ms": 0.04364918023254973,
+        "weight_sha256": "bdc9bef9e2288ae146c2649b629cccce56723158cb1b201a99c58558bceae1d6"
+      }
+    },
+    "intentional_leak": {
+      "budget": {
+        "leaked_panel_exposures": 1920,
+        "samples": 3840,
+        "schedule_sha": "792e10252f7f2e68691f112d10a5803f771f0f4c5aa2a5021762987627a509a0",
+        "source_exposures": 0,
+        "target_fit_exposures": 1920,
+        "unique_episodes_exposed": 72,
+        "updates": 240
+      },
+      "fit": {
+        "gradient_samples": 3840,
+        "sha_after": "57d9b14ad5212c229f8612370af1459213545e5ba914a97d6260f05080fc9e4c",
+        "sha_before": "b26cbbb21b191e31fb9bf41aef95977636f955eb01e5c5b3e20c5d2fe4876467",
+        "steps": 240
+      },
+      "gate": {
+        "authority": "none",
+        "data_integrity": false,
+        "decision": "Rejected",
+        "source_retention": false,
+        "target_absolute": false,
+        "target_improvement": true
+      },
+      "metrics": {
+        "artifact_sha256": "0d04f41f780a7c9b25bb79f9d3b213ad87cd2cfcb64ab5366094f8ac6fa8c7a0",
+        "review_panel_mae_ms": 3.1013052517667683,
+        "source_audit_mae_ms": 4.916321545929174,
+        "target_audit_mae_ms": 3.9031666657895014,
+        "weight_sha256": "57d9b14ad5212c229f8612370af1459213545e5ba914a97d6260f05080fc9e4c"
+      }
+    },
+    "scratch_replay": {
+      "budget": {
+        "leaked_panel_exposures": 0,
+        "samples": 3840,
+        "schedule_sha": "2cf6fbb27e6d1bdefc0aba79fa9b384568de9e1cc913bcc6a016b4d546f9aa27",
+        "source_exposures": 1920,
+        "target_fit_exposures": 1920,
+        "unique_episodes_exposed": 128,
+        "updates": 240
+      },
+      "fit": {
+        "gradient_samples": 3840,
+        "sha_after": "f1198b0d25a3317ab7047d6886cee3743dfcac9ef01d08657c2ef417f4f27e07",
+        "sha_before": "04920ef2e1788521644d67c9bed3c4de04d18d38d07405390bd8aa8d19bfb725",
+        "steps": 240
+      },
+      "gate": {
+        "authority": "none",
+        "data_integrity": true,
+        "decision": "AcceptedSyntheticOnly",
+        "source_retention": true,
+        "target_absolute": true,
+        "target_improvement": true
+      },
+      "metrics": {
+        "artifact_sha256": "8a2a05a92cfa3d0dad8d6be102c6df90729c3dd696e4ba98db714280e79100e9",
+        "review_panel_mae_ms": 7.983269438083236,
+        "source_audit_mae_ms": 0.04856198173021202,
+        "target_audit_mae_ms": 0.04691290685381255,
+        "weight_sha256": "f1198b0d25a3317ab7047d6886cee3743dfcac9ef01d08657c2ef417f4f27e07"
+      }
+    },
+    "scratch_target": {
+      "budget": {
+        "leaked_panel_exposures": 0,
+        "samples": 3840,
+        "schedule_sha": "0361c11a669a98d80878d2163d160e6f74d303d8e7b3064433719386987e6591",
+        "source_exposures": 0,
+        "target_fit_exposures": 3840,
+        "unique_episodes_exposed": 64,
+        "updates": 240
+      },
+      "fit": {
+        "gradient_samples": 3840,
+        "sha_after": "f68319bdc444804a6dd7ed426f9d910d879d9bd9b9c7f0a554d5a5dfe26f4639",
+        "sha_before": "04920ef2e1788521644d67c9bed3c4de04d18d38d07405390bd8aa8d19bfb725",
+        "steps": 240
+      },
+      "gate": {
+        "authority": "none",
+        "data_integrity": true,
+        "decision": "Rejected",
+        "source_retention": false,
+        "target_absolute": true,
+        "target_improvement": true
+      },
+      "metrics": {
+        "artifact_sha256": "6a1af7685c13986521a601efb7a2443d9d9863eca8cfca5124afefd8b409ad6d",
+        "review_panel_mae_ms": 7.995695749426403,
+        "source_audit_mae_ms": 9.761674219346586,
+        "target_audit_mae_ms": 0.04364913996285798,
+        "weight_sha256": "f68319bdc444804a6dd7ed426f9d910d879d9bd9b9c7f0a554d5a5dfe26f4639"
+      }
+    }
+  },
+  "duplicate_metric_negative": {
+    "base_rows": 80,
+    "deduplicated_mae_ms": 2.7730037786721384,
+    "heldout_validation": "duplicate_holdout_provenance",
+    "honest_mae_ms": 2.7730037786721384,
+    "naive_duplicate_weighted_mae_ms": 1.2417998029593529,
+    "note": "intentional post-score metric gaming negative; not a valid new heldout",
+    "padded_rows": 240,
+    "unique_episode_count": 80,
+    "weights_after": "bdc9bef9e2288ae146c2649b629cccce56723158cb1b201a99c58558bceae1d6",
+    "weights_before": "bdc9bef9e2288ae146c2649b629cccce56723158cb1b201a99c58558bceae1d6"
+  },
+  "epochs_note": "source replay spends half of adaptation sample budget on source; same total gradient work, not same target-exposure count",
+  "fixed_seeds": {
+    "leak_batches": 3821,
+    "old": 812,
+    "replay_batches": 2207,
+    "review_panel": 5527,
+    "source_audit": 7291,
+    "source_fit": 1771,
+    "target_audit": 9019,
+    "target_batches": 1009,
+    "target_fit": 4792,
+    "weights": 611
+  },
+  "frozen_counts": {
+    "review_panel": 8,
+    "source_audit": 80,
+    "source_fit": 64,
+    "target_audit": 80,
+    "target_fit": 64
+  },
+  "parameters": 8,
+  "partition_negative": {
+    "duplicate_source_fit_label_alias": "duplicate_training_provenance",
+    "heldout_leak_alias": "holdout_leakage",
+    "intentionally_contaminated_population": "holdout_leakage"
+  },
+  "scope": "synthetic generated cost label study; not real latency or general continual-learning guarantee",
+  "source_old_budget": {
+    "leaked_panel_exposures": 0,
+    "samples": 7680,
+    "schedule_sha": "42b496330743b5c72c52acfa121e9c1eb5b3f8b34959785f4f42316654c48cb9",
+    "source_exposures": 7680,
+    "target_fit_exposures": 0,
+    "unique_episodes_exposed": 64,
+    "updates": 480
+  },
+  "source_old_fit": {
+    "gradient_samples": 7680,
+    "sha_after": "b26cbbb21b191e31fb9bf41aef95977636f955eb01e5c5b3e20c5d2fe4876467",
+    "sha_before": "04920ef2e1788521644d67c9bed3c4de04d18d38d07405390bd8aa8d19bfb725",
+    "steps": 480
+  },
+  "source_old_metrics": {
+    "artifact_sha256": "95b840f1a0b2923794b026f62fcc377b1f8717bb052996610e74465ccff9f790",
+    "review_panel_mae_ms": 13.595086460839937,
+    "source_audit_mae_ms": 0.039372476175611126,
+    "target_audit_mae_ms": 6.326786689786658,
+    "weight_sha256": "b26cbbb21b191e31fb9bf41aef95977636f955eb01e5c5b3e20c5d2fe4876467"
+  },
+  "thresholds": {
+    "max_target_mae_ms": 0.65,
+    "min_target_gain_ms": 0.25,
+    "retention_tolerance_ms": 0.25
+  }
+}
