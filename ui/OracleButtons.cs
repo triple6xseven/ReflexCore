@@ -30,12 +30,10 @@ public sealed partial class StudioWindow
             if (sharing)
             {
                 int left = studio.control.Seconds;
-                share.Content = "Disconnect Codex";
                 state.Text = $"{studio.control.Status}  ·  {left / 60}:{left % 60:00}  ·  Esc stops control";
             }
             else
             {
-                share.Content = "Share buttons…";
                 state.Text = "Button sharing off";
             }
             UpdateButtons();

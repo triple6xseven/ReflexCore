@@ -439,6 +439,7 @@ static partial class OracleObservationFixture
         Click("Project Oracle");
         var list = Named<ComboBox>("Window to observe");
         var image = Named<Image>("Selected window preview");
+        var sharing = Named<Button>("Share buttons…");
         var start = Named<Button>("Start observation");
         var stop = Named<Button>("Stop observation");
         Require(!start.IsEnabled && !stop.IsEnabled && image.Source == null, "Implicit capture");
@@ -468,6 +469,8 @@ static partial class OracleObservationFixture
         Click("Start observation");
         await Until(() => StartPinned ? Match(86, 135, 205) : Match(33, 166, 119), "No initial WPF pixel");
         var firstMs = clock.ElapsedMilliseconds;
+        Require(Named<Button>("Share frame info…") == sharing &&
+            AutomationProperties.GetName(sharing) == sharing.Content as string, "Inconsistent frame action");
         bool lights = !SystemParameters.HighContrast;
         void CheckLight()
         {
@@ -1018,6 +1021,8 @@ static partial class OracleObservationFixture
             string beforeStop = history.Text;
             Click("Stop observation");
             Stopped();
+            Require(Named<Button>("Share buttons…") == sharing &&
+                AutomationProperties.GetName(sharing) == sharing.Content as string, "Stale frame action");
             Require(history.IsVisible && history.Text == beforeStop && history.Text.Contains("Rise after") &&
                 history.Text.Contains("Same counter 10 → 8") && history.Text.Contains("Same counter 8 → 2") &&
                 !live.IsVisible, "Stopping displaced a decision or left an active proposal");
