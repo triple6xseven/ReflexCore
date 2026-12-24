@@ -213,9 +213,31 @@ impl PendingEffect {
     }
 }
 
+// Keep the previous complete diagnostic visible until the replacement is
+// fully written. A short write, flush failure or refused rename must not
+// truncate the last report. This does not publish an execution receipt.
+fn publish_last_report(
+    path: &Path,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> Result<()> {
+    let parent = path.parent().ok_or("Missing Flow report directory")?;
+    let staged = parent.join(format!(".flow-report-{}.tmp", task_integrity::run_id()));
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&staged)?;
+    let written = write(&mut file).and_then(|_| file.sync_all());
+    // Windows must not retain our own file handle during replacement.
+    drop(file);
+    let published = written.and_then(|_| fs::rename(&staged, path));
+    if published.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    published?;
+    Ok(())
+}
+
 fn save_report(report: &FlowReport, owned_fixture: bool) -> Result<()> {
     fs::create_dir_all("data")?;
-    fs::write(REPORT, serde_json::to_vec_pretty(report)?)?;
+    let bytes = serde_json::to_vec_pretty(report)?;
+    publish_last_report(Path::new(REPORT), |file| std::io::Write::write_all(file, &bytes))?;
     if owned_fixture {
         if let Ok(run) = std::env::var("REFLEXCORE_BENCHMARK_RUN_ID") {
             save_benchmark_report(Path::new("data/benchmark-runs"), report, &run)?;
@@ -902,6 +924,122 @@ mod tests {
         let failure = finish_report(None, unavailable()).unwrap_err();
         assert!(failure.is::<std::io::Error>());
         assert!(finish_report(None, Ok(())).is_ok());
+    }
+
+    struct ReportFixture(PathBuf);
+
+    impl ReportFixture {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "reflex-flow-report-{}", task_integrity::run_id()
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn report(&self) -> PathBuf {
+            self.0.join("flow_last_run.json")
+        }
+
+        fn assert_no_stage(&self) {
+            assert!(fs::read_dir(&self.0).unwrap().all(|entry| {
+                !entry.unwrap().file_name().to_string_lossy().starts_with(".flow-report-")
+            }));
+        }
+    }
+
+    impl Drop for ReportFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const PREVIOUS_REPORT: &[u8] = br#"{"outcome":"passed","started_ms":1}"#;
+    const NEXT_REPORT: &[u8] = br#"{"outcome":"unverified","started_ms":2}"#;
+
+    #[test]
+    fn report_short_write_preserves_previous_and_no_stage() {
+        use std::io::{Error, ErrorKind, Write};
+        let fixture = ReportFixture::new();
+        let path = fixture.report();
+        fs::write(&path, PREVIOUS_REPORT).unwrap();
+
+        // Write some of the next JSON before returning the simulated
+        // short-write error. The independent reader must see the old bytes.
+        let error = publish_last_report(&path, |file| {
+            file.write_all(&NEXT_REPORT[..12])?;
+            assert_eq!(fs::read(&path)?, PREVIOUS_REPORT);
+            Err(Error::from(ErrorKind::WriteZero))
+        }).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<Error>().map(|e| e.kind()),
+            Some(ErrorKind::WriteZero)
+        );
+        assert_eq!(fs::read(&path).unwrap(), PREVIOUS_REPORT);
+        fixture.assert_no_stage();
+
+        // On a first run, failed publication must not create even a partial report.
+        fs::remove_file(&path).unwrap();
+        assert!(publish_last_report(&path, |file| {
+            file.write_all(&NEXT_REPORT[..12])?;
+            Err(Error::from(ErrorKind::WriteZero))
+        }).is_err());
+        assert!(!path.exists());
+        fixture.assert_no_stage();
+    }
+
+    #[test]
+    fn successful_report_publication_replaces_only_after_complete_write() {
+        use std::io::Write;
+        let fixture = ReportFixture::new();
+        let path = fixture.report();
+        publish_last_report(&path, |file| file.write_all(PREVIOUS_REPORT)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), PREVIOUS_REPORT);
+
+        publish_last_report(&path, |file| {
+            file.write_all(&NEXT_REPORT[..12])?;
+            assert_eq!(fs::read(&path)?, PREVIOUS_REPORT);
+            file.write_all(&NEXT_REPORT[12..])?;
+            assert_eq!(fs::read(&path)?, PREVIOUS_REPORT);
+            Ok(())
+        }).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), NEXT_REPORT);
+        fixture.assert_no_stage();
+    }
+
+    #[test]
+    fn occupied_report_destination_retains_contents_after_rename_failure() {
+        use std::io::Write;
+        let fixture = ReportFixture::new();
+        let path = fixture.report();
+        fs::create_dir(&path).unwrap();
+        let marker = path.join("retained");
+        fs::write(&marker, b"independent marker").unwrap();
+
+        assert!(publish_last_report(&path, |file| file.write_all(NEXT_REPORT)).is_err());
+        assert!(path.is_dir());
+        assert_eq!(fs::read(&marker).unwrap(), b"independent marker");
+        fixture.assert_no_stage();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reader_denying_delete_preserves_last_report_and_allows_retry() {
+        use std::io::Write;
+        use std::os::windows::fs::OpenOptionsExt;
+        let fixture = ReportFixture::new();
+        let path = fixture.report();
+        fs::write(&path, PREVIOUS_REPORT).unwrap();
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, deliberately no SHARE_DELETE.
+        let reader = fs::OpenOptions::new().read(true).share_mode(0x3).open(&path).unwrap();
+        assert!(publish_last_report(&path, |file| file.write_all(NEXT_REPORT)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), PREVIOUS_REPORT);
+        fixture.assert_no_stage();
+        drop(reader);
+
+        publish_last_report(&path, |file| file.write_all(NEXT_REPORT)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), NEXT_REPORT);
+        fixture.assert_no_stage();
     }
 
     #[test]
