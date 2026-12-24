@@ -1,0 +1,65 @@
+# Dot Y: isolated same-base Shelf preview A/B (experiment only)
+
+This is a measurement-only handoff, not an installed runtime or a proposed new
+required CI gate. Do not merge the branch-only launch workflow into main.
+
+- A = exact main source `4c4759a50bac17a66f6dd79e4cfe92a64055e792` (tree
+  `5e3f748ab141449b84e3a163a8f3a9d36340f04c`).
+- B = the same source with **only** `src/batch/shelf/inventory/thumbnail.rs`
+  from #406 head `fe5f9925c1ceea92a78479c08ab9a09a3a1f34c3`, blob
+  `de9eaae4a1fa8a58177c74865b8e2ebe9586d726` replacing
+  `d00131fb281b38d48d4fd49a9f079d35a164c999`. Expected staged tree
+  `703f08e3ba35ddc1e272b949ad14a5d56dfa7bbb`.
+- One ephemeral GitHub-hosted Windows 2022 runner, read-only token, no local
+  user PC, no installation or deployment. Both clean, independent release
+  builds finish before measuring. Same toolchain and lock, identical actual
+  source hashes except the nominated file, exact binary SHA256 before/after.
+- Three synthetic 3840×2160 files: opaque 4:4:4 JPEG (278213 bytes), lossless
+  alpha WebP VP8L (5522 bytes), noninterlaced alpha PNG (42695 bytes).
+  Output 224×126 premultiplied BGRA, independent Pillow+NumPy decoded scalar
+  box reference. JPEG cross-decoder tolerance ≤2 per byte, alpha exactly 255.
+  WebP/PNG lossless reference exact. Every actual A/B preview and all receipt
+  fields are exact; same owner, item, revision, expiry, filesystem identities,
+  shared read-only Shelf inventory. Fixture canonical LF SHA256
+  `4c0394c6c5ddeac15e797c169478b1365d247aa01a5491ea50bad10f2965b993`.
+  Generator is offline-only; runner does not install Pillow/NumPy.
+- Four warmup and 30 measured balanced pairs **per format**, rotated case
+  order, fresh processes each invocation, OS caches deliberately not flushed.
+  Record process CPU-ms, launch→stdout/exit elapsed, peak working set and
+  process peak commit, logical I/O read/write transfer bytes, headroom and
+  paired p50/p95/deltas, order and wins/ties. Include every measurement; reject
+  failure rather than omit. File source, journal and exact binary are checked
+  before/after. Stale revision/foreign owner/missing item denied separately.
+- Positive target ≥10% CPU median on JPEG/WebP without meaningful >5% p95
+  regression where noise permits. Unchanged ordinary PNG is a **negative**
+  control; significant systematic movement calls for investigation, not
+  attribution to #406. Adam7, portrait and malformed codec paths covered by
+  #406 CI, not timed here. Do not extrapolate to all images.
+- Single native root is measured; source call path uses linked codecs and has
+  no subprocess spawn, but no job-object/ETW dynamic proof. No claims for
+  whole process tree, physical disk bytes, Studio rendering, GPU/VRAM, user
+  Windows PC or installed runtime. Windows host availability/commit gate is
+  independently sampled, never bypassed.
+
+## Execute and verify
+
+Portable: `python -B Test-MeasureShelfPreview.py` and
+`python -B Measure-ShelfPreview.py --fixture-only` (these only verify
+fixtures, references, validation and summary logic, not the native decoder).
+Regeneration optionally uses `Generate-Fixture.py` with recorded
+Pillow 13.0.0, NumPy 2.3.5, libjpeg 6.2 and libwebp 1.6.0; committed
+fixture hashes are authoritative.
+
+The additive workflow is explicitly restricted to one experiment branch;
+existing required Windows CI is unchanged. The runner invokes
+`Run-ShelfAB.py --repository . --output <fresh runner-temp directory>`.
+This script refuses non-GitHub-hosted and non-Windows execution. It fetches
+only pinned public source, verifies exact trees and binds the binaries and
+harness with hashes; uploads only sanitized provenance and paired report.
+No raw source pixels, capabilities, user paths or profiles are uploaded.
+
+Local result as of preparation: portable 3 tests and fixture-only check pass.
+Native A/B remains pending until the exact hosted workflow returns a passed
+report with 180 measured samples and full parity. No product performance
+claim before that. If workflow permission rejects creation/launch, do not
+attempt to circumvent it; reusable experiment scripts remain available.
