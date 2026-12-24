@@ -114,3 +114,10 @@ rejects persistence flags, and checks that the disposable profile stays empty.
 A successful practical demo is a new, owned Windows or game QA workflow with
 repeatable verified outcomes using the same learned decision method, not just
 comparable pictures, many candidates, low loss or different weight hashes.
+
+## P1 follow-up
+
+See [synthetic skill progression](TRANSFER-PROGRESSION.md) for a separate,
+three-domain study with versioned numeric exchange, cumulative verified
+evidence, fixed validation-only promotion and independent final panels.
+The original P0 command and measured report remain unchanged.

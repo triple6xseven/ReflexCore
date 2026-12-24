@@ -2,6 +2,10 @@
 
 - **Codex development plugin (source 0.7.0)** adds a [one-time frame check](docs/MCP.md#check-a-displayed-oracle-frame) to a manually started Oracle preview. The response includes frame dimensions, sequence and age. It sends no image or text and grants no input. The [desktop skill](docs/REFLEX-DESKTOP.md) routes explicit button requests through the existing sharing controls.
 
+- **World State and OCR** reject invalid spatial evidence before temporal comparison and keep the final freshness check. CLIP tokenization reuses a bounded buffer for Unicode word fragments.
+- **Flow** preserves the previous complete diagnostic when publishing a replacement fails. Existing saved-text admissions can become stale. [Repeat qualification and review](docs/SKILL-SDK.md#upgrading-from-a-build-with-the-previous-flow-report-writer) before reuse.
+- **Transfer Lab** adds four opt-in comparisons on synthetic tasks. The targeted acquisition study did not establish an advantage over uniform sampling. No study changes the active policy.
+
 - **Codex development plugin (source 0.6.1)** reconciles a lost typed submission reply with one read-only lookup of the recorded original request. A missing or staged reservation is not approval, completion, or permission to replay. Observation does not create, lock, or rename ledger records. Exact typed task reads distinguish REVIEW, accepted cancellation, terminal cancellation and retained receipt verification; pending tasks with an accepted Stop no longer ask for approval. Read/cancel requests reject extra fields. This does not change execution or approval authority.
 
 - **Codex development plugin (source 0.5.2)** can read the current MCP connection instance, launcher source comparison and declared local runtime stamp before an approved typed workflow. Reconnects do not renew grants or prove receipt continuity. No queue or Studio effect is performed by the read.
