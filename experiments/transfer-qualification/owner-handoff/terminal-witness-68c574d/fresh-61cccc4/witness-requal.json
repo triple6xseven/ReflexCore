@@ -1,0 +1,38 @@
+{
+  "applied_patch_sha256": "bd76bae4bfa241496f50244aa695f13ef38265a43c1ce6b06aa042cbcfc0e6bf",
+  "exact_source_host_readback": 4,
+  "exact_sql_lifecycle": 12,
+  "native_windows_executed": false,
+  "paths": {
+    "src/flow.rs": {
+      "after_blob": "d7cf9caca656468a080637a532aa4be96947217e",
+      "before_blob": "902794b3aa7a1e411282fdbd5228c9561f378f47"
+    },
+    "src/skill_registry/admission.rs": {
+      "after_blob": "5b7707cd0a1f863175168b85380cceaf6bffc4d1",
+      "before_blob": "a2e9f3f0435b9ab203befa05c9896b762cba7f9e"
+    },
+    "src/skill_registry/experience.rs": {
+      "after_blob": "3c5d7c71b9ee39570eab77a0099d30796916fec3",
+      "before_blob": "9f2ac732636c038e9b9b1c8e6a57274091d1fae8"
+    },
+    "src/skill_registry/experience/tests.rs": {
+      "after_blob": "cbbe6cb46c4382f5fc39438e66da317e440f4600",
+      "before_blob": "fe99add2ac04602848506357a62e3fe1727ca754"
+    },
+    "src/skill_registry/saved_text.rs": {
+      "after_blob": "ca5c98910cddf41d5de29d15228d2b1c9986ca5b",
+      "before_blob": "11409e774864fed5e74e7c5f0ef24436da8da1b0"
+    },
+    "src/skill_registry/sdk.rs": {
+      "after_blob": "24a1c2d9319491bee0619e932388022f4e4071d0",
+      "before_blob": "c455a770de9505c03ca48a378fe7237c46680baf"
+    },
+    "src/skill_registry/sdk/effect.rs": {
+      "after_blob": "733178971e62adf0930ee58d71ad6a67bf5e8dc3",
+      "before_blob": "d58e6b6dc98cc61b79b61a032b1f8fcb6567bd46"
+    }
+  },
+  "same_diagnostic_delta": true,
+  "source": "61cccc4e8b8c76f2d8f4987c31686fb47da11534"
+}
