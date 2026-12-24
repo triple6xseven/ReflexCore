@@ -1,0 +1,6 @@
+[package]
+name="reflex-index-location-audit-candidate"
+version="0.0.1"
+edition="2021"
+[dependencies]
+rusqlite={version="0.43",features=["bundled","hooks"]}

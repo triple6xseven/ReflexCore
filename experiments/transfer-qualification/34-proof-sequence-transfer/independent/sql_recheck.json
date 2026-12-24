@@ -1,0 +1,52 @@
+{
+  "audit": {
+    "charged_units": 8884,
+    "complete": 1290,
+    "episodes": 200,
+    "existing_refusal": 56,
+    "false_settled_terminal": 36,
+    "missing_terminal": 216,
+    "negative_or_unknown_reads": 2126,
+    "plan_receipts": 3600,
+    "reads": 5025,
+    "settled_episodes": 19,
+    "stale_settlement_episodes": 2,
+    "terminal_unavailable_episodes": 12
+  },
+  "manifest": {
+    "budget_rows": 400,
+    "charges": {
+      "4/abcd": 403,
+      "4/abdc": 394,
+      "4/bacd": 399,
+      "4/badc": 390,
+      "4/cdab": 412,
+      "4/cdba": 401,
+      "4/dcab": 406,
+      "4/dcba": 399,
+      "4/none": 0,
+      "7/abcd": 713,
+      "7/abdc": 722,
+      "7/bacd": 729,
+      "7/badc": 726,
+      "7/cdab": 700,
+      "7/cdba": 708,
+      "7/dcab": 692,
+      "7/dcba": 690,
+      "7/none": 0
+    },
+    "episodes": 200,
+    "plan_records": 3600,
+    "split_counts": {
+      "calibration/4": 40,
+      "calibration/7": 40,
+      "eval/4": 80,
+      "eval/7": 80,
+      "train/4": 80,
+      "train/7": 80
+    }
+  },
+  "proof_sha": "6e2edc8af35a9350ae3dc1e799f3560f9ce578d4ad7aeb1b89b8aeaccd9e3bee",
+  "rows_sha": "f119e407902d738d10d86b2cef8592e508d91a2e7cde256aa6ffd1a2842de6de",
+  "source_sha": "ac7c80b7db3bf90ff5083d580c8ee1ee712502f5c5434aac9bac96a8a845a527"
+}

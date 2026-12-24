@@ -1,0 +1,1 @@
+Exact P0 fbf0894 sources independently compared byte-for-byte against Git objects: contract.rs, model.rs, dense.rs, replanning.rs.

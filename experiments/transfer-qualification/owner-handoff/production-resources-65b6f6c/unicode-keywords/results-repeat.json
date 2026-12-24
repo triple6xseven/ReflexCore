@@ -1,0 +1,209 @@
+{
+  "bench": {
+    "ascii_caps": {
+      "after": {
+        "p50_us": 319.8905,
+        "p95_us": 413.104,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 801,
+        "calls": 12
+      },
+      "alloc_before": {
+        "bytes": 801,
+        "calls": 12
+      },
+      "before": {
+        "p50_us": 308.814,
+        "p95_us": 403.119,
+        "samples": 400
+      }
+    },
+    "ascii_dense": {
+      "after": {
+        "p50_us": 348.483,
+        "p95_us": 438.822,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 545,
+        "calls": 11
+      },
+      "alloc_before": {
+        "bytes": 545,
+        "calls": 11
+      },
+      "before": {
+        "p50_us": 342.5995,
+        "p95_us": 432.833,
+        "samples": 400
+      }
+    },
+    "ascii_long": {
+      "after": {
+        "p50_us": 113.504,
+        "p95_us": 145.536,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 409,
+        "calls": 9
+      },
+      "alloc_before": {
+        "bytes": 409,
+        "calls": 9
+      },
+      "before": {
+        "p50_us": 115.8575,
+        "p95_us": 143.564,
+        "samples": 400
+      }
+    },
+    "ascii_norm": {
+      "after": {
+        "p50_us": 252.6355,
+        "p95_us": 313.997,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 793,
+        "calls": 11
+      },
+      "alloc_before": {
+        "bytes": 793,
+        "calls": 11
+      },
+      "before": {
+        "p50_us": 249.846,
+        "p95_us": 314.598,
+        "samples": 400
+      }
+    },
+    "ascii_punctuation": {
+      "after": {
+        "p50_us": 188.08,
+        "p95_us": 245.294,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 409,
+        "calls": 9
+      },
+      "alloc_before": {
+        "bytes": 409,
+        "calls": 9
+      },
+      "before": {
+        "p50_us": 151.7605,
+        "p95_us": 219.937,
+        "samples": 400
+      }
+    },
+    "bad_control": {
+      "after": {
+        "p50_us": 47.07,
+        "p95_us": 69.684,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 453,
+        "calls": 11
+      },
+      "alloc_before": {
+        "bytes": 453,
+        "calls": 11
+      },
+      "before": {
+        "p50_us": 35.723,
+        "p95_us": 55.323,
+        "samples": 400
+      }
+    },
+    "mixed": {
+      "after": {
+        "p50_us": 725.7985,
+        "p95_us": 1060.056,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 3398,
+        "calls": 19
+      },
+      "alloc_before": {
+        "bytes": 35914,
+        "calls": 5706
+      },
+      "before": {
+        "p50_us": 1148.462,
+        "p95_us": 1601.26,
+        "samples": 400
+      }
+    },
+    "unicode": {
+      "after": {
+        "p50_us": 842.747,
+        "p95_us": 1245.221,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 3149,
+        "calls": 19
+      },
+      "alloc_before": {
+        "bytes": 57321,
+        "calls": 8746
+      },
+      "before": {
+        "p50_us": 1390.887,
+        "p95_us": 2095.874,
+        "samples": 400
+      }
+    },
+    "unicode_shifted": {
+      "after": {
+        "p50_us": 871.5655,
+        "p95_us": 1363.386,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 32444,
+        "calls": 3760
+      },
+      "alloc_before": {
+        "bytes": 57238,
+        "calls": 8825
+      },
+      "before": {
+        "p50_us": 1145.643,
+        "p95_us": 1842.939,
+        "samples": 400
+      }
+    },
+    "unicode_unique": {
+      "after": {
+        "p50_us": 908.26,
+        "p95_us": 1276.217,
+        "samples": 400
+      },
+      "alloc_after": {
+        "bytes": 61223,
+        "calls": 7292
+      },
+      "alloc_before": {
+        "bytes": 58663,
+        "calls": 7291
+      },
+      "before": {
+        "p50_us": 897.474,
+        "p95_us": 1135.188,
+        "samples": 400
+      }
+    }
+  },
+  "exhaustive_ascii_pairs": 16384,
+  "physical_bytes_per_arm": 655360,
+  "physical_files": 10,
+  "random_byte_unicode": 4096,
+  "source_fixture_size": 65536
+}

@@ -1,0 +1,9 @@
+# Preserve exact textual patch context and frozen source checksums in this
+# research-only directory. This does not alter production whitespace policy.
+*.patch.txt whitespace=-blank-at-eol
+03-feature-v2/src/transfer_lab/study_fixture.rs whitespace=-blank-at-eof
+06-retention-study/src/transfer_lab/retention_fixture.rs whitespace=-blank-at-eof
+06-retention-study/src/transfer_lab/study_fixture.rs whitespace=-blank-at-eof
+09-replay-equal-compute/src/transfer_lab/study_fixture.rs whitespace=-blank-at-eof
+09-replay-equal-compute/src/transfer_lab/retention_fixture.rs whitespace=-blank-at-eof
+09-replay-equal-compute/src/transfer_lab/control_fixture.rs whitespace=-blank-at-eof

@@ -1,0 +1,56 @@
+#![allow(dead_code,unused_imports)]
+use std::{alloc::{GlobalAlloc, Layout,System},collections::{BTreeMap,BTreeSet,HashMap},sync::atomic::{AtomicUsize,Ordering::Relaxed},time::Instant};
+use serde::{Serialize,Deserialize};
+use serde_json::{json,Value as Json};
+pub type Result<T>=std::result::Result<T,Box<dyn std::error::Error>>;
+const MAX_PAGE:u32=200;const MAX_PREVIEW_BYTES:usize=8*1024*1024;
+mod batch {pub mod shelf{pub struct SavedOutput{pub file:(u64,[u8;16]),pub bytes:u64,pub created:u64,pub modified:u64}}}
+mod windows {pub fn hex_id(a:[u8;16])->String{format!("{:032x}",u128::from_be_bytes(a))} pub fn milliseconds(t:i64)->Option<i64>{(t>0).then(||t/10000-11644473600000)}}
+mod before;mod after;
+static BYTES:AtomicUsize=AtomicUsize::new(0);static CALLS:AtomicUsize=AtomicUsize::new(0);
+struct Count;#[global_allocator] static ALLOC:Count=Count;
+unsafe impl GlobalAlloc for Count{
+ unsafe fn alloc(&self,l:Layout)->*mut u8{BYTES.fetch_add(l.size(),Relaxed);CALLS.fetch_add(1,Relaxed);System.alloc(l)}
+ unsafe fn dealloc(&self,p:*mut u8,l:Layout){System.dealloc(p,l)}
+ unsafe fn realloc(&self,p:*mut u8,old:Layout,n:usize)->*mut u8{BYTES.fetch_add(n,Relaxed);CALLS.fetch_add(1,Relaxed);System.realloc(p,old,n)}
+}
+fn measure(f:impl FnOnce()->Json)->(Json,(u64,usize,usize)){
+ let k=CALLS.load(Relaxed);let b=BYTES.load(Relaxed);let t=Instant::now();let out=f();
+ (out,(t.elapsed().as_micros() as u64,CALLS.load(Relaxed)-k,BYTES.load(Relaxed)-b))
+}
+fn path(id:u32)->String{format!("set/archived records/owned names/Folder{}/文-{id:08}",id%17).replace('/',r"\" )}
+fn observation(positions:&[(u32,u32,u32)],partial:bool)->Json{
+ let files:BTreeMap<_,_>=positions.iter().map(|&(i,id,size)|(path(i),json!({"id":(id!=0).then(||format!("{id:032x}")),"size":size,"created":50,"modified":100,"attributes":32}))).collect();
+ json!({"scope":1,"root":"fixture","volume":"0000000000000001","root_file":"00000000000000000000000000000001","generation":1,"scanned_utc_ms":50,"coverage":if partial{"partial"}else{"complete"},"skipped":u32::from(partial),"files":files})
+}
+fn both(a:Json,b:Json,refs:&[(String,u128,i64)]) -> (before::Inputs,after::Inputs){
+ (before::inputs(a.clone(),b.clone(),refs),after::inputs(a,b,refs))
+}
+fn verify(a:&before::Inputs,b:&after::Inputs)->Json{
+ let x=before::run(a);let y=after::run(b);assert_eq!(serde_json::to_vec(&x).unwrap(),serde_json::to_vec(&y).unwrap());x
+}
+fn main(){
+ // Exhaustive empty, subset, equal, interleaved and disjoint path placements.
+ let subsets: Vec<_>=(0..32).map(|mask|(0..5).filter(|i|mask&(1<<i)!=0).map(|i|(i,i+1,i)).collect::<Vec<_>>()).collect();
+ for a in &subsets{for b in &subsets{
+ let (x,y)=both(observation(a,false),observation(b,false),&[]);let report=verify(&x,&y);
+ let common=a.iter().filter(|v|b.contains(v)).count();assert_eq!(report["total"],a.len()+b.len()-2*common);
+ }}
+ for partial in [true,false]{for unknown in [true,false]{let a=[(1,1,7),(2,2,5),(3,2,5),(6,6,9),(8,if unknown{0}else{8},8)];
+ let b=[(2,2,5),(4,2,3),(6,7,9),(7,1,7),(8,8,7),(9,9,10)];
+ let (x,y)=both(observation(&a,partial),observation(&b,false),&[(path(9),9,10)]);verify(&x,&y);
+ }}
+ for (case,n,shift) in [("empty",0,0),("equal",20000,0),("mostly_shared",20000,1000),("disjoint",20000,20000)]{
+ let a=(0..n).map(|i|(i,i+1,100)).collect::<Vec<_>>();
+ let b=(shift..shift+n).map(|i|(i,i+1,100)).collect::<Vec<_>>();
+ let refs=if shift>0{
+ let i=(n..(n+shift)).max_by_key(|i|path(*i)).unwrap();
+ vec![(path(i),u128::from(i+1),100)]}else{vec![]};
+ let (ai,bi)=both(observation(&a,false),observation(&b,false),&refs);let chk=verify(&ai,&bi);
+ assert_eq!(chk["total"],2*shift);if shift>0{assert_eq!(chk["batch"]["matched"],json!([refs[0].0]));assert_eq!(chk["rows"].as_array().unwrap().len(),200);assert!(chk["rows"].as_array().unwrap().iter().all(|row|row["path"]!=refs[0].0))}
+ let mut am=Vec::new();let mut bm=Vec::new();
+ for i in 0..15{let (ar,br)=if i%2==0{let a=measure(||before::run(&ai));let b=measure(||after::run(&bi));(a,b)}else{let b=measure(||after::run(&bi));let a=measure(||before::run(&ai));(a,b)};
+ assert_eq!(ar.0,br.0);am.push(ar.1);bm.push(br.1);}
+ am.sort();bm.sort();println!("{}",json!({"case":case,"rows_each":n,"changed":2*shift,"before_us_calls_bytes":am[7],"after_us_calls_bytes":bm[7],"pairs":15}));
+ }
+}

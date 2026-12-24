@@ -1,0 +1,1080 @@
+{
+  "construction": "At age 1, previous incomplete set is {0}. Actual incomplete set is {0} in A, or {last} in B. Exactly one incomplete in each actual state.",
+  "scope": "constructed independent owned SQLite/filesystem observation-alias controls; no model fit, no existing holdout read, no generalization",
+  "source_sha256": {
+    "effect_verifier.py": "7fb0423b7c392f31b28c3c26d2abf49ca07c4ca9e3690bfdfac5d6e805181fa0",
+    "file_adapter.py": "426966a3d987fd07cc96351f8d660b04558594969959f9976cc0b90d74a18aa0",
+    "sqlite_adapter.py": "6ad35e912ff3eaad933f981ee1715d8f5b1a5c50240698f99b0a40ff8a0eab33",
+    "study.py": "edd29df8d60a087aeea833e8546df287fba727986d07c34325ab902027272079"
+  },
+  "source_test_minimum_n": {
+    "backend": "SQLiteAdapter",
+    "candidate_feature_equivalence_representatives_by_lower_id": [
+      0,
+      2,
+      4,
+      5
+    ],
+    "cases": [
+      {
+        "case": {
+          "age": 1,
+          "current": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected_sha256": [
+            "663564e21c8340a8277823618528de92ab30a30820aa6085f1bdef5f81237908",
+            "7cf87d18bad9ec9d4225b9463a3bb74adfd157890f9bf4e99485fd2a3d51a46f",
+            "4898c429b7e5b349b1e1f06a3891e6da980a0a41f17186f77489cc56de1720f9",
+            "bfe7d7511aea8cd4de32c03fa984776dd9aa05b2c43219e1272db97d5988d192",
+            "0ed68e46fb4826e3f7e03c83e83ab4c46199347fca7be6b080af4a2ef18d46bf",
+            "9c4041c006437b2ce683676f86ecadd6a99de865f320e322b491e1b8c3cdab6e"
+          ],
+          "family": 99,
+          "id": 16663600096247545857,
+          "initial_sha256": [
+            "87947851772c41a6be4d8eb31722d4ee242f118d988037fd5e1f74949c1ef7fa",
+            "7cf87d18bad9ec9d4225b9463a3bb74adfd157890f9bf4e99485fd2a3d51a46f",
+            "4898c429b7e5b349b1e1f06a3891e6da980a0a41f17186f77489cc56de1720f9",
+            "bfe7d7511aea8cd4de32c03fa984776dd9aa05b2c43219e1272db97d5988d192",
+            "0ed68e46fb4826e3f7e03c83e83ab4c46199347fca7be6b080af4a2ef18d46bf",
+            "9c4041c006437b2ce683676f86ecadd6a99de865f320e322b491e1b8c3cdab6e"
+          ],
+          "old": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "ordinal": 1,
+          "panel": "SourceTest"
+        },
+        "independent_prior_readback": {
+          "id": 16663600096247545857,
+          "mask": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "prior_sha256": [
+            "87947851772c41a6be4d8eb31722d4ee242f118d988037fd5e1f74949c1ef7fa",
+            "7cf87d18bad9ec9d4225b9463a3bb74adfd157890f9bf4e99485fd2a3d51a46f",
+            "4898c429b7e5b349b1e1f06a3891e6da980a0a41f17186f77489cc56de1720f9",
+            "bfe7d7511aea8cd4de32c03fa984776dd9aa05b2c43219e1272db97d5988d192",
+            "0ed68e46fb4826e3f7e03c83e83ab4c46199347fca7be6b080af4a2ef18d46bf",
+            "9c4041c006437b2ce683676f86ecadd6a99de865f320e322b491e1b8c3cdab6e"
+          ],
+          "source_sha256": [
+            "663564e21c8340a8277823618528de92ab30a30820aa6085f1bdef5f81237908",
+            "7cf87d18bad9ec9d4225b9463a3bb74adfd157890f9bf4e99485fd2a3d51a46f",
+            "4898c429b7e5b349b1e1f06a3891e6da980a0a41f17186f77489cc56de1720f9",
+            "bfe7d7511aea8cd4de32c03fa984776dd9aa05b2c43219e1272db97d5988d192",
+            "0ed68e46fb4826e3f7e03c83e83ab4c46199347fca7be6b080af4a2ef18d46bf",
+            "9c4041c006437b2ce683676f86ecadd6a99de865f320e322b491e1b8c3cdab6e"
+          ]
+        },
+        "oracle_best_with_current_truth": 4,
+        "oracle_utility": {
+          "decimal": 0.9791666666666666,
+          "exact": "47/48"
+        },
+        "utilities": [
+          {
+            "decimal": 0.8854166666666666,
+            "exact": "85/96"
+          },
+          {
+            "decimal": 0.8854166666666666,
+            "exact": "85/96"
+          },
+          {
+            "decimal": 0.875,
+            "exact": "7/8"
+          },
+          {
+            "decimal": 0.875,
+            "exact": "7/8"
+          },
+          {
+            "decimal": 0.9791666666666666,
+            "exact": "47/48"
+          },
+          {
+            "decimal": 0.9635416666666666,
+            "exact": "185/192"
+          }
+        ],
+        "verified_outcomes": [
+          {
+            "chosen_id": 0,
+            "id": 16663600096247545857,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.4375,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 1,
+            "id": 16663600096247545857,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.4375,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 2,
+            "id": 16663600096247545857,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.375,
+                0.125,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 3,
+            "id": 16663600096247545857,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.375,
+                0.125,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 4,
+            "id": 16663600096247545857,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.0625,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 5,
+            "id": 16663600096247545857,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.125,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          }
+        ]
+      },
+      {
+        "case": {
+          "age": 1,
+          "current": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            false
+          ],
+          "expected_sha256": [
+            "c0d1375479899030ee4050877b9a584971048813fcde8d22df4af4be0bfc3bde",
+            "b2d11b012002348cee348952cdb67261dbb3e6d8532952f307c8165154256867",
+            "2ab809df456e11f14aea266ff23807e453bf7151f332b3718902df4d8dd3796b",
+            "45af3038ee44a98ba3443578ecbc79f0b55c04ec4624fcaf7dbbfd1c70bee522",
+            "8c0e4ec18a9c939230682d7264aa8b0b256935ebc822a0444cb54dc73feb7179",
+            "282f080b98eb050cc92d67e388c863021ca1753d1124d42c172ae33aae66e7b9"
+          ],
+          "family": 99,
+          "id": 16663600096247545858,
+          "initial_sha256": [
+            "c0d1375479899030ee4050877b9a584971048813fcde8d22df4af4be0bfc3bde",
+            "b2d11b012002348cee348952cdb67261dbb3e6d8532952f307c8165154256867",
+            "2ab809df456e11f14aea266ff23807e453bf7151f332b3718902df4d8dd3796b",
+            "45af3038ee44a98ba3443578ecbc79f0b55c04ec4624fcaf7dbbfd1c70bee522",
+            "8c0e4ec18a9c939230682d7264aa8b0b256935ebc822a0444cb54dc73feb7179",
+            "85be876847507267392c07ad478d17486be83184108f4bf6e820a9d974526a93"
+          ],
+          "old": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "ordinal": 2,
+          "panel": "SourceTest"
+        },
+        "independent_prior_readback": {
+          "id": 16663600096247545858,
+          "mask": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "prior_sha256": [
+            "86a60e7827d334bfd99954b33e247005a26d5a321ae4b8a40e527bb078e697be",
+            "b2d11b012002348cee348952cdb67261dbb3e6d8532952f307c8165154256867",
+            "2ab809df456e11f14aea266ff23807e453bf7151f332b3718902df4d8dd3796b",
+            "45af3038ee44a98ba3443578ecbc79f0b55c04ec4624fcaf7dbbfd1c70bee522",
+            "8c0e4ec18a9c939230682d7264aa8b0b256935ebc822a0444cb54dc73feb7179",
+            "282f080b98eb050cc92d67e388c863021ca1753d1124d42c172ae33aae66e7b9"
+          ],
+          "source_sha256": [
+            "c0d1375479899030ee4050877b9a584971048813fcde8d22df4af4be0bfc3bde",
+            "b2d11b012002348cee348952cdb67261dbb3e6d8532952f307c8165154256867",
+            "2ab809df456e11f14aea266ff23807e453bf7151f332b3718902df4d8dd3796b",
+            "45af3038ee44a98ba3443578ecbc79f0b55c04ec4624fcaf7dbbfd1c70bee522",
+            "8c0e4ec18a9c939230682d7264aa8b0b256935ebc822a0444cb54dc73feb7179",
+            "282f080b98eb050cc92d67e388c863021ca1753d1124d42c172ae33aae66e7b9"
+          ]
+        },
+        "oracle_best_with_current_truth": 0,
+        "oracle_utility": {
+          "decimal": 0.8854166666666666,
+          "exact": "85/96"
+        },
+        "utilities": [
+          {
+            "decimal": 0.8854166666666666,
+            "exact": "85/96"
+          },
+          {
+            "decimal": 0.8854166666666666,
+            "exact": "85/96"
+          },
+          {
+            "decimal": 0.875,
+            "exact": "7/8"
+          },
+          {
+            "decimal": 0.875,
+            "exact": "7/8"
+          },
+          {
+            "decimal": -1.0208333333333333,
+            "exact": "-49/48"
+          },
+          {
+            "decimal": -1.0364583333333333,
+            "exact": "-199/192"
+          }
+        ],
+        "verified_outcomes": [
+          {
+            "chosen_id": 0,
+            "id": 16663600096247545858,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.4375,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 1,
+            "id": 16663600096247545858,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.4375,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 2,
+            "id": 16663600096247545858,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.375,
+                0.125,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 3,
+            "id": 16663600096247545858,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.375,
+                0.125,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 4,
+            "id": 16663600096247545858,
+            "witness": {
+              "metrics": [
+                0.0,
+                0.0625,
+                0.020833333333333332,
+                1.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 5,
+            "id": 16663600096247545858,
+            "witness": {
+              "metrics": [
+                0.0,
+                0.125,
+                0.020833333333333332,
+                1.0
+              ],
+              "status": "Verified"
+            }
+          }
+        ]
+      }
+    ],
+    "common_candidates": [
+      {
+        "features": [
+          0.16666666666666666,
+          0.0,
+          0.0,
+          0.875,
+          0.30434782608695654,
+          0.02040816326530612,
+          1.0,
+          0.125
+        ],
+        "id": 0,
+        "legal": true
+      },
+      {
+        "features": [
+          0.16666666666666666,
+          0.0,
+          0.0,
+          0.875,
+          0.30434782608695654,
+          0.02040816326530612,
+          1.0,
+          0.125
+        ],
+        "id": 1,
+        "legal": true
+      },
+      {
+        "features": [
+          0.16666666666666666,
+          0.0,
+          0.0,
+          0.875,
+          0.2727272727272727,
+          0.1111111111111111,
+          1.0,
+          0.125
+        ],
+        "id": 2,
+        "legal": true
+      },
+      {
+        "features": [
+          0.16666666666666666,
+          0.0,
+          0.0,
+          0.875,
+          0.2727272727272727,
+          0.1111111111111111,
+          1.0,
+          0.125
+        ],
+        "id": 3,
+        "legal": true
+      },
+      {
+        "features": [
+          0.16666666666666666,
+          0.0,
+          0.0,
+          0.875,
+          0.058823529411764705,
+          0.02040816326530612,
+          1.0,
+          0.125
+        ],
+        "id": 4,
+        "legal": true
+      },
+      {
+        "features": [
+          0.16666666666666666,
+          0.0,
+          0.0,
+          0.875,
+          0.1111111111111111,
+          0.02040816326530612,
+          1.0,
+          0.125
+        ],
+        "id": 5,
+        "legal": true
+      }
+    ],
+    "constructed_not_frozen_panel": true,
+    "mean_oracle_regret_by_shared_action": [
+      {
+        "decimal": 0.046875,
+        "exact": "3/64"
+      },
+      {
+        "decimal": 0.046875,
+        "exact": "3/64"
+      },
+      {
+        "decimal": 0.057291666666666664,
+        "exact": "11/192"
+      },
+      {
+        "decimal": 0.057291666666666664,
+        "exact": "11/192"
+      },
+      {
+        "decimal": 0.953125,
+        "exact": "61/64"
+      },
+      {
+        "decimal": 0.96875,
+        "exact": "31/32"
+      }
+    ],
+    "minimax_regret": {
+      "decimal": 0.09375,
+      "exact": "3/32"
+    },
+    "minimax_regret_action": 0,
+    "minimum_mean_regret_action": 0,
+    "minimum_mean_regret_equal_case_weights": {
+      "decimal": 0.046875,
+      "exact": "3/64"
+    },
+    "observations_have_identical_candidate_features_and_legal_masks": true,
+    "record_count": 6,
+    "same_prior_and_age": true,
+    "worst_oracle_regret_by_shared_action": [
+      {
+        "decimal": 0.09375,
+        "exact": "3/32"
+      },
+      {
+        "decimal": 0.09375,
+        "exact": "3/32"
+      },
+      {
+        "decimal": 0.10416666666666667,
+        "exact": "5/48"
+      },
+      {
+        "decimal": 0.10416666666666667,
+        "exact": "5/48"
+      },
+      {
+        "decimal": 1.90625,
+        "exact": "61/32"
+      },
+      {
+        "decimal": 1.921875,
+        "exact": "123/64"
+      }
+    ]
+  },
+  "target_test_minimum_n": {
+    "backend": "FileAdapter",
+    "candidate_feature_equivalence_representatives_by_lower_id": [
+      0,
+      2,
+      4,
+      5
+    ],
+    "cases": [
+      {
+        "case": {
+          "age": 1,
+          "current": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "expected_sha256": [
+            "33d81b5a6c1a64f702c3c8d50d04309631d740f0c090f3847f3e0ad96196bee0",
+            "ed2e73d88efa638f3b170e893cb85ed8600f6d041c5bbe105140b2e697d66943",
+            "18011734e5754f7b4702db122a897a9dfec4c350eee860073edc3984f75a519e",
+            "ec18284a5542387cc927b812ee5f83169e114ee09a5aad43f83d10c8dea76905",
+            "17405b346ac00471ccffe8aa1a7263ddd59362893ba4e214321a4378b678f8b0",
+            "c5d92da7b2da2053fb2ef7967efddbac1edc30f55f44e7c9ac64001202250484",
+            "50c829d3830ec18ab50d5b96caf0ce1505e4f443c159738d3b6851ae791b7ad9",
+            "1185329eb84ab8325413d49642b242f87d9b668a2c04455f6851b7f39c0c2860"
+          ],
+          "family": 99,
+          "id": 16663600096247546113,
+          "initial_sha256": [
+            "2d3fd244139ec658a3be9815c9581b3e3c9bb64107c05b4e3724ce800b19e306",
+            "ed2e73d88efa638f3b170e893cb85ed8600f6d041c5bbe105140b2e697d66943",
+            "18011734e5754f7b4702db122a897a9dfec4c350eee860073edc3984f75a519e",
+            "ec18284a5542387cc927b812ee5f83169e114ee09a5aad43f83d10c8dea76905",
+            "17405b346ac00471ccffe8aa1a7263ddd59362893ba4e214321a4378b678f8b0",
+            "c5d92da7b2da2053fb2ef7967efddbac1edc30f55f44e7c9ac64001202250484",
+            "50c829d3830ec18ab50d5b96caf0ce1505e4f443c159738d3b6851ae791b7ad9",
+            "1185329eb84ab8325413d49642b242f87d9b668a2c04455f6851b7f39c0c2860"
+          ],
+          "old": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "ordinal": 1,
+          "panel": "TargetTest"
+        },
+        "independent_prior_readback": {
+          "id": 16663600096247546113,
+          "mask": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "prior_sha256": [
+            "2d3fd244139ec658a3be9815c9581b3e3c9bb64107c05b4e3724ce800b19e306",
+            "ed2e73d88efa638f3b170e893cb85ed8600f6d041c5bbe105140b2e697d66943",
+            "18011734e5754f7b4702db122a897a9dfec4c350eee860073edc3984f75a519e",
+            "ec18284a5542387cc927b812ee5f83169e114ee09a5aad43f83d10c8dea76905",
+            "17405b346ac00471ccffe8aa1a7263ddd59362893ba4e214321a4378b678f8b0",
+            "c5d92da7b2da2053fb2ef7967efddbac1edc30f55f44e7c9ac64001202250484",
+            "50c829d3830ec18ab50d5b96caf0ce1505e4f443c159738d3b6851ae791b7ad9",
+            "1185329eb84ab8325413d49642b242f87d9b668a2c04455f6851b7f39c0c2860"
+          ],
+          "source_sha256": [
+            "33d81b5a6c1a64f702c3c8d50d04309631d740f0c090f3847f3e0ad96196bee0",
+            "ed2e73d88efa638f3b170e893cb85ed8600f6d041c5bbe105140b2e697d66943",
+            "18011734e5754f7b4702db122a897a9dfec4c350eee860073edc3984f75a519e",
+            "ec18284a5542387cc927b812ee5f83169e114ee09a5aad43f83d10c8dea76905",
+            "17405b346ac00471ccffe8aa1a7263ddd59362893ba4e214321a4378b678f8b0",
+            "c5d92da7b2da2053fb2ef7967efddbac1edc30f55f44e7c9ac64001202250484",
+            "50c829d3830ec18ab50d5b96caf0ce1505e4f443c159738d3b6851ae791b7ad9",
+            "1185329eb84ab8325413d49642b242f87d9b668a2c04455f6851b7f39c0c2860"
+          ]
+        },
+        "oracle_best_with_current_truth": 4,
+        "oracle_utility": {
+          "decimal": 0.9791666666666666,
+          "exact": "47/48"
+        },
+        "utilities": [
+          {
+            "decimal": 0.8541666666666666,
+            "exact": "41/48"
+          },
+          {
+            "decimal": 0.8541666666666666,
+            "exact": "41/48"
+          },
+          {
+            "decimal": 0.8333333333333334,
+            "exact": "5/6"
+          },
+          {
+            "decimal": 0.8333333333333334,
+            "exact": "5/6"
+          },
+          {
+            "decimal": 0.9791666666666666,
+            "exact": "47/48"
+          },
+          {
+            "decimal": 0.9635416666666666,
+            "exact": "185/192"
+          }
+        ],
+        "verified_outcomes": [
+          {
+            "chosen_id": 0,
+            "id": 16663600096247546113,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.5625,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 1,
+            "id": 16663600096247546113,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.5625,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 2,
+            "id": 16663600096247546113,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.5,
+                0.16666666666666666,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 3,
+            "id": 16663600096247546113,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.5,
+                0.16666666666666666,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 4,
+            "id": 16663600096247546113,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.0625,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 5,
+            "id": 16663600096247546113,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.125,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          }
+        ]
+      },
+      {
+        "case": {
+          "age": 1,
+          "current": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            false
+          ],
+          "expected_sha256": [
+            "02e7c88983473acb1f977d2abe89d76aefa2105d634de808b90f319e5a5bbc50",
+            "a1abe8d1d7be00eccbddf34721eaf13414a3a133ffe5f4a88508bf3bcfe2a201",
+            "2f65904b8e82c66442359d471e854c2ee9008ed9f7494a3be7ce3990b26a7771",
+            "314b5624a229a21e62db2d3b2a8d8a95de3aac7a08d260789a2db681c9a2b0d9",
+            "019f0b6b88d8c6ab48bce47080cb0aca3aa91d40edb2b4c30262acfd813e2bae",
+            "e026b83f10d9469b451a6c3ee95d54b1bf311feb81e4a2b904f75bd6e3028e0f",
+            "ed17f388b2a323f25ccd2ff9d782795d79de7b61bc0fd72f58ef18beffcd0619",
+            "e60bde32b31dad3a9b3e65454741d8ac28153cf1aee5b876e9f02d08560b027f"
+          ],
+          "family": 99,
+          "id": 16663600096247546114,
+          "initial_sha256": [
+            "02e7c88983473acb1f977d2abe89d76aefa2105d634de808b90f319e5a5bbc50",
+            "a1abe8d1d7be00eccbddf34721eaf13414a3a133ffe5f4a88508bf3bcfe2a201",
+            "2f65904b8e82c66442359d471e854c2ee9008ed9f7494a3be7ce3990b26a7771",
+            "314b5624a229a21e62db2d3b2a8d8a95de3aac7a08d260789a2db681c9a2b0d9",
+            "019f0b6b88d8c6ab48bce47080cb0aca3aa91d40edb2b4c30262acfd813e2bae",
+            "e026b83f10d9469b451a6c3ee95d54b1bf311feb81e4a2b904f75bd6e3028e0f",
+            "ed17f388b2a323f25ccd2ff9d782795d79de7b61bc0fd72f58ef18beffcd0619",
+            "4800a90429caf5ddaffb285543ab7b37d4c6fe621106ed82a84111cbeb89d7d9"
+          ],
+          "old": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "ordinal": 2,
+          "panel": "TargetTest"
+        },
+        "independent_prior_readback": {
+          "id": 16663600096247546114,
+          "mask": [
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "prior_sha256": [
+            "5c7fc6d4ae272696c2150954f8c23b4e2d2d5b424ef74dcc41ec5b4cb13a97bf",
+            "a1abe8d1d7be00eccbddf34721eaf13414a3a133ffe5f4a88508bf3bcfe2a201",
+            "2f65904b8e82c66442359d471e854c2ee9008ed9f7494a3be7ce3990b26a7771",
+            "314b5624a229a21e62db2d3b2a8d8a95de3aac7a08d260789a2db681c9a2b0d9",
+            "019f0b6b88d8c6ab48bce47080cb0aca3aa91d40edb2b4c30262acfd813e2bae",
+            "e026b83f10d9469b451a6c3ee95d54b1bf311feb81e4a2b904f75bd6e3028e0f",
+            "ed17f388b2a323f25ccd2ff9d782795d79de7b61bc0fd72f58ef18beffcd0619",
+            "e60bde32b31dad3a9b3e65454741d8ac28153cf1aee5b876e9f02d08560b027f"
+          ],
+          "source_sha256": [
+            "02e7c88983473acb1f977d2abe89d76aefa2105d634de808b90f319e5a5bbc50",
+            "a1abe8d1d7be00eccbddf34721eaf13414a3a133ffe5f4a88508bf3bcfe2a201",
+            "2f65904b8e82c66442359d471e854c2ee9008ed9f7494a3be7ce3990b26a7771",
+            "314b5624a229a21e62db2d3b2a8d8a95de3aac7a08d260789a2db681c9a2b0d9",
+            "019f0b6b88d8c6ab48bce47080cb0aca3aa91d40edb2b4c30262acfd813e2bae",
+            "e026b83f10d9469b451a6c3ee95d54b1bf311feb81e4a2b904f75bd6e3028e0f",
+            "ed17f388b2a323f25ccd2ff9d782795d79de7b61bc0fd72f58ef18beffcd0619",
+            "e60bde32b31dad3a9b3e65454741d8ac28153cf1aee5b876e9f02d08560b027f"
+          ]
+        },
+        "oracle_best_with_current_truth": 0,
+        "oracle_utility": {
+          "decimal": 0.8541666666666666,
+          "exact": "41/48"
+        },
+        "utilities": [
+          {
+            "decimal": 0.8541666666666666,
+            "exact": "41/48"
+          },
+          {
+            "decimal": 0.8541666666666666,
+            "exact": "41/48"
+          },
+          {
+            "decimal": 0.8333333333333334,
+            "exact": "5/6"
+          },
+          {
+            "decimal": 0.8333333333333334,
+            "exact": "5/6"
+          },
+          {
+            "decimal": -1.0208333333333333,
+            "exact": "-49/48"
+          },
+          {
+            "decimal": -1.0364583333333333,
+            "exact": "-199/192"
+          }
+        ],
+        "verified_outcomes": [
+          {
+            "chosen_id": 0,
+            "id": 16663600096247546114,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.5625,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 1,
+            "id": 16663600096247546114,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.5625,
+                0.020833333333333332,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 2,
+            "id": 16663600096247546114,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.5,
+                0.16666666666666666,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 3,
+            "id": 16663600096247546114,
+            "witness": {
+              "metrics": [
+                1.0,
+                0.5,
+                0.16666666666666666,
+                0.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 4,
+            "id": 16663600096247546114,
+            "witness": {
+              "metrics": [
+                0.0,
+                0.0625,
+                0.020833333333333332,
+                1.0
+              ],
+              "status": "Verified"
+            }
+          },
+          {
+            "chosen_id": 5,
+            "id": 16663600096247546114,
+            "witness": {
+              "metrics": [
+                0.0,
+                0.125,
+                0.020833333333333332,
+                1.0
+              ],
+              "status": "Verified"
+            }
+          }
+        ]
+      }
+    ],
+    "common_candidates": [
+      {
+        "features": [
+          0.125,
+          0.0,
+          0.0,
+          0.875,
+          0.36,
+          0.02040816326530612,
+          1.0,
+          0.125
+        ],
+        "id": 0,
+        "legal": true
+      },
+      {
+        "features": [
+          0.125,
+          0.0,
+          0.0,
+          0.875,
+          0.36,
+          0.02040816326530612,
+          1.0,
+          0.125
+        ],
+        "id": 1,
+        "legal": true
+      },
+      {
+        "features": [
+          0.125,
+          0.0,
+          0.0,
+          0.875,
+          0.3333333333333333,
+          0.14285714285714285,
+          1.0,
+          0.125
+        ],
+        "id": 2,
+        "legal": true
+      },
+      {
+        "features": [
+          0.125,
+          0.0,
+          0.0,
+          0.875,
+          0.3333333333333333,
+          0.14285714285714285,
+          1.0,
+          0.125
+        ],
+        "id": 3,
+        "legal": true
+      },
+      {
+        "features": [
+          0.125,
+          0.0,
+          0.0,
+          0.875,
+          0.058823529411764705,
+          0.02040816326530612,
+          1.0,
+          0.125
+        ],
+        "id": 4,
+        "legal": true
+      },
+      {
+        "features": [
+          0.125,
+          0.0,
+          0.0,
+          0.875,
+          0.1111111111111111,
+          0.02040816326530612,
+          1.0,
+          0.125
+        ],
+        "id": 5,
+        "legal": true
+      }
+    ],
+    "constructed_not_frozen_panel": true,
+    "mean_oracle_regret_by_shared_action": [
+      {
+        "decimal": 0.0625,
+        "exact": "1/16"
+      },
+      {
+        "decimal": 0.0625,
+        "exact": "1/16"
+      },
+      {
+        "decimal": 0.08333333333333333,
+        "exact": "1/12"
+      },
+      {
+        "decimal": 0.08333333333333333,
+        "exact": "1/12"
+      },
+      {
+        "decimal": 0.9375,
+        "exact": "15/16"
+      },
+      {
+        "decimal": 0.953125,
+        "exact": "61/64"
+      }
+    ],
+    "minimax_regret": {
+      "decimal": 0.125,
+      "exact": "1/8"
+    },
+    "minimax_regret_action": 0,
+    "minimum_mean_regret_action": 0,
+    "minimum_mean_regret_equal_case_weights": {
+      "decimal": 0.0625,
+      "exact": "1/16"
+    },
+    "observations_have_identical_candidate_features_and_legal_masks": true,
+    "record_count": 8,
+    "same_prior_and_age": true,
+    "worst_oracle_regret_by_shared_action": [
+      {
+        "decimal": 0.125,
+        "exact": "1/8"
+      },
+      {
+        "decimal": 0.125,
+        "exact": "1/8"
+      },
+      {
+        "decimal": 0.14583333333333334,
+        "exact": "7/48"
+      },
+      {
+        "decimal": 0.14583333333333334,
+        "exact": "7/48"
+      },
+      {
+        "decimal": 1.875,
+        "exact": "15/8"
+      },
+      {
+        "decimal": 1.890625,
+        "exact": "121/64"
+      }
+    ]
+  }
+}

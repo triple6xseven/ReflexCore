@@ -1,0 +1,653 @@
+{
+  "counts": {
+    "all_order": 1536,
+    "fit": 768,
+    "live": 1408,
+    "ordinary": 896
+  },
+  "domains": {
+    "file": {
+      "challenge": {
+        "comparisons": {
+          "estimated_reuse/estimated_stale": {
+            "changed": 11,
+            "loss": 3,
+            "paired": 52,
+            "paired_delta": 0.009445277818152069,
+            "tie": 44,
+            "unknown": 12,
+            "win": 5
+          },
+          "frozen_reuse/frozen_stale": {
+            "changed": 5,
+            "loss": 4,
+            "paired": 52,
+            "paired_delta": -0.002154934153958681,
+            "tie": 47,
+            "unknown": 12,
+            "win": 1
+          },
+          "warm_reuse/estimated_reuse": {
+            "changed": 41,
+            "loss": 11,
+            "paired": 52,
+            "paired_delta": 0.013762838062196792,
+            "tie": 33,
+            "unknown": 12,
+            "win": 8
+          },
+          "warm_reuse/marginal_reuse": {
+            "changed": 29,
+            "loss": 8,
+            "paired": 52,
+            "paired_delta": -0.007300894811606284,
+            "tie": 41,
+            "unknown": 12,
+            "win": 3
+          },
+          "warm_reuse/reread_warm": {
+            "changed": 0,
+            "loss": 0,
+            "paired": 52,
+            "paired_delta": 0.0625,
+            "tie": 0,
+            "unknown": 12,
+            "win": 52
+          },
+          "warm_reuse/scratch_reuse": {
+            "changed": 20,
+            "loss": 2,
+            "paired": 52,
+            "paired_delta": 0.0003910104726731761,
+            "tie": 47,
+            "unknown": 12,
+            "win": 3
+          },
+          "warm_reuse/warm_stale": {
+            "changed": 16,
+            "loss": 2,
+            "paired": 52,
+            "paired_delta": 0.00849591903981614,
+            "tie": 47,
+            "unknown": 12,
+            "win": 3
+          },
+          "warm_reuse/weight": {
+            "changed": 51,
+            "loss": 13,
+            "paired": 52,
+            "paired_delta": 0.05203996051031838,
+            "tie": 19,
+            "unknown": 12,
+            "win": 20
+          }
+        },
+        "policies": {
+          "estimated_reuse": {
+            "all_probes": 450,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.007677910433941069
+          },
+          "estimated_stale": {
+            "all_probes": 447,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.0017673673842110006
+          },
+          "frozen_reuse": {
+            "all_probes": 453,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.02463343270376505
+          },
+          "frozen_stale": {
+            "all_probes": 448,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.02678836685772373
+          },
+          "marginal_reuse": {
+            "all_probes": 450,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.028741643307744147
+          },
+          "reread_warm": {
+            "all_probes": 567,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.04105925150386214
+          },
+          "scratch_reuse": {
+            "all_probes": 452,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.021049738023464683
+          },
+          "scratch_stale": {
+            "all_probes": 447,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.013327212610395312
+          },
+          "warm_reuse": {
+            "all_probes": 450,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.021440748496137862
+          },
+          "warm_stale": {
+            "all_probes": 447,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.012944829456321721
+          },
+          "weight": {
+            "all_probes": 448,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.030599212014180525
+          }
+        },
+        "upper_bound": {
+          "all_six": 52,
+          "mean_ceiling_over_warm": 0.025389179806704815,
+          "mean_ceiling_over_weight": 0.0774291403170232,
+          "sensitive_orders": 52,
+          "warm_suboptimal": 17,
+          "weight_suboptimal": 26
+        }
+      },
+      "ordinary_retention": {
+        "comparisons": {
+          "frozen_reuse/frozen_stale": {
+            "changed": 1,
+            "loss": 0,
+            "paired": 52,
+            "paired_delta": 0.0,
+            "tie": 52,
+            "unknown": 12,
+            "win": 0
+          },
+          "warm_reuse/estimated_reuse": {
+            "changed": 52,
+            "loss": 1,
+            "paired": 52,
+            "paired_delta": 0.01530000448269679,
+            "tie": 48,
+            "unknown": 12,
+            "win": 3
+          },
+          "warm_reuse/marginal_reuse": {
+            "changed": 34,
+            "loss": 3,
+            "paired": 52,
+            "paired_delta": -0.004552738927738927,
+            "tie": 48,
+            "unknown": 12,
+            "win": 1
+          },
+          "warm_reuse/warm_stale": {
+            "changed": 4,
+            "loss": 1,
+            "paired": 52,
+            "paired_delta": -0.0016025641025641034,
+            "tie": 51,
+            "unknown": 12,
+            "win": 0
+          },
+          "warm_reuse/weight": {
+            "changed": 33,
+            "loss": 3,
+            "paired": 52,
+            "paired_delta": -0.0048732517482517465,
+            "tie": 48,
+            "unknown": 12,
+            "win": 1
+          }
+        },
+        "policies": {
+          "estimated_reuse": {
+            "all_probes": 443,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.28012368240733626
+          },
+          "frozen_reuse": {
+            "all_probes": 447,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.29889209348343965
+          },
+          "frozen_stale": {
+            "all_probes": 442,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.29889209348343965
+          },
+          "marginal_reuse": {
+            "all_probes": 436,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.29997642581777195
+          },
+          "warm_reuse": {
+            "all_probes": 441,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.29542368689003307
+          },
+          "warm_stale": {
+            "all_probes": 439,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.29702625099259716
+          },
+          "weight": {
+            "all_probes": 433,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.3002969386382848
+          }
+        }
+      }
+    },
+    "sqlite": {
+      "challenge": {
+        "comparisons": {
+          "estimated_reuse/estimated_stale": {
+            "changed": 8,
+            "loss": 3,
+            "paired": 52,
+            "paired_delta": 0.00016101885978935185,
+            "tie": 47,
+            "unknown": 12,
+            "win": 2
+          },
+          "frozen_reuse/frozen_stale": {
+            "changed": 14,
+            "loss": 2,
+            "paired": 52,
+            "paired_delta": 0.008331751170570322,
+            "tie": 45,
+            "unknown": 12,
+            "win": 5
+          },
+          "warm_reuse/estimated_reuse": {
+            "changed": 53,
+            "loss": 12,
+            "paired": 52,
+            "paired_delta": 0.01606056440429098,
+            "tie": 27,
+            "unknown": 12,
+            "win": 13
+          },
+          "warm_reuse/marginal_reuse": {
+            "changed": 38,
+            "loss": 9,
+            "paired": 52,
+            "paired_delta": -0.009445099860948014,
+            "tie": 37,
+            "unknown": 12,
+            "win": 6
+          },
+          "warm_reuse/reread_warm": {
+            "changed": 0,
+            "loss": 0,
+            "paired": 52,
+            "paired_delta": 0.0625,
+            "tie": 0,
+            "unknown": 12,
+            "win": 52
+          },
+          "warm_reuse/scratch_reuse": {
+            "changed": 25,
+            "loss": 6,
+            "paired": 52,
+            "paired_delta": -0.012314091108238504,
+            "tie": 42,
+            "unknown": 12,
+            "win": 4
+          },
+          "warm_reuse/warm_stale": {
+            "changed": 18,
+            "loss": 2,
+            "paired": 52,
+            "paired_delta": 0.013696645525543172,
+            "tie": 45,
+            "unknown": 12,
+            "win": 5
+          },
+          "warm_reuse/weight": {
+            "changed": 55,
+            "loss": 23,
+            "paired": 52,
+            "paired_delta": -0.007059911120547597,
+            "tie": 15,
+            "unknown": 12,
+            "win": 14
+          }
+        },
+        "policies": {
+          "estimated_reuse": {
+            "all_probes": 451,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.032020305097985674
+          },
+          "estimated_stale": {
+            "all_probes": 447,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.032181323957775024
+          },
+          "frozen_reuse": {
+            "all_probes": 455,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.008957056667239803
+          },
+          "frozen_stale": {
+            "all_probes": 446,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": 0.0006253054966694813
+          },
+          "marginal_reuse": {
+            "all_probes": 448,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.006514640832746679
+          },
+          "reread_warm": {
+            "all_probes": 565,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.07845974069369469
+          },
+          "scratch_reuse": {
+            "all_probes": 451,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.0036456495854561887
+          },
+          "scratch_stale": {
+            "all_probes": 443,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.027439516350005008
+          },
+          "warm_reuse": {
+            "all_probes": 449,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.015959740693694692
+          },
+          "warm_stale": {
+            "all_probes": 443,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.029656386219237867
+          },
+          "weight": {
+            "all_probes": 448,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 4,
+              "Unknown": 4,
+              "Verified": 52
+            },
+            "verified_mean": -0.008899829573147095
+          }
+        },
+        "upper_bound": {
+          "all_six": 52,
+          "mean_ceiling_over_warm": 0.07323598267197273,
+          "mean_ceiling_over_weight": 0.06617607155142514,
+          "sensitive_orders": 52,
+          "warm_suboptimal": 25,
+          "weight_suboptimal": 19
+        }
+      },
+      "ordinary_retention": {
+        "comparisons": {
+          "frozen_reuse/frozen_stale": {
+            "changed": 1,
+            "loss": 0,
+            "paired": 54,
+            "paired_delta": 0.0,
+            "tie": 54,
+            "unknown": 10,
+            "win": 0
+          },
+          "warm_reuse/estimated_reuse": {
+            "changed": 49,
+            "loss": 0,
+            "paired": 54,
+            "paired_delta": 0.03583520389075945,
+            "tie": 48,
+            "unknown": 10,
+            "win": 6
+          },
+          "warm_reuse/marginal_reuse": {
+            "changed": 27,
+            "loss": 1,
+            "paired": 54,
+            "paired_delta": 0.002469135802469134,
+            "tie": 52,
+            "unknown": 10,
+            "win": 1
+          },
+          "warm_reuse/warm_stale": {
+            "changed": 3,
+            "loss": 0,
+            "paired": 54,
+            "paired_delta": 0.0,
+            "tie": 54,
+            "unknown": 10,
+            "win": 0
+          },
+          "warm_reuse/weight": {
+            "changed": 31,
+            "loss": 1,
+            "paired": 54,
+            "paired_delta": 0.002469135802469134,
+            "tie": 52,
+            "unknown": 10,
+            "win": 1
+          }
+        },
+        "policies": {
+          "estimated_reuse": {
+            "all_probes": 467,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 3,
+              "Unknown": 3,
+              "Verified": 54
+            },
+            "verified_mean": 0.2188186427769761
+          },
+          "frozen_reuse": {
+            "all_probes": 468,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 3,
+              "Unknown": 3,
+              "Verified": 54
+            },
+            "verified_mean": 0.25835755037143926
+          },
+          "frozen_stale": {
+            "all_probes": 468,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 3,
+              "Unknown": 3,
+              "Verified": 54
+            },
+            "verified_mean": 0.25835755037143926
+          },
+          "marginal_reuse": {
+            "all_probes": 468,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 3,
+              "Unknown": 3,
+              "Verified": 54
+            },
+            "verified_mean": 0.2521847108652664
+          },
+          "warm_reuse": {
+            "all_probes": 465,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 3,
+              "Unknown": 3,
+              "Verified": 54
+            },
+            "verified_mean": 0.25465384666773555
+          },
+          "warm_stale": {
+            "all_probes": 465,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 3,
+              "Unknown": 3,
+              "Verified": 54
+            },
+            "verified_mean": 0.25465384666773555
+          },
+          "weight": {
+            "all_probes": 467,
+            "status": {
+              "Blocked": 4,
+              "Revoked": 3,
+              "Unknown": 3,
+              "Verified": 54
+            },
+            "verified_mean": 0.2521847108652664
+          }
+        }
+      }
+    }
+  },
+  "pre_report_freeze": "bb4f537f80c27cf5304fe32bd9bbee58c944e95fe3e5e2d4019bcf50f552a1ec",
+  "reread_control": {
+    "pre_read_unreached": 7,
+    "saved_probes": 233
+  }
+}

@@ -1,0 +1,68 @@
+--- a/src/skill_registry/sdk.rs
++++ b/src/skill_registry/sdk.rs
+@@ -250,13 +250,26 @@
+     }
+ }
+ 
+-fn resolve(
+-    id: &str,
+-    packages: &BTreeMap<String, (Package, Value)>,
++// One bundle has at most eight packages. Store their immutable canonical
++// digest bytes on the stack, not in Resolved or a new persistent cache.
++type DigestMemo<'a> = [Option<(&'a str, [u8; 64])>; MAX_PACKAGES];
++
++fn resolve<'a>(
++    id: &'a str,
++    packages: &'a BTreeMap<String, (Package, Value)>,
+     visiting: &mut BTreeSet<String>,
+     resolved: &mut BTreeMap<String, Resolved>,
++    digests: &mut DigestMemo<'a>,
+ ) -> Result<String> {
+     if let Some(existing) = resolved.get(id) {
++        if let Some(digest) = digests
++            .iter()
++            .flatten()
++            .find(|(key, _)| *key == id)
++            .and_then(|(_, bytes)| std::str::from_utf8(bytes).ok())
++        {
++            return Ok(digest.to_owned());
++        }
+         return existing.digest();
+     }
+     if !visiting.insert(id.into()) {
+@@ -270,7 +283,7 @@
+         }
+         dependencies.push(PinnedDependency {
+             package: reference.clone(),
+-            contract_sha256: resolve(&reference.id, packages, visiting, resolved)?,
++            contract_sha256: resolve(&reference.id, packages, visiting, resolved, digests)?,
+         });
+     }
+     visiting.remove(id);
+@@ -282,6 +295,15 @@
+     };
+     let hash = result.digest()?;
+     resolved.insert(id.into(), result);
++    // Populate only after complete dependency resolution and successful
++    // serialization. An unexpected digest shape or a full memo simply falls
++    // back to the existing digest() path. No approval or live state is cached.
++    if let (Ok(bytes), Some(slot)) = (
++        <[u8; 64]>::try_from(hash.as_bytes()),
++        digests.iter_mut().find(|entry| entry.is_none()),
++    ) {
++        *slot = Some((id, bytes));
++    }
+     Ok(hash)
+ }
+ 
+@@ -312,8 +334,9 @@
+         }
+     }
+     let mut resolved = BTreeMap::new();
++    let mut digests: DigestMemo<'_> = [None; MAX_PACKAGES];
+     for id in packages.keys() {
+-        resolve(id, &packages, &mut BTreeSet::new(), &mut resolved)?;
++        resolve(id, &packages, &mut BTreeSet::new(), &mut resolved, &mut digests)?;
+     }
+     Ok(resolved)
+ }

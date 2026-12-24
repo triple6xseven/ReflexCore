@@ -1,0 +1,154 @@
+--- a/src/local_files.rs
++++ b/src/local_files.rs
+@@ -306,16 +306,42 @@
+     failure: &'static str,
+     check: impl Fn() -> Result<(), &'static str>,
+ ) -> Result<(), &'static str> {
++    verify_sha256_readback(file, bytes, digest, failure, None, check).map(|_| ())
++}
++
++/// Optionally retain the exact bytes that passed validation, without a second file read.
++/// A failed hash, short/extra input, allocation, cancellation or rewind never returns data.
++pub(crate) fn verify_sha256_readback(
++    file: &mut File,
++    bytes: u64,
++    digest: &str,
++    failure: &'static str,
++    capture_limit: Option<u64>,
++    check: impl Fn() -> Result<(), &'static str>,
++) -> Result<Option<Vec<u8>>, &'static str> {
+     use sha2::{Digest, Sha256};
+     use std::io::{Read, Seek};
+     let mut hash = Sha256::new();
+     let mut buf = [0; 32768];
+     let mut left = usize::try_from(bytes).map_err(|_| failure)?;
++    let mut captured = match capture_limit {
++        Some(limit) if bytes <= limit => {
++            check()?;
++            let mut data = Vec::new();
++            data.try_reserve_exact(left).map_err(|_| failure)?;
++            Some(data)
++        }
++        Some(_) => return Err(failure),
++        None => None,
++    };
+     while left > 0 {
+         check()?;
+         let count = left.min(buf.len());
+         file.read_exact(&mut buf[..count]).map_err(|_| failure)?;
+         hash.update(&buf[..count]);
++        if let Some(data) = &mut captured {
++            data.extend_from_slice(&buf[..count]);
++        }
+         left -= count;
+     }
+     check()?;
+@@ -325,7 +351,7 @@
+         return Err(failure);
+     }
+     file.rewind().map_err(|_| failure)?;
+-    Ok(())
++    Ok(captured)
+ }
+ 
+ pub(super) fn open(path: &Path, read: bool, share: u32) -> io::Result<File> {
+--- a/src/browser_media.rs
++++ b/src/browser_media.rs
+@@ -384,15 +384,16 @@
+     }
+ 
+     fn verify_file(&self, file: File, id: scope::FileIdentity) -> Checked<File> {
+-        self.verify_while(file, id, || Ok(()))
++        self.verify_while(file, id, None, || Ok(())).map(|(file, _)| file)
+     }
+ 
+     fn verify_while(
+         &self,
+         mut file: File,
+         id: scope::FileIdentity,
++        capture_limit: Option<u64>,
+         check: impl Fn() -> Checked<()>,
+-    ) -> Checked<File> {
++    ) -> Checked<(File, Option<Vec<u8>>)> {
+         check()?;
+         let metadata = file.metadata().map_err(|_| WRITE)?;
+         if metadata.file_attributes() & UNSAFE_ATTRIBUTES != 0
+@@ -401,8 +402,10 @@
+         {
+             return Err(WRITE);
+         }
+-        scope::verify_sha256(&mut file, self.bytes, &self.sha256, WRITE, check)?;
+-        Ok(file)
++        let data = scope::verify_sha256_readback(
++            &mut file, self.bytes, &self.sha256, WRITE, capture_limit, check,
++        )?;
++        Ok((file, data))
+     }
+ 
+     fn reply(self, status: &'static str, reason: &'static str) -> Reply {
+--- a/src/browser_media/queue.rs
++++ b/src/browser_media/queue.rs
+@@ -281,13 +281,14 @@
+     }
+ 
+     fn checked_publication(&self) -> Checked<(scope::Directory, File)> {
+-        self.publication_while(|| Ok(()))
++        self.publication_while(None, || Ok(())).map(|(parent, file, _)| (parent, file))
+     }
+ 
+     fn publication_while(
+         &self,
++        capture_limit: Option<u64>,
+         check: impl Fn() -> Checked<()>,
+-    ) -> Checked<(scope::Directory, File)> {
++    ) -> Checked<(scope::Directory, File, Option<Vec<u8>>)> {
+         let path = &self.request.output;
+         let parent =
+             scope::Directory::owned_parent(path.parent().ok_or(TARGET)?).map_err(|_| TARGET)?;
+@@ -308,8 +309,8 @@
+             sha256: self.sha256.clone(),
+         };
+         let reader = scope::open_for_readback(path).map_err(|_| WRITE)?;
+-        let file = witness.verify_while(reader, id, check)?;
+-        Ok((parent, file))
++        let (file, data) = witness.verify_while(reader, id, capture_limit, check)?;
++        Ok((parent, file, data))
+     }
+ 
+     fn matches_publication(&self) -> Checked<()> {
+--- a/src/browser_media/queue/subjects.rs
++++ b/src/browser_media/queue/subjects.rs
+@@ -220,19 +220,17 @@
+         let mut encoded = 0;
+         for job in &jobs {
+             active(stop)?;
+-            let Ok((parent, mut file)) = job.publication_while(|| active(stop)) else {
++            let miss = !cache.images.iter().any(|entry| entry.sha256 == job.sha256);
++            let Ok((parent, file, encoded_input)) =
++                job.publication_while(miss.then_some(BYTE_LIMIT), || active(stop))
++            else {
+                 active(stop)?;
+                 unavailable.push(&job.id);
+                 continue;
+             };
+             // A digest hit is valid only after the actual retained file has
+             // been reopened and rehashed under its exact identity.
+-            if !cache.reuse(&job.sha256) {
+-                let mut data = Vec::with_capacity(job.bytes as usize);
+-                if file.read_to_end(&mut data).is_err() || data.len() != job.bytes as usize {
+-                    unavailable.push(&job.id);
+-                    continue;
+-                }
++            if let Some(data) = encoded_input {
+                 active(stop)?;
+                 let ext = Format::from_path(&job.request.output)?.extension();
+                 let Ok(pixels) = crate::batch::shelf::inventory::subject_pixels(
+@@ -253,6 +251,8 @@
+                 active(stop)?;
+                 encoded += 1;
+                 cache.insert(&job.sha256, vector);
++            } else if !cache.reuse(&job.sha256) {
++                return Err(ERROR);
+             }
+             let (score, against) = query.score(&cache.images.last().ok_or(ERROR)?.embedding);
+             let score = millionths(score);

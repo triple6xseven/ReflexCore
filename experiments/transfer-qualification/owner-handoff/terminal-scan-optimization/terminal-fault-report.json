@@ -1,0 +1,70 @@
+{
+  "prior": {
+    "final_new_entry": {
+      "fault_scan": 4,
+      "exit": 1,
+      "admitted": [
+        "ADMITTED FindDuplicateContent"
+      ],
+      "stderr": "reflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nADMITTED FindDuplicateContent\nFAULT_SCAN 4\nError: \"inventory changed before returning folder inspection\"\n"
+    },
+    "final_cancel": {
+      "fault_scan": 4,
+      "exit": 1,
+      "admitted": [
+        "ADMITTED FindDuplicateContent"
+      ],
+      "stderr": "reflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nADMITTED FindDuplicateContent\nFAULT_SCAN 4\nError: \"folder inspection stopped\"\n"
+    },
+    "nonterminal_new_entry": {
+      "fault_scan": 3,
+      "exit": 1,
+      "admitted": [
+        "ADMITTED FindEmpty"
+      ],
+      "stderr": "reflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nADMITTED FindEmpty\nFAULT_SCAN 3\nError: \"inventory changed during folder inspection\"\n"
+    },
+    "preadmit_new_entry": {
+      "fault_scan": 5,
+      "exit": 1,
+      "admitted": [
+        "ADMITTED FindDuplicateContent"
+      ],
+      "stderr": "reflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nADMITTED FindDuplicateContent\nreflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nFAULT_SCAN 5\nError: \"inventory changed during folder inspection\"\n"
+    }
+  },
+  "candidate": {
+    "final_new_entry": {
+      "fault_scan": 3,
+      "exit": 1,
+      "admitted": [
+        "ADMITTED FindDuplicateContent"
+      ],
+      "stderr": "reflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nADMITTED FindDuplicateContent\nFAULT_SCAN 3\nError: \"inventory changed before returning folder inspection\"\n"
+    },
+    "final_cancel": {
+      "fault_scan": 3,
+      "exit": 1,
+      "admitted": [
+        "ADMITTED FindDuplicateContent"
+      ],
+      "stderr": "reflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nADMITTED FindDuplicateContent\nFAULT_SCAN 3\nError: \"folder inspection stopped\"\n"
+    },
+    "nonterminal_new_entry": {
+      "fault_scan": 3,
+      "exit": 1,
+      "admitted": [
+        "ADMITTED FindEmpty"
+      ],
+      "stderr": "reflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nADMITTED FindEmpty\nFAULT_SCAN 3\nError: \"inventory changed during folder inspection\"\n"
+    },
+    "preadmit_new_entry": {
+      "fault_scan": 5,
+      "exit": 1,
+      "admitted": [
+        "ADMITTED FindDuplicateContent"
+      ],
+      "stderr": "reflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nADMITTED FindDuplicateContent\nreflexcore-inspection-progress:planning\nreflexcore-inspection-progress:verifying\nFAULT_SCAN 5\nError: \"inventory changed during folder inspection\"\n"
+    }
+  }
+}

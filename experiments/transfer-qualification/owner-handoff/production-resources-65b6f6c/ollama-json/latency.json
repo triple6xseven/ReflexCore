@@ -1,0 +1,107 @@
+{
+  "eight_models": {
+    "bytes": 3415,
+    "kind": "catalog",
+    "latency": {
+      "after": {
+        "mean_ns": 11396.6540625,
+        "p50_ns": 10591.375,
+        "p95_ns": 12931.125,
+        "samples": 200
+      },
+      "alloc_counting_disabled": true,
+      "before": {
+        "mean_ns": 18080.1015625,
+        "p50_ns": 16893.875,
+        "p95_ns": 21609.0,
+        "samples": 200
+      },
+      "reps": 16
+    },
+    "same_result": true
+  },
+  "large_catalog": {
+    "bytes": 21345,
+    "kind": "catalog",
+    "latency": {
+      "after": {
+        "mean_ns": 64101.92,
+        "p50_ns": 60719.0,
+        "p95_ns": 82673.5625,
+        "samples": 200
+      },
+      "alloc_counting_disabled": true,
+      "before": {
+        "mean_ns": 115509.8084375,
+        "p50_ns": 103538.875,
+        "p95_ns": 150926.8125,
+        "samples": 200
+      },
+      "reps": 16
+    },
+    "same_result": true
+  },
+  "large_request": {
+    "bytes": 3809,
+    "kind": "request",
+    "latency": {
+      "after": {
+        "mean_ns": 1079.3271875,
+        "p50_ns": 1037.75,
+        "p95_ns": 1121.0,
+        "samples": 200
+      },
+      "alloc_counting_disabled": true,
+      "before": {
+        "mean_ns": 1892.4590625,
+        "p50_ns": 1822.6875,
+        "p95_ns": 1997.9375,
+        "samples": 200
+      },
+      "reps": 16
+    },
+    "same_result": true
+  },
+  "one_model": {
+    "bytes": 468,
+    "kind": "catalog",
+    "latency": {
+      "after": {
+        "mean_ns": 2323.57875,
+        "p50_ns": 1627.4375,
+        "p95_ns": 3193.5,
+        "samples": 200
+      },
+      "alloc_counting_disabled": true,
+      "before": {
+        "mean_ns": 3432.4878125,
+        "p50_ns": 2333.4375,
+        "p95_ns": 4476.0625,
+        "samples": 200
+      },
+      "reps": 16
+    },
+    "same_result": true
+  },
+  "small_request": {
+    "bytes": 309,
+    "kind": "request",
+    "latency": {
+      "after": {
+        "mean_ns": 602.17375,
+        "p50_ns": 591.5,
+        "p95_ns": 640.3125,
+        "samples": 200
+      },
+      "alloc_counting_disabled": true,
+      "before": {
+        "mean_ns": 1295.8128125,
+        "p50_ns": 1232.4375,
+        "p95_ns": 1319.5,
+        "samples": 200
+      },
+      "reps": 16
+    },
+    "same_result": true
+  }
+}

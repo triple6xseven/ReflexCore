@@ -1,0 +1,133 @@
+--- a/src/batch.rs
++++ b/src/batch.rs
+@@ -296,34 +296,63 @@
+     Ok(bytes)
+ }
+ 
+-fn readback(path: &Path, id: local::FileIdentity, length: u64) -> Checked<(File, String)> {
++fn readback(
++    path: &Path,
++    id: local::FileIdentity,
++    length: u64,
++    stop: &AtomicBool,
++) -> Checked<(File, String)> {
++    active(stop)?;
+     // The owning handle retains exclusive write and rename authority.
+     let reader = local::open(path, true, 7).map_err(|_| MISMATCH)?;
+-    check_reader(reader, id, length)
++    check_reader(reader, id, length, || active(stop))
+ }
+ 
+-fn check_reader(mut reader: File, id: local::FileIdentity, length: u64) -> Checked<(File, String)> {
++fn check_reader(
++    mut reader: File,
++    id: local::FileIdentity,
++    length: u64,
++    proceed: impl FnMut() -> Checked<()>,
++) -> Checked<(File, String)> {
+     if ordinary(&reader)? != id || reader.metadata().map_err(|_| MISMATCH)?.len() != length {
+         return Err(MISMATCH);
+     }
+-    let hash = digest_reader(&mut reader, length)?;
++    let hash = digest_while(&mut reader, length, proceed)?;
+     reader.rewind().map_err(|_| MISMATCH)?;
+     Ok((reader, hash))
+ }
+ 
+ fn digest_reader(reader: &mut File, length: u64) -> Checked<String> {
++    digest_while(reader, length, || Ok(()))
++}
++
++// Poll only at user-space boundaries. Once published, finish the independent
++// identity, length and digest check even if the requestor has disconnected.
++fn digest_while(
++    reader: &mut impl Read,
++    length: u64,
++    mut proceed: impl FnMut() -> Checked<()>,
++) -> Checked<String> {
+     let mut buffer = [0; 32768];
+     let mut hash = Sha256::new();
+-    let mut left = length as usize;
++    let mut left = length;
+     while left > 0 {
+-        let n = left.min(buffer.len());
+-        reader.read_exact(&mut buffer[..n]).map_err(|_| MISMATCH)?;
+-        hash.update(&buffer[..n]);
+-        left -= n;
++        proceed()?;
++        let n = left.min(buffer.len() as u64) as usize;
++        let read = match reader.read(&mut buffer[..n]) {
++            Ok(0) => return Err(MISMATCH),
++            Ok(count) => count,
++            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
++            Err(_) => return Err(MISMATCH),
++        };
++        hash.update(&buffer[..read]);
++        left -= read as u64;
+     }
++    proceed()?;
+     if reader.read(&mut [0]).map_err(|_| MISMATCH)? != 0 {
+         return Err(MISMATCH);
+     }
++    proceed()?;
+     Ok(format!("{:x}", hash.finalize()))
+ }
+ 
+@@ -472,6 +501,7 @@
+         if let Some(selected) = &selection {
+             selected.while_current(|| active(stop))?;
+         }
++        active(stop)?;
+         return Ok(reply);
+     }
+     let scratch = format!(".reflex-batch-{}.partial", task_integrity::run_id());
+@@ -484,10 +514,10 @@
+     if !(1..=budget).contains(&reply.output_bytes) {
+         return Err(WRITE);
+     }
+-    let (reader, hash) = readback(stage.path(), stage_id, reply.output_bytes)?;
++    let (reader, hash) = readback(stage.path(), stage_id, reply.output_bytes, stop)?;
+     image.verify(BufReader::new(reader), stop)?;
+     reply.sha256 = hash;
+-    if readback(&source, identity, length)?.1 != digest {
++    if readback(&source, identity, length, stop)?.1 != digest {
+         return Err(STALE);
+     }
+     let publish = || {
+@@ -502,8 +532,8 @@
+     };
+     // Publication is the commit boundary. Do not retry, remove or report
+     // cancellation after it, even if the owner disconnects during readback.
+-    let published =
+-        committed.and_then(|reader| check_reader(reader, stage_id, reply.output_bytes).ok());
++    let published = committed
++        .and_then(|reader| check_reader(reader, stage_id, reply.output_bytes, || Ok(())).ok());
+     if let Some((reader, _)) = published.filter(|(_, hash)| *hash == reply.sha256) {
+         reply.status = "verified";
+         reply.reason = "Verified the published PNG and its decoded pixels.";
+@@ -584,6 +614,25 @@
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn prepublication_digest_does_not_read_again_after_stop() {
++        struct StopOnFirstRead<'a>(&'a AtomicBool, usize);
++
++        impl Read for StopOnFirstRead<'_> {
++            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
++                self.1 += 1;
++                self.0.store(true, Ordering::Release);
++                out[0] = 7;
++                Ok(1)
++            }
++        }
++
++        let stop = AtomicBool::new(false);
++        let mut reader = StopOnFirstRead(&stop, 0);
++        assert_eq!(digest_while(&mut reader, 2, || active(&stop)), Err(CANCEL));
++        assert_eq!(reader.1, 1);
++    }
++
+     fn webp() -> Vec<u8> {
+         let mut bytes = vec![];
+         image_webp::WebPEncoder::new(&mut bytes)

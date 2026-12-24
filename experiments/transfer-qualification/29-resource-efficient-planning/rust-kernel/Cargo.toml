@@ -1,0 +1,17 @@
+[package]
+name = "inplace-portable-scorer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+portable-model-abi = {path = "../../25-frozen-residual-ranker/rust-parity"}
+prepared-portable-scorer = {path = "../../27-speed-qualification/rust-scorer"}
+serde = {version = "1", features = ["derive"]}
+serde_json = {version = "1", features = ["float_roundtrip"]}
+sha2 = "0.10"
+
+[features]
+count-alloc = []
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

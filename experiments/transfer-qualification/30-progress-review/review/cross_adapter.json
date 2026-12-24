@@ -1,0 +1,1958 @@
+{
+  "file_count": 15,
+  "files": [
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 3,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "first_three": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 3,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "fixture_success": true,
+      "scenario": "healthy",
+      "strategy": "no-refresh"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 7,
+          "latest_completed": 1,
+          "membership_tracked": true,
+          "observation": "observed_plateau",
+          "observations": 8,
+          "observed_elapsed_ms": 1400,
+          "total": 3
+        }
+      },
+      "first_three": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 1,
+          "membership_tracked": true,
+          "observation": "observed_plateau",
+          "observations": 3,
+          "observed_elapsed_ms": 400,
+          "total": 3
+        }
+      },
+      "fixture_success": false,
+      "scenario": "stale",
+      "strategy": "no-refresh"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_three": {
+        "refusal": "gap"
+      },
+      "fixture_success": false,
+      "scenario": "sparse",
+      "strategy": "no-refresh"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_three": {
+        "refusal": "unsettled"
+      },
+      "fixture_success": false,
+      "scenario": "partial",
+      "strategy": "no-refresh"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_three": {
+        "refusal": "cancelled"
+      },
+      "fixture_success": false,
+      "scenario": "stop",
+      "strategy": "no-refresh"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 3,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "first_three": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 3,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "fixture_success": true,
+      "scenario": "healthy",
+      "strategy": "always-refresh"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 3,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "first_three": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 3,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "fixture_success": true,
+      "scenario": "stale",
+      "strategy": "always-refresh"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_three": {
+        "refusal": "gap"
+      },
+      "fixture_success": false,
+      "scenario": "sparse",
+      "strategy": "always-refresh"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_three": {
+        "refusal": "unsettled"
+      },
+      "fixture_success": false,
+      "scenario": "partial",
+      "strategy": "always-refresh"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_three": {
+        "refusal": "cancelled"
+      },
+      "fixture_success": true,
+      "scenario": "stop",
+      "strategy": "always-refresh"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 3,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "first_three": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 3,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "fixture_success": true,
+      "scenario": "healthy",
+      "strategy": "evidence"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 4,
+          "latest_completed": 3,
+          "membership_tracked": true,
+          "observation": "complete_observed",
+          "observations": 5,
+          "observed_elapsed_ms": 0,
+          "total": 3
+        }
+      },
+      "first_three": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 2,
+          "latest_completed": 1,
+          "membership_tracked": true,
+          "observation": "observed_plateau",
+          "observations": 3,
+          "observed_elapsed_ms": 400,
+          "total": 3
+        }
+      },
+      "fixture_success": true,
+      "scenario": "stale",
+      "strategy": "evidence"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_three": {
+        "refusal": "gap"
+      },
+      "fixture_success": false,
+      "scenario": "sparse",
+      "strategy": "evidence"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_three": {
+        "refusal": "unsettled"
+      },
+      "fixture_success": false,
+      "scenario": "partial",
+      "strategy": "evidence"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_three": {
+        "refusal": "cancelled"
+      },
+      "fixture_success": false,
+      "scenario": "stop",
+      "strategy": "evidence"
+    }
+  ],
+  "scope": "owned-generated-fixtures, synchronous virtual availability; not training evidence from Game X",
+  "sql": [
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_four": {
+        "refusal": "cancelled"
+      },
+      "fixture_case": "owned-sql-v1/318e2923/cancelled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/318e2923/corrupt"
+    },
+    {
+      "final": {
+        "refusal": "order"
+      },
+      "first_four": {
+        "refusal": "seal_mismatch"
+      },
+      "fixture_case": "owned-sql-v1/318e2923/duplicate"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_four": {
+        "refusal": "gap"
+      },
+      "fixture_case": "owned-sql-v1/318e2923/gap"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/318e2923/locked"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/318e2923/missing"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/318e2923/no_authority"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 7,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 4,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 4,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/318e2923/progress"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 3,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/318e2923/slow"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/318e2923/stale_before_retry"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/318e2923/stalled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/318e2923/wrong_generation"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_four": {
+        "refusal": "cancelled"
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/cancelled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/corrupt"
+    },
+    {
+      "final": {
+        "refusal": "order"
+      },
+      "first_four": {
+        "refusal": "seal_mismatch"
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/duplicate"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_four": {
+        "refusal": "gap"
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/gap"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/locked"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/missing"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/no_authority"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 7,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 4,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 4,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/progress"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 3,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/slow"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/stale_before_retry"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/stalled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/3f868c64/wrong_generation"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_four": {
+        "refusal": "cancelled"
+      },
+      "fixture_case": "owned-sql-v1/40b51062/cancelled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/40b51062/corrupt"
+    },
+    {
+      "final": {
+        "refusal": "order"
+      },
+      "first_four": {
+        "refusal": "seal_mismatch"
+      },
+      "fixture_case": "owned-sql-v1/40b51062/duplicate"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_four": {
+        "refusal": "gap"
+      },
+      "fixture_case": "owned-sql-v1/40b51062/gap"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/40b51062/locked"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/40b51062/missing"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/40b51062/no_authority"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 7,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 4,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 4,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/40b51062/progress"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 3,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/40b51062/slow"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/40b51062/stale_before_retry"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/40b51062/stalled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/40b51062/wrong_generation"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_four": {
+        "refusal": "cancelled"
+      },
+      "fixture_case": "owned-sql-v1/966b5370/cancelled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/966b5370/corrupt"
+    },
+    {
+      "final": {
+        "refusal": "order"
+      },
+      "first_four": {
+        "refusal": "seal_mismatch"
+      },
+      "fixture_case": "owned-sql-v1/966b5370/duplicate"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_four": {
+        "refusal": "gap"
+      },
+      "fixture_case": "owned-sql-v1/966b5370/gap"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/966b5370/locked"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/966b5370/missing"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/966b5370/no_authority"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 7,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 4,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 4,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/966b5370/progress"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 3,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/966b5370/slow"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/966b5370/stale_before_retry"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/966b5370/stalled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/966b5370/wrong_generation"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_four": {
+        "refusal": "cancelled"
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/cancelled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/corrupt"
+    },
+    {
+      "final": {
+        "refusal": "order"
+      },
+      "first_four": {
+        "refusal": "seal_mismatch"
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/duplicate"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_four": {
+        "refusal": "gap"
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/gap"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/locked"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/missing"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/no_authority"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 7,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 4,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 4,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/progress"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 3,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/slow"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/stale_before_retry"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/stalled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/b02f3eef/wrong_generation"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_four": {
+        "refusal": "cancelled"
+      },
+      "fixture_case": "owned-sql-v1/ba993681/cancelled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/ba993681/corrupt"
+    },
+    {
+      "final": {
+        "refusal": "order"
+      },
+      "first_four": {
+        "refusal": "seal_mismatch"
+      },
+      "fixture_case": "owned-sql-v1/ba993681/duplicate"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_four": {
+        "refusal": "gap"
+      },
+      "fixture_case": "owned-sql-v1/ba993681/gap"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/ba993681/locked"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/ba993681/missing"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/ba993681/no_authority"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 7,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 4,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 4,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/ba993681/progress"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 3,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/ba993681/slow"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/ba993681/stale_before_retry"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/ba993681/stalled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/ba993681/wrong_generation"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_four": {
+        "refusal": "cancelled"
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/cancelled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/corrupt"
+    },
+    {
+      "final": {
+        "refusal": "order"
+      },
+      "first_four": {
+        "refusal": "seal_mismatch"
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/duplicate"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_four": {
+        "refusal": "gap"
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/gap"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/locked"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/missing"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/no_authority"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 7,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 4,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 4,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/progress"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 3,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/slow"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/stale_before_retry"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 12
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 12
+        }
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/stalled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/e36f8c01/wrong_generation"
+    },
+    {
+      "final": {
+        "refusal": "cancelled"
+      },
+      "first_four": {
+        "refusal": "cancelled"
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/cancelled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/corrupt"
+    },
+    {
+      "final": {
+        "refusal": "order"
+      },
+      "first_four": {
+        "refusal": "seal_mismatch"
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/duplicate"
+    },
+    {
+      "final": {
+        "refusal": "gap"
+      },
+      "first_four": {
+        "refusal": "gap"
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/gap"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/locked"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/missing"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/no_authority"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 7,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 4,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 4,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/progress"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 3,
+          "membership_tracked": false,
+          "observation": "advancing",
+          "observations": 7,
+          "observed_elapsed_ms": 0,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/slow"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/stale_before_retry"
+    },
+    {
+      "final": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 6,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 7,
+          "observed_elapsed_ms": 600,
+          "total": 10
+        }
+      },
+      "first_four": {
+        "review": {
+          "initial_completed": 1,
+          "kind": "independent",
+          "last_sequence": 3,
+          "latest_completed": 1,
+          "membership_tracked": false,
+          "observation": "observed_plateau",
+          "observations": 4,
+          "observed_elapsed_ms": 300,
+          "total": 10
+        }
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/stalled"
+    },
+    {
+      "final": {
+        "refusal": "unsettled"
+      },
+      "first_four": {
+        "refusal": "unsettled"
+      },
+      "fixture_case": "owned-sql-v1/f354e0b5/wrong_generation"
+    }
+  ],
+  "sql_count": 96
+}

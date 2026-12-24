@@ -1,0 +1,18 @@
+{
+  "file_eval": {
+    "always_probe_net_gain_ceiling": -0.05815018315018315,
+    "any_order_change_can_help": 2,
+    "clairvoyant_selective_net_gain_ceiling": 0.0019459706959706964,
+    "complete": 52,
+    "could_pay_for_two_probes": 2,
+    "max_free_information_gross_gain": 0.00434981684981685
+  },
+  "sqlite_eval": {
+    "always_probe_net_gain_ceiling": -0.05632716049382716,
+    "any_order_change_can_help": 1,
+    "clairvoyant_selective_net_gain_ceiling": 0.005015432098765432,
+    "complete": 54,
+    "could_pay_for_two_probes": 1,
+    "max_free_information_gross_gain": 0.006172839506172839
+  }
+}

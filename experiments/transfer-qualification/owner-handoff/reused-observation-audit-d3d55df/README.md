@@ -1,0 +1,2 @@
+# Owner proposals against updated main
+Baseline d3d55df1daa354382b0588237f1b29afb360080b. Two separate candidate patches applied together on a fresh isolated copy and passed cargo check --offline --locked --tests --target x86_64-pc-windows-gnu (12.01s warm including tests and the existing unused matches_site warning). Neither native UI nor end-user performance acceptance was run. Codex owns production integration. Each directory provides exact source-bound reproduction and limitations.

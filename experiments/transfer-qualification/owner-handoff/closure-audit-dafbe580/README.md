@@ -1,0 +1,15 @@
+# Owner handoff: dependency and retained-proof boundaries
+
+Base: dafbe58089d1eeea86ad7d5248c5fb90a05ad819. These five isolated proposals are **not applied to production**. Each was authored and qualified in a disposable copy. The combined set applies cleanly on that exact base, and `cargo check --offline --locked --tests --target x86_64-pc-windows-gnu` passed (12.24 s on the cloud toolchain, existing `matches_site` unused warning only). This is typechecking, not a native Windows execution claim. Native qualification and merge are the assigned integrator's work.
+
+| Proposal | Exact files touched if applied | Evidence / limit |
+|---|---|---|
+| Composition terminal gate | src/skill_registry/composition.rs | Exact extracted function and Plan boundaries: Stop/deadline arriving in final source readback previously verified 2 false effects; red 2/4, green 4/4. Publication count and output remain, no rollback claim. Native readback mocked. |
+| ActionExchange directory ownership | src/task_integrity.rs | Full old module portable 0/2 negatives: moved/replaced directory accepted a copied receipt and lost files; symlink to foreign envelope accepted. Candidate pins exact created Windows directory/ancestors and rejects nonregular/reparse leaf. Windows target check passed, native move/share/deletion fixture pending; local supported TEMP required. |
+| Delta mixed alias metadata | src/file_intelligence/delta.rs | Same physical identity/size with contradictory timestamps/attributes falsely reported 1 metadata and 2 unchanged; candidate 2 uncertain, 1 unchanged, known net bytes 0. Portable exact compare 2/3 to 3/3, forward/reverse and coherent controls. No NTFS scanner claim. |
+| Media explicit recovery | src/browser_media/queue.rs and queue/tests.rs | After stopped recovery found a publication, second explicit recovery ignored removal because raw verified hid visible unconfirmed. 3/4 to 4/4 using extracted exact functions with proof stub; native owned-output removal fixture added, not run. No retry or authority restoration. |
+| SDK dispatch compatibility | src/skill_registry/sdk.rs | Future benign dual-to-single dispatch mutation previously preserved runtime/digest/Admitted; patched source hash makes it Incompatible. No wrong dispatch observed on unmodified main; 7/7 candidate groups, CRLF invariant, 20 contract negatives. Existing SDK admissions must requalify; built-in key unaffected by SDK-only change. |
+
+Files ending .patch.txt are portable unified diffs, not applied source. Test harness sources are included, generated data only. Install/merge/Studio and production rollout are not part of this evidence. Do not retain old SDK compatibility by bypassing qualification. Recheck fresh owner changes before apply, run affected native Windows tests and CI on exact proposed head, then integrate only through approved path.
+
+Fresh main f47efd375dbeb8a7f0d00d98043e0bd40dc2b3de (#325) changed only CHANGELOG.md, tasks/StudioPipeFixture.cs and ui/MediaWorkerTransport.cs relative to the tested base; none of the six proposed Rust paths or their Rust source dependencies changed. Re-check current main before native owner integration.

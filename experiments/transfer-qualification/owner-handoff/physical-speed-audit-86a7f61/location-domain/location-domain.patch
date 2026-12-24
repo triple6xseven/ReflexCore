@@ -1,0 +1,113 @@
+--- a/src/file_intelligence.rs
++++ b/src/file_intelligence.rs
+@@ -496,6 +496,22 @@
+     Ok(())
+ }
+ 
++// A location-only request has precisely the entries whose parent is a
++// matching directory in the same scope. Count that domain by the existing
++// covering parent index instead of joining each indexed file to its directory.
++fn location_entry_count(db: &Connection, scope: i64, path: &str, limit: i64) -> Result<i64> {
++    Ok(db.query_row(
++        "SELECT count(*) FROM (
++            SELECT 1 FROM directory d INDEXED BY directory_scope
++            CROSS JOIN entry e INDEXED BY entry_parent_extension
++            ON e.scope=?1 AND e.parent=d.id
++            WHERE d.scope=?1 AND instr(d.path_key,?2)>0 LIMIT ?3
++        )",
++        params![scope, path, limit],
++        |row| row.get(0),
++    )?)
++}
++
+ fn search_page(
+     db: &mut Connection,
+     query: Search,
+@@ -518,9 +534,36 @@
+         values.push(data);
+     };
+     query.validate_text()?;
+-    let indexed_path = query.extension.is_some()
+-        && query.path.as_ref().is_some_and(|path| !path.is_empty())
++    let location = query
++        .path
++        .as_deref()
++        .filter(|path| !path.is_empty())
++        .map(|path| windows::fold(&path.replace('/', "\\")));
++    let location_only = query.name.as_deref().is_none_or(str::is_empty)
++        && query.extension.is_none()
++        && query.kind.is_none()
++        && [
++            query.min_bytes,
++            query.max_bytes,
++            query.created_after_ms,
++            query.created_before_ms,
++            query.modified_after_ms,
++            query.modified_before_ms,
++        ]
++        .iter()
++        .all(Option::is_none);
++    let parent_index = location.is_some()
++        && (query.extension.is_some() || location_only)
+         && store::has_parent_search(&tx)?;
++    let location_plan = location
++        .as_deref()
++        .filter(|_| location_only && parent_index && (0..=4_096).contains(&scope.dirs));
++    const LOCATION_PROBE_LIMIT: i64 = 8_193;
++    let narrow_total = location_plan
++        .map(|path| location_entry_count(&tx, scope.id, path, LOCATION_PROBE_LIMIT))
++        .transpose()?
++        .filter(|&count| count < LOCATION_PROBE_LIMIT);
++    let indexed_path = parent_index && (query.extension.is_some() || narrow_total.is_some());
+     let count_probe = if preview.is_some()
+         && indexed_path
+         && (0..=4_096).contains(&scope.dirs)
+@@ -566,7 +609,7 @@
+         };
+         filter("e.is_directory=?", Value::Integer(is_dir));
+     }
+-    if let Some(path) = query.path.as_deref().filter(|path| !path.is_empty()) {
++    if let Some(path) = location.as_deref() {
+         filter(
+             if indexed_path {
+                 // Parameter 1 is the selected scope for both tables.
+@@ -574,7 +617,7 @@
+             } else {
+                 "instr(d.path_key,?)>0"
+             },
+-            Value::Text(windows::fold(&path.replace('/', "\\"))),
++            Value::Text(path.to_owned()),
+         );
+     }
+     query.validate_ranges()?;
+@@ -611,6 +654,12 @@
+         "FROM entry e"
+     };
+     let count = || -> Result<i64> {
++        if let Some(total) = narrow_total {
++            return Ok(total);
++        }
++        if let Some(path) = location_plan {
++            return location_entry_count(&tx, scope.id, path, -1);
++        }
+         let plan = match &count_probe {
+             Some((path, extension, min_size, max_size)) => {
+                 path_count_plan(&tx, scope.id, path, extension, *min_size, *max_size)?
+@@ -634,8 +683,16 @@
+         Value::Integer(i64::from(offset)),
+     ];
+     let data = {
++        // Bound the less expensive sort/scan to the proved small domain.
++        // Broad paths retain the existing ORDER BY plan and preview latency.
++        let tables = if narrow_total.is_some() {
++            "FROM entry e INDEXED BY entry_parent_extension
++             JOIN directory d ON d.id=e.parent AND d.scope=e.scope"
++        } else {
++            ENTRY_TABLES
++        };
+         let mut stmt = tx.prepare(&format!(
+-            "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {predicate}
++            "SELECT {ENTRY_COLUMNS} {tables} WHERE {predicate}
+             ORDER BY {sort},e.id {direction} LIMIT ? OFFSET ?"
+         ))?;
+         let results = stmt.query_map(params_from_iter(values.iter().chain(&range)), |row| {

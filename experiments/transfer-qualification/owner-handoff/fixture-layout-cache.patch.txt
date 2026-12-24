@@ -1,0 +1,41 @@
+--- a/file_adapter.py
++++ b/file_adapter.py
+@@ -28,6 +28,9 @@
+             raise ValueError("expected exact 64-byte generated records")
+         self._root = root
+         self._count = len(expected)
++        self._source_names = tuple(f"source-{i:02}.bin" for i in range(self._count))
++        self._output_names = tuple(f"output-{i:02}.bin" for i in range(self._count))
++        self._expected_layout = frozenset(self._source_names + self._output_names)
+         self._fd = self._open_root(root)
+         try:
+             self._root_id = self._identity(os.fstat(self._fd))
+@@ -65,13 +68,11 @@
+             os.close(fd)
+             raise
+ 
+-    @staticmethod
+-    def _source_name(i: int) -> str:
+-        return f"source-{i:02}.bin"
++    def _source_name(self, i: int) -> str:
++        return self._source_names[i]
+ 
+-    @staticmethod
+-    def _output_name(i: int) -> str:
+-        return f"output-{i:02}.bin"
++    def _output_name(self, i: int) -> str:
++        return self._output_names[i]
+ 
+     def _check_open(self) -> None:
+         if self._fd is None:
+@@ -101,9 +102,7 @@
+                 raise ValueError("workspace path changed")
+         finally:
+             os.close(witness)
+-        expected = {name for i in range(self._count)
+-                    for name in (self._source_name(i), self._output_name(i))}
+-        if self._layout() != expected:
++        if self._layout() != self._expected_layout:
+             raise ValueError("workspace layout changed")
+ 
+     @staticmethod

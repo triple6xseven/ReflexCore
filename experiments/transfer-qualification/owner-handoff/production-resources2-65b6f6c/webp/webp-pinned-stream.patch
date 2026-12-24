@@ -1,0 +1,274 @@
+--- a/src/browser_media/photo.rs
++++ b/src/browser_media/photo.rs
+@@ -1,7 +1,7 @@
+ //! Match the approved source and destination, then verify the exact downloaded
+ //! bytes. No transcoding or codec selection by server-supplied filename.
+ use super::*;
+-use std::io::Cursor;
++use std::io::{Cursor, SeekFrom};
+ 
+ pub(crate) const MEMORY: &str =
+     "Not enough memory to verify this image. Free memory and try again.";
+@@ -105,6 +105,12 @@
+         let decode = match self.output_format()? {
+             Format::Png => return check_png(BufReader::new(file), self.width, self.height, stop),
+             Format::Jpeg => jpeg,
++            // The caller already independently authenticated every byte on
++            // this rewound, pinned file. Keep the same handle for container
++            // preflight and full codec decode, without copying its input.
++            Format::Webp if file.metadata().map_err(|_| WRITE)?.len() > STREAM_WEBP_MIN => {
++                return webp_reader(BufReader::new(file), self.width, self.height, || active(stop));
++            }
+             Format::Webp => webp,
+         };
+         let mut bytes = Vec::new();
+@@ -165,6 +171,137 @@
+     Ok(u32::from_le_bytes(field.try_into().map_err(|_| INVALID)?))
+ }
+ 
++// The production path holds the same independently rehashed file through
++// both passes. Only header/pad bytes are needed to prove RIFF structure;
++// skipped metadata/frame payload has already been read by the SHA witness.
++// The full frame still has to decode. No path, URL, or unverified length is
++// used to select a different object.
++const STREAM_WEBP_MIN: u64 = 128 * 1024;
++const STREAM_WEBP_CHUNKS: usize = 256;
++
++fn webp_reader(
++    mut source: impl BufRead + Seek,
++    width: u32,
++    height: u32,
++    check: impl Fn() -> Checked<()>,
++) -> Checked<()> {
++    check()?;
++    let size = source.seek(SeekFrom::End(0)).map_err(|_| WRITE)?;
++    if !(20..=BYTE_LIMIT).contains(&size) {
++        return Err(INVALID);
++    }
++    source.rewind().map_err(|_| WRITE)?;
++    let mut header = [0; 12];
++    source.read_exact(&mut header).map_err(|_| WRITE)?;
++    if &header[..4] != b"RIFF"
++        || u64::from(le32(&header[4..8])?) != size - 8
++        || &header[8..12] != b"WEBP"
++    {
++        return Err(INVALID);
++    }
++
++    // Same exact chunk/padding/frame admission as the old slice parser.
++    // The pinned length bounds every seek before the codec sees the source.
++    let mut left = size - 12;
++    let mut frame = false;
++    let mut chunks = 0usize;
++    while left != 0 {
++        check()?;
++        // A real decoder may seek once per extended chunk. Keep pathological
++        // chunk-heavy inputs on the old bounded in-memory path rather than
++        // turn each tiny chunk into disk operations. The shared semantic
++        // predicates validate the buffered source, with no second fallback.
++        if chunks == STREAM_WEBP_CHUNKS {
++            source.rewind().map_err(|_| WRITE)?;
++            let mut bytes = Vec::new();
++            source.take(BYTE_LIMIT + 1).read_to_end(&mut bytes).map_err(|_| WRITE)?;
++            if bytes.len() as u64 != size {
++                return Err(INVALID);
++            }
++            check()?;
++            webp(&bytes, width, height)?;
++            return check();
++        }
++        chunks += 1;
++        if left < 8 {
++            return Err(INVALID);
++        }
++        let mut head = [0; 8];
++        source.read_exact(&mut head).map_err(|_| WRITE)?;
++        let len = u64::from(le32(&head[4..])?);
++        let padded = len + len % 2;
++        if padded > left - 8 {
++            return Err(INVALID);
++        }
++        let mut data = [0; 10];
++        let prefix: usize = match &head[..4] {
++            b"VP8 " | b"VP8X" => 10,
++            b"VP8L" => 5,
++            _ => 0,
++        };
++        if prefix as u64 > len {
++            return Err(INVALID);
++        }
++        source.read_exact(&mut data[..prefix]).map_err(|_| WRITE)?;
++        check_webp_chunk(&head[..4], &data[..prefix], len, &mut frame, width, height)?;
++        let skip = len - prefix as u64;
++        if skip != 0 {
++            source.seek_relative(skip as i64).map_err(|_| WRITE)?;
++        }
++        if len % 2 != 0 {
++            let mut pad = [0; 1];
++            source.read_exact(&mut pad).map_err(|_| WRITE)?;
++            if pad != [0] {
++                return Err(INVALID);
++            }
++        }
++        left -= 8 + padded;
++    }
++    if !frame {
++        return Err(INVALID);
++    }
++    check()?;
++    source.rewind().map_err(|_| WRITE)?;
++    decode_webp(source, width, height)?;
++    check()
++}
++
++// Common semantic predicates for the buffered and streamed container walks.
++// The caller has already checked the complete chunk extent and padding.
++fn check_webp_chunk(
++    tag: &[u8],
++    data: &[u8],
++    len: u64,
++    frame: &mut bool,
++    width: u32,
++    height: u32,
++) -> Checked<()> {
++    let dims = match tag {
++        b"VP8 " if data.len() >= 10 => {
++            let size = le32(&data[6..10])?;
++            (size & 0x3fff, (size >> 16) & 0x3fff)
++        }
++        b"VP8L" if data.len() >= 5 => {
++            let size = le32(&data[1..5])?;
++            (1 + (size & 0x3fff), 1 + ((size >> 14) & 0x3fff))
++        }
++        b"VP8X" if len == 10 && data.len() == 10 && data[0] & 2 == 0 && !*frame => {
++            let side = |i| 1 + u32::from_le_bytes([data[i], data[i + 1], data[i + 2], 0]);
++            if (side(4), side(7)) != (width, height) {
++                return Err(INVALID);
++            }
++            return Ok(());
++        }
++        b"ICCP" | b"ALPH" | b"EXIF" | b"XMP " => return Ok(()),
++        _ => return Err(INVALID),
++    };
++    if *frame || dims != (width, height) {
++        return Err(INVALID);
++    }
++    *frame = true;
++    Ok(())
++}
++
+ fn webp(bytes: &[u8], width: u32, height: u32) -> Checked<()> {
+     if bytes.len() < 20
+         || &bytes[..4] != b"RIFF"
+@@ -173,9 +310,6 @@
+     {
+         return Err(INVALID);
+     }
+-
+-    // The extended header can declare a small canvas over a much larger
+-    // VP8 image. Bound the actual frame before the codec allocates it.
+     let mut chunks = &bytes[12..];
+     let mut frame = false;
+     while !chunks.is_empty() {
+@@ -187,35 +321,17 @@
+         } else {
+             rest.strip_prefix(&[0]).ok_or(INVALID)?
+         };
+-        let dims = match &head[..4] {
+-            b"VP8 " if data.len() >= 10 => {
+-                let size = le32(&data[6..10])?;
+-                (size & 0x3fff, (size >> 16) & 0x3fff)
+-            }
+-            b"VP8L" if data.len() >= 5 => {
+-                let size = le32(&data[1..5])?;
+-                (1 + (size & 0x3fff), 1 + ((size >> 14) & 0x3fff))
+-            }
+-            b"VP8X" if data.len() == 10 && data[0] & 2 == 0 && !frame => {
+-                let side = |i| 1 + u32::from_le_bytes([data[i], data[i + 1], data[i + 2], 0]);
+-                if (side(4), side(7)) != (width, height) {
+-                    return Err(INVALID);
+-                }
+-                continue;
+-            }
+-            b"ICCP" | b"ALPH" | b"EXIF" | b"XMP " => continue,
+-            _ => return Err(INVALID),
+-        };
+-        if frame || dims != (width, height) {
+-            return Err(INVALID);
+-        }
+-        frame = true;
++        check_webp_chunk(&head[..4], data, len as u64, &mut frame, width, height)?;
+     }
+     if !frame {
+         return Err(INVALID);
+     }
++    decode_webp(Cursor::new(bytes), width, height)
++}
++
++fn decode_webp(source: impl BufRead + Seek, width: u32, height: u32) -> Checked<()> {
+     check_decode_budget(width, height)?;
+-    let mut decoder = image_webp::WebPDecoder::new(Cursor::new(bytes)).map_err(|_| INVALID)?;
++    let mut decoder = image_webp::WebPDecoder::new(source).map_err(|_| INVALID)?;
+     decoder.set_memory_limit(64 * 1024 * 1024);
+     if decoder.is_animated() || decoder.dimensions() != (width, height) {
+         return Err(INVALID);
+@@ -254,6 +370,59 @@
+     }
+ 
+     #[test]
++    fn webp_stream_boundaries_and_preflight_stop() {
++        let mut bytes = vec![];
++        image_webp::WebPEncoder::new(&mut bytes)
++            .encode(&[35, 40, 45], 1, 1, image_webp::ColorType::Rgb8)
++            .unwrap();
++        let mut extended = bytes[..12].to_vec();
++        extended.extend_from_slice(b"VP8X\x0a\0\0\0");
++        extended.extend_from_slice(&[0; 10]);
++        extended.extend_from_slice(b"EXIF\x03\0\0\0abc\0");
++        extended.extend_from_slice(&bytes[12..]);
++        let size = (extended.len() as u32 - 8).to_le_bytes();
++        extended[4..8].copy_from_slice(&size);
++        assert!(webp(&extended, 1, 1).is_ok());
++        extended[41] = 1; // exact odd-chunk zero pad
++        assert!(webp(&extended, 1, 1).is_err());
++        extended[41] = 0;
++        let calls = std::cell::Cell::new(0);
++        let stopped = webp_reader(Cursor::new(&extended), 1, 1, || {
++            calls.set(calls.get() + 1);
++            if calls.get() == 3 { Err(CANCEL) } else { Ok(()) }
++        });
++        assert_eq!(stopped, Err(CANCEL));
++        let mut bad = extended;
++        bad[34..38].copy_from_slice(&u32::MAX.to_le_bytes());
++        assert!(webp(&bad, 1, 1).is_err());
++    }
++
++    #[test]
++    fn webp_chunk_heavy_fallback_keeps_full_validation() {
++        let mut bytes = vec![];
++        image_webp::WebPEncoder::new(&mut bytes)
++            .encode(&[35, 40, 45], 1, 1, image_webp::ColorType::Rgb8)
++            .unwrap();
++        let mut extended = bytes[..12].to_vec();
++        extended.extend_from_slice(b"VP8X\x0a\0\0\0");
++        extended.extend_from_slice(&[0; 10]);
++        for _ in 0..STREAM_WEBP_CHUNKS + 8 {
++            extended.extend_from_slice(b"EXIF\0\0\0\0");
++        }
++        extended.extend_from_slice(&bytes[12..]);
++        let size = (extended.len() as u32 - 8).to_le_bytes();
++        extended[4..8].copy_from_slice(&size);
++        assert!(webp_reader(Cursor::new(&extended), 1, 1, || Ok(())).is_ok());
++        // Damage a chunk that the first streaming pass has not reached.
++        let at = 30 + (STREAM_WEBP_CHUNKS + 2) * 8 + 4;
++        extended[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
++        assert_eq!(
++            webp_reader(Cursor::new(&extended), 1, 1, || Ok(())),
++            Err(INVALID)
++        );
++    }
++
++    #[test]
+     fn static_webp_rejects_mismatched_frames_animations_and_incomplete_containers() {
+         let mut bytes = vec![];
+         image_webp::WebPEncoder::new(&mut bytes)

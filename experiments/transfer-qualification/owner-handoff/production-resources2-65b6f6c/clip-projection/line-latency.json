@@ -1,0 +1,143 @@
+{
+  "generated_vocab_entries": 80590,
+  "package_two_assets_both": {
+    "alloc_counting_disabled": true,
+    "cpu_after": {
+      "mean_us": 11334.681290322584,
+      "p50_us": 10931.535,
+      "p95_us": 13747.215,
+      "samples": 31
+    },
+    "cpu_before": {
+      "mean_us": 11210.586903225805,
+      "p50_us": 10916.041,
+      "p95_us": 13442.35,
+      "samples": 31
+    },
+    "wall_after": {
+      "mean_us": 11335.456645161294,
+      "p50_us": 10932.145,
+      "p95_us": 13748.68,
+      "samples": 31
+    },
+    "wall_before": {
+      "mean_us": 11211.632161290323,
+      "p50_us": 10917.853,
+      "p95_us": 13443.216,
+      "samples": 31
+    }
+  },
+  "package_two_assets_projection_only": {
+    "alloc_counting_disabled": true,
+    "cpu_after": {
+      "mean_us": 13197.553161290325,
+      "p50_us": 9392.759,
+      "p95_us": 24035.75,
+      "samples": 31
+    },
+    "cpu_before": {
+      "mean_us": 11144.223096774193,
+      "p50_us": 9308.785,
+      "p95_us": 16841.249,
+      "samples": 31
+    },
+    "wall_after": {
+      "mean_us": 13199.508419354837,
+      "p50_us": 9394.369,
+      "p95_us": 24037.249,
+      "samples": 31
+    },
+    "wall_before": {
+      "mean_us": 11146.252,
+      "p50_us": 9312.177,
+      "p95_us": 16842.348,
+      "samples": 31
+    }
+  },
+  "projection_bit_count": 393216,
+  "projection_bytes": 1572984,
+  "projection_parse": {
+    "alloc_counting_disabled": true,
+    "cpu_after": {
+      "mean_us": 53.25977419354837,
+      "p50_us": 51.457,
+      "p95_us": 68.452,
+      "samples": 31
+    },
+    "cpu_before": {
+      "mean_us": 127.42458064516129,
+      "p50_us": 122.823,
+      "p95_us": 140.149,
+      "samples": 31
+    },
+    "wall_after": {
+      "mean_us": 53.43716129032258,
+      "p50_us": 51.627,
+      "p95_us": 68.722,
+      "samples": 31
+    },
+    "wall_before": {
+      "mean_us": 127.60761290322583,
+      "p50_us": 122.973,
+      "p95_us": 140.328,
+      "samples": 31
+    }
+  },
+  "projection_verified": {
+    "alloc_counting_disabled": true,
+    "cpu_after": {
+      "mean_us": 941.086677419355,
+      "p50_us": 834.144,
+      "p95_us": 1219.699,
+      "samples": 31
+    },
+    "cpu_before": {
+      "mean_us": 954.6057419354839,
+      "p50_us": 913.172,
+      "p95_us": 1275.993,
+      "samples": 31
+    },
+    "wall_after": {
+      "mean_us": 941.3971612903226,
+      "p50_us": 834.31,
+      "p95_us": 1219.883,
+      "samples": 31
+    },
+    "wall_before": {
+      "mean_us": 954.9677419354839,
+      "p50_us": 913.368,
+      "p95_us": 1276.196,
+      "samples": 31
+    }
+  },
+  "same_maps_and_projection_bits": true,
+  "scope": "owned synthetic asset files, no actual models/WinML; same verification and parse, excludes unchanged ONNX files",
+  "vocab_bytes": 995526,
+  "vocab_verified": {
+    "alloc_counting_disabled": true,
+    "cpu_after": {
+      "mean_us": 9550.794741935486,
+      "p50_us": 9034.725,
+      "p95_us": 14143.435,
+      "samples": 31
+    },
+    "cpu_before": {
+      "mean_us": 8593.552193548387,
+      "p50_us": 8299.93,
+      "p95_us": 11071.694,
+      "samples": 31
+    },
+    "wall_after": {
+      "mean_us": 9552.460709677418,
+      "p50_us": 9035.376,
+      "p95_us": 14145.109,
+      "samples": 31
+    },
+    "wall_before": {
+      "mean_us": 8595.640322580644,
+      "p50_us": 8301.556,
+      "p95_us": 11072.895,
+      "samples": 31
+    }
+  }
+}

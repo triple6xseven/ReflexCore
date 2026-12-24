@@ -1,0 +1,11 @@
+--- a/study.py
++++ b/study.py
+@@ -122,7 +122,7 @@
+    q=next(q for q in view.queries if q.id==f"point:{fact:02}")
+    if r.work+q.cost<=budget:r.query(q)
+  elif policy in ("adaptive","raw_overlap"):
+-  witness=None
++  witness=cover(view,all_goal_records(view)) if policy=="adaptive" else None
+   while certificate(view.deps,state(view,r.ev)) is None:
+    unresolved=relevant(view,state(view,r.ev))-r.ev.keys()
+    remain=budget-r.work

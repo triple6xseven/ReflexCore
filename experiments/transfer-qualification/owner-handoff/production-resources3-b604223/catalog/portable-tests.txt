@@ -1,0 +1,9 @@
+   Compiling catalog-route-qualification v0.1.0 (<portable harness>)
+    Finished `release` profile [optimized] target(s) in 0.52s
+     Running unittests src/main.rs (<host target>/release/build/catalog-route-qualification/74f49ddcd0e54073/out/catalog_route_qualification-74f49ddcd0e54073)
+
+running 2 tests
+test candidate::directory_parse_tests::typed_directory_keeps_routes_and_legacy_discriminator ... ok
+test candidate::directory_parse_tests::malformed_and_oversized_directories_are_not_admitted ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

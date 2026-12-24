@@ -1,0 +1,36 @@
+#![allow(non_snake_case)]
+use std::cell::Cell;
+use std::time::Duration;
+struct Clock { calls:Cell<u64> }
+impl Clock {
+    fn elapsed(&self)->Duration {
+        let n=self.calls.get(); self.calls.set(n+1); Duration::from_millis(n)
+    }
+}
+type IUIAutomationElement=usize;
+struct Walker<'a>{ children:&'a [Vec<usize>], child_calls:Cell<usize>, sibling_calls:Cell<usize> }
+impl Walker<'_> {
+    unsafe fn GetFirstChildElement(&self, parent:&usize)->Result<usize,()> {
+        self.child_calls.set(self.child_calls.get()+1);
+        self.children[*parent].first().copied().ok_or(())
+    }
+    unsafe fn GetNextSiblingElement(&self, child:&usize)->Result<usize,()> {
+        self.sibling_calls.set(self.sibling_calls.get()+1);
+        for list in self.children {
+            if let Some(pos)=list.iter().position(|v|v==child) {
+                return list.get(pos+1).copied().ok_or(())
+            }
+        }
+        Err(())
+    }
+}
+struct Pending {element:usize,parent:Option<usize>,depth:usize,path:String}
+#[derive(Clone,Debug,PartialEq,Eq)]
+struct ElementInfo {id:usize,index:usize,parent:Option<usize>,depth:usize,path:String}
+fn describe(e:&usize,index:usize,f:&Pending)->ElementInfo {
+    ElementInfo{id:*e,index,parent:f.parent,depth:f.depth,path:f.path.clone()}
+}
+fn collect(children:&[Vec<usize>],max_nodes:usize,max_depth:usize,timeout_ms:u64)
+        ->(Vec<ElementInfo>,Option<&'static str>,usize,usize){
+    let root=0;let started=Clock{calls:Cell::new(0)};
+    let walker=Walker{children,child_calls:Cell::new(0),sibling_calls:Cell::new(0)};
