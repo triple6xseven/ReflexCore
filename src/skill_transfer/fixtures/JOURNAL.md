@@ -325,3 +325,65 @@ families, not a new task success over the plain table or a qualified
 replacement. 1272 additional physical starts in total (84 controls/baselines,
 422 forks, 256 TRAIN replays, 300 novel + 210 reserved evaluations). No Game X,
 activation, external evidence, new training admission or third action.
+
+## Independent challenge distributions and forgetting counterexample (v17)
+
+New internal ChallengeTrain and ChallengeHoldout splits exercise the same
+three actual owned readback adapters under independent scenario families and
+crossed per-action latency profiles. The three delays are actual simulated
+action costs for each configuration, not fixed properties of a domain;
+training and held-out schedules use distinct profiles and eight distinct
+family templates each, covering delayed correct/mismatching commits,
+primary obstruction, alternate health, cancellation, no effect and read
+budgets. The policy sees only observations and completed action history.
+The existing legacy Train/Holdout generator, identities, public CLI and
+sealed recipes are unchanged. Effective config SHA includes actual timing
+parameters, not a salted suite label. The split-specific receipt issuer
+rejects held-out acquisition and the ordinary sealed training verifier
+still accepts only Train; raw descriptive legacy fit rejects genuine
+challenge families. This is a new synthetic dynamic distribution, not a
+new game or actual host latency measurement.
+
+Before execution the challenge manifests check effective-config disjointness
+against the **entire** bounded legacy generator (Journal 7340, Source and
+Target 7170 distinct parameterizations each), against the entire bounded
+opposite challenge split, and against each other. New TRAIN 0–15 per domain
+= 48 configurations; challenge HOLDOUT 0–31 (96), further HOLDOUT 32–63 (96)
+and old-family/old-novel retention (42/60) are reserved for evaluation only.
+No past or new held-out receipt enters the learner.
+
+Reuse 128 actual v14 first trajectories, 128 actual v16 controls and 422
+measured second branches. Acquire 48 new first and 48 table controls, all
+223 legal second forks at actual matching post-first sites, then compare
+new-only versus pooled prior+same new acquisition and frozen incumbent on
+400 new full TRAIN replays. The new-only/pooled learners qualify two/five
+rules, but pooled forgets three earlier Journal resolutions and loses a
+challenge Journal resolution relative to v16. This is a concrete negative
+transfer counterexample: do not activate or evaluate the failed candidate
+on held-out cases.
+
+An additional TRAIN-only refinement uses the first completed action's
+observed elapsed class (<250, 250–349, 350–499, ≥500 simulated ms), not the
+adapter or hidden latency schedule. Keep the unique qualified coarse row
+when sufficient; otherwise learn disjoint qualified latency bins from all
+same actual contrasts. Unknown bins fall back to v14; no mixed disjoint/coarse
+rows for a key or extra action beyond the already qualified second. It
+learns six/nine new-only/pooled rules, using 352 further actual TRAIN replays
+and no new acquisitions. Journal55/63/95 retention is restored (36/44, no
+resolution losses across legacy TRAIN), but five prior matched cost wins
+are lost and challenge Journal12 remains cancelled vs incumbent confirmed.
+The refined candidate also fails TRAIN qualification; neither failed
+candidate runs on challenge HOLDOUT32–63 or old reserved retention.
+
+The independently frozen **table/v14/v16** diagnostic executes all 96
+challenge HOLDOUT0–31 configurations in 288 starts. Table resolves 70;
+v14 resolves 78 (9 gains, 1 loss paired), v16 retains those 78. Within
+Source and Target, v16 performs four strictly cheaper matched resolutions
+than v14 with no outcome or matched cost loss (4 fewer decisions, same
+charged reads, 1090 simulated ms saved). This is a relative cost signal
+for the already frozen v16 in a shifted dynamic distribution; it neither
+proves a safe replacement of the original table nor improved resolution
+from the newly learned candidates. Total additional 1359 starts including
+all failed candidates and the baseline-only independent challenge test.
+No automatic activation, Game X, accepted external evidence, new training
+admission or execution authority.

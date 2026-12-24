@@ -12,6 +12,7 @@ const MAX_PREFIX: usize = 16;
 pub(in crate::skill_transfer) enum Mode {
     FirstResponse,
     Erased,
+    FirstResponseLatency,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +20,10 @@ pub(in crate::skill_transfer) struct First {
     from: u8,
     to: u8,
     response: u8,
+    // Absent from all v16 keys; only the additional research mode can
+    // condition on observed elapsed time of the first actual action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    latency: Option<u8>,
 }
 fn intent_id(i: Intent) -> u8 {
     match i {
@@ -30,6 +35,14 @@ fn intent_id(i: Intent) -> u8 {
 }
 fn intent(id: u8) -> Option<Intent> {
     INTENTS.get(usize::from(id)).copied()
+}
+fn latency(ms: u32) -> u8 {
+    match ms {
+        0..=249 => 0,
+        250..=349 => 1,
+        350..=499 => 2,
+        _ => 3,
+    }
 }
 fn response(o: &Observation) -> u8 {
     let state = match o.state {
@@ -70,6 +83,7 @@ pub(in crate::skill_transfer) fn first(
                 from: intent_id(base),
                 to: intent_id(d.intent),
                 response: response(&d.next),
+                latency: Some(latency(d.next.pending_ms - d.observation.pending_ms)),
             });
         }
     }
@@ -83,12 +97,23 @@ pub(in crate::skill_transfer) struct Key {
     baseline: u8,
     first: Option<First>,
 }
+impl Key {
+    pub(in crate::skill_transfer) fn coarse(mut self) -> Self {
+        if let Some(ref mut f) = self.first {
+            f.latency = None;
+        }
+        self
+    }
+}
 pub(in crate::skill_transfer) fn key(
     parent: &TablePolicy,
     input: PolicyInput<'_>,
     mode: Mode,
 ) -> Option<Key> {
-    let f = first(parent, input)?;
+    let mut f = first(parent, input)?;
+    if mode != Mode::FirstResponseLatency {
+        f.latency = None;
+    }
     let baseline = parent.one_shot(input);
     if baseline == Intent::Stop
         || !input.observation().permits(baseline)
@@ -100,7 +125,7 @@ pub(in crate::skill_transfer) fn key(
         class: contextual::class(input.observation()),
         reads: input.observation().remaining_reads,
         baseline: intent_id(baseline),
-        first: (mode == Mode::FirstResponse).then_some(f),
+        first: (mode != Mode::Erased).then_some(f),
     })
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -137,6 +162,13 @@ impl Rules {
         self.rows
             .binary_search_by_key(&k, |r| r.key)
             .ok()
+            .or_else(|| {
+                if self.mode == Mode::FirstResponseLatency {
+                    self.rows.binary_search_by_key(&k.coarse(), |r| r.key).ok()
+                } else {
+                    None
+                }
+            })
             .map(|i| self.rows[i].alternative)
             .filter(|&i| i != baseline && input.observation().permits(i))
             .unwrap_or(baseline)
@@ -213,6 +245,7 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         return Err("second correction requires primary-history first policy".into());
     }
     let mut last = None;
+    let mut coarse_groups = BTreeMap::new();
     for r in &a.rows {
         let k = r.key;
         let mut o =
@@ -221,8 +254,12 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         let baseline = intent(k.baseline).ok_or("invalid second correction baseline")?;
         let first_valid = match (a.mode, k.first) {
             (Mode::Erased, None) => true,
-            (Mode::FirstResponse, Some(f)) => {
-                f.from < 3
+            (mode @ (Mode::FirstResponse | Mode::FirstResponseLatency), Some(f)) => {
+                (if mode == Mode::FirstResponse {
+                    f.latency.is_none()
+                } else {
+                    f.latency.is_none_or(|v| v < 4)
+                }) && f.from < 3
                     && f.to < 3
                     && f.from != f.to
                     && f.response < 12
@@ -233,7 +270,13 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
             }
             _ => false,
         };
-        if last.is_some_and(|x| x >= k)
+        let coarse = k.coarse();
+        let fine = k != coarse;
+        let conflict = coarse_groups
+            .insert(coarse, fine)
+            .is_some_and(|old| old != fine);
+        if conflict
+            || last.is_some_and(|x| x >= k)
             || !first_valid
             || o.validate().is_err()
             || contextual::class(&o) != k.class
@@ -351,5 +394,95 @@ mod tests {
             ..first_action
         }];
         assert!(first(&p, PolicyInput::new(&waited, &skipped).unwrap()).is_none());
+    }
+    #[test]
+    fn latency_feature_uses_only_completed_first_action() {
+        let initial = Observation {
+            state: EffectState::Pending,
+            freshness: Freshness::Fresh,
+            pending_ms: 0,
+            remaining_reads: 5,
+            alternate_available: true,
+        };
+        let fast = Observation {
+            pending_ms: 200,
+            remaining_reads: 4,
+            ..initial
+        };
+        let slow = Observation {
+            pending_ms: 300,
+            remaining_reads: 4,
+            ..initial
+        };
+        let current = Observation {
+            pending_ms: 500,
+            freshness: Freshness::Stale,
+            ..fast
+        };
+        let p = TablePolicy {
+            counts: BTreeMap::new(),
+            eligible_ids: BTreeSet::new(),
+            revision: sha256(b"latency-test"),
+            preferences: vec![],
+            contextual: vec![contextual::Row {
+                class: contextual::class(&initial),
+                remaining_reads: Some(5),
+                baseline: Intent::Wait,
+                alternative: Intent::Reobserve,
+                support: vec![],
+            }],
+            history_gate: None,
+            second_step: None,
+            probe: None,
+        };
+        let prefix = |after| {
+            [
+                Decision {
+                    sequence: 1,
+                    observation: initial,
+                    intent: Intent::Reobserve,
+                    next: after,
+                    finding: Outcome::Unknown,
+                },
+                Decision {
+                    sequence: 2,
+                    observation: after,
+                    intent: Intent::Wait,
+                    next: current,
+                    finding: Outcome::Unknown,
+                },
+            ]
+        };
+        let (a, b) = (prefix(fast), prefix(slow));
+        let (a, b) = (
+            PolicyInput::new(&current, &a).unwrap(),
+            PolicyInput::new(&current, &b).unwrap(),
+        );
+        assert_eq!(
+            key(&p, a, Mode::FirstResponse),
+            key(&p, b, Mode::FirstResponse)
+        );
+        let slow_key = key(&p, b, Mode::FirstResponseLatency).unwrap();
+        assert_ne!(key(&p, a, Mode::FirstResponseLatency), Some(slow_key));
+        let baseline = p.one_shot(a);
+        let rules = Rules {
+            mode: Mode::FirstResponseLatency,
+            rows: vec![Row {
+                key: slow_key,
+                alternative: Intent::AlternateCheck,
+                support: vec![],
+            }],
+        };
+        assert_eq!(rules.choose(&p, a, baseline), baseline);
+        assert_eq!(rules.choose(&p, b, p.one_shot(b)), Intent::AlternateCheck);
+        let coarse = Rules {
+            mode: Mode::FirstResponseLatency,
+            rows: vec![Row {
+                key: slow_key.coarse(),
+                alternative: Intent::AlternateCheck,
+                support: vec![],
+            }],
+        };
+        assert_eq!(coarse.choose(&p, a, baseline), Intent::AlternateCheck);
     }
 }

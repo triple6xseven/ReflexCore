@@ -1,6 +1,7 @@
 //! Isolated, already-dispatched effect fixtures for the portable skill pilot.
 //! No process/window/game input, caller-supplied path, or production queue access.
 //! `pending_ms` is deterministic simulated time, NOT host latency.
+mod challenge;
 mod journal;
 
 use super::contract::{
@@ -26,6 +27,8 @@ pub enum Domain {
 pub enum Split {
     Train,
     Holdout,
+    ChallengeTrain,
+    ChallengeHoldout,
 }
 impl Domain {
     fn name(self) -> &'static str {
@@ -69,6 +72,8 @@ impl Split {
         match self {
             Self::Train => "train",
             Self::Holdout => "holdout",
+            Self::ChallengeTrain => "challenge_train",
+            Self::ChallengeHoldout => "challenge_holdout",
         }
     }
 }
@@ -124,6 +129,9 @@ struct Scenario {
 const N_FAMILIES: u16 = 8;
 const MAX_STEPS: u16 = 16;
 fn scenario(domain: Domain, split: Split, case: u16) -> Scenario {
+    if matches!(split, Split::ChallengeTrain | Split::ChallengeHoldout) {
+        return challenge::scenario(domain, split, case);
+    }
     use Primary::*;
     let family = case % N_FAMILIES;
     // Multiplication by an odd number permutes the 512 repetition slots;
@@ -132,6 +140,7 @@ fn scenario(domain: Domain, split: Split, case: u16) -> Scenario {
     let jitter = match split {
         Split::Train => (repetition * 73) % 512,
         Split::Holdout => (repetition * 137 + 41) % 512,
+        _ => unreachable!("challenge has its own schedule"),
     };
     let (due, wrong, primary, alt, cancel, reads) = match (domain, split, family) {
         (Domain::Source, Split::Train, 0) => (Some(320), false, Healthy, false, None, 6),
@@ -222,6 +231,7 @@ fn scenario(domain: Domain, split: Split, case: u16) -> Scenario {
         (Domain::Journal, Split::Holdout, _) => {
             (Some(410), false, StaleUntil(1200), true, Some(980), 5)
         }
+        _ => unreachable!("challenge has its own schedule"),
     };
     Scenario {
         due: due.map(|ms| ms + jitter),
@@ -523,6 +533,9 @@ fn terminal_for_reading(reading: Reading) -> Option<Outcome> {
 
 /// Frozen fixture identity is separate from the policy-specific episode ID.
 fn journal_gate(split: Split, case: u16) -> u32 {
+    if matches!(split, Split::ChallengeTrain | Split::ChallengeHoldout) {
+        return challenge::journal_gate(split, case);
+    }
     let base = match (split, case % N_FAMILIES) {
         (Split::Train, 3) => 2800,
         (Split::Train, 4) => 1400,
@@ -538,6 +551,7 @@ fn journal_gate(split: Split, case: u16) -> u32 {
     let jitter = match split {
         Split::Train => (repetition * 73) % 512,
         Split::Holdout => (repetition * 137 + 41) % 512,
+        _ => unreachable!("challenge has its own schedule"),
     };
     if base == 0 {
         0
@@ -549,6 +563,13 @@ fn journal_gate(split: Split, case: u16) -> u32 {
 /// The effective configuration includes domain (adapter/timing semantics), but
 /// excludes case ordinal, split label and policy. Equal parameterizations have
 /// equal configuration IDs even when they are separately charged starts.
+fn fixture_elapsed(domain: Domain, split: Split, case: u16, intent: Intent) -> u32 {
+    if matches!(split, Split::ChallengeTrain | Split::ChallengeHoldout) {
+        challenge::elapsed(domain, split, case, intent)
+    } else {
+        domain.elapsed(intent)
+    }
+}
 pub(super) fn fixture_config_id(domain: Domain, split: Split, case: u16) -> String {
     let p = scenario(domain, split, case);
     let primary = match p.primary {
@@ -569,9 +590,9 @@ pub(super) fn fixture_config_id(domain: Domain, split: Split, case: u16) -> Stri
         time(p.cancel),
         p.reads,
         MAX_STEPS,
-        domain.elapsed(Intent::Wait),
-        domain.elapsed(Intent::Reobserve),
-        domain.elapsed(Intent::AlternateCheck)
+        fixture_elapsed(domain, split, case, Intent::Wait),
+        fixture_elapsed(domain, split, case, Intent::Reobserve),
+        fixture_elapsed(domain, split, case, Intent::AlternateCheck)
     );
     if domain == Domain::Journal {
         typed.push_str(&format!(
@@ -658,12 +679,24 @@ impl OwnedReceipt {
         case: u16,
         revision: &str,
     ) -> TransferResult<Option<OwnedWitness>> {
+        self.verify_research_case(domain, Split::Train, case, revision)
+    }
+    pub(super) fn verify_research_case(
+        &self,
+        domain: Domain,
+        split: Split,
+        case: u16,
+        revision: &str,
+    ) -> TransferResult<Option<OwnedWitness>> {
+        if !matches!(split, Split::Train | Split::ChallengeTrain) {
+            return Err("cannot validate held-out receipt as training research".into());
+        }
         self.episode.validate()?;
         if self.domain != domain
-            || self.split != Split::Train
+            || self.split != split
             || self.case != case
             || self.revision != revision
-            || !matches_fixture_case(&self.episode, domain, Split::Train, case, revision)
+            || !matches_fixture_case(&self.episode, domain, split, case, revision)
         {
             return Err("owned training receipt does not match frozen allocation".into());
         }
@@ -713,6 +746,18 @@ pub(super) fn issue_fork_receipt(
 ) -> TransferResult<OwnedReceipt> {
     run_owned_episode(domain, Split::Train, case, policy)
 }
+pub(super) fn issue_research_fork_receipt(
+    domain: Domain,
+    split: Split,
+    case: u16,
+    policy: &dyn Policy,
+) -> TransferResult<OwnedReceipt> {
+    match split {
+        Split::Train => issue_fork_receipt(domain, case, policy),
+        Split::ChallengeTrain => run_owned_episode(domain, split, case, policy),
+        _ => Err("held-out fork acquisition forbidden".into()),
+    }
+}
 
 /// One isolated episode, no access to an existing task or artifact. Repeated
 /// evaluations of the identical case/policy use the same opaque episode ID;
@@ -732,7 +777,9 @@ fn run_owned_episode(
     case: u16,
     policy: &dyn Policy,
 ) -> TransferResult<OwnedReceipt> {
-    if case > 4095 {
+    if case > 4095
+        || matches!(split, Split::ChallengeTrain | Split::ChallengeHoldout) && case >= 128
+    {
         return Err("fixture case exceeds supported range".into());
     }
     let revision = policy.revision();
@@ -776,7 +823,7 @@ fn run_owned_episode(
             };
             (result, true)
         } else {
-            let now = obs.pending_ms + domain.elapsed(intent);
+            let now = obs.pending_ms + fixture_elapsed(domain, split, case, intent);
             let reads = obs.remaining_reads
                 - u8::from(matches!(intent, Intent::Reobserve | Intent::AlternateCheck));
             if fixture.advance(now)? {

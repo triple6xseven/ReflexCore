@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v16");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v17");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -918,6 +918,126 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert!(!invoke(
         &["fit"],
         Some(&json!({"schema":"reflexcore.transfer.fit.v1","parent":two,"corpus":raw_corpus}))
+    )
+    .status
+    .success());
+    let challenge = &multi["challenge_transfer"];
+    assert_eq!(challenge["verdict"], "train_gate_failed");
+    assert_eq!(challenge["train_qualified"], false);
+    assert_eq!(challenge["active_in_core"], false);
+    assert_eq!(challenge["auto_approved"], false);
+    assert_eq!(challenge["frozen_v16_relative_cost_signal"], true);
+    assert_eq!(challenge["additional_starts"], 1359);
+    assert_eq!(challenge["old_only_sha256"], two_receipt["capsule_sha256"]);
+    assert_eq!(
+        challenge["old_only_sha256"],
+        "3793a04304cda4675e3e8adcf874f4480610295256b098c304d7b34d69ecb336"
+    );
+    assert_eq!(challenge["reused_first_starts"], 128);
+    assert_eq!(challenge["reused_second_forks"], 422);
+    assert_eq!(challenge["reused_incumbent_starts"], 128);
+    assert_eq!(challenge["new_first_starts"], 48);
+    assert_eq!(challenge["new_table_starts"], 48);
+    assert_eq!(challenge["new_fork_starts"], 223);
+    assert_eq!(challenge["new_train_replay_starts"], 400);
+    assert_eq!(challenge["challenge_holdout_starts"], 288);
+    assert_eq!(challenge["retention_starts"], 0);
+    assert_eq!(challenge["new_only"]["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(challenge["pooled"]["rows"].as_array().unwrap().len(), 5);
+    assert_eq!(challenge["allocation"][0]["legacy_distinct_configs"], 7340);
+    assert_eq!(challenge["allocation"][1]["legacy_distinct_configs"], 7170);
+    assert_eq!(challenge["allocation"][2]["legacy_distinct_configs"], 7170);
+    for (i, (train, held, refined)) in [
+        (
+            "898d3f5251eb0d1229c346fbf71d53e530e44d5fe29f3a8d623f2d465df67af4",
+            "e52d215558d7b572c140f7426cb40eb493b55b40e87457ee8766abaee11de3f3",
+            "fe9cc70ff948e3257b164e4cac696c7e0d3827e4f48a44e7c7849477b9f0c336",
+        ),
+        (
+            "a00aa4f1c735ed73401193140c3430c332202a54941e16d47f1ab82076282f5c",
+            "780b3b931ba87cfa4d3fe8b45210bd645b60340097f53609bf31dc0222761192",
+            "02ef37c7970c2fa25a9e0efdb0a9dd0dcfd5c1c8fd21c68c64de1940cf37d31d",
+        ),
+        (
+            "f16e72fa7588d4cdf1a00572b0b06ada36d79f5c1aa1d3264d7fb0c1e1a77d9f",
+            "66b6c682ce761384ee737bf76996672b204cc8fd256f0b5253547bc118571a89",
+            "2757f193f3f63e28a0e76f9adfb07a5e7465f552abdf4eec3f5bbb81a6de10c7",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let a = &challenge["allocation"][i];
+        assert_eq!(a["train_manifest_sha256"], train);
+        assert_eq!(a["challenge_holdout_manifest_sha256"], held);
+        assert_eq!(a["refinement_holdout_manifest_sha256"], refined);
+        assert_eq!(challenge["challenge_holdout"][i]["manifest_sha256"], held);
+    }
+
+    assert_eq!(
+        challenge["train"][0]["pooled_vs_incumbent"]["resolution_losses"],
+        3
+    );
+    assert_eq!(
+        challenge["train"][3]["pooled_vs_incumbent"]["resolution_losses"],
+        1
+    );
+    for (i, (a, b, wins, losses, cost)) in [(23, 26, 3, 0, 0), (22, 25, 4, 1, 2), (25, 27, 2, 0, 2)]
+        .into_iter()
+        .enumerate()
+    {
+        let d = &challenge["challenge_holdout"][i];
+        assert_eq!(d["arms"].as_array().unwrap().len(), 3); // failed candidates never see heldout
+        assert_eq!(d["arms"][0]["totals"]["autonomous_resolutions"], a);
+        assert_eq!(d["arms"][1]["totals"]["autonomous_resolutions"], b);
+        assert_eq!(d["arms"][2]["totals"]["autonomous_resolutions"], b);
+        assert_eq!(d["first_vs_table"]["resolution_wins"], wins);
+        assert_eq!(d["first_vs_table"]["resolution_losses"], losses);
+        assert_eq!(d["incumbent_vs_first"]["resolution_losses"], 0);
+        assert_eq!(d["incumbent_vs_first"]["resolution_wins"], 0);
+        assert_eq!(d["cost_incumbent_vs_first"]["pareto_wins"], cost);
+        assert_eq!(d["cost_incumbent_vs_first"]["pareto_regressions"], 0);
+    }
+    let refinement = &challenge["refinement"];
+    assert_eq!(refinement["verdict"], "train_gate_failed");
+    assert_eq!(refinement["train_qualified"], false);
+    assert_eq!(refinement["new_train_replay_starts"], 352);
+    assert_eq!(refinement["challenge_holdout_starts"], 0);
+    assert_eq!(refinement["retention_starts"], 0);
+    assert_eq!(refinement["new_only"]["rows"].as_array().unwrap().len(), 6);
+    assert_eq!(refinement["pooled"]["rows"].as_array().unwrap().len(), 9);
+    for i in 0..3 {
+        assert_eq!(
+            refinement["train"][i]["pooled_vs_incumbent"]["resolution_losses"],
+            0
+        );
+    }
+    assert_eq!(
+        refinement["train"][0]["arms"][4]["totals"]["autonomous_resolutions"],
+        36
+    );
+    assert_eq!(
+        refinement["train"][1]["cost_vs_incumbent"]["pareto_regressions"],
+        3
+    );
+    assert_eq!(
+        refinement["train"][2]["cost_vs_incumbent"]["pareto_regressions"],
+        2
+    );
+    assert_eq!(
+        refinement["train"][3]["pooled_vs_incumbent"]["resolution_losses"],
+        1
+    );
+    let refined_receipt = valid(&["inspect-capsule"], Some(&refinement["pooled"]["capsule"]));
+    assert_eq!(refined_receipt["backend"], "recovery.second-correction");
+    assert_eq!(
+        refined_receipt["parent_sha256"],
+        history_receipt["capsule_sha256"]
+    );
+    assert_eq!(refined_receipt["active_in_core"], false);
+    assert!(!invoke(
+        &["run-fixture", "source", "challenge_train", "0"],
+        Some(two)
     )
     .status
     .success());

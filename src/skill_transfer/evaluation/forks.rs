@@ -67,8 +67,19 @@ fn revision(
 ) -> TransferResult<String> {
     revision_for_domain(Domain::Target, parent, case, base, spec)
 }
+#[cfg(test)]
 fn revision_for_domain(
     domain: Domain,
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+    spec: ForkSpec,
+) -> TransferResult<String> {
+    revision_for_domain_split(domain, Split::Train, parent, case, base, spec)
+}
+fn revision_for_domain_split(
+    domain: Domain,
+    split: Split,
     parent: &dyn Policy,
     case: u16,
     base: &EpisodeV1,
@@ -78,7 +89,7 @@ fn revision_for_domain(
         "reflexcore.transfer.fixture-fork-policy.v1",
         &(
             parent.revision(),
-            fixture_case_id(domain, Split::Train, case),
+            fixture_case_id(domain, split, case),
             base.digest()?,
             spec,
         ),
@@ -143,8 +154,20 @@ fn validate_base_for_domain(
     case: u16,
     base: &EpisodeV1,
 ) -> TransferResult<()> {
+    validate_base_for_domain_split(domain, Split::Train, parent, case, base)
+}
+fn validate_base_for_domain_split(
+    domain: Domain,
+    split: Split,
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+) -> TransferResult<()> {
+    if !matches!(split, Split::Train | Split::ChallengeTrain) {
+        return Err("held-out baseline cannot authorize acquisition".into());
+    }
     base.validate()?;
-    if !matches_fixture_case(base, domain, Split::Train, case, &parent.revision())
+    if !matches_fixture_case(base, domain, split, case, &parent.revision())
         || base.interventions != 0
         || !matches_policy(parent, base, 0)
     {
@@ -170,6 +193,20 @@ fn validate_branch_for_domain(
     expected: ForkSpec,
     branch: &BranchReceipt,
 ) -> TransferResult<()> {
+    validate_branch_for_domain_split(domain, Split::Train, parent, case, base, expected, branch)
+}
+fn validate_branch_for_domain_split(
+    domain: Domain,
+    split: Split,
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+    expected: ForkSpec,
+    branch: &BranchReceipt,
+) -> TransferResult<()> {
+    if !matches!(split, Split::Train | Split::ChallengeTrain) {
+        return Err("held-out branches cannot be acquired".into());
+    }
     let e = &branch.episode;
     e.validate()?;
     let at = base
@@ -188,9 +225,9 @@ fn validate_branch_for_domain(
         || !matches_fixture_case(
             e,
             domain,
-            Split::Train,
+            split,
             case,
-            &revision_for_domain(domain, parent, case, base, expected)?,
+            &revision_for_domain_split(domain, split, parent, case, base, expected)?,
         )
         || e.decisions[..expected.index] != base.decisions[..expected.index]
         || changed.observation != at.observation
@@ -220,6 +257,16 @@ fn run_fork_for_domain(
     base: &EpisodeV1,
     spec: ForkSpec,
 ) -> TransferResult<BranchReceipt> {
+    run_fork_for_domain_split(domain, Split::Train, parent, case, base, spec)
+}
+fn run_fork_for_domain_split(
+    domain: Domain,
+    split: Split,
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+    spec: ForkSpec,
+) -> TransferResult<BranchReceipt> {
     let expected = base
         .decisions
         .get(spec.index)
@@ -228,16 +275,17 @@ fn run_fork_for_domain(
         parent,
         spec,
         expected,
-        revision: revision_for_domain(domain, parent, case, base, spec)?,
+        revision: revision_for_domain_split(domain, split, parent, case, base, spec)?,
         prefix: &base.decisions[..spec.index],
     };
-    let owned = crate::skill_transfer::fixtures::issue_fork_receipt(domain, case, &policy)?;
-    owned.verify_train_case(domain, case, &policy.revision())?;
+    let owned =
+        crate::skill_transfer::fixtures::issue_research_fork_receipt(domain, split, case, &policy)?;
+    owned.verify_research_case(domain, split, case, &policy.revision())?;
     let branch = BranchReceipt {
         spec,
         episode: owned.episode().clone(),
     };
-    validate_branch_for_domain(domain, parent, case, base, spec, &branch)?;
+    validate_branch_for_domain_split(domain, split, parent, case, base, spec, &branch)?;
     Ok(branch)
 }
 

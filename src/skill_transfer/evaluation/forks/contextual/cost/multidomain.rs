@@ -150,6 +150,7 @@ pub(in crate::skill_transfer) struct Report {
     primary_history: super::history::Report,
     positive_permission: super::permission::Report,
     second_correction: super::second::Report,
+    challenge_transfer: super::second::challenge::Report,
 }
 pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> TransferResult<Report> {
     if p.rows.len() > MAX_ROWS
@@ -293,6 +294,8 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
         super::permission::study(parent, p, &calibration, history_prepared.capsule())?;
     let second_correction =
         super::second::study(parent, history_prepared.capsule(), &positive_permission)?;
+    let challenge_transfer =
+        super::second::challenge_study(parent, history_prepared.capsule(), &second_correction)?;
     let primary_history = super::history::study(history_prepared, parent, &p.capsule)?;
     Ok(Report {
         schema: "reflexcore.transfer.contextual-multidomain-cost.v1",
@@ -307,5 +310,6 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
         primary_history,
         positive_permission,
         second_correction,
+        challenge_transfer,
     })
 }

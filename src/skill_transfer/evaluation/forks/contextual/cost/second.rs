@@ -3,12 +3,15 @@
 use super::*;
 use crate::skill_transfer::policy::second_step as backend2;
 use crate::skill_transfer::policy::TablePolicy;
+pub(in crate::skill_transfer) mod challenge;
 const PROTOCOL:&str="v16 second correction: exact actual v14 first-only TRAIN receipts from v15 plus new J80..95 S/T112..127 excluding family5; full legal non-Stop sibling inventory strictly after genuine first deviation, at all sites, budget preflight; actual first prefix and frozen v14 continuation; exact current class/read budget with observed first action/response or erased control; per-config worst, sticky loss/censor/cost/sibling veto, >=2 strict configs, unique qualified alternative, one additional deviation; fresh frozen panels only after full TRAIN replay";
 const MAX_BRANCH_STARTS: usize = 2048;
 #[derive(Debug, Serialize)]
 struct Cohort {
     #[serde(skip)]
     domain: Domain,
+    #[serde(skip)]
+    split: Split,
     label: &'static str,
     cases: Vec<Case>,
     #[serde(skip)]
@@ -154,6 +157,7 @@ fn prepare(
     )?;
     Ok(Cohort {
         domain: d,
+        split: Split::Train,
         label: label(d),
         cases,
         table: tables,
@@ -178,8 +182,9 @@ fn acquire(cohorts: &mut [Cohort], first: &TablePolicy) -> TransferResult<usize>
     for cohort in cohorts.iter_mut() {
         for (c, plan) in cohort.cases.iter_mut().zip(&cohort.plans) {
             for &spec in plan {
-                c.branches.push(run_fork_for_domain(
+                c.branches.push(run_fork_for_domain_split(
                     cohort.domain,
+                    cohort.split,
                     first,
                     c.case,
                     &c.baseline,
@@ -207,8 +212,8 @@ fn intent_order(i: Intent) -> u8 {
         Intent::Stop => 3,
     }
 }
-fn infer(
-    cohorts: &[Cohort],
+fn infer<'a>(
+    cohorts: impl IntoIterator<Item = &'a Cohort>,
     first: &TablePolicy,
     mode: backend2::Mode,
 ) -> TransferResult<(Vec<Audit>, Vec<backend2::Row>)> {
@@ -332,6 +337,8 @@ fn expected<'a>(
 }
 #[derive(Serialize, Debug)]
 struct Trial {
+    #[serde(skip)]
+    candidate_receipts: Option<CorpusV1>,
     domain: &'static str,
     panel: Panel,
     vs_first: Paired,
@@ -394,6 +401,7 @@ fn compare(d: Domain, panel: Panel, first: &TablePolicy) -> TransferResult<Trial
     let a = &panel.arms;
     let last = a.len() - 1;
     Ok(Trial {
+        candidate_receipts: None,
         domain: label(d),
         vs_first: paired(&a[last], &a[1])?,
         vs_table: paired(&a[last], &a[0])?,
@@ -419,6 +427,7 @@ fn train(
     let ord = c.cases.iter().map(|c| c.case).collect::<Vec<_>>();
     let d = c.domain;
     let mut arms = vec![];
+    let mut candidate_receipts = None;
     for (i, p) in [table, first, erased, new].into_iter().enumerate() {
         let mut episodes = vec![];
         for (case, t) in c.cases.iter().zip(&c.table) {
@@ -440,15 +449,19 @@ fn train(
             }
             episodes.push(actual);
         }
+        let corpus = CorpusV1::new(episodes)?;
         arms.push(Arm::from_ordinals(
-            &CorpusV1::new(episodes)?,
+            &corpus,
             d,
             Split::Train,
             &p.revision(),
             &ord,
         )?);
+        if i == 3 {
+            candidate_receipts = Some(corpus);
+        }
     }
-    compare(
+    let mut trial = compare(
         d,
         Panel {
             manifest_sha256: canonical_digest("reflexcore.transfer.second-train.v1", &c.cases)?,
@@ -456,7 +469,9 @@ fn train(
             arms,
         },
         first,
-    )
+    )?;
+    trial.candidate_receipts = candidate_receipts;
+    Ok(trial)
 }
 fn fresh(
     d: Domain,
@@ -537,6 +552,13 @@ pub(in crate::skill_transfer) struct Report {
     train: Vec<Trial>,
     heldout: Vec<Trial>,
     same_family: Vec<Trial>,
+}
+pub(super) fn challenge_study(
+    table: &CapsuleV1,
+    first: &CapsuleV1,
+    previous: &Report,
+) -> TransferResult<challenge::Report> {
+    challenge::study(table, first, previous)
 }
 pub(super) fn study(
     table_capsule: &CapsuleV1,
