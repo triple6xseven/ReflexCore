@@ -44,4 +44,40 @@ try {
         throw 'Complete history must recover exact direction and counts'
     }
     'PASS: incomplete shallow history is unknown, visible ancestry is directional, complete history has exact counts.'
+
+    # Full history now exists. Fetch one path change at a time into the owned
+    # clone, then test the advisory tracking-ref classification without a
+    # network probe or checkout change. Queue remains its own component even
+    # though its source is also a pinned MCP compilation input.
+    $before=$latest
+    $checkout=Run-FixtureGit $clone @('rev-parse','HEAD')
+    $cases=@(
+        @{path='tools/ReflexCore-McpLab.cs';groups=@('developer_bridge')},
+        @{path='tools/ReflexCore-OracleObservationProtocol.cs';groups=@('developer_bridge')},
+        @{path='tools/ReflexCore-Mcp.cs';groups=@('developer_bridge')},
+        @{path='tools/ReflexCore-Mcp.ps1';groups=@('developer_bridge')},
+        @{path='tools/ReflexCore-Queue.cs';groups=@('queue')},
+        @{path='docs/attribution-fixture.md';groups=@('contracts')},
+        @{path='tools/ReflexCore-McpLabExtra.cs';groups=@()}
+    )
+    foreach($case in $cases){
+        $file=Join-Path $origin $case.path
+        [void][IO.Directory]::CreateDirectory((Split-Path $file -Parent))
+        [IO.File]::WriteAllText($file,'Synthetic one-file attribution fixture')
+        Run-FixtureGit $origin @('add','--',$case.path)
+        Run-FixtureGit $origin @('commit','-qm',('change '+$case.path))
+        $tip=Run-FixtureGit $origin @('rev-parse','HEAD')
+        Run-FixtureGit $clone @('fetch','-q','origin')
+        $impact=Get-DevRemote $clone 'main' $before $false
+        if($impact.status -cne 'behind' -or $impact.ahead -ne 0 -or $impact.behind -ne 1 -or
+           $impact.revision -cne $tip -or $impact.source -cne 'tracking_ref' -or $impact.fetched -or
+           @($impact.introduced).Count -ne 1 -or $impact.introduced[0] -cne $tip -or
+           !$impact.ContainsKey('affected_components') -or
+           ($impact.affected_components -join ',') -cne ($case.groups -join ',')){
+            throw "Incorrect advisory component attribution for $($case.path)"
+        }
+        if((Run-FixtureGit $clone @('rev-parse','HEAD')) -cne $checkout){throw 'Advisory classification changed the checkout'}
+        $before=$tip
+    }
+    'PASS: full-history advisory attribution includes both bridge compilation inputs and preserves queue, contract and unrelated boundaries.'
 } finally { if([IO.Directory]::Exists($base)){Remove-Item -LiteralPath $base -Recurse -Force} }
