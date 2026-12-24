@@ -1,0 +1,142 @@
+[
+  {
+    "id": "cf-001",
+    "scope": "universal",
+    "query": "Что отделяет предложение World State от исполнения копирования"
+  },
+  {
+    "id": "cf-002",
+    "scope": "universal",
+    "query": "Как привязать преобразование к снимку проверенного исходного файла"
+  },
+  {
+    "id": "cf-003",
+    "scope": "bridge",
+    "query": "Условия возврата железнодорожного билета после отправления"
+  },
+  {
+    "id": "cf-004",
+    "scope": "universal",
+    "query": "What is the measured overhead for file graph execution compared with its manual route"
+  },
+  {
+    "id": "cf-005",
+    "scope": "universal",
+    "query": "Как ограничен бюджет проверки маршрута без вызова модели"
+  },
+  {
+    "id": "cf-006",
+    "scope": "universal",
+    "query": "How to configure a bicycle derailleur cable tension"
+  },
+  {
+    "id": "cf-007",
+    "scope": "bridge",
+    "query": "Какая формула переводит лимит запросов в секунды генерации"
+  },
+  {
+    "id": "cf-008",
+    "scope": "universal",
+    "query": "Какой максимум размера файла допустим в цепочке преобразований"
+  },
+  {
+    "id": "cf-009",
+    "scope": "universal",
+    "query": "What USB capture adapter latency meets the Oracle timestamp freshness contract"
+  },
+  {
+    "id": "cf-010",
+    "scope": "universal",
+    "query": "Какой драйвер GPU нужен для резерва модели после разрыва"
+  },
+  {
+    "id": "cf-011",
+    "scope": "bridge",
+    "query": "What can make a quota sample appear newer than its actual receipt time"
+  },
+  {
+    "id": "cf-012",
+    "scope": "universal",
+    "query": "How many OCR languages can the native reader switch between at runtime"
+  },
+  {
+    "id": "cf-013",
+    "scope": "universal",
+    "query": "Does a disconnected inference request release its reserved computational slot"
+  },
+  {
+    "id": "cf-014",
+    "scope": "mcp",
+    "query": "Сколько соли нужно для приготовления овощного супа"
+  },
+  {
+    "id": "cf-015",
+    "scope": "universal",
+    "query": "Should a field suggestion survive a lost capture stream while the provider finishes"
+  },
+  {
+    "id": "cf-016",
+    "scope": "bridge",
+    "query": "Кто измеряет текущий возраст OCR надписи до вывода рамки"
+  },
+  {
+    "id": "cf-017",
+    "scope": "universal",
+    "query": "Why does the separate counter reader return to ordinary text on interruptions"
+  },
+  {
+    "id": "cf-018",
+    "scope": "universal",
+    "query": "Сколько потоков выполнения получает маршрутизатор для каждого плана"
+  },
+  {
+    "id": "cf-019",
+    "scope": "universal",
+    "query": "Какие ресурсы принадлежат конкретному сеансу захвата окна"
+  },
+  {
+    "id": "cf-020",
+    "scope": "universal",
+    "query": "How to preserve spatial text links when part of an OCR reading disappears"
+  },
+  {
+    "id": "cf-021",
+    "scope": "bridge",
+    "query": "Может ли тестовая сборка регистрировать свой запуск Windows"
+  },
+  {
+    "id": "cf-022",
+    "scope": "universal",
+    "query": "Почему перерисовка не отменяет проверку владельца кадра"
+  },
+  {
+    "id": "cf-023",
+    "scope": "universal",
+    "query": "Проверка правил сортировки путей исходников PowerShell при сборке"
+  },
+  {
+    "id": "cf-024",
+    "scope": "mcp",
+    "query": "How does a fixed queue approval map to a native Studio workspace"
+  },
+  {
+    "id": "cf-025",
+    "scope": "bridge",
+    "query": "How do I restore MCP registration owner from the Windows installer rollback snapshot"
+  },
+  {
+    "id": "cf-026",
+    "scope": "bridge",
+    "query": "Почему новый экран очереди не получает собственные права исполнения"
+  },
+  {
+    "id": "cf-027",
+    "scope": "universal",
+    "query": "What did native SmolLM2 export agreement show before the sealed final evaluation"
+  },
+  {
+    "id": "cf-028",
+    "scope": "universal",
+    "query": "What is the memory cost in MiB of each bitmap subscription in Oracle"
+  }
+]
