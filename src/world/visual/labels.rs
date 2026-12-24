@@ -380,25 +380,31 @@ pub(in super::super) fn run(counters_only: bool) -> Result<()> {
                             light,
                             value.clipped || value.rejected != 0,
                         );
-                        value.reconcile_us = elapsed_us(start.elapsed());
-                        if compare {
-                            value.field =
-                                Some(study.get_or_insert_with(field::Study::default).observe(
+                        if !delta.input_valid() {
+                            // Leave the empty reading in place. The gap path below
+                            // also clears temporal evidence before the next frame.
+                            status = "unavailable";
+                        } else {
+                            value.reconcile_us = elapsed_us(start.elapsed());
+                            if compare {
+                                let active = study.get_or_insert_with(field::Study::default);
+                                value.field = Some(active.observe(
                                     packet,
                                     &pixels,
                                     &value.labels,
                                     &delta,
                                     clock.now()?,
                                 ));
-                        }
-                        if current
-                            .current_at_readback(&source, packet, clock.now()?)
-                            .is_some()
-                        {
-                            status = "observed";
-                            value.spatial = Some(delta);
-                            support = Some((frame, tiles));
-                            reading = value;
+                            }
+                            if current
+                                .current_at_readback(&source, packet, clock.now()?)
+                                .is_some()
+                            {
+                                status = "observed";
+                                value.spatial = Some(delta);
+                                support = Some((frame, tiles));
+                                reading = value;
+                            }
                         }
                     }
                 }

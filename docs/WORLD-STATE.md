@@ -482,13 +482,12 @@ quarantines the history. No extra label or raster copy is kept. A correct
 subsequent reading starts fresh and must be corroborated again. This is
 local consistency protection, not a source signature or proof of scene truth.
 
-The owning reader must check `Delta::input_valid()` before running its
-temporal Study or publishing an observed receipt. On false it must leave the
-default empty reading with status unavailable (and reset the Study via its
-existing gap path). The existing trusted reader validates acquisition and OCR
-first; this additional integration remains for its owner, not a new wire
-status. Layout's own invalid-input and retention isolation is independent
-of that integration.
+The [Windows reader](../src/world/visual/labels.rs) checks
+`Delta::input_valid()` before updating its temporal Study or publishing an
+observed receipt. An invalid delta returns an empty `unavailable` reading,
+breaks continuity through the existing gap path and leaves no layout to
+reuse. Valid deltas still require a fresh frame at final readback. These
+checks use the existing wire statuses for labels, counters and routes.
 
 ### Selective reobservation of semantic fields (diagnostic)
 
