@@ -100,6 +100,7 @@ public sealed partial class StudioWindow
 
         readonly string root, queueFolder, preferences;
         readonly ObservableCollection<Row> rows = new();
+        MediaQueueJob[] renderedJobs;
         readonly TextBlock status = new() { Text = "Checking queue…", FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly TextBlock empty = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
@@ -637,15 +638,25 @@ public sealed partial class StudioWindow
                 latest.ToolTip = current == null ? null : $"{current.Name}\n{current.Transfer ?? current.Reason}";
                 noJobs = report.Automatic == "Off" ? "No downloads yet. Open Agent and choose Chrome window summary to review an image." : report.Automatic;
                 TrimThumbnails(jobs);
-                rows.Clear();
-                foreach (var item in byDownload) rows.Add(new Row(this, item));
+                bool reuse = MediaQueueSnapshot.CanReuse(operation, renderedJobs, byDownload);
+                if (!reuse)
+                {
+                    renderedJobs = null;
+                    rows.Clear();
+                    foreach (var item in byDownload) rows.Add(new Row(this, item));
+                    renderedJobs = byDownload;
+                }
                 ApplyFilter();
+                // Explicit Refresh may have cleared thumbnails before this read.
+                // Retained rows need a preview pass even without LoadingRow.
+                if (reuse) ScheduleThumbnails();
                 follow = report.Active || (action && report.Warning == null);
                 Watch();
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
                 if (closed || request != sequence) return;
+                renderedJobs = null;
                 ClearThumbnails();
                 rows.Clear();
                 latest.Text = "";
