@@ -23,17 +23,19 @@ pub(super) fn estimate(old: &[Label], now: &[Label], height: u32) -> Option<RowM
             || number_like(name)
             || now
                 .iter()
-                .filter(|other| clean(&other.text) == name)
+                .filter(|other| clean(&other.text).eq_ignore_ascii_case(name))
                 .count()
                 != 1
         {
             continue;
         }
-        let mut matches = old.iter().filter(|other| clean(&other.text) == name);
+        let mut matches = old
+            .iter()
+            .filter(|other| clean(&other.text).eq_ignore_ascii_case(name));
         let Some(before) = matches.next() else {
             continue;
         };
-        if matches.next().is_some() {
+        if matches.next().is_some() || clean(&before.text) != name {
             continue;
         }
         let dy = label.top as i32 - before.top as i32;

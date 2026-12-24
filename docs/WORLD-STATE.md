@@ -423,3 +423,29 @@ selected marker.
 The current native predicate cannot positively verify Waiting from
 Different, so that logical status is not qualified. Rendered-marker evidence
 remains independent, including deliberately obscured logical states.
+
+### Spatial correspondence and relation continuity
+
+For larger OCR lists (at least 32 labels on both sides, bounded at 64),
+reciprocal correspondence groups original exact spellings in bounded stack
+arrays before measuring box overlap. The original 75% integer IoU rule,
+uniqueness in both directions and current ordinal order remain unchanged.
+Small lists and densely overlapping repeated words use the original early
+ambiguity test; a group of indistinguishable duplicate boxes cannot provide
+a reciprocal match. No strings or match cache survive a reading.
+
+The existing reciprocal mapping also establishes a separate transient bitmask
+of repeated neighbor relations. A repeated number at the same box does not
+confirm a changed neighboring caption. An equally near competing predecessor
+is explicitly ambiguous inside the comparison rather than mistaken for a
+caption root; such a chain cannot yield a confirmed field. The old serialized
+`right_of` and `fields` shapes remain unchanged. A changed value still needs
+another independent reading; the correspondence is not an authoritative
+control identity or a learned action.
+
+Duplicate/backward sequence, nonpositive or non-increasing capture time,
+out-of-bound capture gap, or non-increasing observation time break the local
+continuity even if a future adapter bypasses the surrounding frame gate.
+Skipped sequence numbers are permitted when the measured time is still
+fresh. Row-motion hints require independent names; ASCII case variants of
+one label cannot count as two witnesses. They remain diagnostic only.

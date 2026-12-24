@@ -43,6 +43,10 @@ pub(super) struct Anchor {
     number_like: bool,
     // Optional one-based index, within this response only.
     right_of: Option<u8>,
+    // No predecessor and competing equally near predecessors are distinct
+    // internal observations, even though both omit the ordinal on the wire.
+    #[serde(skip)]
+    ambiguous_left: bool,
 }
 
 pub(in crate::flow::world) const MAX_FIELDS: usize = 6;
@@ -72,14 +76,50 @@ struct FieldGroup {
     unit: FieldUnit,
 }
 
-fn field_groups(labels: &[Label], current: &[Anchor], previous: &[Anchor]) -> Vec<FieldGroup> {
-    let edge_repeated = |a: Anchor| {
-        let identity = |item: &Anchor| (item.first, item.ordinal);
-        let Some(old) = previous.iter().find(|old| identity(old) == identity(&a)) else {
-            return false;
-        };
-        old.right_of.map(|n| identity(&previous[n as usize - 1]))
+fn same_left_relation(a: Anchor, old: Anchor, current: &[Anchor], previous: &[Anchor]) -> bool {
+    let identity = |item: &Anchor| (item.first, item.ordinal);
+    !old.ambiguous_left
+        && !a.ambiguous_left
+        && old.right_of.map(|n| identity(&previous[n as usize - 1]))
             == a.right_of.map(|n| identity(&current[n as usize - 1]))
+}
+
+// A repeated word and a repeated relation are different evidence. Reuse
+// the already established reciprocal mapping; don't scan history for each
+// candidate caption/value edge.
+fn repeated_relations(current: &[Anchor], previous: &[Anchor], old_indices: &[Option<u8>]) -> u64 {
+    current
+        .iter()
+        .zip(old_indices)
+        .enumerate()
+        .fold(0, |mask, (i, (a, j))| {
+            if i < 64
+                && j.is_some_and(|j| {
+                    same_left_relation(*a, previous[usize::from(j)], current, previous)
+                })
+            {
+                mask | (1u64 << i)
+            } else {
+                mask
+            }
+        })
+}
+
+fn field_groups(
+    labels: &[Label],
+    current: &[Anchor],
+    previous: &[Anchor],
+    relations: Option<u64>,
+) -> Vec<FieldGroup> {
+    let edge_repeated = |i: usize| {
+        if let Some(mask) = relations {
+            return mask & (1u64 << i) != 0;
+        }
+        let a = current[i];
+        previous
+            .iter()
+            .find(|old| (old.first, old.ordinal) == (a.first, a.ordinal))
+            .is_some_and(|old| same_left_relation(a, *old, current, previous))
     };
     // Current OCR is capped at 48 labels. Keep candidate words/names inline;
     // only materialize the small admitted list after ambiguity checks.
@@ -105,7 +145,7 @@ fn field_groups(labels: &[Label], current: &[Anchor], previous: &[Anchor]) -> Ve
         if !anchor.number_like {
             continue;
         }
-        let mut eligible = anchor.seen >= 2 && edge_repeated(*anchor);
+        let mut eligible = anchor.seen >= 2 && edge_repeated(i);
         let mut words = [0; 3];
         let mut word_count = 0;
         let mut next = anchor.right_of;
@@ -118,7 +158,7 @@ fn field_groups(labels: &[Label], current: &[Anchor], previous: &[Anchor]) -> Ve
                 word_count = 0;
                 break;
             }
-            eligible &= item.seen >= 2 && edge_repeated(item);
+            eligible &= item.seen >= 2 && edge_repeated(ordinal as usize - 1);
             words[word_count] = ordinal;
             word_count += 1;
             next = item.right_of;
@@ -306,7 +346,7 @@ impl Layout {
         let mut cue = None;
         let mut cue_word = None;
         for (i, label) in labels.iter().enumerate() {
-            let left = neighbor(labels, label);
+            let (left, ambiguous_left) = neighbor(labels, label);
             let word = clean(&label.text);
             let before = left.map(|k| clean(&labels[k].text)).unwrap_or_default();
             if cue.is_none() {
@@ -322,6 +362,7 @@ impl Layout {
                 cell: (3 * row + col) as u8,
                 number_like: number_like(&label.text),
                 right_of: left.map(|k| (k + 1) as u8),
+                ambiguous_left,
             });
         }
         let mut result = Delta {
@@ -352,7 +393,15 @@ impl Layout {
             || old.light != light
         {
             Boundary::Geometry
-        } else if packet.captured - last.captured > MAX_AGE_100NS {
+        } else if packet.sequence <= last.sequence
+            || packet.captured <= 0
+            || last.captured <= 0
+            || !packet
+                .captured
+                .checked_sub(last.captured)
+                .is_some_and(|age| (1..=MAX_AGE_100NS).contains(&age))
+            || frame.observed <= old.frame.observed
+        {
             Boundary::Gap
         } else if cue.is_some() || old.cue.is_some() {
             Boundary::Prompt
@@ -377,19 +426,22 @@ impl Layout {
             // never inherits the authority of an old, stationary target.
             result.row_motion = row_motion::estimate(&old.labels, labels, packet.size.height);
             let mut reused = 0;
-            for (i, label) in labels.iter().enumerate() {
-                if let Some(j) = unique_match(&old.labels, label) {
-                    if unique_match(labels, &old.labels[j]) == Some(i) {
-                        let prior = &old.anchors[j];
-                        result.anchors[i].first = prior.first;
-                        result.anchors[i].ordinal = prior.ordinal;
-                        result.anchors[i].seen = prior.seen.saturating_add(1);
-                        reused += 1;
-                    }
+            let mut old_indices = [None; 64];
+            reciprocal_matches(&old.labels, labels, |i, j| {
+                if let Some(slot) = old_indices.get_mut(i) {
+                    *slot = u8::try_from(j).ok();
                 }
-            }
+                let prior = &old.anchors[j];
+                result.anchors[i].first = prior.first;
+                result.anchors[i].ordinal = prior.ordinal;
+                result.anchors[i].seen = prior.seen.saturating_add(1);
+                reused += 1;
+            });
             result.unmatched = Some((old.labels.len() - reused) as u8);
-            result.fields = field_groups(labels, &result.anchors, &old.anchors);
+            let relations = (labels.len().max(old.labels.len()) <= old_indices.len()).then(|| {
+                repeated_relations(&result.anchors, &old.anchors, &old_indices[..labels.len()])
+            });
+            result.fields = field_groups(labels, &result.anchors, &old.anchors, relations);
         }
         (result, tiles)
     }
@@ -428,8 +480,9 @@ fn span(a: u32, b: u32, c: u32, d: u32) -> u32 {
     b.min(d).saturating_sub(a.max(c))
 }
 
-fn neighbor(all: &[Label], next: &Label) -> Option<usize> {
+fn neighbor(all: &[Label], next: &Label) -> (Option<usize>, bool) {
     let mut best = None;
+    let mut ambiguous = false;
     let mut gap = u32::MAX;
     for (i, w) in all.iter().enumerate() {
         let Some(distance) = next.left.checked_sub(w.right) else {
@@ -441,12 +494,23 @@ fn neighbor(all: &[Label], next: &Label) -> Option<usize> {
         }
         if distance < gap {
             best = Some(i);
+            ambiguous = false;
             gap = distance;
         } else if distance == gap {
             best = None;
+            ambiguous = true;
         }
     }
-    best
+    (best, ambiguous)
+}
+
+#[inline]
+fn overlap_matches(l: &Label, needle: &Label) -> bool {
+    let area = |l: &Label| (l.right - l.left) * (l.bottom - l.top);
+    let overlap = span(l.left, l.right, needle.left, needle.right)
+        * span(l.top, l.bottom, needle.top, needle.bottom);
+    // Same spelling is checked separately. Require at least 75% IoU.
+    4 * overlap >= 3 * (area(l) + area(needle) - overlap)
 }
 
 fn unique_match(all: &[Label], needle: &Label) -> Option<usize> {
@@ -462,6 +526,135 @@ fn unique_match(all: &[Label], needle: &Label) -> Option<usize> {
     });
     let (i, _) = matching.next()?;
     matching.next().is_none().then_some(i)
+}
+
+// Only exact, reciprocal one-to-one matches inherit a previous track.
+// Group by the original spelling, not a hash or a normalized word: this
+// avoids comparing unrelated boxes and keeps repeated words distinct when
+// the measured geometry independently identifies each occurrence.
+#[inline]
+fn reciprocal_legacy(old: &[Label], current: &[Label], inherit: &mut impl FnMut(usize, usize)) {
+    for (i, label) in current.iter().enumerate() {
+        if let Some(j) = unique_match(old, label) {
+            if unique_match(current, &old[j]) == Some(i) {
+                inherit(i, j);
+            }
+        }
+    }
+}
+
+fn reciprocal_matches(old: &[Label], current: &[Label], mut inherit: impl FnMut(usize, usize)) {
+    const CAP: usize = 64;
+    // The full paired panel showed the strongest sorting gains at large
+    // label counts; use the previous small-list path below that crossover.
+    let min = old.len().min(current.len());
+    if min < 32 || old.len().max(current.len()) > CAP {
+        reciprocal_legacy(old, current, &mut inherit);
+        return;
+    }
+    let dense = |labels: &[Label]| {
+        labels[0].text == labels[1].text
+            && overlap_matches(&labels[0], &labels[1])
+            && labels[0].text == labels[labels.len() / 2].text
+            && overlap_matches(&labels[0], &labels[labels.len() / 2])
+    };
+    let indistinguishable = |labels: &[Label]| {
+        let first = &labels[0];
+        labels[1..].iter().all(|other| {
+            first.text == other.text
+                && (first.left, first.top, first.right, first.bottom)
+                    == (other.left, other.top, other.right, other.bottom)
+        })
+    };
+    // Dense repeats already terminate quickly in the original reciprocal
+    // search. In the fully identical case no match can be unique at all.
+    if dense(old) && dense(current) {
+        if indistinguishable(old) || indistinguishable(current) {
+            return;
+        }
+        reciprocal_legacy(old, current, &mut inherit);
+        return;
+    }
+    let indices = |len: usize| {
+        let mut a = [0u8; CAP];
+        for (i, slot) in a[..len].iter_mut().enumerate() {
+            *slot = i as u8;
+        }
+        a
+    };
+    let mut before = indices(old.len());
+    let mut now = indices(current.len());
+    let before = &mut before[..old.len()];
+    let now = &mut now[..current.len()];
+    before.sort_unstable_by(|a, b| old[*a as usize].text.cmp(&old[*b as usize].text));
+    now.sort_unstable_by(|a, b| current[*a as usize].text.cmp(&current[*b as usize].text));
+    let range = |order: &[u8], labels: &[Label], start: usize| {
+        let name = &labels[order[start] as usize].text;
+        start
+            + order[start..]
+                .iter()
+                .take_while(|i| labels[**i as usize].text == *name)
+                .count()
+    };
+    let unique = |order: &[u8], labels: &[Label], needle: &Label| {
+        let mut found = order
+            .iter()
+            .copied()
+            .filter(|i| overlap_matches(&labels[*i as usize], needle));
+        let i = found.next()?;
+        found.next().is_none().then_some(i)
+    };
+    // Report in original OCR order, regardless of sorting or tie ordering.
+    let mut matches = [None; CAP];
+    let (mut a, mut b) = (0, 0);
+    while a < before.len() && b < now.len() {
+        let a_name = &old[before[a] as usize].text;
+        let b_name = &current[now[b] as usize].text;
+        match a_name.cmp(b_name) {
+            std::cmp::Ordering::Less => a = range(before, old, a),
+            std::cmp::Ordering::Greater => b = range(now, current, b),
+            std::cmp::Ordering::Equal => {
+                let a_end = range(before, old, a);
+                let b_end = range(now, current, b);
+                let older = &before[a..a_end];
+                let newer = &now[b..b_end];
+                if older.len() == 1 && newer.len() == 1 {
+                    let j = older[0] as usize;
+                    let i = newer[0] as usize;
+                    if overlap_matches(&old[j], &current[i]) {
+                        matches[i] = Some(j as u8);
+                    }
+                } else {
+                    let identical = |labels: &[Label], group: &[u8]| {
+                        let head = &labels[group[0] as usize];
+                        group.len() > 1
+                            && group[1..].iter().all(|i| {
+                                let other = &labels[*i as usize];
+                                (head.left, head.top, head.right, head.bottom)
+                                    == (other.left, other.top, other.right, other.bottom)
+                            })
+                    };
+                    if identical(old, older) || identical(current, newer) {
+                        (a, b) = (a_end, b_end);
+                        continue;
+                    }
+                    for &i in newer {
+                        if let Some(j) = unique(older, old, &current[i as usize]) {
+                            if unique(newer, current, &old[j as usize]) == Some(i) {
+                                matches[i as usize] = Some(j);
+                            }
+                        }
+                    }
+                }
+                (a, b) = (a_end, b_end);
+            }
+        }
+    }
+    for (i, j) in matches[..current.len()].iter().enumerate() {
+        if let Some(j) = j {
+            inherit(i, *j as usize);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -507,6 +700,232 @@ mod tests {
         let frame = observed(1);
         let (delta, tiles) = Layout::compare(None, frame, DARK, &labels, false, partial);
         Layout::retain(frame, delta, labels, false, tiles)
+    }
+
+    #[test]
+    fn reciprocal_name_buckets_match_the_original_for_dense_sparse_and_permuted_boxes() {
+        let baseline = |old: &[Label], now: &[Label]| {
+            now.iter()
+                .enumerate()
+                .filter_map(|(i, label)| {
+                    let j = unique_match(old, label)?;
+                    (unique_match(now, &old[j]) == Some(i)).then_some((i, j))
+                })
+                .collect::<Vec<_>>()
+        };
+        let check = |old: &[Label], now: &[Label]| {
+            let mut actual = Vec::new();
+            reciprocal_matches(old, now, |i, j| actual.push((i, j)));
+            assert_eq!(actual, baseline(old, now));
+        };
+        for n in [0, 1, 4, 8, 9, 16, 24, 32, 48, 64, 65] {
+            for m in [0, 1, 8, 9, 16, 32, 48, 64, 65] {
+                for mode in 0..5 {
+                    let labels = |len: usize, flip: bool| {
+                        (0..len)
+                            .map(|k| {
+                                let j = if flip { len - 1 - k } else { k };
+                                let name = match mode {
+                                    0 => format!("Word{j}"),
+                                    1 => "Same".into(),
+                                    2 => "Same".into(),
+                                    3 => format!("Word{}", j % 5),
+                                    _ => format!("{}{}", if flip { "New" } else { "Old" }, j),
+                                };
+                                let x = if mode == 1 { 0 } else { (j % 8) as u32 * 40 };
+                                let y = if mode == 1 { 0 } else { (j / 8) as u32 * 20 };
+                                let shift = if mode == 3 && flip {
+                                    (j % 3) as u32 * 4
+                                } else {
+                                    0
+                                };
+                                word(x + shift, y, &name)
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    check(&labels(n, false), &labels(m, true));
+                }
+            }
+        }
+        // Reciprocal ambiguity: one candidate can be unique in one direction
+        // while the same old box matches two current boxes.
+        let make = |x: u32| Label {
+            left: x,
+            top: 0,
+            right: x + 40,
+            bottom: 10,
+            text: "Same".into(),
+        };
+        let mut old = vec![make(0), make(10)];
+        let mut now = vec![make(0), make(5)];
+        for i in 0..32 {
+            old.push(word(100 + i * 30, 40, &format!("Other{i}")));
+            now.push(word(100 + i * 30, 40, &format!("Other{i}")));
+        }
+        check(&old, &now);
+        check(&now, &old);
+        now.reverse();
+        check(&old, &now);
+
+        let mut seed = 0x7d39_29c1u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed >> 8
+        };
+        for _ in 0..1024 {
+            let n = 17 + (random() % 32) as usize;
+            let make = |random: &mut dyn FnMut() -> u32| {
+                (0..n)
+                    .map(|_| {
+                        let x = random() % 100;
+                        let y = random() % 70;
+                        let w = 7 + random() % 24;
+                        let h = 5 + random() % 18;
+                        Label {
+                            left: x,
+                            top: y,
+                            right: x + w,
+                            bottom: y + h,
+                            text: ["Score", "score", "Time", "Left", "Ready", "Å", "71%"]
+                                [(random() % 7) as usize]
+                                .into(),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            check(&make(&mut random), &make(&mut random));
+        }
+        let edge = |shift| Label {
+            left: shift,
+            top: 0,
+            right: shift + 7,
+            bottom: 10,
+            text: "Boundary".into(),
+        };
+        assert!(overlap_matches(&edge(0), &edge(1)));
+        assert!(!overlap_matches(&edge(0), &edge(2)));
+    }
+
+    #[test]
+    fn replayed_or_backward_frames_never_confirm_an_anchor() {
+        let make = || vec![word(5, 3, "Done"), word(37, 3, "71%")];
+        let before = start(make(), false);
+        let mut duplicate = observed(1);
+        let mut backwards = observed(2);
+        backwards.frame.sequence = 0;
+        let mut reversed_time = observed(2);
+        reversed_time.frame.captured = before.frame.frame.captured - 1;
+        duplicate.frame.sequence = 2;
+        for frame in [observed(1), duplicate, backwards, reversed_time] {
+            let delta = Layout::compare(Some(&before), frame, DARK, &make(), false, false).0;
+            assert_eq!(delta.boundary, Boundary::Gap);
+            assert!(delta.fields.is_empty());
+            assert!(delta.anchors.iter().all(|a| a.seen == 1));
+        }
+        // A stopped or coalesced reader may skip a sequence number as long
+        // as the actual observation remains newer and within the age bound.
+        let mut skipped = observed(2);
+        skipped.frame.sequence = 3;
+        let delta = Layout::compare(Some(&before), skipped, DARK, &make(), false, false).0;
+        assert_eq!(delta.boundary, Boundary::Compared);
+        assert_eq!(delta.fields.len(), 1);
+    }
+
+    #[test]
+    fn tied_predecessor_cannot_turn_a_partial_caption_into_a_confirmed_field() {
+        let make = || {
+            vec![
+                word(4, 4, "Time"),
+                word(4, 16, "Tries"),
+                word(34, 10, "left"),
+                word(64, 10, "8"),
+            ]
+        };
+        let before = start(make(), false);
+        let current = make();
+        let delta = Layout::compare(Some(&before), observed(2), DARK, &current, false, false).0;
+        assert_eq!(delta.anchors[2].right_of, None);
+        assert!(delta.anchors[2].ambiguous_left);
+        assert!(delta.fields.is_empty());
+        // Remove the competing prefix; the previous ambiguous root does not
+        // corroborate the changed chain on its first unambiguous reading.
+        let mut clean = make();
+        clean.remove(1);
+        let delta = Layout::compare(Some(&before), observed(2), DARK, &clean, false, false).0;
+        assert!(delta.fields.is_empty());
+        let next = start(clean, false);
+        let current = vec![word(4, 4, "Time"), word(34, 10, "left"), word(64, 10, "8")];
+        let delta = Layout::compare(Some(&next), observed(2), DARK, &current, false, false).0;
+        assert_eq!(delta.fields.len(), 1);
+    }
+
+    #[test]
+    fn cached_relation_mask_equals_the_previous_anchor_lookup() {
+        let make = || {
+            vec![
+                word(4, 3, "Score"),
+                word(34, 3, "7"),
+                word(4, 35, "Done"),
+                word(34, 35, "71%"),
+            ]
+        };
+        let before = start(make(), false);
+        for case in 0..8 {
+            let mut labels = make();
+            if case & 1 != 0 {
+                labels[1].text = "8".into();
+            }
+            if case & 2 != 0 {
+                labels[0].text = "Lives".into();
+            }
+            if case & 4 != 0 {
+                labels.reverse();
+            }
+            let delta = Layout::compare(Some(&before), observed(2), DARK, &labels, false, false).0;
+            let mut indices = [None; 64];
+            reciprocal_matches(&before.labels, &labels, |i, j| indices[i] = Some(j as u8));
+            let mask =
+                repeated_relations(&delta.anchors, &before.anchors, &indices[..labels.len()]);
+            let plain = field_groups(&labels, &delta.anchors, &before.anchors, None);
+            let cached = field_groups(&labels, &delta.anchors, &before.anchors, Some(mask));
+            let items = |fields: Vec<FieldGroup>| {
+                fields
+                    .into_iter()
+                    .map(|g| (g.words, g.value, g.unit))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(items(plain), items(cached));
+        }
+    }
+
+    #[test]
+    fn unchanged_value_box_does_not_confirm_a_new_caption_relationship() {
+        let before = start(vec![word(4, 3, "Score"), word(34, 3, "7")], false);
+        let current = vec![word(4, 3, "Lives"), word(34, 3, "7")];
+        let delta = Layout::compare(Some(&before), observed(2), DARK, &current, false, false).0;
+        assert_eq!(delta.anchors[1].seen, 2);
+        assert!(delta.fields.is_empty());
+        // Once the new caption and relation are both independently
+        // repeated, the field is valid again.
+        let (delta, tiles) =
+            Layout::compare(Some(&before), observed(2), DARK, &current, false, false);
+        let retained = Layout::retain(observed(2), delta, current, false, tiles);
+        let current = vec![word(4, 3, "Lives"), word(34, 3, "7")];
+        let delta = Layout::compare(Some(&retained), observed(3), DARK, &current, false, false).0;
+        assert_eq!(delta.fields.len(), 1);
+    }
+
+    #[test]
+    fn case_variants_of_one_button_cannot_establish_row_motion() {
+        let make = |shift: u32| vec![word(8, 24 + shift, "Start"), word(8, 52 + shift, "START")];
+        assert!(row_motion::estimate(&make(0), &make(14), 96).is_none());
+        let distinct = |shift: u32| vec![word(8, 24 + shift, "Lake"), word(8, 52 + shift, "Peak")];
+        assert_eq!(
+            row_motion::estimate(&distinct(0), &distinct(14), 96)
+                .unwrap()
+                .dy,
+            14
+        );
     }
 
     #[test]
