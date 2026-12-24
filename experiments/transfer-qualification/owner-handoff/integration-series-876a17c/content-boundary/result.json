@@ -1,0 +1,62 @@
+{
+  "actual_eligible_ids": [
+    1000,
+    2000,
+    3000,
+    4000,
+    5000,
+    6000,
+    7000,
+    8000,
+    9000,
+    10000,
+    11000,
+    12000,
+    13000,
+    14000,
+    15000,
+    16000,
+    17000
+  ],
+  "cases": [
+    {
+      "independent_read_confirmed": true,
+      "matches": [],
+      "matching_entry_id": 17000,
+      "only_matching_eligible_ordinal": 17,
+      "physical_witness_counts_both": [
+        34,
+        98,
+        32,
+        32,
+        96,
+        96,
+        672
+      ],
+      "sampled": 16,
+      "truncated": true,
+      "verified": 16
+    },
+    {
+      "independent_read_confirmed": true,
+      "matches": [
+        16000
+      ],
+      "matching_entry_id": 16000,
+      "only_matching_eligible_ordinal": 16,
+      "physical_witness_counts_both": [
+        34,
+        98,
+        32,
+        32,
+        96,
+        96,
+        680
+      ],
+      "sampled": 16,
+      "truncated": true,
+      "verified": 16
+    }
+  ],
+  "source": "previous exact source fixture; POSIX handle witness; no Windows claim"
+}
