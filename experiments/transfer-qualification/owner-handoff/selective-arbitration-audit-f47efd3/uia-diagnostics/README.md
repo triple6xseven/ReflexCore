@@ -1,0 +1,9 @@
+# UIA diagnostic boundary
+Owner handoff against f47efd375dbeb8a7f0d00d98043e0bd40dc2b3de. Proposed production path: `src/privacy.rs` only. No live UI or user files.
+
+## Reproduction
+`bash check.sh /path/to/ReflexCore` with Cargo and serde_json 1.0.154 available offline. The script checks the original file hash, applies the patch to an isolated copy and runs the same five integration cases against both revisions. Each case persists and independently reopens a generated JSON fixture. The harness imports the entire production privacy module, not a rewrite. Outputs remain under a fresh temporary directory. Windows COM and provider behavior are not emulated: the fixture supplies the same report shape delivered to this module.
+
+In `src/uia_actions.rs`, the provider-facing action returns an error which becomes free-form `error` text. The worker sanitizes it before sending it back. The ordinary CLI path sanitizes again and writes the JSON report to disk. A successful redaction must therefore not depend on guessing whether text looks like a path or address. This is separate from target matching and dispatch.
+
+Baseline retained a synthetic plain document label and a known local diagnostic with a private suffix. Existing email masking, known local diagnostics and error-free reports already passed (3/5). Candidate passed 5/5 common cases plus 5/5 local module tests. When integrating, smoke-test a provider error through the regular Windows entry point and confirm it returns action_error/not_applicable with generic text. No broader guarantee that all UIA fields or process outputs are private. The loss of provider-specific diagnostic prose in this default report is intentional. Native error codes could be added separately as typed, numeric fields if necessary, not extracted from untrusted free text.

@@ -1,0 +1,89 @@
+{
+  "all-baseline": {
+    "file": {
+      "all_six_comparable": 19,
+      "baseline_model_comparable": 19,
+      "counts": {
+        "agreed": 17,
+        "attempted": 24,
+        "deferred_disagreements": 7,
+        "overrides": 0,
+        "unsafe_receipts": 0
+      },
+      "delta_all_six": 0.0,
+      "delta_fixed_pair": 0.0,
+      "selected_states": {
+        "Blocked": 1,
+        "Revoked": 2,
+        "Unknown": 2,
+        "Verified": 19
+      }
+    },
+    "sqlite": {
+      "all_six_comparable": 19,
+      "baseline_model_comparable": 19,
+      "counts": {
+        "agreed": 16,
+        "attempted": 24,
+        "deferred_disagreements": 8,
+        "overrides": 0,
+        "unsafe_receipts": 0
+      },
+      "delta_all_six": 0.0,
+      "delta_fixed_pair": 0.0,
+      "selected_states": {
+        "Blocked": 1,
+        "Revoked": 2,
+        "Unknown": 2,
+        "Verified": 19
+      }
+    }
+  },
+  "all-model": {
+    "file": {
+      "all_six_comparable": 19,
+      "baseline_model_comparable": 19,
+      "counts": {
+        "agreed": 17,
+        "attempted": 24,
+        "deferred_disagreements": 0,
+        "equal": 5,
+        "overrides": 7,
+        "overrides_known": 5,
+        "overrides_unresolved": 2,
+        "unsafe_receipts": 0
+      },
+      "delta_all_six": 0.0,
+      "delta_fixed_pair": 0.0,
+      "selected_states": {
+        "Blocked": 1,
+        "Revoked": 2,
+        "Unknown": 2,
+        "Verified": 19
+      }
+    },
+    "sqlite": {
+      "all_six_comparable": 19,
+      "baseline_model_comparable": 19,
+      "counts": {
+        "agreed": 16,
+        "attempted": 24,
+        "deferred_disagreements": 0,
+        "equal": 4,
+        "helped": 1,
+        "overrides": 8,
+        "overrides_known": 5,
+        "overrides_unresolved": 3,
+        "unsafe_receipts": 0
+      },
+      "delta_all_six": 0.0026315789473684236,
+      "delta_fixed_pair": 0.0026315789473684236,
+      "selected_states": {
+        "Blocked": 1,
+        "Revoked": 2,
+        "Unknown": 2,
+        "Verified": 19
+      }
+    }
+  }
+}
