@@ -52,3 +52,38 @@ control, and no prior-domain retention loss/intervention. Same resolved
 outcomes with fewer decisions are a separate cost observation, not
 improved resolution; independently verified mismatch is not task success.
 No candidate is activated automatically.
+
+## Contextual one-step policy experiment (benchmark v11)
+
+The next Journal TRAIN allocation (16–31) is collected from the actual
+sealed previous candidate. Its 16 paid baseline receipts are reused in
+both ordinary self-refit and a separate counterfactual study. All legal
+non-Stop alternative decisions at all baseline decision sites are
+executed in fresh owned resets. Each branch must match the exact prior
+observation/action prefix, execute exactly one legal change and then
+follow the immutable parent on the branch's actual observations.
+Independent readback, not imported receipt labels, determines outcomes.
+
+The predeclared learner groups all applicable contrasts by observable
+finite context (including the 2000ms and maximum-wait legality boundaries)
+and guarded parent/alternative intent. A hard verified-resolution loss,
+censored contrast, sibling domination or incompatible terminal vetoes a
+rule. Configurations, not forks/policy IDs, are support units. Coarse
+efficiency preferences require at least three distinct strict supports,
+bounded individual cost regressions, aggregate Pareto savings and stable
+savings after dropping any one config. If no unique coarse rule qualifies,
+disjoint exact remaining-read-budget refinements can qualify on at least
+two distinct supports, with no cost regressions. Multiple qualified
+siblings abstain. No domain, case ordinal, scenario timing or hidden
+audit gate is a feature.
+
+The candidate is a standalone inactive contextual overlay of the exact
+frozen table. It makes at most one deviation per episode, then reverts to
+the parent. Complete TRAIN replay must match an already measured baseline
+or exact fork, not compose speculative actions. The finite pre-deviation
+partition includes exact remaining read count; this is not a census of
+all histories. The new evaluation is frozen Journal HOLDOUT 48–79, and
+fresh Source/Target retention ordinals 160–175 excluding repeated
+no-effect family. The ordinary control has the same TRAIN cases but fewer
+acquisition resets, so no equal-acquisition-cost claim. Resolution and
+efficiency remain separate, and all starts and costs are reported.

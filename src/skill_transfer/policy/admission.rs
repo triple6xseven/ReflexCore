@@ -76,6 +76,12 @@ impl Batch {
     pub(in crate::skill_transfer) fn raw(&self) -> &CorpusV1 {
         &self.raw
     }
+    pub(in crate::skill_transfer) fn manifest_sha256(&self) -> &str {
+        &self.manifest_sha256
+    }
+    pub(in crate::skill_transfer) fn fit_corpus_sha256(&self) -> Option<&str> {
+        self.audit.fit_corpus_sha256.as_deref()
+    }
 }
 
 fn check_plan(ordinals: &[u16]) -> TransferResult<()> {

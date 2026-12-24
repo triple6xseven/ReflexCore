@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v10");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v11");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -502,6 +502,39 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
             .status
             .success(),
         "legacy CLI remains source/target only"
+    );
+    let cf = &j["contextual"];
+    assert_eq!(cf["baseline_starts"], 16);
+    assert_eq!(cf["branch_starts"], 120);
+    assert_eq!(cf["acquisition_starts"], 136);
+    assert_eq!(cf["train_replay_starts"], 16);
+    assert_eq!(cf["heldout_starts"], 128);
+    assert_eq!(cf["retention_starts"], 56);
+    assert_eq!(cf["rows"].as_array().unwrap().len(), 16);
+    assert_eq!(cf["pre_deviation_behavior"]["partition_classes"], 5544);
+    assert_eq!(cf["pre_deviation_behavior"]["changed_classes"], 16);
+    assert_eq!(
+        cf["pre_deviation_behavior"]["changed_unsupported_classes"],
+        0
+    );
+    assert_eq!(cf["contextual_vs_parent"]["resolution_wins"], 3);
+    assert_eq!(cf["contextual_vs_parent"]["resolution_losses"], 0);
+    assert_eq!(cf["contextual_vs_ordinary"]["resolution_wins"], 3);
+    assert_eq!(cf["contextual_vs_ordinary"]["resolution_losses"], 0);
+    assert_eq!(cf["source_retained"]["resolution_losses"], 0);
+    assert_eq!(cf["target_retained"]["resolution_losses"], 0);
+    assert_eq!(cf["verdict"], "fixture_transfer_signal");
+    assert_eq!(cf["efficiency_signal"], false);
+    assert_eq!(cf["active_in_core"], false);
+    let contextual_receipt = valid(&["inspect-capsule"], Some(&cf["contextual_capsule"]));
+    assert_eq!(contextual_receipt["backend"], "recovery.context-preference");
+    assert_eq!(
+        contextual_receipt["parent_sha256"],
+        j["adapted"]["capsule_sha256"]
+    );
+    assert_eq!(
+        cf["ordinary_control_sha256"],
+        j["contextual_ordinary_control"]["capsule_sha256"]
     );
 }
 

@@ -703,6 +703,17 @@ pub(super) fn issue_candidate_receipt(
     run_owned_episode(domain, Split::Train, case, policy)
 }
 
+/// Internal owned counterfactual research issuer. The resulting immutable
+/// receipt is not an admitted imitation corpus; the fork producer validates
+/// its exact policy/branch provenance and actual terminal witness.
+pub(super) fn issue_fork_receipt(
+    domain: Domain,
+    case: u16,
+    policy: &dyn Policy,
+) -> TransferResult<OwnedReceipt> {
+    run_owned_episode(domain, Split::Train, case, policy)
+}
+
 /// One isolated episode, no access to an existing task or artifact. Repeated
 /// evaluations of the identical case/policy use the same opaque episode ID;
 /// the physical target root is newly allocated every time and never exported.

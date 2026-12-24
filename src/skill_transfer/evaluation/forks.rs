@@ -2,6 +2,7 @@
 //! Compare complete trajectories under one changed intent and the same frozen
 //! continuation. This is not a per-action reward, a live policy, or a Game X
 //! adapter. The ordinary trainer still imitates full selected verified episodes.
+pub(in crate::skill_transfer) mod contextual;
 pub(super) mod preference;
 pub(super) mod probes;
 
@@ -26,6 +27,9 @@ struct ForkSpec {
 }
 
 fn plan(base: &EpisodeV1) -> Vec<ForkSpec> {
+    plan_sites(base, SITES_PER_CASE)
+}
+fn plan_sites(base: &EpisodeV1, site_limit: usize) -> Vec<ForkSpec> {
     let mut result = Vec::new();
     let mut sites = 0;
     for (index, d) in base.decisions.iter().enumerate() {
@@ -47,14 +51,24 @@ fn plan(base: &EpisodeV1) -> Vec<ForkSpec> {
                 .map(|alternative| ForkSpec { index, alternative }),
         );
         sites += 1;
-        if sites == SITES_PER_CASE {
+        if sites == site_limit {
             break;
         }
     }
     result
 }
 
+#[cfg(test)]
 fn revision(
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+    spec: ForkSpec,
+) -> TransferResult<String> {
+    revision_for_domain(Domain::Target, parent, case, base, spec)
+}
+fn revision_for_domain(
+    domain: Domain,
     parent: &dyn Policy,
     case: u16,
     base: &EpisodeV1,
@@ -64,7 +78,7 @@ fn revision(
         "reflexcore.transfer.fixture-fork-policy.v1",
         &(
             parent.revision(),
-            fixture_case_id(Domain::Target, Split::Train, case),
+            fixture_case_id(domain, Split::Train, case),
             base.digest()?,
             spec,
         ),
@@ -121,8 +135,16 @@ fn matches_policy(parent: &dyn Policy, e: &EpisodeV1, start: usize) -> bool {
 }
 
 fn validate_base(parent: &dyn Policy, case: u16, base: &EpisodeV1) -> TransferResult<()> {
+    validate_base_for_domain(Domain::Target, parent, case, base)
+}
+fn validate_base_for_domain(
+    domain: Domain,
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+) -> TransferResult<()> {
     base.validate()?;
-    if !matches_fixture_case(base, Domain::Target, Split::Train, case, &parent.revision())
+    if !matches_fixture_case(base, domain, Split::Train, case, &parent.revision())
         || base.interventions != 0
         || !matches_policy(parent, base, 0)
     {
@@ -132,6 +154,16 @@ fn validate_base(parent: &dyn Policy, case: u16, base: &EpisodeV1) -> TransferRe
 }
 
 fn validate_branch(
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+    expected: ForkSpec,
+    branch: &BranchReceipt,
+) -> TransferResult<()> {
+    validate_branch_for_domain(Domain::Target, parent, case, base, expected, branch)
+}
+fn validate_branch_for_domain(
+    domain: Domain,
     parent: &dyn Policy,
     case: u16,
     base: &EpisodeV1,
@@ -155,10 +187,10 @@ fn validate_branch(
         || !at.observation.permits(expected.alternative)
         || !matches_fixture_case(
             e,
-            Domain::Target,
+            domain,
             Split::Train,
             case,
-            &revision(parent, case, base, expected)?,
+            &revision_for_domain(domain, parent, case, base, expected)?,
         )
         || e.decisions[..expected.index] != base.decisions[..expected.index]
         || changed.observation != at.observation
@@ -179,6 +211,15 @@ fn run_fork(
     base: &EpisodeV1,
     spec: ForkSpec,
 ) -> TransferResult<BranchReceipt> {
+    run_fork_for_domain(Domain::Target, parent, case, base, spec)
+}
+fn run_fork_for_domain(
+    domain: Domain,
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+    spec: ForkSpec,
+) -> TransferResult<BranchReceipt> {
     let expected = base
         .decisions
         .get(spec.index)
@@ -187,12 +228,16 @@ fn run_fork(
         parent,
         spec,
         expected,
-        revision: revision(parent, case, base, spec)?,
+        revision: revision_for_domain(domain, parent, case, base, spec)?,
         prefix: &base.decisions[..spec.index],
     };
-    let episode = run_episode(Domain::Target, Split::Train, case, &policy)?;
-    let branch = BranchReceipt { spec, episode };
-    validate_branch(parent, case, base, spec, &branch)?;
+    let owned = crate::skill_transfer::fixtures::issue_fork_receipt(domain, case, &policy)?;
+    owned.verify_train_case(domain, case, &policy.revision())?;
+    let branch = BranchReceipt {
+        spec,
+        episode: owned.episode().clone(),
+    };
+    validate_branch_for_domain(domain, parent, case, base, spec, &branch)?;
     Ok(branch)
 }
 

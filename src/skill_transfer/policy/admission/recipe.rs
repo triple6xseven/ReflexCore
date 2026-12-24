@@ -350,6 +350,28 @@ impl Requalified {
     pub(super) fn export_snapshot(&self) -> Export {
         self.export.clone()
     }
+    // Actual candidate-collected TRAIN batch, reused as the frozen baseline
+    // of an additional research fork study; ordinary refit is a separate
+    // controlled continuation on exactly these paid cases.
+    pub(super) fn collect_research_baseline(
+        &self,
+        domain: Domain,
+        ordinals: &[u16],
+        limit: usize,
+    ) -> TransferResult<Batch> {
+        if ordinals.len() > limit || self.export.recipe.stages.len() >= MAX_STAGES {
+            return Err("research baseline budget exceeded".into());
+        }
+        collect_candidate(&self.candidate, domain, ordinals)
+    }
+    pub(super) fn fit_research_baseline(self, batch: Batch) -> TransferResult<Continuation> {
+        if !matches!(batch.audit.collector, Collector::Admitted { .. })
+            || self.export.recipe.stages.len() >= MAX_STAGES
+        {
+            return Err("invalid research baseline admission".into());
+        }
+        self.continue_batch(batch)
+    }
     fn continue_batch(self, batch: Batch) -> TransferResult<Continuation> {
         let candidate = fit_batch(Some(&self.candidate), &batch)?;
         let behavior = compare_behavior(

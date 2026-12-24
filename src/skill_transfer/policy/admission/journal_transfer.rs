@@ -18,6 +18,9 @@ pub(in crate::skill_transfer) struct Report {
     extended_recipe: recipe::Export,
     behavior: BehaviorComparison,
     evaluation: crate::skill_transfer::evaluation::journal::Report,
+    contextual: crate::skill_transfer::evaluation::forks::contextual::Report,
+    contextual_ordinary_control: CandidateAudit,
+    contextual_ordinary_recipe: recipe::Export,
 }
 pub(super) fn study(parent: Requalified) -> TransferResult<Report> {
     // Every arm is fitted before opening the fresh journal or retention
@@ -53,10 +56,33 @@ pub(super) fn study(parent: Requalified) -> TransferResult<Report> {
         &actual_train_configs,
         &actual_fit_sha,
     )?;
+    let extended_recipe = continuation.state.export_snapshot();
+    let frozen = continuation.state.capsule().clone();
+    let baseline = continuation.state.collect_research_baseline(
+        Domain::Journal,
+        &(16..32).collect::<Vec<_>>(),
+        16,
+    )?;
+    let prepared =
+        crate::skill_transfer::evaluation::forks::contextual::prepare(&frozen, &baseline)?;
+    let baseline_manifest = baseline.manifest_sha256().to_owned();
+    let ordinary = continuation.state.fit_research_baseline(baseline)?;
+    if ordinary.candidate_audit.batch_manifest_sha256 != baseline_manifest {
+        return Err(
+            "ordinary contextual control did not consume the exact sealed baseline batch".into(),
+        );
+    }
+    let contextual = crate::skill_transfer::evaluation::forks::contextual::study(
+        prepared,
+        &frozen,
+        ordinary.state.capsule(),
+    )?;
+    let contextual_ordinary_control = ordinary.candidate_audit;
+    let contextual_ordinary_recipe = ordinary.state.export_snapshot();
     Ok(Report{schema:"reflexcore.transfer.owned-journal-transfer.v1",
         scope:"actual scope-bound append-only transaction journal with separate independent read handle; scenario clock/transport obstructions synthetic; no production database, game, or activation",
         active_in_core:false,auto_approved:false,additional_train_starts:continuation.audit.charged_starts,
         frozen_parent_sha256:parent_capsule.digest()?,teacher_manifest_sha256,teacher_audit:continuation.audit,
-        scratch:scratch_audit,adapted:continuation.candidate_audit,extended_recipe:continuation.state.export_snapshot(),
-        behavior:continuation.behavior,evaluation})
+        scratch:scratch_audit,adapted:continuation.candidate_audit,extended_recipe,
+        behavior:continuation.behavior,evaluation,contextual,contextual_ordinary_control,contextual_ordinary_recipe})
 }

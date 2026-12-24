@@ -1,7 +1,7 @@
 //! Fixed-budget, paired evaluation of the synthetic pending-effect research
 //! skill. No live controller, automatic admission, or active model update.
 mod acquisition;
-mod forks;
+pub(super) mod forks;
 pub(super) mod journal;
 
 use super::{
@@ -631,7 +631,7 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &target,
     )?;
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v10",
+        schema: "reflexcore.transfer.benchmark.v11",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
@@ -814,7 +814,7 @@ mod tests {
             report.target.frozen_teacher_corpus.unique_configurations,
             43
         );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v10");
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v11");
         assert_eq!(
             report.source_train.corpus_sha256,
             "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"
