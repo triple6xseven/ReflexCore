@@ -1,0 +1,238 @@
+{
+  "control": {
+    "after": {
+      "chunked": {
+        "elapsed_ms": 6.1473,
+        "failed": true,
+        "message": "Exception calling \"GetResult\" with \"0\" argument(s): \"Cannot write more bytes to the buffer than the configured maximum buffer size: 524288.\""
+      },
+      "delay": {
+        "elapsed_ms": 5004.3904,
+        "failed": true,
+        "message": "Exception calling \"GetResult\" with \"0\" argument(s): \"The request was canceled due to the configured HttpClient.Timeout of 5 seconds elapsing.\""
+      },
+      "oversize": {
+        "elapsed_ms": 6.0552,
+        "failed": true,
+        "message": "Exception calling \"GetResult\" with \"0\" argument(s): \"Cannot write more bytes to the buffer than the configured maximum buffer size: 524288.\""
+      },
+      "redirect": {
+        "elapsed_ms": 15.7442,
+        "failed": true,
+        "message": "Ollama HTTP 302"
+      },
+      "slowbody": {
+        "elapsed_ms": 5008.0524,
+        "failed": true,
+        "message": "Exception calling \"GetResult\" with \"0\" argument(s): \"The request was canceled due to the configured HttpClient.Timeout of 5 seconds elapsing.\""
+      }
+    },
+    "after_connection_count": 12,
+    "before": {
+      "chunked": {
+        "elapsed_ms": 3.5378,
+        "failed": true,
+        "message": "Exception calling \"GetResult\" with \"0\" argument(s): \"Cannot write more bytes to the buffer than the configured maximum buffer size: 524288.\""
+      },
+      "delay": {
+        "elapsed_ms": 5005.3895,
+        "failed": true,
+        "message": "Exception calling \"GetResult\" with \"0\" argument(s): \"The request was canceled due to the configured HttpClient.Timeout of 5 seconds elapsing.\""
+      },
+      "oversize": {
+        "elapsed_ms": 5.3293,
+        "failed": true,
+        "message": "Exception calling \"GetResult\" with \"0\" argument(s): \"Cannot write more bytes to the buffer than the configured maximum buffer size: 524288.\""
+      },
+      "redirect": {
+        "elapsed_ms": 18.8384,
+        "failed": true,
+        "message": "Ollama HTTP 302"
+      },
+      "slowbody": {
+        "elapsed_ms": 5007.6626,
+        "failed": true,
+        "message": "Exception calling \"GetResult\" with \"0\" argument(s): \"The request was canceled due to the configured HttpClient.Timeout of 5 seconds elapsing.\""
+      }
+    },
+    "before_connection_count": 12,
+    "fresh_connections": true,
+    "no_cookie_or_redirect": true,
+    "same_completion_bytes": true,
+    "same_methods_paths_and_bodies": true,
+    "short_list_unchanged": true
+  },
+  "median": {
+    "after-close": {
+      "cold": {
+        "allocated_bytes": 2822108.0,
+        "cpu_ms": 107.3955,
+        "wall_ms": 97.75450000000001
+      },
+      "warm": {
+        "allocated_bytes": 9874980.0,
+        "cpu_ms": 129.0895,
+        "wall_ms": 99.7022
+      }
+    },
+    "before": {
+      "cold": {
+        "allocated_bytes": 2560336.0,
+        "cpu_ms": 113.636,
+        "wall_ms": 107.36045
+      },
+      "warm": {
+        "allocated_bytes": 13212540.0,
+        "cpu_ms": 139.76749999999998,
+        "wall_ms": 109.62075
+      }
+    }
+  },
+  "rounds": [
+    {
+      "after-close": {
+        "connections": 82,
+        "report": {
+          "cold": {
+            "allocated_bytes": 2828984,
+            "cpu_ms": 85.108,
+            "requests": 2,
+            "wall_ms": 76.2999
+          },
+          "warm": {
+            "allocated_bytes": 9842664,
+            "cpu_ms": 108.488,
+            "requests": 80,
+            "wall_ms": 93.6504
+          }
+        }
+      },
+      "before": {
+        "connections": 82,
+        "report": {
+          "cold": {
+            "allocated_bytes": 2561296,
+            "cpu_ms": 141.60899999999998,
+            "requests": 2,
+            "wall_ms": 133.1823
+          },
+          "warm": {
+            "allocated_bytes": 13205424,
+            "cpu_ms": 152.63299999999992,
+            "requests": 80,
+            "wall_ms": 137.1155
+          }
+        }
+      }
+    },
+    {
+      "after-close": {
+        "connections": 82,
+        "report": {
+          "cold": {
+            "allocated_bytes": 2822320,
+            "cpu_ms": 263.651,
+            "requests": 2,
+            "wall_ms": 244.4746
+          },
+          "warm": {
+            "allocated_bytes": 9891976,
+            "cpu_ms": 139.20100000000002,
+            "requests": 80,
+            "wall_ms": 105.754
+          }
+        }
+      },
+      "before": {
+        "connections": 82,
+        "report": {
+          "cold": {
+            "allocated_bytes": 2458744,
+            "cpu_ms": 117.94299999999998,
+            "requests": 2,
+            "wall_ms": 106.9156
+          },
+          "warm": {
+            "allocated_bytes": 13332224,
+            "cpu_ms": 123.49199999999996,
+            "requests": 80,
+            "wall_ms": 106.652
+          }
+        }
+      }
+    },
+    {
+      "after-close": {
+        "connections": 82,
+        "report": {
+          "cold": {
+            "allocated_bytes": 2821896,
+            "cpu_ms": 101.344,
+            "requests": 2,
+            "wall_ms": 92.1324
+          },
+          "warm": {
+            "allocated_bytes": 9857984,
+            "cpu_ms": 118.97799999999995,
+            "requests": 80,
+            "wall_ms": 89.4486
+          }
+        }
+      },
+      "before": {
+        "connections": 82,
+        "report": {
+          "cold": {
+            "allocated_bytes": 2560656,
+            "cpu_ms": 101.06,
+            "requests": 2,
+            "wall_ms": 88.8465
+          },
+          "warm": {
+            "allocated_bytes": 13219656,
+            "cpu_ms": 150.61999999999995,
+            "requests": 80,
+            "wall_ms": 107.2428
+          }
+        }
+      }
+    },
+    {
+      "after-close": {
+        "connections": 82,
+        "report": {
+          "cold": {
+            "allocated_bytes": 2727000,
+            "cpu_ms": 113.447,
+            "requests": 2,
+            "wall_ms": 103.3766
+          },
+          "warm": {
+            "allocated_bytes": 9977416,
+            "cpu_ms": 152.71000000000004,
+            "requests": 80,
+            "wall_ms": 122.9099
+          }
+        }
+      },
+      "before": {
+        "connections": 82,
+        "report": {
+          "cold": {
+            "allocated_bytes": 2560016,
+            "cpu_ms": 109.32900000000001,
+            "requests": 2,
+            "wall_ms": 107.8053
+          },
+          "warm": {
+            "allocated_bytes": 13203752,
+            "cpu_ms": 128.91500000000002,
+            "requests": 80,
+            "wall_ms": 111.9987
+          }
+        }
+      }
+    }
+  ],
+  "scope": "actual extracted API functions using PowerShell 7 local synthetic keepalive server; no real Ollama, model startup, or Windows Framework claim"
+}

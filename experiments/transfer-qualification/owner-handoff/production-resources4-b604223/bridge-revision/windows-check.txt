@@ -1,0 +1,15 @@
+    Blocking waiting for file lock on package cache
+warning: method `matches_site` is never used
+   --> src/../games/strategy/support.rs:196:19
+    |
+193 | impl Capacity {
+    | ------------- method in this implementation
+...
+196 |     pub(crate) fn matches_site(
+    |                   ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `reflexcore` (lib) generated 1 warning
+    Checking reflexcore v0.7.1-beta.1 (<isolated source checkout>)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.98s

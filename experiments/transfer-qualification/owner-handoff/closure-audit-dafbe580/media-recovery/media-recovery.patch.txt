@@ -1,0 +1,50 @@
+--- a/src/browser_media/queue.rs
++++ b/src/browser_media/queue.rs
+@@ -441,7 +441,13 @@
+ 
+     fn recover(&mut self) {
+         for job in &mut self.jobs {
+-            if job.running() || job.status == "unconfirmed" {
++            // A recovered publication can retain a Stop marker. Its raw
++            // verified status is shown as unconfirmed, so subsequent
++            // explicit recovery must check the same receipt again.
++            if job.running()
++                || job.status == "unconfirmed"
++                || (job.status == "verified" && job.cancelled)
++            {
+                 job.reconcile();
+             }
+         }
+--- a/src/browser_media/queue/tests.rs
++++ b/src/browser_media/queue/tests.rs
+@@ -385,6 +385,30 @@
+         } else {
+             assert_eq!(state["jobs"][0]["status"], "unconfirmed");
+             assert!(selection.retained(&root).is_err());
++            if publish_first && restart {
++                // A user can remove an already recovered image. Check
++                // interrupted must not reuse the previous "found" result
++                // just because Stop left a raw verified status behind.
++                assert_eq!(
++                    state["jobs"][0]["reason"],
++                    "Image found after Stop. Check the destination before retrying."
++                );
++                fs::remove_file(&output).unwrap();
++                opened
++                    .with(true, |q| {
++                        q.recover();
++                        Ok(())
++                    })
++                    .unwrap();
++                let rechecked = opened.with(false, |q| q.status(&opened, "")).unwrap();
++                assert_eq!(rechecked["jobs"][0]["status"], "unconfirmed");
++                assert_eq!(
++                    rechecked["jobs"][0]["reason"],
++                    "Check the destination before retrying. Nothing was replayed."
++                );
++                assert!(!output.exists());
++                assert!(selection.retained(&root).is_err());
++            }
+         }
+     }
+ }

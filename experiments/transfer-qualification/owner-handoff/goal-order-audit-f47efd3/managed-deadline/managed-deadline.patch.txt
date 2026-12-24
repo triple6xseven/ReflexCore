@@ -1,0 +1,21 @@
+--- a/src/neural_runtime/ollama/managed.rs
++++ b/src/neural_runtime/ollama/managed.rs
+@@ -149,9 +149,16 @@
+         if withdrawn() {
+             return Err(RequestError::Cancelled);
+         }
+-        wire.map_err(|error| match error {
++        let wire = wire.map_err(|error| match error {
+             Interrupted::Cancelled => RequestError::Cancelled,
+             Interrupted::Timeout => RequestError::Timeout,
+-        })
++        })?;
++        // Settlement can wait on durable accounting. Keep the reservation
++        // released when proven, but do not deliver a reply beyond the
++        // original acceptance deadline.
++        if Instant::now() >= deadline {
++            return Err(RequestError::Timeout);
++        }
++        Ok(wire)
+     }
+ }

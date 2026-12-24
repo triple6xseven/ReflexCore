@@ -1,0 +1,64 @@
+--- a/src/batch/shelf/inventory/thumbnail.rs
++++ b/src/batch/shelf/inventory/thumbnail.rs
+@@ -40,6 +40,11 @@
+     let count = pixels.len();
+     let frame = reader.next_frame(&mut pixels).map_err(|_| UNSUPPORTED)?;
+     reader.finish().map_err(|_| UNSUPPORTED)?;
++    // The remaining chunks may reveal a frame control that was not
++    // present when the first IDAT frame was decoded.
++    if reader.info().animation_control.is_some() || reader.info().frame_control.is_some() {
++        return Err(UNSUPPORTED);
++    }
+     drop(reader);
+     if input.position() != bytes.len() as u64
+         || (width, height) != (frame.width, frame.height)
+@@ -260,4 +265,49 @@
+         )
+         .is_err());
+     }
++
++    #[test]
++    fn png_preview_rejects_animation_control_discovered_only_after_idat() {
++        for late_frame in [false, true] {
++            let mut bytes = vec![];
++            let mut writer = png::Encoder::new(&mut bytes, 1, 1).write_header().unwrap();
++            writer.write_image_data(&[127]).unwrap();
++            if late_frame {
++                let mut control = [0; 26];
++                control[7] = 1; // frame width
++                control[11] = 1; // frame height
++                control[21] = 1; // delay numerator
++                control[23] = 30; // delay denominator
++                writer.write_chunk(png::chunk::fcTL, &control).unwrap();
++                // Sequence 1 and a complete zlib stream for one gray pixel.
++                writer
++                    .write_chunk(
++                        png::chunk::fdAT,
++                        &[0, 0, 0, 1, 0x78, 0x9c, 0x63, 0x90, 0x07, 0, 0, 0x21, 0, 0x20],
++                    )
++                    .unwrap();
++            }
++            writer.finish().unwrap();
++            let preview = png_image(&bytes);
++            if late_frame {
++                assert_eq!(preview.err(), Some(UNSUPPORTED));
++            } else {
++                let image = preview.unwrap();
++                assert_eq!((image.width, image.height, image.alpha), (1, 1, false));
++                assert_eq!(image.pixels, [127, 127, 127]);
++                assert_eq!(
++                    scale(&image, (96, 64)).unwrap(),
++                    (1, 1, vec![127, 127, 127, 255])
++                );
++            }
++        }
++        // A legal APNG was already rejected at admission to the decoder.
++        let mut bytes = vec![];
++        let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
++        encoder.set_animated(1, 0).unwrap();
++        let mut writer = encoder.write_header().unwrap();
++        writer.write_image_data(&[127]).unwrap();
++        writer.finish().unwrap();
++        assert_eq!(png_image(&bytes).err(), Some(UNSUPPORTED));
++    }
+ }

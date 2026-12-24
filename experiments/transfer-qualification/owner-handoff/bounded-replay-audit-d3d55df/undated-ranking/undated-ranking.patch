@@ -1,0 +1,92 @@
+--- a/src/file_intelligence/agent.rs
++++ b/src/file_intelligence/agent.rs
+@@ -139,6 +139,7 @@
+ // A sorted first page is not proof of a maximum: SQLite places NULL sizes
+ // after every known size. Count usable sizes across the same read snapshot.
+ enum LogRank {
++    UnknownDayMembership,
+     None,
+     Unconfirmed,
+     Tie,
+@@ -149,25 +150,31 @@
+     tx: &rusqlite::Transaction<'_>,
+     scope: &Scope,
+     day: &std::ops::Range<i64>,
+-) -> Result<(u64, LogRank)> {
+-    const FILTER: &str = "e.scope=?1 AND e.is_directory=0 AND e.extension='LOG'
+-        AND e.modified>=?2 AND e.modified<?3";
+-    let (total, sized, maximum): (i64, i64, Option<i64>) = tx.query_row(
++) -> Result<(Option<u64>, LogRank)> {
++    const LOGS: &str = "e.scope=?1 AND e.is_directory=0 AND e.extension='LOG'";
++    const IN_DAY: &str = "e.modified>=?2 AND e.modified<?3";
++    // NULL timestamps are possible even in a complete enumeration. They
++    // prevent an exact day count, so neither absence nor a winner is proven.
++    let (possible, dated, sized, maximum): (i64, i64, i64, Option<i64>) = tx.query_row(
+         &format!(
+-            "SELECT count(*),count(CASE WHEN e.size>=0 THEN 1 END),max(e.size)
+-                  FROM entry e WHERE {FILTER}"
++            "SELECT count(*),count(e.modified),count(CASE WHEN e.size>=0 THEN 1 END),max(e.size)
++             FROM entry e WHERE {LOGS} AND (e.modified IS NULL OR ({IN_DAY}))"
+         ),
+         params![scope.id, day.start, day.end],
+-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
++        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+     )?;
+-    if total == 0 {
+-        return Ok((0, LogRank::None));
++    if possible != dated {
++        return Ok((None, LogRank::UnknownDayMembership));
+     }
+-    if total != sized {
+-        return Ok((total.try_into()?, LogRank::Unconfirmed));
++    let total = Some(dated.try_into()?);
++    if dated == 0 {
++        return Ok((total, LogRank::None));
++    }
++    if dated != sized {
++        return Ok((total, LogRank::Unconfirmed));
+     }
+     let mut statement = tx.prepare(&format!(
+-        "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {FILTER} AND e.size=?4 LIMIT 2"
++        "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {LOGS} AND {IN_DAY} AND e.size=?4 LIMIT 2"
+     ))?;
+     let mut rows = statement.query(params![scope.id, day.start, day.end, maximum])?;
+     let candidate = entry_row(rows.next()?.ok_or("Missing indexed maximum")?, scope)?;
+@@ -176,7 +183,7 @@
+     } else {
+         LogRank::Candidate(candidate)
+     };
+-    Ok((total.try_into()?, rank))
++    Ok((total, rank))
+ }
+ 
+ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
+@@ -241,6 +248,7 @@
+     check_preview(&cancel, deadline)?;
+     let (total, rank) = ranked?;
+     let (state, file) = match rank {
++        LogRank::UnknownDayMembership => ("undated", None),
+         LogRank::None => ("none", None),
+         LogRank::Unconfirmed => ("unconfirmed", None),
+         LogRank::Tie => ("tie", None),
+@@ -273,7 +281,7 @@
+     }
+     current_time()?;
+     check_preview(&cancel, deadline)?;
+-    reply(state, Some(total), file.map(|pinned| pinned.entry))
++    reply(state, total, file.map(|pinned| pinned.entry))
+ }
+ 
+ pub(super) fn run(operation: &str, input: &[u8]) -> Result<()> {
+--- a/ui/AgentIndexedSearch.cs
++++ b/ui/AgentIndexedSearch.cs
+@@ -215,6 +215,9 @@
+                     pendingReveal = file;
+                     revealDay = day;
+                     break;
++                case "undated" when file == null && result.total == null && scope.coverage == "complete":
++                    status.Text = "At least one indexed log has no modification time. Today's log count and ranking cannot be verified.";
++                    break;
+                 case "none" when file == null && result.total == 0:
+                     status.Text = "No .log files modified today in this snapshot.";
+                     break;

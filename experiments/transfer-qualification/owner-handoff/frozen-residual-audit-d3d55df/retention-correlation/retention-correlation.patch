@@ -1,0 +1,29 @@
+--- a/src/dev_context.rs
++++ b/src/dev_context.rs
+@@ -607,11 +607,23 @@
+             } else {
+                 tx.execute("INSERT INTO observation(tree,session,component,revision,event) SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS(SELECT 1 FROM (SELECT revision,event FROM observation WHERE tree=?1 AND session=?2 AND component=?3 ORDER BY id DESC LIMIT 1) WHERE revision=?4 AND event=?5)",params![tree,session,component,rev,e])?;
+             }
+-            tx.execute("DELETE FROM observation WHERE id IN (
++            // Keyed deliveries correlate by exact call identity, not arrival order.
++            // If a returned observation ages out, remove its matched start in the
++            // same transaction even when the start was delivered again later.
++            // Otherwise a completed call can reappear as permanently unresolved.
++            // Unkeyed classes retain chronological correlation.
++            tx.execute("WITH expired(id) AS MATERIALIZED (
+                 SELECT o.id FROM observation o WHERE o.event NOT LIKE '%-started' OR EXISTS (
+                     SELECT 1 FROM observation r WHERE r.tree=o.tree AND r.session=o.session AND r.component=o.component
+-                    AND r.call_key IS o.call_key AND r.id>o.id AND r.event=replace(o.event,'-started','-returned'))
+-                ORDER BY o.id DESC LIMIT -1 OFFSET 1024)",[])?;
++                    AND r.call_key IS o.call_key AND (o.call_key IS NOT NULL OR r.id>o.id)
++                    AND r.event=replace(o.event,'-started','-returned'))
++                ORDER BY o.id DESC LIMIT -1 OFFSET 1024)
++                DELETE FROM observation WHERE id IN (
++                    SELECT id FROM expired
++                    UNION SELECT s.id FROM expired e JOIN observation r ON r.id=e.id
++                    JOIN observation s ON s.tree=r.tree AND s.session=r.session AND s.component=r.component
++                        AND s.call_key=r.call_key AND s.event=replace(r.event,'-returned','-started')
++                    WHERE r.call_key IS NOT NULL AND r.event LIKE '%-returned')",[])?;
+             tx.execute("INSERT INTO checkpoint VALUES(?1,?2,?3,?4,?5) ON CONFLICT(tree,session,component) DO UPDATE SET revision=excluded.revision,event=excluded.event WHERE revision<>excluded.revision OR event<>excluded.event", params![tree,session,component,rev,e])?;
+             tx.execute("DELETE FROM checkpoint WHERE rowid IN (SELECT rowid FROM checkpoint ORDER BY rowid DESC LIMIT -1 OFFSET 256)", [])?;
+         }

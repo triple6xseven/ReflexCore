@@ -1,0 +1,10 @@
+{
+  "prior": {
+    "stdout": "\nMEASURE 348 8 32 26 8 9 3\n",
+    "stderr": "reflexcore-inspection-progress:planning\nCHOSEN FindDuplicateContent\nreflexcore-inspection-progress:verifying\nreflexcore-inspection-progress:planning\nCHOSEN FindLargest\nreflexcore-inspection-progress:replanning\nreflexcore-inspection-progress:planning\nCHOSEN FindDuplicateContent\nreflexcore-inspection-progress:verifying\n"
+  },
+  "candidate": {
+    "stdout": "\nMEASURE 286 6 24 22 6 8 3\n",
+    "stderr": "reflexcore-inspection-progress:planning\nCHOSEN FindDuplicateContent\nreflexcore-inspection-progress:verifying\nreflexcore-inspection-progress:planning\nCHOSEN FindLargest\nreflexcore-inspection-progress:replanning\nreflexcore-inspection-progress:planning\nCHOSEN FindDuplicateContent\nreflexcore-inspection-progress:verifying\n"
+  }
+}

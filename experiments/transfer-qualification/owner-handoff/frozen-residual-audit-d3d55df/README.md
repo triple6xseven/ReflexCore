@@ -1,0 +1,2 @@
+# Owner proposals against updated main
+Baseline d3d55df1daa354382b0588237f1b29afb360080b. Two separate final candidate patches applied together on a fresh isolated copy and passed cargo check --offline --locked --tests --target x86_64-pc-windows-gnu (3.52s warm including tests and the existing unused matches_site warning). Exact SQL-key-only notification memoization, no physical-event dedup. No Windows native acceptance. Codex owns production integration.

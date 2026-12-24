@@ -1,0 +1,39 @@
+--- a/src/handoff.rs
++++ b/src/handoff.rs
+@@ -284,11 +284,35 @@
+         observed_sha256: observed,
+     })
+ }
++// Compare the reopened file with the exact serialized report without keeping
++// a second report-sized allocation. A match also requires EOF.
++fn report_bytes_match(mut file: impl Read, mut expected: &[u8]) -> io::Result<bool> {
++    if expected.len() as u64 > MAX_REPORT {
++        return Ok(false);
++    }
++    let mut buffer = [0u8; 64 * 1024];
++    loop {
++        // Read at most one byte past the expected end, as the bounded reader
++        // does at its limit. A trailing byte cannot be accepted.
++        let limit = buffer.len().min(expected.len() + 1);
++        let count = match file.read(&mut buffer[..limit]) {
++            Ok(0) => return Ok(expected.is_empty()),
++            Ok(n) => n,
++            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
++            Err(error) => return Err(error),
++        };
++        let Some(rest) = expected.strip_prefix(&buffer[..count]) else {
++            return Ok(false);
++        };
++        expected = rest;
++    }
++}
++
+ fn readback(path: &Path, identity: &scope::FileIdentity, expected: &[u8]) -> Result<()> {
+     let file = scope::open(path, true, 7).map_err(|_| Fault::VerificationFailed)?;
+     let observed = scope::file_identity(&file).map_err(|_| Fault::VerificationFailed)?;
+     if &observed != identity
+-        || bounded(file, MAX_REPORT).map_err(|_| Fault::VerificationFailed)? != expected
++        || !report_bytes_match(file, expected).map_err(|_| Fault::VerificationFailed)?
+     {
+         return Err(Fault::VerificationFailed);
+     }

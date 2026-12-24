@@ -1,0 +1,22 @@
+--- a/src/neural_runtime/campaign.rs
++++ b/src/neural_runtime/campaign.rs
+@@ -97,11 +97,17 @@
+ 
+     pub(super) fn confirmed(&self, study: &str, attempt: u64, profile: &str, sha: &str) -> Result<bool> {
+         let Some(db) = &self.0 else { return Ok(false); };
+-        Ok(db.query_row(
++        let attempt = i64::try_from(attempt)?;
++        // This read-only connection owns one snapshot. Reuse only the
++        // statement plan; rusqlite clears bound values on return to its cache.
++        // Every call rebinds and reads the actual ledger, never a cached verdict.
++        let mut statement = db.prepare_cached(
+             "SELECT EXISTS(SELECT 1 FROM attempt a JOIN evaluation_receipt e ON e.attempt=a.id
+                 WHERE a.id=?1 AND a.campaign=?2 AND a.profile=?3 AND a.status='ended'
+                 AND a.generations=1 AND e.sha256=?4)",
+-            params![i64::try_from(attempt)?,study,profile,sha], |r| r.get(0),
++        )?;
++        Ok(statement.query_row(
++            params![attempt,study,profile,sha], |r| r.get(0),
+         )?)
+     }
+ }

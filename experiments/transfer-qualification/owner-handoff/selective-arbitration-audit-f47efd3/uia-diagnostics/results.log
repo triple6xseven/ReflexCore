@@ -1,0 +1,25 @@
+src/privacy.rs: OK
+test tests::window_diff_titles_are_private ... ok
+test tests::window_titles_are_private ... ok
+test tests::ui_labels_do_not_reach_reports ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test absent_error_stays_absent ... ok
+test previously_masked_email_remains_private ... ok
+test known_local_cause_preserves_status_and_shape ... ok
+test label_only_is_not_stored ... FAILED
+test local_diagnostic_prefix_is_not_an_allowlist_entry ... FAILED
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+src/privacy.rs: OK
+test tests::window_diff_titles_are_private ... ok
+test tests::provider_error_text_is_not_a_public_diagnostic ... ok
+test tests::local_diagnostics_and_absent_errors_keep_their_shape ... ok
+test tests::window_titles_are_private ... ok
+test tests::ui_labels_do_not_reach_reports ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test previously_masked_email_remains_private ... ok
+test label_only_is_not_stored ... ok
+test local_diagnostic_prefix_is_not_an_allowlist_entry ... ok
+test absent_error_stays_absent ... ok
+test known_local_cause_preserves_status_and_shape ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

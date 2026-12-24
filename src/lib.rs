@@ -4,6 +4,7 @@
 pub mod rvf1;
 #[path = "../games/strategy/lib.rs"]
 pub mod strategy;
+pub use strategy::replanning;
 
 impl strategy::Evidence {
     /// Oracle borrows the measured strip without accessing candidate positions.

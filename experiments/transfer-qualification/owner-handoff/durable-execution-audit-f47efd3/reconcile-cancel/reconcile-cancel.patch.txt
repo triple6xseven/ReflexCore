@@ -1,0 +1,135 @@
+--- a/src/file_intelligence/live/reconcile.rs
++++ b/src/file_intelligence/live/reconcile.rs
+@@ -35,16 +35,20 @@
+     root: &Path,
+     changes: &[Change],
+     parents: &mut BTreeSet<PathBuf>,
++    cancel: &AtomicBool,
+ ) -> Result<(BTreeSet<PathBuf>, BTreeSet<String>)> {
++    check_cancel(cancel)?;
+     let mut rebuild = BTreeSet::new();
+     let mut refresh = BTreeSet::new();
+     for change in changes {
++        check_cancel(cancel)?;
+         let Some((parent, name)) = change.path.parent().zip(change.path.file_name()) else {
+             continue;
+         };
+         let Some(dir) = find_directory(db, scope.id, parent)? else {
+             continue;
+         };
++        check_cancel(cancel)?;
+         let name = name.to_str().ok_or("Unsupported notification name")?;
+         let original: Option<(bool, Option<String>)> = db
+             .query_row(
+@@ -68,6 +72,7 @@
+             }
+             // Fresh identity finds existing aliases when a new name linked to
+             // an already indexed file was used for the modification.
++            check_cancel(cancel)?;
+             if let Ok(pinned) = windows::scope(&root.join(parent)) {
+                 if let Ok(handle) = local_files::open(&pinned.path.join(name), false, 7) {
+                     if let Ok(witness) = windows::observe_handle(name.to_owned(), &handle) {
+@@ -83,6 +88,7 @@
+             return Err("The notification batch exceeds the affected-directory limit".into());
+         }
+     }
++    check_cancel(cancel)?;
+     Ok((rebuild, refresh))
+ }
+ 
+@@ -95,7 +101,9 @@
+     cancel: &AtomicBool,
+ ) -> Result<Scope> {
+     let entered = Instant::now();
++    check_cancel(cancel)?;
+     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
++    check_cancel(cancel)?;
+     let scope = load_scope(&tx, expected.id)?;
+     if scope.generation != expected.generation
+         || scope.root_volume != expected.root_volume
+@@ -104,8 +112,9 @@
+     {
+         return Err("Snapshot or monitoring authority changed during reconciliation".into());
+     }
++    check_cancel(cancel)?;
+     let root = live_scope(&scope)?;
+-    let (rebuild, refresh) = expand_events(&tx, &scope, &root.path, changes, parents)?;
++    let (rebuild, refresh) = expand_events(&tx, &scope, &root.path, changes, parents, cancel)?;
+     let mut walk: Vec<_> = parents.iter().collect();
+     walk.sort_by_key(|path| path.components().count());
+     let mut reconciled = BTreeSet::new();
+@@ -538,3 +547,74 @@
+     )?;
+     Ok(())
+ }
++
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::sync::atomic::AtomicUsize;
++    use std::sync::Arc;
++
++    #[test]
++    fn cancelled_event_expansion_stops_during_the_first_lookup() -> Result<()> {
++        let mut db = Connection::open_in_memory()?;
++        db.execute_batch(
++            "CREATE TABLE directory(id INTEGER PRIMARY KEY, scope INTEGER, relative TEXT,
++                files INTEGER, logical INTEGER);
++             CREATE TABLE entry(scope INTEGER, parent INTEGER, name TEXT,
++                is_directory INTEGER, file_id TEXT);
++             INSERT INTO directory VALUES(1,1,'',0,0);
++             INSERT INTO entry VALUES(1,1,'child',1,NULL);",
++        )?;
++        let scope = Scope {
++            id: 1,
++            root: String::new(),
++            generation: 1,
++            files: 0,
++            dirs: 1,
++            skipped: 0,
++            coverage: "complete".into(),
++            scanned_utc_ms: 0,
++            elapsed_ms: 0,
++            logical_bytes: 0,
++            monitoring: Preference::Enabled,
++            previous_logical: None,
++            root_volume: None,
++            root_file: None,
++        };
++        let changes: Vec<_> = (0..MAX_BATCH_EVENTS)
++            .map(|_| Change {
++                action: 2,
++                path: PathBuf::from("child"),
++            })
++            .collect();
++        let cancel = Arc::new(AtomicBool::new(false));
++        let stopped = cancel.clone();
++        let calls = Arc::new(AtomicUsize::new(0));
++        let count = calls.clone();
++        // Cancel during the first statement but do not interrupt SQLite here:
++        // the event-expansion owner must see the cancellation before starting
++        // another statement or probing fresh filesystem identities.
++        db.progress_handler(
++            1,
++            Some(move || {
++                count.fetch_add(1, Ordering::Relaxed);
++                stopped.store(true, Ordering::Release);
++                false
++            }),
++        )?;
++        let mut parents = BTreeSet::new();
++        let result = expand_events(
++            &db,
++            &scope,
++            Path::new("unused-fixture-root"),
++            &changes,
++            &mut parents,
++            &cancel,
++        );
++        db.progress_handler(0, None::<fn() -> bool>)?;
++        assert_eq!(result.unwrap_err().to_string(), "File monitoring cancelled");
++        assert!(calls.load(Ordering::Relaxed) < MAX_BATCH_EVENTS);
++        Ok(())
++    }
++}

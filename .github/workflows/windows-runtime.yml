@@ -26,6 +26,8 @@ jobs:
         run: ./tools/Build-PublicWiki.ps1 -Action DryRun -Revision (git rev-parse HEAD)
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Qualify isolated transfer learning and deterministic paired outcomes
+        run: python -B tasks/Test-TransferLab.py target/release/reflexcore.exe
       - name: Verify PNG recovery and persisted queue on owned loopback fixtures
         run: python -B tasks/Test-BrowserMediaRecovery.py --exe target/release/reflexcore.exe
       - name: Check preview and WebP to PNG conversion with an independent pixel decoder

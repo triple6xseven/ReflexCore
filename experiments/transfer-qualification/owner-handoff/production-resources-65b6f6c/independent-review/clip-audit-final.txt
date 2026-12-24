@@ -1,0 +1,1 @@
+256 valid cases, 38535168 output f32 bits exact, 8 invalid refused both

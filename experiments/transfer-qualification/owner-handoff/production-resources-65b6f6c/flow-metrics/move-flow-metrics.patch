@@ -1,0 +1,64 @@
+--- a/src/flow.rs
++++ b/src/flow.rs
+@@ -246,6 +246,28 @@
+     Ok(())
+ }
+ 
++// The dispatch response is owned by the caller. Transfer only reportable
++// fields rather than deep-cloning its timing object and status strings.
++fn take_attempt_report(
++    mut response: serde_json::Value,
++    phases: &mut Vec<serde_json::Value>,
++) -> (String, String) {
++    let Some(fields) = response.as_object_mut() else {
++        return ("invalid_report".into(), "not_applicable".into());
++    };
++    if let Some(sample) = fields.remove("phases") {
++        phases.push(sample);
++    }
++    let mut take_text = |field: &str, fallback: &str| match fields.remove(field) {
++        Some(serde_json::Value::String(text)) => text,
++        _ => fallback.to_owned(),
++    };
++    (
++        take_text("status", "invalid_report"),
++        take_text("verification", "not_applicable"),
++    )
++}
++
+ fn execute_flow(flow: &Flow, fixture: Option<(&str, u32)>, fixture_ready_us: Option<u128>) -> Result<()> {
+     let _lock = FlowLock::acquire()?;
+     execute_scoped_flow(flow, fixture, fixture.is_some(), fixture_ready_us)
+@@ -302,9 +324,7 @@
+             adapter_us += dispatch.elapsed().as_micros();
+             match response {
+                 Ok(response) => {
+-                    if let Some(sample) = response.get("phases") { phases.push(sample.clone()); }
+-                    last_status = response["status"].as_str().unwrap_or("invalid_report").to_owned();
+-                    last_verification = response["verification"].as_str().unwrap_or("not_applicable").to_owned();
++                    (last_status, last_verification) = take_attempt_report(response, &mut phases);
+                     if last_status == "action_error" { action_fault = Some(Fault::EffectUnknown); }
+                     if last_status == "focus_lost" { action_fault = Some(Fault::FocusLost); }
+                     if last_status == "cancelled" { action_fault = Some(Fault::Cancelled); }
+@@ -344,16 +364,17 @@
+             index: index + 1,
+             action: step.action.clone(),
+             attempts: attempt_count,
+-            status: last_status.clone(),
+-            verification: last_verification.clone(),
++            status: last_status,
++            verification: last_verification,
+             duration_ms: per_step.elapsed().as_millis(),
+         });
++        let recorded = final_report.steps.last().expect("step report was just appended");
+         println!("[{:02}/{}] {:<13} status={} verification={} tries={}",
+-            index + 1, flow.steps.len(), step.action, last_status, last_verification, attempt_count);
++            index + 1, flow.steps.len(), step.action, recorded.status, recorded.verification, attempt_count);
+         if !succeeded {
+             final_report.session_close_us = session.take().map(|worker| worker.close());
+             final_report.duration_ms = started.elapsed().as_millis();
+-            let fault = action_fault.unwrap_or(match (last_status.as_str(), &pending) {
++            let fault = action_fault.unwrap_or(match (recorded.status.as_str(), &pending) {
+                 ("assertion_failed", PendingEffect::FixtureOutput) if index == 3 => Fault::VerificationFailed,
+                 ("assertion_failed", PendingEffect::None) => Fault::PreconditionFailed,
+                 _ => Fault::Infrastructure,

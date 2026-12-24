@@ -1,0 +1,45 @@
+    #[test]
+    fn mixed_alias_stamps_cannot_prove_same_path_metadata_changes() -> Result<()> {
+        let entries = [("a", 1, 100), ("b", 1, 100), ("other", 2, 10)];
+        let known = observation(&entries);
+        // Same physical identity and size, but a conflicting observed stamp
+        // on one of its names. This is possible in a non-atomic directory scan.
+        for change in [
+            |m: &mut Metadata| m.modified = Some(200),
+            |m: &mut Metadata| m.created = Some(51),
+            |m: &mut Metadata| m.attributes = 33,
+            |m: &mut Metadata| m.modified = None,
+        ] {
+            let mut mixed = observation(&entries);
+            change(mixed.files.get_mut("a").unwrap());
+            for (old, new) in [(&known, &mixed), (&mixed, &known)] {
+                let report = compare(old, new, None)?;
+                assert_eq!(report["uncertain"], 2);
+                assert_eq!(report["metadata"], 0);
+                assert_eq!(report["unchanged"], 1);
+                // Size agreement is independent of conflicting timestamps.
+                assert_eq!(report["net_bytes"], 0);
+                assert_eq!(report["growth"], json!([]));
+            }
+        }
+        let mut coherent = observation(&entries);
+        for name in ["a", "b"] {
+            coherent.files.get_mut(name).unwrap().modified = Some(200);
+        }
+        let report = compare(&known, &coherent, None)?;
+        assert_eq!(report["metadata"], 2);
+        assert_eq!(report["uncertain"], 0);
+        assert_eq!(report["unchanged"], 1);
+        assert_eq!(report["net_bytes"], 0);
+
+        let unchanged = compare(&known, &known, None)?;
+        assert_eq!(unchanged["unchanged"], 3);
+        assert_eq!(unchanged["total"], 0);
+
+        let mut bad_size = observation(&entries);
+        bad_size.files.get_mut("a").unwrap().size = Some(101);
+        let report = compare(&known, &bad_size, None)?;
+        assert_eq!(report["uncertain"], 2);
+        assert!(report["net_bytes"].is_null());
+        Ok(())
+    }

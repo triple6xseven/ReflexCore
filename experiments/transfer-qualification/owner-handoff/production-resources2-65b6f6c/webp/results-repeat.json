@@ -1,0 +1,224 @@
+{
+  "bench": {
+    "dense_large_fallback": {
+      "alloc_after": {
+        "calls": 25,
+        "peak_extra_live_bytes": 532492,
+        "requested_bytes": 1059127
+      },
+      "alloc_before": {
+        "calls": 24,
+        "peak_extra_live_bytes": 525555,
+        "requested_bytes": 1050935
+      },
+      "bytes": 262198,
+      "decode_after": {
+        "n": 20,
+        "p50_us": 739.0635,
+        "p95_us": 780.42
+      },
+      "decode_before": {
+        "n": 20,
+        "p50_us": 704.673,
+        "p95_us": 784.596
+      },
+      "height": 1,
+      "sha256": "841865df5903bc9fa05adeac599b0a5a80b45903de07d787c9a5233a21270267",
+      "verified_after": {
+        "n": 20,
+        "p50_us": 888.291,
+        "p95_us": 925.837
+      },
+      "verified_before": {
+        "n": 20,
+        "p50_us": 847.4445,
+        "p95_us": 924.975
+      },
+      "width": 1
+    },
+    "dense_metadata": {
+      "alloc_after": {
+        "calls": 22,
+        "peak_extra_live_bytes": 132339,
+        "requested_bytes": 264503
+      },
+      "alloc_before": {
+        "calls": 22,
+        "peak_extra_live_bytes": 132339,
+        "requested_bytes": 264503
+      },
+      "bytes": 65590,
+      "decode_after": {
+        "n": 20,
+        "p50_us": 177.3285,
+        "p95_us": 194.85
+      },
+      "decode_before": {
+        "n": 20,
+        "p50_us": 171.475,
+        "p95_us": 264.944
+      },
+      "height": 1,
+      "sha256": "83cd3048bbb6a18852069952518e97f81213f764f762b93f95c217a07d07f5e2",
+      "verified_after": {
+        "n": 20,
+        "p50_us": 211.985,
+        "p95_us": 229.241
+      },
+      "verified_before": {
+        "n": 20,
+        "p50_us": 205.4405,
+        "p95_us": 321.598
+      },
+      "width": 1
+    },
+    "high": {
+      "alloc_after": {
+        "calls": 24,
+        "peak_extra_live_bytes": 6462208,
+        "requested_bytes": 6466656
+      },
+      "alloc_before": {
+        "calls": 41,
+        "peak_extra_live_bytes": 10648320,
+        "requested_bytes": 14847040
+      },
+      "bytes": 2764894,
+      "decode_after": {
+        "n": 20,
+        "p50_us": 9274.512,
+        "p95_us": 10640.658
+      },
+      "decode_before": {
+        "n": 20,
+        "p50_us": 9183.487,
+        "p95_us": 10174.465
+      },
+      "height": 720,
+      "sha256": "2cec0d96113a7131252c55d4b8cff940d6e9773cf7c9f2465ec9cbf5d75d6c43",
+      "verified_after": {
+        "n": 20,
+        "p50_us": 10771.8275,
+        "p95_us": 12179.055
+      },
+      "verified_before": {
+        "n": 20,
+        "p50_us": 10646.7825,
+        "p95_us": 11779.652
+      },
+      "width": 1280
+    },
+    "large_metadata": {
+      "alloc_after": {
+        "calls": 10,
+        "peak_extra_live_bytes": 9459,
+        "requested_bytes": 10583
+      },
+      "alloc_before": {
+        "calls": 28,
+        "peak_extra_live_bytes": 8389875,
+        "requested_bytes": 16779575
+      },
+      "bytes": 7340096,
+      "decode_after": {
+        "n": 40,
+        "p50_us": 15.127,
+        "p95_us": 36.414
+      },
+      "decode_before": {
+        "n": 40,
+        "p50_us": 392.579,
+        "p95_us": 598.53
+      },
+      "height": 1,
+      "sha256": "0dff9fd541f4a06b4de45644198b27dbc1d34c6394a03ce6673c3588e1445647",
+      "verified_after": {
+        "n": 40,
+        "p50_us": 3922.9215,
+        "p95_us": 5899.65
+      },
+      "verified_before": {
+        "n": 40,
+        "p50_us": 4309.0655,
+        "p95_us": 5498.214
+      },
+      "width": 1
+    },
+    "normal": {
+      "alloc_after": {
+        "calls": 24,
+        "peak_extra_live_bytes": 1623792,
+        "requested_bytes": 1628240
+      },
+      "alloc_before": {
+        "calls": 39,
+        "peak_extra_live_bytes": 2664176,
+        "requested_bytes": 3717168
+      },
+      "bytes": 691294,
+      "decode_after": {
+        "n": 40,
+        "p50_us": 2256.92,
+        "p95_us": 3504.529
+      },
+      "decode_before": {
+        "n": 40,
+        "p50_us": 2272.879,
+        "p95_us": 3030.074
+      },
+      "height": 360,
+      "sha256": "444ee0e85dbd2e4736181691f8a7576467423bd879d111a75d74d1a411cf767e",
+      "verified_after": {
+        "n": 40,
+        "p50_us": 2625.6835,
+        "p95_us": 3839.727
+      },
+      "verified_before": {
+        "n": 40,
+        "p50_us": 2617.992,
+        "p95_us": 4440.691
+      },
+      "width": 640
+    },
+    "small": {
+      "alloc_after": {
+        "calls": 12,
+        "peak_extra_live_bytes": 1395,
+        "requested_bytes": 2615
+      },
+      "alloc_before": {
+        "calls": 12,
+        "peak_extra_live_bytes": 1395,
+        "requested_bytes": 2615
+      },
+      "bytes": 36,
+      "decode_after": {
+        "n": 80,
+        "p50_us": 1.382,
+        "p95_us": 1.532
+      },
+      "decode_before": {
+        "n": 80,
+        "p50_us": 1.142,
+        "p95_us": 1.242
+      },
+      "height": 1,
+      "sha256": "4cd7e657a550118ee7e2d54bb17116518a5de8d5afd1cf740cb03be75c9aa111",
+      "verified_after": {
+        "n": 80,
+        "p50_us": 3.32,
+        "p95_us": 3.535
+      },
+      "verified_before": {
+        "n": 80,
+        "p50_us": 3.075,
+        "p95_us": 3.195
+      },
+      "width": 1
+    }
+  },
+  "malformed_fixtures": 12,
+  "mutation_accepted_both": 51,
+  "mutation_cases": 288,
+  "pre_cancel": 2
+}

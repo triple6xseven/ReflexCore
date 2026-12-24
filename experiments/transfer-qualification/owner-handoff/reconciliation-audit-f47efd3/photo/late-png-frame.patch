@@ -1,0 +1,50 @@
+--- a/src/browser_media.rs
++++ b/src/browser_media.rs
+@@ -363,6 +363,11 @@
+         active(stop)?;
+     }
+     image.finish().map_err(|_| INVALID)?;
++    // finish() consumes chunks after IDAT. The decoder may encounter a
++    // trailing frame control even when the first frame looked static.
++    if image.info().animation_control.is_some() || image.info().frame_control.is_some() {
++        return Err(INVALID);
++    }
+     drop(image);
+     if !source.fill_buf().map_err(|_| INVALID)?.is_empty() {
+         return Err(INVALID);
+@@ -720,4 +725,35 @@
+         signal.send(()).unwrap();
+         assert_eq!(check_png(Cursor::new(&bytes), 1, 1, &stop), Err(CANCEL));
+     }
++
++    #[test]
++    fn png_readback_refuses_frame_control_discovered_only_after_idat() {
++        let (_signal, stop) = watch::channel(());
++        for late_frame in [false, true] {
++            let mut bytes = vec![];
++            let mut writer = png::Encoder::new(&mut bytes, 1, 1).write_header().unwrap();
++            writer.write_image_data(&[127]).unwrap();
++            if late_frame {
++                let mut control = [0; 26];
++                control[7] = 1; // frame width
++                control[11] = 1; // frame height
++                control[21] = 1; // delay numerator
++                control[23] = 30; // delay denominator
++                writer.write_chunk(png::chunk::fcTL, &control).unwrap();
++                // Sequence 1 and a complete zlib stream for one gray pixel,
++                // using filter 0. No valid acTL preceded IDAT.
++                writer
++                    .write_chunk(
++                        png::chunk::fdAT,
++                        &[0, 0, 0, 1, 0x78, 0x9c, 0x63, 0x90, 0x07, 0, 0, 0x21, 0, 0x20],
++                    )
++                    .unwrap();
++            }
++            writer.finish().unwrap();
++            assert_eq!(
++                check_png(Cursor::new(&bytes), 1, 1, &stop),
++                if late_frame { Err(INVALID) } else { Ok(()) }
++            );
++        }
++    }
+ }

@@ -1,0 +1,62 @@
+--- a/src/file_intelligence/content.rs
++++ b/src/file_intelligence/content.rs
+@@ -34,7 +34,13 @@
+         && local_files::unique_link(file)?)
+ }
+ 
+-fn read_text(root: &local_files::Directory, entry: &Entry, relative: &str) -> Result<Vec<u8>> {
++fn read_text(
++    root: &local_files::Directory,
++    entry: &Entry,
++    relative: &str,
++    cancel: &AtomicBool,
++    deadline: Instant,
++) -> Result<Vec<u8>> {
+     let Some(size) = entry
+         .size_bytes
+         .and_then(|size| u64::try_from(size).ok())
+@@ -48,6 +54,9 @@
+         return Err("Indexed file changed".into());
+     }
+ 
++    // Attribute/path acquisition may have blocked. Refuse a stopped request
++    // before acquiring a content handle, and again before reading its bytes.
++    check_preview(cancel, deadline)?;
+     // Reopen the inspected object itself. Keep both handles and the parent
+     // chain held so a replaced name cannot redirect the data read.
+     let handle = unsafe {
+@@ -62,8 +71,10 @@
+     if !matches_metadata(entry, &file)? {
+         return Err("Indexed file changed".into());
+     }
++    check_preview(cancel, deadline)?;
+     let mut bytes = Vec::with_capacity(size as usize);
+     (&file).take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
++    check_preview(cancel, deadline)?;
+     if bytes.len() as u64 != size || !matches_metadata(entry, &file)? {
+         return Err("Indexed file changed during content verification".into());
+     }
+@@ -125,7 +136,7 @@
+     let mut matches = Vec::new();
+     for (entry, relative) in entries {
+         check_preview(&cancel, deadline)?;
+-        let Ok(bytes) = read_text(&root, &entry, &relative) else {
++        let Ok(bytes) = read_text(&root, &entry, &relative, &cancel, deadline) else {
+             continue;
+         };
+         let Ok(evidence) = summarize(&bytes, terms.clone()) else {
+@@ -141,9 +152,12 @@
+     if current.root_volume != scope.root_volume || current.root_file != scope.root_file {
+         return Err("The selected indexed folder changed".into());
+     }
+-    Ok(json!({
++    let output = json!({
+         "query_id": request.query_id, "scope": scope.id, "generation": scope.generation,
+         "root": scope.root, "scanned_utc_ms": scope.scanned_utc_ms, "coverage": scope.coverage,
+         "sampled": sampled, "verified": verified, "truncated": truncated, "matches": matches
+-    }))
++    });
++    // The final scope read can outlive the last cancellation/deadline check.
++    check_preview(&cancel, deadline)?;
++    Ok(output)
+ }

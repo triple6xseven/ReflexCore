@@ -1,0 +1,126 @@
+--- a/src/dev_context.rs
++++ b/src/dev_context.rs
+@@ -156,23 +156,26 @@
+     Ok(names)
+ }
+ 
+-fn revision(
+-    root: &Path,
+-    files: &[&str],
+-    scope: &str,
+-    extra: &[String],
+-) -> Result<(String, Inputs)> {
+-    let mut inputs = Inputs::new();
++// Only deduplicate exact parent spellings during inventory construction.
++// Do not cache filesystem existence, metadata, or instructions: revision
++// still witnesses every unique path on every observation.
++fn observation_names<'a>(
++    paths: impl IntoIterator<Item = &'a str>,
++) -> std::collections::BTreeSet<String> {
+     let mut names = std::collections::BTreeSet::new();
+-    let dynamic = scope_paths(scope)?;
+-    for name in COMMON
+-        .iter()
+-        .chain(files)
+-        .copied()
+-        .chain(dynamic.iter().chain(extra).map(String::as_str))
+-    {
+-        names.insert(name.to_string());
++    let mut parents = std::collections::HashSet::new();
++    for name in paths {
++        names.insert(name.to_owned());
+         for parent in Path::new(name).ancestors().skip(1) {
++            let spelling = parent.as_os_str();
++            if parents.contains(spelling) {
++                continue;
++            }
++            // Bound the memo even when every input has a different parent.
++            // Each uncached parent still produces the same names below.
++            if parents.len() < 64 {
++                parents.insert(spelling);
++            }
+             for instruction in ["AGENTS.md", "AGENTS.override.md"] {
+                 names.insert(
+                     parent
+@@ -183,6 +186,21 @@
+             }
+         }
+     }
++    names
++}
++
++fn revision(
++    root: &Path,
++    files: &[&str],
++    scope: &str,
++    extra: &[String],
++) -> Result<(String, Inputs)> {
++    let mut inputs = Inputs::new();
++    let dynamic = scope_paths(scope)?;
++    let names = observation_names(
++        COMMON.iter().chain(files).copied()
++            .chain(dynamic.iter().chain(extra).map(String::as_str)),
++    );
+     let mut h = Sha256::new();
+     let mut total = 0;
+     field(&mut h, b"reflex.dev.context.v1");
+@@ -191,6 +209,7 @@
+     let mut index_args = vec!["ls-files", "--stage", "-z", "--"];
+     index_args.extend(names.iter().map(String::as_str));
+     field(&mut h, &git(&index_args)?);
++    let mut bytes = Vec::new();
+     for file in &names {
+         field(&mut h, file.as_bytes());
+ 
+@@ -216,7 +235,7 @@
+         if !path.is_file() {
+             return Err("Unsupported context input".into());
+         }
+-        let mut bytes = Vec::new();
++        bytes.clear();
+         fs::File::open(path)?
+             .take(2_097_153)
+             .read_to_end(&mut bytes)?;
+@@ -230,6 +249,11 @@
+         field(&mut h, b"file");
+         inputs.insert(file.clone(), format!("{:x}", Sha256::digest(&bytes)));
+         field(&mut h, &bytes);
++        // Keep only small reusable storage for the next file; no observed
++        // bytes or capacity are carried into another revision.
++        if bytes.capacity() > 65_536 {
++            bytes = Vec::new();
++        }
+     }
+     Ok((format!("{:x}", h.finalize()), inputs))
+ }
+@@ -988,3 +1012,30 @@
+         }
+     }
+ }
++
++
++#[cfg(test)]
++mod revision_inventory_tests {
++    use super::*;
++
++    #[test]
++    fn exact_parent_spellings_and_overflow_match_previous_inventory() {
++        let mut input: Vec<_> = (0..384)
++            .map(|i| format!("src/owned{}/nested{}/file{i}.rs", i % 8, i % 4))
++            .collect();
++        input.extend((0..128).map(|i| format!("unique{i}/fixture.rs")));
++        input.extend(["a//b/./file", "a/b/file", "a/../b/file", "a\\b/file",
++            "C:\\fixture\\file", "", "🧪/fixture"].map(str::to_owned));
++        let mut expected = std::collections::BTreeSet::new();
++        for name in &input {
++            expected.insert(name.clone());
++            for parent in Path::new(name).ancestors().skip(1) {
++                for instruction in ["AGENTS.md", "AGENTS.override.md"] {
++                    expected.insert(parent.join(instruction).to_string_lossy()
++                        .replace(std::path::MAIN_SEPARATOR, "/"));
++                }
++            }
++        }
++        assert_eq!(observation_names(input.iter().map(String::as_str)), expected);
++    }
++}

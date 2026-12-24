@@ -1,0 +1,126 @@
+--- a/src/agent/planner.rs
++++ b/src/agent/planner.rs
+@@ -3,7 +3,7 @@
+ use super::{validate, Goal, Result};
+ use std::{
+     cmp::Reverse,
+-    collections::{BinaryHeap, HashMap},
++    collections::{hash_map::Entry, BinaryHeap, HashMap},
+ };
+ 
+ pub(super) fn plan(goal: &Goal) -> Result<Vec<usize>> {
+@@ -24,49 +24,79 @@
+     if initial == target {
+         return Ok(Vec::new());
+     }
+-    let mut best = HashMap::from([(initial, (0u64, 0usize))]);
+-    let mut predecessor: HashMap<&str, (&str, usize)> = HashMap::new();
++    struct Visit<'a> {
++        weight: (u64, usize),
++        predecessor: Option<(&'a str, usize)>,
++    }
++    let mut visited = HashMap::from([(
++        initial,
++        Visit {
++            weight: (0, 0),
++            predecessor: None,
++        },
++    )]);
+     let mut queue = BinaryHeap::from([Reverse((0u64, 0usize, initial))]);
+ 
+     let mut indexes: Vec<usize> = (0..skills.len()).collect();
+     indexes.sort_by(|&left, &right| skills[left].0.cmp(skills[right].0));
+ 
+-    let mut outgoing: HashMap<&str, Vec<usize>> = HashMap::new();
+-    for index in indexes {
+-        outgoing.entry(skills[index].1).or_default().push(index);
++    // An index-linked adjacency chain reuses one array for every state.
++    // Inserting from the back reproduces the original stable ID order.
++    let mut next = vec![usize::MAX; skills.len()];
++    let mut outgoing: HashMap<&str, usize> = HashMap::new();
++    for index in indexes.into_iter().rev() {
++        next[index] = outgoing.insert(skills[index].1, index).unwrap_or(usize::MAX);
+     }
+     while let Some(Reverse((cost, hops, state))) = queue.pop() {
+-        if best.get(state) != Some(&(cost, hops)) {
++        if visited.get(state).map(|v| v.weight) != Some((cost, hops)) {
+             continue;
+         }
+         if state == target {
+             break;
+         }
+-        let Some(edges) = outgoing.get(state) else {
++        let Some(&first) = outgoing.get(state) else {
+             continue;
+         };
+-        for &index in edges {
++        let mut cursor = first;
++        while cursor != usize::MAX {
++            let index = cursor;
++            cursor = next[index];
+             let (_, _, to, edge_cost) = skills[index];
+             let next_cost = cost + u64::from(edge_cost);
+             let next_hops = hops + 1;
+             let candidate = (next_cost, next_hops);
+-            if best.get(to).is_none_or(|old| candidate < *old) {
+-                best.insert(to, candidate);
+-                predecessor.insert(to, (state, index));
+-                queue.push(Reverse((next_cost, next_hops, to)));
++            match visited.entry(to) {
++                Entry::Vacant(slot) => {
++                    slot.insert(Visit {
++                        weight: candidate,
++                        predecessor: Some((state, index)),
++                    });
++                }
++                Entry::Occupied(mut slot) => {
++                    let old = slot.get_mut();
++                    if candidate >= old.weight {
++                        continue;
++                    }
++                    *old = Visit {
++                        weight: candidate,
++                        predecessor: Some((state, index)),
++                    };
++                }
+             }
++            queue.push(Reverse((next_cost, next_hops, to)));
+         }
+     }
+-    if !best.contains_key(target) {
++    if !visited.contains_key(target) {
+         return Err("No verified skill path reaches the requested goal".into());
+     }
+     let mut path = Vec::new();
+     let mut cursor = target;
+     while cursor != initial {
+-        let (previous, index) = predecessor
++        let (previous, index) = visited
+             .get(cursor)
++            .and_then(|v| v.predecessor)
+             .ok_or("Planner predecessor chain is incomplete")?;
+-        path.push(*index);
++        path.push(index);
+         cursor = previous;
+     }
+     path.reverse();
+@@ -83,4 +113,19 @@
+         edges.reverse();
+         assert_eq!(plan_edges("start", "end", &edges).unwrap(), [0]);
+     }
++
++    #[test]
++    fn stable_parallel_edges_and_distinct_predecessors() {
++        let edges = [
++            ("z", "s", "a", 0),
++            ("q", "s", "b", 0),
++            ("z", "a", "t", 7),
++            ("a", "b", "t", 7),
++            ("a", "a", "t", 7),
++            ("a", "a", "t", 7),
++            ("", "a", "s", 0),
++        ];
++        assert_eq!(plan_edges("s", "t", &edges).unwrap(), [0, 4]);
++        assert!(plan_edges("s", "missing", &edges).is_err());
++    }
+ }

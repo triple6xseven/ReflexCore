@@ -1,0 +1,41 @@
+--- a/src/bin/reflex-vision-capture/wgc.rs
++++ b/src/bin/reflex-vision-capture/wgc.rs
+@@ -290,14 +290,32 @@
+ 
+ fn scale_pixels(source: &[u8], stride: usize, sw: usize, sh: usize,
+                 dest: &mut [u8], dw: usize, dh: usize) {
++    // At bounded capture dimensions, advance the quotient and remainder
++    // of x*sw/dw instead of dividing independently at each pixel.
++    let horizontal = (dw != sw).then(|| (4 * (sw / dw), sw % dw));
+     for (y, row) in dest.chunks_exact_mut(dw * 4).take(dh).enumerate() {
+         let row_start = (y * sh / dh) * stride;
+-        if dw == sw {
+-            row.copy_from_slice(&source[row_start..row_start + dw * 4]);
+-        } else {
+-            for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+-                let offset = row_start + (x * sw / dw) * 4;
+-                pixel.copy_from_slice(&source[offset..offset+4]);
++        match horizontal {
++            None => row.copy_from_slice(&source[row_start..row_start + dw * 4]),
++            Some((step, 0)) => {
++                let mut offset = row_start;
++                for pixel in row.chunks_exact_mut(4) {
++                    pixel.copy_from_slice(&source[offset..offset+4]);
++                    offset += step;
++                }
++            }
++            Some((step, remainder)) => {
++                let mut offset = row_start;
++                let mut carry = 0;
++                for pixel in row.chunks_exact_mut(4) {
++                    pixel.copy_from_slice(&source[offset..offset+4]);
++                    offset += step;
++                    carry += remainder;
++                    if carry >= dw {
++                        carry -= dw;
++                        offset += 4;
++                    }
++                }
+             }
+         }
+     }

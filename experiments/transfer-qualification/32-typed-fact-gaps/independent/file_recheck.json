@@ -1,0 +1,132 @@
+{
+  "by_mode": {
+    "exact_path": {
+      "full": {
+        "bytes_read": 94108,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 56,
+        "open_failed": 0,
+        "stat_attempts": 96,
+        "stat_failed": 40
+      },
+      "scan_first": {
+        "bytes_read": 94108,
+        "entries_examined": 0,
+        "entries_returned": 0,
+        "list_attempts": 0,
+        "list_failures": 0,
+        "list_incomplete": 0,
+        "open_attempts": 56,
+        "open_failed": 0,
+        "stat_attempts": 96,
+        "stat_failed": 40
+      },
+      "targeted": {
+        "bytes_read": 94108,
+        "entries_examined": 0,
+        "entries_returned": 0,
+        "list_attempts": 0,
+        "list_failures": 0,
+        "list_incomplete": 0,
+        "open_attempts": 56,
+        "open_failed": 0,
+        "stat_attempts": 96,
+        "stat_failed": 40
+      }
+    },
+    "identity_exists": {
+      "full": {
+        "bytes_read": 5938904,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 3535,
+        "open_failed": 0,
+        "stat_attempts": 7440,
+        "stat_failed": 40
+      },
+      "scan_first": {
+        "bytes_read": 2438725,
+        "entries_examined": 3624,
+        "entries_returned": 3576,
+        "list_attempts": 192,
+        "list_failures": 8,
+        "list_incomplete": 8,
+        "open_attempts": 1658,
+        "open_failed": 0,
+        "stat_attempts": 3440,
+        "stat_failed": 24
+      },
+      "targeted": {
+        "bytes_read": 1596546,
+        "entries_examined": 2752,
+        "entries_returned": 2752,
+        "list_attempts": 128,
+        "list_failures": 8,
+        "list_incomplete": 0,
+        "open_attempts": 1370,
+        "open_failed": 0,
+        "stat_attempts": 2832,
+        "stat_failed": 40
+      }
+    },
+    "unique_path": {
+      "full": {
+        "bytes_read": 5724609,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 3485,
+        "open_failed": 0,
+        "stat_attempts": 7440,
+        "stat_failed": 40
+      },
+      "scan_first": {
+        "bytes_read": 4310877,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 2763,
+        "open_failed": 0,
+        "stat_attempts": 5896,
+        "stat_failed": 32
+      },
+      "targeted": {
+        "bytes_read": 4310877,
+        "entries_examined": 7528,
+        "entries_returned": 7400,
+        "list_attempts": 288,
+        "list_failures": 24,
+        "list_incomplete": 16,
+        "open_attempts": 2763,
+        "open_failed": 0,
+        "stat_attempts": 5904,
+        "stat_failed": 40
+      }
+    }
+  },
+  "cases": 288,
+  "facts": {
+    "absent": 32,
+    "ambiguous": 24,
+    "match": 48,
+    "mismatch": 8,
+    "missing_at_path": 32,
+    "present": 64,
+    "unique": 16,
+    "unknown": 64
+  },
+  "false_conclusion_old_cache": 120,
+  "old_unknown_claims": 64,
+  "semantic_differences_old_cache": 168
+}

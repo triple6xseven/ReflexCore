@@ -1,0 +1,33 @@
+--- a/browser/chrome/document.js
++++ b/browser/chrome/document.js
+@@ -39,8 +39,15 @@
+       if (rendered === null) break; // Unknown is not evidence for a shorter exact label.
+       if (rendered) {
+         const remaining = maxLabel - value.length;
+-        value += node.nodeValue.slice(0, remaining);
+-        if (node.nodeValue.length > remaining) break;
++        // CharacterData length is measured in the same UTF-16 units as
++        // String.length. Never materialize an arbitrarily large text node
++        // just to return its bounded (incomplete) prefix.
++        const length = node.length;
++        if (length > remaining) {
++          if (remaining) value += node.substringData(0, remaining);
++          break;
++        }
++        value += node.nodeValue;
+       }
+     }
+     return { text: value.replace(/\s+/gu, " ").trim(), complete: !node };
+--- a/browser/chrome/disclosure-document.js
++++ b/browser/chrome/disclosure-document.js
+@@ -82,7 +82,9 @@
+       const parent = node.parentElement;
+       if (!visibleText(parent, summary)) continue;
+       // Do not inspect values or clip a long match into a misleading short label.
+-      if (node.nodeValue.length > maxRawLabel - text.length) return { complete: false, text: "" };
++      // CharacterData.length avoids materializing oversized text before
++      // refusing it. Read the actual string only after the UTF-16 bound.
++      if (node.length > maxRawLabel - text.length) return { complete: false, text: "" };
+       text += node.nodeValue;
+     }
+     if (/[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text)) {

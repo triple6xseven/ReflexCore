@@ -1,0 +1,40 @@
+   Compiling portable-progress-review v0.1.0 (<isolated fixture>)
+    Finished `release` profile [optimized] target(s) in 0.44s
+     Running unittests src/lib.rs (<host target>/release/build/portable-progress-review/215fcda11fe1ea1a/out/portable_progress_review-215fcda11fe1ea1a)
+
+running 13 tests
+test tests::absent_label_is_gap_not_carried_forward ... ok
+test tests::complete_observed_not_terminal ... ok
+test tests::exact_qpc_fraction_cannot_fabricate_plateau_or_gap ... ok
+test tests::gain_resets_clock ... ok
+test tests::identical_prefix_cannot_decide_future ... ok
+test tests::labels_only_shadow ... ok
+test tests::omitted_attempt_and_camera_skips ... ok
+test tests::plateau_is_only_observed_fact ... ok
+test tests::refusal_controls ... ok
+test tests::regression_and_changed_set_are_distinct ... ok
+test tests::scope_and_cutoff_seal_cannot_be_reused ... ok
+test tests::shorter_flat_prefix_unanchored ... ok
+test tests::wrong_header_refused ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/independent.rs (<host target>/release/build/portable-progress-review/188221c81f2043f6/out/independent-188221c81f2043f6)
+
+running 2 tests
+test all_three_old_acceptances_are_closed ... ok
+test exact_100ns_sweep ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/cross_adapter.rs (<host target>/release/build/portable-progress-review/f1ecf1d082943216/out/cross_adapter-f1ecf1d082943216)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/shadow_review.rs (<host target>/release/build/portable-progress-review/319b32c0456bcedf/out/shadow_review-319b32c0456bcedf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

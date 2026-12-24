@@ -1,0 +1,37 @@
+{
+  "acquisition.json": {
+    "bytes": 690761,
+    "encoded": "payload/acquisition.json.gz.b64",
+    "raw_sha256": "338d3dd2e270af9f8c67b1f3898c35025a72da22dde0317e4a49faa2b46ab888"
+  },
+  "calibration.json": {
+    "bytes": 158550,
+    "encoded": "payload/calibration.json.gz.b64",
+    "raw_sha256": "31702668ad012ab2a6c03367439c757c4aa3e00e7fb926de07f826b2588c7889"
+  },
+  "cases.json": {
+    "bytes": 133202,
+    "encoded": "payload/cases.json.gz.b64",
+    "raw_sha256": "a3b655178f4a750e86d7bfab98a0efac0a99500a911f2822b66b4be5940e0a3a"
+  },
+  "choices.json": {
+    "bytes": 180262,
+    "encoded": "payload/choices.json.gz.b64",
+    "raw_sha256": "dba4d20ef6132cad8e6fab7d81a7e254fa89402687db5fd5f4a1071e4476e850"
+  },
+  "evaluation.json": {
+    "bytes": 487046,
+    "encoded": "payload/evaluation.json.gz.b64",
+    "raw_sha256": "910dab935e8cdc7ca6c982ffc07de4f7fee9e89829d7b79e7634aa507182b39a"
+  },
+  "fit-exposure.json": {
+    "bytes": 195586,
+    "encoded": "payload/fit-exposure.json.gz.b64",
+    "raw_sha256": "39442af93b176d274339a078073214926c84c0af9b20777279241b725ff706fa"
+  },
+  "models.json": {
+    "bytes": 99122,
+    "encoded": "payload/models.json.gz.b64",
+    "raw_sha256": "488b8d93420d707c70dfa540085316adbf0612ce7f611e9f458b6c34b43f0fb6"
+  }
+}

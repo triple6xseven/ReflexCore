@@ -1,0 +1,14 @@
+{
+  "file": {
+    "choices_matched": 128,
+    "exact_f64_head_outputs": 256,
+    "frozen_cases": 128,
+    "would_observe": 2
+  },
+  "sql": {
+    "choices_matched": 128,
+    "exact_f64_head_outputs": 256,
+    "frozen_cases": 128,
+    "would_observe": 29
+  }
+}

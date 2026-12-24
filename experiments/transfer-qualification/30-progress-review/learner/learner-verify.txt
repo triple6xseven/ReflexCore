@@ -1,0 +1,5 @@
+study_stdout_sha256 624713d59a1e15b629784842c84f0d23c8ef50125e13bdb61cff3e11215c3c59
+queue {'unique_prefixes': 258, 'ambiguous_prefixes': 45, 'four_tick_plateaus': 128, 'resumed_within_24_more': 128}
+db {'unique_prefixes': 217, 'ambiguous_prefixes': 53, 'four_tick_plateaus': 171, 'resumed_within_24_more': 171}
+witness [0, 0, 0, 1, 1, 1, 1, 1] {'episode': 16, 'no_change_at_four': 0, 'first_change_after': 1}
+witness [0, 0, 0, 1, 1, 1, 1, 1] {'episode': 5, 'no_change_at_four': 1, 'first_change_after': 13}

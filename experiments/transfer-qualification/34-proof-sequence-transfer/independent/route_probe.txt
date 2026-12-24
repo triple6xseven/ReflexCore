@@ -1,0 +1,8 @@
+
+running 4 tests
+test first_nontrue_requires_actual_release_before_fallback ... ok
+test positive_receipts_never_imply_terminal_approval ... ok
+test impossible_coherence_span_refuses_before_costly_second_observation ... ok
+test exhaustive_initial_pair_budget_and_eligibility ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s

@@ -1,0 +1,10 @@
+Fixture source base: 65b6f6cc73829d8c43834f1a9244beb88e55a288
+Combined typecheck base: b604223f92fa3badcb3fac6b9eb2aa2946b49032
+All seven touched source paths and Cargo.lock, Cargo.toml, AGENTS.md unchanged between those revisions.
+4f5aacfb29c3de02d9dd6fbe0b371cebf5f349b27b72d66a5977e3b8731b9913  src/uia_actions.rs
+7c7cac7445515f94f33947316bdae5d92e76b7b1e4830f87ea9369c4d82cd04c  src/dev_context.rs
+ebad597ef44177d755c39d9a7687e41dada92cd832d824e84bd444dea591a476  src/local_files.rs
+03028092033653245927fc3f17df65b867c234f8b6d88f6febb217e79ed1d080  src/skill_registry/semantic.rs
+c9b6d3b78b7a8fa8a96a935250ddb79a7c49c277066408ea17f25611d10a16c2  src/file_intelligence/windows.rs
+382cc584aa1d0ada336300b33488f17ed5aec2932dc8d85a9e2596bfa3de5145  src/vision/clip.rs
+3dbe528dfab5a2154726f12943a72f8071b5977f9b3036844c0af5caa81366b5  src/browser_media/photo.rs

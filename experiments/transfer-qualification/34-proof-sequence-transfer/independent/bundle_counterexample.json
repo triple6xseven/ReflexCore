@@ -1,0 +1,63 @@
+{
+  "cross_bundle": {
+    "bundle_bound": false,
+    "naive_cross_bundle": true,
+    "points": [
+      true,
+      false,
+      false,
+      true
+    ],
+    "verified_valid_bundles": []
+  },
+  "no_valid": {
+    "bundle_bound": false,
+    "naive_cross_bundle": false,
+    "points": [
+      false,
+      false,
+      false,
+      true
+    ],
+    "verified_valid_bundles": []
+  },
+  "revision_switch": {
+    "first": {
+      "observed": true,
+      "snapshot": 1,
+      "valid_pair": false
+    },
+    "later": {
+      "observed": true,
+      "snapshot": 2,
+      "valid_pair": false
+    },
+    "must_refuse": true
+  },
+  "valid_ab": {
+    "bundle_bound": true,
+    "naive_cross_bundle": true,
+    "points": [
+      true,
+      true,
+      false,
+      true
+    ],
+    "verified_valid_bundles": [
+      "0"
+    ]
+  },
+  "valid_cd": {
+    "bundle_bound": true,
+    "naive_cross_bundle": true,
+    "points": [
+      false,
+      false,
+      true,
+      true
+    ],
+    "verified_valid_bundles": [
+      "1"
+    ]
+  }
+}

@@ -1,0 +1,536 @@
+{
+  "choices_sha256": "2bd964a9c55ab1b5a6c4992585c3f128dcc732bb092a3bcdb34af9a129eb82fb",
+  "domains": {
+    "file": {
+      "clairvoyant_panel_ceiling_vs": {
+        "estimated_stale": {
+          "cases_can_pay_cost": 9,
+          "gross_oracle_ties": 43,
+          "max_gross_gain": 0.03752673608442839,
+          "max_net_gain": -0.024973263915571607,
+          "n": 52
+        },
+        "frozen_stale": {
+          "cases_can_pay_cost": 2,
+          "gross_oracle_ties": 50,
+          "max_gross_gain": 0.005754662004662005,
+          "max_net_gain": -0.05674533799533799,
+          "n": 52
+        },
+        "warm_stale": {
+          "cases_can_pay_cost": 2,
+          "gross_oracle_ties": 50,
+          "max_gross_gain": 0.004292582417582416,
+          "max_net_gain": -0.058207417582417584,
+          "n": 52
+        },
+        "weight": {
+          "cases_can_pay_cost": 2,
+          "gross_oracle_ties": 50,
+          "max_gross_gain": 0.00434981684981685,
+          "max_net_gain": -0.05815018315018315,
+          "n": 52
+        }
+      },
+      "comparisons": {
+        "estimated_fresh_vs_estimated_stale": {
+          "common": {
+            "debit": 0.0625,
+            "gross": 0.013003663003663004,
+            "n": 52,
+            "net": -0.049496336996336994
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 4,
+            "challenger_Unknown": 4,
+            "challenger_Verified": 52,
+            "changed_order": 9,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 0,
+            "gross_helped": 4,
+            "gross_tied": 48,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 4,
+            "incumbent_Unknown": 4,
+            "incumbent_Verified": 52,
+            "net_harmed": 48,
+            "net_helped": 4,
+            "unresolved": 12
+          },
+          "pair": {
+            "debit": 0.0625,
+            "gross": 0.013003663003663004,
+            "n": 52,
+            "net": -0.049496336996336994
+          }
+        },
+        "estimated_stale_vs_weight": {
+          "common": {
+            "debit": 0.0,
+            "gross": -0.03317691923461154,
+            "n": 52,
+            "net": -0.03317691923461154
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 4,
+            "challenger_Unknown": 4,
+            "challenger_Verified": 52,
+            "changed_order": 45,
+            "extra_probes_challenger": 0,
+            "extra_probes_incumbent": 0,
+            "gross_harmed": 8,
+            "gross_helped": 1,
+            "gross_tied": 43,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 4,
+            "incumbent_Unknown": 4,
+            "incumbent_Verified": 52,
+            "net_harmed": 8,
+            "net_helped": 1,
+            "net_tied": 43,
+            "unresolved": 12
+          },
+          "pair": {
+            "debit": 0.0,
+            "gross": -0.03317691923461154,
+            "n": 52,
+            "net": -0.03317691923461154
+          }
+        },
+        "frozen_fresh_vs_frozen_stale": {
+          "common": {
+            "debit": 0.0625,
+            "gross": 0.0,
+            "n": 52,
+            "net": -0.0625
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 4,
+            "challenger_Unknown": 4,
+            "challenger_Verified": 52,
+            "changed_order": 1,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 0,
+            "gross_tied": 52,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 4,
+            "incumbent_Unknown": 4,
+            "incumbent_Verified": 52,
+            "net_harmed": 52,
+            "unresolved": 12
+          },
+          "pair": {
+            "debit": 0.0625,
+            "gross": 0.0,
+            "n": 52,
+            "net": -0.0625
+          }
+        },
+        "warm_fresh_vs_estimated_fresh": {
+          "common": {
+            "debit": 0.0,
+            "gross": 0.018307413740106047,
+            "n": 52,
+            "net": 0.018307413740106047
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 4,
+            "challenger_Unknown": 4,
+            "challenger_Verified": 52,
+            "changed_order": 51,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 120,
+            "gross_harmed": 1,
+            "gross_helped": 3,
+            "gross_tied": 48,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 4,
+            "incumbent_Unknown": 4,
+            "incumbent_Verified": 52,
+            "net_harmed": 1,
+            "net_helped": 3,
+            "net_tied": 48,
+            "unresolved": 12
+          },
+          "pair": {
+            "debit": 0.0,
+            "gross": 0.018307413740106047,
+            "n": 52,
+            "net": 0.018307413740106047
+          }
+        },
+        "warm_fresh_vs_scratch_fresh": {
+          "common": {
+            "debit": 0.0,
+            "gross": -0.0019230769230769227,
+            "n": 52,
+            "net": -0.0019230769230769227
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 4,
+            "challenger_Unknown": 4,
+            "challenger_Verified": 52,
+            "changed_order": 7,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 120,
+            "gross_harmed": 1,
+            "gross_tied": 51,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 4,
+            "incumbent_Unknown": 4,
+            "incumbent_Verified": 52,
+            "net_harmed": 1,
+            "net_tied": 51,
+            "unresolved": 12
+          },
+          "pair": {
+            "debit": 0.0,
+            "gross": -0.0019230769230769227,
+            "n": 52,
+            "net": -0.0019230769230769227
+          }
+        },
+        "warm_fresh_vs_warm_stale": {
+          "common": {
+            "debit": 0.0625,
+            "gross": -0.0019230769230769227,
+            "n": 52,
+            "net": -0.06442307692307693
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 4,
+            "challenger_Unknown": 4,
+            "challenger_Verified": 52,
+            "changed_order": 5,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 0,
+            "gross_harmed": 1,
+            "gross_tied": 51,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 4,
+            "incumbent_Unknown": 4,
+            "incumbent_Verified": 52,
+            "net_harmed": 52,
+            "unresolved": 12
+          },
+          "pair": {
+            "debit": 0.0625,
+            "gross": -0.0019230769230769227,
+            "n": 52,
+            "net": -0.06442307692307693
+          }
+        },
+        "warm_fresh_vs_weight": {
+          "common": {
+            "debit": 0.0625,
+            "gross": -0.0018658424908424886,
+            "n": 52,
+            "net": -0.06436584249084248
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 4,
+            "challenger_Unknown": 4,
+            "challenger_Verified": 52,
+            "changed_order": 26,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 0,
+            "gross_harmed": 2,
+            "gross_helped": 1,
+            "gross_tied": 49,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 4,
+            "incumbent_Unknown": 4,
+            "incumbent_Verified": 52,
+            "net_harmed": 51,
+            "net_helped": 1,
+            "unresolved": 12
+          },
+          "pair": {
+            "debit": 0.0625,
+            "gross": -0.0018658424908424886,
+            "n": 52,
+            "net": -0.06436584249084248
+          }
+        }
+      }
+    },
+    "sqlite": {
+      "clairvoyant_panel_ceiling_vs": {
+        "estimated_stale": {
+          "cases_can_pay_cost": 7,
+          "gross_oracle_ties": 47,
+          "max_gross_gain": 0.04122240927796484,
+          "max_net_gain": -0.021277590722035163,
+          "n": 54
+        },
+        "frozen_stale": {
+          "cases_can_pay_cost": 0,
+          "gross_oracle_ties": 54,
+          "max_gross_gain": 0.0,
+          "max_net_gain": -0.0625,
+          "n": 54
+        },
+        "warm_stale": {
+          "cases_can_pay_cost": 1,
+          "gross_oracle_ties": 53,
+          "max_gross_gain": 0.003703703703703705,
+          "max_net_gain": -0.05879629629629629,
+          "n": 54
+        },
+        "weight": {
+          "cases_can_pay_cost": 1,
+          "gross_oracle_ties": 53,
+          "max_gross_gain": 0.006172839506172839,
+          "max_net_gain": -0.05632716049382716,
+          "n": 54
+        }
+      },
+      "comparisons": {
+        "estimated_fresh_vs_estimated_stale": {
+          "common": {
+            "debit": 0.0625,
+            "gross": 0.001683501683501684,
+            "n": 54,
+            "net": -0.06081649831649832
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 3,
+            "challenger_Unknown": 3,
+            "challenger_Verified": 54,
+            "changed_order": 10,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 0,
+            "gross_helped": 1,
+            "gross_tied": 53,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 3,
+            "incumbent_Unknown": 3,
+            "incumbent_Verified": 54,
+            "net_harmed": 53,
+            "net_helped": 1,
+            "unresolved": 10
+          },
+          "pair": {
+            "debit": 0.0625,
+            "gross": 0.001683501683501684,
+            "n": 54,
+            "net": -0.06081649831649832
+          }
+        },
+        "estimated_stale_vs_weight": {
+          "common": {
+            "debit": 0.0,
+            "gross": -0.035049569771791994,
+            "n": 54,
+            "net": -0.035049569771791994
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 3,
+            "challenger_Unknown": 3,
+            "challenger_Verified": 54,
+            "changed_order": 32,
+            "extra_probes_challenger": 0,
+            "extra_probes_incumbent": 0,
+            "gross_harmed": 6,
+            "gross_tied": 48,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 3,
+            "incumbent_Unknown": 3,
+            "incumbent_Verified": 54,
+            "net_harmed": 6,
+            "net_tied": 48,
+            "unresolved": 10
+          },
+          "pair": {
+            "debit": 0.0,
+            "gross": -0.035049569771791994,
+            "n": 54,
+            "net": -0.035049569771791994
+          }
+        },
+        "frozen_fresh_vs_frozen_stale": {
+          "common": {
+            "debit": 0.0625,
+            "gross": 0.0,
+            "n": 54,
+            "net": -0.0625
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 3,
+            "challenger_Unknown": 3,
+            "challenger_Verified": 54,
+            "changed_order": 1,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 0,
+            "gross_tied": 54,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 3,
+            "incumbent_Unknown": 3,
+            "incumbent_Verified": 54,
+            "net_harmed": 54,
+            "unresolved": 10
+          },
+          "pair": {
+            "debit": 0.0625,
+            "gross": 0.0,
+            "n": 54,
+            "net": -0.0625
+          }
+        },
+        "warm_fresh_vs_estimated_fresh": {
+          "common": {
+            "debit": 0.0,
+            "gross": 0.03583520389075945,
+            "n": 54,
+            "net": 0.03583520389075945
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 3,
+            "challenger_Unknown": 3,
+            "challenger_Verified": 54,
+            "changed_order": 44,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 120,
+            "gross_helped": 6,
+            "gross_tied": 48,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 3,
+            "incumbent_Unknown": 3,
+            "incumbent_Verified": 54,
+            "net_helped": 6,
+            "net_tied": 48,
+            "unresolved": 10
+          },
+          "pair": {
+            "debit": 0.0,
+            "gross": 0.03583520389075945,
+            "n": 54,
+            "net": 0.03583520389075945
+          }
+        },
+        "warm_fresh_vs_scratch_fresh": {
+          "common": {
+            "debit": 0.0,
+            "gross": 0.0,
+            "n": 54,
+            "net": 0.0
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 3,
+            "challenger_Unknown": 3,
+            "challenger_Verified": 54,
+            "changed_order": 9,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 120,
+            "gross_tied": 54,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 3,
+            "incumbent_Unknown": 3,
+            "incumbent_Verified": 54,
+            "net_tied": 54,
+            "unresolved": 10
+          },
+          "pair": {
+            "debit": 0.0,
+            "gross": 0.0,
+            "n": 54,
+            "net": 0.0
+          }
+        },
+        "warm_fresh_vs_warm_stale": {
+          "common": {
+            "debit": 0.0625,
+            "gross": 0.0,
+            "n": 54,
+            "net": -0.0625
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 3,
+            "challenger_Unknown": 3,
+            "challenger_Verified": 54,
+            "changed_order": 3,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 0,
+            "gross_tied": 54,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 3,
+            "incumbent_Unknown": 3,
+            "incumbent_Verified": 54,
+            "net_harmed": 54,
+            "unresolved": 10
+          },
+          "pair": {
+            "debit": 0.0625,
+            "gross": 0.0,
+            "n": 54,
+            "net": -0.0625
+          }
+        },
+        "warm_fresh_vs_weight": {
+          "common": {
+            "debit": 0.0625,
+            "gross": 0.002469135802469134,
+            "n": 54,
+            "net": -0.06003086419753086
+          },
+          "counts": {
+            "attempted": 64,
+            "challenger_Blocked": 4,
+            "challenger_Revoked": 3,
+            "challenger_Unknown": 3,
+            "challenger_Verified": 54,
+            "changed_order": 22,
+            "extra_probes_challenger": 120,
+            "extra_probes_incumbent": 0,
+            "gross_harmed": 1,
+            "gross_helped": 1,
+            "gross_tied": 52,
+            "incumbent_Blocked": 4,
+            "incumbent_Revoked": 3,
+            "incumbent_Unknown": 3,
+            "incumbent_Verified": 54,
+            "net_harmed": 53,
+            "net_helped": 1,
+            "unresolved": 10
+          },
+          "pair": {
+            "debit": 0.0625,
+            "gross": 0.002469135802469134,
+            "n": 54,
+            "net": -0.06003086419753086
+          }
+        }
+      }
+    }
+  },
+  "eval_execution_receipts_validated": 768,
+  "fit_execution_receipts_validated": 768,
+  "post_hoc_only": true,
+  "rechecks_validated": 256
+}

@@ -1,0 +1,131 @@
+--- a/src/uia_actions.rs
++++ b/src/uia_actions.rs
+@@ -352,24 +352,49 @@
+     path: String,
+ }
+ 
+-fn matches(element: &IUIAutomationElement, path: &str, req: &Value) -> bool {
+-    let by_path = req["path"].as_str()
+-        .is_none_or(|wanted| wanted == path);
+-    if !by_path { return false; }
+-    let by_id = req["automation_id"].as_str().is_none_or(|wanted| {
+-        unsafe { element.CurrentAutomationId() }
+-            .is_ok_and(|actual| actual.to_string() == wanted)
+-    });
+-    if !by_id { return false; }
+-    let by_name = req["name"].as_str().is_none_or(|wanted| {
+-        unsafe { element.CurrentName() }
+-            .is_ok_and(|actual| actual.to_string().to_lowercase() == wanted.to_lowercase())
+-    });
+-    if !by_name { return false; }
+-    req["kind"].as_str().is_none_or(|wanted| {
+-        unsafe { element.CurrentLocalizedControlType() }
+-            .is_ok_and(|actual| actual.to_string().to_lowercase() == wanted.to_lowercase())
+-    })
++// A failed property read is not proof of exclusion. Another selected
++// property may still conclusively exclude this candidate.
++fn match_properties<E>(
++    path: &str, req: &Value,
++    id: impl FnOnce() -> std::result::Result<String, E>,
++    name: impl FnOnce() -> std::result::Result<String, E>,
++    kind: impl FnOnce() -> std::result::Result<String, E>,
++) -> Option<bool> {
++    if req["path"].as_str().is_some_and(|wanted| wanted != path) {
++        return Some(false);
++    }
++    let mut unknown = false;
++    if let Some(wanted) = req["automation_id"].as_str() {
++        match id() {
++            Ok(actual) if actual != wanted => return Some(false),
++            Ok(_) => (),
++            Err(_) => unknown = true,
++        }
++    }
++    if let Some(wanted) = req["name"].as_str() {
++        match name() {
++            Ok(actual) if actual.to_lowercase() != wanted.to_lowercase() => return Some(false),
++            Ok(_) => (),
++            Err(_) => unknown = true,
++        }
++    }
++    if let Some(wanted) = req["kind"].as_str() {
++        match kind() {
++            Ok(actual) if actual.to_lowercase() != wanted.to_lowercase() => return Some(false),
++            Ok(_) => (),
++            Err(_) => unknown = true,
++        }
++    }
++    (!unknown).then_some(true)
++}
++
++fn matches(element: &IUIAutomationElement, path: &str, req: &Value) -> Option<bool> {
++    match_properties(
++        path, req,
++        || unsafe { element.CurrentAutomationId() }.map(|actual| actual.to_string()),
++        || unsafe { element.CurrentName() }.map(|actual| actual.to_string()),
++        || unsafe { element.CurrentLocalizedControlType() }.map(|actual| actual.to_string()),
++    )
+ }
+ 
+ fn label(element: &IUIAutomationElement, path: &str) -> Value {
+@@ -557,10 +582,17 @@
+             interrupted = true; break;
+         }
+         scanned += 1;
+-        if matches(&frame.element, &frame.path, &req) {
+-            found += 1;
+-            if samples.len() < 20 { samples.push(label(&frame.element, &frame.path)); }
+-            if found == 1 { target = Some(frame.element.clone()); }
++        match matches(&frame.element, &frame.path, &req) {
++            Some(true) => {
++                found += 1;
++                if samples.len() < 20 { samples.push(label(&frame.element, &frame.path)); }
++                if found == 1 { target = Some(frame.element.clone()); }
++            }
++            Some(false) => (),
++            None => {
++                interrupted = true;
++                break;
++            }
+         }
+         if found > 1 { break; } // never act on ambiguous selection
+         if path_only { break; } // O(depth), not O(total UIA nodes)
+@@ -681,6 +713,38 @@
+     fn argv(v: &[&str]) -> Vec<String> { v.iter().map(|s| s.to_string()).collect() }
+ 
+     #[test]
++    fn selector_property_errors_neither_match_nor_exclude_a_candidate() {
++        let request = json!({"automation_id":"ID", "name":"Output", "kind":"Edit"});
++        let id = || Ok::<String, ()>("ID".into());
++        let name = || Ok::<String, ()>("output".into());
++        let kind = || Ok::<String, ()>("edit".into());
++        let unavailable = || Err::<String, ()>(());
++        assert_eq!(match_properties("0", &request, id, name, kind), Some(true));
++        assert_eq!(match_properties("0", &request, unavailable, name, kind), None);
++        assert_eq!(match_properties("0", &request, id, unavailable, kind), None);
++        assert_eq!(match_properties("0", &request, id, name, unavailable), None);
++    }
++
++    #[test]
++    fn selector_known_exclusions_and_missing_constraints_need_no_more_reads() {
++        let request = json!({"automation_id":"ID", "name":"Output", "kind":"Edit"});
++        let unavailable = || Err::<String, ()>(());
++        let wrong = || Ok::<String, ()>("Other".into());
++        let unread = || -> std::result::Result<String, ()> {
++            panic!("a known exclusion must stop property reads")
++        };
++        assert_eq!(match_properties("0", &request, wrong, unread, unread), Some(false));
++        // A later known mismatch can definitively exclude a candidate
++        // despite an earlier getter failure.
++        assert_eq!(match_properties("0", &request, unavailable, wrong, unread), Some(false));
++        assert_eq!(
++            match_properties("0/2", &json!({"path":"0/1", "name":"Output"}), unread, unread, unread),
++            Some(false)
++        );
++        assert_eq!(match_properties("0", &json!({}), unread, unread, unread), Some(true));
++    }
++
++    #[test]
+     fn assert_value_is_read_only_and_accepted() {
+         let req = parse(&argv(&["Fixture", "--name=Input", "--action=assert-value", "--value=x"])).unwrap();
+         assert!(!req.execute);
