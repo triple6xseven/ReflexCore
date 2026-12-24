@@ -58,14 +58,13 @@ pub(in crate::skill_transfer) fn build(
 }
 
 pub(super) fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
-    capsule.validate()?;
+    let revision = capsule.digest()?;
     if capsule.backend != BACKEND || capsule.backend_version != 1 {
         return Err("unsupported preference backend".into());
     }
     let a: Artifact = serde_json::from_slice(&capsule.artifact).map_err(|e| e.to_string())?;
     if a.schema != SCHEMA
         || a.parent.backend != super::BACKEND
-        || capsule.parent_sha256.as_deref() != Some(a.parent.digest()?.as_str())
         || a.evidence_sha256 != capsule.corpus_sha256
         || a.rows.len() > MAX_ROWS
         || serde_json::to_vec(&a).map_err(|e| e.to_string())? != capsule.artifact
@@ -73,6 +72,9 @@ pub(super) fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
         return Err("invalid or noncanonical preference artifact".into());
     }
     let mut parent = super::load(&a.parent)?;
+    if capsule.parent_sha256.as_deref() != Some(parent.revision.as_str()) {
+        return Err("overlay parent digest mismatch".into());
+    }
     let mut last = None;
     for row in &a.rows {
         let k = key(&row.observation);
@@ -110,7 +112,7 @@ pub(super) fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     // Structural bounds and content identity only; these hashes are NOT
     // authentication of the experimental evidence or any grant to execute.
     parent.preferences = a.rows;
-    parent.revision = capsule.digest()?;
+    parent.revision = revision;
     Ok(parent)
 }
 

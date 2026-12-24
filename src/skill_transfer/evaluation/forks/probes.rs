@@ -244,11 +244,13 @@ pub(in crate::skill_transfer::evaluation) fn prepare(
         return Err("probe study received mismatched sealed fork evidence".into());
     }
     let alias = aliases(forks)?;
-    let train_parent = Arm::from_corpus(
-        &CorpusV1::new(forks.cases.iter().map(|c| c.baseline.clone()).collect())?,
+    let train_ordinals = (0..TRAIN_CASES).collect::<Vec<_>>();
+    let train_parent = Arm::from_episodes(
+        forks.cases.iter().map(|c| c.baseline.clone()).collect(),
         Domain::Target,
         Split::Train,
         &parent.digest()?,
+        &train_ordinals,
     )?;
     // The control policy is frozen before collecting any new outcome.
     let protocol_digest = canonical_digest(
@@ -401,13 +403,7 @@ fn collect_arm(
     ordinals: &[u16],
     p: &dyn Policy,
 ) -> TransferResult<Arm> {
-    let corpus = CorpusV1::new(
-        ordinals
-            .iter()
-            .map(|&case| run_episode(domain, split, case, p))
-            .collect::<TransferResult<_>>()?,
-    )?;
-    Arm::from_ordinals(&corpus, domain, split, &p.revision(), ordinals)
+    Arm::collect_ordinals(domain, split, ordinals, p)
 }
 fn panel_from_arms(
     ordinals: Vec<u16>,
@@ -512,9 +508,8 @@ pub(in crate::skill_transfer::evaluation) fn study(
     // Freeze candidate identities and the two panels before collecting outcomes.
     let ordinals: Vec<_> = (96..144).filter(|c| c % 8 != 5).collect();
     let train_ordinals: Vec<_> = (0..TRAIN_CASES).collect();
-    let probe_corpus = CorpusV1::new(cases.iter().map(|c| c.probe_baseline.clone()).collect())?;
-    let train_probe = Arm::from_ordinals(
-        &probe_corpus,
+    let train_probe = Arm::from_episodes(
+        cases.iter().map(|c| c.probe_baseline.clone()).collect(),
         Domain::Target,
         Split::Train,
         &b.revision(),

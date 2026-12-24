@@ -256,7 +256,7 @@ pub(in crate::skill_transfer) fn build(
     Ok(c)
 }
 pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
-    c.validate()?;
+    let revision = c.digest()?;
     if c.backend != BACKEND || c.backend_version != 1 {
         return Err("unsupported second correction".into());
     }
@@ -275,10 +275,10 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         a.parent_corpus_sha256,
         a.parent_artifact_json.into_bytes(),
     )?;
-    if c.parent_sha256.as_deref() != Some(old.digest()?.as_str()) {
+    let mut parent = history_gate::load(&old)?;
+    if c.parent_sha256.as_deref() != Some(parent.revision.as_str()) {
         return Err("second correction parent mismatch".into());
     }
-    let mut parent = history_gate::load(&old)?;
     if !parent.history_gate.as_ref().is_some_and(|g| g.is_v14()) {
         return Err("second correction requires primary-history first policy".into());
     }
@@ -335,7 +335,7 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         mode: a.mode,
         rows: a.rows,
     });
-    parent.revision = c.digest()?;
+    parent.revision = revision;
     Ok(parent)
 }
 

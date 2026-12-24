@@ -119,14 +119,13 @@ pub(in crate::skill_transfer) fn build(
     Ok(c)
 }
 pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
-    c.validate()?;
+    let revision = c.digest()?;
     if c.backend != BACKEND || c.backend_version != 1 {
         return Err("unsupported probe backend".into());
     }
     let a: Artifact = serde_json::from_slice(&c.artifact).map_err(|e| e.to_string())?;
     if a.schema != SCHEMA
         || a.parent.backend != super::BACKEND
-        || c.parent_sha256.as_deref() != Some(a.parent.digest()?.as_str())
         || a.evidence_sha256 != c.corpus_sha256
         || a.rules.rows.len() > 96
         || serde_json::to_vec(&a).map_err(|e| e.to_string())? != c.artifact
@@ -134,6 +133,9 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         return Err("invalid or noncanonical probe artifact".into());
     }
     let mut parent = super::load(&a.parent)?;
+    if c.parent_sha256.as_deref() != Some(parent.revision.as_str()) {
+        return Err("overlay parent digest mismatch".into());
+    }
     let mut previous = None;
     for r in &a.rules.rows {
         let k = key(&r.observation, r.initial_primary_freshness);
@@ -172,6 +174,6 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         previous = Some(k);
     }
     parent.probe = Some(a.rules);
-    parent.revision = c.digest()?;
+    parent.revision = revision;
     Ok(parent)
 }

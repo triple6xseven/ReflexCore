@@ -415,8 +415,8 @@ pub(in crate::skill_transfer) fn prepare(
         episodes.push(actual);
     }
     let ordinals = p.cases.iter().map(|c| c.case).collect::<Vec<_>>();
-    let mut train = Arm::from_ordinals(
-        &CorpusV1::new(episodes)?,
+    let mut train = Arm::from_episodes(
+        episodes,
         Domain::Journal,
         Split::Train,
         &policy.revision(),

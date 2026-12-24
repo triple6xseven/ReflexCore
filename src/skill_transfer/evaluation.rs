@@ -40,8 +40,9 @@ impl Dataset {
         split: Split,
         revision: &str,
     ) -> TransferResult<Self> {
-        validate_panel(corpus, domain, split, revision)?;
-        Self::from_validated_corpus(corpus, domain, split)
+        let dataset = Self::from_validated_corpus(corpus, domain, split)?;
+        verify_panel_identity(corpus, domain, split, revision)?;
+        Ok(dataset)
     }
 
     fn from_validated_corpus(
@@ -244,6 +245,28 @@ impl Arm {
             cases,
         })
     }
+    fn from_episodes(
+        episodes: Vec<EpisodeV1>,
+        domain: Domain,
+        split: Split,
+        revision: &str,
+        ordinals: &[u16],
+    ) -> TransferResult<Self> {
+        Self::from_owned_episodes(episodes, domain, split, revision, ordinals).map(|(arm, _)| arm)
+    }
+
+    fn collect_ordinals(
+        domain: Domain,
+        split: Split,
+        ordinals: &[u16],
+        policy: &dyn Policy,
+    ) -> TransferResult<Self> {
+        let episodes = ordinals
+            .iter()
+            .map(|&ordinal| run_episode(domain, split, ordinal, policy))
+            .collect::<TransferResult<Vec<_>>>()?;
+        Self::from_episodes(episodes, domain, split, &policy.revision(), ordinals)
+    }
     fn from_owned_episodes(
         episodes: Vec<EpisodeV1>,
         domain: Domain,
@@ -436,6 +459,14 @@ fn validate_panel(
     revision: &str,
 ) -> TransferResult<()> {
     corpus.validate()?;
+    verify_panel_identity(corpus, domain, split, revision)
+}
+fn verify_panel_identity(
+    corpus: &CorpusV1,
+    domain: Domain,
+    split: Split,
+    revision: &str,
+) -> TransferResult<()> {
     if corpus
         .episodes
         .iter()
@@ -479,14 +510,14 @@ fn ensure_disjoint(
 }
 
 fn evaluate(domain: Domain, teacher: &CorpusV1, policy: &dyn Policy) -> TransferResult<Arm> {
-    let corpus = collect(domain, Split::Holdout, HOLDOUT, policy)?;
-    // Validate the teacher's own episode identities and the candidate's
-    // own policy-salted IDs against the same frozen ordinal/configuration.
+    // Validate teacher provenance, then score each physically run candidate
+    // against exactly the same frozen explicit ordinals.
     validate_panel(teacher, domain, Split::Holdout, &TeacherPolicy.revision())?;
-    if corpus.episodes.len() != teacher.episodes.len() {
+    if usize::from(HOLDOUT) != teacher.episodes.len() {
         return Err("evaluation panel length changed".into());
     }
-    Arm::from_corpus(&corpus, domain, Split::Holdout, &policy.revision())
+    let ordinals = (0..HOLDOUT).collect::<Vec<_>>();
+    Arm::collect_ordinals(domain, Split::Holdout, &ordinals, policy)
 }
 
 fn evaluate_set(
@@ -815,6 +846,44 @@ mod tests {
         assert!(!gate.passed(), "unrelated context regression must fail");
         gate.untouched_contexts_retained = true;
         assert!(gate.passed());
+    }
+
+    #[test]
+    fn owned_arm_path_preserves_sparse_ordinals_and_rejects_mutation() {
+        let domain = Domain::Source;
+        let split = Split::Holdout;
+        let ord = [48, 50, 55];
+        let policy = TeacherPolicy;
+        let revision = policy.revision();
+        let episodes = ord
+            .iter()
+            .map(|&i| run_episode(domain, split, i, &policy).unwrap())
+            .collect::<Vec<_>>();
+        let corpus = CorpusV1::new(episodes.clone()).unwrap();
+        let prior = Arm::from_ordinals(&corpus, domain, split, &revision, &ord).unwrap();
+        let owned = Arm::from_episodes(episodes.clone(), domain, split, &revision, &ord).unwrap();
+        assert_eq!(
+            serde_json::to_vec(&prior).unwrap(),
+            serde_json::to_vec(&owned).unwrap()
+        );
+        assert_eq!(
+            prior.checked_traces().unwrap(),
+            owned.checked_traces().unwrap()
+        );
+        assert!(
+            Arm::from_episodes(episodes.clone(), domain, split, &revision, &[50, 48, 55]).is_err()
+        );
+        assert!(Arm::from_episodes(
+            episodes.clone(),
+            domain,
+            split,
+            &FixedPolicy.revision(),
+            &ord
+        )
+        .is_err());
+        let mut bad = episodes;
+        bad[0].policy_sha256 = "not-a-revision".into();
+        assert!(Arm::from_episodes(bad, domain, split, &revision, &ord).is_err());
     }
 
     #[test]

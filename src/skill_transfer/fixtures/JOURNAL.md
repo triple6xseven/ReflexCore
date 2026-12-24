@@ -524,3 +524,51 @@ new reports were respectively byte-identical. Across revisions exactly 12
 implementation/recipe fingerprint fields changed; all other serialized
 evidence, decisions, policy/corpus/case IDs, quality, and physical replay
 counts matched. No new qualification or activation.
+
+### v17 validation reuse: exact borrowed corpus and capsule identities
+
+Report-only Arm construction now consumes the actual owned episode vector
+through the existing new-and-digest path rather than validating a newly
+constructed corpus and then digesting/validating that same corpus again.
+Explicit sparse ordinals, exact revision and fixture identity checks remain;
+the ordered-worker path still executes its original actual resets. The
+sparse-panel differential test compares full report bytes and hidden traces
+with the former constructor, and rejects reordered ordinals, wrong revisions
+and malformed episode fields. Dataset construction also avoids its duplicate
+whole-corpus validation while retaining the same panel identity checks.
+
+Table fitting binds the once-validated digest to an immutable borrow of the
+actual corpus, retains the raw fixture allowlist and sealed-admission
+separation, and reuses the fully loaded parent for both prior counts and the
+unchanged retention comparison. The raw admission and eligible-only audit
+digests are produced once at construction, not inferred from metadata.
+Logical attempt keys use the same domain-separated tuple over the locally
+computed exact case ID; no trust in imported evidence is added.
+
+Each backend still validates the complete capsule envelope before parsing.
+The loader reuses the exact revision derived from that immutable capsule and
+the separately fully loaded parent's revision, preserving the required
+backend/version, canonical artifact, support, parent hash and mode checks.
+No digest flag or cache persists across calls or changes to public capsule
+fields. A newly constructed capsule hashes the owned artifact exactly once;
+external validation and digest still independently rehash its artifact.
+No physical fixture reset, terminal verifier, replay, or training criterion
+was removed.
+
+Single-worker cloud debug executable, interleaved old/new/new/old sequence
+with no concurrent local test or compilation during timing:
+
+| Version | Wall time (s) | Total CPU (s) | Process peak RSS (MiB) |
+|---|---:|---:|---:|
+| 587945f old A | 25.177 | 16.990 | 26.46 |
+| validation reuse A | 22.182 | 14.131 | 26.63 |
+| validation reuse B | 23.093 | 14.907 | 26.54 |
+| 587945f old B | 24.700 | 16.360 | 26.66 |
+
+Mean elapsed 24.939→22.638 s (9.2% less), mean CPU 16.675→14.519 s
+(12.9% less). Peak RSS essentially unchanged. These are separate paired host
+measurements, not a combined speed estimate, not Windows data. Both old and
+both new reports were respectively byte-identical. Across revisions exactly
+12 expected implementation/recipe fingerprint fields changed; every other
+serialized episode, case, policy, evidence, count and quality field matched.
+No new qualification or activation.

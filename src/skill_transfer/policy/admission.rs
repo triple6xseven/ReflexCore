@@ -8,8 +8,8 @@ pub(in crate::skill_transfer) mod recipe;
 
 use super::*;
 use crate::skill_transfer::fixtures::{
-    fixture_case_id, fixture_config_id, issue_candidate_receipt, issue_teacher_receipt, Domain,
-    OwnedReceipt, OwnedWitness, Split, TeacherPolicy,
+    fixture_case_id, fixture_config_id, fixture_ids, issue_candidate_receipt,
+    issue_teacher_receipt, Domain, OwnedReceipt, OwnedWitness, Split, TeacherPolicy,
 };
 
 const MAX_BATCH: usize = 256;
@@ -98,10 +98,10 @@ fn attempt_key(domain: Domain, case: u16, revision: &str) -> TransferResult<Stri
     // Stable logical attempt identity for this deterministic fixture recipe.
     // Re-running identical policy+ordinal is not another support or ledger
     // entry. A changed policy may retry a previously unresolved config.
-    canonical_digest(
-        "reflexcore.transfer.owned-attempt.v1",
-        &(fixture_case_id(domain, Split::Train, case), revision),
-    )
+    attempt_key_bound(&fixture_case_id(domain, Split::Train, case), revision)
+}
+fn attempt_key_bound(case_id: &str, revision: &str) -> TransferResult<String> {
+    canonical_digest("reflexcore.transfer.owned-attempt.v1", &(case_id, revision))
 }
 fn seal(
     domain: Domain,
@@ -136,8 +136,8 @@ fn seal(
     for (&case, r) in ordinals.iter().zip(receipts) {
         let e = r.episode();
         let witness = r.verify_train_case(domain, case, revision)?;
-        let config = fixture_config_id(domain, Split::Train, case);
-        let identity = attempt_key(domain, case, revision)?;
+        let (case_id, config) = fixture_ids(domain, Split::Train, case);
+        let identity = attempt_key_bound(&case_id, revision)?;
         if !attempted.insert(identity.clone()) {
             return Err("duplicate owned attempt allocation".into());
         }
@@ -168,7 +168,7 @@ fn seal(
         };
         attempts.push(AttemptAudit {
             case,
-            case_id: fixture_case_id(domain, Split::Train, case),
+            case_id,
             attempt_key: identity,
             configuration_sha256: config,
             episode_id: e.episode_id.clone(),
@@ -181,11 +181,12 @@ fn seal(
         });
         raw.push(e.clone());
     }
-    let raw = CorpusV1::new(raw)?;
-    let eligible = if eligible.is_empty() {
-        None
+    let (raw, full_corpus_sha256) = CorpusV1::new_and_digest(raw)?;
+    let (eligible, fit_corpus_sha256) = if eligible.is_empty() {
+        (None, None)
     } else {
-        Some(CorpusV1::new(eligible)?)
+        let (corpus, digest) = CorpusV1::new_and_digest(eligible)?;
+        (Some(corpus), Some(digest))
     };
     let audit = BatchAudit {
         domain: match domain {
@@ -202,8 +203,8 @@ fn seal(
         unresolved_starts: unresolved,
         intervened_starts: intervened,
         duplicate_eligible_starts: duplicates,
-        full_corpus_sha256: raw.digest()?,
-        fit_corpus_sha256: eligible.as_ref().map(CorpusV1::digest).transpose()?,
+        full_corpus_sha256,
+        fit_corpus_sha256,
         attempts,
     };
     let manifest_sha256 = canonical_digest("reflexcore.transfer.owned-admission-batch.v1", &audit)?;

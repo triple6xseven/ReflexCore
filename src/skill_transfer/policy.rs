@@ -529,33 +529,55 @@ pub(super) fn compare_behavior(
 /// if the lineage fills its bounded manifest, begin a new curated experiment
 /// instead of silently forgetting old identities.
 pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<CapsuleV1> {
-    corpus.validate()?;
-    if !corpus.episodes.iter().all(is_training_fixture) {
+    let checked = FitInput::new(corpus)?;
+    if !checked.corpus.episodes.iter().all(is_training_fixture) {
         return Err("recovery.table requires compatible owned training fixtures".into());
     }
-    fit_core(parent, corpus)
+    fit_checked(parent, checked)
 }
 
 // Only the sealed owned admission child may call this without the legacy
 // raw import allowlist; it already checked actual fixture issuer and split.
 fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<CapsuleV1> {
-    corpus.validate()?;
-    let (mut counts, mut eligible_ids) = if let Some(parent) = parent {
-        if parent.backend != BACKEND {
-            return Err("imitation fit cannot discard a preference overlay".into());
-        }
-        let parent = load(parent)?;
+    fit_checked(parent, FitInput::new(corpus)?)
+}
+
+// A digest belongs to the exact immutable input, not a separately supplied
+// string or a cache keyed by mutable corpus metadata.
+struct FitInput<'a> {
+    corpus: &'a CorpusV1,
+    digest: String,
+}
+impl<'a> FitInput<'a> {
+    fn new(corpus: &'a CorpusV1) -> TransferResult<Self> {
+        Ok(Self {
+            corpus,
+            digest: corpus.digest()?,
+        })
+    }
+}
+fn fit_checked(parent: Option<&CapsuleV1>, checked: FitInput<'_>) -> TransferResult<CapsuleV1> {
+    let corpus = checked.corpus;
+    let parent_policy = parent
+        .map(|p| {
+            if p.backend != BACKEND {
+                return Err("imitation fit cannot discard a preference overlay".into());
+            }
+            load(p)
+        })
+        .transpose()?;
+    let (mut counts, mut eligible_ids) = if let Some(parent) = &parent_policy {
         let counts = parent
             .counts
-            .into_iter()
-            .map(|(key, count)| {
+            .iter()
+            .map(|(&key, &count)| {
                 let mut at_limit = representative(key);
                 at_limit.pending_ms = MAX_PENDING_MS;
                 let shared_wait_boundary = context(&at_limit) == key;
                 prior(count, shared_wait_boundary).map(|q| (key, q))
             })
             .collect::<TransferResult<BTreeMap<_, _>>>()?;
-        (counts, parent.eligible_ids)
+        (counts, parent.eligible_ids.clone())
     } else {
         (BTreeMap::new(), BTreeSet::new())
     };
@@ -596,7 +618,7 @@ fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Cap
             .collect(),
     };
     let bytes = serde_json::to_vec(&artifact).map_err(|error| error.to_string())?;
-    let parent_sha256 = parent.map(CapsuleV1::digest).transpose()?;
+    let parent_sha256 = parent_policy.as_ref().map(|p| p.revision.clone());
     let candidate = CapsuleV1::new(
         BACKEND,
         if parent.is_some() {
@@ -605,13 +627,13 @@ fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Cap
             BASE_BACKEND_VERSION
         },
         parent_sha256,
-        corpus.digest()?,
+        checked.digest,
         bytes,
     )?;
     // Enforce the structural retention claim on every new adaptation, not
     // just in one benchmark. New verified evidence can change touched rows.
-    if let Some(parent) = parent {
-        let comparison = compare_behavior(&load(parent)?, &load(&candidate)?, corpus)?;
+    if let Some(parent) = &parent_policy {
+        let comparison = compare_behavior(parent, &load(&candidate)?, corpus)?;
         if comparison.changed_untouched_classes != 0 {
             return Err("adaptation changed an observation class without new evidence".into());
         }
@@ -623,7 +645,6 @@ fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Cap
 /// structurally invalid table artifacts. This loads data only; it grants no
 /// authority and does not turn an inactive candidate into a live policy.
 pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
-    capsule.validate()?;
     if capsule.backend == second_step::BACKEND {
         return second_step::load(capsule);
     }
@@ -642,6 +663,7 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     if capsule.backend == preference::BACKEND {
         return preference::load(capsule);
     }
+    let revision = capsule.digest()?;
     if capsule.backend != BACKEND
         || !matches!(
             capsule.backend_version,
@@ -724,7 +746,7 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     Ok(TablePolicy {
         counts,
         eligible_ids: artifact.eligible_ids.into_iter().collect(),
-        revision: capsule.digest()?,
+        revision,
         preferences: Vec::new(),
         contextual: Vec::new(),
         history_gate: None,

@@ -190,7 +190,7 @@ pub(in crate::skill_transfer) fn build(
     Ok(capsule)
 }
 pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
-    c.validate()?;
+    let revision = c.digest()?;
     if !matches!(c.backend.as_str(), BACKEND | PERMISSION_BACKEND) || c.backend_version != 1 {
         return Err("unsupported primary history backend".into());
     }
@@ -211,10 +211,10 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         a.incumbent_corpus_sha256,
         a.incumbent_artifact_json.into_bytes(),
     )?;
-    if c.parent_sha256.as_deref() != Some(old.digest()?.as_str()) {
+    let mut policy = contextual::load(&old)?;
+    if c.parent_sha256.as_deref() != Some(policy.revision.as_str()) {
         return Err("history gate incumbent mismatch".into());
     }
-    let mut policy = contextual::load(&old)?;
     let mut keys = BTreeSet::new();
     let mut previous = None;
     for gate in a.gates {
@@ -239,7 +239,7 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         previous = Some(key);
     }
     policy.history_gate = Some(Gates { mode: a.mode, keys });
-    policy.revision = c.digest()?;
+    policy.revision = revision;
     Ok(policy)
 }
 

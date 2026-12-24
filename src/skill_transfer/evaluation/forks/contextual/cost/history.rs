@@ -424,15 +424,7 @@ fn calibration_family_validation(
     )?;
     let arms = policies
         .iter()
-        .map(|p| {
-            let corpus = CorpusV1::new(
-                ordinals
-                    .iter()
-                    .map(|&i| run_episode(domain, Split::Train, i, *p))
-                    .collect::<TransferResult<Vec<_>>>()?,
-            )?;
-            Arm::from_ordinals(&corpus, domain, Split::Train, &p.revision(), &ordinals)
-        })
+        .map(|p| Arm::collect_ordinals(domain, Split::Train, &ordinals, *p))
         .collect::<TransferResult<Vec<_>>>()?;
     for i in 0..ordinals.len() {
         let mut terminal = None;

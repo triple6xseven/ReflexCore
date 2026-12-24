@@ -64,15 +64,7 @@ fn panel(
     )?;
     let arms: Vec<Arm> = policies
         .iter()
-        .map(|p| {
-            let corpus = CorpusV1::new(
-                ordinals
-                    .iter()
-                    .map(|&case| run_episode(domain, Split::Holdout, case, *p))
-                    .collect::<TransferResult<_>>()?,
-            )?;
-            Arm::from_ordinals(&corpus, domain, Split::Holdout, &p.revision(), ordinals)
-        })
+        .map(|p| Arm::collect_ordinals(domain, Split::Holdout, ordinals, *p))
         .collect::<TransferResult<_>>()?;
     for i in 0..ordinals.len() {
         let mut outcome = None;

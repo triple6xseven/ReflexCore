@@ -170,14 +170,13 @@ pub(in crate::skill_transfer) fn build(
     Ok(c)
 }
 pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
-    c.validate()?;
+    let revision = c.digest()?;
     if c.backend != BACKEND || c.backend_version != 1 {
         return Err("unsupported contextual preference backend".into());
     }
     let a: Artifact = serde_json::from_slice(&c.artifact).map_err(|e| e.to_string())?;
     if a.schema != SCHEMA
         || a.parent.backend != super::BACKEND
-        || c.parent_sha256.as_deref() != Some(a.parent.digest()?.as_str())
         || a.evidence_sha256 != c.corpus_sha256
         || a.rows.len() > MAX_ROWS
         || serde_json::to_vec(&a).map_err(|e| e.to_string())? != c.artifact
@@ -185,6 +184,9 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         return Err("invalid or noncanonical contextual preference artifact".into());
     }
     let mut parent = super::load(&a.parent)?;
+    if c.parent_sha256.as_deref() != Some(parent.revision.as_str()) {
+        return Err("overlay parent digest mismatch".into());
+    }
     let mut last = None;
     let mut coarse = BTreeSet::new();
     for r in &a.rows {
@@ -214,7 +216,7 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         last = Some(key);
     }
     parent.contextual = a.rows;
-    parent.revision = c.digest()?;
+    parent.revision = revision;
     Ok(parent)
 }
 

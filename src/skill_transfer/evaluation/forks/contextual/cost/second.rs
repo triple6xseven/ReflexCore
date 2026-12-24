@@ -494,12 +494,11 @@ fn fresh(
         let arms = policies
             .iter()
             .map(|p| {
-                let corpus = CorpusV1::new(
+                let episodes =
                     crate::skill_transfer::fixtures::parallel::ordered_map(&ord, |&i| {
                         run_episode(d, Split::Train, i, *p)
-                    })?,
-                )?;
-                Arm::from_ordinals(&corpus, d, Split::Train, &p.revision(), &ord)
+                    })?;
+                Arm::from_episodes(episodes, d, Split::Train, &p.revision(), &ord)
             })
             .collect::<TransferResult<Vec<_>>>()?;
         compare(

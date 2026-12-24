@@ -69,8 +69,8 @@ fn calibrate(
             branches,
         });
     }
-    let parent = Arm::from_ordinals(
-        &CorpusV1::new(base_episodes)?,
+    let parent = Arm::from_episodes(
+        base_episodes,
         domain,
         Split::Train,
         &p.revision(),
@@ -229,8 +229,8 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
             }
             offset += cases.len();
             let ordinals = cases.iter().map(|c| c.case).collect::<Vec<_>>();
-            let arm = Arm::from_ordinals(
-                &CorpusV1::new(episodes)?,
+            let arm = Arm::from_episodes(
+                episodes,
                 domain,
                 Split::Train,
                 &policy.revision(),

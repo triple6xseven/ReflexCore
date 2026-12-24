@@ -244,20 +244,16 @@ pub(in crate::skill_transfer::evaluation) fn prepare(
     let capsule = backend::build(parent, &forks.evidence_sha256, rows.clone())?;
     let candidate = load(&capsule)?;
     let frozen = load(parent)?;
-    let parent_corpus = CorpusV1::new(forks.cases.iter().map(|c| c.baseline.clone()).collect())?;
-    let train_parent = Arm::from_corpus(
-        &parent_corpus,
+    let ordinals = (0..TRAIN_CASES).collect::<Vec<_>>();
+    let train_parent = Arm::from_episodes(
+        forks.cases.iter().map(|c| c.baseline.clone()).collect(),
         Domain::Target,
         Split::Train,
         &frozen.revision(),
+        &ordinals,
     )?;
-    let candidate_corpus = collect(Domain::Target, Split::Train, TRAIN_CASES, &candidate)?;
-    let train_candidate = Arm::from_corpus(
-        &candidate_corpus,
-        Domain::Target,
-        Split::Train,
-        &candidate.revision(),
-    )?;
+    let train_candidate =
+        Arm::collect_ordinals(Domain::Target, Split::Train, &ordinals, &candidate)?;
     let train_comparison = paired(&train_candidate, &train_parent)?;
     Ok(Prepared {
         capsule,
@@ -399,19 +395,7 @@ fn panel(domain: Domain, policies: [&dyn Policy; 5]) -> TransferResult<Panel> {
     )?;
     let mut arms = Vec::new();
     for p in policies {
-        let corpus = CorpusV1::new(
-            ordinals
-                .iter()
-                .map(|&case| run_episode(domain, Split::Holdout, case, p))
-                .collect::<TransferResult<_>>()?,
-        )?;
-        arms.push(Arm::from_ordinals(
-            &corpus,
-            domain,
-            Split::Holdout,
-            &p.revision(),
-            &ordinals,
-        )?);
+        arms.push(Arm::collect_ordinals(domain, Split::Holdout, &ordinals, p)?);
     }
     let costs = [
         "frozen_parent",

@@ -59,11 +59,14 @@ impl CapsuleV1 {
             artifact_sha256: sha256(&artifact),
             artifact,
         };
-        capsule.validate()?;
+        // The artifact bytes are moved here and just hashed above. All
+        // metadata checks still run; externally supplied envelopes must
+        // independently verify the artifact hash via validate().
+        capsule.validate_metadata()?;
         Ok(capsule)
     }
 
-    pub fn validate(&self) -> TransferResult<()> {
+    fn validate_metadata(&self) -> TransferResult<()> {
         if self.schema != SCHEMA {
             return Err("invalid transfer capsule schema".into());
         }
@@ -83,6 +86,11 @@ impl CapsuleV1 {
         if self.artifact.is_empty() || self.artifact.len() > MAX_ARTIFACT_BYTES {
             return Err("transfer artifact exceeds size bound or is empty".into());
         }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> TransferResult<()> {
+        self.validate_metadata()?;
         if sha256(&self.artifact) != self.artifact_sha256 {
             return Err("transfer artifact digest mismatch".into());
         }

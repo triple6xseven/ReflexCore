@@ -473,14 +473,7 @@ fn fresh(
         verify_allocation(d, &ord, Split::Train, &prior)?;
         let arms = policies
             .iter()
-            .map(|p| {
-                let corpus = CorpusV1::new(
-                    ord.iter()
-                        .map(|&i| run_episode(d, Split::Train, i, *p))
-                        .collect::<TransferResult<Vec<_>>>()?,
-                )?;
-                Arm::from_ordinals(&corpus, d, Split::Train, &p.revision(), &ord)
-            })
+            .map(|p| Arm::collect_ordinals(d, Split::Train, &ord, *p))
             .collect::<TransferResult<Vec<_>>>()?;
         compare(
             d,
