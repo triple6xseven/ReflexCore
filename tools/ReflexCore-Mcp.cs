@@ -154,6 +154,58 @@ namespace ReflexCore.Bridge
             catch(InvalidOperationException){if(request)Error(id,-32600,"Invalid request.");}
         }
 
+        static readonly string[] DeveloperBindingFields={"component","session","cwd","branch","preflight","historical_head"};
+        static readonly string[] DeveloperContextFields={"known_revision","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"};
+        static readonly string[] MemoryEvidenceFields={"memory_evidence_id","memory_evidence_field","memory_evidence_sha256"};
+        static readonly string[] MemoryEvidenceConflicts={"task_id","detail_cursor","memory_topic","memory_query","memory_history","since_commit","preflight","known_revision","historical_head"};
+        static readonly string[] MemoryEvidenceRequired={"memory_evidence_id","memory_evidence_field","recovery_mode","cwd","branch"};
+
+        static object MissingAll(string[] names)
+        {
+            // Every required-only schema detects a field even if the value is null.
+            return new {@not=new {anyOf=names.Select(name=>new {required=new[]{name}}).ToArray()}};
+        }
+
+        static object DevelopmentContextInput(string[] required,Dictionary<string,object> properties)
+        {
+            properties["memory_evidence_id"]=new {type="string",minLength=1,maxLength=64,
+                pattern=@"^[A-Za-z0-9_-]{1,64}(?![\s\S])",description="Exact committed engineering record ID in this scope, not a topic or search query."};
+            properties["memory_evidence_field"]=new {type="string",@enum=new[]{"statement","rationale"},description="One literal field only."};
+            properties["memory_evidence_sha256"]=new {type="string",minLength=64,maxLength=64,
+                pattern="^[0-9a-f]{64}$",description="Optional expected SHA-256 of the literal field."};
+            var lookupProperties=new Dictionary<string,object>{
+                {"recovery_mode",new {type="string",@enum=new[]{"lookup"}}},
+                {"component",new {type="string",@enum=new[]{"mcp","bridge","universal"}}},
+                {"session",new {type="string",@enum=new[]{"auto"}}},
+                {"cwd",new {type="string",minLength=1,maxLength=512,pattern=@"\S"}},
+                {"branch",new {type="string",minLength=1,maxLength=512,pattern=@"\S"}}};
+            // Existing recovery remains unchanged. A literal evidence request
+            // is an exclusive lookup; it may never enter an adaptive context
+            // or share the packet with other memory/task selectors.
+            return new {type="object",required,additionalProperties=false,properties,oneOf=new object[]{
+                MissingAll(MemoryEvidenceFields),
+                new {required=MemoryEvidenceRequired,properties=lookupProperties,allOf=new[]{MissingAll(MemoryEvidenceConflicts)}}}};
+        }
+
+        static bool HasMemoryEvidence(Dictionary<string,object> args)
+        {
+            // Reserve these keys even on old tools which ignore extra arguments.
+            return args.Keys.Any(key=>MemoryEvidenceFields.Contains(key,StringComparer.OrdinalIgnoreCase));
+        }
+
+        static void ValidateMemoryEvidence(Dictionary<string,object> args)
+        {
+            if(MemoryEvidenceRequired.Any(key=>!args.ContainsKey(key)) || MemoryEvidenceConflicts.Any(args.ContainsKey) ||
+                StringArg(args,"recovery_mode")!="lookup" || (args.ContainsKey("session") && StringArg(args,"session")!="auto"))
+                throw new ArgumentException("Exact memory evidence requires an exclusive lookup with record ID, field and worktree binding.");
+            if(!System.Text.RegularExpressions.Regex.IsMatch(StringArg(args,"memory_evidence_id"),@"\A[A-Za-z0-9_-]{1,64}\z") ||
+                !new[]{"statement","rationale"}.Contains(StringArg(args,"memory_evidence_field")) ||
+                (args.ContainsKey("memory_evidence_sha256") &&
+                    !System.Text.RegularExpressions.Regex.IsMatch(StringArg(args,"memory_evidence_sha256"),@"\A[0-9a-f]{64}\z")) ||
+                StringArg(args,"cwd").Length>512 || StringArg(args,"branch").Length>512)
+                throw new ArgumentException("Invalid exact memory evidence request.");
+        }
+
         static object Tool(string name,string description,string[] output,string[] fields=null,string[] optional=null,bool readOnly=true)
         {
             fields=fields??new string[0];
@@ -175,7 +227,9 @@ namespace ReflexCore.Bridge
                 resultProperties.Add("lifecycle",new {type="object",required=lifecycleProperties.Keys.ToArray(),
                     additionalProperties=false,properties=lifecycleProperties});
             }
-            return new {name,description,inputSchema=new {type="object",required=fields,additionalProperties=false,properties},
+            object inputSchema=name=="get_development_context"?DevelopmentContextInput(fields,properties):
+                new {type="object",required=fields,additionalProperties=false,properties};
+            return new {name,description,inputSchema,
                 outputSchema=new {type="object",required=output,properties=resultProperties},
                 annotations=new {readOnlyHint=readOnly,destructiveHint=name=="press_shared_button",openWorldHint=name=="press_shared_button"}};
         }
@@ -256,7 +310,7 @@ namespace ReflexCore.Bridge
                 Tool("list_combat_runs","Discover measured offline combat trials. Results use engine evidence, with no visual detector in the loop.",new[]{"runs"}),
                 Tool("get_combat_run","Read the stage and evidence for a specific offline combat trial.",new[]{"run"},new[]{"run_id"}),
                 Tool("compare_combat_runs","Compare a completed baseline and candidate from the same controlled scenario and suite.",
-                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Where(tool=>tool!=null).Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
+                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Where(tool=>tool!=null).Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task, compare a known recovery revision, or read one exact committed engineering-memory field with recovery_mode=lookup and an active worktree binding. Exact evidence cannot be combined with other selectors.",new[]{"packet"},null,DeveloperBindingFields.Concat(DeveloperContextFields).Concat(MemoryEvidenceFields).ToArray()),
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
                     Tool("submit_practice","Start one Rust-only solo attempt using the 90-second permission from Studio > Strategy Games. Use the exact request_id and exercise (auto, 1 or 2) from Studio. No input instructions.",new[]{"task_id","state","next_action","receipt"},new[]{"request_id","exercise"},null,false),
                     Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),
@@ -591,6 +645,9 @@ namespace ReflexCore.Bridge
 
         object Call(string name,Dictionary<string,object> args)
         {
+            bool memoryEvidence=HasMemoryEvidence(args);
+            if(memoryEvidence && name!="get_development_context")
+                throw new ArgumentException("Exact memory evidence is only available in development context.");
             switch(name)
             {
                 case "submit_practice":
@@ -611,8 +668,11 @@ namespace ReflexCore.Bridge
                 case "get_development_context":
                 case "get_checkpoint":
                 case "get_usage_status":
-                    if(!developerTools || readDeveloper==null || args.Keys.Any(k=>name=="get_usage_status" ? k!="refresh" : !new[]{"component","session","cwd","branch","preflight","historical_head"}.Contains(k) && (name!="get_development_context" || (k!="known_revision" && k!="memory_topic" && k!="memory_query" && k!="since_commit" && k!="memory_history" && k!="task_id" && k!="recovery_mode" && k!="detail_cursor"))))
+                    if(!developerTools || readDeveloper==null || args.Keys.Any(k=>name=="get_usage_status" ? k!="refresh" :
+                        !DeveloperBindingFields.Contains(k) && (name!="get_development_context" ||
+                        (!DeveloperContextFields.Contains(k) && !MemoryEvidenceFields.Contains(k)))))
                         throw new ArgumentException("Unsupported developer request.");
+                    if(memoryEvidence)ValidateMemoryEvidence(args);
                     var devScope=args.ContainsKey("component")?StringArg(args,"component"):"bridge";
                     var session=args.ContainsKey("session")?StringArg(args,"session"):"auto";
                     if((devScope!="mcp" && devScope!="bridge" && devScope!="universal") || !System.Text.RegularExpressions.Regex.IsMatch(session,@"\A[A-Za-z0-9-]{1,64}\z"))
@@ -624,6 +684,14 @@ namespace ReflexCore.Bridge
                     var packet=readDeveloper(name,session,devScope,args);
                     if(packet==null || Encoding.UTF8.GetByteCount(packet)>4096)throw new ArgumentException("Recovery packet unavailable.");
                     var recovered=Object(json.DeserializeObject(packet));
+                    if(memoryEvidence) {
+                        // Return the guarded lookup packet intact, including its
+                        // binding. A recovery revision is not a span receipt;
+                        // never synthesize context_revision or unchanged here.
+                        if(Encoding.UTF8.GetByteCount(json.Serialize(recovered))>4096)
+                            throw new ArgumentException("Recovery packet unavailable.");
+                        return new {packet=recovered};
+                    }
                     if(name=="get_development_context") {
                         string revision;
                         using(var sha=System.Security.Cryptography.SHA256.Create())

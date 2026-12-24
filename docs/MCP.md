@@ -186,3 +186,26 @@ The launcher accepts -RuntimeRoot for an existing runtime installation. Runtime 
 Plugin 0.3.5 uses the existing get_development_context schema. Provide the active cwd, branch and component. Use preflight=yes at a development boundary, memory_topic for exact historical recall, or memory_query for scoped discovery. An example is component=universal and memory_query=artifact.verify_saved_text. The response includes the source revision and validity. Runtime list_skills describes the installed runtime; a different developer checkout can have additional qualified skills. See [the integration map](INTEGRATION.md).
 
 The developer-only recovery tool supports context protocol v3. See [context recovery and detail pages](CODEX-INTEGRATION.md#context-protocol-v3).
+
+### Exact literal evidence lookup (development source)
+
+On the existing developer `get_development_context` method, use `recovery_mode=lookup`, exact `memory_evidence_id`, and `memory_evidence_field` (`statement` or `rationale`); optionally supply `memory_evidence_sha256` (64 lowercase hexadecimal characters). Keep the approved `cwd`, intended named `branch` and `component` binding. Do not combine this lookup with `task_id`, `detail_cursor`, `memory_query`, `memory_topic`, `memory_history`, `since_commit`, `preflight`, `known_revision` or `historical_head`. Omit `session` or use `session=auto`. It is not combined recovery or a preflight.
+
+Example using a public main record; replace the sample cwd with the actual approved worktree root:
+
+```json
+{
+  "component": "bridge",
+  "session": "auto",
+  "cwd": "C:\\work\\ReflexCore",
+  "branch": "main",
+  "recovery_mode": "lookup",
+  "memory_evidence_id": "observer-pin-01",
+  "memory_evidence_field": "statement",
+  "memory_evidence_sha256": "1ebf2bca151e21a7cd41a968b8e37a7e47cf7350fe9dd17a93ff8ee95e633066"
+}
+```
+
+The bounded `packet` carries the observer's `schema: 1`, worktree/scope/branch/HEAD identity, `evidence` and the wrapper's existing `binding`. A present evidence object returns one complete literal UTF-8 field, `offset: 0`, byte `length`, `sha256`, exact record ID/field and scoped snapshot, source/record commit, catalogue/record blob identities and existing evidence status. `evidence: null` means the exact record is absent. A mismatching expected field hash refuses the request without returning field text. No topic/key/search fallback, SQLite/cache writes, model, task mutation or execution occurs. The decoded text and hash attest only to the selected committed field; they do not prove a claim, provide model confidence, verify an effect or grant permission. Preserve stale, uncertain, historical, superseded and invalidated statuses as non-current evidence.
+
+See [the native entry point and rollback](CODEX-INTEGRATION.md#read-one-literal-knowledge-field). Use only a matching qualified developer launcher/observer advertising these arguments; ordinary `memory_query` is unchanged. This source interface does not claim installation or completed CI.

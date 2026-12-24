@@ -93,6 +93,32 @@ $check = [Func[string]]{
 }
 $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[string,object],string]]{
     param($name,$session,$scope,$request)
+    # Literal evidence is an isolated developer lookup, not optional resume context.
+    $literalEvidence=$request.ContainsKey('memory_evidence_id') -or $request.ContainsKey('memory_evidence_field') -or $request.ContainsKey('memory_evidence_sha256')
+    if($literalEvidence){
+        if(!$DeveloperTools.IsPresent -or $name -cne 'get_development_context' -or $session -cne 'auto' -or
+           $scope -cnotin 'bridge','mcp','universal' -or !$request.ContainsKey('memory_evidence_id') -or
+           !$request.ContainsKey('memory_evidence_field') -or !$request.ContainsKey('recovery_mode')){
+            throw [ArgumentException]::new('Invalid engineering evidence lookup.')
+        }
+        foreach($key in 'memory_query','memory_topic','memory_history','since_commit','task_id','detail_cursor','preflight','known_revision','historical_head'){
+            if($request.ContainsKey($key)){throw [ArgumentException]::new('Invalid engineering evidence lookup.')}
+        }
+        $literalId=$request['memory_evidence_id']
+        $literalField=$request['memory_evidence_field']
+        if($literalId -isnot [string] -or $literalId -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z' -or
+           $literalField -isnot [string] -or $literalField -cnotin 'statement','rationale' -or
+           $request['recovery_mode'] -isnot [string] -or $request['recovery_mode'] -cne 'lookup'){
+            throw [ArgumentException]::new('Invalid engineering evidence lookup.')
+        }
+        $literalHash=$null
+        if($request.ContainsKey('memory_evidence_sha256')){
+            $literalHash=$request['memory_evidence_sha256']
+            if($literalHash -isnot [string] -or $literalHash -cnotmatch '\A[a-f0-9]{64}\z'){
+                throw [ArgumentException]::new('Invalid engineering evidence lookup.')
+            }
+        }
+    }
     if($name -eq 'get_usage_status'){
         $action=if($session -eq 'refresh'){'Usage'}else{'Cached'}
         return (& (Join-Path $root 'tools/Read-DevUsage.ps1') -Action $action)
@@ -113,6 +139,77 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         $launcherPin=Join-Path (Get-DevGit $root @('rev-parse','--absolute-git-dir')) 'reflex-observer/active-v2'
         $targetPin=Join-Path $target.private 'reflex-observer/active-v2'
         if([IO.File]::ReadAllText($launcherPin) -cne [IO.File]::ReadAllText($targetPin)){throw 'Installed observer differs from the launcher observer'}
+        if($literalEvidence){
+            if($target.historical){throw 'Historical HEAD evidence lookup requires a named worktree'}
+            $expectedObserver=[IO.File]::ReadAllText($launcherPin)
+            if([IO.File]::ReadAllText($targetPin) -cne $expectedObserver){throw 'Installed observer changed before evidence lookup'}
+            $evidenceArguments=@('evidence','auto',$scope,$literalId,$literalField)
+            if($null -ne $literalHash){$evidenceArguments+=@($literalHash)}
+            $invoke=Join-Path $root 'tools/Invoke-DevObserver.ps1'
+            $raw=@(& $invoke -Worktree $target.root -RequireGuard -ObserverArgs $evidenceArguments)
+            if($raw.Count -ne 1 -or $raw[0] -isnot [string] -or !$raw[0].StartsWith('{') -or
+               !$raw[0].EndsWith('}') -or [Text.Encoding]::UTF8.GetByteCount($raw[0]) -gt 16384){
+                throw 'Observer returned an invalid evidence packet'
+            }
+            $packet=$raw[0] | ConvertFrom-Json
+            $expectedTree=Get-DevHash ('\\?\'+$target.private)
+            $packetKeys=@('schema','tree','scope','branch','head','evidence')
+            if($packet -isnot [pscustomobject] -or @($packet.PSObject.Properties).Count -ne $packetKeys.Count -or
+               @($packet.PSObject.Properties.Name | Where-Object {$_ -cnotin $packetKeys}).Count -ne 0 -or
+               ($packet.schema -isnot [int] -and $packet.schema -isnot [long]) -or $packet.schema -ne 1 -or
+               $packet.tree -isnot [string] -or $packet.tree -cne $expectedTree -or
+               $packet.head -isnot [string] -or $packet.head -cne $target.head -or
+               $packet.branch -isnot [string] -or $packet.branch -cne $target.branch -or
+               $packet.scope -isnot [string] -or $packet.scope -cne $scope -or
+               $null -eq $packet.PSObject.Properties['evidence']){
+                throw 'Observer returned a foreign or incomplete evidence binding'
+            }
+            $span=$packet.evidence
+            if($null -ne $span){
+                $required=@('scope','record_id','field','offset','length','text','sha256','source_revision',
+                            'topic','record_commit','source','status','catalogue_blob','record_blob')
+                if($span -isnot [pscustomobject]){throw 'Observer returned an invalid evidence span'}
+                $keys=@($span.PSObject.Properties.Name)
+                if(@($required | Where-Object {$_ -cnotin $keys}).Count -ne 0 -or
+                   @($keys | Where-Object {$_ -cnotin ($required+@('tested_commit'))}).Count -ne 0 -or
+                   $span.scope -isnot [string] -or $span.scope -cne $scope -or
+                   $span.record_id -isnot [string] -or $span.record_id -cne $literalId -or
+                   $span.field -isnot [string] -or $span.field -cne $literalField -or
+                   $span.source_revision -isnot [string] -or $span.source_revision -cne $target.head -or
+                   ($span.offset -isnot [int] -and $span.offset -isnot [long]) -or $span.offset -ne 0 -or
+                   ($span.length -isnot [int] -and $span.length -isnot [long]) -or $span.length -lt 1 -or $span.length -gt 300 -or
+                   $span.text -isnot [string] -or $span.sha256 -isnot [string] -or $span.sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
+                   ($null -ne $literalHash -and $span.sha256 -cne $literalHash)){
+                    throw 'Observer returned an invalid evidence span'
+                }
+                foreach($key in 'record_commit','catalogue_blob','record_blob'){
+                    if($span.$key -isnot [string] -or $span.$key -cnotmatch '\A[a-f0-9]{40}\z'){throw 'Observer returned invalid evidence provenance'}
+                }
+                if($span.topic -isnot [string] -or $span.topic -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z' -or
+                   $span.source -isnot [string] -or !$span.source -or $span.source.Length -gt 96 -or
+                   $span.status -isnot [string] -or $span.status -cnotin 'active','stale','uncertain','historical','superseded','invalidated' -or
+                   ('tested_commit' -cin $keys -and ($span.tested_commit -isnot [string] -or $span.tested_commit -cnotmatch '\A[a-f0-9]{40}\z'))){
+                    throw 'Observer returned invalid evidence provenance'
+                }
+                $utf8=[Text.UTF8Encoding]::new($false,$true)
+                if($utf8.GetByteCount($span.text) -ne $span.length -or (Get-DevHash $span.text) -cne $span.sha256){
+                    throw 'Observer returned evidence with altered text or digest'
+                }
+            }
+            $packet | Add-Member -NotePropertyName binding -NotePropertyValue @{tree=$expectedTree;head=$target.head;branch=$target.branch;historical=$target.historical}
+            $current=Resolve-DevTarget $root $request
+            if($current.private -cne $target.private -or $current.common -cne $target.common -or
+               $current.root -cne $target.root -or $current.head -cne $target.head -or
+               $current.branch -cne $target.branch -or $current.historical -ne $target.historical){
+                throw 'Worktree changed during recovery'
+            }
+            if([IO.File]::ReadAllText($launcherPin) -cne $expectedObserver -or [IO.File]::ReadAllText($targetPin) -cne $expectedObserver){
+                throw 'Installed observer changed during evidence lookup'
+            }
+            $serialized=$packet | ConvertTo-Json -Depth 12 -Compress
+            if([Text.Encoding]::UTF8.GetByteCount($serialized) -gt 3990){throw 'Observer returned an oversized evidence packet'}
+            return $serialized
+        }
         $resumeArguments=@('resume',$session,$scope)
         $task=$null
         if($request.ContainsKey('task_id')){
