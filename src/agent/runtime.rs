@@ -31,26 +31,12 @@ fn publish_event(dir: &Path, event: &Event, number: usize) -> Result<()> {
     Ok(())
 }
 
+mod status;
+
 pub(super) fn print_status() -> Result<()> {
-    let directory = Path::new(EVENT_DIR);
-    if !directory.exists() {
-        println!("[ReflexCore] No previous Goal Agent runs.");
-        return Ok(());
-    }
-    let last = fs::read_dir(directory)?
-        .filter_map(|item| item.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|s| s == "json"))
-        .max_by_key(|entry| {
-            (
-                entry
-                    .metadata()
-                    .and_then(|metadata| metadata.modified())
-                    .ok(),
-                entry.file_name(),
-            )
-        });
-    if let Some(last) = last {
-        println!("{}", fs::read_to_string(last.path())?);
+    let directory = std::env::current_dir()?.join(EVENT_DIR);
+    if let Some(event) = status::latest(&directory)? {
+        println!("{}", serde_json::to_string_pretty(&event)?);
     } else {
         println!("[ReflexCore] No previous Goal Agent runs.");
     }
