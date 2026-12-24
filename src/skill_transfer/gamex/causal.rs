@@ -5,7 +5,7 @@
 use super::super::contract::{
     valid_hash, Binding, Contract, Decision, Intent, Observation, Outcome, TransferResult,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const SCHEMA: &str = "reflexcore.transfer.causal-envelope.v2";
@@ -136,6 +136,7 @@ struct Attempt {
     origin_dispatch_id: String,
     policy_sha256: String,
     initial: Option<Receipt>,
+    #[serde(deserialize_with = "bounded_events")]
     events: Vec<Event>,
     terminal: Terminal,
 }
@@ -154,8 +155,20 @@ struct Envelope {
     binding: Binding,
     // Predeclared inventory can account for omitted reports; consistency
     // cannot establish that the external manifest lists every actual start.
+    #[serde(deserialize_with = "bounded_manifest")]
     manifest: Vec<ManifestEntry>,
+    #[serde(deserialize_with = "bounded_attempts")]
     attempts: Vec<Attempt>,
+}
+
+fn bounded_events<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<Event>, D::Error> {
+    super::super::wire::bounded_seq(input, MAX_EVENTS, "causal event count outside bounds")
+}
+fn bounded_manifest<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<ManifestEntry>, D::Error> {
+    super::super::wire::bounded_seq(input, MAX_ATTEMPTS, "causal manifest outside bounds")
+}
+fn bounded_attempts<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<Attempt>, D::Error> {
+    super::super::wire::bounded_seq(input, MAX_ATTEMPTS, "causal attempts outside bounds")
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -936,6 +949,25 @@ mod tests {
         e.attempts[0].terminal.kind = End::Confirmed;
         assert!(inspect_value(&e).is_err());
     }
+    #[test]
+    fn typed_diagnostic_arrays_have_the_existing_count_limits() {
+        let e = envelope(Domain::Target, &[2], &Script);
+        let v = serde_json::to_value(&e).unwrap();
+        for (field, limit, message) in [("manifest", MAX_ATTEMPTS, "causal manifest outside bounds"), ("attempts", MAX_ATTEMPTS, "causal attempts outside bounds")] {
+            let mut value = v.clone();
+            value[field] = serde_json::Value::Array(vec![value[field][0].clone(); limit]);
+            value[field].as_array_mut().unwrap().push(serde_json::json!({"invalid":"extra"}));
+            let error = serde_json::from_slice::<Envelope>(&serde_json::to_vec(&value).unwrap()).unwrap_err();
+            assert!(error.to_string().contains(message));
+        }
+        let mut value = v;
+        let event = value["attempts"][0]["events"][0].clone();
+        value["attempts"][0]["events"] = serde_json::Value::Array(vec![event; MAX_EVENTS]);
+        value["attempts"][0]["events"].as_array_mut().unwrap().push(serde_json::json!({"invalid":"extra"}));
+        let error = serde_json::from_slice::<Envelope>(&serde_json::to_vec(&value).unwrap()).unwrap_err();
+        assert!(error.to_string().contains("causal event count outside bounds"));
+    }
+
     #[test]
     fn strict_schema_bounds_and_no_raw_identity_echo() {
         let e = envelope(Domain::Target, &[2], &Script);

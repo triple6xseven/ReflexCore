@@ -4,7 +4,7 @@
 mod causal;
 
 use super::contract::TransferResult;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::io::Read;
 
@@ -102,8 +102,13 @@ struct ObservationReport {
     episode_id: String,
     receive_time_basis: ReceiveTimeBasis,
     attribution: Attribution,
+    #[serde(deserialize_with = "bounded_events")]
     events: Vec<Event>,
     terminal: Terminal,
+}
+
+fn bounded_events<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<Event>, D::Error> {
+    super::wire::bounded_seq(input, MAX_EVENTS, "Game X observation event count outside bounds")
 }
 
 #[derive(Debug, Serialize)]

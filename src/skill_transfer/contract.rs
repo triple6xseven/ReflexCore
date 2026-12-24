@@ -4,7 +4,7 @@
 //! consistency, not authenticity. A live receipt or a permission grant cannot
 //! be reconstructed from a serialized episode or its digest.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 
 pub type TransferResult<T> = Result<T, String>;
@@ -473,9 +473,14 @@ pub struct EpisodeV1 {
     pub contract: Contract,
     pub binding: Binding,
     pub policy_sha256: String,
+    #[serde(deserialize_with = "bounded_decisions")]
     pub decisions: Vec<Decision>,
     pub terminal: Outcome,
     pub interventions: u16,
+}
+
+fn bounded_decisions<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<Decision>, D::Error> {
+    super::wire::bounded_seq(input, MAX_STEPS, "transfer episode exceeds decision limit")
 }
 
 impl EpisodeV1 {
@@ -825,6 +830,22 @@ mod tests {
         value.decisions[0].intent = Intent::Stop;
         value.terminal = Outcome::Unknown;
         assert!(value.validate().is_err());
+    }
+
+    #[test]
+    fn wire_decision_limit_refuses_before_decoding_extra_decision() {
+        let value = episode();
+        let mut value = serde_json::to_value(value).unwrap();
+        let first = value["decisions"][0].clone();
+        value["decisions"] = serde_json::Value::Array(vec![first; MAX_STEPS]);
+        let exact: EpisodeV1 = serde_json::from_slice(&serde_json::to_vec(&value).unwrap()).unwrap();
+        assert_eq!(exact.decisions.len(), MAX_STEPS);
+        // Decoding is not semantic validation: repeated sequence numbers are
+        // still forbidden. The count cap must not relax that check.
+        assert!(exact.validate().is_err());
+        value["decisions"].as_array_mut().unwrap().push(serde_json::json!({"invalid":"extra"}));
+        let error = serde_json::from_slice::<EpisodeV1>(&serde_json::to_vec(&value).unwrap()).unwrap_err();
+        assert!(error.to_string().contains("transfer episode exceeds decision limit"));
     }
 
     #[test]

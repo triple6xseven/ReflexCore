@@ -2,11 +2,7 @@
 //! future admission are separate: successful validation checks data identity
 //! and bounds only. This module has no executor, loader, or persistence.
 use super::contract::{canonical_digest, sha256, valid_hash, Contract, TransferResult};
-use serde::{
-    de::{Error, SeqAccess, Visitor},
-    Deserialize, Deserializer, Serialize,
-};
-use std::fmt;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::io::Read;
 
 const SCHEMA: &str = "reflexcore.transfer.capsule.v1";
@@ -34,31 +30,7 @@ pub struct CapsuleV1 {
 // capsule inside a larger fit request or an overlay artifact. Metadata and
 // content-digest validation still apply to every constructed capsule.
 fn bounded_artifact<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<u8>, D::Error> {
-    struct BoundedArtifact;
-    impl<'de> Visitor<'de> for BoundedArtifact {
-        type Value = Vec<u8>;
-
-        fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(out, "a byte array of at most {MAX_ARTIFACT_BYTES} elements")
-        }
-
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-            if seq.size_hint().is_some_and(|len| len > MAX_ARTIFACT_BYTES) {
-                return Err(A::Error::custom("transfer artifact exceeds size bound"));
-            }
-            // Do not reserve a size supplied by an external array. Grow only
-            // for actual bytes, and never push the element beyond the cap.
-            let mut artifact = Vec::new();
-            while let Some(byte) = seq.next_element::<u8>()? {
-                if artifact.len() == MAX_ARTIFACT_BYTES {
-                    return Err(A::Error::custom("transfer artifact exceeds size bound"));
-                }
-                artifact.push(byte);
-            }
-            Ok(artifact)
-        }
-    }
-    input.deserialize_seq(BoundedArtifact)
+    super::wire::bounded_seq(input, MAX_ARTIFACT_BYTES, "transfer artifact exceeds size bound")
 }
 
 fn valid_backend(id: &str) -> bool {

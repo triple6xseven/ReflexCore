@@ -852,3 +852,41 @@ Both versions refuse the oversize request; this is cheaper refusal, not
 successful training. All accepted output identities remain unchanged. No
 extra fixture authority, policy change, live deployment, p95 or peak-RSS
 claim. The measurement harness shares the prior paired wire runner.
+
+### Shared collection limits at decode time (2026-12-24)
+
+The corpus and decision limits were previously applied only after decoding the
+full arrays. In `fit`, put a malformed object after 256 episode objects or
+128 decision objects: the old parser reports the extra object's unknown field,
+while the candidate reports the corresponding count limit before decoding it.
+An excess element may itself be large; the shared `DeserializeSeed` refuses
+at the start of that element, without decoding it or allocating a value.
+Exactly-at-limit arrays still decode, and the original semantic checks (e.g.
+duplicate IDs, chain order, aggregate byte caps, manifest matching) remain.
+The same helper replaces the capsule-only visitor and applies the existing
+limits to the legacy diagnostic events and causal manifest/attempts/events.
+Diagnostic schema detection still scans the bounded JSON; only typed array
+work is bounded earlier. No change to attribution, training admission, or
+Game X actions is made.
+
+Reproduce with locked release Linux builds of base `ffab94a` and this candidate:
+`python3 -B src/skill_transfer/fixtures/measure_collections.py OLD NEW`.
+Same compiler, alternating prewritten stdin files, median of pairs after
+one warm-up. CPU and elapsed milliseconds:
+
+| Workload | Wire bytes | Pairs | Wall old → new | CPU old → new |
+|---|---:|---:|---:|---:|
+| 6,000 episode refusal | 3,455,008 | 18 | 20.29 → 8.08 | 19.90 → 7.75 |
+| 20,000 decision refusal | 6,069,592 | 18 | 22.64 → 5.92 | 21.80 → 5.60 |
+| Valid 64-episode import | 143,145 | 25 | 6.73 → 5.67 | 5.93 → 5.25 |
+| Valid 64-episode fit | 143,208 | 25 | 5.45 → 5.79 | 4.60 → 5.39 |
+
+Both rejected requests are under the outer 9 MiB wire cap but exceed the
+existing inner count limit; neither produces an artifact. Valid report and
+capsule stdout are byte-identical to base. A 100-pair repeated valid-fit
+control gave wall 5.66 → 5.50 ms, CPU 4.94 → 4.65 ms; a separate 18-pair
+valid 7 MiB structural import gave wall 94.99 → 99.17 ms, CPU 94.32 → 97.73
+ms. No general accepted-input speedup or peak-RSS gain is claimed; the
+measured gain is earlier refusal, and small valid workloads vary between
+runs. The seven supported backend capsules passed 14 exact positive and 14
+corrupted-hash refusal pairs. Native Linux: 105/105 module + 4/4 CLI tests.

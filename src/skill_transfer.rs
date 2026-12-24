@@ -7,6 +7,7 @@ mod evaluation;
 mod fixtures;
 mod gamex;
 mod policy;
+mod wire;
 
 use self::{
     capsule::CapsuleV1,

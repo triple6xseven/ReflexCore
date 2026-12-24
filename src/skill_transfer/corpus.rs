@@ -2,7 +2,7 @@
 //! Ingestion confers no authority, and keeps unsuccessful, interrupted and
 //! unresolved episodes in the collection instead of silently filtering them.
 use super::contract::{canonical_digest_bytes, EpisodeV1, TransferResult, EPISODE_SCHEMA};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
 
@@ -15,7 +15,12 @@ const MAX_JSON_BYTES: usize = 8 * 1024 * 1024;
 pub struct CorpusV1 {
     pub schema: String,
     /// Order is part of the frozen corpus identity.
+    #[serde(deserialize_with = "bounded_episodes")]
     pub episodes: Vec<EpisodeV1>,
+}
+
+fn bounded_episodes<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<EpisodeV1>, D::Error> {
+    super::wire::bounded_seq(input, MAX_EPISODES, "transfer corpus exceeds episode limit")
 }
 
 impl CorpusV1 {
@@ -217,6 +222,22 @@ mod tests {
         let mut json = serde_json::to_value(CorpusV1::new(vec![original]).unwrap()).unwrap();
         json["activate"] = json!(true);
         assert!(CorpusV1::read_json_and_digest(json.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn wire_episode_limit_refuses_before_decoding_extra_episode() {
+        let episodes = (0..MAX_EPISODES)
+            .map(|i| episode(&format!("exact-{i}"), false))
+            .collect::<Vec<_>>();
+        let corpus = CorpusV1::new(episodes).unwrap();
+        let wire = serde_json::to_vec(&corpus).unwrap();
+        let (decoded, digest) = CorpusV1::read_json_and_digest(wire.as_slice()).unwrap();
+        assert_eq!(decoded.episodes.len(), MAX_EPISODES);
+        assert_eq!(digest, corpus.digest().unwrap());
+        let mut value = serde_json::to_value(&corpus).unwrap();
+        value["episodes"].as_array_mut().unwrap().push(serde_json::json!({"invalid":"extra"}));
+        let error = serde_json::from_slice::<CorpusV1>(&serde_json::to_vec(&value).unwrap()).unwrap_err();
+        assert!(error.to_string().contains("transfer corpus exceeds episode limit"));
     }
 
     #[test]
