@@ -290,15 +290,25 @@ fn check_size(size: SizeInt32) -> Result<()> {
 
 fn scale_pixels(source: &[u8], stride: usize, sw: usize, sh: usize,
                 dest: &mut [u8], dw: usize, dh: usize) {
+    if dw == sw {
+        for (y, row) in dest.chunks_exact_mut(dw * 4).take(dh).enumerate() {
+            let row_start = (y * sh / dh) * stride;
+            row.copy_from_slice(&source[row_start..row_start + dw * 4]);
+        }
+        return;
+    }
+    // Horizontal coordinates depend only on frame geometry, not on the row.
+    // The WGC source request caps output width at RVF1 MAX_WIDTH.
+    let mut offsets = [0usize; MAX_WIDTH as usize];
+    let offsets = &mut offsets[..dw];
+    for (x, offset) in offsets.iter_mut().enumerate() {
+        *offset = (x * sw / dw) * 4;
+    }
     for (y, row) in dest.chunks_exact_mut(dw * 4).take(dh).enumerate() {
         let row_start = (y * sh / dh) * stride;
-        if dw == sw {
-            row.copy_from_slice(&source[row_start..row_start + dw * 4]);
-        } else {
-            for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
-                let offset = row_start + (x * sw / dw) * 4;
-                pixel.copy_from_slice(&source[offset..offset+4]);
-            }
+        for (pixel, &offset) in row.chunks_exact_mut(4).zip(offsets.iter()) {
+            let offset = row_start + offset;
+            pixel.copy_from_slice(&source[offset..offset+4]);
         }
     }
 }
@@ -531,6 +541,58 @@ mod tests {
         assert_eq!(u64::from_le_bytes(bytes[24..32].try_into().unwrap()), 3);
         assert_eq!(i64::from_le_bytes(bytes[32..40].try_into().unwrap()), 5);
         assert_eq!(&bytes[40..], &[1,2,3,4]);
+    }
+
+    // Independent scalar reference: read one source pixel at its mathematical
+    // nearest-neighbour coordinate. Include odd sizes and padding sentinels.
+    fn reference_scaling(source: &[u8], stride: usize, sw: usize, sh: usize,
+                         dw: usize, dh: usize) -> Vec<u8> {
+        let mut dest = Vec::with_capacity(dw * dh * 4);
+        for y in 0..dh {
+            for x in 0..dw {
+                let offset = (y * sh / dh) * stride + (x * sw / dw) * 4;
+                dest.extend_from_slice(&source[offset..offset+4]);
+            }
+        }
+        dest
+    }
+
+    fn assert_scaling_matches(sw: usize, sh: usize, dw: usize, dh: usize, pad: usize) {
+        let stride = sw * 4 + pad;
+        let mut source = vec![255; stride * sh];
+        for y in 0..sh {
+            for x in 0..sw * 4 {
+                source[y * stride + x] = ((x * 17 + y * 29) % 251) as u8;
+            }
+        }
+        let mut dest = vec![0; dw * dh * 4];
+        scale_pixels(&source, stride, sw, sh, &mut dest, dw, dh);
+        assert_eq!(dest, reference_scaling(&source, stride, sw, sh, dw, dh),
+                   "{sw}x{sh} -> {dw}x{dh}, pad {pad}");
+    }
+
+    #[test]
+    fn scaling_matches_reference_for_downscaling_and_odd_sizes() {
+        for sw in 1..=16 {
+            for sh in 1..=12 {
+                for dw in 1..=sw {
+                    for dh in 1..=sh {
+                        assert_scaling_matches(sw, sh, dw, dh, 7);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scaling_matches_reference_across_frame_geometry_changes() {
+        for (sw, sh, dw, dh, pad) in [
+            (4096, 2160, 1280, 675, 64), (360, 240, 320, 213, 64),
+            (1920, 1080, 960, 540, 32), (1920, 1080, 1280, 720, 32),
+            (1280, 720, 1280, 720, 0), (4096, 120, 160, 4, 33),
+        ] {
+            assert_scaling_matches(sw, sh, dw, dh, pad);
+        }
     }
 
     #[test]
