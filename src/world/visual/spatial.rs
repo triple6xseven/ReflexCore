@@ -1057,6 +1057,10 @@ fn reciprocal_matches(old: &[Label], current: &[Label], mut inherit: impl FnMut(
 }
 
 #[cfg(test)]
+#[path = "reobservation_budget.rs"]
+mod reobservation_budget;
+
+#[cfg(test)]
 #[path = "semantic_reobservation_study.rs"]
 mod semantic_reobservation_study;
 

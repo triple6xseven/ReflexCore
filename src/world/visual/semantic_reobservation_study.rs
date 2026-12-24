@@ -836,3 +836,115 @@ fn paused_and_rebound_coverage_refuses_old_generation_receipts() {
     coverage.record(2, verified);
     assert_eq!(coverage.stale(2, 6), 0);
 }
+
+// Same owned states and workload, now through the candidate reusable
+// scheduler. Costs are declared synthetic units (not native UIA timing):
+// batch-capable source 1 vs per-field 3, selective source cap 2.
+// A full result is never passed to the selector.
+#[test]
+fn bound_scheduler_preserves_quality_and_distinguishes_adapter_costs() {
+    use super::reobservation_budget::{Binding, Budget, Mode, Receipt, Scheduler};
+    let mut counts = [[0usize; 3]; 2]; // acquisitions, fields, max delay
+    for hidden in 0..N {
+        for onset in 1..=6u64 {
+            for mode in 0..2 {
+                let mut key = [0; 32];
+                key[0] = 1 + mode as u8;
+                key[1] = hidden as u8;
+                key[2] = onset as u8;
+                let binding = Binding(key);
+                let mut scheduler = Scheduler::new(binding, ALL).unwrap();
+                let mut first = None;
+                const PIXELS: &[u8] = &[0; 128 * 96 * 4];
+                let frame = observation(1);
+                let labels = display(BEFORE, Input::Complete);
+                let (d, tiles) = Layout::compare(None, frame, PIXELS, &labels, false, false);
+                let mut prior = Layout::retain(frame, d, labels, false, tiles);
+                for step in 1..=18u64 {
+                    let mut visible = BEFORE;
+                    for (i, v) in visible.iter_mut().enumerate() {
+                        if i != hidden {
+                            *v += step as u32;
+                        }
+                    }
+                    let mut actual = visible;
+                    if step >= onset {
+                        actual[hidden] += 1;
+                    }
+                    let unavailable = (step >= onset && step < onset + 6).then_some(hidden);
+                    let case = Case {
+                        name: "bound-scheduler",
+                        actual,
+                        observed: visible,
+                        input: Input::Complete,
+                        unavailable,
+                    };
+                    let disk = DiskReadback::new_bound(case, 7, step);
+                    disk.write_batch(case);
+                    let budget = if mode == 0 {
+                        Budget {
+                            fields: 6,
+                            cost: 6,
+                            addressed_cost: 3,
+                            full_batch_cost: Some(1),
+                        }
+                    } else {
+                        Budget {
+                            fields: 2,
+                            cost: 6,
+                            addressed_cost: 3,
+                            full_batch_cost: None,
+                        }
+                    };
+                    let now = step * 10;
+                    let frame = observation(step + 1);
+                    let labels = display(visible, Input::Complete);
+                    let (d, tiles) =
+                        Layout::compare(Some(&prior), frame, PIXELS, &labels, false, false);
+                    let hints = selective_targets(&d, &labels);
+                    assert_eq!(hints, ALL & !(1 << hidden));
+                    prior = Layout::retain(frame, d, labels, false, tiles);
+                    let plan = scheduler.begin(now, step, 5, hints, budget).unwrap();
+                    let full = verify(ALL, |i| disk.read_expected(i, 7, step));
+                    let checked = match plan.mode() {
+                        Mode::Batch => {
+                            counts[mode][0] += 1;
+                            let snapshot = disk.read_batch(7, step);
+                            verify(plan.selected(), |i| snapshot[i])
+                        }
+                        Mode::Addressed => {
+                            counts[mode][0] += plan.selected().count_ones() as usize;
+                            verify(plan.selected(), |i| disk.read_expected(i, 7, step))
+                        }
+                    };
+                    counts[mode][1] += checked.reads;
+                    assert_eq!(checked.changed, full.changed & checked.checked);
+                    assert_eq!(checked.unknown, full.unknown & plan.selected());
+                    assert!(scheduler.settle(
+                        now + 1,
+                        Receipt {
+                            plan,
+                            observed_at: now,
+                            verified: checked.checked,
+                            unavailable: checked.unknown
+                        }
+                    ));
+                    assert_eq!(
+                        scheduler.stale(now + 1, 100) & checked.unknown,
+                        checked.unknown
+                    );
+                    if checked.changed & (1 << hidden) != 0 {
+                        assert!(step >= onset + 6);
+                        if first.is_none() {
+                            first = Some(step);
+                        }
+                    }
+                }
+                let delay = first.unwrap() - onset;
+                counts[mode][2] = counts[mode][2].max(delay as usize);
+            }
+        }
+    }
+    assert_eq!(counts, [[648, 3888, 6], [1296, 1296, 9]]);
+    println!("bound study, batch vs addressed: {:?}", counts);
+}

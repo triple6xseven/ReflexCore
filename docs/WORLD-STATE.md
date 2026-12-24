@@ -583,3 +583,46 @@ arm order reduces but does not remove cache bias. Prefer the actual adapter's ch
 when available; otherwise reserve coverage under saturation, do not claim
 unknown observations fresh, and report deadline/budget tradeoffs. These tests
 do not qualify transient hidden actions or activate the scheduler.
+
+#### Candidate bounded readback contract (qualification-only)
+
+The previous study's local Coverage counter accepts caller-supplied step
+numbers; replaying a previous successful result at a new step can renew
+freshness. A backwards freshness query also saturates to zero age. The new
+isolated `reobservation_budget` candidate replaces those assumptions for
+the next owned-source qualification: one in-flight plan, unique owner/session/
+registration generation binding, strictly increasing dispatched sequence,
+exclusive monotonic deadline, and a complete disjoint verified/unavailable
+partition of the exact selected field mask. A foreign, duplicate, malformed,
+future or expired receipt cannot refresh evidence. Attempts preserve fairness;
+a latest failure or pending reread marks that field unknown even if it has
+historical verification. Freshness uses the independent observation time,
+not the time the result arrives. Even a rejected proposal advances the
+trusted clock and retires an expired plan; a later backwards query cannot
+revive a prior confirmation.
+
+The adapter must create a non-reused binding and supply trustworthy monotonic
+time, actual independent readback receipts and source freshness. The binding
+is an opaque identity, not authentication, and a copied plan alone is not
+proof of value or authority. The scheduler does not execute calls, validate
+the adapter's raw observations, or guarantee a blocking call's deadline.
+Costs are declared admission estimates, not measured per-call resource
+usage: reserve an oldest-attempt field, fill spare addressed slots from
+visible hints, and choose a qualified full batch only when its estimated
+cost is no worse (or addressed work is unaffordable) and the separate field
+and cost caps allow the entire registered snapshot. A one-call batch cannot
+bypass the field cap. No unrequested field is read.
+
+The new paired test uses actual reopened owned files and OCR-derived masks
+for all six hidden positions and six onset phases under five competing
+hints and a six-cycle simulated hidden-field outage. Both configurations of
+the same file adapter execute 648 cycles: full-batch admitted at cost
+one (six-field cap) uses 648 acquisitions / 3888 field reads, detects every
+persistent hidden change within six extra cycles; addressed cap two uses
+1296 acquisitions / 1296 field reads and maximum nine extra cycles. Counts exclude
+the full comparator's additional 7776 field reads across both arms. Each
+successful classification agrees with the full comparator on its selected
+fields. A batch reading extra fields is not faster by definition; the
+configured cost contrast is synthetic, not a native timing claim. This
+module is compiled only in tests pending an authorized reader integration
+and exact source-bound native qualification; there is no runtime activation.
