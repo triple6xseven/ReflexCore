@@ -7,7 +7,7 @@ use crate::neural_runtime::dense;
 const HIDDEN: usize = 12;
 const MAX_SAMPLES: usize = 4096;
 const MAX_EPOCHS: usize = 256;
-const BATCH_SIZE: usize = 16;
+pub(super) const BATCH_SIZE: usize = 16;
 const RATE: f32 = 0.25;
 
 pub const PARAMETER_COUNT: usize = HIDDEN * INPUTS + HIDDEN + OUTPUTS * HIDDEN + OUTPUTS;
@@ -176,6 +176,28 @@ impl Model {
             .chain(self.output.iter().flatten())
             .chain(&self.output_bias)
             .copied()
+    }
+
+    /// Decode only the fixed synthetic regressor's numeric parameters. This
+    /// does not accept a callable skill, action, runtime slot or admission.
+    pub(super) fn from_weight_bytes(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() != PARAMETER_COUNT * 4 {
+            return Err("Wrong synthetic model shape".into());
+        }
+        let mut values = bytes.chunks_exact(4).map(|part| {
+            f32::from_le_bytes(part.try_into().expect("fixed four-byte chunk"))
+        });
+        if !values.clone().all(|v| v.is_finite() && v.abs() <= 64.0) {
+            return Err("Invalid synthetic parameter".into());
+        }
+        let mut model = Self::seeded(0);
+        for value in model.input.iter_mut().flatten()
+            .chain(&mut model.hidden_bias).chain(model.output.iter_mut().flatten())
+            .chain(&mut model.output_bias) {
+            *value = values.next().expect("validated parameter count");
+        }
+        debug_assert!(values.next().is_none());
+        Ok(model)
     }
 
     /// Exact row-major f32 little-endian parameters (including both bias
