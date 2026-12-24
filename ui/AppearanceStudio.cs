@@ -80,13 +80,12 @@ public sealed partial class StudioWindow
             swatch.Source = OracleGlow.Preview(enabled, advanced, pointerGlow.On);
             help.Text = appearanceFeedback.Text.Length > 0 ? appearanceFeedback.Text :
                 SystemParameters.HighContrast ? "High contrast keeps the Windows capture indicator." :
-                demo != null ? (!enabled ? "Classic preview · Windows draws the capture indicator during a session." :
-                    pointerGlow.On ? "Preview on Studio · Move the pointer here. Ends in 4 seconds." :
+                demo != null ? (pointerGlow.On ? "Preview on Studio · Move the pointer here. Ends in 4 seconds." :
                     "Preview on Studio · Cursor glow is off. Ends in 4 seconds.") :
-                advanced ? "Sun follows the window. Advanced glow lights the edges of its display while it has focus." :
+                advanced ? "Sun stays above Live strategy. Advanced glow follows the display. Theme animations control the drift." :
                 enabled ? "Light around the captured window. Turn on Advanced glow to light the screen edges." :
                 "Only the Windows capture indicator is shown. Turn on Sun for window and cursor lighting.";
-            preview.IsEnabled = !SystemParameters.HighContrast;
+            preview.IsEnabled = enabled && !SystemParameters.HighContrast;
             preview.Content = demo == null ? "Preview 4s" : "Stop preview";
         }
         void StopDemo()
@@ -100,7 +99,7 @@ public sealed partial class StudioWindow
         void StartDemo()
         {
             StopDemo();
-            if (appearance.IsVisible && WindowState != WindowState.Minimized && !SystemParameters.HighContrast)
+            if (glowSwitch.On && appearance.IsVisible && WindowState != WindowState.Minimized && !SystemParameters.HighContrast)
             {
                 demo = DemonstrateCaptureLight();
                 timeout.Start();
@@ -134,7 +133,7 @@ public sealed partial class StudioWindow
         }
         Option(glowSwitch, "Sun", "oracle_glow", "Show a violet-to-amber rim in Oracle, ReflexVision and Strategy Games.");
         System.Windows.Automation.AutomationProperties.SetName(glowSwitch, "Sun for window capture");
-        Option(advancedGlow, "Advanced glow", "oracle_glow_advanced", "Light the edges of the screen while the captured window has focus.");
+        Option(advancedGlow, "Advanced glow", "oracle_glow_advanced", "Light the observed display with drifting violet, pink and gold clouds.");
         Option(pointerGlow, "Cursor glow", "oracle_glow_pointer", "Soft light around the real pointer over the captured window.");
         timeout.Tick += (_, _) => StopDemo();
         appearance.IsVisibleChanged += (_, _) => { if (!appearance.IsVisible) StopDemo(); };

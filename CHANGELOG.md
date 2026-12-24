@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Sun** stays above pinned Live strategy panels. Advanced glow adds drifting violet, pink and gold light on the observed display. The Classic preview no longer draws a second outline. Windows controls its own capture indicator.
+
 - **Experimental** spreads a troop stack across nearby landing points in order. A successful drop no longer skips the next point or moves the line toward a distant fallback. Heroes still follow the latest confirmed landing.
 
 - **Random goblins** retries the loot label on the same frame when the first reading misses thin letters. This can prevent `GX-40` on an open Single Player map without extra clicks.
