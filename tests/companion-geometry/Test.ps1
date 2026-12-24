@@ -17,6 +17,8 @@ try {
     [CompanionGeometryFixture]::Run()
     $before=[Threading.Thread]::CurrentThread.CurrentCulture
     try {
+        # A compiler reference alone does not load the serializer in a fresh PowerShell process.
+        Add-Type -AssemblyName System.Web.Extensions
         $serializer=New-Object System.Web.Script.Serialization.JavaScriptSerializer
         $custom=([Globalization.CultureInfo]::GetCultureInfo('fr-FR')).Clone()
         $custom.NumberFormat.NegativeSign='minus'
