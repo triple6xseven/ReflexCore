@@ -2,6 +2,11 @@
 
 The production Rust Goal Agent still plans over verified Flow edges. Its shortest-path routine also composes the lab's motion contracts. The experiment separates the symbolic plan, the settled observation and control adapter, and the numerical selector. It runs by request as a separate invocation of the existing executable. It uses the current private SQLite database.
 
+The separate [P0 transfer lab](TRANSFER-LAB.md) extracts the pure Strategy Games
+retention decision and qualifies a small multi-output outcome predictor on
+frozen synthetic source and target fixtures. Its in-memory run does not read or
+write the existing motion experience or candidate checkpoint store.
+
 ## Skill contracts
 
 Every lab entry has a stable ID and version, category, precondition and result states, capability requirements, typed inputs, expected effect and verifier. The executable registry composes `motion.probe` with `motion.calibrated`, or uses `motion.fixed` when probing is unavailable. An environment without observation and a bounded actuator gets no path. A failed sample falls back to bounded fixed pulses. The simulator checks the resulting position before advancing the plan.
