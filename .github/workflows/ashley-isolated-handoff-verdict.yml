@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 5
+          fetch-depth: 6
       - name: Confirm exact committed source and materialize binary Git objects
         shell: pwsh
         run: |
@@ -34,7 +34,7 @@ jobs:
           assert path.read_bytes() == data, (name, "materialized bytes differ")
           print(name, actual, len(data), "exact committed bytes")
           '@ | Set-Content -LiteralPath $mat -Encoding utf8
-          python $mat HEAD tools/ReflexCore-ControlCenter.cs 96b1cd2eb4148197286f62569eb128452f2f53de
+          python $mat HEAD tools/ReflexCore-ControlCenter.cs a5f4e9430aa8cea06d817484859b8279c072f845
           if ($LASTEXITCODE -ne 0) { throw 'Wrong candidate source' }
           python $mat HEAD tasks/Test-AshleyControlCenterFolderVerdict.ps1 5537e0f0467831568c2e36f48412e484ccf7417b
           if ($LASTEXITCODE -ne 0) { throw 'Wrong fixture' }
@@ -57,7 +57,7 @@ jobs:
         shell: pwsh
         run: |
           $mat=Join-Path $env:RUNNER_TEMP 'ashley-materialize-verdict.py'
-          python $mat HEAD tools/ReflexCore-ControlCenter.cs 96b1cd2eb4148197286f62569eb128452f2f53de
+          python $mat HEAD tools/ReflexCore-ControlCenter.cs a5f4e9430aa8cea06d817484859b8279c072f845
           if ($LASTEXITCODE -ne 0) { throw 'Wrong candidate source' }
           python $mat HEAD tasks/Test-AshleyControlCenterFolderVerdict.ps1 5537e0f0467831568c2e36f48412e484ccf7417b --check-only
           if ($LASTEXITCODE -ne 0) { throw 'Fixture changed' }
@@ -65,7 +65,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Candidate StudioHost build failed' }
           & powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyControlCenterFolderVerdict.ps1 -HostAssembly tools/bin/Release/net48/ReflexCore.StudioHost.exe
           if ($LASTEXITCODE -ne 0) { throw 'Candidate fixture failed' }
-          python $mat HEAD tools/ReflexCore-ControlCenter.cs 96b1cd2eb4148197286f62569eb128452f2f53de --check-only
+          python $mat HEAD tools/ReflexCore-ControlCenter.cs a5f4e9430aa8cea06d817484859b8279c072f845 --check-only
           if ($LASTEXITCODE -ne 0) { throw 'Candidate source changed' }
           python $mat HEAD tasks/Test-AshleyControlCenterFolderVerdict.ps1 5537e0f0467831568c2e36f48412e484ccf7417b --check-only
           if ($LASTEXITCODE -ne 0) { throw 'Fixture changed' }
+      - name: Verify the legacy Windows PowerShell CSharp 5 compilation path
+        shell: powershell
+        run: |
+          ./tools/ReflexCore-ControlCenter.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy ControlCenter self-test failed' }
