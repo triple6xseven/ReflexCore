@@ -117,7 +117,7 @@ The portable launcher opened Studio. Studio and tray checks, the native Agent de
 
 ## Managed upgrades and recovery
 
-Close Studio and exit the tray before upgrading. Select the same managed installation folder. Setup retains that installation's data directory. After a cancelled or interrupted installation, run Setup again for the same folder so it can recover the preceding installation. Legacy windows.1 installs and portable copies use a different layout. Use a separate directory for a new managed installation and retain the old data for migration.
+Close Studio, the tray, workers and any MCP launcher using this installation before upgrading, including a launcher in another checkout with an explicit `-RuntimeRoot`. Select the same managed installation folder. Setup retains that installation's data directory. After a cancelled or interrupted installation, verify that the current data directory is unambiguous before retrying the same verified Setup. If both the installation and the adjacent `<installation>.reflexcore-setup/previous` folder contain `data`, or an unfinished journal cannot establish which copy is current, stop. Keep the installation, Setup work folder and journal intact for review rather than merging, copying or deleting either directory. Current development sources add explicit refusal checks for these layouts; this does not change the already published Beta 1 EXE. Legacy windows.1 installs, portable copies and source-staged version-pointer deployments use a different layout. Do not run managed Setup over a populated unrecorded installation.
 
 ## Earlier package and deferred visual issue
 
