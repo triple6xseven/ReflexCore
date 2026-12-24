@@ -8,6 +8,8 @@
 
 ## Use on Windows
 
+The [source plugin 0.6.1](../plugins/reflexcore/skills/shared-window/SKILL.md) includes [Studio control](MCP.md#control-one-window). It requires a matching Studio and a fresh developer MCP process. The linked 0.4.2 ZIP predates this feature.
+
 From the selected worktree root, run the following commands with a session identifier unique to the task. Use `bridge` or `mcp` as the component.
 
 ```powershell
@@ -111,7 +113,7 @@ The installed connection measured 2623 ms and 1064 serialized packet bytes for a
 
 ## Studio connection test source qualification
 
-Development source **0.5.4** includes the Studio probe and read-only submission lookup. The public Bridge ZIP is still **0.4.2**. A green build, staged payload or matching plugin cache does not update the installed runtime or prove what an open Codex session has loaded.
+Development source **0.6.1** includes the Studio probe and read-only typed submission lookup. The typed queue changes are separate from the existing 0.6.0 shared-window feature and add no authority to that feature. The public Bridge ZIP is still **0.4.2**. A green build, staged payload or matching plugin cache does not update the installed runtime or prove what an open Codex session has loaded.
 
 1. **Before switching:** verify Windows CI for the exact merged revision and the staged payload against its build evidence. Follow the [single-installation deployment policy](CONTRIBUTOR-PLAYBOOK.md#windows-deployment-policy). Identify the current Studio/tray runtime, its launch target or version pointer, the existing `reflexcore` registration (including any `-RuntimeRoot`), and the plugin marketplace source/version. Keep a verified private rollback. Before the operator-approved switch, close the running components normally, including any separately located MCP launcher, and independently verify that no writer remains bound to the current runtime root. The [Setup process guard](../packaging/ReflexCore-InstallPath.cs) alone does not establish this for a split `-RuntimeRoot` connection. Preserve the current data, including queue, approvals, cancellation markers, receipts and private submission ledger. Leave a pending REVIEW pending.
 2. **Verify the switch:** use [managed Setup](WINDOWS-DOWNLOADS.md#managed-upgrades-and-recovery) for a genuinely managed installation. For a populated source-staged installation using a version pointer, coordinate its existing update path instead; Setup rejects unrecorded populated roots and does not switch the Codex registration. Use the [local plugin setup](MCP.md#local-codex-plugin); do not edit the installed plugin cache, register a second server or point shortcuts at staging. Check that the normal entry point actually started the intended Studio and tray. In a **fresh Codex session**, check that the intended skill is available, then use fresh `tools/list` and [connection evidence](MCP.md#connection-evidence-development-source) on the existing connection. The developer probe requires `developer_tools=true`, `matching_loaded_source`, `get_control_state` and `press_control`; the normal non-developer catalogue must not advertise those controls. A revision stamp or new connection ID is not independent proof of the running runtime, a grant or ledger continuity. Stop on a mismatch.

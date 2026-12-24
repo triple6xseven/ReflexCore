@@ -490,6 +490,25 @@ foreach($part in @('phase 1','phase 2','phase 3','phase 4','armyReady 17','done'
     Send-Receipt $armyCheck $part|Out-Null
 }
 Assert-Rejection { Send-Receipt (New-Request Play) 'armyReady 17' }
+foreach($offline in $true,$false){
+    $reload=New-Request Reload
+    foreach($part in 'phase 1','phase 2','phase 3','phase 4'){Send-Receipt $reload $part|Out-Null}
+    if($offline){
+        Send-Receipt $reload 'reconnect'|Out-Null
+        Assert-Rejection { Send-Receipt $reload 'village' }
+        Send-Receipt $reload 'resumed'|Out-Null
+        Assert-Rejection { Send-Receipt $reload 'reconnect' }
+    }
+    foreach($bad in 'done','tabs','practice','target 1','armyReady 17','field 2','executing','search'){
+        Assert-Rejection {Send-Receipt $reload $bad}
+    }
+    Send-Receipt $reload 'village'|Out-Null
+    Assert-Rejection {Send-Receipt $reload 'village'}
+    $receipt=Send-Receipt $reload 'done'
+    if(($event.GetField('Text',$instance).GetValue($receipt) -match 'Game reloaded') -ne $offline){
+        throw 'An already connected game was reported as a reload or vice versa'
+    }
+}
 function New-Board([int]$Selected=0,[int]$Stage=2) {
     "board $Stage 9 23 146000 0"
     foreach($row in 0..15){

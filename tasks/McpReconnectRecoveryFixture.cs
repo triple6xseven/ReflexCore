@@ -61,7 +61,8 @@ public static class McpReconnectRecoveryFixture
                 var names=((object[])Call("tools/list",Row())["tools"]).Select(x=>(string)Dict(x)["name"]).ToArray();
                 foreach(string n in new[]{"get_connection_evidence","submit_handoff_check","get_submission_status","get_task_result","cancel_task"})
                     Check(names.Contains(n),"Missing discovered tool "+n);
-                Check(!names.Contains("press_control"),"Unexpected developer capability in standard fixture");
+                foreach(string developerTool in new[]{"press_control","get_shared_controls","press_shared_button"})
+                    Check(!names.Contains(developerTool),"Unexpected developer capability in standard fixture: "+developerTool);
                 var packet=Dict(Typed("get_connection_evidence",Row())["packet"]);
                 Guid instance;
                 Check(Is(packet,"schema","reflexcore.connection.evidence.v1")&&Is(packet,"runtime_composition","same_installation")&&

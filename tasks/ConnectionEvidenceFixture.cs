@@ -101,7 +101,7 @@ public static class ConnectionEvidenceFixture
     static void Catalogue(Dictionary<string,object> result,bool developer,bool split)
     {
         var tools=((object[])result["tools"]).Select(Dict).ToArray();
-        Equal((developer?21:13)-(split?1:0),tools.Length,"tool count");
+        Equal((developer?23:13)-(split?1:0),tools.Length,"tool count");
         var row=tools.Single(x=>Object.Equals(x["name"],"get_connection_evidence"));
         Check(Object.Equals(Dict(row["annotations"])["readOnlyHint"],true),"Evidence is not advertised read-only");
         var input=Dict(row["inputSchema"]);
@@ -116,6 +116,8 @@ public static class ConnectionEvidenceFixture
         Check(Object.Equals(packet["additionalProperties"],false),"Evidence output packet is not closed");
         Check(tools.Any(x=>Object.Equals(x["name"],"submit_composition"))==!split,"Evidence changed split composition exposure");
         Check(tools.Any(x=>Object.Equals(x["name"],"press_control"))==developer,"Evidence changed developer-only probe exposure");
+        foreach(var name in new[]{"get_shared_controls","press_shared_button"})
+            Equal(developer?1:0,tools.Count(x=>Object.Equals(x["name"],name)),"Unexpected exposure of "+name);
     }
 
     static void DirectTests(string linkedRoot,string linkedStamp)

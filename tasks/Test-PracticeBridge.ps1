@@ -66,7 +66,7 @@ function Connect-FixtureClient([switch]$Standard) {
     $null = Send-Method initialize @{protocolVersion='2025-06-18'}
     $client.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
     $tools = (Send-Method 'tools/list' @{}).tools
-    foreach ($name in 'submit_practice','get_control_state','press_control') {
+    foreach ($name in 'submit_practice','get_control_state','press_control','get_shared_controls','press_shared_button') {
         if ($Standard) {
             if ($tools.name -ccontains $name) { throw "Unexpected developer tool: $name" }
         } elseif ($tools.name -cnotcontains $name) { throw "Missing developer tool: $name" }
@@ -131,6 +131,31 @@ try {
     Assert-Equal (Read-Probe).state 'unavailable'
     Start-InertOwner
     Assert-Equal (Send-PracticeTool submit_practice $unknown).state 'unknown'
+    $grant=(Send-PracticeTool get_shared_controls @{}).packet
+    Assert-Equal $grant.state 'ready'
+    Assert-Equal ($grant.buttons -join ',') 'reload_game,scan_only'
+    $request=@{button='reload_game';ticket=$grant.ticket}
+    $savedClient=$client
+    try {
+        $client=$null
+        Connect-FixtureClient
+        $other=(Send-PracticeTool get_shared_controls @{}).packet
+        Assert-Equal $other.state 'busy'
+        if ($other.PSObject.Properties['buttons'] -or $other.PSObject.Properties['ticket']) { throw 'Grant leaked to another client' }
+        Assert-Equal (Send-PracticeTool press_shared_button $request).packet.state 'busy'
+    } finally { Close-FixtureProcess $client; $client=$savedClient }
+    $null=Send-PracticeTool press_shared_button ($request+@{x='1'}) -Reject
+    $null=Send-PracticeTool press_shared_button ($request+@{wait_seconds='21'}) -Reject
+    $null=Send-PracticeTool press_shared_button @{button='send_keys';ticket=$grant.ticket} -Reject
+    $null=Send-PracticeTool get_shared_controls @{button='reload_game'} -Reject
+    Assert-Equal (Send-PracticeTool press_shared_button @{button='fight_here';ticket=$grant.ticket}).packet.state 'forbidden'
+    Assert-Equal (Send-InertCommand clicks) 0
+    $reply=(Send-PracticeTool press_shared_button $request).packet
+    Assert-Equal $reply.state 'done'
+    Assert-Equal $reply.detail 'home_restored'
+    Assert-Equal (Send-PracticeTool press_shared_button $request).packet.next $reply.next
+    Assert-Equal (Send-PracticeTool press_shared_button @{button='scan_only';ticket=$grant.ticket}).packet.state 'conflict'
+    Assert-Equal (Send-InertCommand clicks) 1
     # No Studio-side arm means no control channel. The inert fixture owns both
     # the runtime and all effects; the MCP subprocess uses that runtime only.
     Assert-Equal (Read-Probe).state 'unavailable'
@@ -143,6 +168,8 @@ try {
         Connect-FixtureClient -Standard
         $null = Send-PracticeTool get_control_state @{} -Reject
         $null = Send-PracticeTool press_control @{ticket=$probeTicket;button='probe'} -Reject
+        $null = Send-PracticeTool get_shared_controls @{} -Reject
+        $null = Send-PracticeTool press_shared_button @{ticket=$reply.next;button='reload_game'} -Reject
     } finally { Close-FixtureProcess $client; $client=$savedClient }
     $wrongTicket = [Guid]::NewGuid().ToString('N')
     $null = Send-PracticeTool get_control_state @{button='probe'} -Reject
@@ -170,7 +197,27 @@ try {
         Assert-Equal (Read-Probe @{ticket=$probeTicket}).state 'busy'
         Assert-Equal (Press-Probe $probeTicket).state 'busy'
         Assert-Equal (Press-Probe $probeTicket 'stop').state 'busy'
-    } finally { Close-FixtureProcess $client; $client=$savedClient }
+        Assert-Equal (Send-PracticeTool get_shared_controls @{}).packet.state 'busy'
+        Assert-Equal (Send-PracticeTool press_shared_button @{ticket=$reply.next;button='reload_game'}).packet.state 'busy'
+    } finally {Close-FixtureProcess $client; $client=$savedClient}
+    $running=(Send-PracticeTool press_shared_button @{button='scan_only';ticket=$reply.next;wait_seconds='0'}).packet
+    Assert-Equal $running.state 'running'
+    Assert-Equal (Send-PracticeTool get_shared_controls @{ticket=$reply.next}).packet.state 'running'
+    Assert-Equal (Send-PracticeTool press_shared_button @{button='stop';ticket=$reply.next}).packet.state 'stopped'
+    Assert-Equal (Send-PracticeTool press_shared_button $request).packet.state 'stale'
+    Assert-Equal (Send-InertCommand clicks) 2
+    Assert-Equal (Send-InertCommand desktop) 'ok'
+    $desktop=(Send-PracticeTool get_shared_controls @{}).packet
+    Assert-Equal $desktop.buttons.b1 'Test again'
+    Assert-Equal (Send-PracticeTool press_shared_button @{button='b2';ticket=$desktop.ticket}).packet.state 'forbidden'
+    $pressed=(Send-PracticeTool press_shared_button @{button='b1';ticket=$desktop.ticket}).packet
+    Assert-Equal $pressed.state 'invoked'
+    Assert-Equal $pressed.detail 'effect_unknown'
+    Assert-Equal (Send-InertCommand revoke) 'ok'
+    Assert-Equal (Send-PracticeTool press_shared_button @{button='b1';ticket=$pressed.next}).packet.state 'expired'
+    Assert-Equal (Send-InertCommand clicks) 3
+    $size=@($grant,$reply |ForEach-Object {[Text.Encoding]::UTF8.GetByteCount(($_ |ConvertTo-Json -Compress -Depth 4))})
+    "PASS: control discovery and reload result $($size -join ' + ') UTF-8 bytes. Isolated clients, deduplication, stop, expiry and desktop invocation."
     Assert-Equal (Send-InertCommand probe-count) 1
     Revoke-Probe
     Assert-ProbeReceipt (Press-Probe $probeTicket) $probeTicket 'unavailable'

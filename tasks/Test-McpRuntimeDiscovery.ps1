@@ -67,6 +67,15 @@ function Prove-Discovery([string]$RuntimeRoot,[bool]$Compatible,[string]$Project
             Require ($catalog.name -ccontains $name) "Lost existing runtime tool: $name"
         }
         Require (($catalog.name -ccontains 'submit_composition') -eq $Compatible) 'MCP discovery disagrees with runtime compatibility'
+        # These remain developer-only in the current main. Discovery here
+        # only checks their absence; it does not fetch or invoke controls.
+        foreach($name in 'get_control_state','press_control','get_shared_controls','press_shared_button'){
+            Require ($catalog.name -cnotcontains $name) "Developer-only tool advertised by regular launcher: $name"
+        }
+        $lookup=$catalog|Where-Object name -ceq 'get_submission_status'
+        Require ($lookup.annotations.readOnlyHint -eq $true -and $lookup.annotations.destructiveHint -eq $false -and
+            $lookup.annotations.openWorldHint -eq $false -and $lookup.inputSchema.additionalProperties -eq $false -and
+            (($lookup.inputSchema.required|Sort-Object) -join ',') -ceq 'method,submission_id') 'Submission lookup must remain an exact read-only recovery tool'
         if($Compatible){
             $submit=$catalog|Where-Object name -ceq 'submit_composition'
             $schema=$submit.inputSchema

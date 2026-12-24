@@ -17,19 +17,27 @@ public sealed partial class StudioWindow
 {
     // Use the existing current-user Studio channel and supervisor identity.
     // Keep the passive activity endpoint read-only, with independent opt-in.
-    internal static async Task ServePractice(string generation, Func<bool> enabled,
-        Func<string, string> handle, CancellationToken stop)
+    internal static Task ServePractice(string generation, Func<bool> enabled,
+        Func<string, string> handle, CancellationToken stop) =>
+        ServeStudioRequests("Practice", generation, "GXB1", 64, enabled, handle, stop);
+
+    internal static Task ServeControl(string generation, Func<bool> enabled,
+        Func<string, string> handle, CancellationToken stop) =>
+        ServeStudioRequests("Window", generation, "SW1", 128, enabled, handle, stop);
+
+    static async Task ServeStudioRequests(string channel, string generation, string version, int limitBytes,
+        Func<bool> enabled, Func<string, string> handle, CancellationToken stop)
     {
         while (!stop.IsCancellationRequested && enabled())
         {
-            using var pipe = OpenCurrentUserPipe("ReflexCore.Studio.Practice." + generation);
+            using var pipe = OpenCurrentUserPipe("ReflexCore.Studio." + channel + "." + generation);
             using var close = stop.Register(pipe.Dispose);
             await pipe.WaitForConnectionAsync(stop);
             using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             using var limit = bound.Token.Register(pipe.Dispose);
             try
             {
-                var bytes = new byte[64];
+                var bytes = new byte[limitBytes];
                 int used = 0;
                 while (used < bytes.Length)
                 {
@@ -39,7 +47,7 @@ public sealed partial class StudioWindow
                     if (bytes[used - 1] != '\n') continue;
                     if (stop.IsCancellationRequested || bound.IsCancellationRequested || !enabled()) break;
                     string result = handle(Encoding.ASCII.GetString(bytes, 0, used - 1));
-                    var reply = Encoding.ASCII.GetBytes("GXB1 " + result);
+                    var reply = Encoding.UTF8.GetBytes(version + " " + result);
                     await pipe.WriteAsync(reply, 0, reply.Length, bound.Token);
                     break;
                 }
@@ -108,15 +116,15 @@ public sealed partial class StudioWindow
         {
             try
             {
-                if (channel == null || !Enabled() || scanning || activeRun != null ||
-                    windows.SelectedItem is not VisionWindowSource window || !GameXProfile.Current(window))
+                if (channel == null || !Enabled() || scanning || activeRun != null || studio.control != null ||
+                    windows.SelectedItem is not VisionWindowSource window || !ControlWindow.Current(window))
                     throw new InvalidOperationException();
                 if (owner.Armed)
                 {
                     if (owner.SecondsLeft == 0 || !studio.IsActive || !TargetMatches()) throw new InvalidOperationException();
                     if (owner.Pending)
                     {
-                        Execute(owner.Confirm(GameXProfile.InputMark()));
+                        Execute(owner.Confirm(ControlWindow.InputMark()));
                         return;
                     }
                     owner.RequireReview();
@@ -124,7 +132,7 @@ public sealed partial class StudioWindow
                     state.Text = "Request copied. Send it through Bridge, then choose Start request here.";
                     return;
                 }
-                var id = owner.Arm(exercise.SelectedIndex, profile, GameXProfile.InputMark());
+                var id = owner.Arm(exercise.SelectedIndex, profile, ControlWindow.InputMark());
                 permittedWindow = window;
                 var choice = new[] { "auto", "1", "2" }[owner.Selection];
                 arguments = $"{{\"request_id\":\"{id:N}\",\"exercise\":\"{choice}\"}}";
@@ -180,14 +188,14 @@ public sealed partial class StudioWindow
 
         bool TargetMatches() => studio.IsVisible && !scanning && studio.WindowState != WindowState.Minimized &&
             owner.Selection == exercise.SelectedIndex && permittedWindow == windows.SelectedItem &&
-            GameXProfile.Current(permittedWindow);
+            ControlWindow.Current(permittedWindow);
 
         string HandleGoal(string line)
         {
             try
             {
                 bool wasArmed = owner.Armed;
-                if (wasArmed && (!studio.IsActive || !owner.Unchanged(GameXProfile.InputMark()))) owner.RequireReview();
+                if (wasArmed && (!studio.IsActive || !owner.Unchanged(ControlWindow.InputMark()))) owner.RequireReview();
                 string result = owner.Receive(line, TargetMatches, Execute);
                 if (result == "pending_approval") state.Text = "Bridge request received. Choose Start request to play once, or Stop.";
                 if (result == "stopping") state.Text = "Bridge requested Stop. Releasing control…";

@@ -1,8 +1,6 @@
 ## Unreleased
 
-- **Codex development plugin (source 0.5.4)** can reconcile a lost submission reply with one read-only lookup of the recorded original request. A missing or staged reservation is not approval, completion, or permission to replay. Observation does not create, lock, or rename ledger records.
-
-- **Codex development plugin (source 0.5.3)** distinguishes REVIEW, accepted cancellation, terminal cancellation and retained receipt verification in exact task reads. Pending tasks with an accepted Stop no longer ask for approval. Read/cancel requests reject extra fields; no change to execution or approval authority.
+- **Codex development plugin (source 0.6.1)** reconciles a lost typed submission reply with one read-only lookup of the recorded original request. A missing or staged reservation is not approval, completion, or permission to replay. Observation does not create, lock, or rename ledger records. Exact typed task reads distinguish REVIEW, accepted cancellation, terminal cancellation and retained receipt verification; pending tasks with an accepted Stop no longer ask for approval. Read/cancel requests reject extra fields. This does not change execution or approval authority.
 
 - **Codex development plugin (source 0.5.2)** can read the current MCP connection instance, launcher source comparison and declared local runtime stamp before an approved typed workflow. Reconnects do not renew grants or prove receipt continuity. No queue or Studio effect is performed by the read.
 
@@ -15,6 +13,8 @@
 - **Sun** stays above pinned Live strategy panels. Advanced glow adds drifting violet, pink and gold light on the observed display. The Classic preview no longer draws a second outline. Windows controls its own capture indicator.
 
 - **Strategy Games → Watch & review** separates Experimental results from live damage, stopped attempts and ability commands. Optional local saving keeps up to 24 attempts across restarts. It starts off. The selector still learns only from confirmed finals in the current session.
+
+- **Codex plugin 0.6.0** adds [local Studio control](docs/MCP.md#control-one-window). Share selected Windows buttons in Project Oracle or allow tests on a private Strategy Games window for 15 minutes. **Reload game** checks Home without entering a battle. The developer MCP client waits locally and can recover a reply by ticket.
 
 - **Experimental** spreads a troop stack across nearby landing points in order. A successful drop no longer skips the next point or moves the line toward a distant fallback. Heroes still follow the latest confirmed landing.
 
