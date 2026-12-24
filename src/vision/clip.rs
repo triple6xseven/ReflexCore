@@ -235,10 +235,18 @@ fn tokenize<K: std::borrow::Borrow<str> + std::hash::Hash + Eq>(
     text: &str,
     vocab: &HashMap<K, i64>,
 ) -> Checked<Vec<i64>> {
-    if text.trim().is_empty() || text.chars().count() > 96 || text.chars().any(|c| c.is_control()) {
+    const MAX_SCALARS: usize = 96;
+    if text.trim().is_empty()
+        || text.chars().count() > MAX_SCALARS
+        || text.chars().any(|c| c.is_control())
+    {
         return Err(UNSUPPORTED);
     }
     let mut ids = vec![101];
+    // Input is limited to 96 Unicode scalars, at most four UTF-8
+    // bytes each. The two-byte prefix is included in this bound.
+    let mut scratch = [0u8; 2 + MAX_SCALARS * 4];
+    scratch[..2].copy_from_slice(b"##");
     for raw in text.split_whitespace() {
         let mut rest = raw;
         while !rest.is_empty() {
@@ -250,16 +258,27 @@ fn tokenize<K: std::borrow::Borrow<str> + std::hash::Hash + Eq>(
             }
             let mut part = &rest[..end];
             rest = &rest[end..];
-            let mut prefix = "";
+            let mut continuation = false;
             while !part.is_empty() {
+                // A continuation key differs from the original part only
+                // by the two ASCII bytes. Build the full key once, then
+                // borrow shorter UTF-8 prefixes directly.
+                let (key, prefix_bytes) = if continuation {
+                    let end = 2 + part.len();
+                    scratch[2..end].copy_from_slice(part.as_bytes());
+                    (
+                        std::str::from_utf8(&scratch[..end]).map_err(|_| UNSUPPORTED)?,
+                        2,
+                    )
+                } else {
+                    (part, 0)
+                };
                 let (length, id) = part
                     .char_indices()
                     .rev()
                     .find_map(|(i, c)| {
                         let len = i + c.len_utf8();
-                        vocab
-                            .get(format!("{prefix}{}", &part[..len]).as_str())
-                            .map(|id| (len, *id))
+                        vocab.get(&key[..prefix_bytes + len]).map(|id| (len, *id))
                     })
                     .ok_or(UNSUPPORTED)?;
                 if ids.len() > 48 || id <= 103 {
@@ -267,7 +286,7 @@ fn tokenize<K: std::borrow::Borrow<str> + std::hash::Hash + Eq>(
                 }
                 ids.push(id);
                 part = &part[length..];
-                prefix = "##";
+                continuation = true;
             }
         }
     }
@@ -420,6 +439,149 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Frozen scalar implementation for differential qualification.
+    fn reference<K: std::borrow::Borrow<str> + std::hash::Hash + Eq>(
+        text: &str,
+        vocab: &HashMap<K, i64>,
+    ) -> Checked<Vec<i64>> {
+        if text.trim().is_empty()
+            || text.chars().count() > 96
+            || text.chars().any(|c| c.is_control())
+        {
+            return Err(UNSUPPORTED);
+        }
+        let mut ids = vec![101];
+        for raw in text.split_whitespace() {
+            let mut rest = raw;
+            while !rest.is_empty() {
+                let mut end = rest
+                    .find(|c: char| !c.is_alphanumeric())
+                    .unwrap_or(rest.len());
+                if end == 0 {
+                    end = rest.chars().next().ok_or(UNSUPPORTED)?.len_utf8();
+                }
+                let mut part = &rest[..end];
+                rest = &rest[end..];
+                let mut prefix = "";
+                while !part.is_empty() {
+                    let (length, id) = part
+                        .char_indices()
+                        .rev()
+                        .find_map(|(i, c)| {
+                            let len = i + c.len_utf8();
+                            vocab
+                                .get(format!("{prefix}{}", &part[..len]).as_str())
+                                .map(|id| (len, *id))
+                        })
+                        .ok_or(UNSUPPORTED)?;
+                    if ids.len() > 48 || id <= 103 {
+                        return Err(UNSUPPORTED);
+                    }
+                    ids.push(id);
+                    part = &part[length..];
+                    prefix = "##";
+                }
+            }
+        }
+        ids.push(102);
+        Ok(ids)
+    }
+
+    #[test]
+    fn wordpiece_borrowed_prefixes_match_scalar_reference() {
+        let vocab: HashMap<Box<str>, i64> = [
+            ("a", 115),
+            ("abc", 103),
+            ("ab", 116),
+            ("##c", 117),
+            ("x", 118),
+            ("##x", 119),
+            ("##a", 120),
+            ("b", 121),
+            ("##b", 122),
+            ("𐐀", 123),
+            ("##𐐀", 124),
+            ("лес", 125),
+            ("##а", 126),
+            ("红", 127),
+            ("##色", 128),
+            ("!", 129),
+            ("?", 130),
+            ("-", 131),
+            ("é", 132),
+            ("##é", 133),
+            ("K", 134),
+            ("##K", 135),
+            ("z", -1),
+            ("##bc", 101),
+            ("##z", 0),
+            ("—", 136),
+        ]
+        .into_iter()
+        .map(|(key, id)| (Box::from(key), id))
+        .collect();
+        let fixed = [
+            String::new(),
+            "  ".into(),
+            "abc".into(),
+            "ab".into(),
+            "x".repeat(48),
+            "x".repeat(49),
+            "x".repeat(96),
+            "x".repeat(97),
+            "𐐀".repeat(48),
+            "𐐀".repeat(49),
+            "𐐀".repeat(96),
+            "𐐀".repeat(97),
+            "a ".repeat(48),
+            "a ".repeat(49),
+            "a\t x".into(),
+            "a\0x".into(),
+            "леса!".into(),
+            "红色 ? Ké".into(),
+            "z".into(),
+            "xbc".into(),
+            "xz".into(),
+            "леса—红色".into(),
+        ];
+        for text in fixed {
+            assert_eq!(
+                tokenize(&text, &vocab),
+                reference(&text, &vocab),
+                "{text:?}"
+            );
+        }
+        assert!(tokenize("abc", &vocab).is_err()); // longest reserved id, not shorter fallback
+        assert!(tokenize("xbc", &vocab).is_err()); // reserved continuation
+        assert!(tokenize(&"𐐀".repeat(48), &vocab).is_ok());
+        assert!(tokenize(&"𐐀".repeat(49), &vocab).is_err());
+
+        let alphabet = [
+            'a', 'b', 'c', 'x', 'z', '𐐀', 'л', 'е', 'с', 'а', '红', '色', '!', '?', '-', 'é', 'K',
+            ' ', '\u{2003}',
+        ];
+        let mut seed = 0x49ad3f62_u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        let known = ['a', 'b', 'x', '𐐀', 'é', 'K', '!', '?', ' '];
+        for chars in [&alphabet[..], &known[..]] {
+            for _ in 0..5000 {
+                let text: String = (0..next() % 101)
+                    .map(|_| chars[next() as usize % chars.len()])
+                    .collect();
+                assert_eq!(
+                    tokenize(&text, &vocab),
+                    reference(&text, &vocab),
+                    "{text:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn tokenizer_rejects_unknown_words_and_truncation() {
