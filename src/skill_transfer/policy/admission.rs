@@ -224,10 +224,9 @@ pub(in crate::skill_transfer) fn collect_teacher(
     ordinals: &[u16],
 ) -> TransferResult<Batch> {
     check_plan(ordinals)?;
-    let receipts = ordinals
-        .iter()
-        .map(|&i| issue_teacher_receipt(domain, i))
-        .collect::<TransferResult<_>>()?;
+    let receipts = crate::skill_transfer::fixtures::parallel::ordered_map(ordinals, |&i| {
+        issue_teacher_receipt(domain, i)
+    })?;
     seal(
         domain,
         ordinals,

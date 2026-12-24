@@ -328,7 +328,7 @@ fn compare(d: Domain, panel: Panel) -> TransferResult<Comparison> {
 fn train(
     inv: &Inventory,
     p: &Prepared,
-    policies: &[&dyn Policy],
+    policies: &[&(dyn Policy + Sync)],
     positive: &Variant,
     erased: &Variant,
 ) -> TransferResult<Comparison> {
@@ -363,14 +363,9 @@ fn train(
             }
             episodes.push(actual);
         }
-        let corpus = CorpusV1::new(episodes)?;
-        arms.push(Arm::from_ordinals(
-            &corpus,
-            d,
-            Split::Train,
-            &policy.revision(),
-            &ord,
-        )?);
+        let (arm, corpus) =
+            Arm::from_owned_episodes(episodes, d, Split::Train, &policy.revision(), &ord)?;
+        arms.push(arm);
         if i == 2 {
             first_receipts = Some(corpus);
         }
@@ -389,7 +384,11 @@ fn train(
     comparison.first_receipts = first_receipts;
     Ok(comparison)
 }
-fn fresh(d: Domain, policies: &[&dyn Policy], same_family: bool) -> TransferResult<Comparison> {
+fn fresh(
+    d: Domain,
+    policies: &[&(dyn Policy + Sync)],
+    same_family: bool,
+) -> TransferResult<Comparison> {
     let begin = calibration_start(d) + 16;
     let prior = prior(d, begin);
     if same_family {
@@ -524,7 +523,7 @@ pub(super) fn study(
     let erased = variant(p, &inventory, gate::Mode::ErasedPermission)?;
     let new = load(&positive.capsule)?;
     let control = load(&erased.capsule)?;
-    let policies: [&dyn Policy; 5] = [&base, &original, &historic, &control, &new];
+    let policies: [&(dyn Policy + Sync); 5] = [&base, &original, &historic, &control, &new];
     let train = inventory
         .iter()
         .map(|i| train(i, p, &policies, &positive, &erased))

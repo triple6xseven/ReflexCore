@@ -314,14 +314,29 @@ pub(in crate::skill_transfer) fn prepare_bounded(
     {
         return Err("complete contextual fork inventory exceeds explicit replay allowance".into());
     }
+    let tasks = inventory
+        .iter()
+        .enumerate()
+        .flat_map(|(i, plan)| plan.iter().map(move |&spec| (i, spec)))
+        .collect::<Vec<_>>();
+    let receipts = crate::skill_transfer::fixtures::parallel::ordered_map(&tasks, |&(i, spec)| {
+        run_fork_for_domain(
+            Domain::Journal,
+            &frozen,
+            ordinals[i],
+            &baseline.episodes[i],
+            spec,
+        )
+    })?;
+    let mut receipts = receipts.into_iter();
     let mut cases = vec![];
     let mut branch_starts = 0usize;
     let mut acquisition_decisions = 0usize;
     for ((&case, base), plan) in ordinals.iter().zip(&baseline.episodes).zip(inventory) {
-        let branches = plan
-            .into_iter()
-            .map(|spec| run_fork_for_domain(Domain::Journal, &frozen, case, base, spec))
-            .collect::<TransferResult<Vec<_>>>()?;
+        let branches = receipts.by_ref().take(plan.len()).collect::<Vec<_>>();
+        if branches.len() != plan.len() {
+            return Err("incomplete ordered contextual fork inventory".into());
+        }
         branch_starts += branches.len();
         acquisition_decisions += base.decisions.len()
             + branches
@@ -401,7 +416,7 @@ struct Panel {
 fn panel(
     domain: Domain,
     ordinals: Vec<u16>,
-    policies: &[&dyn Policy],
+    policies: &[&(dyn Policy + Sync)],
     prior: &BTreeSet<String>,
 ) -> TransferResult<Panel> {
     let configs: BTreeSet<_> = ordinals
@@ -426,19 +441,12 @@ fn panel(
     )?;
     let mut arms = vec![];
     for p in policies {
-        let corpus = CorpusV1::new(
-            ordinals
-                .iter()
-                .map(|&i| run_episode(domain, Split::Holdout, i, *p))
-                .collect::<TransferResult<_>>()?,
-        )?;
-        arms.push(Arm::from_ordinals(
-            &corpus,
-            domain,
-            Split::Holdout,
-            &p.revision(),
-            &ordinals,
-        )?);
+        let episodes = crate::skill_transfer::fixtures::parallel::ordered_map(&ordinals, |&i| {
+            run_episode(domain, Split::Holdout, i, *p)
+        })?;
+        arms.push(
+            Arm::from_owned_episodes(episodes, domain, Split::Holdout, &p.revision(), &ordinals)?.0,
+        );
     }
     for i in 0..ordinals.len() {
         let mut outcome = None;

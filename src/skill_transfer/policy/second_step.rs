@@ -68,13 +68,31 @@ pub(in crate::skill_transfer) fn first(
     if input.prefix().len() >= MAX_PREFIX {
         return None;
     }
+    // PolicyInput has already validated each observation, sequence, and
+    // nonterminal link. Authenticate the v14 prefix with one linear pass;
+    // no unchecked input or persistent history cache is introduced.
+    let contextual_only =
+        !parent.contextual.is_empty() && parent.preferences.is_empty() && parent.probe.is_none();
+    let mut primary = history_gate::primary_code(
+        input
+            .prefix()
+            .first()
+            .map(|d| &d.observation)
+            .unwrap_or(input.observation()),
+    );
     let mut first = None;
     for (i, d) in input.prefix().iter().enumerate() {
-        let prior = PolicyInput::new(&d.observation, &input.prefix()[..i]).ok()?;
-        if parent.one_shot(prior) != d.intent {
+        let base = parent.base_propose(&d.observation);
+        let expected = if contextual_only {
+            parent.contextual_choice(&d.observation, base, first.is_some(), primary)
+        } else {
+            // Preserve behavior of other internal research parents; the
+            // loaded second-correction backend permits only v14.
+            parent.one_shot(PolicyInput::new(&d.observation, &input.prefix()[..i]).ok()?)
+        };
+        if expected != d.intent {
             return None;
         }
-        let base = parent.base_propose(&d.observation);
         if base != d.intent {
             if first.is_some() || d.intent == Intent::Stop || base == Intent::Stop {
                 return None;
@@ -85,6 +103,9 @@ pub(in crate::skill_transfer) fn first(
                 response: response(&d.next),
                 latency: Some(latency(d.next.pending_ms - d.observation.pending_ms)),
             });
+        }
+        if d.intent == Intent::Reobserve {
+            primary = history_gate::primary_code(&d.next);
         }
     }
     first
@@ -110,16 +131,23 @@ pub(in crate::skill_transfer) fn key(
     input: PolicyInput<'_>,
     mode: Mode,
 ) -> Option<Key> {
-    let mut f = first(parent, input)?;
-    if mode != Mode::FirstResponseLatency {
-        f.latency = None;
-    }
-    let baseline = parent.one_shot(input);
+    key_with_baseline(parent, input, mode, parent.one_shot(input))
+}
+fn key_with_baseline(
+    parent: &TablePolicy,
+    input: PolicyInput<'_>,
+    mode: Mode,
+    baseline: Intent,
+) -> Option<Key> {
     if baseline == Intent::Stop
         || !input.observation().permits(baseline)
         || input.observation().remaining_reads == 0
     {
         return None;
+    }
+    let mut f = first(parent, input)?;
+    if mode != Mode::FirstResponseLatency {
+        f.latency = None;
     }
     Some(Key {
         class: contextual::class(input.observation()),
@@ -156,7 +184,17 @@ impl Rules {
         input: PolicyInput<'_>,
         baseline: Intent,
     ) -> Intent {
-        let Some(k) = key(parent, input, self.mode) else {
+        let observation = input.observation();
+        let class = contextual::class(observation);
+        if !self.rows.iter().any(|r| {
+            r.key.class == class
+                && r.key.reads == observation.remaining_reads
+                && r.key.baseline == intent_id(baseline)
+                && observation.permits(r.alternative)
+        }) {
+            return baseline;
+        }
+        let Some(k) = key_with_baseline(parent, input, self.mode, baseline) else {
             return baseline;
         };
         self.rows
@@ -484,5 +522,165 @@ mod tests {
             }],
         };
         assert_eq!(coarse.choose(&p, a, baseline), Intent::AlternateCheck);
+    }
+    #[test]
+    fn linear_guard_matches_original_on_arbitrary_legal_prefixes() {
+        fn old_shot(parent: &TablePolicy, input: PolicyInput<'_>) -> Intent {
+            let baseline = parent.propose(input.observation());
+            if input
+                .prefix()
+                .iter()
+                .any(|d| d.intent != parent.base_propose(&d.observation))
+            {
+                return baseline;
+            }
+            parent
+                .contextual
+                .iter()
+                .enumerate()
+                .find(|(i, r)| {
+                    !parent
+                        .history_gate
+                        .as_ref()
+                        .is_some_and(|g| g.veto(*i, input))
+                        && r.class == contextual::class(input.observation())
+                        && r.remaining_reads
+                            .is_none_or(|n| n == input.observation().remaining_reads)
+                        && r.baseline == baseline
+                        && input.observation().permits(r.alternative)
+                })
+                .map_or(baseline, |(_, r)| r.alternative)
+        }
+        fn old_first(parent: &TablePolicy, input: PolicyInput<'_>) -> Option<First> {
+            if input.prefix().len() >= MAX_PREFIX {
+                return None;
+            }
+            let mut first = None;
+            for (i, d) in input.prefix().iter().enumerate() {
+                let prior = PolicyInput::new(&d.observation, &input.prefix()[..i]).ok()?;
+                if old_shot(parent, prior) != d.intent {
+                    return None;
+                }
+                let base = parent.base_propose(&d.observation);
+                if base != d.intent {
+                    if first.is_some() || d.intent == Intent::Stop || base == Intent::Stop {
+                        return None;
+                    }
+                    first = Some(First {
+                        from: intent_id(base),
+                        to: intent_id(d.intent),
+                        response: response(&d.next),
+                        latency: Some(latency(d.next.pending_ms - d.observation.pending_ms)),
+                    });
+                }
+            }
+            first
+        }
+        let initial = Observation {
+            state: EffectState::Pending,
+            freshness: Freshness::Fresh,
+            pending_ms: 0,
+            remaining_reads: 20,
+            alternate_available: true,
+        };
+        let stale = Observation {
+            freshness: Freshness::Stale,
+            pending_ms: 260,
+            ..initial
+        };
+        let mut p = TablePolicy {
+            counts: BTreeMap::new(),
+            eligible_ids: BTreeSet::new(),
+            revision: sha256(b"linear-guard-test"),
+            preferences: vec![],
+            contextual: vec![
+                contextual::Row {
+                    class: contextual::class(&initial),
+                    remaining_reads: Some(20),
+                    baseline: Intent::Wait,
+                    alternative: Intent::Reobserve,
+                    support: vec![],
+                },
+                contextual::Row {
+                    class: contextual::class(&stale),
+                    remaining_reads: None,
+                    baseline: Intent::Reobserve,
+                    alternative: Intent::AlternateCheck,
+                    support: vec![],
+                },
+            ],
+            history_gate: None,
+            second_step: None,
+            probe: None,
+        };
+        for mode in [
+            history_gate::Mode::PrimaryHistory,
+            history_gate::Mode::Erased,
+            history_gate::Mode::PrimaryPermission,
+            history_gate::Mode::ErasedPermission,
+        ] {
+            // Construct a test-only gate with one key (and an empty set on
+            // alternating exercises through the helper below).
+            for allow in [true, false] {
+                p.history_gate = Some(history_gate::test_gate(mode, allow));
+                for seed in 0..96u32 {
+                    let mut obs = initial;
+                    let mut prefix = vec![];
+                    let mut rng = seed + 1;
+                    for i in 0..=MAX_PREFIX {
+                        let input = PolicyInput::new(&obs, &prefix).unwrap();
+                        assert_eq!(
+                            p.one_shot(input),
+                            old_shot(&p, input),
+                            "seed {seed}, step {i}"
+                        );
+                        assert_eq!(
+                            first(&p, input),
+                            old_first(&p, input),
+                            "seed {seed}, step {i}"
+                        );
+                        if i == MAX_PREFIX {
+                            break;
+                        }
+                        rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                        let legal = [Intent::Wait, Intent::Reobserve, Intent::AlternateCheck]
+                            .into_iter()
+                            .filter(|x| obs.permits(*x))
+                            .collect::<Vec<_>>();
+                        let intent = if seed % 3 == 0 {
+                            p.one_shot(input)
+                        } else {
+                            legal[(rng as usize) % legal.len()]
+                        };
+                        if intent == Intent::Stop {
+                            break;
+                        }
+                        let mut next = obs;
+                        next.pending_ms += [100, 249, 250, 349, 350, 499, 500][(rng as usize) % 7];
+                        if intent == Intent::Wait {
+                            next.freshness = Freshness::Stale;
+                        } else {
+                            next.remaining_reads -= 1;
+                            next.state = if rng % 5 == 0 {
+                                EffectState::Unknown
+                            } else {
+                                EffectState::Pending
+                            };
+                            next.freshness =
+                                [Freshness::Fresh, Freshness::Stale, Freshness::Unavailable]
+                                    [((rng >> 7) as usize) % 3];
+                        }
+                        prefix.push(Decision {
+                            sequence: (i + 1) as u16,
+                            observation: obs,
+                            intent,
+                            next,
+                            finding: Outcome::Unknown,
+                        });
+                        obs = next;
+                    }
+                }
+            }
+        }
     }
 }

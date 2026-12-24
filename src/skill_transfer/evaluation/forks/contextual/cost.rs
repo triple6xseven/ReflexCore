@@ -332,7 +332,10 @@ struct DomainReport {
     candidate_cost_vs_original: MatchedEfficiency,
     original_cost_vs_parent: MatchedEfficiency,
 }
-fn domain_report(domain: Domain, policies: &[&dyn Policy]) -> TransferResult<DomainReport> {
+fn domain_report(
+    domain: Domain,
+    policies: &[&(dyn Policy + Sync)],
+) -> TransferResult<DomainReport> {
     let (train, prior, end) = if domain == Domain::Journal {
         (32, 112, 144)
     } else {
@@ -390,7 +393,7 @@ pub(in crate::skill_transfer) fn study(
         return Err("cost subset frozen control mismatch".into());
     }
     let (p, o, c) = (load(parent)?, load(original)?, load(&prepared.capsule)?);
-    let policies: [&dyn Policy; 3] = [&p, &o, &c];
+    let policies: [&(dyn Policy + Sync); 3] = [&p, &o, &c];
     let journal = domain_report(Domain::Journal, &policies)?;
     let source = domain_report(Domain::Source, &policies)?;
     let target = domain_report(Domain::Target, &policies)?;

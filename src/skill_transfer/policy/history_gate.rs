@@ -42,6 +42,9 @@ pub(in crate::skill_transfer) fn primary_key(input: PolicyInput<'_>) -> u8 {
         .map(|d| &d.next)
         .or_else(|| input.prefix().first().map(|d| &d.observation))
         .unwrap_or(input.observation());
+    primary_code(primary)
+}
+pub(super) fn primary_code(primary: &Observation) -> u8 {
     let s = match primary.state {
         EffectState::Pending => 0,
         EffectState::Confirmed => 1,
@@ -125,8 +128,12 @@ impl Gates {
     pub(super) fn is_v14(&self) -> bool {
         self.mode == Mode::PrimaryHistory
     }
+    #[cfg(test)]
     pub(super) fn veto(&self, row: usize, input: PolicyInput<'_>) -> bool {
-        let key = self.mode.uses_history().then(|| primary_key(input));
+        self.veto_with_key(row, primary_key(input))
+    }
+    pub(super) fn veto_with_key(&self, row: usize, primary: u8) -> bool {
+        let key = self.mode.uses_history().then_some(primary);
         let matched = self.keys.contains(&(row, key));
         // Missing permission is denial, including an empty learned set.
         if self.mode.permission() {
@@ -236,6 +243,15 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
     Ok(policy)
 }
 
+#[cfg(test)]
+pub(super) fn test_gate(mode: Mode, nonempty: bool) -> Gates {
+    let keys = if nonempty {
+        BTreeSet::from([(0, mode.uses_history().then_some(0))])
+    } else {
+        BTreeSet::new()
+    };
+    Gates { mode, keys }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

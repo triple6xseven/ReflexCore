@@ -186,9 +186,126 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
     );
 }
 
+// The full benchmark is deliberately invoked once by the CLI integration
+// test. Keep every former internal full-report invariant on that same actual
+// result, rather than spending another complete set of physical starts.
+fn assert_report_accounting(report: &Value) {
+    assert_eq!(report["source_train"]["episodes"], 48);
+    assert_eq!(report["target_train"]["episodes"], 16);
+    assert_eq!(report["source_train"]["unique_configurations"], 43);
+    assert_eq!(report["target_train"]["unique_configurations"], 15);
+    assert_eq!(
+        report["source_train"]["corpus_sha256"],
+        "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"
+    );
+    assert_eq!(
+        report["source"]["frozen_teacher_corpus"]["corpus_sha256"],
+        "0a5d38e6532dea6ee37b62aa29f5217e15d5abda80ea77b9d9120fa843d08822"
+    );
+    assert_eq!(
+        report["target"]["frozen_teacher_corpus"]["corpus_sha256"],
+        "d44a94ff73d5e9289064f4f170a5118f5366c965f94ad17d148b398c63ede56d"
+    );
+    assert_eq!(report["behavior"]["partition_classes"], 672);
+    assert_eq!(report["behavior"]["changed_untouched_classes"], 0);
+    let cases = &report["source"]["teacher"]["cases"];
+    assert_ne!(cases[5]["case_id"], cases[13]["case_id"]);
+    assert_eq!(
+        cases[5]["configuration_sha256"],
+        cases[13]["configuration_sha256"]
+    );
+    assert_ne!(
+        cases[0]["configuration_sha256"],
+        cases[8]["configuration_sha256"]
+    );
+    assert_eq!(
+        report["capsules"]["adaptation_and_scratch_corpus_sha256"],
+        report["target_train"]["corpus_sha256"]
+    );
+    assert_eq!(
+        report["capsules"]["adapted_parent_sha256"],
+        report["capsules"]["parent_sha256"]
+    );
+    let sum =
+        |m: &Value, names: &[&str]| names.iter().map(|&k| m[k].as_u64().unwrap()).sum::<u64>();
+    for key in ["source", "target"] {
+        let set = &report[key];
+        assert_eq!(set["frozen_teacher_corpus"]["episodes"], 48);
+        assert_eq!(set["frozen_teacher_corpus"]["unique_configurations"], 43);
+        for arm in [
+            "fixed",
+            "frozen_parent",
+            "target_only",
+            "adapted",
+            "teacher",
+        ] {
+            let m = &set[arm]["totals"];
+            assert_eq!(m["starts"], 48);
+            assert_eq!(
+                sum(
+                    m,
+                    &[
+                        "confirmed",
+                        "mismatch",
+                        "unknown",
+                        "cancelled",
+                        "unavailable"
+                    ]
+                ),
+                48
+            );
+            assert!(
+                m["autonomous_resolutions"].as_u64().unwrap() <= sum(m, &["confirmed", "mismatch"])
+            );
+        }
+        for pair in [
+            "adapted_vs_fixed",
+            "adapted_vs_parent",
+            "adapted_vs_target_only",
+        ] {
+            let m = &set[pair];
+            assert_eq!(m["starts"], 48);
+            assert_eq!(
+                sum(
+                    m,
+                    &[
+                        "same_effective_trace",
+                        "different_intent_same_observation",
+                        "observation_diverged_first",
+                        "length_diverged_first",
+                        "no_decisions",
+                        "intervened_trace_pairs"
+                    ]
+                ),
+                48
+            );
+            assert_eq!(
+                sum(
+                    m,
+                    &["resolution_wins", "resolution_losses", "resolution_ties"]
+                ),
+                48
+            );
+            assert_eq!(
+                sum(m, &["confirmed_wins", "confirmed_losses", "confirmed_ties"]),
+                48
+            );
+        }
+    }
+    let passed = report["gates"]
+        .as_object()
+        .unwrap()
+        .values()
+        .all(|v| v.as_bool().unwrap());
+    assert_eq!(report["verdict"] == "fixture_transfer_signal", passed);
+    assert_eq!(report["active_in_core"], false);
+    assert_eq!(report["auto_approved"], false);
+}
+
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
+    assert_report_accounting(&report);
     assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v17");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);

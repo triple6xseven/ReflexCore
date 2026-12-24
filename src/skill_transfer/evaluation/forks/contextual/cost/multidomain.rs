@@ -101,7 +101,7 @@ struct Fresh {
     candidate_vs_original: Paired,
     cost_vs_original: MatchedEfficiency,
 }
-fn fresh(domain: Domain, policies: &[&dyn Policy]) -> TransferResult<Fresh> {
+fn fresh(domain: Domain, policies: &[&(dyn Policy + Sync)]) -> TransferResult<Fresh> {
     let (train, start, end) = if domain == Domain::Journal {
         (32, 144, 176)
     } else {
@@ -234,7 +234,7 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
             train_cost.push(efficiency(&arm, control)?);
             train.push(arm);
         }
-        let policies: [&dyn Policy; 3] = [&frozen, &original, &policy];
+        let policies: [&(dyn Policy + Sync); 3] = [&frozen, &original, &policy];
         let fresh = vec![
             fresh(Domain::Journal, &policies)?,
             fresh(Domain::Source, &policies)?,

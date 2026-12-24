@@ -204,6 +204,21 @@ fn validate_branch_for_domain_split(
     expected: ForkSpec,
     branch: &BranchReceipt,
 ) -> TransferResult<()> {
+    let revision = revision_for_domain_split(domain, split, parent, case, base, expected)?;
+    validate_branch_bound_revision(
+        domain, split, parent, case, base, expected, branch, &revision,
+    )
+}
+fn validate_branch_bound_revision(
+    domain: Domain,
+    split: Split,
+    parent: &dyn Policy,
+    case: u16,
+    base: &EpisodeV1,
+    expected: ForkSpec,
+    branch: &BranchReceipt,
+    expected_revision: &str,
+) -> TransferResult<()> {
     if !matches!(split, Split::Train | Split::ChallengeTrain) {
         return Err("held-out branches cannot be acquired".into());
     }
@@ -222,13 +237,7 @@ fn validate_branch_for_domain_split(
         || !ALTERNATIVES.contains(&expected.alternative)
         || expected.alternative == at.intent
         || !at.observation.permits(expected.alternative)
-        || !matches_fixture_case(
-            e,
-            domain,
-            split,
-            case,
-            &revision_for_domain_split(domain, split, parent, case, base, expected)?,
-        )
+        || !matches_fixture_case(e, domain, split, case, expected_revision)
         || e.decisions[..expected.index] != base.decisions[..expected.index]
         || changed.observation != at.observation
         || changed.sequence != at.sequence
@@ -285,7 +294,19 @@ fn run_fork_for_domain_split(
         spec,
         episode: owned.episode().clone(),
     };
-    validate_branch_for_domain_split(domain, split, parent, case, base, spec, &branch)?;
+    // The local ForkPolicy revision was just computed from this exact
+    // baseline/spec. Repeat all branch checks, without serializing and
+    // hashing the immutable baseline a second time in the same call.
+    validate_branch_bound_revision(
+        domain,
+        split,
+        parent,
+        case,
+        base,
+        spec,
+        &branch,
+        &policy.revision,
+    )?;
     Ok(branch)
 }
 

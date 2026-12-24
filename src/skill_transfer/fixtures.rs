@@ -3,6 +3,7 @@
 //! `pending_ms` is deterministic simulated time, NOT host latency.
 mod challenge;
 mod journal;
+pub(in crate::skill_transfer) mod parallel;
 
 use super::contract::{
     sha256, Binding, Contract, Decision, EffectState, EpisodeV1, Freshness, Intent, Observation,
@@ -603,15 +604,24 @@ pub(super) fn fixture_config_id(domain: Domain, split: Split, case: u16) -> Stri
     sha256(typed.as_bytes())
 }
 
-pub(super) fn fixture_case_id(domain: Domain, split: Split, case: u16) -> String {
+fn case_id_bound_to_config(domain: Domain, split: Split, case: u16, config: &str) -> String {
     sha256(
         format!(
-            "reflexcore.transfer.fixture-case.v1:{}:{}:{case}:{}",
+            "reflexcore.transfer.fixture-case.v1:{}:{}:{case}:{config}",
             domain.name(),
-            split.name(),
-            fixture_config_id(domain, split, case)
+            split.name()
         )
         .as_bytes(),
+    )
+}
+pub(super) fn fixture_case_id(domain: Domain, split: Split, case: u16) -> String {
+    case_id_bound_to_config(domain, split, case, &fixture_config_id(domain, split, case))
+}
+pub(super) fn fixture_ids(domain: Domain, split: Split, case: u16) -> (String, String) {
+    let config = fixture_config_id(domain, split, case);
+    (
+        case_id_bound_to_config(domain, split, case, &config),
+        config,
     )
 }
 

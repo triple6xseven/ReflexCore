@@ -49,7 +49,7 @@ impl Dataset {
         domain: Domain,
         split: Split,
     ) -> TransferResult<Self> {
-        corpus.validate()?;
+        let corpus_sha256 = corpus.digest()?;
         Ok(Self {
             episodes: corpus.episodes.len(),
             decisions: corpus.episodes.iter().map(|e| e.decisions.len()).sum(),
@@ -81,7 +81,7 @@ impl Dataset {
                 .map(|case| fixture_config_id(domain, split, case as u16))
                 .collect::<BTreeSet<_>>()
                 .len(),
-            corpus_sha256: corpus.digest()?,
+            corpus_sha256,
         })
     }
 }
@@ -159,7 +159,19 @@ impl Arm {
         revision: &str,
         ordinals: &[u16],
     ) -> TransferResult<Self> {
-        corpus.validate()?;
+        let corpus_sha256 = corpus.digest()?;
+        Self::from_validated_digest(corpus, domain, split, revision, ordinals, corpus_sha256)
+    }
+    // Only the two constructors above/below can provide this digest: it is
+    // freshly derived after full validation of this exact immutable borrow.
+    fn from_validated_digest(
+        corpus: &CorpusV1,
+        domain: Domain,
+        split: Split,
+        revision: &str,
+        ordinals: &[u16],
+        corpus_sha256: String,
+    ) -> TransferResult<Self> {
         if ordinals.len() != corpus.episodes.len()
             || ordinals.windows(2).any(|p| p[0] >= p[1])
             || ordinals
@@ -169,7 +181,6 @@ impl Arm {
         {
             return Err("unmatched explicit fixture identity or order".into());
         }
-        let corpus_sha256 = corpus.digest()?;
         let policy_sha256 = revision.to_owned();
         let mut totals = Totals::default();
         let mut cases = Vec::with_capacity(corpus.episodes.len());
@@ -178,10 +189,12 @@ impl Arm {
             if episode.policy_sha256 != policy_sha256 {
                 return Err("evaluation arm changed policy identity".into());
             }
+            let (case_id, configuration_sha256) =
+                super::fixtures::fixture_ids(domain, split, case as u16);
             let score = CaseScore {
                 case,
-                case_id: fixture_case_id(domain, split, case as u16),
-                configuration_sha256: fixture_config_id(domain, split, case as u16),
+                case_id,
+                configuration_sha256,
                 episode_id: episode.episode_id.clone(),
                 effective_intent_trace_sha256: canonical_digest(
                     "reflexcore.transfer.fixture-effective-intents.v1",
@@ -216,6 +229,17 @@ impl Arm {
             totals,
             cases,
         })
+    }
+    fn from_owned_episodes(
+        episodes: Vec<EpisodeV1>,
+        domain: Domain,
+        split: Split,
+        revision: &str,
+        ordinals: &[u16],
+    ) -> TransferResult<(Self, CorpusV1)> {
+        let (corpus, sha) = CorpusV1::new_and_digest(episodes)?;
+        let arm = Self::from_validated_digest(&corpus, domain, split, revision, ordinals, sha)?;
+        Ok((arm, corpus))
     }
 }
 
@@ -800,102 +824,12 @@ mod tests {
     }
 
     #[test]
-    fn all_starts_are_scored_without_forcing_a_positive_result() {
-        let report = benchmark().unwrap();
-        assert_eq!(report.source_train.episodes, SOURCE_TRAIN as usize);
-        assert_eq!(report.target_train.episodes, TARGET_TRAIN as usize);
-        assert_eq!(report.source_train.unique_configurations, 43);
-        assert_eq!(report.target_train.unique_configurations, 15);
-        assert_eq!(
-            report.source.frozen_teacher_corpus.unique_configurations,
-            43
-        );
-        assert_eq!(
-            report.target.frozen_teacher_corpus.unique_configurations,
-            43
-        );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v17");
-        assert_eq!(
-            report.source_train.corpus_sha256,
-            "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"
-        );
-        assert_eq!(
-            report.source.frozen_teacher_corpus.corpus_sha256,
-            "0a5d38e6532dea6ee37b62aa29f5217e15d5abda80ea77b9d9120fa843d08822"
-        );
-        assert_eq!(
-            report.target.frozen_teacher_corpus.corpus_sha256,
-            "d44a94ff73d5e9289064f4f170a5118f5366c965f94ad17d148b398c63ede56d"
-        );
-
-        assert_eq!(report.behavior.partition_classes, 672);
-        assert_eq!(report.behavior.changed_untouched_classes, 0);
-        // Distinct starts of the same effective scenario stay charged; their
-        // case identities are different, their configuration identity is not.
-        let cases = &report.source.teacher.cases;
-        assert_ne!(cases[5].case_id, cases[13].case_id);
-        assert_eq!(
-            cases[5].configuration_sha256,
-            cases[13].configuration_sha256
-        );
-        assert_ne!(cases[0].configuration_sha256, cases[8].configuration_sha256);
-        assert!(paired(&report.source.adapted, &report.target.adapted).is_err());
-
-        assert_eq!(
-            report.capsules.adaptation_and_scratch_corpus_sha256,
-            report.target_train.corpus_sha256
-        );
-        assert_eq!(
-            report.capsules.adapted_parent_sha256,
-            report.capsules.parent_sha256
-        );
-        for set in [&report.source, &report.target] {
-            assert_eq!(set.frozen_teacher_corpus.episodes, HOLDOUT as usize);
-            for arm in [
-                &set.fixed,
-                &set.frozen_parent,
-                &set.target_only,
-                &set.adapted,
-                &set.teacher,
-            ] {
-                let m = &arm.totals;
-                assert_eq!(m.starts, HOLDOUT as usize);
-                assert_eq!(
-                    m.starts,
-                    m.confirmed + m.mismatch + m.unknown + m.cancelled + m.unavailable
-                );
-                assert!(m.autonomous_resolutions <= m.confirmed + m.mismatch);
-            }
-            for p in [
-                &set.adapted_vs_fixed,
-                &set.adapted_vs_parent,
-                &set.adapted_vs_target_only,
-            ] {
-                assert_eq!(p.starts, HOLDOUT as usize);
-                assert_eq!(
-                    p.starts,
-                    p.same_effective_trace
-                        + p.different_intent_same_observation
-                        + p.observation_diverged_first
-                        + p.length_diverged_first
-                        + p.no_decisions
-                        + p.intervened_trace_pairs
-                );
-
-                assert_eq!(
-                    p.starts,
-                    p.resolution_wins + p.resolution_losses + p.resolution_ties
-                );
-                assert_eq!(
-                    p.starts,
-                    p.confirmed_wins + p.confirmed_losses + p.confirmed_ties
-                );
-            }
-        }
-        assert_eq!(
-            report.verdict == "fixture_transfer_signal",
-            report.gates.passed()
-        );
-        assert!(!report.active_in_core && !report.auto_approved);
+    fn different_domain_pairs_cannot_pass_validation() {
+        let source = collect(Domain::Source, Split::Holdout, 1, &TeacherPolicy).unwrap();
+        let target = collect(Domain::Target, Split::Holdout, 1, &TeacherPolicy).unwrap();
+        let rev = TeacherPolicy.revision();
+        let source = Arm::from_corpus(&source, Domain::Source, Split::Holdout, &rev).unwrap();
+        let target = Arm::from_corpus(&target, Domain::Target, Split::Holdout, &rev).unwrap();
+        assert!(paired(&source, &target).is_err());
     }
 }

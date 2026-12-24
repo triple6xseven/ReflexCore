@@ -34,7 +34,10 @@ fn manifest(d: Domain, s: Split, ord: &[u16]) -> TransferResult<String> {
     canonical_digest(
         "reflexcore.transfer.challenge-allocation.v1",
         &ord.iter()
-            .map(|&i| (i, fixture_case_id(d, s, i), fixture_config_id(d, s, i)))
+            .map(|&i| {
+                let (case, config) = crate::skill_transfer::fixtures::fixture_ids(d, s, i);
+                (i, case, config)
+            })
             .collect::<Vec<_>>(),
     )
 }
@@ -47,7 +50,7 @@ fn allocation(d: Domain) -> TransferResult<Allocation> {
         .collect();
     let train = (0..TRAIN_END).collect::<Vec<_>>();
     let holdout = (0..HOLDOUT_END).collect::<Vec<_>>();
-    let mut used = all_legacy.clone();
+    let legacy_distinct_configs = all_legacy.len();
     // Also rule out aliases against future legitimate calibration ordinals.
     let challenge_train_universe = (0..128)
         .map(|i| fixture_config_id(d, Split::ChallengeTrain, i))
@@ -61,6 +64,7 @@ fn allocation(d: Domain) -> TransferResult<Allocation> {
     {
         return Err("challenge aliases a legacy or held-out effective configuration".into());
     }
+    let mut used = all_legacy;
     used.extend(check(d, Split::ChallengeTrain, &train, &used)?);
     used.extend(check(d, Split::ChallengeHoldout, &holdout, &used)?);
     let refinement_ord = (HOLDOUT_END..HOLDOUT_END * 2).collect::<Vec<_>>();
@@ -84,7 +88,7 @@ fn allocation(d: Domain) -> TransferResult<Allocation> {
         refinement_holdout_manifest_sha256: manifest(d, Split::ChallengeHoldout, &refinement_ord)?,
         old_familiar_manifest_sha256: manifest(d, Split::Train, &familiar)?,
         old_novel_manifest_sha256: manifest(d, Split::Holdout, &novel)?,
-        legacy_distinct_configs: all_legacy.len(),
+        legacy_distinct_configs,
     })
 }
 fn collect(a: &Allocation, first: &TablePolicy, table: &TablePolicy) -> TransferResult<Cohort> {
@@ -299,29 +303,33 @@ fn train(
         return Err("reused incumbent TRAIN receipt length mismatch".into());
     }
     for (i, p) in policies.iter().enumerate() {
-        let mut episodes = vec![];
-        for (idx, (case, t)) in c.cases.iter().zip(&c.table).enumerate() {
-            let actual = match i {
-                0 => t.clone(),
-                1 => case.baseline.clone(),
-                2 if reused.is_some() => reused.unwrap()[idx].clone(),
-                _ => run_episode(d, s, case.case, *p)?,
-            };
-            if i >= 2 {
-                let expected = expected(case, first, *p)?;
-                if actual.decisions != expected.decisions
-                    || actual.terminal != expected.terminal
-                    || actual.interventions != expected.interventions
-                {
-                    return Err(
-                        "challenge retuned policy does not reproduce measured second branch".into(),
-                    );
+        let inputs = c.cases.iter().zip(&c.table).enumerate().collect::<Vec<_>>();
+        let episodes = crate::skill_transfer::fixtures::parallel::ordered_map(
+            &inputs,
+            |&(idx, (case, t))| {
+                let actual = match i {
+                    0 => t.clone(),
+                    1 => case.baseline.clone(),
+                    2 if reused.is_some() => reused.unwrap()[idx].clone(),
+                    _ => run_episode(d, s, case.case, *p)?,
+                };
+                if i >= 2 {
+                    let expected = expected(case, first, *p)?;
+                    if actual.decisions != expected.decisions
+                        || actual.terminal != expected.terminal
+                        || actual.interventions != expected.interventions
+                    {
+                        return Err(
+                            "challenge retuned policy does not reproduce measured second branch"
+                                .into(),
+                        );
+                    }
                 }
-            }
-            episodes.push(actual);
-        }
-        let corpus = CorpusV1::new(episodes)?;
-        arms.push(Arm::from_ordinals(&corpus, d, s, &p.revision(), &ord)?);
+                Ok(actual)
+            },
+        )?;
+        let (arm, corpus) = Arm::from_owned_episodes(episodes, d, s, &p.revision(), &ord)?;
+        arms.push(arm);
         if i == 2 {
             incumbent_receipts = Some(corpus);
         }
@@ -340,12 +348,10 @@ fn evaluate(
     let arms = policies
         .iter()
         .map(|p| {
-            let corpus = CorpusV1::new(
-                ord.iter()
-                    .map(|&i| run_episode(d, s, i, *p))
-                    .collect::<TransferResult<Vec<_>>>()?,
-            )?;
-            Arm::from_ordinals(&corpus, d, s, &p.revision(), &ord)
+            let episodes = crate::skill_transfer::fixtures::parallel::ordered_map(&ord, |&i| {
+                run_episode(d, s, i, *p)
+            })?;
+            Arm::from_owned_episodes(episodes, d, s, &p.revision(), &ord).map(|(arm, _)| arm)
         })
         .collect::<TransferResult<Vec<_>>>()?;
     compare(d, s, ord, arms, first)
@@ -599,10 +605,8 @@ pub(super) fn study(
     let table = load(table_capsule)?;
     let first = load(first_capsule)?;
     let incumbent = load(&prior.aware.capsule)?;
-    let allocation = DOMAINS
-        .iter()
-        .map(|&d| allocation(d))
-        .collect::<TransferResult<Vec<_>>>()?;
+    let allocation =
+        crate::skill_transfer::fixtures::parallel::ordered_map(&DOMAINS, |&d| allocation(d))?;
     let mut challenge_train = allocation
         .iter()
         .map(|a| collect(a, &first, &table))

@@ -200,32 +200,63 @@ impl TablePolicy {
         }
         learned_intent(permitted).unwrap_or_else(|| FixedPolicy.propose(observation))
     }
+    // Pure contextual decision from an already observed prefix summary.
+    // Used by the first-stage guard as well as ordinary one-shot inference.
+    fn contextual_choice(
+        &self,
+        observation: &Observation,
+        baseline: Intent,
+        deviated: bool,
+        primary: u8,
+    ) -> Intent {
+        if deviated {
+            return baseline;
+        }
+        let class = contextual::class(observation);
+        self.contextual
+            .iter()
+            .enumerate()
+            .find(|(i, r)| {
+                r.class == class
+                    && r.remaining_reads
+                        .is_none_or(|reads| reads == observation.remaining_reads)
+                    && r.baseline == baseline
+                    && observation.permits(r.alternative)
+                    && !self
+                        .history_gate
+                        .as_ref()
+                        .is_some_and(|g| g.veto_with_key(*i, primary))
+            })
+            .map_or(baseline, |(_, r)| r.alternative)
+    }
     fn one_shot(&self, input: PolicyInput<'_>) -> Intent {
-        let baseline = self.propose(input.observation());
+        let observation = input.observation();
+        let baseline = self.propose(observation);
         if !self.contextual.is_empty() {
+            let class = contextual::class(observation);
+            // No possible row means no history scan or repeated gate lookup.
+            if !self.contextual.iter().any(|r| {
+                r.class == class
+                    && r.remaining_reads
+                        .is_none_or(|reads| reads == observation.remaining_reads)
+                    && r.baseline == baseline
+                    && observation.permits(r.alternative)
+            }) {
+                return baseline;
+            }
             let deviated = input
                 .prefix()
                 .iter()
                 .any(|d| d.intent != self.base_propose(&d.observation));
-            if !deviated {
-                return self
-                    .contextual
-                    .iter()
-                    .enumerate()
-                    .find(|(i, r)| {
-                        !self
-                            .history_gate
-                            .as_ref()
-                            .is_some_and(|g| g.veto(*i, input))
-                            && r.class == contextual::class(input.observation())
-                            && r.remaining_reads
-                                .is_none_or(|reads| reads == input.observation().remaining_reads)
-                            && r.baseline == baseline
-                            && input.observation().permits(r.alternative)
-                    })
-                    .map_or(baseline, |(_, r)| r.alternative);
+            if deviated {
+                return baseline;
             }
-            return baseline;
+            return self.contextual_choice(
+                observation,
+                baseline,
+                false,
+                history_gate::primary_key(input),
+            );
         }
         self.probe
             .as_ref()

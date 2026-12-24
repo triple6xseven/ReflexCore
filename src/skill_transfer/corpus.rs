@@ -1,7 +1,7 @@
 //! An immutable, bounded collection of typed research episodes.
 //! Ingestion confers no authority, and keeps unsuccessful, interrupted and
 //! unresolved episodes in the collection instead of silently filtering them.
-use super::contract::{canonical_digest, EpisodeV1, TransferResult};
+use super::contract::{canonical_digest_bytes, EpisodeV1, TransferResult};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
@@ -28,19 +28,31 @@ impl CorpusV1 {
         Ok(corpus)
     }
 
-    pub fn validate(&self) -> TransferResult<()> {
+    pub(super) fn new_and_digest(episodes: Vec<EpisodeV1>) -> TransferResult<(Self, String)> {
+        let corpus = Self {
+            schema: SCHEMA.into(),
+            episodes,
+        };
+        let digest = corpus.digest()?;
+        Ok((corpus, digest))
+    }
+    fn validate_structure(&self) -> TransferResult<()> {
         if self.schema != SCHEMA || self.episodes.is_empty() || self.episodes.len() > MAX_EPISODES {
             return Err("invalid transfer corpus schema or episode count".into());
         }
         let mut ids = BTreeSet::new();
         let mut hashes = BTreeSet::new();
         for episode in &self.episodes {
-            episode.validate()?;
-            if !ids.insert(episode.episode_id.as_str()) || !hashes.insert(episode.digest()?) {
+            let hash = episode.digest()?; // validates once before hashing
+            if !ids.insert(episode.episode_id.as_str()) || !hashes.insert(hash) {
                 return Err("duplicate transfer episode identity".into());
             }
         }
 
+        Ok(())
+    }
+    pub fn validate(&self) -> TransferResult<()> {
+        self.validate_structure()?;
         // Check the aggregate bound even for callers constructing a corpus
         // in memory. Do not allocate a second unbounded serialization.
         let mut size = BoundedSize(0);
@@ -50,8 +62,13 @@ impl CorpusV1 {
     }
 
     pub fn digest(&self) -> TransferResult<String> {
-        self.validate()?;
-        canonical_digest(SCHEMA, self)
+        self.validate_structure()?;
+        // Serialize once into a bounded buffer; the former validate+digest
+        // pair walked the entire JSON twice. Same compact bytes/framing.
+        let mut bytes = BoundedBytes(Vec::new());
+        serde_json::to_writer(&mut bytes, self)
+            .map_err(|_| "transfer corpus exceeds byte limit".to_owned())?;
+        canonical_digest_bytes(SCHEMA, &bytes.0)
     }
 
     pub fn read_json(input: impl Read) -> TransferResult<Self> {
@@ -70,6 +87,21 @@ impl CorpusV1 {
     }
 }
 
+struct BoundedBytes(Vec<u8>);
+impl Write for BoundedBytes {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0
+            .len()
+            .checked_add(buf.len())
+            .filter(|&n| n <= MAX_JSON_BYTES)
+            .ok_or_else(|| io::Error::other("transfer corpus exceeds byte limit"))?;
+        self.0.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 struct BoundedSize(usize);
 impl Write for BoundedSize {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -128,6 +160,19 @@ mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn single_pass_digest_matches_legacy_framing_and_rejects_mutation() {
+        let (mut c, hash) =
+            CorpusV1::new_and_digest(vec![episode("first", true), episode("second", false)])
+                .unwrap();
+        assert_eq!(
+            hash,
+            crate::skill_transfer::contract::canonical_digest(SCHEMA, &c).unwrap()
+        );
+        assert_eq!(c.digest().unwrap(), hash);
+        c.episodes[0].terminal = crate::skill_transfer::contract::Outcome::Unknown;
+        assert!(c.digest().is_err());
+    }
     #[test]
     fn preserves_unresolved_attempt_and_order_in_frozen_identity() {
         let confirmed = episode("episode-a-1", true);
@@ -202,6 +247,8 @@ mod tests {
         };
         assert!(serde_json::to_vec(&oversized).unwrap().len() > MAX_JSON_BYTES);
         assert!(oversized.validate().is_err());
+        assert!(oversized.digest().is_err());
+        assert!(CorpusV1::new_and_digest(oversized.episodes).is_err());
     }
 
     #[test]

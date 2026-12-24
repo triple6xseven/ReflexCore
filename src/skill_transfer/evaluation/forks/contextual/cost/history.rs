@@ -327,7 +327,7 @@ struct Fresh {
     cost_vs_original: MatchedEfficiency,
     cost_vs_erased: MatchedEfficiency,
 }
-fn fresh(domain: Domain, policies: &[&dyn Policy]) -> TransferResult<Fresh> {
+fn fresh(domain: Domain, policies: &[&(dyn Policy + Sync)]) -> TransferResult<Fresh> {
     let (train, start, end) = if domain == Domain::Journal {
         (32, 176, 208)
     } else {
@@ -362,7 +362,7 @@ fn fresh(domain: Domain, policies: &[&dyn Policy]) -> TransferResult<Fresh> {
 // these results to the learner or describe them as novel-family transfer.
 fn calibration_family_validation(
     domain: Domain,
-    policies: &[&dyn Policy],
+    policies: &[&(dyn Policy + Sync)],
 ) -> TransferResult<Fresh> {
     let (begin, end, prior_holdout) = if domain == Domain::Journal {
         (32, 48, 208)
@@ -468,7 +468,7 @@ pub(super) fn study(
         load(&p.erased.capsule)?,
         load(&p.history.capsule)?,
     );
-    let policies: [&dyn Policy; 4] = [&base, &old, &erased, &history];
+    let policies: [&(dyn Policy + Sync); 4] = [&base, &old, &erased, &history];
     let train_qualified = !p.history.gates.is_empty()
         && p.history.train.iter().all(|t| {
             safe(&t.vs_original) && safe(&t.vs_parent) && t.cost_vs_original.pareto_regressions == 0

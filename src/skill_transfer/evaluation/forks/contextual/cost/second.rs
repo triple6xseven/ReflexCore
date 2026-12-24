@@ -179,18 +179,27 @@ fn acquire(cohorts: &mut [Cohort], first: &TablePolicy) -> TransferResult<usize>
     if n > MAX_BRANCH_STARTS {
         return Err("second correction allocation exceeds predeclared fork budget".into());
     }
-    for cohort in cohorts.iter_mut() {
-        for (c, plan) in cohort.cases.iter_mut().zip(&cohort.plans) {
-            for &spec in plan {
-                c.branches.push(run_fork_for_domain_split(
-                    cohort.domain,
-                    cohort.split,
-                    first,
-                    c.case,
-                    &c.baseline,
-                    spec,
-                )?);
-            }
+    let tasks = cohorts
+        .iter()
+        .enumerate()
+        .flat_map(|(a, c)| {
+            c.plans
+                .iter()
+                .enumerate()
+                .flat_map(move |(b, plan)| plan.iter().map(move |&spec| (a, b, spec)))
+        })
+        .collect::<Vec<_>>();
+    let receipts =
+        crate::skill_transfer::fixtures::parallel::ordered_map(&tasks, |&(a, b, spec)| {
+            let c = &cohorts[a];
+            let case = &c.cases[b];
+            run_fork_for_domain_split(c.domain, c.split, first, case.case, &case.baseline, spec)
+        })?;
+    for ((a, b, _), receipt) in tasks.into_iter().zip(receipts) {
+        cohorts[a].cases[b].branches.push(receipt);
+    }
+    for cohort in cohorts.iter() {
+        for (c, plan) in cohort.cases.iter().zip(&cohort.plans) {
             if c.branches.len() != plan.len() {
                 return Err("missing second fork inventory".into());
             }
@@ -429,34 +438,30 @@ fn train(
     let mut arms = vec![];
     let mut candidate_receipts = None;
     for (i, p) in [table, first, erased, new].into_iter().enumerate() {
-        let mut episodes = vec![];
-        for (case, t) in c.cases.iter().zip(&c.table) {
-            let actual = match i {
-                0 => t.clone(),
-                1 => case.baseline.clone(),
-                _ => run_episode(d, Split::Train, case.case, p)?,
-            };
-            if i >= 2 {
-                let e = expected(case, first, p)?;
-                if actual.decisions != e.decisions
-                    || actual.terminal != e.terminal
-                    || actual.interventions != e.interventions
-                {
-                    return Err(
-                        "second correction actual replay differs from measured branch".into(),
-                    );
+        let cases = c.cases.iter().zip(&c.table).collect::<Vec<_>>();
+        let episodes =
+            crate::skill_transfer::fixtures::parallel::ordered_map(&cases, |&(case, t)| {
+                let actual = match i {
+                    0 => t.clone(),
+                    1 => case.baseline.clone(),
+                    _ => run_episode(d, Split::Train, case.case, p)?,
+                };
+                if i >= 2 {
+                    let e = expected(case, first, p)?;
+                    if actual.decisions != e.decisions
+                        || actual.terminal != e.terminal
+                        || actual.interventions != e.interventions
+                    {
+                        return Err(
+                            "second correction actual replay differs from measured branch".into(),
+                        );
+                    }
                 }
-            }
-            episodes.push(actual);
-        }
-        let corpus = CorpusV1::new(episodes)?;
-        arms.push(Arm::from_ordinals(
-            &corpus,
-            d,
-            Split::Train,
-            &p.revision(),
-            &ord,
-        )?);
+                Ok(actual)
+            })?;
+        let (arm, corpus) =
+            Arm::from_owned_episodes(episodes, d, Split::Train, &p.revision(), &ord)?;
+        arms.push(arm);
         if i == 3 {
             candidate_receipts = Some(corpus);
         }
@@ -475,7 +480,7 @@ fn train(
 }
 fn fresh(
     d: Domain,
-    policies: &[&dyn Policy],
+    policies: &[&(dyn Policy + Sync)],
     first: &TablePolicy,
     same_family: bool,
 ) -> TransferResult<Trial> {
@@ -488,9 +493,9 @@ fn fresh(
             .iter()
             .map(|p| {
                 let corpus = CorpusV1::new(
-                    ord.iter()
-                        .map(|&i| run_episode(d, Split::Train, i, *p))
-                        .collect::<TransferResult<Vec<_>>>()?,
+                    crate::skill_transfer::fixtures::parallel::ordered_map(&ord, |&i| {
+                        run_episode(d, Split::Train, i, *p)
+                    })?,
                 )?;
                 Arm::from_ordinals(&corpus, d, Split::Train, &p.revision(), &ord)
             })
@@ -613,7 +618,7 @@ pub(super) fn study(
             .all(|t| safe_first(t) && safe(&t.vs_table) && safe(&t.vs_erased))
         && distinct_wins >= 2;
     let prior_positive = load(previous.positive_capsule())?;
-    let policies: [&dyn Policy; 5] = [&table, &first, &prior_positive, &control, &new];
+    let policies: [&(dyn Policy + Sync); 5] = [&table, &first, &prior_positive, &control, &new];
     let (heldout, same_family) = if train_qualified {
         (
             domains

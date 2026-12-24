@@ -387,3 +387,65 @@ from the newly learned candidates. Total additional 1359 starts including
 all failed candidates and the baseline-only independent challenge test.
 No automatic activation, Game X, accepted external evidence, new training
 admission or execution authority.
+
+## v17 performance pass (unchanged benchmark evidence)
+
+The second-correction arming check previously recreated and revalidated every
+prefix and scanned the parent policy history again. It now authenticates the
+already validated v14 contextual prefix in one linear pass (first actual
+correction and last real primary reading). Static current-row conditions are
+checked before history work; a foreign or skipped first action still disarms
+the second, after a second deviation no third is allowed, and normal
+one-shot fallback semantics remain independent. Other internal policy types
+retain their prior fallback. Differential tests compare the old reference
+against the linear guard on arbitrary continuous legal histories, including
+veto/permission empty sets and later responses. No mutable history cache.
+
+Corpus digests validate once, then serialize into a bounded compact buffer
+with the original length-prefixed SHA-256 framing. Internal arm construction
+can consume a freshly validated corpus and its computed digest together;
+there is no stale imported hash cache. Actual forks verify the locally
+computed revision without hashing the same immutable baseline again in that
+same call. Metadata IDs share the actual config computation when both case
+and config are needed; no result/readback caching. The 8 MiB corpus bound,
+duplicate rules, archive identity/verification and independent owned file
+opens, `sync_all`, cancellation, cleanup and simulated time are unchanged.
+
+Independent owned resets may use bounded ordered worker waves via
+`REFLEXCORE_TRANSFER_WORKERS=1..4` (no global `Policy: Sync` change, only
+known immutable research policies). Successful results retain exact original
+ordinal/spec ordering and denominators. A failed wave is joined and aborts
+the study, never returning partial evidence or retrying; up to the current
+bounded wave's other started work may complete. Nested workers fall back to
+serial. Default is **one worker** because the measured cloud executor has
+roughly one effective CPU despite wider affinity; four workers are optional
+for genuine multicore hosts. Serial vs four-worker full reports matched
+byte-for-byte, and a small actual receipt regression covers memory, file,
+journal and both challenge splits plus ordered error handling.
+
+Paired debug executable runs on the same cloud, same frozen benchmark,
+no parallel test/build during timing, redirecting compact JSON to disk:
+
+| Version | Wall time (s) | User CPU (s) |
+|---|---:|---:|
+| a3b7d9e original, run A | 20.942 | 20.524 |
+| optimized serial, run A | 14.520 | 14.034 |
+| a3b7d9e original, run B | 23.374 | 22.728 |
+| optimized serial, run B | 13.982 | 13.567 |
+| optimized four workers | 15.453 | 15.066 |
+
+Mean wall time 22.158→14.251s (35.7% less, 1.55× throughput); this is actual
+host benchmark elapsed time, not simulated task delay, phone, Windows
+latency or a new training/quality result. Both original reports were
+byte-identical to each other; both optimized serial reports and the
+four-worker report were byte-identical to one another. Cross-version JSON
+comparison differs at exactly 12 scalar fields: issuer implementation
+fingerprints and their enclosing recipe checksums. Every actual episode,
+case/config/corpus/capsule ID, candidate decision, counterfactual, manifest,
+metric, and start count is otherwise identical. Archived recipes still
+re-execute real fixtures before admission. No successful benchmark reset
+was removed. The duplicate *full benchmark* unit test was replaced by a
+small typed cross-domain rejection test; every original full-report
+assertion is now applied to the same actual CLI integration benchmark
+result. Complete test workflows no longer need to run that full study
+twice. Real independent process/archival replay tests remain unchanged.

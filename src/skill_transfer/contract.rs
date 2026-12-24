@@ -34,11 +34,18 @@ pub fn canonical_digest<T: Serialize>(domain: &str, item: &T) -> TransferResult<
         return Err("invalid transfer digest domain".into());
     }
     let body = serde_json::to_vec(item).map_err(|error| error.to_string())?;
+    canonical_digest_bytes(domain, &body)
+}
+// Already serialized typed compact JSON, with the very same length framing.
+pub(super) fn canonical_digest_bytes(domain: &str, body: &[u8]) -> TransferResult<String> {
+    if domain.is_empty() || domain.len() > 128 || !domain.is_ascii() {
+        return Err("invalid transfer digest domain".into());
+    }
     let mut hash = Sha256::new();
     hash.update((domain.len() as u64).to_le_bytes());
     hash.update(domain.as_bytes());
     hash.update((body.len() as u64).to_le_bytes());
-    hash.update(&body);
+    hash.update(body);
     Ok(format!("{:x}", hash.finalize()))
 }
 
