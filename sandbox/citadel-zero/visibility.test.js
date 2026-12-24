@@ -15,7 +15,7 @@ function el(id){if(elems.has(id))return elems.get(id);
  elems.set(id,e);return e;}
 const context=new Proxy({},{get(o,p){if(p==='clearRect')return ()=>{clearCalls++};if(p==='fillRect')return ()=>{unitMarks++};return o[p]||function(){}} ,set(o,p,v){o[p]=v;return true;}});
 const canvas={getContext(name){return name==='webgl2'?null:context}};
-const document={body:{classList:{contains(k){return k==='world-3d';}}},
+const document={body:{classList:{contains(k){return k==='world-3d';},add(){},remove(){}}},
  getElementById(id){return id==='battle'||id==='terrain'?canvas:el(id)},
  querySelector(q){if(q==='#battle'||q==='#terrain')return canvas;if(q==='.lane.active')return {dataset:{lane:'center'}};return el(q)},
  querySelectorAll(q){if(q==='.troop')return el('roster').children;if(q==='.lane')return ['north','center','south'].map(x=>el(x));return []},

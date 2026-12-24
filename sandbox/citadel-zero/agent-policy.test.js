@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),P=require('./agent-policy');
 const s={phase:'deploy',mission:'destroy-core',remaining:260,elapsed:0,coreHp:480,plan:{remaining:{giant:2,archer:4,sapper:1,raider:0,medic:0}},
- units:[],stats:{deployed:0},spent:0,buildings:[{id:'wall-n',type:'wall',x:640,y:170,hp:240},{id:'cannon-n',type:'cannon',x:760,y:163,hp:210},{id:'core',type:'core',x:880,y:356,hp:480}]};
+ units:[],stats:{deployed:0},spent:0,buildings:[{id:'wall-n',type:'wall',x:640,y:170,hp:240,max:240},{id:'cannon-n',type:'cannon',x:760,y:163,hp:210,max:210},{id:'core',type:'core',x:880,y:356,hp:480,max:480}]};
 let x=P.decideDeploy(s,0);assert(x);assert.equal(x.type,'giant');assert(x.x>=35&&x.x<=370);assert(x.y>=25&&x.y<=615);
 assert.equal(P.decideDeploy({...s,phase:'planning'},0),null);
 assert.equal(P.decideDeploy({...s,phase:'paused'},0),null);
@@ -26,4 +26,42 @@ assert.equal(P.decideCombat({...combat,phase:'paused'}),null);
 assert.equal(P.missionVerified({...combat,phase:'done',coreHp:0}),true);
 assert.equal(P.missionVerified({...combat,phase:'done',coreHp:1}),false);
 assert.equal(P.missionVerified({...combat,phase:'done',mission:'disable-defenses',buildings:[{type:'cannon',hp:0},{type:'tower',hp:1}]}),false);
-console.log('Citadel Observable Agent policy: 21+ state, safety and evidence checks PASSED');
+// Frozen observed-geometry controls. They do not predict a combat result.
+const b=(id,type,x,y,hp=100)=>({id,type,x,y,hp,max:100});
+const u=(id,x,y,hp=100)=>({id,type:'archer',x,y,hp,max:100});
+const fixture=(buildings,units=[],mission='destroy-core',remaining={giant:1})=>({
+ phase:'deploy',mission,remaining:260,plan:{remaining},buildings:buildings.some(o=>o.type==='core')?buildings:[...buildings,b('core','core',880,356)],units
+});
+const places=choice=>choice&&[choice.type,choice.x,choice.y,choice.lane];
+const field=fixture([b('cannon-n','cannon',760,163),b('cannon-s','cannon',765,470),b('core','core',880,356)]);
+const reverse=state=>({...state,buildings:[...state.buildings].reverse(),units:[...state.units].reverse()});
+assert.deepEqual(places(P.decideDeploy(field,0)),places(P.decideDeploy(reverse(field),0)),'Array order is not geography');
+const north=fixture([b('cannon-n','cannon',750,170),b('core','core',880,320)]);
+const mirrored={...north,buildings:north.buildings.map(o=>({...o,y:640-o.y}))};
+assert.equal(P.decideDeploy(north,0).y+P.decideDeploy(mirrored,0).y,640,'Unique mirror control');
+const removed={...field,buildings:field.buildings.map(o=>o.id==='cannon-n'?{...o,hp:0}:o)};
+assert.equal(P.decideDeploy(removed,0).lane,'south','Known HP0 removes an observed target');
+const required=fixture([b('core','core',600,320),b('cannon-n','cannon',760,163,0),b('cannon-s','cannon',760,470),b('tower','tower',892,260,0)],[],'disable-defenses',{archer:1});
+assert.equal(P.decideDeploy(required,0).lane,'south');
+assert.deepEqual(places(P.decideDeploy(required,0)),places(P.decideDeploy(reverse(required),0)),'Remaining objective excludes core');
+assert.equal(P.decideDeploy({...required,buildings:required.buildings.map(o=>o.type==='cannon'?{...o,hp:0}:o)},0),null);
+const blocked=fixture([b('cannon','cannon',760,320),b('wall','wall',400,320)]);
+const clear=P.decideDeploy(blocked,0);
+// Independent line-distance check for this fixture (not a collision claim).
+assert(Math.abs(660*(320-clear.y)-(320-clear.y)*300)/Math.hypot(660,320-clear.y)>=48);
+const crowd=fixture([b('cannon','cannon',760,320)],[u(1,100,320)]);
+assert(Math.abs(P.decideDeploy(crowd,0).y-320)>=24);
+const packed=fixture([b('cannon','cannon',760,320)],Array.from({length:55},(_,i)=>u(i+1,100,50+i*10)));
+assert.equal(P.decideDeploy(packed,0),null,'No admissible observed placement');
+const medics=fixture([b('cannon','cannon',760,320)],[u(1,280,170,40),u(2,280,470,40)],'destroy-core',{medic:1});
+assert.deepEqual(places(P.decideDeploy(medics,0)),places(P.decideDeploy(reverse(medics),0)));
+assert.equal(P.decideDeploy({...medics,units:[]},0),null);
+assert.equal(P.decideDeploy({...field,buildings:[...field.buildings,null]},0),null);
+assert.equal(P.decideDeploy({...field,buildings:[...field.buildings,{...field.buildings[0],y:400}]},0),null);
+assert.equal(P.decideDeploy({...field,buildings:[{...field.buildings[0],y:null}]},0),null);
+assert.equal(P.decideDeploy({...field,buildings:[]},0),null);
+assert.equal(P.decideDeploy({...field,buildings:field.buildings.filter(o=>o.type!=='core')},0),null);
+assert.equal(P.decideDeploy({...field,buildings:[{...field.buildings[0],hp:101},...field.buildings.slice(1)]},0),null);
+assert.equal(P.decideDeploy({...field,mission:'no-giants'},0),null);
+assert.equal(P.decideDeploy({...field,mission:'unknown'},0),null);
+console.log('Citadel Observable Agent policy: existing contracts + frozen geometry/mission/permutation controls PASSED');

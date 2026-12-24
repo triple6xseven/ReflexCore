@@ -28,10 +28,11 @@ internal sealed class OracleFieldReview
     internal static Pair[] Collect(WindowTextReader.Reading reading, IList<WindowTextReader.Word> shown)
     {
         var groups = reading?.spatial?.fields;
-        if (groups == null || groups.Length == 0) return Array.Empty<Pair>();
+        if (groups == null || groups.Length == 0 || groups.Length > 6) return Array.Empty<Pair>();
         var words = reading.labels;
         var anchors = reading.spatial.anchors;
         var result = new Pair[groups.Length];
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < groups.Length; ++i)
         {
             var group = groups[i];
@@ -39,13 +40,42 @@ internal sealed class OracleFieldReview
             int value = group.value - 1;
             // Do not silently drop a changed field and renumber the list.
             if (!shown.Contains(words[value]) || parts.Any(n => !shown.Contains(words[n]))) return Array.Empty<Pair>();
+            string text = string.Join(" ", parts.Select(n => words[n].text));
+            string unit = UnitFor(words[value].text);
+            // The local model cannot recheck the value or unit against the image.
+            // Withhold the entire list instead of silently renumbering an invalid field.
+            if (!ValidFieldLabel(text) || !names.Add(text) || unit == null || unit != group.unit)
+                return Array.Empty<Pair>();
             result[i] = new Pair {
-                Text = string.Join(" ", parts.Select(n => words[n].text)), Unit = group.unit, Value = words[value],
+                Text = text, Unit = unit, Value = words[value],
                 Identity = string.Join("/", parts.Concat(new[] { value }).Select(n =>
                     $"{anchors[n].first}.{anchors[n].ordinal}.{words[n].text}"))
             };
         }
         return result;
+    }
+
+    static bool ValidFieldLabel(string text)
+    {
+        if (string.IsNullOrEmpty(text) || text.Length > 40) return false;
+        var words = text.Split(' ');
+        return words.Length <= 3 && words.All(word => word.Length > 0 &&
+            word.All(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z'));
+    }
+
+    // Same grammar as the native ordinary OCR field reader, not the stricter
+    // Small counters filter. A grammatical number is still not a verified value.
+    static string UnitFor(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        int first = 0, end = text.Length;
+        string unit = "number";
+        if (text[end - 1] == '%') { unit = "percent"; end--; }
+        else if (text[0] is 'x' or 'X' or '×') { unit = "quantity"; first++; }
+        if (first == end) return null;
+        for (int i = first; i < end; i++)
+            if (text[i] is < '0' or > '9') return null;
+        return unit;
     }
 
     internal static string LocalModel(string root)
@@ -84,7 +114,8 @@ internal sealed class OracleFieldReview
         session == source && reader == owner && goal == Goal && live?.Capture == frame.Capture &&
         live != null && live.Generation == frame.Generation && live.Width == frame.Width &&
         live.Height == frame.Height && live.Sequence >= frame.Sequence &&
-        Items.Select(v => v.Identity).SequenceEqual(items.Select(v => v.Identity));
+        Items.Select(v => (v.Identity, v.Text, v.Unit)).SequenceEqual(
+            items.Select(v => (v.Identity, v.Text, v.Unit)));
 
     internal string Request(VisionFrameInfo current)
     {
@@ -120,6 +151,11 @@ internal sealed class OracleFieldReview
         public Costs provider { get; set; }
     }
 
+    static bool CompletedChoice(Costs provider) =>
+        provider.generation_requested == true && provider.generation_submission == "completion_reported" &&
+        Regex.IsMatch(provider.model_digest ?? "", @"\A[0-9a-f]{64}\z") &&
+        provider.reported_input_tokens is > 0 and <= 896 && provider.reported_output_tokens is > 0 and <= 32;
+
     internal int Read(string output, out string message)
     {
         message = "Unverified response. No field selected.";
@@ -132,6 +168,8 @@ internal sealed class OracleFieldReview
             response.provider is not Costs provider || (response.status == "proposed") != response.field.HasValue) return -1;
         if (response.status != "proposed")
         {
+            // No match is a completed model choice too, not a transport refusal.
+            if (response.status == "refused" && !CompletedChoice(provider)) return -1;
             message = response.status switch
             {
                 "refused" => "The model found no clear match.",
@@ -147,11 +185,7 @@ internal sealed class OracleFieldReview
             return -1;
         }
         int index = response.field.Value - 1;
-        if (index < 0 || index >= Items.Length || provider.generation_requested != true ||
-            provider.generation_submission != "completion_reported" ||
-            !Regex.IsMatch(provider.model_digest ?? "", @"\A[0-9a-f]{64}\z") ||
-            provider.reported_input_tokens is null or <= 0 or > 896 || provider.reported_output_tokens is null or <= 0 or > 32)
-            return -1;
+        if (index < 0 || index >= Items.Length || !CompletedChoice(provider)) return -1;
         message = $"{Model} chose {Items[index].Text} · {response.elapsed_us.Value / 1000000d:0.00} s\n" +
             $"{provider.reported_input_tokens} in · {provider.reported_output_tokens} out · suggestion only";
         return index;

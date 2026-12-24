@@ -76,6 +76,21 @@ function dropPoint(x,y){
  if(r.width<=0||r.height<=0)throw Error('Deployment layer unavailable');
  return {x:r.left+x*r.width/1024,y:r.top+y*r.height/640};
 }
+async function waitDeploymentReady(id){
+ stageCode='DEPLOYMENT_WAIT';
+ for(let i=0;i<120;i++){
+  ensureActive(id);
+  const observed=game.snapshot();
+  if(observed.phase==='done')return null;
+  if(!['deploy','battle'].includes(observed.phase))throw inputError('DEPLOYMENT_NOT_ACTIVE','The battle is not ready for deployment.');
+  if(!Number.isFinite(observed.deploymentReadyAt)||!Number.isFinite(observed.elapsed))
+   throw inputError('DEPLOYMENT_CLOCK_UNKNOWN','The deployment clock is unavailable.');
+  if(observed.elapsed+1e-9>=observed.deploymentReadyAt)return observed;
+  observer('WAIT · REINFORCEMENTS','Next placement in '+(observed.deploymentReadyAt-observed.elapsed).toFixed(1)+' simulated seconds');
+  await wait(100);
+ }
+ throw inputError('DEPLOYMENT_WAIT_TIMEOUT','The simulation clock did not reach the next placement.');
+}
 async function performDeployment(action,id,physical){
  const card=document.querySelector('.troop[data-type="'+action.type+'"]');
  stageCode='DEPLOYMENT_INPUT';
@@ -210,7 +225,10 @@ async function visible(id,physical){
  while(index<24){
   ensureActive(id);
   s=game.snapshot();
-  if(useRust&&!Object.values(s.plan?.remaining||{}).some(n=>n>0))break;
+  if(s.phase==='done'||!Object.values(s.plan?.remaining||{}).some(n=>n>0))break;
+  // Wait before asking Rust or JS for a proposal; no pending Rust action
+  // is created merely because the arena is cooling down.
+  s=await waitDeploymentReady(id);ensureActive(id);if(!s)break;
   stageCode='DEPLOYMENT_DECISION';
   const choice=useRust?(await rust.next(s)).action:policy.decideDeploy(s,index);
   ensureActive(id);if(!choice)break;
@@ -229,8 +247,11 @@ async function visible(id,physical){
   await wait(260);ensureActive(id);
  }
  const remainder=game.snapshot().plan?.remaining||{};
- if(Object.values(remainder).some(n=>n>0))throw Error('Deployment stopped with units still in the plan');
+ if(game.snapshot().phase!=='done'&&Object.values(remainder).some(n=>n>0))throw Error('Deployment stopped with units still in the plan');
  log('DEPLOYMENT · '+index+' units verified by ID, position, energy and counters.');
+ // Let the last reinforcement settle before the first combat observation.
+ if(game.snapshot().phase!=='done')await waitDeploymentReady(id);
+ ensureActive(id);
  observer('COMBAT · OBSERVING', 'Tracking HP and tactical abilities');
  stageCode='COMBAT';
  let memory={lastFocusAt:-100},prev=game.snapshot(),tick=0;
@@ -340,11 +361,17 @@ async function replay(){
  try{
   game.reset();if(!game.chooseMission(previous.mission))throw Error('Mission incompatible with replay');
   game.launch();if(game.snapshot().phase!=='deploy')throw Error('No deployment phase');
+  let replayed=0;
   for(const line of deployment){
    ensureActive(id);
+   const observed=await waitDeploymentReady(id);ensureActive(id);
+   if(!observed){
+    finishTrace('completed','deployment_replay_partial');
+    observer('REPLAY · ENDED',replayed+' placements verified before the operation ended','normal');return;
+   }
    const action={kind:'deploy',type:line.type,x:line.x,y:line.y,reason:'Replay of recorded, verified placement #'+line.seq};
    log('REPLAY '+line.seq+' · '+line.type+' ['+line.x+','+line.y+']');
-   await performDeployment(action,id,false);
+   await performDeployment(action,id,false);replayed++;
    await wait(170);
   }
   finishTrace('completed','deployment_replay_verified');
