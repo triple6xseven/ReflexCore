@@ -1,0 +1,2 @@
+base send confirmed before actual fixture rename: true; published bytes="generated-fixture"; stage present=false
+candidate send confirmed before actual fixture rename: false; published bytes="generated-fixture"; stage present=false

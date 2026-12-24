@@ -1,0 +1,146 @@
+--- a/src/file_intelligence/live/reconcile.rs
++++ b/src/file_intelligence/live/reconcile.rs
+@@ -140,9 +140,7 @@
+         reconciled.insert(relative.as_path());
+     }
+     let mut touched = RecheckedAliases::new(&tx, &scope, &root.path, cancel, MAX_BATCH_EVENTS)?;
+-    for identity in &refresh {
+-        touched.refresh(identity)?;
+-    }
++    touched.refresh_incremental(&refresh)?;
+     drop(touched);
+     check_cancel(cancel)?;
+     let complete = scope.coverage == "complete" && work.skipped == 0;
+@@ -249,6 +247,57 @@
+                 },
+             )?
+             .collect::<rusqlite::Result<Vec<_>>>()?;
++        self.recheck_rows(rows)
++    }
++
++    fn refresh_incremental(&mut self, identities: &BTreeSet<String>) -> Result<()> {
++        check_cancel(self.cancel)?;
++        if identities.is_empty() {
++            return Ok(());
++        }
++        // Each bounded event can contribute an old and a current identity.
++        if identities.len() > MAX_BATCH_EVENTS * 2 {
++            return Err("Too many affected file identities to revalidate safely".into());
++        }
++        let source = alias_entry_source(self.db, self.scope.id)?;
++        let marks = std::iter::repeat_n("?", identities.len())
++            .collect::<Vec<_>>()
++            .join(",");
++        let mut values = Vec::with_capacity(identities.len() + 2);
++        values.push(rusqlite::types::Value::Integer(self.scope.id));
++        values.extend(identities.iter().cloned().map(rusqlite::types::Value::Text));
++        values.push(rusqlite::types::Value::Integer((self.remaining + 1) as i64));
++        let rows = {
++            let mut statement = self.db.prepare(&format!(
++                "SELECT e.id,d.relative,e.name,e.size,e.created,e.modified,e.attributes,e.file_id
++                 FROM {source} CROSS JOIN directory d ON d.id=e.parent AND d.scope=e.scope
++                 WHERE e.scope=? AND e.file_id IN ({marks}) AND e.file_id IS NOT NULL AND NOT e.is_directory
++                 LIMIT ?"
++            ))?;
++            let rows = statement
++                .query_map(rusqlite::params_from_iter(values), |row| {
++                    Ok((
++                        row.get::<_, i64>(0)?,
++                        row.get::<_, String>(1)?,
++                        windows::Observation {
++                            name: row.get(2)?,
++                            directory: false,
++                            size: row.get(3)?,
++                            created: row.get(4)?,
++                            modified: row.get(5)?,
++                            attributes: row.get(6)?,
++                            identity: Some(row.get(7)?),
++                        },
++                    ))
++                })?
++                .collect::<rusqlite::Result<Vec<_>>>()?;
++            rows
++        };
++        self.recheck_rows(rows)
++    }
++
++    fn recheck_rows(&mut self, rows: Vec<(i64, String, windows::Observation)>) -> Result<()> {
++        check_cancel(self.cancel)?;
+         self.remaining = self
+             .remaining
+             .checked_sub(rows.len())
+@@ -327,6 +376,21 @@
+     Ok(result)
+ }
+ 
++// Single-scope indexes do not filter rows and can cause scattered table
++// lookups in size/name order. Retain the scope index for multi-scope stores.
++fn alias_entry_source(db: &Connection, scope: i64) -> Result<&'static str> {
++    let only_scope: bool = db.query_row(
++        "SELECT NOT EXISTS(SELECT 1 FROM scope WHERE id<>?)",
++        [scope],
++        |row| row.get(0),
++    )?;
++    Ok(if only_scope {
++        "entry e NOT INDEXED"
++    } else {
++        "entry e"
++    })
++}
++
+ // Directory notifications identify the subtree, not every contained file.
+ // Capture known aliases before deleting old rows and after inserting new
+ // rows. Only IDs shared within this scope need extra handle revalidation.
+@@ -341,14 +405,23 @@
+     let relative = relative_name(relative)?;
+     let first = format!("{relative}\\");
+     let last = format!("{relative}]");
+-    let mut statement = db.prepare(
+-        "SELECT file_id FROM entry WHERE scope=? AND file_id IS NOT NULL AND NOT is_directory
+-         AND file_id IN (
+-             SELECT e.file_id FROM entry e JOIN directory d ON d.id=e.parent AND d.scope=e.scope
+-             WHERE e.scope=? AND e.file_id IS NOT NULL AND NOT e.is_directory
++    let source = alias_entry_source(db, scope)?;
++    // Use the existing (scope,parent,extension) lookup to visit only files
++    // in the selected directory range. Older stores without that index keep
++    // the original join order instead of forcing a scan per directory.
++    let from = if store::has_parent_search(db)? {
++        "directory d CROSS JOIN entry child ON child.parent=d.id AND child.scope=d.scope"
++    } else {
++        "entry child JOIN directory d ON d.id=child.parent AND d.scope=child.scope"
++    };
++    let mut statement = db.prepare(&format!(
++        "SELECT e.file_id FROM {source} WHERE e.scope=? AND e.file_id IS NOT NULL AND NOT e.is_directory
++         AND e.file_id IN (
++             SELECT child.file_id FROM {from}
++             WHERE child.scope=? AND child.file_id IS NOT NULL AND NOT child.is_directory
+                AND (d.relative=? OR (d.relative>=? AND d.relative<?))
+-         ) GROUP BY file_id HAVING count(*)>1 LIMIT ?",
+-    )?;
++         ) GROUP BY e.file_id HAVING count(*)>1 LIMIT ?"
++    ))?;
+     let rows = statement.query_map(
+         params![
+             scope,
+@@ -379,7 +452,9 @@
+ ) -> Result<()> {
+     let root = find_directory(db, work.sink.scope, relative)?
+         .ok_or("Removed directory was not indexed")?;
+-    remember_tree_aliases(db, work.sink.scope, relative, refresh, cancel)?;
++    if root.files != 0 {
++        remember_tree_aliases(db, work.sink.scope, relative, refresh, cancel)?;
++    }
+     let relative = relative_name(relative)?;
+     // A binary range over the separator-delimited prefix selects descendants
+     // without matching adjacent directory names or SQL wildcard characters.
+@@ -430,7 +505,9 @@
+             }
+         }
+         let totals = work.scan_directory(&mut path, &mut child, handle, depth)?;
+-        remember_tree_aliases(db, work.sink.scope, relative, refresh, cancel)?;
++        if totals.files != 0 {
++            remember_tree_aliases(db, work.sink.scope, relative, refresh, cancel)?;
++        }
+         totals
+     } else {
+         work.files += 1;

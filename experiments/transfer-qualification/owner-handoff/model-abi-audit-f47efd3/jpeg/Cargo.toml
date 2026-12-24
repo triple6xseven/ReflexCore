@@ -1,0 +1,8 @@
+[package]
+name = "jpeg-orientation"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+zune-jpeg = {version="=0.5.15",default-features=false,features=["std"]}
+base64 = "=0.22.1"
+image-webp = "=0.2.5"

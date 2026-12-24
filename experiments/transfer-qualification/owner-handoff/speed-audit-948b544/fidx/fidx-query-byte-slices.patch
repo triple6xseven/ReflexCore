@@ -1,0 +1,142 @@
+--- a/experiments/file-intelligence-native/src/store.rs
++++ b/experiments/file-intelligence-native/src/store.rs
+@@ -179,6 +179,10 @@
+         text_at(self.arena, u32_at(self.bytes, 36)).expect("validated extension")
+     }
+ 
++    pub(crate) fn extension_bytes(&self) -> &'a [u8] {
++        text_bytes_at(self.arena, u32_at(self.bytes, 36)).expect("validated extension")
++    }
++
+     fn number(&self, flag: u32, offset: usize) -> Option<i64> {
+         (self.flags() & flag != 0).then(|| i64_at(self.bytes, offset))
+     }
+@@ -255,7 +259,7 @@
+     Ok((key_ends_start, row_start, row_start + rows * ROW_SIZE))
+ }
+ 
+-fn text_at(arena: &[u8], offset: u32) -> io::Result<&str> {
++fn text_bytes_at(arena: &[u8], offset: u32) -> io::Result<&[u8]> {
+     let start = offset as usize;
+     let length = arena
+         .get(start..start + 4)
+@@ -264,10 +268,14 @@
+     let end = (start + 4)
+         .checked_add(size)
+         .ok_or_else(|| invalid("Snapshot string length overflow"))?;
+-    let bytes = arena
++    arena
+         .get(start + 4..end)
+-        .ok_or_else(|| invalid("String length is outside the snapshot"))?;
+-    std::str::from_utf8(bytes).map_err(|_| invalid("Snapshot string is not UTF-8"))
++        .ok_or_else(|| invalid("String length is outside the snapshot"))
++}
++
++fn text_at(arena: &[u8], offset: u32) -> io::Result<&str> {
++    std::str::from_utf8(text_bytes_at(arena, offset)?)
++        .map_err(|_| invalid("Snapshot string is not UTF-8"))
+ }
+ 
+ impl Snapshot {
+@@ -556,7 +564,10 @@
+         ) as usize
+     }
+ 
+-    pub(crate) fn key(&self, index: usize) -> &str {
++    // A validated snapshot can compare/search these fields bytewise: UTF-8
++    // lexicographic ordering is byte ordering. No unchecked string conversion
++    // or weakened validation is needed. Materialized rows still use text().
++    pub(crate) fn key_bytes(&self, index: usize) -> &[u8] {
+         assert!(index < self.rows);
+         let start = if index == 0 {
+             0
+@@ -564,8 +575,11 @@
+             self.key_end(index - 1)
+         };
+         let end = self.key_end(index);
+-        std::str::from_utf8(&self.view.bytes()[self.keys_start + start..self.keys_start + end])
+-            .expect("validated folded key")
++        &self.view.bytes()[self.keys_start + start..self.keys_start + end]
++    }
++
++    pub(crate) fn key(&self, index: usize) -> &str {
++        std::str::from_utf8(self.key_bytes(index)).expect("validated folded key")
+     }
+ 
+     pub(crate) fn metadata(&self, index: usize) -> MetadataRow<'_> {
+@@ -608,6 +622,14 @@
+         self.text(u32_at(self.directory_bytes(index), 0))
+     }
+ 
++    pub(crate) fn directory_key_bytes(&self, index: u32) -> &[u8] {
++        text_bytes_at(
++            &self.view.bytes()[self.arena_start..self.keys_start],
++            u32_at(self.directory_bytes(index), 4),
++        )
++        .expect("validated directory key")
++    }
++
+     pub(crate) fn directory_key(&self, index: u32) -> &str {
+         self.text(u32_at(self.directory_bytes(index), 4))
+     }
+--- a/experiments/file-intelligence-native/src/search.rs
++++ b/experiments/file-intelligence-native/src/search.rs
+@@ -56,7 +56,7 @@
+         if self
+             .substring
+             .as_ref()
+-            .is_some_and(|term| term.find(snapshot.key(index).as_bytes()).is_none())
++            .is_some_and(|term| term.find(snapshot.key_bytes(index)).is_none())
+         {
+             return false;
+         }
+@@ -72,7 +72,7 @@
+             && (!self.size.active() || self.size.includes(row.size()))
+             && (!self.created.active() || self.created.includes(row.created()))
+             && (!self.modified.active() || self.modified.includes(row.modified()))
+-            && self.extension.is_none_or(|ext| row.extension() == ext)
++            && self.extension.is_none_or(|ext| row.extension_bytes() == ext.as_bytes())
+     }
+ }
+ 
+@@ -80,7 +80,7 @@
+     let (mut low, mut high) = (0, snapshot.len());
+     while low < high {
+         let middle = low + (high - low) / 2;
+-        let order = snapshot.key(middle).cmp(key);
++        let order = snapshot.key_bytes(middle).cmp(key.as_bytes());
+         if order == Ordering::Less || (inclusive && order == Ordering::Equal) {
+             low = middle + 1;
+         } else {
+@@ -137,7 +137,7 @@
+ #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+ enum RankKey<'row> {
+     Number(i64),
+-    Path(&'row str, &'row str),
++    Path(&'row [u8], &'row [u8]),
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -179,10 +179,10 @@
+ fn rank(snapshot: &Snapshot, index: usize, sort: Sort, descending: bool) -> Rank<'_> {
+     let row = snapshot.metadata(index);
+     let key = match sort {
+-        Sort::Name => Some(RankKey::Path("", snapshot.key(index))),
++        Sort::Name => Some(RankKey::Path(b"", snapshot.key_bytes(index))),
+         Sort::Path => Some(RankKey::Path(
+-            snapshot.directory_key(row.parent()),
+-            snapshot.key(index),
++            snapshot.directory_key_bytes(row.parent()),
++            snapshot.key_bytes(index),
+         )),
+         Sort::Size => row.size().map(RankKey::Number),
+         Sort::Modified => row.modified().map(RankKey::Number),
+@@ -367,7 +367,7 @@
+                         framed_session::check(cancel, deadline)?;
+                     }
+                     Ok(finder
+-                        .find(snapshot.directory_key(index as u32).as_bytes())
++                        .find(snapshot.directory_key_bytes(index as u32))
+                         .is_some())
+                 })
+                 .collect::<io::Result<Vec<_>>>()

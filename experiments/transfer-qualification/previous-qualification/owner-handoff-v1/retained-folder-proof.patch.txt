@@ -1,0 +1,164 @@
+--- a/src/handoff/owned_agent/inspection.rs
++++ b/src/handoff/owned_agent/inspection.rs
+@@ -241,6 +241,43 @@
+     Ok(Finding { tool, groups })
+ }
+ 
++// A metadata inventory cannot establish the continued truth of a byte
++// predicate: bytes can change in place without a change in length or mtime.
++// Recheck retained content findings while pinned, without holding pins across
++// a model request. The existing inventory and comparison limits still apply.
++fn changed_observation(
++    root: &Directory,
++    boundary: &Path,
++    files: &[Candidate],
++    findings: &[Finding],
++    cancelled: &impl Fn() -> bool,
++) -> AgentResult<Option<Vec<Candidate>>> {
++    if cancelled() {
++        return Err("folder inspection stopped".into());
++    }
++    let fresh = draft_inventory(root, boundary)?;
++    let mut changed = fresh != files;
++    if !changed {
++        for finding in findings {
++            match finding.tool {
++                Tool::FindEmpty | Tool::FindLargest => {}
++                Tool::FindDuplicateContent => {
++                    let checked = inspect(finding.tool, root, boundary, &fresh, cancelled)?;
++                    if checked.groups != finding.groups {
++                        changed = true;
++                        break;
++                    }
++                }
++                _ => return Err("unsupported retained folder finding".into()),
++            }
++        }
++    }
++    if cancelled() {
++        return Err("folder inspection stopped".into());
++    }
++    Ok(changed.then_some(fresh))
++}
++
+ fn singleton_groups(files: &[Candidate], size: u64) -> Vec<Vec<String>> {
+     files
+         .iter()
+@@ -376,8 +413,7 @@
+         if cancelled() {
+             return Err("folder inspection stopped".into());
+         }
+-        let fresh = draft_inventory(root, boundary)?;
+-        if fresh != files {
++        if let Some(fresh) = changed_observation(root, boundary, &files, &findings, &cancelled)? {
+             if generation > 1 {
+                 return Err("folder changed again during replanning".into());
+             }
+@@ -400,7 +436,7 @@
+     if cancelled() {
+         return Err("folder inspection stopped".into());
+     }
+-    if draft_inventory(root, boundary)? != files {
++    if changed_observation(root, boundary, &files, &findings, &cancelled)?.is_some() {
+         return Err("inventory changed before returning folder inspection".into());
+     }
+     println!(
+@@ -460,6 +496,98 @@
+     }
+ 
+     #[test]
++    fn retained_duplicate_result_is_rechecked_after_same_metadata_content_change() {
++        use std::fs;
++
++        let home =
++            std::env::temp_dir().join(format!("ReflexInspection-{}", task_integrity::run_id()));
++        fs::create_dir(&home).unwrap();
++        let a = home.join("a.txt");
++        let b = home.join("b.txt");
++        fs::write(&a, b"AAAA").unwrap();
++        fs::write(&b, b"BBBB").unwrap();
++        let root = Directory::owned_parent(&home).unwrap();
++        let boundary = root.physical().unwrap();
++        let files = draft_inventory(&root, &boundary).unwrap();
++        let goal = Goal::parse("Find exact duplicates. If none are found, show the largest files.")
++            .unwrap();
++        let prior = inspect(
++            Tool::FindDuplicateContent,
++            &root,
++            &boundary,
++            &files,
++            &|| false,
++        )
++        .unwrap();
++        let findings = [prior];
++        assert!(findings[0].groups.is_empty());
++        assert_eq!(goal.pending(&findings), [Tool::FindLargest]);
++        assert!(
++            changed_observation(&root, &boundary, &files, &findings, &|| false)
++                .unwrap()
++                .is_none()
++        );
++
++        // The same names, identities, lengths and timestamps can describe
++        // different file contents. A changed byte string with the same
++        // grouping is not a changed result.
++        let replace = |bytes: &[u8]| {
++            fs::write(&b, bytes).unwrap();
++            fs::File::options()
++                .write(true)
++                .open(&b)
++                .unwrap()
++                .set_modified(files[1].modified)
++                .unwrap();
++            assert_eq!(draft_inventory(&root, &boundary).unwrap(), files);
++        };
++        replace(b"CCCC");
++        assert!(
++            changed_observation(&root, &boundary, &files, &findings, &|| false)
++                .unwrap()
++                .is_none()
++        );
++        replace(b"AAAA");
++        assert_eq!(fs::read(&a).unwrap(), fs::read(&b).unwrap());
++
++        // The old 'none' must not authorize the fallback or the terminal
++        // receipt. With a fresh duplicate result the goal is complete.
++        let fresh = changed_observation(&root, &boundary, &files, &findings, &|| false)
++            .unwrap()
++            .expect("stale content finding must supersede its metadata generation");
++        let current = inspect(
++            Tool::FindDuplicateContent,
++            &root,
++            &boundary,
++            &fresh,
++            &|| false,
++        )
++        .unwrap();
++        assert_eq!(current.groups, [["a.txt", "b.txt"]]);
++        let current = [current];
++        assert!(goal.pending(&current).is_empty());
++        replace(b"BBBB");
++        assert!(
++            changed_observation(&root, &boundary, &files, &current, &|| false)
++                .unwrap()
++                .is_some()
++        );
++        let largest = inspect(Tool::FindLargest, &root, &boundary, &files, &|| false).unwrap();
++        replace(b"CCCC");
++        assert!(
++            changed_observation(&root, &boundary, &files, &[largest], &|| false)
++                .unwrap()
++                .is_none()
++        );
++        assert!(changed_observation(&root, &boundary, &files, &findings, &|| true).is_err());
++
++        drop(root);
++        fs::remove_file(a).unwrap();
++        fs::remove_file(b).unwrap();
++        fs::remove_dir(home).unwrap();
++    }
++
++    #[test]
+     fn shelf_preview_cannot_bind_the_folder_adapter() {
+         let brief = "Preview the selected WebP as PNG";
+         assert!(registered(brief, false).is_none());

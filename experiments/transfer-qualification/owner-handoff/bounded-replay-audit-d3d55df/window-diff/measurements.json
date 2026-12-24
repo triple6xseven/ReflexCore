@@ -1,0 +1,125 @@
+{
+  "invalid_sides": 10,
+  "measurements": [
+    {
+      "after": [
+        9404,
+        23,
+        4383
+      ],
+      "before": [
+        34071,
+        791,
+        51359
+      ],
+      "windows": 32,
+      "workload": "unchanged"
+    },
+    {
+      "after": [
+        10616,
+        56,
+        6742
+      ],
+      "before": [
+        39659,
+        854,
+        55661
+      ],
+      "windows": 32,
+      "workload": "sparse"
+    },
+    {
+      "after": [
+        72698,
+        1020,
+        76111
+      ],
+      "before": [
+        122272,
+        2748,
+        186943
+      ],
+      "windows": 32,
+      "workload": "all_changed"
+    },
+    {
+      "after": [
+        34351,
+        737,
+        50639
+      ],
+      "before": [
+        83544,
+        2209,
+        143775
+      ],
+      "windows": 32,
+      "workload": "disjoint"
+    },
+    {
+      "after": [
+        207859,
+        179,
+        49983
+      ],
+      "before": [
+        585980,
+        12467,
+        805695
+      ],
+      "windows": 512,
+      "workload": "unchanged"
+    },
+    {
+      "after": [
+        199607,
+        212,
+        52342
+      ],
+      "before": [
+        567032,
+        12530,
+        809997
+      ],
+      "windows": 512,
+      "workload": "sparse"
+    },
+    {
+      "after": [
+        1128887,
+        16060,
+        1202479
+      ],
+      "before": [
+        2420606,
+        43708,
+        2979935
+      ],
+      "windows": 512,
+      "workload": "all_changed"
+    },
+    {
+      "after": [
+        814470,
+        11462,
+        792327
+      ],
+      "before": [
+        1544105,
+        35014,
+        2290871
+      ],
+      "windows": 512,
+      "workload": "disjoint"
+    }
+  ],
+  "metric_columns": [
+    "median_comparison_ns",
+    "allocation_calls",
+    "cumulative_requested_bytes"
+  ],
+  "privacy_and_unknown_field_control": true,
+  "synthetic_equivalent_pairs": 6561,
+  "trials": 65
+}

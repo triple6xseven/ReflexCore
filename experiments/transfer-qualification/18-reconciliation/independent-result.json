@@ -1,0 +1,108 @@
+{
+  "atomic": {
+    "after-commit": {
+      "crash_exit": 73,
+      "fresh_after_crash": {
+        "effect": [
+          [
+            "a",
+            "de3a151abce4995febee999f5aeb15b34bdd554feedc9e572ad7b6623dac5db6"
+          ]
+        ],
+        "receipt": [
+          [
+            "a",
+            "de3a151abce4995febee999f5aeb15b34bdd554feedc9e572ad7b6623dac5db6"
+          ]
+        ]
+      },
+      "fresh_while_staged": null
+    },
+    "after-effect": {
+      "crash_exit": 73,
+      "fresh_after_crash": {
+        "effect": [],
+        "receipt": []
+      },
+      "fresh_while_staged": {
+        "effect": [],
+        "receipt": []
+      }
+    },
+    "after-receipt": {
+      "crash_exit": 73,
+      "fresh_after_crash": {
+        "effect": [],
+        "receipt": []
+      },
+      "fresh_while_staged": {
+        "effect": [],
+        "receipt": []
+      }
+    }
+  },
+  "conclusion": {
+    "absent_output_proves_no_worker_effect": false,
+    "matching_sha_proves_worker_published": false,
+    "observed_atomic_partial_commit": false
+  },
+  "scope": "generated fixture only",
+  "split_counterexample": {
+    "foreign-matching-bytes": {
+      "crash_exit": 73,
+      "naive_observation": {
+        "observed_sha256": "de3a151abce4995febee999f5aeb15b34bdd554feedc9e572ad7b6623dac5db6",
+        "reservation": [
+          [
+            "a",
+            "Reserved",
+            "de3a151abce4995febee999f5aeb15b34bdd554feedc9e572ad7b6623dac5db6"
+          ]
+        ]
+      },
+      "worker_effect_happened": false
+    },
+    "no-publication": {
+      "crash_exit": 73,
+      "naive_observation": {
+        "observed_sha256": null,
+        "reservation": [
+          [
+            "a",
+            "Reserved",
+            "de3a151abce4995febee999f5aeb15b34bdd554feedc9e572ad7b6623dac5db6"
+          ]
+        ]
+      },
+      "worker_effect_happened": false
+    },
+    "owned-publication": {
+      "crash_exit": 73,
+      "naive_observation": {
+        "observed_sha256": "de3a151abce4995febee999f5aeb15b34bdd554feedc9e572ad7b6623dac5db6",
+        "reservation": [
+          [
+            "a",
+            "Reserved",
+            "de3a151abce4995febee999f5aeb15b34bdd554feedc9e572ad7b6623dac5db6"
+          ]
+        ]
+      },
+      "worker_effect_happened": true
+    },
+    "published-then-removed": {
+      "crash_exit": 73,
+      "naive_observation": {
+        "observed_sha256": null,
+        "reservation": [
+          [
+            "a",
+            "Reserved",
+            "de3a151abce4995febee999f5aeb15b34bdd554feedc9e572ad7b6623dac5db6"
+          ]
+        ]
+      },
+      "worker_effect_happened": true
+    }
+  }
+}

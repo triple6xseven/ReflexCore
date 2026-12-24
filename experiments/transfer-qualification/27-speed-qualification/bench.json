@@ -1,0 +1,179 @@
+{
+  "actual": {
+    "after": {
+      "p50_us": 48.9625,
+      "p95_us": 120.058,
+      "samples": 2560,
+      "total_ms": 151.231513
+    },
+    "before": {
+      "p50_us": 303.381,
+      "p95_us": 1116.229,
+      "samples": 2560,
+      "total_ms": 1145.885404
+    },
+    "bitwise_float_equal": 3072,
+    "cases": 512,
+    "counts": {
+      "all_equal_cases": 17,
+      "cases_with_top_tie": 111,
+      "equal_affordable_states": 12645,
+      "grouped_states": 24160,
+      "latent_masks": 38912,
+      "new_order_outcomes": 69090,
+      "old_order_outcomes": 233472
+    },
+    "order_equal": 512,
+    "p50_ratio": 6.196190962471279,
+    "p95_ratio": 9.297414582951573,
+    "parity_sha": "c25a54337f95423e869e8657da62e69285745f2e1174df6d20258a591e4fb089",
+    "scores_equal": 3072
+  },
+  "baseline_profile": [
+    {
+      "calls": 233472,
+      "cumulative_ms": 482.61278100000004,
+      "function": "marginal_order.py:51 _outcome_numerator",
+      "self_ms": 249.14504200000002
+    },
+    {
+      "calls": 467968,
+      "cumulative_ms": 180.091147,
+      "function": "~:0 <built-in method builtins.sum>",
+      "self_ms": 105.57904800000001
+    },
+    {
+      "calls": 512,
+      "cumulative_ms": 619.7745620000001,
+      "function": "marginal_order.py:64 scores",
+      "self_ms": 98.53134700000001
+    },
+    {
+      "calls": 973312,
+      "cumulative_ms": 78.33511,
+      "function": "~:0 <method 'bit_count' of 'int' objects>",
+      "self_ms": 78.33511
+    },
+    {
+      "calls": 767276,
+      "cumulative_ms": 74.198779,
+      "function": "marginal_order.py:60 <genexpr>",
+      "self_ms": 74.198779
+    },
+    {
+      "calls": 512,
+      "cumulative_ms": 14.250697,
+      "function": "marginal_order.py:20 _observed_view",
+      "self_ms": 6.867485
+    },
+    {
+      "calls": 5120,
+      "cumulative_ms": 4.196685,
+      "function": "~:0 <built-in method builtins.any>",
+      "self_ms": 2.1707240000000003
+    },
+    {
+      "calls": 14848,
+      "cumulative_ms": 1.219665,
+      "function": "~:0 <built-in method builtins.len>",
+      "self_ms": 1.219665
+    }
+  ],
+  "imputed": {
+    "after": {
+      "p50_us": 6.164,
+      "p95_us": 8.212,
+      "samples": 1024,
+      "total_ms": 7.634156
+    },
+    "before": {
+      "p50_us": 9.694,
+      "p95_us": 12.619,
+      "samples": 1024,
+      "total_ms": 11.718454
+    },
+    "bitwise_float_equal": 3072,
+    "cases": 512,
+    "counts": {
+      "all_equal_cases": 301,
+      "cases_with_top_tie": 512,
+      "equal_affordable_states": 231,
+      "grouped_states": 512,
+      "latent_masks": 512,
+      "new_order_outcomes": 1686,
+      "old_order_outcomes": 3072
+    },
+    "order_equal": 512,
+    "p50_ratio": 1.572680077871512,
+    "p95_ratio": 1.536653677545056,
+    "parity_sha": "0cd37a0158263ba5cb905d7702a658f9a7c0b6f58900e9ca61c82d5c5b90611e",
+    "scores_equal": 3072
+  },
+  "meta": {
+    "cases": 512,
+    "fresh": 384,
+    "no_observation": 32,
+    "pin": "0317d70b097f182e7305aac511b8594f305adf0bb3ebfe1a9e57aea2c828282f",
+    "retention": 128
+  },
+  "prior": {
+    "after": {
+      "p50_us": 121.7455,
+      "p95_us": 241.299,
+      "samples": 2560,
+      "total_ms": 359.353791
+    },
+    "before": {
+      "p50_us": 1161.2905,
+      "p95_us": 1994.053,
+      "samples": 2560,
+      "total_ms": 3549.942668
+    },
+    "bitwise_float_equal": 3072,
+    "cases": 512,
+    "counts": {
+      "all_equal_cases": 0,
+      "cases_with_top_tie": 8,
+      "equal_affordable_states": 36410,
+      "grouped_states": 71680,
+      "latent_masks": 131072,
+      "new_order_outcomes": 211620,
+      "old_order_outcomes": 786432
+    },
+    "order_equal": 512,
+    "p50_ratio": 9.538672887293576,
+    "p95_ratio": 8.26382620731955,
+    "parity_sha": "33f920038b7c8fa647dd04c3b770b7355fe7df5cb7285331f407712a2424d61b",
+    "scores_equal": 3072
+  },
+  "random": {
+    "after": {
+      "p50_us": 24.862,
+      "p95_us": 104.785,
+      "samples": 4096,
+      "total_ms": 161.596436
+    },
+    "before": {
+      "p50_us": 276.966,
+      "p95_us": 1206.302,
+      "samples": 4096,
+      "total_ms": 1853.319439
+    },
+    "bitwise_float_equal": 24576,
+    "cases": 4096,
+    "counts": {
+      "all_equal_cases": 1983,
+      "cases_with_top_tie": 2976,
+      "equal_affordable_states": 93676,
+      "grouped_states": 145535,
+      "latent_masks": 398392,
+      "new_order_outcomes": 311154,
+      "old_order_outcomes": 2390352
+    },
+    "order_equal": 4096,
+    "p50_ratio": 11.14013353712493,
+    "p95_ratio": 11.512163000429451,
+    "parity_sha": "6c15e34aa2d9c3474c44caf51854dc75519ff46a3ba722b601b94b6959baba6f",
+    "scores_equal": 24576
+  }
+}

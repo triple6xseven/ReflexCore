@@ -1,0 +1,92 @@
+--- a/src/file_intelligence/store.rs
++++ b/src/file_intelligence/store.rs
+@@ -7,7 +7,14 @@
+ const APPLICATION_ID: i64 = 0x52434649;
+ const SCHEMA_VERSION: i64 = 1;
+ 
+-fn resolve_path(create: bool) -> Result<Option<PathBuf>> {
++// Retain the validated directory through opening SQLite; do not throw away
++// its ancestor handles only to walk the same path again.
++struct Location {
++    path: PathBuf,
++    parent: local_files::Directory,
++}
++
++fn resolve_path(create: bool) -> Result<Option<Location>> {
+     let local = PathBuf::from(
+         std::env::var_os("LOCALAPPDATA").ok_or("Local application data unavailable")?,
+     );
+@@ -40,7 +47,7 @@
+             return Err(error.into());
+         }
+     }
+-    Ok(Some(path))
++    Ok(Some(Location { path, parent }))
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -82,10 +89,14 @@
+             .transpose()
+     }
+ 
+-    pub(super) fn into_writer(self) -> Result<Self> {
+-        // Delta checked the selection on this reader. Keep its file and
+-        // directory pinned while obtaining the new connection.
+-        open(self.path, Access::Update)
++    pub(super) fn into_writer(mut self) -> Result<Self> {
++        // Keep the original file, parent and reader alive until a new connection
++        // succeeds. On failure normal field drop order still releases SQLite first.
++        let (db, root, pin) = open_database(&self.path, &self._directory, Access::Update)?;
++        self.db = db;
++        self.root = root;
++        self._database = pin;
++        Ok(self)
+     }
+ 
+     pub(super) fn bytes(&self) -> u64 {
+@@ -93,11 +104,26 @@
+     }
+ }
+ 
+-fn open(path: PathBuf, access: Access) -> Result<Index> {
+-    let parent =
+-        local_files::Directory::owned_parent(path.parent().ok_or("Missing index directory")?)?;
++fn open(location: Location, access: Access) -> Result<Index> {
++    let Location { path, parent } = location;
++    let (db, root, pin) = open_database(&path, &parent, access)?;
++    Ok(Index {
++        db,
++        root,
++        path,
++        _database: pin,
++        _directory: parent,
++    })
++}
++
++fn open_database(
++    path: &Path,
++    parent: &local_files::Directory,
++    access: Access,
++) -> Result<(Connection, PathBuf, File)> {
++    // Recheck attributes at the same admission boundary, including upgrades.
+     parent.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
+-    let root = windows::canonical_scope(&parent)?;
++    let root = windows::canonical_scope(parent)?;
+     for name in [
+         "index.sqlite3",
+         "index.sqlite3-wal",
+@@ -187,13 +213,7 @@
+     if (id, version) != (APPLICATION_ID, SCHEMA_VERSION) {
+         return Err("Unsupported file-index schema. Preserve it for recovery.".into());
+     }
+-    Ok(Index {
+-        db,
+-        root,
+-        path,
+-        _database: pin,
+-        _directory: parent,
+-    })
++    Ok((db, root, pin))
+ }
+ 
+ fn header(db: &Connection) -> Result<(i64, i64)> {

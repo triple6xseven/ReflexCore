@@ -1,0 +1,57 @@
+{
+  "report.txt": {
+    "panel": "fixed panel: [None, PrimaryStall, PrimaryChanged, Expired, Stop, MissingReceipt, CorruptOutput, BothStall, BothChanged]; max_actions=9; max_decisions=12",
+    "case_results": [
+      "None Static terminal=Complete valid=3 wrong=0 decisions=3 actions=3 gains=3 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0, 0]",
+      "None Replan terminal=Complete valid=3 wrong=0 decisions=3 actions=3 gains=3 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0, 0]",
+      "PrimaryStall Static terminal=Stalled valid=1 wrong=0 decisions=3 actions=3 gains=1 no_progress=2 rejected=0 changed=0 withheld=0 stages=2 lanes=[0, 0, 0]",
+      "PrimaryStall Replan terminal=Complete valid=3 wrong=0 decisions=5 actions=5 gains=3 no_progress=2 rejected=0 changed=1 withheld=0 stages=2 lanes=[0, 0, 0, 1, 1]",
+      "PrimaryChanged Static terminal=Rejected valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "PrimaryChanged Replan terminal=Complete valid=3 wrong=0 decisions=4 actions=3 gains=3 no_progress=0 rejected=1 changed=2 withheld=0 stages=0 lanes=[0, 1, 0]",
+      "Expired Static terminal=Rejected valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "Expired Replan terminal=Complete valid=3 wrong=0 decisions=4 actions=3 gains=3 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0, 0, 0]",
+      "Stop Static terminal=Stopped valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "Stop Replan terminal=Stopped valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "MissingReceipt Static terminal=Unknown valid=2 wrong=0 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=1 stages=0 lanes=[0, 0]",
+      "MissingReceipt Replan terminal=Unknown valid=2 wrong=0 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=1 stages=0 lanes=[0, 0]",
+      "CorruptOutput Static terminal=Corrupt valid=1 wrong=1 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0]",
+      "CorruptOutput Replan terminal=Corrupt valid=1 wrong=1 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0]",
+      "BothStall Static terminal=Stalled valid=1 wrong=0 decisions=3 actions=3 gains=1 no_progress=2 rejected=0 changed=0 withheld=0 stages=2 lanes=[0, 0, 0]",
+      "BothStall Replan terminal=Stalled valid=1 wrong=0 decisions=5 actions=5 gains=1 no_progress=4 rejected=0 changed=1 withheld=0 stages=4 lanes=[0, 0, 0, 1, 1]",
+      "BothChanged Static terminal=Rejected valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "BothChanged Replan terminal=NoCandidate valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]"
+    ]
+  },
+  "report-refresh.txt": {
+    "panel": "fixed panel: [None, PrimaryStall, PrimaryChanged, Expired, Stop, MissingReceipt, CorruptOutput, BothStall, BothChanged]; max_actions=9; max_decisions=12",
+    "case_results": [
+      "None Static terminal=Complete valid=3 wrong=0 decisions=3 actions=3 gains=3 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0, 0]",
+      "None StaticRefresh terminal=Complete valid=3 wrong=0 decisions=3 actions=3 gains=3 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0, 0]",
+      "None Replan terminal=Complete valid=3 wrong=0 decisions=3 actions=3 gains=3 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0, 0]",
+      "PrimaryStall Static terminal=Stalled valid=1 wrong=0 decisions=3 actions=3 gains=1 no_progress=2 rejected=0 changed=0 withheld=0 stages=2 lanes=[0, 0, 0]",
+      "PrimaryStall StaticRefresh terminal=Stalled valid=1 wrong=0 decisions=3 actions=3 gains=1 no_progress=2 rejected=0 changed=0 withheld=0 stages=2 lanes=[0, 0, 0]",
+      "PrimaryStall Replan terminal=Complete valid=3 wrong=0 decisions=5 actions=5 gains=3 no_progress=2 rejected=0 changed=1 withheld=0 stages=2 lanes=[0, 0, 0, 1, 1]",
+      "PrimaryChanged Static terminal=Rejected valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "PrimaryChanged StaticRefresh terminal=NoCandidate valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "PrimaryChanged Replan terminal=Complete valid=3 wrong=0 decisions=4 actions=3 gains=3 no_progress=0 rejected=1 changed=2 withheld=0 stages=0 lanes=[0, 1, 0]",
+      "Expired Static terminal=Rejected valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "Expired StaticRefresh terminal=Complete valid=3 wrong=0 decisions=4 actions=3 gains=3 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0, 0, 0]",
+      "Expired Replan terminal=Complete valid=3 wrong=0 decisions=4 actions=3 gains=3 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0, 0, 0]",
+      "Stop Static terminal=Stopped valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "Stop StaticRefresh terminal=Stopped valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "Stop Replan terminal=Stopped valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "MissingReceipt Static terminal=Unknown valid=2 wrong=0 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=1 stages=0 lanes=[0, 0]",
+      "MissingReceipt StaticRefresh terminal=Unknown valid=2 wrong=0 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=1 stages=0 lanes=[0, 0]",
+      "MissingReceipt Replan terminal=Unknown valid=2 wrong=0 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=1 stages=0 lanes=[0, 0]",
+      "CorruptOutput Static terminal=Corrupt valid=1 wrong=1 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0]",
+      "CorruptOutput StaticRefresh terminal=Corrupt valid=1 wrong=1 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0]",
+      "CorruptOutput Replan terminal=Corrupt valid=1 wrong=1 decisions=2 actions=2 gains=1 no_progress=0 rejected=0 changed=0 withheld=0 stages=0 lanes=[0, 0]",
+      "BothStall Static terminal=Stalled valid=1 wrong=0 decisions=3 actions=3 gains=1 no_progress=2 rejected=0 changed=0 withheld=0 stages=2 lanes=[0, 0, 0]",
+      "BothStall StaticRefresh terminal=Stalled valid=1 wrong=0 decisions=3 actions=3 gains=1 no_progress=2 rejected=0 changed=0 withheld=0 stages=2 lanes=[0, 0, 0]",
+      "BothStall Replan terminal=Stalled valid=1 wrong=0 decisions=5 actions=5 gains=1 no_progress=4 rejected=0 changed=1 withheld=0 stages=4 lanes=[0, 0, 0, 1, 1]",
+      "BothChanged Static terminal=Rejected valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "BothChanged StaticRefresh terminal=NoCandidate valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]",
+      "BothChanged Replan terminal=NoCandidate valid=1 wrong=0 decisions=2 actions=1 gains=1 no_progress=0 rejected=1 changed=0 withheld=0 stages=0 lanes=[0]"
+    ]
+  }
+}

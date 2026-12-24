@@ -1,0 +1,20 @@
+--- a/src/observer.rs
++++ b/src/observer.rs
+@@ -77,7 +77,16 @@
+ 
+     // Guard allocations for titles supplied by other processes.
+     let capacity = (len as usize).min(4096) + 1;
+-    let mut buffer = vec![0u16; capacity];
++    // Inline short titles (up to 128 UTF-16 code units); keep the exact limit
++    // and fall back to the original capped allocation for longer titles.
++    let mut inline = [0u16; 129];
++    let mut heap;
++    let buffer = if capacity <= inline.len() {
++        &mut inline[..capacity]
++    } else {
++        heap = vec![0u16; capacity];
++        heap.as_mut_slice()
++    };
+     let copied = GetWindowTextW(hwnd, buffer.as_mut_ptr(), capacity as i32);
+     if copied <= 0 {
+         return 1;

@@ -1,0 +1,134 @@
+{
+  "fit_only": {
+    "base_digest": "f3b46698fb7a1b6eda4ad0d249a289ccc54134f242ac1a3eba50c77c0b0b4dc3",
+    "current": 1575,
+    "models": {
+      "reset_replay": "f5ef6feb8bade2a7207d6942bf5ca04818c391ec61a164cc9c86d5692c554e2e",
+      "scratch_replay": "58b50c91f08e43e620945f85799fa53e079fdc40741c518b14697d76aed6188a",
+      "warm_current": "2e1e4e3c47c8a1df3540743b5b882d95e1a0806f7478c2bb15691362d5afd4f8",
+      "warm_replay": "14217eaf6f58732030995f5f5d40cc57ee504330a45d99363ced4d5b549950fd"
+    },
+    "replay": 512,
+    "schedule": "c9f95ac251aec91b25ad645c32c4f1e723834acc4a0bbb406571092f32e9afd1",
+    "updates_each": 31500
+  },
+  "sampled_rss_isolated": {
+    "after": {
+      "approx_sampled_increment_kib": 4,
+      "done_kib": {
+        "VmHWM": 35184,
+        "VmRSS": 33588
+      },
+      "max_sampled_rss_kib": 33588,
+      "ready_kib": {
+        "VmHWM": 35184,
+        "VmRSS": 33584
+      },
+      "samples": 112
+    },
+    "before": {
+      "approx_sampled_increment_kib": 0,
+      "done_kib": {
+        "VmHWM": 35156,
+        "VmRSS": 34572
+      },
+      "max_sampled_rss_kib": 34572,
+      "ready_kib": {
+        "VmHWM": 35156,
+        "VmRSS": 34572
+      },
+      "samples": 79
+    }
+  },
+  "synthetic_checks": [
+    {
+      "current": 1,
+      "replay": 2,
+      "steps_each": 20
+    },
+    {
+      "current": 2,
+      "replay": 3,
+      "steps_each": 40
+    },
+    {
+      "current": 3,
+      "replay": 4,
+      "steps_each": 60
+    },
+    {
+      "current": 4,
+      "replay": 5,
+      "steps_each": 80
+    },
+    {
+      "current": 5,
+      "replay": 6,
+      "steps_each": 100
+    },
+    {
+      "current": 6,
+      "replay": 7,
+      "steps_each": 120
+    },
+    {
+      "current": 7,
+      "replay": 8,
+      "steps_each": 140
+    },
+    {
+      "current": 8,
+      "replay": 9,
+      "steps_each": 160
+    },
+    {
+      "current": 9,
+      "replay": 10,
+      "steps_each": 180
+    }
+  ],
+  "timing_cpu_ms": {
+    "after": {
+      "median": 236.136767,
+      "sample_range": [
+        228.990909,
+        253.556863
+      ],
+      "samples": [
+        233.241418,
+        242.014379,
+        228.990909,
+        236.951423,
+        236.041926,
+        253.556863,
+        236.136767
+      ]
+    },
+    "before": {
+      "median": 241.771862,
+      "sample_range": [
+        231.755262,
+        293.364645
+      ],
+      "samples": [
+        260.688061,
+        235.027333,
+        233.236922,
+        241.771862,
+        231.755262,
+        293.364645,
+        277.4142
+      ]
+    }
+  },
+  "tracemalloc": {
+    "after": {
+      "current_bytes": 10505,
+      "peak_bytes": 245125
+    },
+    "before": {
+      "current_bytes": 351561,
+      "peak_bytes": 2244748
+    }
+  }
+}

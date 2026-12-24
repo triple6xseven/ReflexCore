@@ -1,0 +1,52 @@
+#![allow(dead_code)]
+use std::{io::{self, Read, Write, Seek, SeekFrom}, cell::Cell, rc::Rc};
+use sha2::{Sha256, Digest};
+const BAD:&str="readback failed";
+const LIMIT:u64=8*1024*1024;
+type Res=Result<Option<Vec<u8>>,&'static str>;
+struct File {
+    inner:std::fs::File, count:Rc<Cell<usize>>, calls:usize, max_read:usize,
+    fail_rewind:bool, path:std::path::PathBuf,
+}
+impl File {
+    fn seeded(data:&[u8])->Self {
+        static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+        let id=NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+        let path=std::env::temp_dir().join(format!("rank-read-fixture-{}-{}",std::process::id(),id));
+        let mut inner=std::fs::OpenOptions::new().create_new(true).write(true).read(true).open(&path).unwrap();
+        inner.write_all(data).unwrap();inner.rewind().unwrap();
+        Self{inner,count:Rc::new(Cell::new(0)),calls:0,max_read:usize::MAX,fail_rewind:false,path}
+    }
+}
+impl Drop for File {fn drop(&mut self){let _=std::fs::remove_file(&self.path);}}
+impl Read for File {
+    fn read(&mut self,buf:&mut[u8])->io::Result<usize>{let n=buf.len().min(self.max_read);self.calls+=1;let n=self.inner.read(&mut buf[..n])?;self.count.set(self.count.get()+n); Ok(n)}
+}
+impl Seek for File {
+    fn seek(&mut self,p:SeekFrom)->io::Result<u64>{if self.fail_rewind {Err(io::Error::other("generated rewind refusal"))}else{self.inner.seek(p)}}
+}
+/*sha_loop*/
+fn read_for_rank(file:&mut File, bytes:u64,sha:&str,miss:bool,cap:u64,check:impl Fn()->Result<(),&'static str>)->Res {
+    /*rank_bridge*/
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn sha(b:&[u8])->String{format!("{:x}",Sha256::digest(b))}
+    fn generated(n:usize)->Vec<u8>{(0..n).map(|i|(i.wrapping_mul(31)^(i>>3)) as u8).collect()}
+    #[test]fn cold_is_one_pass(){let b=generated(LIMIT as usize);let mut f=File::seeded(&b);
+        let d=read_for_rank(&mut f,LIMIT,&sha(&b),true,LIMIT,||Ok(())).unwrap().unwrap();
+        assert_eq!(d,b);println!("cold_bytes={} calls={}",f.count.get(),f.calls);assert_eq!(f.count.get(),b.len());}
+    #[test]fn cache_hit_rehashes_no_payload(){let b=generated(LIMIT as usize);let mut f=File::seeded(&b);
+        assert!(read_for_rank(&mut f,LIMIT,&sha(&b),false,LIMIT,||Ok(())).unwrap().is_none());println!("hit_bytes={}",f.count.get());
+        assert_eq!(f.count.get(),b.len());assert_eq!(f.inner.stream_position().unwrap(),0);}
+    #[test]fn retained_cursor_is_rewound_on_miss(){let b=b"ABC";let mut f=File::seeded(b);assert_eq!(read_for_rank(&mut f,3,&sha(b),true,LIMIT,||Ok(())).unwrap().unwrap(),b);assert_eq!(f.inner.stream_position().unwrap(),0);}
+    #[test]fn short_reads_preserve_content(){let b=generated(65539);let mut f=File::seeded(&b);f.max_read=7;
+        assert_eq!(read_for_rank(&mut f,b.len() as u64,&sha(&b),true,LIMIT,||Ok(())).unwrap().unwrap(),b);assert_eq!(f.count.get(),b.len());}
+    #[test]fn no_partial_on_corruption(){for miss in [false,true] {let mut f=File::seeded(b"abd");assert!(read_for_rank(&mut f,3,&sha(b"abc"),miss,LIMIT,||Ok(())).is_err());}}
+    #[test]fn exact_extent(){for (b,n) in [(&b"abc"[..],4),(&b"abcd"[..],3)]{for miss in [false,true]{let mut f=File::seeded(b);assert!(read_for_rank(&mut f,n,&sha(b"abc"),miss,LIMIT,||Ok(())).is_err());}}}
+    #[test]fn stop_before_bytes(){for miss in [false,true]{let mut f=File::seeded(b"abc");assert_eq!(read_for_rank(&mut f,3,&sha(b"abc"),miss,LIMIT,||Err("stop")),Err("stop"));assert_eq!(f.count.get(),0);}}
+    #[test]fn stop_after_first_block(){for miss in [false,true]{let b=generated(32769);let mut f=File::seeded(&b);let n=f.count.clone();assert_eq!(read_for_rank(&mut f,32769,&sha(&b),miss,LIMIT,||if n.get()>=32768{Err("stop")}else{Ok(())}),Err("stop"));assert_eq!(n.get(),32768);}}
+    #[test]fn failed_rewind_no_payload(){for miss in [false,true]{let mut f=File::seeded(b"abc");f.fail_rewind=true;assert_eq!(read_for_rank(&mut f,3,&sha(b"abc"),miss,LIMIT,||Ok(())),Err(BAD));}}
+    #[test]fn small_bound(){let mut f=File::seeded(b"four");assert!(read_for_rank(&mut f,4,&sha(b"four"),true,3,||Ok(())).is_err());}
+}

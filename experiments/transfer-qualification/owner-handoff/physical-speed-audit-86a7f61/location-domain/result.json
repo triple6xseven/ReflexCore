@@ -1,0 +1,610 @@
+{
+  "cancellation_deadline_cases": 12,
+  "dirs": 4001,
+  "parity_cases": 481,
+  "rows": 995999,
+  "sqlite": "3.54.1",
+  "wal_read_snapshots": 2,
+  "workloads": {
+    "absent": {
+      "after": {
+        "cache_hits": {
+          "p50": 127.0,
+          "p95": 127.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 0.7397499999999999,
+          "p95": 0.972155
+        },
+        "rust_allocated_bytes": {
+          "p50": 5116.0,
+          "p95": 5116.0
+        },
+        "rust_allocations": {
+          "p50": 59.0,
+          "p95": 59.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 207664.0,
+          "p95": 207664.0
+        },
+        "total_ms": {
+          "p50": 0.744867,
+          "p95": 0.981479
+        }
+      },
+      "before": {
+        "cache_hits": {
+          "p50": 42534.0,
+          "p95": 42534.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 99.677057,
+          "p95": 117.040505
+        },
+        "rust_allocated_bytes": {
+          "p50": 5373.0,
+          "p95": 5373.0
+        },
+        "rust_allocations": {
+          "p50": 61.0,
+          "p95": 61.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 13552.0,
+          "p95": 13552.0
+        },
+        "total_ms": {
+          "p50": 155.04257900000002,
+          "p95": 174.10317
+        }
+      },
+      "rounds": 15,
+      "vm_after": {
+        "first_1k_vm_hooks": 48,
+        "rows": 0,
+        "total": 0,
+        "total_1k_vm_hooks": 48
+      },
+      "vm_before": {
+        "first_1k_vm_hooks": 7968,
+        "rows": 0,
+        "total": 0,
+        "total_1k_vm_hooks": 14940
+      }
+    },
+    "broad_prefix": {
+      "after": {
+        "cache_hits": {
+          "p50": 455.0,
+          "p95": 455.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 0.610648,
+          "p95": 1.3077029999999998
+        },
+        "rust_allocated_bytes": {
+          "p50": 268882.0,
+          "p95": 268882.0
+        },
+        "rust_allocations": {
+          "p50": 2766.0,
+          "p95": 2766.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 13552.0,
+          "p95": 13552.0
+        },
+        "total_ms": {
+          "p50": 1.78294,
+          "p95": 3.054429
+        }
+      },
+      "before": {
+        "cache_hits": {
+          "p50": 3874.0,
+          "p95": 3874.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 0.25549,
+          "p95": 0.369279
+        },
+        "rust_allocated_bytes": {
+          "p50": 269195.0,
+          "p95": 269195.0
+        },
+        "rust_allocations": {
+          "p50": 2768.0,
+          "p95": 2768.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 13552.0,
+          "p95": 13552.0
+        },
+        "total_ms": {
+          "p50": 60.076614,
+          "p95": 86.208991
+        }
+      },
+      "rounds": 15,
+      "vm_after": {
+        "first_1k_vm_hooks": 66,
+        "rows": 50,
+        "total": 24153,
+        "total_1k_vm_hooks": 283
+      },
+      "vm_before": {
+        "first_1k_vm_hooks": 1,
+        "rows": 50,
+        "total": 24153,
+        "total_1k_vm_hooks": 7093
+      }
+    },
+    "combined_control": {
+      "after": {
+        "cache_hits": {
+          "p50": 15601.0,
+          "p95": 15601.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 46.154188999999995,
+          "p95": 49.351675
+        },
+        "rust_allocated_bytes": {
+          "p50": 269254.0,
+          "p95": 269254.0
+        },
+        "rust_allocations": {
+          "p50": 2773.0,
+          "p95": 2773.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 116624.0,
+          "p95": 116624.0
+        },
+        "total_ms": {
+          "p50": 46.758677,
+          "p95": 50.081540000000004
+        }
+      },
+      "before": {
+        "cache_hits": {
+          "p50": 15601.0,
+          "p95": 15601.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 47.668053,
+          "p95": 51.785517000000006
+        },
+        "rust_allocated_bytes": {
+          "p50": 269243.0,
+          "p95": 269243.0
+        },
+        "rust_allocations": {
+          "p50": 2772.0,
+          "p95": 2772.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 116624.0,
+          "p95": 116624.0
+        },
+        "total_ms": {
+          "p50": 48.22383,
+          "p95": 54.219549
+        }
+      },
+      "rounds": 15,
+      "vm_after": {
+        "first_1k_vm_hooks": 4377,
+        "rows": 50,
+        "total": 83,
+        "total_1k_vm_hooks": 4401
+      },
+      "vm_before": {
+        "first_1k_vm_hooks": 4377,
+        "rows": 50,
+        "total": 83,
+        "total_1k_vm_hooks": 4401
+      }
+    },
+    "exact_name_control": {
+      "after": {
+        "cache_hits": {
+          "p50": 13.0,
+          "p95": 13.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 0.025779,
+          "p95": 0.055132
+        },
+        "rust_allocated_bytes": {
+          "p50": 15505.0,
+          "p95": 15505.0
+        },
+        "rust_allocations": {
+          "p50": 172.0,
+          "p95": 172.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 13248.0,
+          "p95": 13248.0
+        },
+        "total_ms": {
+          "p50": 0.030966,
+          "p95": 0.068592
+        }
+      },
+      "before": {
+        "cache_hits": {
+          "p50": 13.0,
+          "p95": 13.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 0.025627999999999998,
+          "p95": 0.100679
+        },
+        "rust_allocated_bytes": {
+          "p50": 15505.0,
+          "p95": 15505.0
+        },
+        "rust_allocations": {
+          "p50": 172.0,
+          "p95": 172.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 13248.0,
+          "p95": 13248.0
+        },
+        "total_ms": {
+          "p50": 0.030755,
+          "p95": 0.106948
+        }
+      },
+      "rounds": 15,
+      "vm_after": {
+        "first_1k_vm_hooks": 0,
+        "rows": 2,
+        "total": 2,
+        "total_1k_vm_hooks": 0
+      },
+      "vm_before": {
+        "first_1k_vm_hooks": 0,
+        "rows": 2,
+        "total": 2,
+        "total_1k_vm_hooks": 0
+      }
+    },
+    "sparse_name": {
+      "after": {
+        "cache_hits": {
+          "p50": 636.0,
+          "p95": 636.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 1.248716,
+          "p95": 1.449204
+        },
+        "rust_allocated_bytes": {
+          "p50": 268966.0,
+          "p95": 268966.0
+        },
+        "rust_allocations": {
+          "p50": 2770.0,
+          "p95": 2770.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 216416.0,
+          "p95": 216416.0
+        },
+        "total_ms": {
+          "p50": 1.380021,
+          "p95": 1.549042
+        }
+      },
+      "before": {
+        "cache_hits": {
+          "p50": 11523.0,
+          "p95": 11523.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 20.397605,
+          "p95": 26.162753000000002
+        },
+        "rust_allocated_bytes": {
+          "p50": 269221.0,
+          "p95": 269221.0
+        },
+        "rust_allocations": {
+          "p50": 2772.0,
+          "p95": 2772.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 13552.0,
+          "p95": 13552.0
+        },
+        "total_ms": {
+          "p50": 76.516789,
+          "p95": 88.13441499999999
+        }
+      },
+      "rounds": 15,
+      "vm_after": {
+        "first_1k_vm_hooks": 55,
+        "rows": 50,
+        "total": 249,
+        "total_1k_vm_hooks": 55
+      },
+      "vm_before": {
+        "first_1k_vm_hooks": 1579,
+        "rows": 50,
+        "total": 249,
+        "total_1k_vm_hooks": 8552
+      }
+    },
+    "sparse_path_sort": {
+      "after": {
+        "cache_hits": {
+          "p50": 636.0,
+          "p95": 636.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 1.3209039999999999,
+          "p95": 1.501602
+        },
+        "rust_allocated_bytes": {
+          "p50": 268990.0,
+          "p95": 268990.0
+        },
+        "rust_allocations": {
+          "p50": 2770.0,
+          "p95": 2770.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 216480.0,
+          "p95": 216480.0
+        },
+        "total_ms": {
+          "p50": 1.444828,
+          "p95": 1.605286
+        }
+      },
+      "before": {
+        "cache_hits": {
+          "p50": 2995242.0,
+          "p95": 2995242.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 368.85273,
+          "p95": 444.631003
+        },
+        "rust_allocated_bytes": {
+          "p50": 269245.0,
+          "p95": 269245.0
+        },
+        "rust_allocations": {
+          "p50": 2772.0,
+          "p95": 2772.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 114968.0,
+          "p95": 114968.0
+        },
+        "total_ms": {
+          "p50": 421.810977,
+          "p95": 498.15740400000004
+        }
+      },
+      "rounds": 15,
+      "vm_after": {
+        "first_1k_vm_hooks": 55,
+        "rows": 50,
+        "total": 249,
+        "total_1k_vm_hooks": 55
+      },
+      "vm_before": {
+        "first_1k_vm_hooks": 7972,
+        "rows": 50,
+        "total": 249,
+        "total_1k_vm_hooks": 14945
+      }
+    },
+    "sparse_size": {
+      "after": {
+        "cache_hits": {
+          "p50": 636.0,
+          "p95": 636.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 1.436886,
+          "p95": 2.0582190000000002
+        },
+        "rust_allocated_bytes": {
+          "p50": 268980.0,
+          "p95": 268980.0
+        },
+        "rust_allocations": {
+          "p50": 2772.0,
+          "p95": 2772.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 207728.0,
+          "p95": 207728.0
+        },
+        "total_ms": {
+          "p50": 1.544606,
+          "p95": 2.32161
+        }
+      },
+      "before": {
+        "cache_hits": {
+          "p50": 567272.0,
+          "p95": 567272.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 70.33405900000001,
+          "p95": 135.999538
+        },
+        "rust_allocated_bytes": {
+          "p50": 269235.0,
+          "p95": 269235.0
+        },
+        "rust_allocations": {
+          "p50": 2774.0,
+          "p95": 2774.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 106472.0,
+          "p95": 106472.0
+        },
+        "total_ms": {
+          "p50": 130.847562,
+          "p95": 201.381887
+        }
+      },
+      "rounds": 15,
+      "vm_after": {
+        "first_1k_vm_hooks": 56,
+        "rows": 50,
+        "total": 249,
+        "total_1k_vm_hooks": 56
+      },
+      "vm_before": {
+        "first_1k_vm_hooks": 1502,
+        "rows": 50,
+        "total": 249,
+        "total_1k_vm_hooks": 8475
+      }
+    },
+    "whole_root": {
+      "after": {
+        "cache_hits": {
+          "p50": 11984.0,
+          "p95": 11984.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 0.624058,
+          "p95": 0.8609600000000001
+        },
+        "rust_allocated_bytes": {
+          "p50": 268868.0,
+          "p95": 268868.0
+        },
+        "rust_allocations": {
+          "p50": 2766.0,
+          "p95": 2766.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 13552.0,
+          "p95": 13552.0
+        },
+        "total_ms": {
+          "p50": 31.613612999999997,
+          "p95": 38.631858
+        }
+      },
+      "before": {
+        "cache_hits": {
+          "p50": 3874.0,
+          "p95": 3874.0
+        },
+        "cache_misses": {
+          "p50": 0.0,
+          "p95": 0.0
+        },
+        "first_ms": {
+          "p50": 0.308509,
+          "p95": 0.340295
+        },
+        "rust_allocated_bytes": {
+          "p50": 269180.0,
+          "p95": 269180.0
+        },
+        "rust_allocations": {
+          "p50": 2768.0,
+          "p95": 2768.0
+        },
+        "sqlite_peak_delta_bytes": {
+          "p50": 13552.0,
+          "p95": 13552.0
+        },
+        "total_ms": {
+          "p50": 58.212233000000005,
+          "p95": 62.002981999999996
+        }
+      },
+      "rounds": 15,
+      "vm_after": {
+        "first_1k_vm_hooks": 66,
+        "rows": 50,
+        "total": 995999,
+        "total_1k_vm_hooks": 8078
+      },
+      "vm_before": {
+        "first_1k_vm_hooks": 1,
+        "rows": 50,
+        "total": 995999,
+        "total_1k_vm_hooks": 11953
+      }
+    }
+  }
+}

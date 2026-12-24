@@ -1,0 +1,6 @@
+[package]
+name = "bounded-planner-worker"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+bounded-marginal = { path = "../rust-marginal" }

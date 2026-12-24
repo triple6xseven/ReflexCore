@@ -1,0 +1,30 @@
+--- a/src/skill_registry/experience.rs
++++ b/src/skill_registry/experience.rs
+@@ -156,14 +156,25 @@
+ }
+ 
+ fn implementation() -> Result<String> {
++    // Only immutable source embedded in this executable contributes here.
++    // Environment, executable provenance and live admission are checked separately.
++    static KEY: std::sync::OnceLock<std::result::Result<String, &'static str>> =
++        std::sync::OnceLock::new();
++    KEY.get_or_init(compute_implementation)
++        .as_ref()
++        .cloned()
++        .map_err(|error| (*error).into())
++}
++
++fn compute_implementation() -> std::result::Result<String, &'static str> {
+     // Hash effect code and its execution/ownership dependencies. The registry's
+     // ordering, planning costs, and the release commit are outside this key.
+     let flow = include_str!("../flow.rs");
+-    let section = |start, end| -> Result<&str> {
++    let section = |start, end| -> std::result::Result<&str, &'static str> {
+         flow.split_once(start)
+             .and_then(|(_, body)| body.split_once(end))
+             .map(|(body, _)| body)
+-            .ok_or_else(|| "Fixture implementation boundary is missing".into())
++            .ok_or("Fixture implementation boundary is missing")
+     };
+     let mut hash = Sha256::new();
+     for input in [

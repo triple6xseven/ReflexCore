@@ -1,0 +1,147 @@
+--- a/src/privacy.rs
++++ b/src/privacy.rs
+@@ -7,10 +7,15 @@
+ 
+ const MASK: &str = "[private]";
+ 
++// A typed report can record presence without retaining the original label.
++pub(crate) fn private_label(nonempty: bool) -> &'static str {
++    if nonempty { MASK } else { "" }
++}
++
+ fn redact_field(value: &mut Value, field: &str) {
+     if let Some(Value::String(text)) = value.get_mut(field) {
+         if !text.is_empty() {
+-            *text = MASK.to_owned();
++            *text = private_label(true).to_owned();
+         }
+     }
+ }
+--- a/src/uia_explorer.rs
++++ b/src/uia_explorer.rs
+@@ -243,24 +243,62 @@
+     }
+ }
+ 
++// Keep the existing alphabetical JSON field ordering of the Value report.
+ #[derive(Serialize)]
+ struct ElementInfo {
+-    index: usize,
+-    parent: Option<usize>,
+-    depth: usize,
+-    path: String,
+-    process_id: Option<i32>,
+-    control_type_id: Option<i32>,
+-    control_type: Option<String>,
+-    name: Option<String>,
+-    automation_id: Option<String>,
++    automation_id: Option<&'static str>,
++    bounds: Option<[i32; 4]>,
+     class_name: Option<String>,
+-    framework_id: Option<String>,
++    control_type: Option<String>,
++    control_type_id: Option<i32>,
++    depth: usize,
+     enabled: Option<bool>,
+-    offscreen: Option<bool>,
+     focused: Option<bool>,
++    framework_id: Option<String>,
++    index: usize,
++    name: Option<&'static str>,
++    offscreen: Option<bool>,
++    parent: Option<usize>,
+     password: Option<bool>,
+-    bounds: Option<[i32; 4]>,
++    path: String,
++    process_id: Option<i32>,
++}
++
++#[derive(Serialize)]
++struct SnapshotReport<'a> {
++    capture_ms: Value,
++    hwnd: String,
++    node_count: usize,
++    nodes: &'a [ElementInfo],
++    schema: &'static str,
++    stop_reason: Option<&'a str>,
++    timestamp_ms: Value,
++    truncated: bool,
++    view: &'a str,
++}
++
++fn snapshot_bytes(
++    hwnd: usize,
++    view: &str,
++    nodes: &[ElementInfo],
++    stop_reason: Option<&str>,
++    timestamp_ms: u128,
++    capture_ms: u128,
++) -> Result<Vec<u8>> {
++    // The small numeric Value fields preserve the original JSON conversion.
++    // The already-private typed node slice needs no second full report tree.
++    let report = SnapshotReport {
++        capture_ms: json!(capture_ms),
++        hwnd: format!("0x{hwnd:X}"),
++        node_count: nodes.len(),
++        nodes,
++        schema: "reflexcore.uia.v1",
++        stop_reason,
++        timestamp_ms: json!(timestamp_ms),
++        truncated: stop_reason.is_some(),
++        view,
++    };
++    Ok(serde_json::to_vec_pretty(&report)?)
+ }
+ 
+ struct Pending {
+@@ -275,13 +313,13 @@
+ }
+ 
+ fn describe(element: &IUIAutomationElement, index: usize, frame: &Pending) -> ElementInfo {
+-    // Password values are never read. Other UIA names can still be sensitive;
+-    // the local snapshot is not transmitted anywhere by ReflexCore.
++    // Password values are never read. The snapshot only retains the
++    // presence of private names and automation IDs, not their text.
+     let password = unsafe { element.CurrentIsPassword() }.ok().map(|v| v.as_bool());
+     let name = if password == Some(true) {
+-        Some("[password element]".to_owned())
++        Some(crate::privacy::private_label(true))
+     } else {
+-        unsafe { element.CurrentName() }.ok().map(|v| clip(v.to_string()))
++        unsafe { element.CurrentName() }.ok().map(|v| crate::privacy::private_label(!v.is_empty()))
+     };
+     let control_type_id = unsafe { element.CurrentControlType() }.ok().map(|v| v.0);
+     let bounds = unsafe { element.CurrentBoundingRectangle() }.ok().map(|r| {
+@@ -298,7 +336,7 @@
+             .map(|v| clip(v.to_string())),
+         name,
+         automation_id: unsafe { element.CurrentAutomationId() }.ok()
+-            .map(|v| clip(v.to_string())),
++            .map(|v| crate::privacy::private_label(!v.is_empty())),
+         class_name: unsafe { element.CurrentClassName() }.ok()
+             .map(|v| clip(v.to_string())),
+         framework_id: unsafe { element.CurrentFrameworkId() }.ok()
+@@ -402,19 +440,10 @@
+         }
+     }
+ 
+-    let mut report = json!({
+-        "schema": "reflexcore.uia.v1",
+-        "timestamp_ms": unix_ms()?,
+-        "hwnd": format!("0x{hwnd:X}"),
+-        "view": view,
+-        "node_count": nodes.len(),
+-        "capture_ms": started.elapsed().as_millis(),
+-        "truncated": stop_reason.is_some(),
+-        "stop_reason": stop_reason,
+-        "nodes": nodes
+-    });
+-    crate::privacy::sanitize_uia_report(&mut report);
+-    fs::write(output, serde_json::to_vec_pretty(&report)?)?;
++    let bytes = snapshot_bytes(
++        hwnd, view, &nodes, stop_reason, unix_ms()?, started.elapsed().as_millis(),
++    )?;
++    fs::write(output, bytes)?;
+     Ok(())
+ }
+ 

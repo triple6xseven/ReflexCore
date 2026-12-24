@@ -1,0 +1,12 @@
+fn verify_postcondition(observed: Result<bool>) -> Result<()> {
+match observed {
+                        Ok(true) => Ok(()),
+                        Ok(false) => Err(Fault::VerificationFailed.into()),
+                        Err(error)
+                            if matches!(error.downcast_ref::<Fault>(), Some(Fault::Cancelled)) =>
+                        {
+                            Err(Fault::CancelledUnknown.into())
+                        }
+                        Err(_) => Err(Fault::EffectUnknown.into()),
+                    }
+}

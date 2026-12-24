@@ -1,0 +1,6 @@
+[package]
+name = "batch-readback-phase-fixture"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+sha2 = "=0.10.9"

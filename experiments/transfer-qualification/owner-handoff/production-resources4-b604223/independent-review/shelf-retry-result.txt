@@ -1,0 +1,1 @@
+exact_readback_pairs=4704 accepted=672 rejected=4032

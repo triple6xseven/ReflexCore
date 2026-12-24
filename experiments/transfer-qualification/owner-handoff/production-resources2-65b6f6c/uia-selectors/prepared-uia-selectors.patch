@@ -1,0 +1,110 @@
+--- a/src/uia_actions.rs
++++ b/src/uia_actions.rs
+@@ -352,23 +352,80 @@
+     path: String,
+ }
+ 
+-fn matches(element: &IUIAutomationElement, path: &str, req: &Value) -> bool {
+-    let by_path = req["path"].as_str()
+-        .is_none_or(|wanted| wanted == path);
+-    if !by_path { return false; }
+-    let by_id = req["automation_id"].as_str().is_none_or(|wanted| {
++// Only immutable request text is prepared. Provider values are still read
++// from each live element in the same order and are never cached.
++struct Selectors<'a> {
++    path: Option<&'a str>,
++    id: Option<&'a str>,
++    name: Option<std::borrow::Cow<'a, str>>,
++    kind: Option<std::borrow::Cow<'a, str>>,
++}
++
++impl<'a> Selectors<'a> {
++    fn new(req: &'a Value) -> Self {
++        Self {
++            path: req["path"].as_str(),
++            id: req["automation_id"].as_str(),
++            name: req["name"].as_str().map(folded_request),
++            kind: req["kind"].as_str().map(folded_request),
++        }
++    }
++}
++
++// ASCII request text needs no owned lowercase copy. Non-ASCII text is
++// lowercased once with exactly the original Unicode operation.
++fn folded_request(wanted: &str) -> std::borrow::Cow<'_, str> {
++    if wanted.is_ascii() {
++        std::borrow::Cow::Borrowed(wanted)
++    } else {
++        std::borrow::Cow::Owned(wanted.to_lowercase())
++    }
++}
++
++fn exact_id(actual: &[u16], wanted: &str) -> bool {
++    // Match BSTR Display's lossy decoding, including unpaired surrogates.
++    char::decode_utf16(actual.iter().copied())
++        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
++        .eq(wanted.chars())
++}
++
++fn folded_eq(actual: &[u16], wanted: &std::borrow::Cow<'_, str>) -> bool {
++    use std::borrow::Cow;
++    if actual.iter().all(|&c| c <= 0x7f) {
++        if actual.len() != wanted.len() {
++            return false;
++        }
++        let lowered = actual.iter().map(|&a| (a as u8).to_ascii_lowercase());
++        return match wanted {
++            Cow::Borrowed(text) => lowered.eq(text.bytes().map(|b| b.to_ascii_lowercase())),
++            Cow::Owned(text) => lowered.eq(text.bytes()),
++        };
++    }
++    // Full-string lowercasing is required for contextual Unicode rules.
++    let lowered = String::from_utf16_lossy(actual).to_lowercase();
++    match wanted {
++        Cow::Borrowed(text) => lowered.bytes().eq(text.bytes().map(|b| b.to_ascii_lowercase())),
++        Cow::Owned(text) => lowered == *text,
++    }
++}
++
++fn matches(element: &IUIAutomationElement, path: &str, selectors: &Selectors<'_>) -> bool {
++    if selectors.path.is_some_and(|wanted| wanted != path) {
++        return false;
++    }
++    let by_id = selectors.id.is_none_or(|wanted| {
+         unsafe { element.CurrentAutomationId() }
+-            .is_ok_and(|actual| actual.to_string() == wanted)
++            .is_ok_and(|actual| exact_id(&actual, wanted))
+     });
+     if !by_id { return false; }
+-    let by_name = req["name"].as_str().is_none_or(|wanted| {
++    let by_name = selectors.name.as_ref().is_none_or(|wanted| {
+         unsafe { element.CurrentName() }
+-            .is_ok_and(|actual| actual.to_string().to_lowercase() == wanted.to_lowercase())
++            .is_ok_and(|actual| folded_eq(&actual, wanted))
+     });
+     if !by_name { return false; }
+-    req["kind"].as_str().is_none_or(|wanted| {
++    selectors.kind.as_ref().is_none_or(|wanted| {
+         unsafe { element.CurrentLocalizedControlType() }
+-            .is_ok_and(|actual| actual.to_string().to_lowercase() == wanted.to_lowercase())
++            .is_ok_and(|actual| folded_eq(&actual, wanted))
+     })
+ }
+ 
+@@ -544,6 +601,7 @@
+         Ok::<IUIAutomationElement,Box<dyn Error>>(current)
+     }).transpose()?;
+     let path_only=direct.is_some();
++    let selectors = Selectors::new(req);
+     let mut stack = vec![Frame { element: direct.unwrap_or(root), path: req["path"].as_str().unwrap_or("0").into() }];
+     let mut scanned: usize = 0;
+     let mut found: usize = 0;
+@@ -557,7 +615,7 @@
+             interrupted = true; break;
+         }
+         scanned += 1;
+-        if matches(&frame.element, &frame.path, &req) {
++        if matches(&frame.element, &frame.path, &selectors) {
+             found += 1;
+             if samples.len() < 20 { samples.push(label(&frame.element, &frame.path)); }
+             if found == 1 { target = Some(frame.element.clone()); }

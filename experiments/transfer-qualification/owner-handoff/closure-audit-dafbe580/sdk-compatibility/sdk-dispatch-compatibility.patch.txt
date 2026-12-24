@@ -1,0 +1,26 @@
+--- a/src/skill_registry/sdk.rs
++++ b/src/skill_registry/sdk.rs
+@@ -202,10 +202,19 @@
+ 
+ impl Resolved {
+     fn implementation() -> String {
+-        format!(
+-            "{:x}",
+-            Sha256::digest(super::normalize_lines(include_bytes!("sdk/effect.rs")))
+-        )
++        // The SDK dispatch selects the actual trial profile in this module.
++        // Bind it as well as the effect implementation: an unchanged manifest
++        // must not reuse approval after the dispatch implementation changes.
++        let mut hash = Sha256::new();
++        for input in [
++            include_bytes!("sdk.rs").as_slice(),
++            include_bytes!("sdk/effect.rs").as_slice(),
++        ] {
++            let normalized = super::normalize_lines(input);
++            hash.update((normalized.len() as u64).to_le_bytes());
++            hash.update(normalized);
++        }
++        format!("{:x}", hash.finalize())
+     }
+ 
+     pub(super) fn digest(&self) -> Result<String> {

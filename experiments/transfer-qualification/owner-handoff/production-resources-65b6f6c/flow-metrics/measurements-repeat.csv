@@ -1,0 +1,4 @@
+attempts,old_p50_ns,new_p50_ns,old_p95_ns,new_p95_ns,old_cpu_p50_ns,new_cpu_p50_ns,old_cpu_p95_ns,new_cpu_p95_ns,old_allocations,new_allocations,old_cumulative_bytes,new_cumulative_bytes,old_peak_additional_live_heap,new_peak_additional_live_heap
+1,1272,281,1342,340,1392,401,1572,461,29,1,3107,192,2915,0
+32,42703,10666,65337,14491,42884,10806,65557,14792,900,4,96160,2880,2915,0
+256,325764,70745,385523,102963,326067,70986,386606,103765,7175,7,770624,24384,2915,0
