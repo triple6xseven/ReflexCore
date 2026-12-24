@@ -52,3 +52,8 @@ try {
     if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path}
     foreach($name in $names){[Environment]::SetEnvironmentVariable($name,$prior[$name],'Process')}
 }
+
+# Exercise exact installer guards in the existing Windows runtime gate.
+if([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT){
+    & (Join-Path $PSScriptRoot 'Test-SetupSafety.ps1')
+}

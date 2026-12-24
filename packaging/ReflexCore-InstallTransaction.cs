@@ -92,6 +92,59 @@ internal static class InstallTransaction
 {
     private const string WorkspaceMarker = "owner";
     private const string Journal = "publish";
+    private const string RollbackDataError = "Setup cannot determine the unique current data directory. Leave the installation and Setup work folder in place for review.";
+    private const string UnjournaledDataError = "Setup found unfinished or ambiguous data without a valid rollback journal. Leave the installation and Setup work folder in place for review.";
+
+    private static bool OrdinaryDirectoryPresent(string path)
+    {
+        InstallPath.RejectLinks(path);
+        if (!InstallPath.Exists(path)) return false;
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.Directory) == 0 ||
+            (attributes & (FileAttributes.ReparsePoint | FileAttributes.Device | FileAttributes.Offline)) != 0)
+            throw new IOException("The installation data path must be an ordinary directory.");
+        return true;
+    }
+
+    // The journal records whether the old installation had data, not a data
+    // snapshot. At every legitimate interruption its directory exists in
+    // exactly one of the root and previous. Never choose between copies.
+    private static bool RollbackDataInBackup(string root, string backup, string cancelled, bool hadRoot, bool hadData)
+    {
+        try
+        {
+            bool rootPresent = OrdinaryDirectoryPresent(root);
+            bool backupPresent = OrdinaryDirectoryPresent(backup);
+            bool cancelledPresent = OrdinaryDirectoryPresent(cancelled);
+            bool oldData = backupPresent && OrdinaryDirectoryPresent(Path.Combine(backup, "data"));
+            bool newData = rootPresent && OrdinaryDirectoryPresent(Path.Combine(root, "data"));
+            bool cancelledData = cancelledPresent && OrdinaryDirectoryPresent(Path.Combine(cancelled, "data"));
+            if ((!hadRoot && backupPresent) || (hadRoot && !backupPresent && !rootPresent) ||
+                (hadData ? oldData == newData || cancelledData : oldData))
+                throw new IOException("Unexpected rollback data layout.");
+            return oldData;
+        }
+        catch (IOException error) { throw new IOException(RollbackDataError, error); }
+        catch (UnauthorizedAccessException error) { throw new IOException(RollbackDataError, error); }
+    }
+
+    // After journal deletion, previous contains only program files. A
+    // cancelled payload can still have defaults after an interrupted cleanup,
+    // but without the journal we cannot classify those bytes as disposable.
+    private static void AssertUnjournaledCleanup(string root, string backup, string cancelled)
+    {
+        try
+        {
+            bool rootPresent = OrdinaryDirectoryPresent(root);
+            bool backupPresent = OrdinaryDirectoryPresent(backup);
+            bool cancelledPresent = OrdinaryDirectoryPresent(cancelled);
+            if ((backupPresent && (!rootPresent || OrdinaryDirectoryPresent(Path.Combine(backup, "data")) || InstallRecord.Read(root) == null)) ||
+                (cancelledPresent && OrdinaryDirectoryPresent(Path.Combine(cancelled, "data"))))
+                throw new IOException("Unexpected unjournaled data layout.");
+        }
+        catch (IOException error) { throw new IOException(UnjournaledDataError, error); }
+        catch (UnauthorizedAccessException error) { throw new IOException(UnjournaledDataError, error); }
+    }
 
 #if !UNINSTALLER
     internal static bool Install(string root, bool desktop, bool menu, bool startup, CancellationToken token, Action<int> progress, Action sealing)
@@ -131,14 +184,16 @@ internal static class InstallTransaction
                     var current = InstallRecord.Inspect(root);
                     if ((current == null) != (old == null) || (old != null && current.Transaction != old.Transaction))
                         throw new IOException("The installation changed while Setup was preparing files.");
-                    InstallPath.RejectLinks(priorData);
-                    bool hadData = Directory.Exists(priorData);
-                    bool hadRoot = Directory.Exists(root);
+                    bool hadData = OrdinaryDirectoryPresent(priorData);
+                    bool hadRoot = OrdinaryDirectoryPresent(root);
+                    if (hadData && !hadRoot) throw new IOException(RollbackDataError);
                     if (hadData) InstallPath.DeleteOwnedTree(Path.Combine(staged, "data"));
                     ShellRegistration.Validate(root, record);
                     InstallPath.RequireClosed(root);
                     sealing();
                     token.ThrowIfCancellationRequested();
+                    if (OrdinaryDirectoryPresent(root) != hadRoot || OrdinaryDirectoryPresent(priorData) != hadData)
+                        throw new IOException(RollbackDataError);
                     string journal = Path.Combine(work, Journal);
                     var lines = new[] { record.Transaction, hadRoot ? "1" : "0", hadData ? "1" : "0" };
                     using (var stream = new FileStream(journal + ".new", FileMode.CreateNew, FileAccess.Write))
@@ -150,10 +205,19 @@ internal static class InstallTransaction
                         stream.Flush(true);
                     }
                     File.Move(journal + ".new", journal);
-                    if (hadRoot) Directory.Move(root, backup);
+                    if (hadRoot)
+                    {
+                        Directory.Move(root, backup);
+                        if (OrdinaryDirectoryPresent(Path.Combine(backup, "data")) != hadData)
+                            throw new IOException(RollbackDataError);
+                    }
                     Directory.Move(staged, root);
                     if (hadData) Directory.Move(Path.Combine(backup, "data"), Path.Combine(root, "data"));
                     ShellRegistration.Apply(root, record);
+                    bool publishedData = OrdinaryDirectoryPresent(priorData);
+                    if (OrdinaryDirectoryPresent(backup) != hadRoot ||
+                        OrdinaryDirectoryPresent(Path.Combine(backup, "data")) || (hadData && !publishedData))
+                        throw new IOException(RollbackDataError);
                     File.Delete(journal);
                     published = true;
                     progress(100);
@@ -164,7 +228,11 @@ internal static class InstallTransaction
                     if (!published) Recover(root, work);
                     else
                     {
-                        try { InstallPath.DeleteOwnedTree(work); }
+                        try
+                        {
+                            AssertUnjournaledCleanup(root, backup, Path.Combine(work, "cancelled"));
+                            InstallPath.DeleteOwnedTree(work);
+                        }
                         catch (IOException) { }
                         catch (UnauthorizedAccessException) { }
                     }
@@ -185,31 +253,44 @@ internal static class InstallTransaction
             throw new IOException("An unrecognized Setup work folder exists next to the destination.");
         string journal = Path.Combine(work, Journal);
         InstallPath.RejectLinks(journal);
-        if (File.Exists(journal))
+        string backup = Path.Combine(work, "previous");
+        string cancelled = Path.Combine(work, "cancelled");
+        if (InstallPath.Exists(journal))
         {
+            if ((File.GetAttributes(journal) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device | FileAttributes.Offline)) != 0)
+                throw new IOException("The Setup rollback journal is invalid.");
             InstallPath.RequireClosed(root);
             if (new FileInfo(journal).Length > 128) throw new IOException("The Setup rollback journal is invalid.");
             string[] lines = File.ReadAllLines(journal);
-            if (lines.Length != 3 || !InstallRecord.IsId(lines[0]) || (lines[1] != "0" && lines[1] != "1") || (lines[2] != "0" && lines[2] != "1"))
+            if (lines.Length != 3 || !InstallRecord.IsId(lines[0]) || (lines[1] != "0" && lines[1] != "1") ||
+                (lines[2] != "0" && lines[2] != "1") || (lines[1] == "0" && lines[2] == "1"))
                 throw new IOException("The Setup rollback journal is invalid.");
-            string backup = Path.Combine(work, "previous");
-            InstallPath.RejectLinks(backup);
+            bool hadRoot = lines[1] == "1";
+            bool hadData = lines[2] == "1";
+            bool dataInBackup = RollbackDataInBackup(root, backup, cancelled, hadRoot, hadData);
+            if (Directory.Exists(backup)) InstallRecord.Inspect(backup);
+            if (!hadData && Directory.Exists(Path.Combine(cancelled, "data")))
+            {
+                var cancelledRecord = InstallRecord.Read(cancelled);
+                if (cancelledRecord == null || cancelledRecord.Transaction != lines[0])
+                    throw new IOException(RollbackDataError);
+            }
             var current = InstallRecord.Read(root);
             if (current != null && current.Transaction == lines[0])
             {
-                if (lines[1] == "1" && !Directory.Exists(backup))
+                if (hadRoot && !Directory.Exists(backup))
                     throw new IOException("The previous installation could not be located for rollback.");
-                if (lines[2] == "1")
+                if (InstallPath.Exists(cancelled)) throw new IOException(RollbackDataError);
+                if (hadData && !dataInBackup)
                 {
                     string oldData = Path.Combine(backup, "data");
                     string newData = Path.Combine(root, "data");
-                    InstallPath.RejectLinks(oldData);
-                    InstallPath.RejectLinks(newData);
-                    if (!Directory.Exists(oldData)) Directory.Move(newData, oldData);
+                    Directory.Move(newData, oldData);
                 }
                 ShellRegistration.Clear(root, current);
-                Directory.Move(root, Path.Combine(work, "cancelled"));
+                Directory.Move(root, cancelled);
             }
+            else if (!hadRoot && InstallPath.Exists(root)) throw new IOException(RollbackDataError);
             if (Directory.Exists(backup))
             {
                 if (InstallPath.Exists(root)) throw new IOException("Setup cannot restore over a folder that appeared during recovery.");
@@ -219,6 +300,7 @@ internal static class InstallTransaction
             if (previous != null) ShellRegistration.Apply(root, previous);
             File.Delete(journal);
         }
+        else AssertUnjournaledCleanup(root, backup, cancelled);
         InstallPath.DeleteOwnedTree(work);
     }
 
