@@ -56,8 +56,7 @@ public sealed partial class StudioWindow
             }
             codex.Content = "Disconnect Codex";
             int left = studio.control.Seconds;
-            codexState.Text = (includeBattles.On ? "Tests and battles" : "Tests only") +
-                $"  ·  {left / 60}:{left % 60:00}  ·  Stop or Esc ends access";
+            codexState.Text = $"{studio.control.Status}  ·  {left / 60}:{left % 60:00}  ·  Stop or Esc ends access";
         }
 
         void ToggleControl()

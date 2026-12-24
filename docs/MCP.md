@@ -9,7 +9,7 @@ On current source, use the [0.6.0 plugin](../plugins/reflexcore/skills/shared-wi
 3. **Strategy Games** · With a signed private profile, select the emulator, exercise and engine. Choose **Allow Codex tests · 15 min**. Try “Reload the idle game and stop at Home.” The optional **Include battles** switch must be selected before granting access for a fight. A random match can spend in-game gold. This permission is independent of **Allow Bridge once**.
 4. **Disconnect Codex**, Esc, leaving the page, minimizing Studio or turning off MCP ends the grant. An invocation already delivered to another application cannot be undone. No access is restored on restart.
 
-The two tools use a dedicated current-user pipe to the verified running Studio process. One stdio client owns a session after the first accepted command. Other processes receive `busy`. Clients multiplexed through the same stdio process share its identity. The operator chooses the window locally. Commands carry no coordinates, arbitrary keys, scripts, screenshots, paths or window titles.
+The two tools use a dedicated current-user pipe to the running Studio process. The first local developer client that requests the button list gets exclusive access. Other processes receive `busy` without any labels or ticket. Chats using the same stdio process share its identity. If the connection drops, disconnect and grant access again after checking the last result. Keep Studio or the selected window active during input. Commands carry no coordinates, arbitrary keys, scripts, screenshots, paths or window titles.
 
 | Request | Result |
 |---|---|

@@ -33,7 +33,7 @@ public sealed partial class StudioWindow
             {
                 int left = studio.control.Seconds;
                 share.Content = "Disconnect Codex";
-                state.Text = $"Buttons shared  ·  {left / 60}:{left % 60:00}  ·  Esc stops control";
+                state.Text = $"{studio.control.Status}  ·  {left / 60}:{left % 60:00}  ·  Esc stops control";
             }
             else
             {

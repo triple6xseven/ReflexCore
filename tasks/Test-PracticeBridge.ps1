@@ -135,6 +135,15 @@ try {
     Assert-Equal $grant.state 'ready'
     Assert-Equal ($grant.buttons -join ',') 'reload_game,scan_only'
     $request=@{button='reload_game';ticket=$grant.ticket}
+    $savedClient=$client
+    try {
+        $client=$null
+        Connect-FixtureClient
+        $other=(Send-PracticeTool get_shared_controls @{}).packet
+        Assert-Equal $other.state 'busy'
+        if ($other.PSObject.Properties['buttons'] -or $other.PSObject.Properties['ticket']) { throw 'Grant leaked to another client' }
+        Assert-Equal (Send-PracticeTool press_shared_button $request).packet.state 'busy'
+    } finally { Close-FixtureProcess $client; $client=$savedClient }
     $null=Send-PracticeTool press_shared_button ($request+@{x='1'}) -Reject
     $null=Send-PracticeTool press_shared_button ($request+@{wait_seconds='21'}) -Reject
     $null=Send-PracticeTool press_shared_button @{button='send_keys';ticket=$grant.ticket} -Reject

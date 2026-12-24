@@ -34,6 +34,9 @@ internal sealed class StudioControl
     internal int Seconds => Math.Max(0, 900 - (int)lifetime.Elapsed.TotalSeconds);
     internal bool Game => scope == "game";
     internal bool Running => state is "running" or "stopping";
+    internal string Status => owner == Guid.Empty ? "Waiting for Codex" : button == null ? "Codex connected" :
+        (Game ? button.Replace('_', ' ') : "Button " + button.Substring(1)) + " · " +
+        (state is "running" or "done" ? detail.Replace('_', ' ') : state);
     internal bool Owns(Guid ticket) => ticket == last && ticket != Guid.Empty && !closed;
     internal bool Executing(Guid ticket) => Owns(ticket) && state == "running" && Seconds > 0;
     internal void Update(Guid id, string step)
@@ -67,7 +70,12 @@ internal sealed class StudioControl
         if (p.Length != 4 || p[0] != "SW1" || !Id(p[1], out var client)) return "invalid";
         if (owner != Guid.Empty && client != owner) return "busy";
         if (p[2] == "read" && p[3] == "-")
+        {
+            // Only the first reader sees the approved captions. Another
+            // client cannot race the first command with a discovered ticket.
+            owner = client;
             return Running ? Receipt() : $"ready {scope} {next:N} " + string.Join(",", buttons);
+        }
         if (!Id(p[3], out var ticket)) return "invalid";
         if (ticket == last)
         {
@@ -78,10 +86,9 @@ internal sealed class StudioControl
             }
             return p[2] == "read" || p[2] == "stop" || p[2] == button ? Receipt() : "conflict";
         }
-        if (ticket != next || p[2] is "read" or "stop") return "stale";
+        if (owner == Guid.Empty || ticket != next || p[2] is "read" or "stop") return "stale";
         if (Running) return "busy";
         if (!buttons.Any(b => b.Split('=')[0] == p[2])) return "forbidden";
-        owner = client;
         last = ticket;
         next = Guid.NewGuid();
         button = p[2];
