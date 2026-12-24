@@ -97,7 +97,7 @@ try {
     if ([IO.File]::ReadAllText($marker) -cne $token) { throw 'Fixture ownership changed. Retaining scratch.' }
     $files = @($exe,"$folder\notes.log","$folder\new.log","$scope\stable.txt","$companion\settings.json",
                "$companion\batch-shelf-v1.json","$scope\delta.png","$scratch\delta.webp",
-               "$profileHome\shelf-owner-v1.bin","$inventory\inventory.lock","$inventory\inventory-0.bin","$inventory\inventory-1.bin",
+               "$profileHome\shelf-owner-v1.bin","$inventory\inventory.lock","$inventory\inventory-observe.lock","$inventory\inventory-0.bin","$inventory\inventory-1.bin",
                $database,"$database-wal","$database-shm","$database-journal",$marker)
     foreach ($path in $files) {
         if ((Test-Path -LiteralPath $path) -and

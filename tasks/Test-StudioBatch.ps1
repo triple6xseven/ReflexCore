@@ -301,7 +301,7 @@ try {
         $extra = @("$scratch\ReflexCore\Shelf",$media,"$scratch\ReflexCore")
         $paths += @("$inputs\download.webp","$media\queue.bin","$media\worker.lock","$media\manual.lock","$media\journal.lock")
         $paths += "$first\plain.png"
-        $paths += @("$scratch\ReflexCore\shelf-owner-v1.bin","$scratch\ReflexCore\Shelf\inventory.lock",
+        $paths += @("$scratch\ReflexCore\shelf-owner-v1.bin","$scratch\ReflexCore\Shelf\inventory.lock","$scratch\ReflexCore\Shelf\inventory-observe.lock",
             "$scratch\ReflexCore\Shelf\inventory-0.bin","$scratch\ReflexCore\Shelf\inventory-1.bin")
     }
     foreach ($path in (@($base,$scratch,$marker,$settings,$inputs,$first,$second,$partial,$complete,$named) + $extra + $paths)) {

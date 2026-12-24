@@ -165,8 +165,8 @@ fn directory(home: &Path) -> Checked<local::Directory> {
     Ok(folder)
 }
 
-fn lock(dir: &local::Directory) -> Checked<File> {
-    let path = dir.path.join("inventory.lock");
+fn lock(dir: &local::Directory, name: &str, wait: Duration) -> Checked<File> {
+    let path = dir.path.join(name);
     let start = Instant::now();
     loop {
         // A nonshared handle releases automatically on process death.
@@ -186,7 +186,7 @@ fn lock(dir: &local::Directory) -> Checked<File> {
                 return Ok(f);
             }
             Err(e) if e.raw_os_error() == Some(32) => {
-                if start.elapsed() >= Duration::from_secs(2) {
+                if start.elapsed() >= wait {
                     return Err("busy");
                 }
                 std::thread::sleep(Duration::from_millis(12));
@@ -194,6 +194,16 @@ fn lock(dir: &local::Directory) -> Checked<File> {
             Err(_) => return Err(UNAVAILABLE),
         }
     }
+}
+
+/// Bound expensive observations across independent native children, without
+/// monopolizing the short inventory commit lock. A lost child releases the
+/// handle automatically. Acquire before the inventory lock and never wait
+/// for another observer while holding the commit lease.
+pub(super) fn observation_lease(home: &Path) -> Checked<(local::Directory, File)> {
+    let dir = directory(home)?;
+    let lease = lock(&dir, "inventory-observe.lock", Duration::ZERO)?;
+    Ok((dir, lease))
 }
 
 fn disposition(file: &File, remove: bool) -> Checked<()> {
@@ -279,7 +289,7 @@ pub(super) struct Journal {
 impl Journal {
     pub(super) fn open(home: &Path) -> Checked<(Self, Inventory)> {
         let dir = directory(home)?;
-        let guard = lock(&dir)?;
+        let guard = lock(&dir, "inventory.lock", Duration::from_secs(2))?;
         let mut generations = Vec::new();
         for n in 0..2 {
             if let Some((state, file)) = read(&dir, &dir.path.join(format!("inventory-{n}.bin")))? {
