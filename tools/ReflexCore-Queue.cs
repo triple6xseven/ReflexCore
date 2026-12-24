@@ -192,6 +192,12 @@ namespace ReflexCore.Bridge
         public bool Replayed { get; private set; }
         internal McpSubmission(string taskId,bool replayed){TaskId=taskId;Replayed=replayed;}
     }
+    internal sealed class McpSubmissionObservation
+    {
+        public string State { get; private set; }
+        public string TaskId { get; private set; }
+        internal McpSubmissionObservation(string state,string taskId){State=state;TaskId=taskId;}
+    }
     public sealed class QueueStore
     {
         readonly string bridge, history, requests, tasks;
@@ -301,12 +307,78 @@ namespace ReflexCore.Bridge
         }
         static McpSubmission ReadMcpSubmission(string path,string requestId,string fingerprint)
         {
-            string[] fields=ReadUtf8(path,256).Split(' ');
+            return ParseMcpSubmission(ReadUtf8(path,256),requestId,fingerprint);
+        }
+        static McpSubmission ParseMcpSubmission(string text,string requestId,string fingerprint)
+        {
+            string[] fields=text.Split(' ');
             if(fields.Length!=4 || fields[0]!="RCMCP1" || fields[1]!=requestId ||
                 !RequestFingerprint(fields[2]) || !ValidId(fields[3]))
                 throw new IOException("MCP reservation is incomplete or invalid; review the local queue.");
             if(fields[2]!=fingerprint)throw new ArgumentException("Request ID was already used for a different request.");
             return new McpSubmission(fields[3],true);
+        }
+        // Observe only the two names belonging to this canonical request. Do
+        // not touch the writer lock or reserve a task on missing evidence.
+        internal McpSubmissionObservation ObserveMcpSubmission(string requestId,string fingerprint)
+        {
+            if(!CanonicalRequestId(requestId) || !RequestFingerprint(fingerprint))
+                throw new ArgumentException("Invalid MCP request reservation.");
+            var unavailable=new McpSubmissionObservation("unavailable",null);
+            var notObserved=new McpSubmissionObservation("not_observed",null);
+            ArgumentException conflict=null;
+            McpSubmission reservation=null;
+            bool claimed=false;
+            try{
+                string data=Path.GetDirectoryName(bridge),installation=Path.GetDirectoryName(data);
+                if(!PlainDirectory(installation,false))return unavailable;
+                string ledger=Path.Combine(data,"private","mcp-submissions");
+                if(!PlainDirectory(ledger,false)){
+                    // A missing ledger is not evidence that resubmission is safe.
+                    return PlainDirectory(installation,false) && !PlainDirectory(ledger,false)?notObserved:unavailable;
+                }
+                string claim=Path.Combine(ledger,requestId+".claim"),stage=Path.Combine(ledger,requestId+".stage");
+                claimed=PlainFileIfPresent(claim);
+                bool staged=PlainFileIfPresent(stage);
+                if(claimed && staged)return unavailable;
+                if(!claimed && !staged){
+                    // A stage-to-claim move can cross the first pair of checks.
+                    return PlainDirectory(ledger,false) && !PlainFileIfPresent(claim) &&
+                        !PlainFileIfPresent(stage)?notObserved:unavailable;
+                }
+                string selected=claimed?claim:stage,opposite=claimed?stage:claim;
+                var directory=new DirectoryInfo(ledger);
+                var file=new FileInfo(selected);
+                const FileAttributes unsupported=FileAttributes.Directory|FileAttributes.ReparsePoint|FileAttributes.Device|FileAttributes.Offline;
+                if(!directory.Exists || !file.Exists || (file.Attributes&unsupported)!=0)return unavailable;
+                long length=file.Length;
+                if(length<1 || length>256)return unavailable;
+                DateTime created=file.CreationTimeUtc,modified=file.LastWriteTimeUtc,
+                    directoryCreated=directory.CreationTimeUtc;
+                // Do not block the writer's stage-to-claim rename by denying
+                // delete sharing. A still-open writer denies this read; fail
+                // closed rather than waiting or interfering with publication.
+                string text=ReadUtf8Shared(selected,256,FileShare.Read|FileShare.Delete,unsupported);
+                try{reservation=ParseMcpSubmission(text,requestId,fingerprint);}
+                catch(ArgumentException error){conflict=error;}
+                // Recheck the selected name and its peer after the bounded
+                // read. This is not a lock, publication proof or atomic absence.
+                if(!PlainDirectory(ledger,false) || !PlainFileIfPresent(selected) || PlainFileIfPresent(opposite))
+                    return unavailable;
+                directory.Refresh();file.Refresh();
+                if(!directory.Exists || directory.CreationTimeUtc!=directoryCreated || !file.Exists ||
+                    file.Length!=length || file.CreationTimeUtc!=created || file.LastWriteTimeUtc!=modified ||
+                    (file.Attributes&unsupported)!=0)
+                    return unavailable;
+            }catch(IOException){return unavailable;}
+             catch(UnauthorizedAccessException){return unavailable;}
+             catch(System.Security.SecurityException){return unavailable;}
+             catch(NotSupportedException){return unavailable;}
+             catch(ArgumentException){return unavailable;}
+            // Preserve the existing generic conflict only for an observed
+            // stable record. Never disclose its task ID on a conflict.
+            if(conflict!=null)throw conflict;
+            return reservation==null?unavailable:new McpSubmissionObservation(claimed?"claimed":"staged",reservation.TaskId);
         }
         void RequireUnusedMcpTaskId(string id)
         {
@@ -380,8 +452,12 @@ namespace ReflexCore.Bridge
         }
         static string ReadUtf8(string path,int limit)
         {
-            if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("Linked request");
-            using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            return ReadUtf8Shared(path,limit,FileShare.Read,FileAttributes.ReparsePoint);
+        }
+        static string ReadUtf8Shared(string path,int limit,FileShare share,FileAttributes unsupported)
+        {
+            if((File.GetAttributes(path)&unsupported)!=0)throw new IOException("Linked request");
+            using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,share))
             using(var reader=new BinaryReader(file)){
                 var bytes=reader.ReadBytes(limit+1);
                 if(bytes.Length>limit)throw new IOException("Oversized request");
@@ -650,6 +726,13 @@ namespace ReflexCore.Bridge
             });
         }
 
+        // Observe an accepted stop before the supervisor moves the job. A
+        // pending REVIEW with a cancel marker is no longer awaiting approval.
+        string ObservedState(string state,string path)
+        {
+            return (state=="pending" || state=="running") && Requested(path,"cancel")?"stopping":state;
+        }
+
         QueueEntry ExactTaskLocked(string id)
         {
             QueueEntry found=null;
@@ -667,10 +750,11 @@ namespace ReflexCore.Bridge
                     string kind=KindOfScript(lines[1]);
                     var receipt=lines.Length==3?ParseRetainedReceipt(lines[2],id,kind,state):null;
                     if(lines.Length==3 && receipt==null)return null;
+                    string label=ObservedState(state,path);
                     found=new QueueEntry{
                         Id=id,Task=kind,SubmissionMode=lines[0],
-                        State=state=="running" && Requested(path,"cancel")?"stopping":state,
-                        ApprovalRecorded=state=="pending" && ApprovalRecorded(path,kind),Receipt=receipt,
+                        State=label,
+                        ApprovalRecorded=label=="pending" && ApprovalRecorded(path,kind),Receipt=receipt,
                         Verification=receipt==null?"not_confirmed":receipt.verification,Reason=receipt==null?"":receipt.reason
                     };
                 }
@@ -1380,7 +1464,7 @@ namespace ReflexCore.Bridge
                         RetainedForSnapshot(file,id,label,safe,out kind,out mode,out receipt);
                         if(ambiguous.Contains(id) || activeIds.Contains(id))receipt=null;
                     }else kind=ReadKind(path,out mode);
-                    if(label=="running" && Requested(path,"cancel"))label="stopping";
+                    label=ObservedState(label,path);
                     string progress=null;
                     if(!ended && kind=="composition" && state=="running")try{
                         var status=new FileInfo(Path.ChangeExtension(path,"progress"));
@@ -1389,8 +1473,12 @@ namespace ReflexCore.Bridge
                             if(fields.Length==3 && Regex.IsMatch(fields[1],@"\A[1-6]\z") && new[]{"editor.create_document","artifact.verify_saved_text","artifact.derive_text","artifact.verify_derived"}.Contains(fields[2]))progress="Step "+fields[1]+" · "+fields[2];
                         }
                     }catch(IOException){}
+                    bool approved=label=="pending" && ApprovalRecorded(path,kind);
+                    // Snapshot is advisory and not decision-locked. Suppress a
+                    // pending approval when Stop arrived during the digest read.
+                    if(label=="pending")label=ObservedState(label,path);
                     result.Add(new QueueEntry{Id=id,Task=kind,State=label,Progress=progress,SubmissionMode=mode,
-                        ApprovalRecorded=label=="pending" && ApprovalRecorded(path,kind),Verification=receipt==null?"not_confirmed":receipt.verification,
+                        ApprovalRecorded=label=="pending" && approved,Verification=receipt==null?"not_confirmed":receipt.verification,
                         Reason=receipt==null?"":receipt.reason,Receipt=receipt});
                     if(++shown==100)break;
                 }

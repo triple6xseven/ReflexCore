@@ -353,6 +353,21 @@ static class McpSubmissionFixture
         Directory.CreateDirectory(privateDir);
         File.WriteAllText(Path.Combine(privateDir,"fixture.release.json"),"{}");
     }
+    static void CheckSubmissionCatalog(object[] catalog)
+    {
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var tool in catalog.Cast<Dictionary<string,object>>()){
+            var schema=(Dictionary<string,object>)tool["inputSchema"];
+            var props=(Dictionary<string,object>)schema["properties"];
+            string name=(string)tool["name"];
+            bool submit=name=="submit_handoff_check" || name=="submit_saved_handoff" || name=="submit_composition";
+            bool lookup=name=="get_submission_status";
+            Equal(submit || lookup,props.ContainsKey("submission_id"),"wrong submission_id exposure: "+name);
+            Equal(lookup,((object[])schema["required"]).Contains((object)"submission_id"),"wrong submission_id requirement: "+name);
+            if(submit || lookup)Check(seen.Add(name),"duplicate submission tool: "+name);
+        }
+        Equal(4,seen.Count,"missing submission or lookup tool");
+    }
     static void NativeMcp()
     {
         string p=NewRoot("native-mcp");SetupMcp(p);
@@ -363,14 +378,7 @@ static class McpSubmissionFixture
         string h,s,c;
         using(var client=new Client(p)){
             var catalog=(object[])client.Method("tools/list",new Dictionary<string,object>(),false)["tools"];
-            foreach(var tool in catalog.Cast<Dictionary<string,object>>()){
-                var schema=(Dictionary<string,object>)tool["inputSchema"];
-                var props=(Dictionary<string,object>)schema["properties"];
-                string name=(string)tool["name"];
-                bool typed=name=="submit_handoff_check" || name=="submit_saved_handoff" || name=="submit_composition";
-                Equal(typed,props.ContainsKey("submission_id"),"optional field advertised for wrong method");
-                if(typed)Check(!((object[])schema["required"]).Contains((object)"submission_id"),"legacy optional field became required");
-            }
+            CheckSubmissionCatalog(catalog);
             h=TaskId(client.Tool("submit_handoff_check",handoff));
             s=TaskId(client.Tool("submit_saved_handoff",saved));
             c=TaskId(client.Tool("submit_composition",composition));

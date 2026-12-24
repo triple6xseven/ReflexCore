@@ -23,6 +23,27 @@ static class PracticeBridgeFixture
     static Task probeListener;
     static bool dropProbeReply;
     static int dispatched;
+    static int clicks;
+    static object session;
+    static Guid command;
+
+    static void Press(string button, Guid ticket)
+    {
+        clicks++;
+        command = ticket;
+        if (button == "scan_only") return;
+        var ui = Dispatcher.CurrentDispatcher;
+        var current = session;
+        Task.Delay(150).ContinueWith(t => ui.Invoke(new Action(() => Call(current, "Finish", ticket,
+            button == "b1" ? "invoked" : "done", button == "b1" ? "effect_unknown" : "home_restored"))));
+    }
+
+    static object NewControl(bool desktop)
+    {
+        return Resolve("StudioControl").GetConstructors(Methods)[0].Invoke(new object[] {
+            desktop ? "desktop" : "game", desktop ? new[]{"b1=VGVzdCBhZ2Fpbg=="} : new[]{"reload_game", "scan_only"},
+            new Action<string, Guid>(Press), new Action(() => Call(session, "Finish", command, "stopped", "check_target")) });
+    }
     static bool ready = true;
     static Type Resolve(string name) { return studio.GetType("ReflexCore.Studio." + name, true); }
     static object Call(object target, string method, params object[] args)
@@ -97,6 +118,9 @@ static class PracticeBridgeFixture
 
     static string Control(string name)
     {
+        if (name == "clicks") return clicks.ToString();
+        if (name == "desktop") { Call(session, "Close"); session = NewControl(true); return "ok"; }
+        if (name == "revoke") { Call(session, "Close"); return "ok"; }
         if (name == "probe-arm" || name == "probe-arm-failure" || name == "probe-arm-drop")
         {
             ArmProbe(name == "probe-arm-failure", name == "probe-arm-drop");
@@ -167,6 +191,11 @@ static class PracticeBridgeFixture
             var task = (Task)serve.Invoke(null, new object[] { generation, new Func<bool>(() => true),
                 new Func<string, string>(Handle), lifetime.Token });
             if (task.IsFaulted) throw task.Exception;
+            session = NewControl(false);
+            var shareListener = Resolve("StudioWindow").GetMethod("ServeControl", BindingFlags.Static | BindingFlags.NonPublic);
+            var active = (Task)shareListener.Invoke(null, new object[] { generation, new Func<bool>(() => true),
+                new Func<string, string>(line => (string)Call(session, "Receive", line)), lifetime.Token });
+            if (active.IsFaulted) throw active.Exception;
             ensureProbeListener = () =>
             {
                 var expected = probe;
