@@ -9,6 +9,10 @@ namespace ReflexCore.Studio;
 // from this channel. A sent command does not advance the observed count.
 internal sealed class VillageContract
 {
+    internal static bool ValidScore(int stars, int damage) =>
+        stars is >= 0 and <= 3 && damage is >= 0 and <= 100 && (stars == 3) == (damage == 100) &&
+        (damage < 50 || stars > 0) && (stars < 2 || damage >= 50) && (stars == 0 || damage > 0);
+
     int navigation, stock, spent, reserve, groups, rows, selected, damage = -1, support;
     int[][] diagram;
     int[] header;
@@ -660,9 +664,7 @@ internal sealed class VillageContract
             case "meter" when ready && Args(100) && v[0] > damage:
                 damage = v[0];
                 return Event($"Observed in battle  ·  {damage}% damage");
-            case "villageScore" when watching && Args(3, 100) && v[1] >= damage &&
-                (v[0] == 3) == (v[1] == 100) && (v[1] < 50 || v[0] > 0) &&
-                (v[0] < 2 || v[1] >= 50) && (v[0] == 0 || v[1] > 0):
+            case "villageScore" when watching && Args(3, 100) && v[1] >= damage && ValidScore(v[0], v[1]):
                 final = true;
                 return Event($"Final screen  ·  {v[1]}%  ·  {v[0]}/3 stars");
             case "done" when watching && Args():

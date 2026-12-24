@@ -1,5 +1,6 @@
 using ReflexCore.Vision;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading;
@@ -18,6 +19,60 @@ public sealed partial class StudioWindow
 {
     sealed partial class GameXView
     {
+        readonly Sw saveResults = new(false)
+        {
+            Content = "Save new Experimental results on this PC",
+            HorizontalAlignment = HorizontalAlignment.Left,
+            ToolTip = "Off at startup. Up to 24 local attempts. Turning this off keeps previously saved results."
+        };
+        readonly TextBlock experimentalHistory = Detail("", 12);
+        readonly List<AssaultResult> recentResults = new();
+        string saveWarning = "";
+
+        void AddExperimentalHistory(StackPanel panel)
+        {
+            AutomationProperties.SetAutomationId(saveResults, "Save Experimental results");
+            AutomationProperties.SetName(experimentalHistory, "Recent Experimental results");
+            saveResults.Changed += _ => RefreshExperimentalHistory();
+            analysis.Expanded += (_, _) => RefreshExperimentalHistory();
+            Space(panel, saveResults, 10);
+            Space(panel, experimentalHistory, 6);
+        }
+
+        void RefreshExperimentalHistory()
+        {
+            string text;
+            try { text = AssaultResult.Summary(recentResults, AssaultResult.Read(AssaultResult.Location)); }
+            catch (Exception ex) when (BrowserCheckError(ex))
+            {
+                text = "Saved history unavailable. Existing records were kept.\n" +
+                    AssaultResult.Summary(recentResults, Array.Empty<AssaultResult>());
+            }
+            experimentalHistory.Text = saveWarning + (saveResults.On ?
+                "Saving up to 24 attempts locally. No screenshots. Learning stays in this session." :
+                "Saving is off. This session and previously saved results are shown.") +
+                (text.Length == 0 ? "" : "\n" + text);
+        }
+
+        void RememberExperimental(AssaultResult result, int issue, int[] score)
+        {
+            result.Finish(issue, score);
+            recentResults.Insert(0, result);
+            if (recentResults.Count > AssaultResult.Limit) recentResults.RemoveAt(AssaultResult.Limit);
+            saveWarning = "";
+            if (saveResults.On)
+            {
+                try { result.Save(AssaultResult.Location); }
+                catch (Exception ex) when (BrowserCheckError(ex))
+                {
+                    saveWarning = "Latest result kept in memory only. Existing records were kept.\n";
+                    saveResults.Put(false);
+                    Note("Could not save this Experimental result. Saving turned off.");
+                }
+            }
+            if (analysis.IsExpanded) RefreshExperimentalHistory();
+        }
+
         void OpenReview(bool adjust)
         {
             if (owner.Armed || activeRun != null || scanning || studio.active != GameXPage) return;

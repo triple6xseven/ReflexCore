@@ -725,6 +725,40 @@ $attemptPath=[IO.Path]::Combine($root,'practice-attempts.v1')
 $policyPath=[IO.Path]::Combine($root,'policy.v1')
 [void][IO.Directory]::CreateDirectory($root)
 try{
+    # A failed run must not erase the previous final or earn its provisional reading.
+    $axType=$asm.GetType('ReflexCore.Studio.AssaultResult',$true)
+    $axPath=[IO.Path]::Combine($root,'experimental-results.v1')
+    try {
+        $axRead=$axType.GetMethod('Read',$static)
+        $axSave=$axType.GetMethod('Save',$instance)
+        $axFinish=$axType.GetMethod('Finish',$instance)
+        $axObserve=$axType.GetMethod('Observe',$instance)
+        $axRoute=[Enum]::Parse($action,'Goblins')
+        $axCtor=$axType.GetConstructors($instance)[0]
+        $axEvent=[Activator]::CreateInstance($event,$true)
+        $event.GetField('Kind',$instance).SetValue($axEvent,'order')
+        $event.GetField('Numbers',$instance).SetValue($axEvent,[int[]]@(16,4,0))
+        $firstId=[Guid]::NewGuid()
+        foreach($i in 0..24){
+            $axId=if($i -eq 0){$firstId}else{[Guid]::NewGuid()}
+            $ax=$axCtor.Invoke(@($axId,[DateTime]::UtcNow,('A'*24),'abc1234',$axRoute,0,1))
+            $axObserve.Invoke($ax,@($axEvent))
+            $exitCode=if($i -eq 24){5}else{0}
+            $axFinish.Invoke($ax,@($exitCode,[int[]]@(3,100)))
+            $axSave.Invoke($ax,@($axPath))
+        }
+        $outcomes=$axRead.Invoke($null,@($axPath))
+        $axSummary=$axType.GetMethod('Summary',$static).Invoke($null,@($outcomes,$outcomes))
+        if($outcomes.Count -ne 24 -or [IO.File]::ReadAllText($axPath).Contains($firstId.ToString('N')) -or
+           $axSummary -notmatch '23 final screens in 24 attempts' -or
+           $axSummary -notmatch '(?s)GX-05 . No final.*Abilities 4 sent, 0 observed.*100% . 3/3 stars'){
+            throw 'Unexpected Experimental history, command count or score after a later stop'
+        }
+        Assert-Rejection {$axSave.Invoke($ax,@($axPath))}
+        [IO.File]::WriteAllText($axPath,'interrupted')
+        Assert-Rejection {$axSave.Invoke($ax,@($axPath))}
+        if([IO.File]::ReadAllText($axPath) -cne 'interrupted'){throw 'Damaged Experimental history was overwritten'}
+    } finally { if([IO.File]::Exists($axPath)){[IO.File]::Delete($axPath)} }
     $vm=$asm.GetType('ReflexCore.Studio.VillageRecord',$true)
     $vr=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $vc=New-Request Random

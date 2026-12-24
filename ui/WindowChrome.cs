@@ -112,16 +112,22 @@ public sealed partial class StudioWindow
         if (string.IsNullOrEmpty(product) || !Regex.IsMatch(product, @"\A[0-9][0-9A-Za-z.+-]{0,47}\z"))
             product = "Development build";
         string version = Regex.Replace(product, @"-beta\.([0-9]+)\z", " Beta $1");
+        var revision = ReadStudioRevision();
+        return revision == null ? version : version + " · " + revision;
+    }
+
+    static string ReadStudioRevision()
+    {
         var root=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","..","..",".."));
         try
         {
             var revision=ReadCaptionStamp(Path.Combine(root,"SOURCE-REVISION.txt"));
             if(Regex.IsMatch(revision,@"\A[0-9a-f]{40}\z"))
-                return version+" · "+revision.Substring(0,7);
+                return revision.Substring(0,7);
         }
         catch(IOException) { }
         catch(UnauthorizedAccessException) { }
-        return version;
+        return null;
     }
 
     static string ReadCaptionStamp(string path)
