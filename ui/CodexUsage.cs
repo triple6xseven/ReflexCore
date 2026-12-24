@@ -62,30 +62,66 @@ internal static class CodexUsage
 
     internal static byte[] Pair(byte[] corner, bool highContrast, bool footerOnly)
     {
-        bool dark = Dark(corner);
-        static int Contrast(int x, int floor) => Math.Max(0, Math.Min(255, (x - floor) * 2));
+        // Gray(..., true) is the existing un-inverted luminance.
+        // XOR with 255 is exactly the original light-background complement.
+        int invert = Dark(corner) ? 0 : 255;
         var pair = new byte[TileWidth * TileHeight * 2 * 4];
+        FillPair(corner, pair, invert, highContrast, footerOnly);
+        return pair;
+    }
+
+    // Only called with the fresh zero-initialized Pair buffer.
+    static void FillPair(byte[] corner, byte[] pair, int invert, bool highContrast, bool footerOnly)
+    {
+        static int Contrast(int x, int floor) => Math.Max(0, Math.Min(255, (x - floor) * 2));
+        static void SetGray(byte[] target, int t, int value)
+        {
+            target[t] = target[t + 1] = target[t + 2] = (byte)value;
+            target[t + 3] = 255;
+        }
+
+        int half = pair.Length / 2;
         foreach (var r in Regions)
         {
             bool footer = r.Target == Footer;
             if ((footerOnly && !footer) || (highContrast && r.Target == Alert)) continue;
             for (int j = 0; j < r.Height; j++)
-            for (int i = 0; i < r.Width; i++)
             {
-                int s = ((Height - r.Bottom + j) * Width + r.Left + i) * 4;
-                int t = ((r.Target + j) * TileWidth + 10 + i) * 4;
-                int x = Gray(corner, s, dark);
-                int upper = !highContrast ? x : footer ? 0 : Contrast(x, 60);
-                pair[t] = pair[t + 1] = pair[t + 2] = (byte)upper;
-                pair[t + 3] = 255;
-                if (!highContrast && !footer) continue;
-                t += pair.Length / 2;
-                int lower = !highContrast ? Contrast(x, 18) : footer ? 0 : Contrast(x, 64);
-                pair[t] = pair[t + 1] = pair[t + 2] = (byte)lower;
-                pair[t + 3] = 255;
+                int s = ((Height - r.Bottom + j) * Width + r.Left) * 4;
+                int t = ((r.Target + j) * TileWidth + 10) * 4;
+                int end = t + r.Width * 4;
+                if (highContrast && footer)
+                {
+                    // The contrast footer is deliberately black in both
+                    // views. The zero-initialized buffer needs only alpha.
+                    for (; t < end; t += 4)
+                        pair[t + 3] = pair[t + half + 3] = 255;
+                }
+                else if (highContrast)
+                {
+                    for (; t < end; t += 4, s += 4)
+                    {
+                        int x = Gray(corner, s, true) ^ invert;
+                        SetGray(pair, t, Contrast(x, 60));
+                        SetGray(pair, t + half, Contrast(x, 64));
+                    }
+                }
+                else if (footer)
+                {
+                    for (; t < end; t += 4, s += 4)
+                    {
+                        int x = Gray(corner, s, true) ^ invert;
+                        SetGray(pair, t, x);
+                        SetGray(pair, t + half, Contrast(x, 18));
+                    }
+                }
+                else
+                {
+                    for (; t < end; t += 4, s += 4)
+                        SetGray(pair, t, Gray(corner, s, true) ^ invert);
+                }
             }
         }
-        return pair;
     }
 
     static int Middle(Word w) => (w.top + w.bottom) / 2;
