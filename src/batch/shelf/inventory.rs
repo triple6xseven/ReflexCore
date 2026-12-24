@@ -368,18 +368,29 @@ impl View {
     }
 }
 
+fn same_reference(left: &Receipt, right: &Receipt) -> bool {
+    left.stamp.file == right.stamp.file
+        || left.output.to_string_lossy().to_uppercase()
+            == right.output.to_string_lossy().to_uppercase()
+}
+
 impl Collection {
-    fn insert(&mut self, mut receipt: Receipt) -> Checked<()> {
+    fn check_insert(&self, receipt: &Receipt) -> Checked<()> {
         if self.items.len() >= ITEMS {
             return Err(LIMIT);
         }
-        if self.items.iter().any(|i| {
-            i.receipt.stamp.file == receipt.stamp.file
-                || i.receipt.output.to_string_lossy().to_uppercase()
-                    == receipt.output.to_string_lossy().to_uppercase()
-        }) {
+        if self
+            .items
+            .iter()
+            .any(|i| same_reference(&i.receipt, receipt))
+        {
             return Err(INVALID);
         }
+        Ok(())
+    }
+
+    fn insert(&mut self, mut receipt: Receipt) -> Checked<()> {
+        self.check_insert(&receipt)?;
         receipt.expires = receipt.expires.min(self.expires);
         self.items.push(Item {
             id: random_id()?,
@@ -542,61 +553,39 @@ fn observe(source: Source<'_>) -> Checked<(Receipt, Pin)> {
     Ok((receipt, (folder, file)))
 }
 
-fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
-    let (owner, revision) = command.scope()?;
-    let (mut journal, mut data) = store::Journal::open(home)?;
-    let time = now().ok_or(UNAVAILABLE)?;
-    let mut dirty = data.prune(time);
-    let mut view = data.read(owner)?;
-    if revision.is_some_and(|r| r != view.revision) {
-        return Err("conflict");
-    }
-    let expired = view.prune(time);
-    // Let list expose the new revision first. Never return a successful
-    // check against a different snapshot than the one the caller chose.
-    if expired && revision.is_some() {
-        return Err("conflict");
-    }
-    let mut pins = Vec::new();
-    let mutation = !matches!(command, Command::List { .. } | Command::Check { .. });
-    match &command {
-        Command::Thumbnail(key) => {
-            let receipt = key.admit(&mut view, time).map_err(|_| UNAVAILABLE)?.clone();
-            // Release the journal before opening the source or decoding.
-            drop(journal);
-            return thumbnail::render(Selected {
-                key: key.clone(),
-                receipt,
-            });
+// Opening and hashing sources may involve up to sixteen 64 MiB inputs.
+// Do not hold the global inventory lock during multi-file Add/Import and
+// Check/Share. The snapshot is used solely to prepare evidence; a second
+// read of the owner's revision and lease authorizes the actual commit.
+type Observations = Vec<(Receipt, Pin)>;
+
+fn prepare(command: &Command, view: &mut View, time: u64) -> Checked<Observations> {
+    let mut observations = Vec::new();
+    let mut add = |collection: &Collection, observed: (Receipt, Pin)| -> Checked<()> {
+        collection.check_insert(&observed.0)?;
+        if observations
+            .iter()
+            .any(|(r, _)| same_reference(r, &observed.0))
+        {
+            return Err(INVALID);
         }
-        Command::List { .. } => (),
-        Command::Create { name, .. } => {
-            view.create(name, time)?;
+        observations.push(observed);
+        Ok(())
+    };
+    let capacity = |collection: &Collection, count: usize| {
+        if collection.items.len().saturating_add(count) > ITEMS {
+            Err(LIMIT)
+        } else {
+            Ok(())
         }
+    };
+    match command {
         Command::Add { id, paths, .. } => {
             let c = view.collection(id)?;
+            capacity(c, paths.len())?;
             for input in paths {
-                let (r, pin) = observe(Source::Dropped(Path::new(input)))?;
-                pins.push(pin);
-                c.insert(r)?;
+                add(c, observe(Source::Dropped(Path::new(input)))?)?;
             }
-        }
-        Command::Media { id, job, .. } => {
-            let c = view.collection(id)?;
-            let publication = job.retained(home).map_err(|_| UNAVAILABLE)?;
-            let (r, pin) = observe(Source::Download(&publication))?;
-            pins.push(pin);
-            c.insert(r)?;
-        }
-        Command::Indexed { id, selection, .. } => {
-            let c = view.collection(id)?;
-            let selected = selection.pin().map_err(|_| UNAVAILABLE)?;
-            let (r, pin) = observe(Source::Indexed(&selected))?;
-            // A watcher can publish a new generation during the digest.
-            // Require a second current lookup while the source stays pinned.
-            let _current = selection.pin().map_err(|_| UNAVAILABLE)?;
-            pins.push(pin);
-            c.insert(r)?;
         }
         Command::Import {
             id,
@@ -605,6 +594,7 @@ fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
             ..
         } => {
             let c = view.collection(id)?;
+            capacity(c, references.len())?;
             for reference in references {
                 let r = Receipt::open(
                     Inspect {
@@ -615,13 +605,152 @@ fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
                 )
                 .ok_or(UNAVAILABLE)?;
                 file_name(&r.output)?;
-                pins.push(r.verify().ok_or(UNAVAILABLE)?);
-                c.insert(r)?;
+                let pin = r.verify().ok_or(UNAVAILABLE)?;
+                add(c, (r, pin))?;
             }
         }
         Command::Check { id, item, .. } | Command::Share { id, item, .. } => {
             let r = view.collection(id)?.find(item)?;
-            pins.push(r.verify().ok_or(UNAVAILABLE)?);
+            observations.push((r.clone(), r.verify().ok_or(UNAVAILABLE)?));
+        }
+        _ => return Err(INVALID),
+    }
+    Ok(observations)
+}
+
+fn load(
+    data: &mut store::Inventory,
+    owner: &str,
+    revision: Option<u64>,
+    time: u64,
+) -> Checked<(View, bool, bool)> {
+    let dirty = data.prune(time);
+    let mut view = data.read(owner)?;
+    if revision.is_some_and(|r| r != view.revision) {
+        return Err("conflict");
+    }
+    let expired = view.prune(time);
+    // Let list expose the new revision first. Never return a successful
+    // check against a different snapshot than the one the caller chose.
+    if expired && revision.is_some() {
+        return Err("conflict");
+    }
+    Ok((view, dirty, expired))
+}
+
+fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
+    process_with_checkpoint(command, home, || {})
+}
+
+// The fixture callback runs with evidence pinned but before reacquiring the
+// lock. Native calls pass a no-op; there is no wire-level test switch.
+fn process_with_checkpoint(
+    command: Command,
+    home: &Path,
+    checkpoint: impl FnOnce(),
+) -> Checked<Vec<u8>> {
+    let (owner, revision) = command.scope()?;
+    let requires_bytes = matches!(
+        command,
+        Command::Add { .. }
+            | Command::Media { .. }
+            | Command::Indexed { .. }
+            | Command::Import { .. }
+            | Command::Check { .. }
+            | Command::Share { .. }
+    );
+    let _observation = if requires_bytes {
+        Some(store::observation_lease(home)?)
+    } else {
+        None
+    };
+    let (mut journal, mut data) = store::Journal::open(home)?;
+    let mut time = now().ok_or(UNAVAILABLE)?;
+    let (mut view, mut dirty, mut expired) = load(&mut data, owner, revision, time)?;
+    // Media and FIDX selections depend on separate revocable metadata.
+    // Keep their original locked path until separately qualifying the
+    // producer lease across an unlocked interval. The largest multi-file
+    // Add/Import and single-item Check/Share releases the inventory lease.
+    let prepare_outside = matches!(
+        command,
+        Command::Add { .. }
+            | Command::Import { .. }
+            | Command::Check { .. }
+            | Command::Share { .. }
+    );
+    let evidence = if prepare_outside {
+        drop(journal);
+        drop(data);
+        let prepared = prepare(&command, &mut view, time)?;
+        checkpoint();
+        drop(view);
+        (journal, data) = store::Journal::open(home)?;
+        time = now().ok_or(UNAVAILABLE)?;
+        // Another owner may have mutated the global generation. Commit only
+        // into the refreshed envelope; a same-owner edit invalidates this call.
+        (view, dirty, expired) = load(&mut data, owner, revision, time)?;
+        for (r, (_folder, file)) in &prepared {
+            if !(r.observed..r.expires).contains(&time)
+                || Stamp::capture(file).as_ref() != Some(&r.stamp)
+            {
+                return Err(UNAVAILABLE);
+            }
+        }
+        prepared
+    } else {
+        Vec::new()
+    };
+
+    let mutation = !matches!(command, Command::List { .. } | Command::Check { .. });
+    let mut locked_pins = Vec::new();
+    match &command {
+        Command::Thumbnail(key) => {
+            let receipt = key.admit(&mut view, time).map_err(|_| UNAVAILABLE)?.clone();
+            drop(journal);
+            return thumbnail::render(Selected {
+                key: key.clone(),
+                receipt,
+            });
+        }
+        Command::List { .. } => (),
+        Command::Create { name, .. } => {
+            view.create(name, time)?;
+        }
+        Command::Media { id, job, .. } => {
+            let collection = view.collection(id)?;
+            let publication = job.retained(home).map_err(|_| UNAVAILABLE)?;
+            let (receipt, pin) = observe(Source::Download(&publication))?;
+            if job.retained(home).map_err(|_| UNAVAILABLE)? != publication {
+                return Err(UNAVAILABLE);
+            }
+            collection.insert(receipt)?;
+            locked_pins.push(pin);
+        }
+        Command::Indexed { id, selection, .. } => {
+            let collection = view.collection(id)?;
+            let selected = selection.pin().map_err(|_| UNAVAILABLE)?;
+            let (receipt, pin) = observe(Source::Indexed(&selected))?;
+            let current = selection.pin().map_err(|_| UNAVAILABLE)?;
+            if !current
+                .matches_shelf_handles(pin.0.index_handle().map_err(|_| UNAVAILABLE)?, &pin.1)
+                .map_err(|_| UNAVAILABLE)?
+            {
+                return Err(UNAVAILABLE);
+            }
+            collection.insert(receipt)?;
+            locked_pins.push(pin);
+        }
+        Command::Add { id, .. } | Command::Import { id, .. } => {
+            let collection = view.collection(id)?;
+            for (r, _pin) in &evidence {
+                collection.insert(r.clone())?;
+            }
+        }
+        Command::Check { id, item, .. } | Command::Share { id, item, .. } => {
+            let r = view.collection(id)?.find(item)?;
+            if evidence.first().map(|(receipt, _)| receipt) != Some(r) {
+                return Err("conflict");
+            }
             if let Command::Share { target, name, .. } = &command {
                 let mut recipient = data.read(target)?;
                 recipient.prune(time);
@@ -647,6 +776,8 @@ fn process(command: Command, home: &Path) -> Checked<Vec<u8>> {
     }
     let reply = view.reply()?;
     let deadline = view.deadline();
+    // Evidence pins remain alive through this commit, preventing ordinary
+    // replacement, writes or ancestor renames after the independent check.
     if dirty {
         journal.commit(&mut data, time, deadline)?;
     } else if now().ok_or(UNAVAILABLE)? >= deadline {

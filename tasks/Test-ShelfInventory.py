@@ -41,7 +41,7 @@ def register_outputs(workspace):
                 require(workspace.files[path] == fixture.identity(path, False), "Batch file changed identity")
                 continue
             known = (path.parent == shelf and re.fullmatch(
-                r"inventory\.lock|inventory-[01]\.bin|\.pending-[012]\.bin", path.name))
+                r"inventory(?:-observe)?\.lock|inventory-[01]\.bin|\.pending-[012]\.bin", path.name))
             if path.parent == workspace.outside:
                 known = path.name in (PNG_NAME, BOUND_NAME) or re.fullmatch(r"\.reflex-batch-[0-9a-f]{56}\.partial", path.name)
             require(known and stat.S_ISREG(st.st_mode) and st.st_nlink == 1, "Unrecognized runtime output")
