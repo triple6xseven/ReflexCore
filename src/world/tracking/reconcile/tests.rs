@@ -363,3 +363,38 @@ fn benchmark_reconciliation() {
         })
     );
 }
+
+#[test]
+fn known_values_require_presence_of_their_actual_sources() {
+    let t = Instant::now();
+    for contradictory in [
+        Facts {
+            output_element: Fact::Unavailable {
+                reason: Reason::ElementMissing,
+            },
+            ..facts(EXPECTED_UI, DISK_MATCH)
+        },
+        Facts {
+            owned_artifact: Fact::Unavailable {
+                reason: Reason::ArtifactMissing,
+            },
+            ..facts(EXPECTED_UI, DISK_MATCH)
+        },
+        Facts {
+            output_element: Fact::Ambiguous {
+                reason: Reason::MultipleElements,
+            },
+            ..facts(EXPECTED_UI, DISK_MATCH)
+        },
+    ] {
+        let mut index = Index::new(Freshness::default(), t).unwrap();
+        let slot = open(&mut index, None, t);
+        index
+            .ingest(frame(&index, slot, 1, 1, t, contradictory), t)
+            .unwrap();
+        assert_eq!(
+            decision(&mut index, slot, t),
+            Decision::insufficient(Explanation::EvidenceBindingMismatch)
+        );
+    }
+}

@@ -100,7 +100,14 @@ impl Evidence<'_> {
             return Decision::insufficient(IncompatibleVerifier);
         }
         let disk = reads.disk;
-        if disk.capture != frame.capture
+        // A value cannot be known independently of its source's observed
+        // presence. Check the original capture, not a TTL projection that
+        // could hide a contradictory producer before future adapters reuse it.
+        if (matches!(frame.facts.output_value, Fact::Known { .. })
+            && !matches!(frame.facts.output_element, Fact::Known { .. }))
+            || (matches!(frame.facts.independent_disk, Fact::Known { .. })
+                && !matches!(frame.facts.owned_artifact, Fact::Known { .. }))
+            || disk.capture != frame.capture
             || disk.finding != frame.facts.independent_disk
             || reads.ui.is_some_and(|ui| {
                 ui.capture != frame.capture || ui.finding != frame.facts.output_value

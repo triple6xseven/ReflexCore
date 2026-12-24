@@ -310,10 +310,9 @@ impl Stream {
             || frame.sequence != next
             || frame.capture_start < self.epoch
             || frame.capture_start > now
-            || self
-                .last
-                .as_ref()
-                .is_some_and(|prior| frame.capture_start <= prior.capture_start)
+            || self.last.as_ref().is_some_and(|prior| {
+                frame.capture_start <= prior.capture_start || frame.capture <= prior.capture
+            })
             || now.duration_since(frame.capture_start) > Duration::from_secs(5)
         {
             return Err("World observation is foreign, stale or out of order".into());
@@ -354,7 +353,9 @@ impl Stream {
                 Some(DISK_VERIFIER.id),
             )
         };
-        let age = now.saturating_duration_since(frame.capture_start);
+        let age = now
+            .checked_duration_since(frame.capture_start)
+            .ok_or("World assessment time precedes observation")?;
         Ok(serde_json::json!({
             "schema": SCHEMA,
             "observation_id": format!("{}:{}", self.id, frame.sequence),
@@ -618,6 +619,10 @@ impl OwnedFixture {
         let witness_checks_passed = ui_read.is_some()
             && matches!(window, Fact::Known { .. })
             && matches!(after_disk, Fact::Known { .. });
+        // The last independent ownership check can fail while reading the
+        // artifact. Do not publish the earlier UI classification as a fresh
+        // fact for a generation that is no longer witnessed.
+        let ui = finalize_ui(after_disk, ui);
         Ok(Frame {
             source: compatibility(),
             capture,
@@ -732,6 +737,17 @@ fn blocked_ui(window: Fact<Presence>) -> (Fact<Presence>, Fact<ValueFinding>) {
         }
         Fact::Unknown { reason } => unknown_ui(reason),
         _ => unknown_ui(Reason::ProviderFailure),
+    }
+}
+
+fn finalize_ui(
+    final_window: Fact<Presence>,
+    observed: (Fact<Presence>, Fact<ValueFinding>),
+) -> (Fact<Presence>, Fact<ValueFinding>) {
+    if matches!(final_window, Fact::Known { .. }) {
+        observed
+    } else {
+        blocked_ui(final_window)
     }
 }
 

@@ -341,3 +341,30 @@ The [World State qualification guide](WORLD-STATE-QUALIFICATION.md) documents
 the live Windows preview, separate exact queue approval, owned composition,
 recovery and independent byte readback. The fixture and report remain private
 and process-local. The scope covers the registered WinForms copy workflow.
+
+### Coherent evidence and monotonic planning checks
+
+An accepted stream requires both its expected next sequence and a strictly
+newer capture identity/time; gaps in the global capture counter are allowed.
+An assessment cannot precede the accepted capture, and a valid plan
+applicability query in the same index session advances its monotonic
+watermark even if the answer is expired, superseded or retired. Thus a
+backward-time query cannot revive an earlier plan. Cancellation, foreign
+session and no-proposal refusals retain their existing priority.
+
+The final ownership check after independent disk readback also bounds the
+published UI facts. If the owned window no longer has a current witness, the
+earlier UI result is replaced with the existing explicit unavailable,
+ambiguous or unknown ownership refusal, not retained as a fresh Known
+value. The independently observed disk fact remains independent. A Known
+UI value requires a Known element in the raw capture; a Known disk finding
+requires a Known artifact in the raw capture. Inconsistent pairs are
+insufficient evidence with `evidence_binding_mismatch`. A newer raw
+ambiguity remains explicit in the planning refusal even if an earlier
+successful value has expired. TTLs, read intervals, executor permissions,
+and the existing inspection-only planning authority are unchanged.
+
+In the semantic registry, whole-utterance matching keeps the prior bounded
+control-character/Unicode whitespace and lowercase rules, but normalizes
+directly into one string and lowercases ASCII in place. It does not expand
+the catalog, infer an operand, discard negation or admit execution.

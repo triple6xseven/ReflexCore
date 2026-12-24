@@ -338,3 +338,83 @@ fn benchmark_bounded_planning() {
         })
     );
 }
+
+#[test]
+fn expired_applicability_query_advances_session_clock_and_cannot_resurrect() {
+    let t = Instant::now();
+    let mut index = Index::new(Freshness::default(), t).unwrap();
+    let slot = open(&mut index, None, t);
+    index
+        .ingest(frame(&index, slot, 1, t, facts(true)), t)
+        .unwrap();
+    let plan = inspect(&mut index, slot, t, Goal::DeriveCopy);
+    let expired = plan.revision.deadline + Duration::from_micros(1);
+    assert_eq!(
+        plan.applicability(&mut index, slot, expired),
+        Applicability::Expired
+    );
+    let earlier = t + Duration::from_micros(1);
+    assert_eq!(
+        plan.applicability(&mut index, slot, earlier),
+        Applicability::ClockInvalid
+    );
+    assert!(index
+        .ingest(frame(&index, slot, 2, earlier, facts(true)), earlier)
+        .is_err());
+    index
+        .ingest(
+            frame(
+                &index,
+                slot,
+                2,
+                expired + Duration::from_micros(1),
+                facts(true),
+            ),
+            expired + Duration::from_micros(1),
+        )
+        .unwrap();
+}
+
+#[test]
+fn expired_confirmation_does_not_hide_latest_raw_ambiguity() {
+    let t = Instant::now();
+    let mut index = Index::new(
+        Freshness {
+            value_ms: 100,
+            ..Freshness::default()
+        },
+        t,
+    )
+    .unwrap();
+    let slot = open(&mut index, None, t);
+    index
+        .ingest(frame(&index, slot, 1, t, facts(true)), t)
+        .unwrap();
+    let later = t + Duration::from_millis(101);
+    let ambiguous = Facts {
+        output_element: Fact::Ambiguous {
+            reason: ObservationReason::MultipleElements,
+        },
+        output_value: Fact::Ambiguous {
+            reason: ObservationReason::MultipleElements,
+        },
+        ..facts(true)
+    };
+    index
+        .ingest(frame(&index, slot, 2, later, ambiguous), later)
+        .unwrap();
+    let evidence = index.reconciliation(slot, later).unwrap();
+    assert!(matches!(
+        evidence.projected.output_value,
+        Fact::Stale { .. }
+    ));
+    assert!(matches!(
+        evidence.frame.facts.output_value,
+        Fact::Ambiguous { .. }
+    ));
+    let plan = inspect(&mut index, slot, later, Goal::DeriveCopy);
+    assert_eq!(plan.outcome, Outcome::PlanningBlocked);
+    assert_eq!(plan.reason, Reason::AmbiguousEvidence);
+    assert!(plan.input.is_none());
+    assert!(plan.route.is_none());
+}

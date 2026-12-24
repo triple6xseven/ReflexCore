@@ -231,17 +231,31 @@ impl Vocabulary {
     }
 }
 
-/// A whole-utterance match proposes one registered skill. Do not recover by dropping
-/// extra clauses, paths, quoted operands, negations or exclusions.
-pub(crate) fn resolve(brief: &str) -> Option<&'static Skill> {
+// Preserve Unicode whitespace and whole-string lowercasing semantics;
+// avoid a vector of word slices and a second allocation on ASCII input.
+fn normalized_brief(brief: &str) -> Option<String> {
     if brief.len() > 768 || brief.chars().any(|c| c.is_control()) {
         return None;
     }
-    let text = brief
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase();
+    let mut text = String::with_capacity(brief.len());
+    for part in brief.split_whitespace() {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(part);
+    }
+    if text.is_ascii() {
+        text.make_ascii_lowercase();
+        Some(text)
+    } else {
+        Some(text.to_lowercase())
+    }
+}
+
+/// A whole-utterance match proposes one registered skill. Do not recover by dropping
+/// extra clauses, paths, quoted operands, negations or exclusions.
+pub(crate) fn resolve(brief: &str) -> Option<&'static Skill> {
+    let text = normalized_brief(brief)?;
     let phrase = text.strip_suffix(['.', '!', '?']).unwrap_or(&text);
     let mut matched = SKILLS
         .iter()
@@ -253,6 +267,53 @@ pub(crate) fn resolve(brief: &str) -> Option<&'static Skill> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalization_preserves_whole_utterance_and_unicode_exactly() {
+        fn reference(brief: &str) -> Option<String> {
+            if brief.len() > 768 || brief.chars().any(|c| c.is_control()) {
+                return None;
+            }
+            Some(
+                brief
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .to_lowercase(),
+            )
+        }
+        let pieces = [
+            "SHOW",
+            " the ",
+            "Покажи",
+            " ТЯЖЁЛЫЙ ",
+            "ΟΣ",
+            " İ ",
+            "\u{2003}",
+            "\u{00a0}",
+            ".",
+            "\n",
+            "\0",
+            "😀",
+            "",
+        ];
+        for a in pieces {
+            for b in pieces {
+                for c in pieces {
+                    let text = format!("{a}{b}{c}");
+                    assert_eq!(normalized_brief(&text), reference(&text), "{text:?}");
+                }
+            }
+        }
+        for brief in [
+            "A".repeat(768),
+            "A".repeat(769),
+            "Я".repeat(384),
+            "Я".repeat(385),
+        ] {
+            assert_eq!(normalized_brief(&brief), reference(&brief));
+        }
+    }
 
     #[test]
     fn catalog_examples_bind_one_implementation_and_reject_negative_examples() {

@@ -164,8 +164,7 @@ fn live_fixture_window_lifetime_and_independent_disk() {
         }
     );
     let mut former = Stream::new(original.entity.clone(), Freshness::default()).unwrap();
-    let at = Instant::now();
-    former.accept(frame(&former, at, 1), at).unwrap();
+    assert_eq!(original.capture(&mut former).unwrap(), 1);
 
     // A real same-title process must make detection ambiguous. Its lifetime
     // belongs to this test and does not depend on the assertion succeeding.
@@ -228,4 +227,59 @@ fn live_fixture_window_lifetime_and_independent_disk() {
         Fact::known(DiskFinding::NegativeControl)
     );
     assert_eq!(foreground, observer::foreground_window());
+}
+
+#[test]
+fn same_capture_cannot_refresh_a_later_sequence_and_report_rejects_future_time() {
+    let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+    let t = stream.epoch + Duration::from_millis(2);
+    let mut first = frame(&stream, t, 1);
+    first.capture = 50;
+    first.reads = SourceReads::instant(t, 50, first.facts);
+    stream.accept(first, t).unwrap();
+    assert!(stream
+        .report(Setup::Empty, true, t - Duration::from_millis(1))
+        .is_err());
+
+    let next = t + Duration::from_millis(1);
+    for capture in [49, 50] {
+        let mut f = frame(&stream, next, 2);
+        f.capture = capture;
+        f.reads = SourceReads::instant(next, capture, f.facts);
+        assert!(stream.accept(f, next).is_err());
+        assert_eq!(stream.last.as_ref().unwrap().sequence, 1);
+    }
+    // A real global capture counter may have gaps from unrelated streams.
+    let mut f = frame(&stream, next, 2);
+    f.capture = 52;
+    f.reads = SourceReads::instant(next, 52, f.facts);
+    stream.accept(f, next).unwrap();
+}
+
+#[test]
+fn final_ownership_loss_never_retains_an_earlier_known_ui_value() {
+    let good = classify_ui(Some("assertion_passed"));
+    assert_eq!(finalize_ui(Fact::known(Presence::Present), good), good);
+    for window in [
+        Fact::Unavailable {
+            reason: Reason::ProcessExited,
+        },
+        Fact::Unavailable {
+            reason: Reason::WindowDestroyed,
+        },
+        Fact::Ambiguous {
+            reason: Reason::OwnershipLost,
+        },
+        Fact::Ambiguous {
+            reason: Reason::WindowCensusRefused,
+        },
+        Fact::Unknown {
+            reason: Reason::ProviderFailure,
+        },
+    ] {
+        let actual = finalize_ui(window, good);
+        assert_eq!(actual, blocked_ui(window));
+        assert!(!matches!(actual.0, Fact::Known { .. }));
+        assert!(!matches!(actual.1, Fact::Known { .. }));
+    }
 }
