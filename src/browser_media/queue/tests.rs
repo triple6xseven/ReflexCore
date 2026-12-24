@@ -388,3 +388,120 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
         }
     }
 }
+
+#[test]
+fn durable_stop_before_seal_is_retained_and_unrequested_loss_stays_interrupted() {
+    for cancelled in [false, true] {
+        let payload = json!({
+            "id": "a".repeat(56), "folder": [1, (vec![0; 16])], "background": true,
+            "cancelled": cancelled, "priority":"high",
+            "request": {"url":"http://127.0.0.1:8081/approved.png","output":"out.png","width":1,"height":1},
+            "status":"downloading", "reason":"fixture", "stage":null, "bytes":0, "sha256":"",
+            "transfer":{"file":[1,(vec![1; 16])],"expected":1024}
+        });
+        let mut job: Job = serde_json::from_value(payload).unwrap();
+        assert_eq!(
+            job.visible_status(false).0,
+            if cancelled { "cancelling" } else { "downloading" }
+        );
+        assert_eq!(job.visible_status(true).0, "interrupted");
+        let stale_reason = job.visible_status(true).1.to_owned();
+        if cancelled {
+            assert!(job.require_active().is_err());
+            // A recorded Stop after the seal is not proof of no publication.
+            let mut sealed = job.clone();
+            sealed.stage = Some((1, [1; 16]));
+            sealed.status = "verifying".into();
+            assert_eq!(
+                sealed.visible_status(true),
+                ("interrupted", "Use Check interrupted to verify the result.")
+            );
+        } else {
+            assert!(job.require_active().is_ok());
+        }
+        job.reconcile();
+        let recovered: Job = serde_json::from_slice(&serde_json::to_vec(&job).unwrap()).unwrap();
+        assert_eq!(
+            recovered.status,
+            if cancelled { "cancelled" } else { "interrupted" }
+        );
+        if cancelled {
+            // A stale row still needs Check interrupted to settle the durable state.
+            assert!(stale_reason.contains("Cancellation recorded"));
+        }
+        assert_eq!(recovered.cancelled, cancelled);
+        assert_eq!(recovered.visible_status(false).0, recovered.status);
+        assert!(!recovered.pending() && !recovered.running() && !recovered.verified());
+        assert!(recovered.stage.is_none() && recovered.transfer.is_none());
+        assert!(recovered.request.url.is_empty() && recovered.priority.is_normal());
+        assert_eq!(recovered.bytes, 0);
+        assert!(recovered.sha256.is_empty());
+    }
+}
+
+#[test]
+fn paused_worker_finalizes_persisted_cancel_only_after_owner_loss() {
+    let root = std::env::temp_dir().join(format!("rc-drain-cancel-{}", task_integrity::run_id()));
+    fs::create_dir(&root).unwrap();
+    let _owned = Fixture(root.clone());
+    let journal = Journal::at(&root).unwrap();
+    let history = root.join("ReflexCore/MediaHunter/queue.bin");
+    let lease = journal.claim(WORKER).unwrap().unwrap();
+    let mut job = Job::approve(
+        Request {
+            url: "http://127.0.0.1:8081/approved.png".into(),
+            output: root.join("approved.png"),
+            width: 1,
+            height: 1,
+        },
+        true,
+    )
+    .unwrap();
+    job.update("downloading", "fixture");
+    let id = job.id.clone();
+    journal
+        .with(true, |q| {
+            q.add(job)?;
+            q.paused = true;
+            q.cancel_one(
+                CancelDownload {
+                    id: id.clone(),
+                    status: "downloading".into(),
+                },
+                &journal,
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let before = fs::read(&history).unwrap();
+    drain(&journal).unwrap();
+    assert_eq!(fs::read(&history).unwrap(), before);
+    drop(lease);
+    drop(journal);
+
+    let reopened = Journal::at(&root).unwrap();
+    let stale = reopened.with(false, |q| q.status(&reopened, "")).unwrap();
+    assert_eq!(stale["jobs"][0]["status"], "interrupted");
+    assert!(stale["jobs"][0]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("Cancellation recorded"));
+    drain(&reopened).unwrap();
+    let committed = fs::read(&history).unwrap();
+    drop(reopened);
+    let reopened = Journal::at(&root).unwrap();
+    let recovered = reopened
+        .with(false, |q| {
+            assert!(q.paused);
+            assert!(q.pending_order().is_empty());
+            assert!(q.job(&id)?.cancelled);
+            assert!(q.job(&id)?.stage.is_none());
+            q.status(&reopened, "")
+        })
+        .unwrap();
+    assert_eq!(recovered["jobs"][0]["status"], "cancelled");
+    assert!(!root.join("approved.png").exists());
+    drain(&reopened).unwrap();
+    assert_eq!(fs::read(&history).unwrap(), committed);
+}

@@ -296,35 +296,98 @@ fn available(folder: &Path) -> Checked<u64> {
     Ok(bytes)
 }
 
-fn readback(path: &Path, id: local::FileIdentity, length: u64) -> Checked<(File, String)> {
+fn readback(
+    path: &Path,
+    id: local::FileIdentity,
+    length: u64,
+    stop: &AtomicBool,
+) -> Checked<(File, String)> {
     // The owning handle retains exclusive write and rename authority.
+    active(stop)?;
     let reader = local::open(path, true, 7).map_err(|_| MISMATCH)?;
-    check_reader(reader, id, length)
+    check_reader(reader, id, length, Some(stop))
 }
 
-fn check_reader(mut reader: File, id: local::FileIdentity, length: u64) -> Checked<(File, String)> {
+fn check_reader(
+    mut reader: File,
+    id: local::FileIdentity,
+    length: u64,
+    stop: Option<&AtomicBool>,
+) -> Checked<(File, String)> {
     if ordinary(&reader)? != id || reader.metadata().map_err(|_| MISMATCH)?.len() != length {
         return Err(MISMATCH);
     }
-    let hash = digest_reader(&mut reader, length)?;
+    let hash = digest_with_stop(&mut reader, length, stop)?;
     reader.rewind().map_err(|_| MISMATCH)?;
+    if let Some(stop) = stop {
+        active(stop)?;
+    }
     Ok((reader, hash))
 }
 
+// Shelf and post-publication verification must complete even after Stop.
 fn digest_reader(reader: &mut File, length: u64) -> Checked<String> {
+    digest_with_stop(reader, length, None)
+}
+
+fn digest_with_stop(
+    reader: &mut impl Read,
+    length: u64,
+    stop: Option<&AtomicBool>,
+) -> Checked<String> {
+    let check = || stop.map_or(Ok(()), active);
     let mut buffer = [0; 32768];
     let mut hash = Sha256::new();
-    let mut left = length as usize;
+    let mut left = length;
     while left > 0 {
-        let n = left.min(buffer.len());
-        reader.read_exact(&mut buffer[..n]).map_err(|_| MISMATCH)?;
+        check()?;
+        let limit = left.min(buffer.len() as u64) as usize;
+        let n = match reader.read(&mut buffer[..limit]) {
+            Ok(0) => return Err(MISMATCH),
+            Ok(n) => n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(MISMATCH),
+        };
+        check()?;
         hash.update(&buffer[..n]);
-        left -= n;
+        left -= n as u64;
     }
+    check()?;
     if reader.read(&mut [0]).map_err(|_| MISMATCH)? != 0 {
         return Err(MISMATCH);
     }
+    check()?;
     Ok(format!("{:x}", hash.finalize()))
+}
+
+fn read_source(reader: impl Read, length: u64, stop: &AtomicBool) -> Checked<(Vec<u8>, String)> {
+    active(stop)?;
+    let mut reader = reader.take(length + 1);
+    let mut bytes = Vec::with_capacity(length as usize);
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 32768];
+    loop {
+        active(stop)?;
+        let n = match reader.read(&mut buffer) {
+            Ok(n) => n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(REFUSED),
+        };
+        if n == 0 {
+            break;
+        }
+        if n as u64 > length - bytes.len() as u64 {
+            return Err(STALE);
+        }
+        active(stop)?;
+        hash.update(&buffer[..n]);
+        bytes.extend_from_slice(&buffer[..n]);
+    }
+    if bytes.len() as u64 != length {
+        return Err(STALE);
+    }
+    active(stop)?;
+    Ok((bytes, format!("{:x}", hash.finalize())))
 }
 
 fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
@@ -401,15 +464,7 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     if ordinary(&reader)? != identity {
         return Err(STALE);
     }
-    let mut bytes = Vec::with_capacity(length as usize);
-    reader
-        .take(length + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| REFUSED)?;
-    if bytes.len() as u64 != length {
-        return Err(STALE);
-    }
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let (bytes, digest) = read_source(reader, length, stop)?;
     let output = match &req.naming {
         Some(naming) => {
             let (width, height, _) = inspect(&bytes, WebpUse::Convert)?;
@@ -472,6 +527,7 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
         if let Some(selected) = &selection {
             selected.while_current(|| active(stop))?;
         }
+        active(stop)?;
         return Ok(reply);
     }
     let scratch = format!(".reflex-batch-{}.partial", task_integrity::run_id());
@@ -484,10 +540,10 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     if !(1..=budget).contains(&reply.output_bytes) {
         return Err(WRITE);
     }
-    let (reader, hash) = readback(stage.path(), stage_id, reply.output_bytes)?;
+    let (reader, hash) = readback(stage.path(), stage_id, reply.output_bytes, stop)?;
     image.verify(BufReader::new(reader), stop)?;
     reply.sha256 = hash;
-    if readback(&source, identity, length)?.1 != digest {
+    if readback(&source, identity, length, stop)?.1 != digest {
         return Err(STALE);
     }
     let publish = || {
@@ -503,7 +559,7 @@ fn process(req: Request, stop: &AtomicBool) -> Checked<Reply> {
     // Publication is the commit boundary. Do not retry, remove or report
     // cancellation after it, even if the owner disconnects during readback.
     let published =
-        committed.and_then(|reader| check_reader(reader, stage_id, reply.output_bytes).ok());
+        committed.and_then(|reader| check_reader(reader, stage_id, reply.output_bytes, None).ok());
     if let Some((reader, _)) = published.filter(|(_, hash)| *hash == reply.sha256) {
         reply.status = "verified";
         reply.reason = "Verified the published PNG and its decoded pixels.";
@@ -683,5 +739,169 @@ mod tests {
             image.encode(io::sink(), png::Compression::Fast, &AtomicBool::new(true)),
             Err(CANCEL)
         );
+    }
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    use std::io::{self, Cursor};
+
+    struct Witness<'a> {
+        remaining: usize,
+        reads: usize,
+        bytes: usize,
+        stop: &'a AtomicBool,
+        trigger: usize,
+        fail: bool,
+    }
+
+    impl Read for Witness<'_> {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            self.reads += 1;
+            if self.reads == self.trigger {
+                self.stop.store(true, Ordering::Release);
+                if self.fail {
+                    return Err(io::Error::other("injected read fault"));
+                }
+            }
+            let n = out.len().min(self.remaining).min(8192);
+            out[..n].fill(42);
+            self.remaining -= n;
+            self.bytes += n;
+            Ok(n)
+        }
+    }
+
+    const BIG: usize = 8 * 1024 * 1024;
+    fn witness(stop: &AtomicBool, len: usize, trigger: usize, fail: bool) -> Witness<'_> {
+        Witness {
+            remaining: len,
+            reads: 0,
+            bytes: 0,
+            stop,
+            trigger,
+            fail,
+        }
+    }
+
+    #[test]
+    fn prepublication_source_read_stops_after_first_observed_chunk() {
+        let stop = AtomicBool::new(false);
+        let mut reader = witness(&stop, BIG, 1, false);
+        assert_eq!(
+            read_source(&mut reader, BIG as u64, &stop).err(),
+            Some(CANCEL)
+        );
+        assert_eq!((reader.reads, reader.bytes), (1, 8192));
+    }
+
+    #[test]
+    fn prepublication_readback_stops_even_under_partial_reads() {
+        let stop = AtomicBool::new(false);
+        let mut reader = witness(&stop, BIG, 1, false);
+        assert_eq!(
+            digest_with_stop(&mut reader, BIG as u64, Some(&stop)),
+            Err(CANCEL)
+        );
+        assert_eq!((reader.reads, reader.bytes), (1, 8192));
+    }
+
+    #[test]
+    fn already_cancelled_never_reads_before_commit() {
+        let stop = AtomicBool::new(true);
+        let mut source = witness(&stop, BIG, 0, false);
+        assert_eq!(
+            read_source(&mut source, BIG as u64, &stop).err(),
+            Some(CANCEL)
+        );
+        assert_eq!(source.reads, 0);
+        let mut output = witness(&stop, BIG, 0, false);
+        assert_eq!(
+            digest_with_stop(&mut output, BIG as u64, Some(&stop)),
+            Err(CANCEL)
+        );
+        assert_eq!(output.reads, 0);
+    }
+
+    #[test]
+    fn actual_io_error_is_not_masked_by_stop() {
+        let stop = AtomicBool::new(false);
+        let mut reader = witness(&stop, BIG, 1, true);
+        assert_eq!(read_source(&mut reader, BIG as u64, &stop), Err(REFUSED));
+        stop.store(false, Ordering::Release);
+        let mut reader = witness(&stop, BIG, 1, true);
+        assert_eq!(
+            digest_with_stop(&mut reader, BIG as u64, Some(&stop)),
+            Err(MISMATCH)
+        );
+    }
+
+    #[test]
+    fn after_publication_complete_digest_and_detect_corruption_despite_stop() {
+        let stop = AtomicBool::new(false);
+        let mut reader = witness(&stop, BIG, 1, false);
+        let expected = format!("{:x}", Sha256::digest(vec![42; BIG]));
+        assert_eq!(
+            digest_with_stop(&mut reader, BIG as u64, None),
+            Ok(expected)
+        );
+        assert_eq!(reader.bytes, BIG);
+        let mut short = witness(&stop, BIG - 1, 0, false);
+        assert_eq!(
+            digest_with_stop(&mut short, BIG as u64, None),
+            Err(MISMATCH)
+        );
+        let mut extra = witness(&stop, BIG + 1, 0, false);
+        assert_eq!(
+            digest_with_stop(&mut extra, BIG as u64, None),
+            Err(MISMATCH)
+        );
+    }
+
+    #[test]
+    fn successful_source_and_readback_match_original_digest_and_length() {
+        let stop = AtomicBool::new(false);
+        for n in [1, 8192, 32767, 32768, 32769, BIG] {
+            let raw = vec![42; n];
+            let digest = format!("{:x}", Sha256::digest(&raw));
+            assert_eq!(
+                read_source(Cursor::new(&raw), n as u64, &stop),
+                Ok((raw.clone(), digest.clone()))
+            );
+            assert_eq!(
+                digest_with_stop(&mut Cursor::new(&raw), n as u64, Some(&stop)),
+                Ok(digest)
+            );
+            assert_eq!(
+                read_source(Cursor::new(&raw), n as u64 + 1, &stop),
+                Err(STALE)
+            );
+            assert_eq!(
+                read_source(Cursor::new(&raw), n as u64 - 1, &stop),
+                Err(STALE)
+            );
+            assert_eq!(
+                digest_with_stop(&mut Cursor::new(&raw), n as u64 + 1, Some(&stop)),
+                Err(MISMATCH)
+            );
+            assert_eq!(
+                digest_with_stop(&mut Cursor::new(&raw), n as u64 - 1, Some(&stop)),
+                Err(MISMATCH)
+            );
+        }
+    }
+
+    #[test]
+    fn stop_during_final_eof_probe_refuses_prepublication_read() {
+        let stop = AtomicBool::new(false);
+        let mut reader = witness(&stop, 8192, 2, false);
+        assert_eq!(
+            digest_with_stop(&mut reader, 8192, Some(&stop)),
+            Err(CANCEL)
+        );
+        stop.store(false, Ordering::Release);
+        let mut reader = witness(&stop, 8192, 2, false);
+        assert_eq!(read_source(&mut reader, 8192, &stop), Err(CANCEL));
     }
 }

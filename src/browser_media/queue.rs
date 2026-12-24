@@ -222,8 +222,20 @@ impl Job {
         self.status == "verified" && !self.cancelled
     }
 
+    fn cancelled_before_publication(&self) -> bool {
+        // A persisted Stop before the seal rules out publication. A sealed
+        // job may have crossed the publication boundary even if Stop arrived.
+        self.background && self.cancelled && self.stage.is_none()
+    }
+
     fn visible_status(&self, stale: bool) -> (&str, &str) {
         if stale {
+            if self.cancelled_before_publication() {
+                return (
+                    "interrupted",
+                    "Cancellation recorded before publication. Use Check interrupted to finalize.",
+                );
+            }
             return ("interrupted", "Use Check interrupted to verify the result.");
         }
         if self.background && self.cancelled && self.status == "downloading" {
@@ -319,7 +331,9 @@ impl Job {
     }
 
     fn reconcile(&mut self) {
-        if self.stage.is_none() {
+        if self.cancelled_before_publication() {
+            self.update("cancelled", "Cancelled before publication. No new download.");
+        } else if self.stage.is_none() {
             self.update(
                 "interrupted",
                 "Stopped before publication. Review again to retry.",

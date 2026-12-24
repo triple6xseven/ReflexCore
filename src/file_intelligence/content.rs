@@ -84,6 +84,23 @@ fn selected_scope(db: &Connection, request: &Request) -> Result<Scope> {
     Ok(scope)
 }
 
+// The last SQLite read may itself take time. Do not return an otherwise
+// valid result if its owner disconnected or the request expired during it.
+fn confirm_scope(
+    db: &Connection,
+    request: &Request,
+    scope: &Scope,
+    cancel: &AtomicBool,
+    deadline: Instant,
+) -> Result<()> {
+    check_preview(cancel, deadline)?;
+    let current = selected_scope(db, request)?;
+    if current.root_volume != scope.root_volume || current.root_file != scope.root_file {
+        return Err("The selected indexed folder changed".into());
+    }
+    check_preview(cancel, deadline)
+}
+
 pub(super) fn query(input: &[u8]) -> Result<Json> {
     let request: Request = decode(input)?;
     if request.query_id <= 0 || request.scope <= 0 || request.generation <= 0 {
@@ -117,6 +134,7 @@ pub(super) fn query(input: &[u8]) -> Result<Json> {
             Ok((scope, entries))
         },
     )?;
+    check_preview(&cancel, deadline)?;
     let root = live_scope(&scope)?;
     let truncated = entries.len() > MAX_FILES;
     entries.truncate(MAX_FILES);
@@ -136,14 +154,139 @@ pub(super) fn query(input: &[u8]) -> Result<Json> {
             matches.push(json!({"entry": entry, "evidence": evidence}));
         }
     }
-    check_preview(&cancel, deadline)?;
-    let current = selected_scope(&reader.db, &request)?;
-    if current.root_volume != scope.root_volume || current.root_file != scope.root_file {
-        return Err("The selected indexed folder changed".into());
-    }
+    confirm_scope(&reader.db, &request, &scope, &cancel, deadline)?;
     Ok(json!({
         "query_id": request.query_id, "scope": scope.id, "generation": scope.generation,
         "root": scope.root, "scanned_utc_ms": scope.scanned_utc_ms, "coverage": scope.coverage,
         "sampled": sampled, "verified": verified, "truncated": truncated, "matches": matches
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> Result<(Connection, Request)> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE scope(id INTEGER PRIMARY KEY, root TEXT, generation INTEGER, files INTEGER,
+             dirs INTEGER, skipped INTEGER, coverage TEXT, scanned_ms INTEGER, elapsed_ms INTEGER,
+             logical INTEGER, previous_logical INTEGER, root_volume TEXT, root_file TEXT);
+             INSERT INTO scope VALUES(1,'fixture',3,1,1,0,'complete',42,0,1,NULL,'volume','file');",
+        )?;
+        let request = Request {
+            query_id: 1,
+            scope: 1,
+            generation: 3,
+            root: "fixture".into(),
+            scanned_utc_ms: 42,
+            terms: vec!["word".into()],
+        };
+        Ok((db, request))
+    }
+
+    #[test]
+    fn final_snapshot_read_rejects_stop_arriving_inside_sql() -> Result<()> {
+        let (mut db, request) = fixture()?;
+        let scope = selected_scope(&db, &request)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopped = cancel.clone();
+        db.progress_handler(
+            1,
+            Some(move || {
+                stopped.store(true, Ordering::Release);
+                false
+            }),
+        )?;
+        let result = confirm_scope(
+            &db,
+            &request,
+            &scope,
+            &cancel,
+            Instant::now() + Duration::from_secs(60),
+        );
+        db.progress_handler(0, None::<fn() -> bool>)?;
+        assert!(cancel.load(Ordering::Acquire));
+        let error = result.unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::Interrupted
+        );
+        cancel.store(false, Ordering::Release);
+        confirm_scope(
+            &db,
+            &request,
+            &scope,
+            &cancel,
+            Instant::now() + Duration::from_secs(60),
+        )?;
+        assert!(db.is_autocommit());
+        Ok(())
+    }
+
+    #[test]
+    fn final_snapshot_read_rejects_expiry_inside_sql() -> Result<()> {
+        let (mut db, request) = fixture()?;
+        let scope = selected_scope(&db, &request)?;
+        let cancel = AtomicBool::new(false);
+        let visited = Arc::new(AtomicBool::new(false));
+        let witness = visited.clone();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        db.progress_handler(
+            1,
+            Some(move || {
+                if !witness.swap(true, Ordering::AcqRel) {
+                    std::thread::sleep(
+                        deadline.saturating_duration_since(Instant::now())
+                            + Duration::from_millis(2),
+                    );
+                }
+                false
+            }),
+        )?;
+        let result = confirm_scope(&db, &request, &scope, &cancel, deadline);
+        db.progress_handler(0, None::<fn() -> bool>)?;
+        assert!(visited.load(Ordering::Acquire));
+        let error = result.unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(db.is_autocommit());
+        Ok(())
+    }
+
+    #[test]
+    fn final_snapshot_identity_error_is_not_relabelled_as_late_stop() -> Result<()> {
+        let (mut db, request) = fixture()?;
+        let scope = selected_scope(&db, &request)?;
+        db.execute("UPDATE scope SET root_file='replacement' WHERE id=1", [])?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopped = cancel.clone();
+        db.progress_handler(
+            1,
+            Some(move || {
+                stopped.store(true, Ordering::Release);
+                false
+            }),
+        )?;
+        let result = confirm_scope(
+            &db,
+            &request,
+            &scope,
+            &cancel,
+            Instant::now() + Duration::from_secs(60),
+        );
+        db.progress_handler(0, None::<fn() -> bool>)?;
+        assert!(cancel.load(Ordering::Acquire));
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "The selected indexed folder changed"
+        );
+        assert_eq!(
+            selected_scope(&db, &request)?.root_file.as_deref(),
+            Some("replacement")
+        );
+        Ok(())
+    }
 }
