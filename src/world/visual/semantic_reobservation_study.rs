@@ -245,10 +245,14 @@ impl MemoryReadback {
 // generation verified on reopen. Files never derive from the OCR labels.
 struct DiskReadback {
     root: PathBuf,
+    generation: u64,
     sequence: u64,
 }
 impl DiskReadback {
     fn new(case: Case, sequence: u64) -> Self {
+        Self::new_bound(case, 1, sequence)
+    }
+    fn new_bound(case: Case, generation: u64, sequence: u64) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
             "ReflexCore-semantic-reobservation-{}-{}",
@@ -256,14 +260,18 @@ impl DiskReadback {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).expect("exclusive owned study directory");
-        let result = Self { root, sequence };
+        let result = Self {
+            root,
+            generation,
+            sequence,
+        };
         for i in 0..N {
             if case.unavailable == Some(i) {
                 continue;
             }
             fs::write(
                 result.path(i),
-                format!("1:{}:{}:{}", sequence, i, case.actual[i]),
+                format!("{}:{}:{}:{}", generation, sequence, i, case.actual[i]),
             )
             .unwrap();
         }
@@ -273,9 +281,58 @@ impl DiskReadback {
         self.root.join(format!("field-{index}.txt"))
     }
     fn read(&self, index: usize) -> Option<u32> {
+        self.read_expected(index, self.generation, self.sequence)
+    }
+    fn read_expected(&self, index: usize, generation: u64, sequence: u64) -> Option<u32> {
         let text = fs::read_to_string(self.path(index)).ok()?;
-        let prefix = format!("1:{}:{}:", self.sequence, index);
+        let prefix = format!("{}:{}:{}:", generation, sequence, index);
         text.strip_prefix(&prefix)?.parse().ok()
+    }
+    // A legitimate batch baseline for the same immutable owned fixture.
+    // The generation and sequence are present in every file record.
+    fn write_batch(&self, case: Case) {
+        let mut lines = String::new();
+        for i in 0..N {
+            if case.unavailable == Some(i) {
+                continue;
+            }
+            use std::fmt::Write as _;
+            writeln!(
+                &mut lines,
+                "{}:{}:{}:{}",
+                self.generation, self.sequence, i, case.actual[i]
+            )
+            .unwrap();
+        }
+        fs::write(self.root.join("batch.txt"), lines).unwrap();
+    }
+    fn read_batch(&self, generation: u64, sequence: u64) -> [Option<u32>; N] {
+        let mut result = [None; N];
+        let Ok(text) = fs::read_to_string(self.root.join("batch.txt")) else {
+            return result;
+        };
+        let prefix = format!("{}:{}:", generation, sequence);
+        let mut seen = 0u8;
+        for line in text.lines() {
+            let Some(payload) = line.strip_prefix(&prefix) else {
+                return [None; N];
+            };
+            let Some((id, value)) = payload.split_once(':') else {
+                return [None; N];
+            };
+            let Ok(i) = id.parse::<usize>() else {
+                return [None; N];
+            };
+            if i >= N || seen & (1u8 << i) != 0 {
+                return [None; N];
+            }
+            seen |= 1u8 << i;
+            let Ok(v) = value.parse::<u32>() else {
+                return [None; N];
+            };
+            result[i] = Some(v);
+        }
+        result
     }
 }
 impl Drop for DiskReadback {
@@ -283,6 +340,7 @@ impl Drop for DiskReadback {
         for i in 0..N {
             let _ = fs::remove_file(self.path(i));
         }
+        let _ = fs::remove_file(self.root.join("batch.txt"));
         let _ = fs::remove_dir(&self.root);
     }
 }
@@ -384,6 +442,26 @@ impl Coverage {
             .filter(|i| pending & (1u8 << i) == 0)
             .min_by_key(|i| (self.attempted[*i], *i));
         next.map_or(pending, |i| pending | (1u8 << i))
+    }
+
+    // At most budget independent field reads. In reserved mode the
+    // oldest attempted field gets a slot before any visible hint.
+    fn bounded_targets(&self, pending: u8, budget: usize, reserve: bool) -> u8 {
+        let mut mask = 0u8;
+        if budget > 0 && reserve {
+            let i = (0..N).min_by_key(|i| (self.attempted[*i], *i)).unwrap();
+            mask |= 1u8 << i;
+        }
+        while (mask.count_ones() as usize) < budget {
+            let Some(i) = (0..N)
+                .filter(|i| pending & (1u8 << i) != 0 && mask & (1u8 << i) == 0)
+                .min_by_key(|i| (self.attempted[*i], *i))
+            else {
+                break;
+            };
+            mask |= 1u8 << i;
+        }
+        mask
     }
 
     fn record(&mut self, step: u64, result: Verified) {
@@ -529,4 +607,232 @@ fn failed_probe_does_not_refresh_verification_or_starve_other_fields() {
             assert_eq!(coverage.stale(step, N as u64), 0);
         }
     }
+}
+
+// Mixed-load comparison: independently execute four arms on the same
+// immutable frame/provider. Record wall time only for the local readback
+// call, not fixture setup, WinRT/UIA, or desktop rendering. The batch arm
+// reads a real separate immutable file snapshot with one reopen.
+#[derive(Clone, Copy, Default)]
+struct LoadTotals {
+    rounds: usize,
+    reads: usize,
+    wall_ns: u128,
+    verified_changes: u32,
+}
+
+impl LoadTotals {
+    fn record(&mut self, elapsed: u128, rounds: usize, result: Verified) {
+        self.rounds += rounds;
+        self.reads += result.reads;
+        self.wall_ns += elapsed;
+        self.verified_changes += result.changed.count_ones();
+    }
+}
+
+fn measured(f: impl FnOnce() -> Verified) -> (Verified, u128) {
+    let at = Instant::now();
+    let result = f();
+    (result, at.elapsed().as_nanos())
+}
+
+#[test]
+fn mixed_visible_load_cannot_starve_reserved_hidden_coverage() {
+    // All six hidden positions, all six onset phases, three independent
+    // visible workloads: zero, recurring one, or saturated five. Each
+    // oldest-attempt policy has a hard two-field read limit and one
+    // reserved field. The targeted-only same-limit comparator gets no
+    // hidden oracle or access to the full/batched result.
+    const CYCLES: u64 = 18;
+    const PIXELS: &[u8] = &[0; 128 * 96 * 4];
+    for load in [0, 1, 5] {
+        for timeout in [false, true] {
+            let mut stats = [[LoadTotals::default(); 4]; 2];
+            let mut delay_max = [0u64; 2];
+            let mut cases = 0usize;
+            for hidden in 0..N {
+                for onset in 1..=6u64 {
+                    cases += 1;
+                    let first = observation(1);
+                    let labels = display(BEFORE, Input::Complete);
+                    let (delta, tiles) =
+                        Layout::compare(None, first, PIXELS, &labels, false, false);
+                    let mut prior = Layout::retain(first, delta, labels, false, tiles);
+                    let mut visible = BEFORE;
+                    let mut targeted = Coverage::new();
+                    let mut reserved = Coverage::new();
+                    let mut detected = [None, None];
+                    for step in 1..=CYCLES {
+                        // Only the fixture knows which field is hidden.
+                        let visible_indices: Vec<_> = (0..N).filter(|i| *i != hidden).collect();
+                        if load == 1 {
+                            visible
+                                [visible_indices[(step as usize - 1) % visible_indices.len()]] += 1;
+                        } else if load == 5 {
+                            for i in &visible_indices {
+                                visible[*i] += 1;
+                            }
+                        }
+                        let frame = observation(step + 1);
+                        let labels = display(visible, Input::Complete);
+                        let (delta, tiles) =
+                            Layout::compare(Some(&prior), frame, PIXELS, &labels, false, false);
+                        let pending = selective_targets(&delta, &labels);
+                        assert_eq!(pending.count_ones(), load);
+                        assert_eq!(pending & (1 << hidden), 0);
+                        // Timeouts are a six-cycle fixture outage, not an
+                        // inferred negative read; success later is possible.
+                        let unavailable =
+                            (timeout && step >= onset && step < onset + 6).then_some(hidden);
+                        let mut actual = visible;
+                        if step >= onset {
+                            actual[hidden] += 1;
+                        }
+                        let case = Case {
+                            name: "mixed",
+                            actual,
+                            observed: visible,
+                            input: Input::Complete,
+                            unavailable,
+                        };
+                        let memory = MemoryReadback::new(case);
+                        let disk = DiskReadback::new(case, step + 1);
+                        disk.write_batch(case);
+                        let targeted_mask = targeted.bounded_targets(pending, 2, false);
+                        let reserved_mask = reserved.bounded_targets(pending, 2, true);
+                        assert!(targeted_mask.count_ones() <= 2 && reserved_mask.count_ones() <= 2);
+                        // Alternate first/last arms across cycles, and
+                        // keep all comparison values private to evaluation.
+                        let mut memory_results = [None; 4];
+                        let mut disk_results = [None; 4];
+                        let order = if step % 2 == 0 {
+                            [0, 1, 2, 3]
+                        } else {
+                            [3, 2, 1, 0]
+                        };
+                        for arm in order {
+                            let (m, d) = match arm {
+                                0 => (
+                                    measured(|| verify(ALL, |i| memory.read(i))),
+                                    measured(|| verify(ALL, |i| disk.read(i))),
+                                ),
+                                1 => (
+                                    measured(|| {
+                                        let snapshot = memory.0;
+                                        verify(ALL, |i| snapshot[i])
+                                    }),
+                                    measured(|| {
+                                        let snapshot = disk.read_batch(1, step + 1);
+                                        verify(ALL, |i| snapshot[i])
+                                    }),
+                                ),
+                                2 => (
+                                    measured(|| verify(targeted_mask, |i| memory.read(i))),
+                                    measured(|| verify(targeted_mask, |i| disk.read(i))),
+                                ),
+                                _ => (
+                                    measured(|| verify(reserved_mask, |i| memory.read(i))),
+                                    measured(|| verify(reserved_mask, |i| disk.read(i))),
+                                ),
+                            };
+                            // Full batch counts as one actual acquisition
+                            // round trip, while the result still has 6 fields.
+                            let rounds = if arm == 1 { 1 } else { m.0.reads };
+                            stats[0][arm].record(m.1, rounds, m.0);
+                            stats[1][arm].record(d.1, rounds, d.0);
+                            assert_eq!(m.0, d.0);
+                            memory_results[arm] = Some(m.0);
+                            disk_results[arm] = Some(d.0);
+                        }
+                        let full = memory_results[0].unwrap();
+                        let batch = memory_results[1].unwrap();
+                        let t = memory_results[2].unwrap();
+                        let r = memory_results[3].unwrap();
+                        assert_eq!(full, batch);
+                        assert_eq!(disk_results, memory_results);
+                        assert_eq!(t.changed, full.changed & t.checked);
+                        assert_eq!(r.changed, full.changed & r.checked);
+                        assert_eq!(t.unknown, full.unknown & targeted_mask);
+                        assert_eq!(r.unknown, full.unknown & reserved_mask);
+                        assert_eq!(t.changed & (1 << hidden), 0);
+                        let last = reserved.verified[hidden];
+                        targeted.record(step, t);
+                        reserved.record(step, r);
+                        if r.unknown & (1 << hidden) != 0 {
+                            assert_eq!(reserved.verified[hidden], last);
+                        }
+                        // A timeout cannot establish the hidden change.
+                        if r.changed & (1 << hidden) != 0 {
+                            assert!(step >= onset && unavailable.is_none());
+                            for first in &mut detected {
+                                if first.is_none() {
+                                    *first = Some(step);
+                                }
+                            }
+                        }
+                        prior = Layout::retain(frame, delta, labels, false, tiles);
+                    }
+                    for domain in 0..2 {
+                        let delay = detected[domain].unwrap() - onset;
+                        assert!(delay <= if timeout { 11 } else { 5 });
+                        delay_max[domain] = delay_max[domain].max(delay);
+                    }
+                }
+            }
+            for domain in 0..2 {
+                let [full, batch, target, reserve] = stats[domain];
+                assert_eq!(full.reads, cases * CYCLES as usize * N);
+                assert_eq!(batch.reads, full.reads);
+                assert_eq!(batch.rounds, cases * CYCLES as usize);
+                // Fix the observed workload's expected call budget and
+                // detection latency; a change in selector behavior must be
+                // reviewed rather than silently changing the scorecard.
+                let (target_reads, reserved_reads, delay) = match load {
+                    0 => (0, 648, 5),
+                    1 => (648, 774, 5),
+                    5 => (1296, 1296, 3),
+                    _ => unreachable!(),
+                };
+                assert_eq!(target.reads, target_reads);
+                assert_eq!(reserve.reads, reserved_reads);
+                assert_eq!(delay_max[domain], delay + if timeout { 6 } else { 0 });
+                assert!(reserve.reads <= cases * CYCLES as usize * 2);
+                println!("mixed provider={} load={} timeout={} cases={} full_reads={} batch_rounds={} target_reads={} reserve_reads={} delay_max={} full_ms={:.3} batch_ms={:.3} target_ms={:.3} reserve_ms={:.3} full_changes={} target_changes={} reserve_changes={}",
+                    domain,load,timeout,cases,full.reads,batch.rounds,target.reads,reserve.reads,delay_max[domain],
+                    full.wall_ns as f64/1e6,batch.wall_ns as f64/1e6,target.wall_ns as f64/1e6,reserve.wall_ns as f64/1e6,
+                    full.verified_changes,target.verified_changes,reserve.verified_changes);
+            }
+        }
+    }
+}
+
+#[test]
+fn paused_and_rebound_coverage_refuses_old_generation_receipts() {
+    let case = Case {
+        name: "rebind",
+        actual: [11, 20, 30, 40, 50, 60],
+        observed: BEFORE,
+        input: Input::Complete,
+        unavailable: None,
+    };
+    let old = DiskReadback::new_bound(case, 1, 1);
+    old.write_batch(case);
+    let mut coverage = Coverage::new();
+    let result = verify(ALL, |i| old.read_expected(i, 1, 1));
+    coverage.record(1, result);
+    assert_eq!(coverage.stale(1, 6), 0);
+    // Pause produces no receipt; freshness expires. A new generation
+    // begins with no confirmed values, including same sequence number.
+    assert_eq!(coverage.stale(7, 6), ALL);
+    let mut coverage = Coverage::new();
+    let refused = verify(ALL, |i| old.read_expected(i, 2, 1));
+    assert_eq!(refused.unknown, ALL);
+    assert_eq!(old.read_batch(2, 1), [None; N]);
+    coverage.record(1, refused);
+    assert_eq!(coverage.stale(1, 6), ALL);
+    let fresh = DiskReadback::new_bound(case, 2, 1);
+    fresh.write_batch(case);
+    let verified = verify(ALL, |i| fresh.read_expected(i, 2, 1));
+    coverage.record(2, verified);
+    assert_eq!(coverage.stale(2, 6), 0);
 }

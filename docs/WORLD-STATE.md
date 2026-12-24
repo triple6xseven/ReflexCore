@@ -547,3 +547,39 @@ source-bound independent readback, freshness windows and a time/attempt
 budget; the profile that owns the reader must connect it and verify native
 controls. Use the paired evidence to choose a budget, not to assume a
 universal polling interval.
+
+#### Mixed visible traffic, reserved coverage and batching (test-only)
+
+The idle 83% reduction above must not be interpreted as a mixed-load or
+native desktop speed result. A further fixed panel crosses six hidden field
+positions, six onset phases, three visible hint workloads (zero, one recurring,
+five concurrent), and a simulated unavailable read of the hidden field for six cycles from
+change onset (no real timeout wait). It executes four
+arms on the same immutable test-owned memory/file source: all six individually,
+a real separately reopened batched full snapshot, two-field bounded
+targeted-only, and two-field bounded targeting with one oldest-attempt
+coverage slot reserved **before** hint traffic. The selector never reads the
+hidden index or any comparator result.
+
+Each workload/failure combination has 36 cases × 18 cycles per provider.
+Full individual polling executes 3888 field reads; the independently
+reopened full batch executes 648 acquisitions of six fields each. Reserved
+coverage executes 648, 774 or 1296 field reads for 0, 1 or 5 visible hints.
+Targeted-only cannot discover the persistently hidden field on these
+complete displays. Reserved coverage discovers it within 5, 5 or 3
+additional simulated cycles, or 11, 11 or 9 when its provider is unavailable
+for the initial six cycles. Failed attempts never refresh verification.
+A separate pause/rebind control explicitly resets the caller's coverage and
+refuses the prior generation despite equal sequence. No pre-gap result becomes current again.
+
+Local actual file readback timings distinguish per-field calls from
+batched acquisition. A three-run release sample for five visible hints had
+median accumulated readback times of 11.879 ms (individual full), 1.515 ms
+(batch full), and 3.175 ms (reserved). The batch can be faster even
+while returning more fields. These are aggregate in-process local file
+reopens of just-created files on the cloud, including parsing but excluding
+provider creation/stimulus/OCR and not native UIA latency or CPU. Alternating
+arm order reduces but does not remove cache bias. Prefer the actual adapter's cheaper qualified acquisition
+when available; otherwise reserve coverage under saturation, do not claim
+unknown observations fresh, and report deadline/budget tradeoffs. These tests
+do not qualify transient hidden actions or activate the scheduler.
