@@ -1,6 +1,9 @@
 //! Fixed-budget, paired evaluation of the synthetic pending-effect research
 //! skill. No live controller, automatic admission, or active model update.
+mod acquisition;
+
 use super::{
+    capsule::CapsuleV1,
     contract::{canonical_digest, Decision, EpisodeV1, Outcome, TransferResult},
     corpus::CorpusV1,
     fixtures::{
@@ -36,6 +39,15 @@ impl Dataset {
         revision: &str,
     ) -> TransferResult<Self> {
         validate_panel(corpus, domain, split, revision)?;
+        Self::from_validated_corpus(corpus, domain, split)
+    }
+
+    fn from_validated_corpus(
+        corpus: &CorpusV1,
+        domain: Domain,
+        split: Split,
+    ) -> TransferResult<Self> {
+        corpus.validate()?;
         Ok(Self {
             episodes: corpus.episodes.len(),
             decisions: corpus.episodes.iter().map(|e| e.decisions.len()).sum(),
@@ -346,6 +358,7 @@ pub struct BenchmarkReport {
     source: SetReport,
     target: SetReport,
     gates: Gate,
+    acquired_target: acquisition::AcquisitionReport,
 }
 
 fn validate_panel(
@@ -437,6 +450,56 @@ fn evaluate_set(
     })
 }
 
+fn capsule_evidence(
+    parent: &CapsuleV1,
+    scratch: &CapsuleV1,
+    adapted: &CapsuleV1,
+    target: &Dataset,
+) -> TransferResult<Capsules> {
+    let parent_sha256 = parent.digest()?;
+    if adapted.parent_sha256.as_deref() != Some(parent_sha256.as_str())
+        || scratch.corpus_sha256 != target.corpus_sha256
+        || adapted.corpus_sha256 != target.corpus_sha256
+        || parent.parent_sha256.is_some()
+        || scratch.parent_sha256.is_some()
+    {
+        return Err("transfer training provenance mismatch".into());
+    }
+    Ok(Capsules {
+        parent_sha256: parent_sha256.clone(),
+        scratch_sha256: scratch.digest()?,
+        adapted_sha256: adapted.digest()?,
+        parent_artifact_sha256: parent.artifact_sha256.clone(),
+        scratch_artifact_sha256: scratch.artifact_sha256.clone(),
+        adapted_artifact_sha256: adapted.artifact_sha256.clone(),
+        adapted_parent_sha256: parent_sha256,
+        adaptation_and_scratch_corpus_sha256: target.corpus_sha256.clone(),
+    })
+}
+
+fn qualify(
+    capsules: &Capsules,
+    behavior: &BehaviorComparison,
+    source_parent: &Paired,
+    target_parent: &Paired,
+    target_scratch: &Paired,
+    target_fixed: &Paired,
+    no_interventions: bool,
+) -> Gate {
+    Gate {
+        changed_artifact: capsules.adapted_artifact_sha256 != capsules.parent_artifact_sha256,
+        behavior_changed_on_partition: behavior.changed_classes > 0,
+        target_choice_change_observed: target_parent.different_intent_same_observation > 0,
+        untouched_contexts_retained: behavior.changed_untouched_classes == 0,
+        source_retained: source_parent.resolution_losses == 0,
+        target_gain_over_scratch: target_scratch.resolution_wins > target_scratch.resolution_losses,
+        target_gain_over_frozen: target_parent.resolution_wins > target_parent.resolution_losses,
+        target_no_regression_vs_fixed: target_fixed.resolution_wins
+            >= target_fixed.resolution_losses,
+        adaptive_arms_no_interventions: no_interventions,
+    }
+}
+
 /// One fixed research study. All starts are charged; if a fixture fails to
 /// produce its typed episode the entire benchmark returns an error, never a
 /// silently reduced denominator. The gate measures effect *resolution*, not
@@ -445,19 +508,6 @@ fn evaluate_set(
 pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let source_training = collect(Domain::Source, Split::Train, SOURCE_TRAIN, &TeacherPolicy)?;
     let target_training = collect(Domain::Target, Split::Train, TARGET_TRAIN, &TeacherPolicy)?;
-    let source_holdout = collect(Domain::Source, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
-    let target_holdout = collect(Domain::Target, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
-    for (training, train_domain) in [
-        (&source_training, Domain::Source),
-        (&target_training, Domain::Target),
-    ] {
-        for (held, held_domain) in [
-            (&source_holdout, Domain::Source),
-            (&target_holdout, Domain::Target),
-        ] {
-            ensure_disjoint(training, train_domain, held, held_domain)?;
-        }
-    }
     let source_train = Dataset::from_corpus(
         &source_training,
         Domain::Source,
@@ -473,26 +523,25 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let parent = fit(None, &source_training)?;
     let scratch = fit(None, &target_training)?;
     let adapted = fit(Some(&parent), &target_training)?;
-    let parent_sha256 = parent.digest()?;
-    if adapted.parent_sha256.as_deref() != Some(parent_sha256.as_str())
-        || parent.corpus_sha256 != source_train.corpus_sha256
-        || scratch.corpus_sha256 != target_train.corpus_sha256
-        || adapted.corpus_sha256 != target_train.corpus_sha256
-        || parent.parent_sha256.is_some()
-        || scratch.parent_sha256.is_some()
-    {
-        return Err("transfer training provenance mismatch".into());
+    let prepared = acquisition::prepare(&parent, &target_training)?;
+    let source_holdout = collect(Domain::Source, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
+    let target_holdout = collect(Domain::Target, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
+    for (training, train_domain) in [
+        (&source_training, Domain::Source),
+        (&target_training, Domain::Target),
+    ] {
+        for (held, held_domain) in [
+            (&source_holdout, Domain::Source),
+            (&target_holdout, Domain::Target),
+        ] {
+            ensure_disjoint(training, train_domain, held, held_domain)?;
+        }
     }
-    let capsules = Capsules {
-        parent_sha256: parent_sha256.clone(),
-        scratch_sha256: scratch.digest()?,
-        adapted_sha256: adapted.digest()?,
-        parent_artifact_sha256: parent.artifact_sha256.clone(),
-        scratch_artifact_sha256: scratch.artifact_sha256.clone(),
-        adapted_artifact_sha256: adapted.artifact_sha256.clone(),
-        adapted_parent_sha256: parent_sha256,
-        adaptation_and_scratch_corpus_sha256: target_train.corpus_sha256.clone(),
-    };
+
+    if parent.corpus_sha256 != source_train.corpus_sha256 {
+        return Err("source training provenance mismatch".into());
+    }
+    let capsules = capsule_evidence(&parent, &scratch, &adapted, &target_train)?;
     let parent_policy = load(&parent)?;
     let scratch_policy = load(&scratch)?;
     let adapted_policy = load(&adapted)?;
@@ -511,30 +560,30 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &scratch_policy,
         &adapted_policy,
     )?;
-    let gates = Gate {
-        changed_artifact: capsules.adapted_artifact_sha256 != capsules.parent_artifact_sha256,
-        behavior_changed_on_partition: behavior.changed_classes > 0,
-        target_choice_change_observed: target.adapted_vs_parent.different_intent_same_observation
-            > 0,
-        untouched_contexts_retained: behavior.changed_untouched_classes == 0,
-        // No individual autonomously resolved source case may be lost.
-        source_retained: source.adapted_vs_parent.resolution_losses == 0,
-        target_gain_over_scratch: target.adapted_vs_target_only.resolution_wins
-            > target.adapted_vs_target_only.resolution_losses,
-        target_gain_over_frozen: target.adapted_vs_parent.resolution_wins
-            > target.adapted_vs_parent.resolution_losses,
-        target_no_regression_vs_fixed: target.adapted_vs_fixed.resolution_wins
-            >= target.adapted_vs_fixed.resolution_losses,
-        adaptive_arms_no_interventions: source.adapted.totals.interventions == 0
-            && target.adapted.totals.interventions == 0,
-    };
+    let gates = qualify(
+        &capsules,
+        &behavior,
+        &source.adapted_vs_parent,
+        &target.adapted_vs_parent,
+        &target.adapted_vs_target_only,
+        &target.adapted_vs_fixed,
+        source.adapted.totals.interventions == 0 && target.adapted.totals.interventions == 0,
+    );
+    let acquired_target = acquisition::study(
+        prepared,
+        &parent,
+        &source_holdout,
+        &target_holdout,
+        &source,
+        &target,
+    )?;
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v3",
+        schema: "reflexcore.transfer.benchmark.v4",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
         auto_approved: false,
-        source_train, target_train, capsules, behavior, source, target, gates,
+        source_train, target_train, capsules, behavior, source, target, gates, acquired_target,
     })
 }
 
@@ -712,7 +761,20 @@ mod tests {
             report.target.frozen_teacher_corpus.unique_configurations,
             43
         );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v3");
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v4");
+        assert_eq!(
+            report.source_train.corpus_sha256,
+            "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"
+        );
+        assert_eq!(
+            report.source.frozen_teacher_corpus.corpus_sha256,
+            "0a5d38e6532dea6ee37b62aa29f5217e15d5abda80ea77b9d9120fa843d08822"
+        );
+        assert_eq!(
+            report.target.frozen_teacher_corpus.corpus_sha256,
+            "d44a94ff73d5e9289064f4f170a5118f5366c965f94ad17d148b398c63ede56d"
+        );
+
         assert_eq!(report.behavior.partition_classes, 672);
         assert_eq!(report.behavior.changed_untouched_classes, 0);
         // Distinct starts of the same effective scenario stay charged; their

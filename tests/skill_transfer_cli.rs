@@ -185,3 +185,72 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
         old_case
     );
 }
+
+#[test]
+fn acquisition_report_exports_the_exact_replayable_candidate() {
+    let report = valid(&["benchmark"], None);
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v4");
+    let acquired = &report["acquired_target"];
+    assert_eq!(acquired["candidate_starts"], 48);
+    assert_eq!(acquired["shared_teacher_starts"], 16);
+    assert_eq!(acquired["additional_starts"], 32);
+    assert_eq!(acquired["acquisition_interventions"], 0);
+    assert_eq!(acquired["all_acquisition_decisions"], 247);
+    assert_eq!(acquired["selected_dataset"]["episodes"], 16);
+    assert_eq!(acquired["selected_dataset"]["decisions"], 78);
+    assert_eq!(
+        acquired["selected_dataset"]["resolved_without_intervention"],
+        10
+    );
+    assert_eq!(acquired["active_in_core"], false);
+    assert_eq!(acquired["auto_approved"], false);
+
+    let source = valid(&["fixture-corpus", "source", "48"], None);
+    let parent = valid(
+        &["fit"],
+        Some(&json!({
+            "schema":"reflexcore.transfer.fit.v1", "parent":null, "corpus":source
+        })),
+    );
+    let parent_receipt = valid(&["inspect-capsule"], Some(&parent));
+    assert_eq!(
+        parent_receipt["capsule_sha256"],
+        report["capsules"]["parent_sha256"]
+    );
+    let selected = &acquired["selected_corpus"];
+    let validated = valid(&["validate-corpus"], Some(selected));
+    assert_eq!(
+        validated["corpus_sha256"],
+        acquired["selected_dataset"]["corpus_sha256"]
+    );
+
+    let scratch = valid(
+        &["fit"],
+        Some(&json!({
+            "schema":"reflexcore.transfer.fit.v1","parent":null,"corpus":selected
+        })),
+    );
+    let child = valid(
+        &["fit"],
+        Some(&json!({
+            "schema":"reflexcore.transfer.fit.v1","parent":parent,"corpus":selected
+        })),
+    );
+    assert_eq!(scratch, acquired["scratch_capsule"]);
+    assert_eq!(child, acquired["adapted_capsule"]);
+    let receipt = valid(&["inspect-capsule"], Some(&child));
+    assert_eq!(
+        receipt["capsule_sha256"],
+        acquired["capsules"]["adapted_sha256"]
+    );
+    assert_eq!(receipt["parent_sha256"], parent_receipt["capsule_sha256"]);
+    let episode = valid(&["run-fixture", "target", "holdout", "0"], Some(&child));
+    assert_eq!(
+        episode["episode_id"],
+        acquired["target"]["adapted"]["cases"][0]["episode_id"]
+    );
+    assert_eq!(
+        episode["terminal"],
+        acquired["target"]["adapted"]["cases"][0]["outcome"]
+    );
+}
