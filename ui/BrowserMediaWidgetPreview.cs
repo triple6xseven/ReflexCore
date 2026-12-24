@@ -89,15 +89,47 @@ public sealed partial class StudioWindow
             previewDirty = false;
             previewWork?.Cancel();
             pictures.Clear();
+            ReleasePreviewScratch();
             foreach (var row in rows) row.SetPreview(null);
+        }
+
+        // Pure scratch, never retained preview authority or references.
+        // Reuse storage while a cache is present; clear entries every time.
+        HashSet<(string, string, int, int, int)> validPreviewKeys;
+        List<(string, string, int, int, int)> stalePreviewKeys;
+
+        void ReleasePreviewScratch()
+        {
+            validPreviewKeys = null;
+            stalePreviewKeys = null;
         }
 
         void TrimThumbnails(MediaQueueJob[] jobs)
         {
-            if (pictures.Count == 0) return;
-            var valid = new HashSet<(string, string, int, int, int)>(
-                jobs.Where(job => job.Status == "verified").Select(PreviewKey));
-            foreach (var key in pictures.Keys.Where(key => !valid.Contains(key)).ToArray()) pictures.Remove(key);
+            if (pictures.Count == 0) { ReleasePreviewScratch(); return; }
+            var valid = validPreviewKeys ??= new();
+            var stale = stalePreviewKeys;
+            try
+            {
+                foreach (var job in jobs)
+                    if (job.Status == "verified") valid.Add(PreviewKey(job));
+                foreach (var key in pictures.Keys)
+                    if (!valid.Contains(key))
+                    {
+                        stale ??= stalePreviewKeys = new();
+                        stale.Add(key);
+                    }
+                if (stale != null)
+                    foreach (var key in stale) pictures.Remove(key);
+            }
+            finally
+            {
+                // Both collections contain strings from report/cache keys.
+                // Keep capacity only, not references from prior snapshots.
+                valid.Clear();
+                stale?.Clear();
+            }
+            if (pictures.Count == 0) ReleasePreviewScratch();
         }
 
         bool OnScreen(Row row)

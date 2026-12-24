@@ -61,6 +61,15 @@ Keep a closed, consistent DB backup before intentionally downgrading. Older bina
 
 MCP and queue submission have no SDK acquisition or execution action. The SDK has no downloaded dependency resolver or external binary loading. Manifests cannot request shell commands or scripts. Native operations and profiles must be qualified individually before the SDK can reference them.
 
+### Upgrading from a build with the previous Flow report writer
+
+The change to atomic Flow report publication changes the native compatibility
+key for the saved-text fixture. Both the built-in admission and SDK bindings
+include the Flow implementation in this key. An older approval can appear as
+`Stale` after the upgrade. Inspect the prior decision, revoke the stale
+binding and repeat qualification and review before reuse. Earlier verified
+runs remain in history and do not count as matches for the new implementation.
+
 ## Qualification
 
 On an unlocked Windows desktop, use `tasks/Test-SkillSdk.py --studio --alternate-temp <local-NTFS-directory>` with `pywinpty` and `psutil` installed in a test environment. The suspend and recovery tests use synthetic operator decisions in disposable roots and real native fixture readback. Rust tests cover malformed packages, closed-graph validation, immutable decisions and process loss during SQLite table creation. See [measured runs](BENCHMARKS.md#phase-f-skill-sdk) and the [runtime contract](UNIVERSAL-SKILL-RUNTIME.md#phase-f-declarative-skill-sdk).
