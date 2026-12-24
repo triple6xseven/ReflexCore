@@ -33,9 +33,11 @@ internal sealed class AssaultMemory
             if (Math.Min(a, b) < 2) return explore;
             int last = recent.Last().Plan;
             if (recent.Count >= 5 && recent.Skip(recent.Count - 5).All(r => r.Plan == last)) return 3 - last;
-            double Mean(int plan) => recent.Where(r => r.Plan == plan).Average(r => r.Score);
-            double diff = Mean(1) - Mean(2);
-            return Math.Abs(diff) < 6 ? explore : diff > 0 ? 1 : 2;
+            // Compare the rational means exactly: rounding each mean can
+            // turn an exact six-point gap into a value just below six.
+            int Sum(int plan) => recent.Where(r => r.Plan == plan).Sum(r => r.Score);
+            int diff = Sum(1) * b - Sum(2) * a;
+            return Math.Abs(diff) < 6 * a * b ? explore : diff > 0 ? 1 : 2;
         }
     }
 
