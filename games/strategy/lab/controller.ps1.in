@@ -2915,8 +2915,12 @@ function Read-CampaignTab([byte[]]$px) {
  if($base[1] -gt 460){
     # A pointer can obscure one label. Require the map's loot panel below
     # the markers instead of inferring selection from tab colour alone.
-    $footer=@(Read-LocalRegion $px 152 419 158 40 4 192)
-    if(Match-Anchor $footer 'available' @(222,445) 8){return 2}
+    # Bright map artwork can thin the footer lettering. Retry just this
+    # crop on the same frame and require the same word at the same anchor.
+    foreach($cut in 192,180){
+       $footer=@(Read-LocalRegion $px 152 419 158 40 4 $cut)
+       if(Match-Anchor $footer 'available' @(222,445) 8){return 2}
+    }
  }elseif($base[1] -lt 180 -and $single -and $player){return 1}
  return 0
 }
@@ -4983,6 +4987,7 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
  $count=[math]::Min([int]$available,$count)
  Send-PrivateChoice $x ([math]::Max(472,[int](534-$w*0.72))) $true
  $sent=0;$observed=0;$previous=$before;$hit=-1;$misses=0
+ $line=@{origin=$null;next=$null}
  $wait=85
  while($sent -lt $count){
     if(!(Receive-AssaultFrame $wait)){$battle.ended=$true;break}
@@ -5009,7 +5014,7 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
        }
        $wait=185
     }else{
-       $hit=Get-AssaultEntry $sent ($unit -and !$misses -and !$retry)
+       $hit=Get-AssaultEntry $line ($unit -and !$misses -and !$retry)
        $point=$view.row[$hit]
        $wait=if($null -ne $battle.land -or $retry){86}else{122}
     }
@@ -5042,26 +5047,30 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
  else{Emit "order $role $sent $observed"}
  if(!$battle.ended){Observe-VillageDamage}
 }
-function Get-AssaultEntry([int]$index,[bool]$spread) {
+function Get-AssaultEntry($line,[bool]$spread) {
  $row=$battle.opening.row
  $n=$row.Count
  if($null -eq $battle.land){
+    $line.origin=$null
     $hit=$battle.probe%$n
     $battle.probe++
  }else{
     $hit=[int]$battle.follow
     if($spread -and $n -gt 1){
-       # Every candidate has already cleared the rim. Alternate nearby
-       # approaches after success, never add a free-hand pixel offset.
+       # Walk the row once per cycle. The newest successful landing guides
+       # heroes, but moving the origin with it can skip half the line.
+       if($null -eq $line.origin){$line.origin=$battle.land}
+       if($null -eq $line.next){$line.next=$hit}
        $limit=if($battle.experimental -eq 1){175}else{94}
        for($j=0;$j -lt $n;$j++){
-          $next=($hit+$index+$j)%$n
-          $dx=$row[$next][0]-$battle.land[0]
-          $dy=$row[$next][1]-$battle.land[1]
+          $next=($line.next+$j)%$n
+          $dx=$row[$next][0]-$line.origin[0]
+          $dy=$row[$next][1]-$line.origin[1]
           if($dx*$dx+2*$dy*$dy -le $limit*$limit){$hit=$next;break}
        }
     }
  }
+ $line.next=($hit+1)%$n
  return [int]$hit
 }
 # Read the hand once, take a second look only for a possible remainder.

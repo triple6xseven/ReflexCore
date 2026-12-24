@@ -178,6 +178,24 @@ $px = New-Object byte[] (960*540*4)
     $dispatch=(Section 'function Send-AssaultGroup' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
+    # Each successful drop moves the hero follow point, not the troop line.
+    # The last alternate is outside both spreads even after several drops.
+    $row=@(@(240,190),@(275,190),@(310,190),@(345,190),@(380,190),@(420,190))
+    foreach($style in 1,2){
+        $battle=@{opening=@{row=$row};experimental=$style;probe=0;land=$null}
+        $line=@{}
+        $hits=foreach($i in 0..7){
+            $hit=Get-AssaultEntry $line $true
+            $battle.follow=$hit; $battle.land=$row[$hit]
+            $hit
+        }
+        $want=if($style -eq 1){'01234012'}else{'01201201'}
+        if(($hits -join '') -cne $want -or (Get-AssaultEntry @{} $false) -ne $hits[-1]){
+            throw 'Skipped a nearby entry, drifted to the alternate or lost hero cover'
+        }
+        $battle.land=$null; $battle.probe=5
+        if((Get-AssaultEntry $line $true) -ne 5 -or $null -ne $line.origin){throw 'Stale line after a failed landing'}
+    }
     $model=0,30,0,20,1
     $motion=900,0,0,800,0
     if((Select-AssaultSector $model $motion 2) -ne 1 -or
@@ -304,6 +322,30 @@ $px = New-Object byte[] (960*540*4)
     if([PracticeHud]::RightSpell($px) -ne 2){throw 'Missing wing selection'}
     [Array]::Clear($px,0,$px.Length)
     if([PracticeHud]::RightSpell($px) -ne 0){throw 'Empty hand showed a reinforcement'}
+}
+# Retry the loot label only on the active tab, retaining its original anchor.
+& {
+    . ([scriptblock]::Create((Section 'function Match-Anchor' 'function New-Observation')))
+    $tab = (Section 'function Read-CampaignTab' 'function Test-CampaignChoice').Replace(
+        '[RegionReader]::Colors($px,174,49,133,5)', '$tabColor')
+    . ([scriptblock]::Create($tab))
+    $tabColor = @(0,622)
+    $cuts = New-Object 'System.Collections.Generic.List[int]'
+    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut) {
+        if ($y -eq 12) { return [pscustomobject]@{label='single';x=204;y=30;width=43;height=12} }
+        $cuts.Add($cut)
+        if ($cut -eq $legible) {
+            [pscustomobject]@{label='available';x=$left;y=440;width=50;height=9}
+        }
+    }
+    $left=197; $legible=180
+    if ((Read-CampaignTab $px) -ne 2 -or ($cuts -join ',') -cne '192,180') { throw 'Faint footer missed' }
+    $cuts.Clear(); $legible=192
+    if ((Read-CampaignTab $px) -ne 2 -or ($cuts -join ',') -cne '192') { throw 'Clear footer read twice' }
+    $left=160; $legible=180
+    if ((Read-CampaignTab $px) -ne 0) { throw 'Misplaced footer accepted' }
+    $left=197; $tabColor=@(0,0); $cuts.Clear()
+    if ((Read-CampaignTab $px) -ne 0 -or $cuts.Count) { throw 'Loot label checked on inactive tab' }
 }
 # Bright dots and plain orange controls are not campaign nodes. The
 # overlay must contain a complete dark/white double ring at map scale.
