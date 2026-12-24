@@ -697,9 +697,67 @@ fn list_evidence_catalogue_at(
     prefix: &str,
     after: Option<&str>,
 ) -> Result<Value> {
+    list_selected_evidence_catalogue_at(source, head, component, CatalogueSelector::Prefix(prefix), after)
+}
+
+// Exact stored route-key discovery, not legacy search. A key (including one
+// resembling a source path) is only compared to committed catalogue strings.
+// Never interpret it as a path or fall back to a topic, ID, word or rank.
+pub(in super::super) fn list_evidence_catalogue_key(
+    head: &str,
+    component: &str,
+    key: &str,
+    after: Option<&str>,
+) -> Result<Value> {
+    list_evidence_catalogue_key_at(&EvidenceGit { directory: None }, head, component, key, after)
+}
+
+fn list_evidence_catalogue_key_at(
+    source: &EvidenceGit<'_>,
+    head: &str,
+    component: &str,
+    key: &str,
+    after: Option<&str>,
+) -> Result<Value> {
+    list_selected_evidence_catalogue_at(source, head, component, CatalogueSelector::ExactKey(key), after)
+}
+
+#[derive(Clone, Copy)]
+enum CatalogueSelector<'a> {
+    Prefix(&'a str),
+    ExactKey(&'a str),
+}
+
+impl CatalogueSelector<'_> {
+    fn valid(self) -> bool {
+        match self {
+            Self::Prefix(prefix) => prefix == "-" || super::valid_topic(prefix),
+            // Preserve spaces as literal metadata; reject a spaces-only key.
+            // Unlike prefix mode, '-' is an ordinary exact key here.
+            Self::ExactKey(key) => (1..=128).contains(&key.len())
+                && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"._/ -".contains(&b))
+                && key.bytes().any(|b| b != b' '),
+        }
+    }
+
+    fn payload(self, catalogue_blob: Option<&str>, records: Vec<Value>, next_after: Option<&str>) -> Value {
+        match self {
+            Self::Prefix(prefix) => json!({"catalogue_blob":catalogue_blob,"prefix":prefix,"records":records,"next_after":next_after}),
+            Self::ExactKey(key) => json!({"catalogue_blob":catalogue_blob,"key":key,"records":records,"next_after":next_after}),
+        }
+    }
+}
+
+fn list_selected_evidence_catalogue_at(
+    source: &EvidenceGit<'_>,
+    head: &str,
+    component: &str,
+    selector: CatalogueSelector<'_>,
+    after: Option<&str>,
+) -> Result<Value> {
     if !oid(head)
         || !evidence_component(component)
-        || (prefix != "-" && !super::valid_topic(prefix))
+        || !selector.valid()
         || after.is_some_and(|id| !super::valid_topic(id))
     {
         return Err("Invalid knowledge catalogue discovery request".into());
@@ -711,22 +769,39 @@ fn list_evidence_catalogue_at(
         if after.is_some() {
             return Err("Invalid knowledge catalogue continuation".into());
         }
-        return Ok(json!({"catalogue_blob":null,"prefix":prefix,"records":[],"next_after":null}));
+        return Ok(selector.payload(None, Vec::new(), None));
     };
     let header: Value = serde_json::from_slice(&bytes)
         .map_err(|_| "Invalid committed knowledge header")?;
     let mut records: Vec<Record> = match header["schema"].as_u64() {
-        Some(1) => evidence_catalog(&bytes)?.records,
+        Some(1) => {
+            let catalog = evidence_catalog(&bytes)?;
+            // Schema 1 has no committed route-key aliases. Validate it fully
+            // but never reinterpret a legacy topic or record ID as a key.
+            match selector {
+                CatalogueSelector::Prefix(_) => catalog.records,
+                CatalogueSelector::ExactKey(_) => Vec::new(),
+            }
+        }
         Some(2) => {
             let directory = evidence_directory(&bytes)?;
             let shards: std::collections::BTreeSet<_> = directory.routes.iter()
                 .filter(|route| route.component == component)
                 .map(|route| route.shard.as_str())
                 .collect();
+            let matching_topics: Option<HashSet<&str>> = match selector {
+                CatalogueSelector::Prefix(_) => None,
+                CatalogueSelector::ExactKey(key) => Some(directory.routes.iter()
+                    .filter(|route| route.component == component
+                        && route.keys.iter().any(|stored| stored.eq_ignore_ascii_case(key)))
+                    .map(|route| route.topic.as_str())
+                    .collect()),
+            };
             // Validate every admitted shard in the selected component, even
-            // if none of its topics match this prefix. A shared shard must
-            // match all explicit admissions before any selected row is used.
-            // Never open a shard admitted exclusively to another component.
+            // if none of its topics match this prefix or exact route key. A
+            // shared shard must match all explicit admissions before any
+            // selected row is used. Never open a shard admitted exclusively
+            // to another component.
             let mut selected = Vec::new();
             for shard in shards {
                 let file = format!("docs/knowledge/{shard}.json");
@@ -734,14 +809,18 @@ fn list_evidence_catalogue_at(
                     .ok_or("Missing admitted knowledge shard")?;
                 let catalog = evidence_catalog(&bytes)?;
                 verify_evidence_admission(&catalog, &directory, shard)?;
-                selected.extend(catalog.records.into_iter().filter(|record| record.component == component));
+                selected.extend(catalog.records.into_iter().filter(|record|
+                    record.component == component && matching_topics.as_ref()
+                        .is_none_or(|topics| topics.contains(record.topic.as_str()))));
             }
             selected
         }
         _ => return Err("Invalid committed knowledge schema".into()),
     };
-    records.retain(|record| record.component == component
-        && (prefix == "-" || record.topic.starts_with(prefix)));
+    records.retain(|record| record.component == component && match selector {
+        CatalogueSelector::Prefix(prefix) => prefix == "-" || record.topic.starts_with(prefix),
+        CatalogueSelector::ExactKey(_) => true,
+    });
     records.sort_unstable_by(|a, b| (&a.topic, &a.id).cmp(&(&b.topic, &b.id)));
     // IDs are unique in the validated scope. The cursor is an explicit ID
     // within this filtered order, never a topic, index, or search alias. A
@@ -763,7 +842,7 @@ fn list_evidence_catalogue_at(
         "rationale_sha256":format!("{:x}", Sha256::digest(record.rationale.as_bytes())),
     })).collect::<Vec<_>>();
     let next_after = if end < records.len() { Some(records[end - 1].id.as_str()) } else { None };
-    Ok(json!({"catalogue_blob":catalogue_blob,"prefix":prefix,"records":page,"next_after":next_after}))
+    Ok(selector.payload(Some(&catalogue_blob), page, next_after))
 }
 
 pub(in super::super) fn lookup_evidence(
@@ -972,6 +1051,10 @@ mod evidence_tests {
             list_evidence_catalogue_at(&EvidenceGit { directory: Some(&self.dir) }, head, scope, prefix, after)
         }
 
+        fn list_key(&self, head: &str, scope: &str, key: &str, after: Option<&str>) -> Result<Value> {
+            list_evidence_catalogue_key_at(&EvidenceGit { directory: Some(&self.dir) }, head, scope, key, after)
+        }
+
         fn lookup(&self, head: &str, scope: &str, id: &str, field: &str,
                   hash: Option<&str>) -> Result<Option<Value>> {
             lookup_evidence_at(&EvidenceGit { directory: Some(&self.dir) }, head, scope, id, field, hash)
@@ -1152,6 +1235,190 @@ mod evidence_tests {
         f.git(&["replace",&original,&replacement]);
         assert_ne!(f.list(&replacement,"bridge","-",None).unwrap(),expected);
         assert_eq!(f.list(&original,"bridge","-",None).unwrap(),expected);
+        assert_eq!(fs::read(cache).unwrap(),b"poisoned mutable search cache");
+    }
+
+    fn alias_route(scope: &str, topic: &str, shard: &str, ids: &[&str], keys: &[&str]) -> Value {
+        let mut row = route_in(scope, topic, shard, ids);
+        row["keys"] = json!(keys);
+        row
+    }
+
+    #[test]
+    fn exact_key_case_insensitive_multiroute_no_substring_topic_id_or_trim_fallback() {
+        let f = Fixture::new();
+        let text = "Exact committed \u{0442}\u{0435}\u{0441}\u{0442} \u{1f4a1}";
+        let long = "x".repeat(128);
+        let routes = vec![
+            alias_route("bridge","topic-b","shared",&["record-b"],&["Exact Alias","EXACT ALIAS"," padded ","../not-a-file","docs/absent-fixture.md","-",&long]),
+            alias_route("bridge","topic-a","other",&["record-a","record-c"],&["exact alias"]),
+            alias_route("bridge","topic-long","other",&["record-long"],&["exact alias extra"]),
+            alias_route("mcp","topic-c","shared",&["record-foreign"],&["exact alias"]),
+            alias_route("universal","topic-u","missing-other",&["unread"],&["exact alias"]),
+        ];
+        f.json(CATALOG,&json!({"schema":2,"routes":routes}));
+        f.json("docs/knowledge/shared.json",&json!({"schema":1,"records":[
+            f.record("record-b","topic-b","bridge",text),f.record("record-foreign","topic-c","mcp","Foreign")]}));
+        f.json("docs/knowledge/other.json",&json!({"schema":1,"records":[
+            f.record("record-c","topic-a","bridge","C"),f.record("record-a","topic-a","bridge","A"),
+            f.record("record-long","topic-long","bridge","Other key")]}));
+        let head = f.commit();
+        let page = f.list_key(&head,"bridge","eXaCt AlIaS",None).unwrap();
+        assert_eq!(page_ids(&page),["record-a","record-c","record-b"]);
+        assert_eq!(page["key"],"eXaCt AlIaS");
+        assert_eq!(page["catalogue_blob"],f.git(&["rev-parse",&format!("{head}:{CATALOG}")]));
+        assert_eq!(page["next_after"],Value::Null);
+        assert_eq!(page.as_object().unwrap().len(),4);
+        assert_eq!(page["records"][2],json!({"record_id":"record-b","topic":"topic-b","kind":"decision",
+            "statement_sha256":format!("{:x}",Sha256::digest(text.as_bytes())),
+            "rationale_sha256":format!("{:x}",Sha256::digest(b"An independent rationale."))}));
+        assert!(!page.to_string().contains(text));
+        for query in ["exact","alias","topic-a","record-a","record-b","padded"," exact alias","exact alias "] {
+            assert!(page_ids(&f.list_key(&head,"bridge",query,None).unwrap()).is_empty(),"{query:?}");
+        }
+        for query in [" padded ","../not-a-file","docs/absent-fixture.md","-",long.as_str()] {
+            let exact = f.list_key(&head,"bridge",query,None).unwrap();
+            assert_eq!(page_ids(&exact),["record-b"],"{query:?}");
+            assert_eq!(exact["key"],query);
+        }
+        assert!(!f.dir.join("docs/absent-fixture.md").exists());
+        assert_eq!(page_ids(&f.list_key(&head,"bridge","exact alias extra",None).unwrap()),["record-long"]);
+        assert_eq!(page_ids(&f.list_key(&head,"mcp","EXACT ALIAS",None).unwrap()),["record-foreign"]);
+        assert!(f.list_key(&head,"universal","exact alias",None).is_err());
+        assert!(f.list_key(&head,"bridge","exact alias",Some("record-foreign")).is_err());
+        assert!(f.list_key(&head,"bridge","exact alias",Some("record-long")).is_err());
+        assert!(f.list_key(&head,"bridge","exact alias",Some("record-b")).is_err());
+        let prefix = f.list(&head,"bridge","topic-",None).unwrap();
+        assert_eq!(page_ids(&prefix),["record-a","record-c","record-b","record-long"]);
+        assert_eq!(prefix["prefix"],"topic-");
+        assert!(prefix.get("key").is_none());
+    }
+
+    #[test]
+    fn exact_key_pages_across_all_matching_routes_with_exact_cursor() {
+        let f = Fixture::new();
+        let a_ids = (0..9).map(|i| format!("z-{i:02}")).collect::<Vec<_>>();
+        let b_ids = (0..8).map(|i| format!("a-{i:02}")).collect::<Vec<_>>();
+        let mut records = a_ids.iter().rev().map(|id| f.record(id,"topic-a","bridge","A"))
+            .collect::<Vec<_>>();
+        records.extend(b_ids.iter().rev().map(|id| f.record(id,"topic-b","bridge","B")));
+        records.push(f.record("unmatched","topic-unmatched","bridge","Other alias"));
+        let head = f.routed(vec![
+            alias_route("bridge","topic-b","unit",&b_ids.iter().map(String::as_str).collect::<Vec<_>>(),&["SAME"]),
+            alias_route("bridge","topic-a","unit",&a_ids.iter().map(String::as_str).collect::<Vec<_>>(),&["same","Same"]),
+            alias_route("bridge","topic-unmatched","unit",&["unmatched"],&["other"]),
+        ],records);
+        let first = f.list_key(&head,"bridge","same",None).unwrap();
+        assert_eq!(page_ids(&first),["z-00","z-01","z-02","z-03","z-04","z-05","z-06","z-07"]);
+        assert_eq!(first["next_after"],"z-07");
+        let second = f.list_key(&head,"bridge","same",Some("z-07")).unwrap();
+        assert_eq!(page_ids(&second),["z-08","a-00","a-01","a-02","a-03","a-04","a-05","a-06"]);
+        assert_eq!(second["next_after"],"a-06");
+        let last = f.list_key(&head,"bridge","same",Some("a-06")).unwrap();
+        assert_eq!(page_ids(&last),["a-07"]);
+        assert_eq!(last["next_after"],Value::Null);
+        let eight = f.list_key(&head,"bridge","same",Some("z-08")).unwrap();
+        assert_eq!(page_ids(&eight),["a-00","a-01","a-02","a-03","a-04","a-05","a-06","a-07"]);
+        assert_eq!(eight["next_after"],Value::Null);
+        for invalid in ["a-07","unmatched","topic-a","same","Z-07","missing"] {
+            assert!(f.list_key(&head,"bridge","same",Some(invalid)).is_err(),"{invalid}");
+        }
+        // Prefix mode remains the same ordered metadata page, but with its
+        // own prefix selector and the unmatched route included.
+        let prefix = f.list(&head,"bridge","topic-",None).unwrap();
+        assert_eq!(prefix["records"],first["records"]);
+        assert_eq!(prefix["next_after"],first["next_after"]);
+        assert_eq!(prefix["prefix"],"topic-");
+    }
+
+    #[test]
+    fn exact_key_schema1_has_no_aliases_and_validates_entire_catalogue() {
+        let f = Fixture::new();
+        assert_eq!(f.list_key(&f.origin,"bridge","missing",None).unwrap(),
+            json!({"catalogue_blob":null,"key":"missing","records":[],"next_after":null}));
+        assert!(f.list_key(&f.origin,"bridge","missing",Some("a")).is_err());
+        let a = f.record("a","topic-a","bridge","Literal");
+        let head = f.legacy(vec![a.clone()]);
+        let blob = f.git(&["rev-parse",&format!("{head}:{CATALOG}")]);
+        for query in ["a","topic-a","-"] {
+            assert_eq!(f.list_key(&head,"bridge",query,None).unwrap(),
+                json!({"catalogue_blob":blob,"key":query,"records":[],"next_after":null}));
+            assert!(f.list_key(&head,"bridge",query,Some("a")).is_err());
+        }
+        let mut bad = f.record("foreign","other","mcp","Malformed");
+        bad["rationale"] = json!("x".repeat(301));
+        let head = f.legacy(vec![a,bad]);
+        assert!(f.list_key(&head,"bridge","unmatched",None).is_err());
+    }
+
+    #[test]
+    fn exact_key_validates_request_before_observation() {
+        let git = EvidenceGit { directory: Some(Path::new("nonexistent-catalogue-key-repo")) };
+        let head = "a".repeat(40);
+        let long = "x".repeat(129);
+        for (revision,scope,key,after) in [("HEAD","bridge","word",None),(&head,"unknown","word",None),
+            (&head,"bridge","",None),(&head,"bridge","   ",None),(&head,"bridge","x!",None),
+            (&head,"bridge","x\\y",None),(&head,"bridge","x\ty",None),(&head,"bridge","x\ny",None),
+            (&head,"bridge","\u{0442}\u{0435}\u{0441}\u{0442}",None),(&head,"bridge",long.as_str(),None),
+            (&head,"bridge","word",Some("")),(&head,"bridge","word",Some("topic/path"))] {
+            let error = list_evidence_catalogue_key_at(&git,revision,scope,key,after).unwrap_err();
+            assert_eq!(error.to_string(),"Invalid knowledge catalogue discovery request");
+        }
+    }
+
+    #[test]
+    fn exact_key_rejects_bad_selected_scope_shards_even_without_matching_alias() {
+        for scenario in 0..3 {
+            let f = Fixture::new();
+            f.json(CATALOG,&json!({"schema":2,"routes":[
+                alias_route("bridge","topic-a","good",&["good"],&["match"]),
+                alias_route("bridge","topic-z","other",&["z"],&["unmatched"])
+            ]}));
+            f.json("docs/knowledge/good.json",&json!({"schema":1,"records":[f.record("good","topic-a","bridge","Good")]}));
+            if scenario != 0 {
+                let records = if scenario == 1 { vec![f.record("z","topic-z","mcp","Foreign")] }
+                    else { vec![f.record("z","topic-z","bridge","Expected"),f.record("extra","topic-z","bridge","Unadmitted")] };
+                f.json("docs/knowledge/other.json",&json!({"schema":1,"records":records}));
+            }
+            let head = f.commit();
+            assert!(f.list_key(&head,"bridge","match",None).is_err(),"scenario {scenario}");
+            assert!(f.list_key(&head,"bridge","nomatch",None).is_err(),"scenario {scenario}");
+        }
+        let f = Fixture::new();
+        f.json(CATALOG,&json!({"schema":2,"routes":[
+            alias_route("bridge","topic-a","a",&["duplicate"],&["match"]),
+            alias_route("bridge","topic-b","b",&["duplicate"],&["match"])
+        ]}));
+        let head = f.commit();
+        assert!(f.list_key(&head,"bridge","match",None).is_err());
+    }
+
+    #[test]
+    fn exact_key_ignores_dirty_staged_cache_and_replacement_refs() {
+        let f = Fixture::new();
+        let original = f.routed(vec![alias_route("bridge","topic-a","unit",&["a"],&["original key"])],
+            vec![f.record("a","topic-a","bridge","Original committed literal")]);
+        let expected = f.list_key(&original,"bridge","original key",None).unwrap();
+        let old_prefix = f.list(&original,"bridge","-",None).unwrap();
+        let cache = f.dir.join(".git/reflex-knowledge-index-v1.sqlite");
+        assert!(!cache.exists());
+        fs::write(&cache,b"poisoned mutable search cache").unwrap();
+        f.write(CATALOG,b"staged uncommitted malformed directory");
+        f.git(&["add",CATALOG]);
+        f.write("docs/knowledge/unit.json",b"dirty uncommitted malformed shard");
+        let index = f.dir.join(".git/index");
+        let index_before = fs::read(&index).unwrap();
+        assert_eq!(f.list_key(&original,"bridge","original key",None).unwrap(),expected);
+        assert_eq!(f.list(&original,"bridge","-",None).unwrap(),old_prefix);
+        assert_eq!(fs::read(&index).unwrap(),index_before);
+        assert_eq!(fs::read(&cache).unwrap(),b"poisoned mutable search cache");
+        let replacement = f.routed(vec![alias_route("bridge","topic-a","unit",&["a"],&["replacement key"])],
+            vec![f.record("a","topic-a","bridge","Replacement literal")]);
+        f.git(&["replace",&original,&replacement]);
+        assert_eq!(f.list_key(&original,"bridge","original key",None).unwrap(),expected);
+        assert!(page_ids(&f.list_key(&original,"bridge","replacement key",None).unwrap()).is_empty());
+        assert!(page_ids(&f.list_key(&replacement,"bridge","original key",None).unwrap()).is_empty());
+        assert_eq!(f.list(&original,"bridge","-",None).unwrap(),old_prefix);
         assert_eq!(fs::read(cache).unwrap(),b"poisoned mutable search cache");
     }
 
