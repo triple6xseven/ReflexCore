@@ -51,8 +51,12 @@ public static class AshleyFolderSemanticQualification
 
     static bool IsContractException(Exception ex)
     {
-        return ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException ||
-            ex is FormatException || ex.GetType().FullName=="System.Text.Json.JsonException";
+        // The Framework serializer can wrap a failed typed conversion.
+        // Only accept a known contract/parse error in the actual method's exception chain.
+        for (var cause=ex;cause!=null;cause=cause.InnerException)
+            if (cause is InvalidDataException || cause is ArgumentException || cause is InvalidOperationException ||
+                cause is FormatException || cause.GetType().FullName=="System.Text.Json.JsonException") return true;
+        return false;
     }
 
     static string PreviewState(string packet)
