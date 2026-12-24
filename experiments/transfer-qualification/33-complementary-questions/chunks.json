@@ -1,0 +1,14 @@
+[
+  {
+    "parts": [
+      "proof/rows-00.jsonl",
+      "proof/rows-01.jsonl",
+      "proof/rows-02.jsonl",
+      "proof/rows-03.jsonl",
+      "proof/rows-04.jsonl"
+    ],
+    "reconstruct": "proof/rows.jsonl",
+    "sha256": "5320c3336259bbbf2e0a1baaf1e48870b1bb5c5803467dee9a879d430fc89c16",
+    "size": 376528
+  }
+]
