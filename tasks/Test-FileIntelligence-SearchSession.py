@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+from contextlib import closing
 from ctypes import wintypes
 import json
 import msvcrt
@@ -10,6 +11,7 @@ from pathlib import Path
 from queue import Empty, Queue
 import runpy
 import struct
+import sqlite3
 import subprocess
 from threading import Event, Semaphore, Thread
 import time
@@ -321,6 +323,73 @@ def qualify(workspace, candidate):
         fixture.require(terminal["total"] == 1 and terminal["rows"][0]["name"] == "Résumé-Ω.PDF",
                         "An independently known exact result changed")
         checks["same_pid_admissions"] = {"pid": pid, "accepted": 4, "refused": 3}
+
+        # Request-owned pins must be released before a completed response.
+        # Move only this fixture's index away; the idle process must neither
+        # keep reading the old identity nor recreate a missing directory.
+        parent = workspace.db.parent
+        offline = parent.with_name("file-intelligence-offline")
+        workspace.verify_root()
+        fixture.check_parents(parent)
+        fixture.require(parent.is_relative_to(workspace.profile) and not offline.exists(),
+                        "Expected an owned directory and unused offline path")
+        index_identity = fixture.identity(parent, True)
+        db_identity = fixture.identity(workspace.db, False)
+        fixture.require(fixture.entry_stat(workspace.db).st_nlink == 1,
+                        "Expected a private database fixture")
+        os.rename(fixture.long_path(parent), fixture.long_path(offline))
+        try:
+            idle.request(query(scope, 7, **on_disk))
+            expect_refusal(idle)
+            fixture.require(not parent.exists(), "Read recreated an absent index directory")
+        finally:
+            workspace.verify_root()
+            fixture.require(not parent.exists() and fixture.identity(offline, True) == index_identity,
+                            "Offline directory identity changed or restore path occupied")
+            os.rename(fixture.long_path(offline), fixture.long_path(parent))
+        fixture.require(fixture.identity(parent, True) == index_identity
+                        and fixture.identity(workspace.db, False) == db_identity,
+                        "Restored directory or file identity changed")
+        request = query(scope, 8, **on_disk)
+        idle.request(request)
+        first, terminal, _, _ = body_pair(idle, started)
+        verify_pair(first, terminal, request, expected)
+
+        # Fresh admission must validate both header values on every request.
+        # A corrupt header may not produce a provisional or terminal result.
+        def open_owned_db():
+            workspace.verify_root()
+            fixture.check_parents(parent)
+            fixture.require(fixture.identity(parent, True) == index_identity
+                            and fixture.identity(workspace.db, False) == db_identity
+                            and fixture.entry_stat(workspace.db).st_nlink == 1,
+                            "Database fixture identity changed")
+            return sqlite3.connect(workspace.db.as_uri() + "?mode=rw", uri=True, isolation_level=None)
+
+        for serial, pragma, original, bad in ((9, "application_id", 0x52434649, 0),
+                                               (10, "user_version", 1, 999)):
+            with closing(open_owned_db()) as db:
+                fixture.require(db.execute(f"PRAGMA {pragma}").fetchone()[0] == original,
+                                "Unexpected starting schema header")
+                db.execute(f"PRAGMA {pragma}={bad}")
+            try:
+                idle.request(query(scope, serial, **on_disk))
+                expect_refusal(idle)
+                with closing(open_owned_db()) as db:
+                    fixture.require(db.execute(f"PRAGMA {pragma}").fetchone()[0] == bad,
+                                    "A read repaired an unsupported schema header")
+            finally:
+                with closing(open_owned_db()) as db:
+                    db.execute(f"PRAGMA {pragma}={original}")
+        request = query(scope, 11, **on_disk)
+        idle.request(request)
+        first, terminal, _, _ = body_pair(idle, started)
+        verify_pair(first, terminal, request, expected)
+        fixture.require(idle.child.pid == pid and idle.child.poll() is None,
+                        "Fresh admission did not recover in the same process")
+        checks["same_pid_fresh_admission"] = {"pid": pid, "missing_index_refused": True,
+                                              "invalid_headers_refused": 2,
+                                              "restored_index_accepted": True}
 
         # Run the rest while the previously used worker is idle.
         idle_at = time.perf_counter()

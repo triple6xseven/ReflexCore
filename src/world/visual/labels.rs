@@ -128,47 +128,9 @@ fn scale(size: Geometry, limit: u32, light: bool) -> Option<u32> {
     })
 }
 
-// A single Gray8 plane keeps the enlarged raster bounded. For light text,
-// suppress saturated backgrounds and soften the boundary of each glyph.
-// The filter reads a rolling three-row window, never a cloned bitmap.
-fn prepare(src: &[u8], size: Geometry, factor: u32, light: bool) -> Vec<u8> {
-    let row = size.width as usize * 4;
-    let stride = size.width as usize * factor as usize;
-    let capacity = stride * size.height as usize * factor as usize;
-    let mut dst = Vec::with_capacity(capacity);
-    for line in src.chunks_exact(row) {
-        for p in line.chunks_exact(4) {
-            let b = i32::from(p[0]);
-            let g = i32::from(p[1]);
-            let r = i32::from(p[2]);
-            let v = if light {
-                let intensity = (2 * b.min(g).min(r) + b.max(g).max(r)) / 3;
-                255 - (8 * (intensity - 198) + 128).clamp(0, 255)
-            } else {
-                (29 * b + 150 * g + 77 * r + 128) >> 8
-            };
-            dst.extend_from_slice(&[v as u8; 3][..factor as usize]);
-        }
-        for _ in 1..factor {
-            dst.extend_from_within(dst.len() - stride..);
-        }
-    }
-    if light && stride > 2 && capacity > 2 * stride {
-        let mut previous = dst[..stride].to_vec();
-        for start in (stride..capacity - stride).step_by(stride) {
-            let mut left = dst[start];
-            for x in 1..stride - 1 {
-                let i = start + x;
-                let v = dst[i];
-                let neighbor = left.max(dst[i + 1]).max(previous[x]).max(dst[i + stride]);
-                previous[x] = v;
-                left = v;
-                dst[i] = ((u16::from(neighbor) + u16::from(v)) / 2) as u8;
-            }
-        }
-    }
-    dst
-}
+#[path = "gray_raster.rs"]
+mod gray_raster;
+use gray_raster::prepare;
 
 #[derive(Default, Serialize)]
 struct Reading {

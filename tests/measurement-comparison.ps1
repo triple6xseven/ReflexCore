@@ -36,6 +36,33 @@ try{
         Save-Sample 3 $bad
         if((Compare-Output) -match 'p50 change'){throw 'Missing, inconsistent, or failed measurements produced a speed comparison.'}
     }
+    # Even successful sessions are not comparable with too few or unequal runs,
+    # or unidentifiable executables. Keep observational summaries visible.
+    function Assert-Withheld([string]$reason){
+        $result=Compare-Output
+        if($result -match 'p50 change' -or $result -notmatch 'Before:' -or $result -notmatch 'After:'){
+            throw "$reason produced a speed comparison or lost its observational summary."
+        }
+    }
+    foreach($count in 2,4){
+        Save-Sample 1 @{measured_runs=$count;success=$count}
+        Save-Sample 3 @{measured_runs=$count;success=$count;p50_ms=10}
+        Assert-Withheld "$count-run pilot"
+    }
+    Save-Sample 1 @{}
+    Save-Sample 3 @{measured_runs=6;success=6;p50_ms=10}
+    Assert-Withheld 'Unequal run counts'
+    foreach($badHash in @($null,'not-a-hash',(('b'*64)+"`n"))){
+        Save-Sample 1 @{}
+        Save-Sample 3 @{rust_sha256=$badHash;p50_ms=10}
+        Assert-Withheld 'Unknown candidate executable'
+        Save-Sample 1 @{rust_sha256=$badHash}
+        Save-Sample 3 @{p50_ms=10}
+        Assert-Withheld 'Unknown baseline executable'
+    }
+    Save-Sample 1 @{measured_runs=6;success=6}
+    Save-Sample 3 @{measured_runs=6;success=6;p50_ms=90;rust_sha256='C'*64}
+    if((Compare-Output) -notmatch 'p50 change = -10%'){throw 'Qualified equal-size sessions were not compared.'}
     Save-Sample 1 @{worker=$null}
     Save-Sample 2 @{worker=$null}
     Save-Sample 3 @{worker=$null}

@@ -30,6 +30,9 @@ function Test-Time($n){
     return (($n -is [double] -or $n -is [int] -or $n -is [long] -or $n -is [decimal]) -and
         $n -ge 0 -and -not [double]::IsInfinity($n) -and -not [double]::IsNaN($n))
 }
+function Test-ExecutableHash($r){
+    return ($r.rust_sha256 -is [string] -and $r.rust_sha256 -match '\A[0-9a-f]{64}\z')
+}
 function Test-VerifiedTiming($r){
     return ((Test-Count $r.measured_runs 1 50) -and (Test-Count $r.success 1 50) -and
         (Test-Count $r.failed 0 0) -and $r.measured_runs -eq $r.success -and
@@ -44,13 +47,18 @@ $old=$old[0]
 Write-Host ('[ReflexCore] Same-task benchmark: '+$new.task+'; worker='+$new.worker+'; warmups='+$new.warmups)
 Write-Host ('[ReflexCore] Before: success='+$old.success+'/'+$old.measured_runs+', p50='+$old.p50_ms+' ms, p95='+$old.p95_ms+' ms')
 Write-Host ('[ReflexCore] After:  success='+$new.success+'/'+$new.measured_runs+', p50='+$new.p50_ms+' ms, p95='+$new.p95_ms+' ms')
-if((Test-VerifiedTiming $old) -and (Test-VerifiedTiming $new) -and $old.p50_ms -gt 0){
+if(-not ((Test-VerifiedTiming $old) -and (Test-VerifiedTiming $new) -and $old.p50_ms -gt 0)){
+    Write-Warning 'Failures or missing medians prevent a reliable speed comparison.'
+}elseif($new.measured_runs -lt 5 -or $old.measured_runs -lt 5){
+    Write-Warning 'Use >=5 measured runs per session; pilot samples are not a speed comparison.'
+}elseif($new.measured_runs -ne $old.measured_runs){
+    Write-Warning 'Different measured-run counts; use equal counts before comparing speed.'
+}elseif(-not ((Test-ExecutableHash $old) -and (Test-ExecutableHash $new))){
+    Write-Warning 'Unknown Rust executable hash; comparison withheld.'
+}else{
     $pct=[Math]::Round(100*([double]$new.p50_ms-[double]$old.p50_ms)/[double]$old.p50_ms,2)
     $direction=if($pct -lt 0){'faster'}elseif($pct -gt 0){'slower'}else{'unchanged'}
     Write-Host ('[ReflexCore] p50 change = '+$pct+'% ('+$direction+'); negative is faster.')
-}else{
-    Write-Warning 'Failures or missing medians prevent a reliable speed comparison.'
 }
-if($new.measured_runs -lt 5 -or $old.measured_runs -lt 5){Write-Warning 'Use >=5 measured runs per session; small samples have high variance.'}
-if($new.rust_sha256 -is [string] -and $new.rust_sha256 -match '^[0-9a-f]{64}$' -and $new.rust_sha256 -eq $old.rust_sha256){Write-Host '[ReflexCore] Same Rust executable hash: changes may be warm-cache/system load, not a code optimization.'}
+if((Test-ExecutableHash $new) -and (Test-ExecutableHash $old) -and $new.rust_sha256 -eq $old.rust_sha256){Write-Host '[ReflexCore] Same Rust executable hash: changes may be warm-cache/system load, not a code optimization.'}
 Write-Host '[ReflexCore] This does not measure Qwen intelligence, token throughput or Windows cursor use.'
