@@ -18,7 +18,7 @@ try{
         (Join-Path $PSScriptRoot 'SetupRecoveryDataFixture.cs'))
     foreach($main in 'SetupProcessGuardFixture','SetupRecoveryDataFixture'){
         $exe=Join-Path $root ($main+'.exe')
-        & $compiler /nologo /target:exe /reference:System.Web.Extensions.dll "/main:$main" "/out:$exe" $sources
+        & $compiler /noconfig /nologo /target:exe /warnaserror:0436 /reference:System.dll /reference:System.Core.dll /reference:System.Web.Extensions.dll "/main:$main" "/out:$exe" $sources
         if($LASTEXITCODE){throw "Installer safety fixture compilation failed: $main"}
         if($main -eq 'SetupRecoveryDataFixture'){& $exe $root}
         else {& $exe}
@@ -29,7 +29,7 @@ try{
     if($env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_OS -ceq 'Windows' -and
        $env:RUNNER_ENVIRONMENT -ceq 'github-hosted'){
         $exe=Join-Path $root 'SetupProcessWmiFixture.exe'
-        & $compiler /nologo /target:exe /reference:System.Management.dll "/out:$exe" (Join-Path $repo 'packaging/ReflexCore-InstallPath.cs') (Join-Path $PSScriptRoot 'SetupProcessWmiFixture.cs')
+        & $compiler /noconfig /nologo /target:exe /reference:System.dll /reference:System.Core.dll /reference:System.Management.dll "/out:$exe" (Join-Path $repo 'packaging/ReflexCore-InstallPath.cs') (Join-Path $PSScriptRoot 'SetupProcessWmiFixture.cs')
         if($LASTEXITCODE){throw 'Hosted WMI guard fixture compilation failed'}
         & $exe --hosted-owned-fixture
         if($LASTEXITCODE){throw 'Hosted WMI guard fixture failed'}

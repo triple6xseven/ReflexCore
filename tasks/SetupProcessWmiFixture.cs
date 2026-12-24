@@ -27,7 +27,6 @@ public static class SetupProcessWmiFixture
     static string Quote(string value)
     {return "\"" + value + "\"";}
     static string Ready(string nonce){return "READY:"+nonce;}
-    static string Release(string nonce){return "RELEASE:"+nonce;}
     static string Stopped(string nonce){return "STOPPED:"+nonce;}
 
     static void RequireOwned(string path,string temp,string nonce)
@@ -49,7 +48,21 @@ $ErrorActionPreference='Stop'
 [Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($RuntimeRoot)))
 [Console]::Out.WriteLine($DeveloperTools.IsPresent)
 [Console]::Out.Flush()
-if([Console]::In.ReadLine() -cne '"+Release(nonce)+@"'){exit 7}
+# Use only the owned launcher directory; never depend on WinPS redirected
+# stdin character encoding, which can differ from the parent process.
+$release=Join-Path $PSScriptRoot 'release-"+nonce+@"'
+$clock=[Diagnostics.Stopwatch]::StartNew()
+while(![IO.File]::Exists($release)){
+    if($clock.Elapsed.TotalSeconds -ge 90){
+        [Console]::Error.WriteLine('Owned release marker timed out.')
+        exit 6
+    }
+    Start-Sleep -Milliseconds 25
+}
+if([IO.File]::ReadAllText($release) -cne '"+nonce+@"'){
+    [Console]::Error.WriteLine('Owned release marker did not match.')
+    exit 7
+}
 [Console]::Out.WriteLine('"+Stopped(nonce)+@"')
 [Console]::Out.Flush()
 exit 0
@@ -58,8 +71,9 @@ exit 0
         using(var writer=new StreamWriter(file,new UTF8Encoding(false)))writer.Write(code);
     }
     static string ReadLine(Process process,string label)
+    {return ReadLine(process.StandardOutput.ReadLineAsync(),label);}
+    static string ReadLine(Task<string> line,string label)
     {
-        Task<string> line=process.StandardOutput.ReadLineAsync();
         if(!line.Wait(15000))throw new TimeoutException("Owned child response timed out: "+label);
         string text=line.Result;
         Check(text!=null,"Missing owned child response: "+label);
@@ -81,16 +95,42 @@ exit 0
         Check(denied,"RequireClosed missed the running split launcher");
     }
 
-    static void StopOwnedChild(Process process,string nonce)
+    static void PublishRelease(string path,string nonce)
+    {
+        InstallPath.RejectLinks(path);
+        string staged=path+".stage";
+        using(var file=new FileStream(staged,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+        using(var writer=new StreamWriter(file,new UTF8Encoding(false)))writer.Write(nonce);
+        // Same-directory atomic publication, never overwrite a marker.
+        File.Move(staged,path);
+    }
+    static string ChildDiagnostic(Process process,Task<string> stderr,string launcher)
+    {
+        string exit="unknown",error="unavailable";
+        try
+        {
+            if(!process.HasExited)process.WaitForExit(1500);
+            exit=process.HasExited?process.ExitCode.ToString():"still running";
+        }catch(InvalidOperationException){}
+        try
+        {
+            if(stderr!=null && stderr.Wait(1500)){
+                error=stderr.Result.Replace(launcher,"<owned launcher>").Replace(Path.GetDirectoryName(launcher),"<owned fixture>");
+                error=error.Replace("\r"," ").Replace("\n"," ");
+                if(error.Length>512)error=error.Substring(0,512);
+                if(error.Length==0)error="empty";
+            }
+        }catch(AggregateException){}
+        return "owned child exit="+exit+", stderr="+error;
+    }
+
+    static void StopOwnedChild(Process process,string path,string nonce)
     {
         if(process.HasExited)return;
-        // First request normal exit through our inert child's own redirected
-        // stdin. A closed pipe also makes the script exit without side effects.
-        try{
-            process.StandardInput.WriteLine(Release(nonce));
-            process.StandardInput.Flush();
-            process.StandardInput.Close();
-        }catch(IOException){}catch(InvalidOperationException){}
+        // First request normal exit through the owned launcher's one-shot
+        // signal. Never overwrite an existing marker even on failure.
+        try{if(!InstallPath.Exists(path))PublishRelease(path,nonce);}catch(IOException){}
+        catch(UnauthorizedAccessException){}
         if(process.WaitForExit(3000))return;
         // Never use a WMI result, name-based process lookup or a caller's PID.
         // This Process instance is exclusively the child started by this test.
@@ -98,8 +138,14 @@ exit 0
         if(!process.WaitForExit(5000))throw new TimeoutException("Owned child did not exit");
     }
 
-    static void Live(string script,string selected,string unrelated,string nonce,bool developerFirst)
+    static void Live(string owned,string selected,string unrelated,bool developerFirst)
     {
+        string nonce=Guid.NewGuid().ToString("N"),launcher=Path.Combine(owned,"external launcher "+nonce);
+        if(InstallPath.Exists(launcher))throw new IOException("Owned launcher directory already exists");
+        Directory.CreateDirectory(launcher);
+        InstallPath.RejectLinks(launcher);
+        string script=Path.Combine(launcher,"ReflexCore-Mcp.ps1"),release=Path.Combine(launcher,"release-"+nonce);
+        WriteScript(script,nonce);
         string powershell=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
         Check(File.Exists(powershell),"Windows PowerShell 5.1 executable unavailable");
         var start=new ProcessStartInfo(powershell,"-NoLogo -NoProfile -NonInteractive -File "+Quote(script)+
@@ -107,38 +153,43 @@ exit 0
         start.WorkingDirectory=Path.GetDirectoryName(script);
         start.UseShellExecute=false;
         start.CreateNoWindow=true;
-        start.RedirectStandardInput=true;
         start.RedirectStandardOutput=true;
         start.RedirectStandardError=true;
         using(var process=new Process{StartInfo=start})
         {
             bool launched=false;
+            Task<string> stderr=null;
             try
             {
                 launched=process.Start();
                 Check(launched,"Could not start the inert child");
                 // Drain stderr asynchronously so a failed PowerShell binding
                 // cannot block the child before stdout readiness.
-                Task<string> stderr=process.StandardError.ReadToEndAsync();
+                stderr=process.StandardError.ReadToEndAsync();
                 Check(ReadLine(process,"ready marker")==Ready(nonce),"Wrong owned child readiness marker");
                 string root=Encoding.UTF8.GetString(Convert.FromBase64String(ReadLine(process,"bound runtime")));
                 Check(String.Equals(root,selected,StringComparison.Ordinal),"PowerShell bound a different RuntimeRoot");
                 Check(String.Equals(ReadLine(process,"bound switch"),"True",StringComparison.Ordinal),"PowerShell did not bind DeveloperTools");
                 Check(!process.HasExited,"Child exited before WMI qualification");
+                Task<string> acknowledgement=process.StandardOutput.ReadLineAsync();
                 Blocked(selected);
                 Closed(unrelated,"The distinct sibling remained available");
                 Check(!process.HasExited,"Child exited during WMI qualification");
-                process.StandardInput.WriteLine(Release(nonce));
-                process.StandardInput.Flush();
-                process.StandardInput.Close();
-                Check(ReadLine(process,"release acknowledgement")==Stopped(nonce),"Wrong owned child completion marker");
+                Check(!acknowledgement.IsCompleted,"Child acknowledged before release publication");
+                PublishRelease(release,nonce);
+                Check(ReadLine(acknowledgement,"release acknowledgement")==Stopped(nonce),"Wrong owned child completion marker");
                 Check(process.WaitForExit(10000),"Owned process did not exit normally");
                 Check(process.ExitCode==0,"Owned process exit code differs");
                 Check(stderr.Wait(5000)&&stderr.Result.Length==0,"Owned PowerShell reported a script or argument error");
             }
+            catch(Exception failure)
+            {
+                if(!launched)throw;
+                throw new InvalidOperationException(failure.Message+"; "+ChildDiagnostic(process,stderr,launcher),failure);
+            }
             finally
             {
-                if(launched)StopOwnedChild(process,nonce);
+                if(launched)StopOwnedChild(process,release,nonce);
             }
         }
         // Independent rescan, never infer closure just from a command receipt.
@@ -171,16 +222,12 @@ exit 0
         {
             string target=Path.Combine(owned,"runtime selected");
             string sibling=Path.Combine(owned,"runtime selected-other");
-            string launcher=Path.Combine(owned,"external launcher");
             Directory.CreateDirectory(target);
             Directory.CreateDirectory(sibling);
-            Directory.CreateDirectory(launcher);
-            string script=Path.Combine(launcher,"ReflexCore-Mcp.ps1");
-            WriteScript(script,nonce);
             Closed(target,"Selected root is closed before launch");
             Closed(sibling,"Distinct sibling is closed before launch");
-            Live(script,target,sibling,nonce,true);
-            Live(script,sibling,target,nonce,false);
+            Live(owned,target,sibling,true);
+            Live(owned,sibling,target,false);
             Check(Directory.GetFileSystemEntries(target).Length==0 && Directory.GetFileSystemEntries(sibling).Length==0,
                 "Inert fixture wrote into a runtime root");
         }
