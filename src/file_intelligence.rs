@@ -174,6 +174,24 @@ impl scan_walk::Sink for SqlScan<'_> {
 
 type ScanWork<'work, 'db> = scan_walk::ScanWork<'work, SqlScan<'db>>;
 
+// Only SQLite's actual interrupted operation is translated into a
+// cooperative Stop/deadline result. A simultaneous disconnect must not
+// hide an unrelated storage/schema/rollback failure.
+fn index_interrupt<T>(result: Result<T>, reason: Option<&'static str>) -> Result<T> {
+    match (result, reason) {
+        (Err(error), Some(reason))
+            if matches!(
+                error.downcast_ref::<rusqlite::Error>(),
+                Some(rusqlite::Error::SqliteFailure(code, _))
+                    if code.code == rusqlite::ErrorCode::OperationInterrupted
+            ) =>
+        {
+            Err(reason.into())
+        }
+        (result, _) => result,
+    }
+}
+
 fn scan(
     db: &mut Connection,
     pinned: local_files::Directory,
@@ -187,10 +205,10 @@ fn scan(
         move || stopped.load(Ordering::Acquire),
         |db| scan_snapshot(db, pinned, store_dir, cancel, monitor),
     );
-    if result.is_err() && cancel.load(Ordering::Acquire) {
-        return Err("File indexing cancelled".into());
-    }
-    result
+    index_interrupt(
+        result,
+        cancel.load(Ordering::Acquire).then_some("File indexing cancelled"),
+    )
 }
 
 fn scan_snapshot(
@@ -336,22 +354,24 @@ fn remove_scope(db: &mut Connection, request: Remove) -> Result<bool> {
             }
             store::prepare_scope_maintenance(&tx)?;
             let removed = tx.execute("DELETE FROM scope WHERE id=?", [request.scope])? == 1;
-            if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
-                return Err("Index scope removal interrupted before publication".into());
+            if cancel.load(Ordering::Acquire) {
+                return Err("Index scope removal cancelled".into());
+            }
+            if Instant::now() >= deadline {
+                return Err("Index scope removal exceeded its time limit".into());
             }
             tx.commit()?;
             Ok(removed)
         },
     );
-    if removal.is_err() {
-        if cancel.load(Ordering::Acquire) {
-            return Err("Index scope removal cancelled".into());
-        }
-        if Instant::now() >= deadline {
-            return Err("Index scope removal exceeded its time limit".into());
-        }
-    }
-    removal
+    let reason = if cancel.load(Ordering::Acquire) {
+        Some("Index scope removal cancelled")
+    } else if Instant::now() >= deadline {
+        Some("Index scope removal exceeded its time limit")
+    } else {
+        None
+    };
+    index_interrupt(removal, reason)
 }
 
 #[derive(Serialize)]
@@ -461,6 +481,64 @@ fn path_count_plan(
     } else {
         CountPlan::Default
     })
+}
+
+#[cfg(test)]
+#[test]
+fn stop_or_deadline_does_not_hide_unrelated_index_sql_failure() -> Result<()> {
+    let db = Connection::open_in_memory()?;
+    for reason in [
+        "File indexing cancelled",
+        "Index scope removal cancelled",
+        "Index scope removal exceeded its time limit",
+    ] {
+        // Simulate the marker changing after a genuine failure has already
+        // returned. No timing race, no access to the user's real index.
+        let error = db.execute("INSERT INTO missing VALUES (1)", []).unwrap_err();
+        let original = error.to_string();
+        let observed = index_interrupt::<usize>(Err(error.into()), Some(reason)).unwrap_err();
+        assert!(observed.is::<rusqlite::Error>());
+        assert_eq!(observed.to_string(), original);
+
+        // A late marker must not misreport a successfully committed result.
+        assert!(index_interrupt(Ok(true), Some(reason))?);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn only_witnessed_sqlite_interrupt_is_translated_to_index_stop_or_timeout() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    for reason in [
+        None,
+        Some("File indexing cancelled"),
+        Some("Index scope removal cancelled"),
+        Some("Index scope removal exceeded its time limit"),
+    ] {
+        // Use the real store progress handler rather than manufacturing a
+        // SQLite code. No write or filesystem traversal is needed.
+        let result = store::interruptible(&mut db, || true, |db| {
+            Ok(db.query_row(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4096)
+                 SELECT sum(i) FROM n",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?)
+        });
+        let error = index_interrupt(result, reason).unwrap_err();
+        match reason {
+            Some(expected) => assert_eq!(error.to_string(), expected),
+            None => assert!(matches!(
+                error.downcast_ref::<rusqlite::Error>(),
+                Some(rusqlite::Error::SqliteFailure(code, _))
+                    if code.code == rusqlite::ErrorCode::OperationInterrupted
+            )),
+        }
+        assert!(db.is_autocommit());
+        assert_eq!(db.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))?, 1);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
