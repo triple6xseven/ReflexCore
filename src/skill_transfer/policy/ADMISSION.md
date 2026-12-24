@@ -50,3 +50,42 @@ ledger, or establish that a dispatch caused the effect; the actual fixture
 readback establishes only resolution of the pending-effect predicate.
 A separate trusted adapter and durable admission protocol are necessary
 before real Game X evidence can enter training.
+
+## Portable reconstruction recipe (benchmark v9)
+
+The `requalified_training` section exports the ordered, versioned recipe
+for the admitted Source → Target → autonomous chain plus an expanded recipe
+after continuation. The existing inactive capsule format remains unchanged.
+The importer is the explicit internal `admission::recipe::replay` API:
+bounded JSON, independently supplied expected recipe hash and a maximum
+permitted physical replay allocation. No arbitrary commands, imported
+capsules, external reports, or held-out allocations are accepted.
+
+Preflight checks the exact contract, protocol version, stage topology,
+locally derived case/configuration identities, previously charged logical
+attempts, credited configurations, parent and collector hashes, budget,
+and the claimed no-fit vs new-fit lineage progression. Only then does the
+receiver execute the declared local fixtures again. Every stage must
+reproduce the actual full receipt manifest, fitted corpus, capsule and
+lineage; if a stage disagrees, no trusted candidate or continuation is
+returned. Physical resets completed before divergence are reported, not
+hidden. A zero-witness stage may preserve the capsule hash while changing
+lineage and charged starts; it cannot be skipped.
+
+The implementation fingerprint is a conservative diagnostic computed from
+the relevant source code, not a signature. A different implementation with
+the same explicit protocol may be requalified only by independently
+re-executing all exact stages; a different protocol/contract refuses
+before acquisition. Matching observed results does not authenticate the
+historical execution or prove all behavior equivalent.
+
+Restoration returns a new opaque in-process capability, not a trusted
+deserialized object. `resume_owned` consumes it, runs a separately bounded
+new TRAIN allocation and returns an extended recipe and new capability.
+The benchmark separately charges 72 physical replays (reconstructing the
+same 72 logical starts) and 8 new continuation starts. The cross-process
+unit test transmits just the serialized recipe and pinned digest to a new
+test process, which independently restores and then resumes. These are
+owned deterministic research experiments. There is no global replay
+ledger, authentic historical run, production approval, or live Game X
+authority; the normal capsule inspector never executes a recipe.

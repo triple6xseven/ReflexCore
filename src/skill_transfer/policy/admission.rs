@@ -3,6 +3,8 @@
 //! authority. The legacy fixture CLI remains a separate structural fitter.
 //! All attempts are retained; only one verified contribution per effective
 //! configuration is allowed along a single admitted policy lineage.
+pub(in crate::skill_transfer) mod recipe;
+
 use super::*;
 use crate::skill_transfer::fixtures::{
     fixture_case_id, fixture_config_id, issue_candidate_receipt, issue_teacher_receipt, Domain,
@@ -431,7 +433,7 @@ pub(in crate::skill_transfer) fn study(
     legacy_parent: &CapsuleV1,
     legacy_scratch: &CapsuleV1,
     legacy_adapted: &CapsuleV1,
-) -> TransferResult<Report> {
+) -> TransferResult<(Report, recipe::Report)> {
     if source.audit.domain != "source"
         || target.audit.domain != "target"
         || !matches!(source.audit.collector, Collector::Teacher)
@@ -478,14 +480,15 @@ pub(in crate::skill_transfer) fn study(
     let target_only_candidate = scratch.audit()?;
     let adapted_candidate = adapted.audit()?;
     let autonomous_candidate = successor.audit()?;
-    Ok(Report{schema:"reflexcore.transfer.owned-admission-report.v1",
+    let requalified = recipe::study(&source, &parent, &target, &adapted, &autonomous, &successor)?;
+    Ok((Report{schema:"reflexcore.transfer.owned-admission-report.v1",
         scope:"actual in-process owned fixture issuer only; manifest and candidate report are exported diagnostic data, not an admission capability; one verified effective configuration per lineage; no Game X data/authority; no additional holdout evaluation",
         verdict:"owned_admission_exercised_not_transfer_proof",active_in_core:false,auto_approved:false,
         reused_teacher_starts:source.audit.charged_starts+target.audit.charged_starts,new_autonomous_collection_starts:autonomous.audit.charged_starts,
         source_manifest_sha256:source.manifest_sha256,target_manifest_sha256:target.manifest_sha256,autonomous_manifest_sha256:autonomous.manifest_sha256,
         source_audit:source.audit,target_audit:target.audit,autonomous_audit:autonomous.audit,
         source_candidate,target_only_candidate,adapted_candidate,autonomous_candidate,
-        admitted_parent_vs_legacy,admitted_scratch_vs_legacy,admitted_adapted_vs_legacy,autonomous_vs_admitted_parent})
+        admitted_parent_vs_legacy,admitted_scratch_vs_legacy,admitted_adapted_vs_legacy,autonomous_vs_admitted_parent},requalified))
 }
 
 #[cfg(test)]

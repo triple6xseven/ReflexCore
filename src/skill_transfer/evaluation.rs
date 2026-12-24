@@ -385,6 +385,7 @@ pub struct BenchmarkReport {
     preference_target: forks::preference::Report,
     probe_target: forks::probes::Report,
     admitted_training: super::policy::admission::Report,
+    requalified_training: super::policy::admission::recipe::Report,
 }
 
 fn validate_panel(
@@ -557,7 +558,7 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let parent = fit(None, &source_training)?;
     let scratch = fit(None, &target_training)?;
     let adapted = fit(Some(&parent), &target_training)?;
-    let admitted_training =
+    let (admitted_training, requalified_training) =
         super::policy::admission::study(source_batch, target_batch, &parent, &scratch, &adapted)?;
     let prepared = acquisition::prepare(&parent, &target_training)?;
     let prepared_forks = forks::prepare(&parent)?;
@@ -628,12 +629,12 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &target,
     )?;
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v8",
+        schema: "reflexcore.transfer.benchmark.v9",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
         auto_approved: false,
-        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target, preference_target, probe_target, admitted_training,
+        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target, preference_target, probe_target, admitted_training, requalified_training,
     })
 }
 
@@ -811,7 +812,7 @@ mod tests {
             report.target.frozen_teacher_corpus.unique_configurations,
             43
         );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v8");
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v9");
         assert_eq!(
             report.source_train.corpus_sha256,
             "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"

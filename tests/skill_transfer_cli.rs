@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v8");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v9");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -404,6 +404,50 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     );
     assert_eq!(receipt["active_in_core"], false);
     assert_eq!(admitted["auto_approved"], false);
+    let r = &report["requalified_training"];
+    assert_eq!(r["replayed_physical_starts"], 72);
+    assert_eq!(r["reconstructed_logical_starts"], 72);
+    assert_eq!(r["new_resume_starts"], 8);
+    assert_eq!(
+        r["replayed_capsule_sha256"],
+        admitted["autonomous_candidate"]["capsule_sha256"]
+    );
+    assert_eq!(
+        r["replayed_lineage_sha256"],
+        admitted["autonomous_candidate"]["lineage_sha256"]
+    );
+    assert_eq!(
+        r["original_recipe"]["recipe"]["stages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        r["resumed_recipe"]["recipe"]["stages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    assert_eq!(r["resumed_candidate"]["cumulative_charged_starts"], 80);
+    assert_eq!(r["resumed_candidate"]["cumulative_attempt_keys"], 80);
+    assert_eq!(
+        r["resumed_candidate"]["cumulative_credited_configurations"],
+        50
+    );
+    assert_eq!(r["resumed_candidate"]["generation"], 4);
+    assert_eq!(r["resume_vs_requalified"]["changed_classes"], 0);
+    assert_eq!(r["active_in_core"], false);
+    assert_eq!(r["auto_approved"], false);
+    let resumed_receipt = valid(
+        &["inspect-capsule"],
+        Some(&r["resumed_candidate"]["capsule"]),
+    );
+    assert_eq!(
+        resumed_receipt["capsule_sha256"],
+        r["resumed_candidate"]["capsule_sha256"]
+    );
 }
 
 #[test]
