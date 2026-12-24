@@ -8,6 +8,8 @@
 
 - **Sun** stays above pinned Live strategy panels. Advanced glow adds drifting violet, pink and gold light on the observed display. The Classic preview no longer draws a second outline. Windows controls its own capture indicator.
 
+- **Strategy Games → Watch & review** separates Experimental results from live damage, stopped attempts and ability commands. Optional local saving keeps up to 24 attempts across restarts. It starts off. The selector still learns only from confirmed finals in the current session.
+
 - **Codex plugin 0.6.0** adds [local Studio control](docs/MCP.md#control-one-window). Share selected Windows buttons in Project Oracle or allow tests on a private Strategy Games window for 15 minutes. **Reload game** checks Home without entering a battle. The developer MCP client waits locally and can recover a reply by ticket.
 
 - **Experimental** spreads a troop stack across nearby landing points in order. A successful drop no longer skips the next point or moves the line toward a distant fallback. Heroes still follow the latest confirmed landing.

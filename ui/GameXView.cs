@@ -197,7 +197,7 @@ public sealed partial class StudioWindow
                     1 => "Rust only · Wide opening and live movement. No AI model.",
                     2 => "Force AI model · Local CLIP ranks spell targets. Rust handles movement and takes over on timeout.",
                     3 => "Rust + forced AI · Combine movement and local CLIP scores for spells. Rust takes over on timeout.",
-                    _ => "Experimental · Adaptive opening and live targeting. Estimated slots may miss. Session only."
+                    _ => "Experimental · Adaptive opening and live targeting. Review results in Watch & review."
                 };
             }
             engine.SelectionChanged += (_, _) => ShowEngine();
@@ -270,6 +270,7 @@ public sealed partial class StudioWindow
             tryAdjustment.Margin = live.Margin;
             tools.Children.Add(tryAdjustment);
             reviewPanel.Children.Add(Detail("Review scans and Try Auto-adjust use saved fields. Study attacks compares past practice decisions with their results.", 12));
+            AddExperimentalHistory(reviewPanel);
             var left = studio.LivingCard(observed);
             left.Margin = new Thickness(0, 0, 5, 0);
             cards.Children.Add(left);
@@ -353,6 +354,7 @@ public sealed partial class StudioWindow
                 (windows.SelectedItem is VisionWindowSource || windows.Items.Count == 0);
             random.IsEnabled = scout.IsEnabled && random.Visibility == Visibility.Visible;
             experimental.IsEnabled = random.IsEnabled;
+            saveResults.IsEnabled = free && experimental.Visibility == Visibility.Visible;
             engine.IsEnabled = experimental.IsEnabled && experimental.On;
             if (random.Visibility != Visibility.Visible) engine.Visibility = Visibility.Collapsed;
             if (random.Visibility != Visibility.Visible) experimental.Visibility = Visibility.Collapsed;
@@ -798,6 +800,7 @@ public sealed partial class StudioWindow
             int issue = 90;
             bool recoverScan = false;
             var requested = DateTime.UtcNow;
+            var experiment = rapid ? new AssaultResult(id, requested, operation.Profile, ReadStudioRevision() ?? "local", action, mode, assault) : null;
             var record = village ? new VillageRecord(id, requested, operation.Profile) : null;
             var clock = operation.Clock;
             Buttons();
@@ -861,7 +864,8 @@ public sealed partial class StudioWindow
                 if (village && update.Kind == "search") searchStarted = lastEvent;
                 if (searchStarted >= 0 && update.Kind is "survey" or "scanInfo" or "approach" or "blocked" or "done")
                     searchStarted = -1;
-                if (!rapid) record?.Observe(update, lastEvent);
+                if (rapid) experiment.Observe(update);
+                else record?.Observe(update, lastEvent);
                 if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
                 if (update.Kind == "widen") lastScan = -1;
                 signal.Text = "Just updated";
@@ -1079,8 +1083,10 @@ public sealed partial class StudioWindow
                     owner.Settle(operation, issue);
                     if (rapid)
                     {
-                        if (settledScore && issue == 0 && !run.IsCancellationRequested && orders.Length != 0)
-                            memory.Record(assault, scored[0], scored[1]);
+                        bool confirmed = terminal == OperationalEvent.GameXFinished && settledScore &&
+                            issue == 0 && !run.IsCancellationRequested && orders.Length != 0;
+                        if (confirmed) memory.Record(assault, scored[0], scored[1]);
+                        RememberExperimental(experiment, run.IsCancellationRequested ? 5 : issue, confirmed ? scored : null);
                         earlier.Text = Summary();
                     }
                     else if (record != null)
