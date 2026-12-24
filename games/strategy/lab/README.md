@@ -29,6 +29,10 @@ After the last spell, `hand` reports the number of troop slots (three or four), 
 
 Only final scores inform [the session selector](../../../ui/AssaultMemory.cs). It compares wide and focused openings per route, profile and mode over at most 16 finals in memory. Scores can reflect map difficulty. Experimental orders do not enter normal village history, train model weights or start another match.
 
+Open **Strategy Games → Watch & review** to check recent Experimental attempts. The five latest entries show the route, result, requested engine, any Rust fallback, plan, Studio revision and command counts. An ability command can have zero observed changes. A stop or missing final stays unscored. The total counts up to 24 distinct attempts.
+
+**Save new Experimental results on this PC** is off at startup. Turn it on before a run to keep a local [result history](../../../ui/AssaultResult.cs) across restarts. It stores only new attempts in `experimental-results.v1` under the local ReflexCore data folder, including an attempt ID, time and a controller profile digest. No screenshots, names or coordinates are stored. Turning saving off leaves the saved rows available for review. Saved results never feed the session selector.
+
 In standard mode the wide formation can try a recognized siege slot after the main wave. The `siege` event distinguishes an unavailable card, sent order and visible transition. The controller does not tap the machine twice to release its payload.
 
 ## What runs
