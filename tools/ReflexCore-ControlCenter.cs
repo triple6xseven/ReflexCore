@@ -761,13 +761,14 @@ namespace ReflexCore.Control
 
         ReflexCore.Studio.StudioQueueRow InspectStudioQueue(string id)
         {
-            var row=queue.Snapshot().FirstOrDefault(entry=>entry.Id==id);
+            var row=queue.ExactTask(id);
             if(row==null)return null;
             var item=MapStudioRow(row);
             if(row.Task=="handoff" && row.Receipt!=null && row.Receipt.handoff!=null){
                 var link=queue.ReadFolderResult(id);
                 item.Report=link!=null && FolderWorkflow.MatchesReport(link.report,row.Receipt);
                 item.Continue=FolderWorkflow.CanContinue(row.Receipt,link,item.Report);
+                if(!item.Report)item.Evidence+="\nSaved report unavailable or changed. Recorded result only.";
             }
             if(row.Task=="composition" && row.State=="interrupted"){
                 string summary=queue.InterruptedOutputSummary(id);
@@ -810,8 +811,8 @@ namespace ReflexCore.Control
             }
             if(command=="cancel")return queue.Request(id,command)?"Cancellation requested.":"The task status has changed.";
             if(command=="report" || command=="continue"){
-                var row=queue.Snapshot().FirstOrDefault(item=>item.Id==id && item.Task=="handoff");
-                var receipt=row==null?null:row.Receipt;
+                var row=queue.ExactTask(id);
+                var receipt=row==null || row.Task!="handoff"?null:row.Receipt;
                 var link=receipt==null?null:queue.ReadFolderResult(id);
                 if(link==null || !FolderWorkflow.MatchesReport(link.report,receipt))return "The verified report is unavailable.";
                 if(command=="continue"){

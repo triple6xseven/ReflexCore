@@ -1,7 +1,7 @@
 {
   "name": "reflexcore",
   "version": "0.6.0",
-  "description": "Resume development, verify results and run local Studio tests using explicitly shared Windows buttons.",
+  "description": "Recover tasks, verify evidence, test Studio connectivity and operate buttons explicitly shared through Studio.",
   "skills": "./skills/",
   "requires_local_executor": true,
   "interface": {

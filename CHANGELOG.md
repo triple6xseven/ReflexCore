@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **MCP settings** can arm a one-time Studio connection test. The developer Bridge can request only the local test indicator, then read the same receipt without repeating the action. Closing or stopping the grant revokes it; no application input or expanded desktop permissions.
+
+- Studio now counts time spent sending a media request toward its deadline. Cancelling a blocked Shelf lookup releases the reader. A save that has already published can still return its receipt.
+
 - **Sun** stays above pinned Live strategy panels. Advanced glow adds drifting violet, pink and gold light on the observed display. The Classic preview no longer draws a second outline. Windows controls its own capture indicator.
 
 - **Codex plugin 0.6.0** adds [local Studio control](docs/MCP.md#control-one-window). Share selected Windows buttons in Project Oracle or allow tests on a private Strategy Games window for 15 minutes. **Reload game** checks Home without entering a battle. The developer MCP client waits locally and can recover a reply by ticket.

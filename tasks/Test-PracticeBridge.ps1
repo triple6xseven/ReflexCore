@@ -59,14 +59,49 @@ function Send-PracticeTool($Name,$Fields,[switch]$Reject) {
     if ([bool]$packet.isError -ne [bool]$Reject) { throw ("Unexpected tool outcome for $Name. " + $packet.content.text) }
     $packet.structuredContent
 }
-function Connect-FixtureClient {
-    $script:client = Start-FixtureProcess "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" ('-NoLogo -NoProfile -NonInteractive -File "'+$launcher+'" -DeveloperTools -RuntimeRoot "'+$root+'"')
+function Connect-FixtureClient([switch]$Standard) {
+    $options = '-NoLogo -NoProfile -NonInteractive -File "'+$launcher+'"'
+    if (!$Standard) { $options += ' -DeveloperTools' }
+    $script:client = Start-FixtureProcess "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" ($options+' -RuntimeRoot "'+$root+'"')
     $null = Send-Method initialize @{protocolVersion='2025-06-18'}
     $client.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
-    if ((Send-Method 'tools/list' @{}).tools.name -cnotcontains 'submit_practice') { throw 'Missing developer tool' }
+    $tools = (Send-Method 'tools/list' @{}).tools
+    foreach ($name in 'submit_practice','get_control_state','press_control','get_shared_controls','press_shared_button') {
+        if ($Standard) {
+            if ($tools.name -ccontains $name) { throw "Unexpected developer tool: $name" }
+        } elseif ($tools.name -cnotcontains $name) { throw "Missing developer tool: $name" }
+    }
 }
 function Assert-Equal($Actual,$Expected) {
     if ($Actual -cne $Expected) { throw "Expected $Expected, observed $Actual." }
+}
+function Read-Probe([hashtable]$Fields=@{}) {
+    (Send-PracticeTool get_control_state $Fields).packet
+}
+function Press-Probe([string]$Ticket,[string]$Button='probe') {
+    (Send-PracticeTool press_control @{ticket=$Ticket;button=$Button}).packet
+}
+function Assert-ProbeReceipt($Packet,[string]$Ticket,[string]$State) {
+    Assert-Equal $Packet.state $State
+    Assert-Equal $Packet.ticket $Ticket
+}
+function Revoke-Probe {
+    Assert-Equal (Send-InertCommand probe-revoke) 'revoked'
+    $deadline=[Diagnostics.Stopwatch]::StartNew()
+    while ((Send-InertCommand probe-idle) -cne 'yes') {
+        if ($deadline.ElapsedMilliseconds -gt 3000) { throw 'Probe listener did not drain' }
+        Start-Sleep -Milliseconds 25
+    }
+}
+function Get-ProbeGrant([string]$Mode='probe-arm') {
+    Assert-Equal (Send-InertCommand $Mode) 'armed'
+    $grant = Read-Probe
+    Assert-Equal $grant.state 'ready'
+    Assert-Equal ($grant.buttons -join ',') 'probe'
+    if ($grant.ticket -cnotmatch '^[a-f0-9]{32}$' -or $grant.ticket -ceq ('0'*32)) {
+        throw 'Invalid probe ticket'
+    }
+    $grant.ticket
 }
 function Set-Request {
     $script:ticket = Send-InertCommand arm
@@ -76,6 +111,13 @@ function Set-Request {
 $surface = $client = $null
 $serial = 0
 try {
+    # Exercise exact production state and the strict response decoder in fresh
+    # processes. The existing PracticeBridge CI invocation remains the gate.
+    $windowsPowerShell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    & $windowsPowerShell -NoLogo -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Test-StudioProbeState.ps1') -Scratch (Join-Path $root 'probe-state')
+    if ($LASTEXITCODE) { throw 'Probe state regression failed.' }
+    & $windowsPowerShell -NoLogo -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Test-StudioProbeContract.ps1')
+    if ($LASTEXITCODE) { throw 'Probe MCP contract regression failed.' }
     foreach ($sub in 'data\bridge','data\settings','tools','ui\bin\Release\net48') {
         [void][IO.Directory]::CreateDirectory((Join-Path $root $sub))
     }
@@ -86,6 +128,7 @@ try {
     Connect-FixtureClient
     $unknown = @{request_id=[Guid]::NewGuid().ToString('N');exercise='auto'}
     Assert-Equal (Send-PracticeTool submit_practice $unknown).state 'unavailable'
+    Assert-Equal (Read-Probe).state 'unavailable'
     Start-InertOwner
     Assert-Equal (Send-PracticeTool submit_practice $unknown).state 'unknown'
     $grant=(Send-PracticeTool get_shared_controls @{}).packet
@@ -104,10 +147,47 @@ try {
     Assert-Equal (Send-PracticeTool press_shared_button $request).packet.next $reply.next
     Assert-Equal (Send-PracticeTool press_shared_button @{button='scan_only';ticket=$grant.ticket}).packet.state 'conflict'
     Assert-Equal (Send-InertCommand clicks) 1
+    # No Studio-side arm means no control channel. The inert fixture owns both
+    # the runtime and all effects; the MCP subprocess uses that runtime only.
+    Assert-Equal (Read-Probe).state 'unavailable'
+    Assert-Equal (Send-InertCommand probe-count) 0
+    $probeTicket = Get-ProbeGrant 'probe-arm-drop'
+    # Standard (non-developer) MCP cannot call or discover the narrow probe.
+    $savedClient=$client
+    try {
+        $client=$null
+        Connect-FixtureClient -Standard
+        $null = Send-PracticeTool get_control_state @{} -Reject
+        $null = Send-PracticeTool press_control @{ticket=$probeTicket;button='probe'} -Reject
+        $null = Send-PracticeTool get_shared_controls @{} -Reject
+        $null = Send-PracticeTool press_shared_button @{ticket=$reply.next;button='reload_game'} -Reject
+    } finally { Close-FixtureProcess $client; $client=$savedClient }
+    $wrongTicket = [Guid]::NewGuid().ToString('N')
+    $null = Send-PracticeTool get_control_state @{button='probe'} -Reject
+    $null = Send-PracticeTool get_control_state @{ticket=('0'*32)} -Reject
+    $null = Send-PracticeTool press_control @{button='probe'} -Reject
+    $null = Send-PracticeTool press_control @{button='probe';ticket=$probeTicket;x='1'} -Reject
+    $null = Send-PracticeTool press_control @{button='probe';ticket=$probeTicket;wait_seconds='0'} -Reject
+    $null = Send-PracticeTool press_control @{button='send_keys';ticket=$probeTicket} -Reject
+    $null = Send-PracticeTool press_control @{button='probe';ticket='not-a-ticket'} -Reject
+    Assert-Equal (Press-Probe $wrongTicket).state 'stale'
+    Assert-Equal (Send-InertCommand probe-count) 0
+    $lost = Press-Probe $probeTicket
+    Assert-ProbeReceipt $lost $probeTicket 'unavailable'
+    Assert-Equal $lost.next_action 'check_ticket_in_studio'
+    Assert-Equal (Send-InertCommand probe-count) 1
+    Assert-ProbeReceipt (Read-Probe @{ticket=$probeTicket}) $probeTicket 'done'
+    Assert-ProbeReceipt (Press-Probe $probeTicket) $probeTicket 'done'
+    Assert-Equal (Read-Probe).state 'stale'
+    Assert-Equal (Send-InertCommand probe-count) 1
     $savedClient=$client
     try {
         $client=$null
         Connect-FixtureClient
+        Assert-Equal (Read-Probe).state 'busy'
+        Assert-Equal (Read-Probe @{ticket=$probeTicket}).state 'busy'
+        Assert-Equal (Press-Probe $probeTicket).state 'busy'
+        Assert-Equal (Press-Probe $probeTicket 'stop').state 'busy'
         Assert-Equal (Send-PracticeTool get_shared_controls @{}).packet.state 'busy'
         Assert-Equal (Send-PracticeTool press_shared_button @{ticket=$reply.next;button='reload_game'}).packet.state 'busy'
     } finally {Close-FixtureProcess $client; $client=$savedClient}
@@ -129,6 +209,45 @@ try {
     Assert-Equal (Send-InertCommand clicks) 3
     $size=@($grant,$reply |ForEach-Object {[Text.Encoding]::UTF8.GetByteCount(($_ |ConvertTo-Json -Compress -Depth 4))})
     "PASS: control discovery and reload result $($size -join ' + ') UTF-8 bytes. Isolated clients, deduplication, stop, expiry and desktop invocation."
+    Assert-Equal (Send-InertCommand probe-count) 1
+    Revoke-Probe
+    Assert-ProbeReceipt (Press-Probe $probeTicket) $probeTicket 'unavailable'
+    # A fresh arm is distinct and never makes the previous ticket executable.
+    $stoppedTicket = Get-ProbeGrant
+    if ($stoppedTicket -ceq $probeTicket) { throw 'Rearm reused a ticket' }
+    Assert-Equal (Press-Probe $probeTicket).state 'stale'
+    Assert-ProbeReceipt (Press-Probe $stoppedTicket 'stop') $stoppedTicket 'stopped'
+    Assert-ProbeReceipt (Press-Probe $stoppedTicket) $stoppedTicket 'stopped'
+    Assert-ProbeReceipt (Read-Probe @{ticket=$stoppedTicket}) $stoppedTicket 'stopped'
+    Assert-Equal (Send-InertCommand probe-count) 1
+    # An exception after the effect must not authorize another invocation.
+    Revoke-Probe
+    $uncertainTicket = Get-ProbeGrant 'probe-arm-failure'
+    Assert-ProbeReceipt (Press-Probe $uncertainTicket) $uncertainTicket 'unconfirmed'
+    Assert-ProbeReceipt (Read-Probe @{ticket=$uncertainTicket}) $uncertainTicket 'unconfirmed'
+    Assert-ProbeReceipt (Press-Probe $uncertainTicket) $uncertainTicket 'unconfirmed'
+    Assert-Equal (Send-InertCommand probe-count) 2
+    # Losing a Studio generation loses its in-memory control receipt. The
+    # fixture's durable effects prove this cannot silently repeat on restart.
+    $oldGeneration=$generation
+    $surface.Kill()
+    $surface.WaitForExit()
+    Close-FixtureProcess $surface
+    $surface=$null
+    Assert-ProbeReceipt (Read-Probe @{ticket=$uncertainTicket}) $uncertainTicket 'unavailable'
+    Assert-ProbeReceipt (Press-Probe $uncertainTicket) $uncertainTicket 'unavailable'
+    Start-InertOwner
+    if ($generation -ceq $oldGeneration) { throw 'Owner restart reused its generation' }
+    Assert-ProbeReceipt (Read-Probe @{ticket=$uncertainTicket}) $uncertainTicket 'unavailable'
+    $freshTicket=Get-ProbeGrant
+    Assert-Equal (Read-Probe @{ticket=$uncertainTicket}).state 'stale'
+    Assert-Equal (Press-Probe $uncertainTicket).state 'stale'
+    Assert-Equal (Send-InertCommand probe-count) 0
+    Assert-Equal ([IO.File]::ReadAllLines("$root\probe-effects").Length) 2
+    Assert-ProbeReceipt (Press-Probe $freshTicket) $freshTicket 'done'
+    Assert-Equal ([IO.File]::ReadAllLines("$root\probe-effects").Length) 3
+    Revoke-Probe
+    'PASS: inert Studio probe through stdio and named pipe, one-shot receipt, lost reply, client isolation, stop-before-effect, malformed/stale inputs, revoke, uncertain outcome and owner restart.'
     Set-Request
     Assert-Equal (Send-InertCommand invalidate) 'invalidated'
     Assert-Equal (Send-PracticeTool submit_practice $intent).state 'unavailable'

@@ -97,8 +97,8 @@ public sealed partial class StudioWindow : Window
             ApplyBackdrop();
         };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
-        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){EndControl();oracle?.Stop();gameX?.Stop();} UpdateStatusPolling(); RefreshBackground(); };
-        IsVisibleChanged+=(_,_)=>{if(!IsVisible){EndControl();oracle?.Stop();gameX?.Stop();}UpdateStatusPolling();};
+        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){EndControl();mcpProbe?.Revoke();oracle?.Stop();gameX?.Stop();} mcpProbe?.Refresh(); UpdateStatusPolling(); RefreshBackground(); };
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible){EndControl();mcpProbe?.Revoke();oracle?.Stop();gameX?.Stop();}mcpProbe?.Refresh();UpdateStatusPolling();};
         SizeChanged+=(_,_)=>{
             SizeRail();
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
@@ -106,11 +106,12 @@ public sealed partial class StudioWindow : Window
         MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{
             EndControl();
+            mcpProbe?.Revoke();
             gameX?.Stop();
             if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
             if(!e.Cancel && fileWorkspace?.WaitForMonitoringClose()==true)e.Cancel=true;
         };
-        Closed+=(_,_)=>{oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
+        Closed+=(_,_)=>{mcpProbe?.Revoke();oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
     void UpdateStatusPolling() => pulse.IsEnabled=IsVisible && WindowState!=WindowState.Minimized;
     static Color Col(string hex)=>(Color)ColorConverter.ConvertFromString(hex);
@@ -161,6 +162,7 @@ public sealed partial class StudioWindow : Window
         }
         UpdateMcpLabel();
         mcpToggle.Changed+=enabled=>{
+            if(!enabled)mcpProbe?.Revoke();
             try {
                 if(enabled){
                     System.IO.Directory.CreateDirectory(mcpSettingsPath);
@@ -169,6 +171,7 @@ public sealed partial class StudioWindow : Window
             }catch(System.IO.IOException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
              catch(UnauthorizedAccessException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
             mcpToggle.Put(System.IO.File.Exists(mcpEnabledPath));
+            mcpProbe?.Refresh();
             ChangeActivitySharing();
             if (!McpOn()) EndControl();
             gameX?.UpdateBridge();

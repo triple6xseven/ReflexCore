@@ -12,6 +12,8 @@ try {
     if($LASTEXITCODE -ne 0){throw 'File workspace ownership fixture did not compile.'}
     & $exe $studio
     if($LASTEXITCODE -ne 0){throw 'File workspace ownership qualification failed.'}
+    # Pure queue inspector state checks reuse the exact compiled Studio DLL.
+    & (Join-Path $PSScriptRoot 'Test-QueueInspector.ps1') -Assembly $studio -Scratch (Join-Path $fixture 'queue-inspector')
 } finally {
     [IO.Directory]::Delete($fixture,$true)
 }

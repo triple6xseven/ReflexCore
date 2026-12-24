@@ -35,9 +35,10 @@ internal sealed class StudioControl
     internal bool Game => scope == "game";
     internal bool Running => state is "running" or "stopping";
     internal bool Owns(Guid ticket) => ticket == last && ticket != Guid.Empty && !closed;
+    internal bool Executing(Guid ticket) => Owns(ticket) && state == "running" && Seconds > 0;
     internal void Update(Guid id, string step)
     {
-        if (Owns(id) && state == "running") detail = step;
+        if (Executing(id)) detail = step;
     }
 
     internal void Finish(Guid id, string result, string observation)

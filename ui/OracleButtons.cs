@@ -86,7 +86,7 @@ public sealed partial class StudioWindow
             var pending = provider = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             UpdateButtons();
             var work = Task.Run(() => call(pending.Token));
-            async void Release()
+            async Task Release()
             {
                 try { await work; }
                 catch (Exception ex) when (ControlButton.ProviderFailure(ex)) { }
@@ -97,7 +97,7 @@ public sealed partial class StudioWindow
                     UpdateButtons();
                 }
             }
-            Release();
+            _ = Release();
             if (await Task.WhenAny(work, Task.Delay(5200)) != work) throw new TimeoutException();
             return await work;
         }
@@ -136,8 +136,9 @@ public sealed partial class StudioWindow
             {
                 uint mark = ControlWindow.InputMark();
                 if (provider != null || !ControlWindow.Foreground(source) && !studio.IsActive ||
-                    !await ControlWindow.Focus(source, mark, CancellationToken.None) ||
-                    studio.control != access || !studio.ControlAvailable()) throw new InvalidOperationException();
+                    !await ControlWindow.Focus(source, mark, studio.controlPipe.Token) ||
+                    studio.control != access || !access.Executing(ticket) || !studio.ControlAvailable())
+                    throw new InvalidOperationException();
                 var status = await Provider(token => button.Press(source, mark, token));
                 if (status is "effect_unknown" or "button_changed") access.Finish(ticket, "invoked", status);
                 else access.Finish(ticket, status == "blocked" ? "blocked" : "unconfirmed", "check_target");

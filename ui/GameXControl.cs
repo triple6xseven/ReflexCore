@@ -91,7 +91,7 @@ public sealed partial class StudioWindow
                 var bridge = studio.control;
                 try
                 {
-                    if (owner.Active != null || !Valid()) throw new InvalidOperationException();
+                    if (owner.Active != null || !bridge.Executing(ticket) || !Valid()) throw new InvalidOperationException();
                     if (key == "live_view")
                     {
                         ShowLive();
@@ -100,6 +100,12 @@ public sealed partial class StudioWindow
                         return;
                     }
                     var action = allowed[key];
+                    if (action is not (GameXAction.Check or GameXAction.Plan) &&
+                        !studio.IsActive && display?.IsActive != true && !ControlWindow.Foreground(source))
+                    {
+                        bridge.Finish(ticket, "blocked", "check_target");
+                        return;
+                    }
                     bool fixedTarget = action is GameXAction.Random or GameXAction.Goblins or GameXAction.Here or GameXAction.Reload;
                     uint mark = action is GameXAction.Check or GameXAction.Plan ? 0 : ControlWindow.InputMark();
                     reloaded = false;

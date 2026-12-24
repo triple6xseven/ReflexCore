@@ -982,7 +982,9 @@ public sealed partial class StudioWindow
                 if (input)
                 {
                     display?.CheckPosition(source.Window);
-                    if (!await ControlWindow.Focus(source, mark, run.Token))
+                    if ((bridge != null && (!bridge.Executing(id) || !studio.ControlAvailable() ||
+                        !studio.IsActive && display?.IsActive != true && !ControlWindow.Foreground(source))) ||
+                        !await ControlWindow.Focus(source, mark, run.Token))
                     {
                         issue = 5;
                         final = "Could not take control. Leave the window visible and release the mouse after pressing the button.";
