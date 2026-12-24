@@ -449,3 +449,27 @@ continuity even if a future adapter bypasses the surrounding frame gate.
 Skipped sequence numbers are permitted when the measured time is still
 fresh. Row-motion hints require independent names; ASCII case variants of
 one label cannot count as two witnesses. They remain diagnostic only.
+
+### Retained layout integrity
+
+Spatial comparison now checks the same RVF1 header limits and exact packed
+BGRA length before sampling, bounded OCR label count/text/half-open boxes,
+and valid source-local capture ordering. A malformed or replayed observation
+cannot seed another comparison. A legitimate forward gap or fresh geometry
+generation is distinct from a refused input.
+
+The returned delta has a private, non-serialized retention seal: exact frame
+metadata, observation/acceptance time, lighting mode and a SHA-256 digest
+over the ordered label rectangles, length-framed UTF-8 text and sampled tile
+values. Retaining a mismatched delta, label order, frame, mode or tile set
+quarantines the history. No extra label or raster copy is kept. A correct
+subsequent reading starts fresh and must be corroborated again. This is
+local consistency protection, not a source signature or proof of scene truth.
+
+The owning reader must check `Delta::input_valid()` before running its
+temporal Study or publishing an observed receipt. On false it must leave the
+default empty reading with status unavailable (and reset the Study via its
+existing gap path). The existing trusted reader validates acquisition and OCR
+first; this additional integration remains for its owner, not a new wire
+status. Layout's own invalid-input and retention isolation is independent
+of that integration.

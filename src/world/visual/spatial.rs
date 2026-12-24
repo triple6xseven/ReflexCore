@@ -1,8 +1,11 @@
 //! Bounded spatial readback for the existing World State frame gate.
 //! A correspondence relates two observed text boxes. It cannot identify
 //! a control, confer authority, or prove that a quantity or scene is real.
-use super::{labels::Label, FrameObservation, Geometry, MAX_AGE_100NS};
+use super::{labels::Label, FrameObservation, Geometry, Packet, Signal, MAX_AGE_100NS};
+use reflexcore::rvf1::Header;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::time::Instant;
 
 #[path = "row_motion.rs"]
 mod row_motion;
@@ -243,6 +246,110 @@ fn field_groups(
     groups
 }
 
+// Local mix-up protection while the reader still owns its label Vec.
+// The capture gate establishes the source. This seal does not attest pixels,
+// and is never serialized or accepted from a remote caller.
+#[derive(Debug)]
+struct RetentionSeal {
+    packet: Packet,
+    observed: i64,
+    accepted_at: Instant,
+    light: bool,
+    digest: [u8; 32],
+}
+
+impl RetentionSeal {
+    fn digest(labels: &[Label], tiles: &[u8; TILES]) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(b"reflexcore.world.layout_retention.v1");
+        hash.update((labels.len() as u64).to_le_bytes());
+        for label in labels {
+            // Fixed framing and two updates per bounded label, no scratch Vec.
+            let mut metadata = [0u8; 20];
+            for (slot, value) in metadata.chunks_exact_mut(4).zip([
+                label.left,
+                label.top,
+                label.right,
+                label.bottom,
+                label.text.len() as u32,
+            ]) {
+                slot.copy_from_slice(&value.to_le_bytes());
+            }
+            hash.update(metadata);
+            hash.update(label.text.as_bytes());
+        }
+        hash.update(tiles);
+        hash.finalize().into()
+    }
+
+    fn new(frame: FrameObservation, labels: &[Label], light: bool, tiles: &[u8; TILES]) -> Self {
+        Self {
+            packet: frame.frame,
+            observed: frame.observed,
+            accepted_at: frame.accepted_at,
+            light,
+            digest: Self::digest(labels, tiles),
+        }
+    }
+
+    fn matches(
+        &self,
+        frame: FrameObservation,
+        labels: &[Label],
+        light: bool,
+        tiles: &[u8; TILES],
+    ) -> bool {
+        self.packet == frame.frame
+            && self.observed == frame.observed
+            && self.accepted_at == frame.accepted_at
+            && self.light == light
+            && self.digest == Self::digest(labels, tiles)
+    }
+}
+
+// Reuse the native wire's dimensions and signed-counter limits exactly.
+fn frame_payload_len(frame: FrameObservation) -> Option<usize> {
+    let packet = frame.frame;
+    if packet.status != Signal::Live
+        || packet.captured <= 0
+        || packet.captured > packet.received
+        || packet.received > frame.observed
+        || !frame
+            .observed
+            .checked_sub(packet.captured)
+            .is_some_and(|age| (0..=MAX_AGE_100NS).contains(&age))
+    {
+        return None;
+    }
+    Header {
+        status: packet.status,
+        width: packet.size.width,
+        height: packet.size.height,
+        generation: packet.generation,
+        sequence: packet.sequence,
+        captured: packet.captured,
+    }
+    .payload_len()
+    .ok()
+}
+
+fn valid_labels(size: Geometry, labels: &[Label]) -> bool {
+    // Match the existing OCR reader's public bounds. It may add one focused
+    // word only below its 48-label cap. No extra label payload survives.
+    labels.len() <= 48
+        && labels.iter().all(|l| {
+            l.left < l.right
+                && l.right <= size.width
+                && l.top < l.bottom
+                && l.bottom <= size.height
+                && l.text.len() <= 96
+                && !l.text.trim().is_empty()
+                && !l.text.chars().any(|c| {
+                    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
+        })
+}
+
 #[derive(Serialize, Debug)]
 pub(super) struct Delta {
     previous: Option<u64>,
@@ -255,11 +362,36 @@ pub(super) struct Delta {
     unmatched: Option<u8>,
     #[serde(skip)]
     partial_input: bool,
+    #[serde(skip)]
+    retention: Option<RetentionSeal>,
     anchors: Vec<Anchor>,
     fields: Vec<FieldGroup>,
 }
 
 impl Delta {
+    fn invalid(boundary: Boundary) -> Self {
+        Self {
+            previous: None,
+            boundary,
+            cue: None,
+            cue_word: None,
+            changed_tiles: None,
+            row_motion: None,
+            unmatched: None,
+            partial_input: true,
+            retention: None,
+            anchors: Vec::new(),
+            fields: Vec::new(),
+        }
+    }
+
+    /// False means the reader must discard the whole reading and reset
+    /// downstream temporal studies, not publish a partial observed receipt.
+    /// The caller's final source/freshness check is still required.
+    pub(super) fn input_valid(&self) -> bool {
+        self.retention.is_some()
+    }
+
     pub(super) fn previous_word(&self, index: usize) -> Option<usize> {
         self.anchors
             .get(index)?
@@ -289,6 +421,7 @@ pub(super) struct Layout {
     light: bool,
     cue: Option<Cue>,
     partial: bool,
+    bound: bool,
     labels: Vec<Label>,
     anchors: Vec<Anchor>,
 }
@@ -321,6 +454,26 @@ impl Layout {
         light: bool,
         tiles: [u8; TILES],
     ) -> Self {
+        let bound = delta.input_valid()
+            && delta.anchors.len() == labels.len()
+            && valid_labels(frame.frame.size, &labels)
+            && delta
+                .retention
+                .as_ref()
+                .is_some_and(|seal| seal.matches(frame, &labels, light, &tiles));
+        if !bound {
+            // Do not seed any future comparison with an invalid receipt.
+            return Self {
+                frame,
+                light,
+                tiles: [0; TILES],
+                labels: Vec::new(),
+                anchors: Vec::new(),
+                partial: true,
+                cue: None,
+                bound: false,
+            };
+        }
         Self {
             frame,
             light,
@@ -329,6 +482,7 @@ impl Layout {
             anchors: delta.anchors,
             partial: delta.partial_input,
             cue: delta.cue,
+            bound: true,
         }
     }
 
@@ -341,6 +495,37 @@ impl Layout {
         partial: bool,
     ) -> (Delta, [u8; TILES]) {
         let packet = frame.frame;
+        // Invalid timing, including replayed or foreign-generation history,
+        // never becomes a new baseline. A valid large forward gap may seed.
+        let old = old.filter(|prior| prior.bound);
+        if packet.sequence == 0
+            || packet.generation == 0
+            || packet.captured <= 0
+            || packet.captured > packet.received
+            || packet.received > frame.observed
+            || !frame
+                .observed
+                .checked_sub(packet.captured)
+                .is_some_and(|age| (0..=MAX_AGE_100NS).contains(&age))
+            || old.is_some_and(|prior| {
+                let last = prior.frame.frame;
+                packet.generation < last.generation
+                    || packet.sequence <= last.sequence
+                    || packet.captured <= last.captured
+                    || frame.observed <= prior.frame.observed
+            })
+        {
+            return (Delta::invalid(Boundary::Gap), [0; TILES]);
+        }
+        if frame_payload_len(frame) != Some(pixels.len())
+            || !valid_labels(packet.size, labels)
+            || old.is_some_and(|prior| {
+                packet.generation == prior.frame.frame.generation
+                    && packet.size != prior.frame.frame.size
+            })
+        {
+            return (Delta::invalid(Boundary::Partial), [0; TILES]);
+        }
         let tiles = Self::sample(packet.size, pixels);
         let mut anchors = Vec::with_capacity(labels.len());
         let mut cue = None;
@@ -370,6 +555,7 @@ impl Layout {
             cue,
             cue_word,
             partial_input: partial,
+            retention: Some(RetentionSeal::new(frame, labels, light, &tiles)),
             boundary: Boundary::First,
             changed_tiles: None,
             row_motion: None,
@@ -393,15 +579,7 @@ impl Layout {
             || old.light != light
         {
             Boundary::Geometry
-        } else if packet.sequence <= last.sequence
-            || packet.captured <= 0
-            || last.captured <= 0
-            || !packet
-                .captured
-                .checked_sub(last.captured)
-                .is_some_and(|age| (1..=MAX_AGE_100NS).contains(&age))
-            || frame.observed <= old.frame.observed
-        {
+        } else if packet.captured - last.captured > MAX_AGE_100NS {
             Boundary::Gap
         } else if cue.is_some() || old.cue.is_some() {
             Boundary::Prompt
@@ -807,6 +985,125 @@ mod tests {
     }
 
     #[test]
+    fn detached_layout_cannot_retain_substituted_labels_frame_mode_or_pixels() {
+        let make = || vec![word(4, 3, "Score"), word(34, 3, "7")];
+        for mutation in 0..10 {
+            let frame = observed(1);
+            let mut labels = make();
+            let (delta, mut tiles) = Layout::compare(None, frame, DARK, &labels, false, false);
+            let mut supplied_frame = frame;
+            let mut light = false;
+            match mutation {
+                0 => labels[0].text = "Lives".into(),
+                1 => labels.swap(0, 1),
+                2 => labels[0].left += 1,
+                3 => labels.pop().map(drop).unwrap(),
+                4 => labels.push(word(5, 35, "Extra")),
+                5 => supplied_frame.frame.sequence += 1,
+                6 => supplied_frame.observed += 1,
+                7 => supplied_frame.accepted_at += std::time::Duration::from_micros(1),
+                8 => light = true,
+                _ => tiles[0] ^= 1,
+            }
+            let retained = Layout::retain(supplied_frame, delta, labels, light, tiles);
+            assert!(!retained.bound, "mutation {mutation}");
+            assert!(retained.labels.is_empty() && retained.anchors.is_empty());
+            let frame = observed(2);
+            let labels = make();
+            let (delta, tiles) =
+                Layout::compare(Some(&retained), frame, DARK, &labels, false, false);
+            assert_eq!(delta.boundary, Boundary::First);
+            assert!(delta.fields.is_empty() && delta.row_motion.is_none());
+            assert!(delta.anchors.iter().all(|a| a.seen == 1));
+            let recovered = Layout::retain(frame, delta, labels, false, tiles);
+            let latest =
+                Layout::compare(Some(&recovered), observed(3), DARK, &make(), false, false).0;
+            assert_eq!(latest.fields.len(), 1);
+        }
+    }
+
+    #[test]
+    fn empty_and_maximum_valid_readings_preserve_exact_retention() {
+        for count in [0, 48] {
+            let frame = observed(1);
+            let labels = (0..count)
+                .map(|_| word(4, 3, &"A".repeat(96)))
+                .collect::<Vec<_>>();
+            let (delta, tiles) = Layout::compare(None, frame, DARK, &labels, false, false);
+            assert!(delta.input_valid());
+            assert_eq!(delta.anchors.len(), count);
+            let layout = Layout::retain(frame, delta, labels, false, tiles);
+            assert!(layout.bound);
+            assert_eq!(layout.labels.len(), count);
+        }
+    }
+
+    #[test]
+    fn malformed_layout_inputs_fail_closed_without_seeding_history() {
+        let make = || vec![word(4, 3, "Score"), word(34, 3, "7")];
+        let good = start(make(), false);
+        for case in 0..17 {
+            let mut frame = observed(2);
+            let mut labels = make();
+            let mut pixels = DARK.to_vec();
+            match case {
+                0 => frame.frame.size.width = 0,
+                1 => frame.frame.size.height = 2161,
+                2 => pixels.pop().map(drop).unwrap(),
+                3 => pixels.push(0),
+                4 => labels[0].right = labels[0].left,
+                5 => labels[0].bottom = 97,
+                6 => labels[0].text.clear(),
+                7 => labels[0].text = "a".repeat(97),
+                8 => labels[0].text = "A\u{202e}B".into(),
+                9 => labels = (0..49).map(|_| word(4, 3, "Same")).collect(),
+                10 => frame.frame.sequence = i64::MAX as u64 + 1,
+                11 => frame.frame.generation = 0,
+                12 => frame.frame.captured = 0,
+                13 => frame.frame.received = frame.frame.captured - 1,
+                14 => frame.observed = frame.frame.received - 1,
+                15 => frame.observed = frame.frame.captured + MAX_AGE_100NS + 1,
+                _ => frame.frame.status = Signal::Heartbeat,
+            }
+            let (delta, tiles) =
+                Layout::compare(Some(&good), frame, &pixels, &labels, false, false);
+            assert!(
+                matches!(delta.boundary, Boundary::Gap | Boundary::Partial),
+                "{case}"
+            );
+            assert!(!delta.input_valid() && delta.anchors.is_empty() && delta.fields.is_empty());
+            let rejected = Layout::retain(frame, delta, labels, false, tiles);
+            assert!(!rejected.bound);
+            let next = Layout::compare(Some(&rejected), observed(3), DARK, &make(), false, false).0;
+            assert_eq!(next.boundary, Boundary::First);
+        }
+    }
+
+    #[test]
+    fn rejected_replayed_frame_cannot_poison_the_next_genuine_observation() {
+        let make = || vec![word(4, 3, "Lives"), word(34, 3, "7")];
+        let authentic = start(vec![word(4, 3, "Score"), word(34, 3, "7")], false);
+        let replay = observed(1);
+        let labels = make();
+        let (delta, tiles) = Layout::compare(Some(&authentic), replay, DARK, &labels, false, false);
+        assert_eq!(delta.boundary, Boundary::Gap);
+        let poisoned = Layout::retain(replay, delta, labels, false, tiles);
+        let frame = observed(2);
+        let labels = make();
+        let (delta, tiles) = Layout::compare(Some(&poisoned), frame, DARK, &labels, false, false);
+        assert_eq!(delta.boundary, Boundary::First);
+        assert!(delta.fields.is_empty() && delta.anchors.iter().all(|a| a.seen == 1));
+        let next = Layout::retain(frame, delta, labels, false, tiles);
+        assert_eq!(
+            Layout::compare(Some(&next), observed(3), DARK, &make(), false, false)
+                .0
+                .fields
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn replayed_or_backward_frames_never_confirm_an_anchor() {
         let make = || vec![word(5, 3, "Done"), word(37, 3, "71%")];
         let before = start(make(), false);
@@ -907,9 +1204,9 @@ mod tests {
         assert!(delta.fields.is_empty());
         // Once the new caption and relation are both independently
         // repeated, the field is valid again.
-        let (delta, tiles) =
-            Layout::compare(Some(&before), observed(2), DARK, &current, false, false);
-        let retained = Layout::retain(observed(2), delta, current, false, tiles);
+        let frame = observed(2);
+        let (delta, tiles) = Layout::compare(Some(&before), frame, DARK, &current, false, false);
+        let retained = Layout::retain(frame, delta, current, false, tiles);
         let current = vec![word(4, 3, "Lives"), word(34, 3, "7")];
         let delta = Layout::compare(Some(&retained), observed(3), DARK, &current, false, false).0;
         assert_eq!(delta.fields.len(), 1);
