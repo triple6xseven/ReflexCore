@@ -1,9 +1,10 @@
 [CmdletBinding()]
-param([string]$Assembly, [switch]$LifecycleOnly)
+param([string]$Assembly, [switch]$LifecycleOnly, [switch]$CensoringOnly)
 # Owned, deterministic offline fixtures. No game, model, input, or profile data.
 # PowerShell 7 compiles the exact source in memory. Windows PowerShell 5.1
 # can use -Assembly pointing to an existing Studio assembly (no build needed).
 $ErrorActionPreference = 'Stop'
+if ($LifecycleOnly -and $CensoringOnly) { throw 'Choose one isolated test stage.' }
 $flags = [Reflection.BindingFlags]'Instance,NonPublic,Public'
 if ($Assembly) {
     $type = [Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($Assembly)).GetType('ReflexCore.Studio.AssaultMemory', $true)
@@ -25,7 +26,7 @@ function Final($Memory, [int]$Plan, [int]$Stars, [int]$Damage) {
 }
 function Get-MemoryHistory($Memory) { @($recent.GetValue($Memory) | ForEach-Object { $_.ToString() }) -join ';' }
 function Require([bool]$Condition, [string]$Reason) { if (!$Condition) { throw $Reason } }
-if (!$LifecycleOnly) {
+if (!$LifecycleOnly -and !$CensoringOnly) {
 # Same reflection interface and opening sequence as Test-StrategyGames.ps1.
 $m = New-Memory
 foreach ($p in 1,2,1,2) {
@@ -186,6 +187,7 @@ Write-Output 'History scores are descriptive. No live play, model inference, wei
 
 }
 
+if (!$CensoringOnly) {
 # Exercise actual status decoders separately from the UI's settlement rule.
 # In source mode compile the unchanged decoder declarations only, never the
 # launcher/profile section. In assembly mode reflect the same built types.
@@ -317,3 +319,65 @@ Require (($profile.GetValue($back) -ceq 'p-a') -and ($summary.GetValue($back) -l
 Require ((Get-MemoryHistory $m) -eq $frozen -and (Get-MemoryHistory $otherProfile) -eq '(1, 11)') 'Retired instance history was mutated'
 Write-Output ("Selected plans: " + ($choices -join ''))
 Write-Output 'PASS: actual decoder accepted 120 synthetic order notifications, rejected 20 duplicate finals; isolated stale-token and repeated-terminal probes rejected; synthetic settlement earned 20/120 and preserved exact FIFO 16; scope reset verified in caller model.'
+
+}
+if (!$LifecycleOnly) {
+# Identification counterexample with no difficulty imbalance: one missing
+# final followed by a confirmed final at each pair of attempts. Two possible
+# hidden worlds have the same visible history but opposite rankings of full synthetic attempt means.
+# Missing scores are never passed to Record or used for selection.
+$m = New-Memory
+$attemptCount = @(0,0,0); $confirmedCount = @(0,0,0); $confirmedSum = @(0,0,0)
+foreach ($t in 1..96) {
+    $p = Pick $m
+    $attemptCount[$p]++
+    if ($t % 2 -eq 1) { continue }
+    $d = if ($p -eq 1) {60} else {70}
+    Final $m $p 1 $d
+    $confirmedCount[$p]++; $confirmedSum[$p] += $d + 25
+}
+Require ($confirmedCount[1]+$confirmedCount[2] -eq 48 -and $attemptCount[1]+$attemptCount[2] -eq 96) 'Wrong censoring denominator'
+Require ((Pick $m) -eq 2) 'Expected observed leader in the censoring fixture'
+# Valid rewards range 0..175. Even if every missing final has a valid
+# unobserved score, its value is unknown. Bounds are external evidence only,
+# not a new policy and not filled-in rewards.
+$lower = @(0.0,0.0,0.0); $upper = @(0.0,0.0,0.0)
+foreach ($p in 1,2) {
+    $missing = $attemptCount[$p] - $confirmedCount[$p]
+    Require ($missing -eq $confirmedCount[$p]) 'Expected one missing per observed score per plan'
+    $lower[$p] = $confirmedSum[$p] / $attemptCount[$p]
+    $upper[$p] = ($confirmedSum[$p] + 175 * $missing) / $attemptCount[$p]
+}
+# World A assigns hidden scores 175 to plan1 and 0 to plan2; world B
+# reverses those assignments. Both assignments are contract-legal extremes.
+Require ($upper[1] -gt $lower[2] -and $upper[2] -gt $lower[1]) 'Hidden worlds do not reverse ranking'
+Require ($lower[1] -eq 42.5 -and $upper[1] -eq 130 -and $lower[2] -eq 47.5 -and $upper[2] -eq 135) 'Unexpected identification interval'
+Write-Output "Censoring: 96 attempts, 48 finals, plans $($attemptCount[1])/$($attemptCount[2]), confirmed $($confirmedCount[1])/$($confirmedCount[2]); A=[$($lower[1]),$($upper[1])], B=[$($lower[2]),$($upper[2])]."
+Write-Output 'PASS: observed preference for plan2 is compatible with either ranking of full synthetic attempt means. No reward is imputed; attempt counts are required to quantify uncertainty.'
+# A frozen 48-attempt leading-plan swap, with and without a 24-attempt
+# final-observation blackout. Report selection latency in attempts, not
+# model learning. Recovery criterion: first six post-swap attempts with
+# at least five choices of the new leader.
+function Reversal([int]$Blackout) {
+    $m = New-Memory; $post = @(); $first = 0; $finals = 0
+    foreach ($t in 1..120) {
+        $p = Pick $m
+        if ($t -gt 48) {
+            $post += $p
+            if ($post.Count -ge 6 -and $first -eq 0) {
+                if (@($post[($post.Count-6)..($post.Count-1)] | Where-Object { $_ -eq 2 }).Count -ge 5) { $first = $t - 48 }
+            }
+        }
+        if ($t -gt 48 -and $t -le 48+$Blackout) { continue }
+        $leader = if ($t -le 48) { 1 } else { 2 }
+        $damage = if ($p -eq $leader) { 80 } else { 60 }
+        Final $m $p 2 $damage
+        $finals++
+    }
+    [pscustomobject]@{ Blackout=$Blackout; Attempts=120; Finals=$finals; FirstFiveOfSix=$first; PostSwapPlan2=@($post | Where-Object { $_ -eq 2 }).Count }
+}
+$reversal = @(Reversal 0; Reversal 24)
+Require ($reversal[0].Finals -eq 120 -and $reversal[1].Finals -eq 96 -and $reversal[0].FirstFiveOfSix -eq 11 -and $reversal[1].FirstFiveOfSix -eq 35 -and $reversal[0].PostSwapPlan2 -eq 56 -and $reversal[1].PostSwapPlan2 -eq 36) 'Reversal baseline changed'
+$reversal | Format-Table -AutoSize
+
+}
