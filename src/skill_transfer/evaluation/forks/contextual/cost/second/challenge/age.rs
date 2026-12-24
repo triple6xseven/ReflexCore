@@ -2,6 +2,7 @@
 //! age bin protects the frozen incumbent's policy revision. No live backend,
 //! imported training input, automatic admission, or executable capsule.
 use super::*;
+mod coverage;
 
 const PROTOCOL: &str = "current-age guard v1: frozen uniform 100ms observable pending age bins, coarse genuine first response key; all actual incumbent-eligible sites including shadowed, complete measured siblings; compare skip (next measured incumbent hit, else frozen v14 trajectory) against measured second fork; sticky adverse/censored/config aliases, >=2 distinct strict configs across >=2 domains; no new action or third correction; require all TRAIN table/first/incumbent verified retention, no matched cost regressions vs incumbent, >=2 distinct challenge strict wins; freeze before independently reserved ChallengeHoldout64..95; no runtime activation";
 const BIN_MS: u32 = 100;
@@ -437,11 +438,17 @@ pub(super) struct Report {
     train: Vec<Trial>,
     heldout: Vec<Trial>,
     active_in_core: bool,
+    conditional_coverage: Option<coverage::Report>,
 }
 
 impl Report {
     pub(super) fn actual_starts(&self) -> usize {
         self.train_starts + self.holdout_starts
+    }
+    pub(super) fn coverage_starts(&self) -> usize {
+        self.conditional_coverage
+            .as_ref()
+            .map_or(0, coverage::Report::starts)
     }
 }
 pub(super) fn study(
@@ -453,6 +460,10 @@ pub(super) fn study(
     incumbent: &TablePolicy,
 ) -> TransferResult<Report> {
     // Metadata only; reserve before fitting or opening any evaluation.
+    let coverage_allocation = DOMAINS
+        .iter()
+        .map(|&d| coverage::reserve(d))
+        .collect::<TransferResult<Vec<_>>>()?;
     let allocation = DOMAINS
         .iter()
         .map(|&d| allocation_age(d))
@@ -688,6 +699,19 @@ pub(super) fn study(
     } else {
         "guard_activated"
     };
+    // Independent conditional study; not dependent on the previous holdout
+    // outcome, not used to fit, and never modifies the frozen guard plan.
+    let conditional_coverage = if actual_train_qualified {
+        Some(coverage::study(
+            &coverage_allocation,
+            table,
+            first,
+            incumbent,
+            &candidate,
+        )?)
+    } else {
+        None
+    };
     let policy_sha256 = candidate.revision();
     Ok(Report {
         schema: "reflexcore.transfer.current-age-guard-study.v1",
@@ -708,6 +732,7 @@ pub(super) fn study(
         train,
         heldout,
         active_in_core: false,
+        conditional_coverage,
     })
 }
 

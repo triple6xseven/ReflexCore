@@ -1057,6 +1057,54 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert_eq!(age["train_starts"], 176);
     assert_eq!(age["holdout_starts"], 384);
     assert_eq!(challenge["additional_starts_including_age"], 1919);
+    let covered = &age["conditional_coverage"];
+    assert_eq!(covered["frozen_policy_sha256"], age["policy_sha256"]);
+    assert_eq!(covered["screened_starts"], 432);
+    assert_eq!(covered["actual_first_prefix_starts"], 324);
+    assert_eq!(covered["actual_second_proposal_starts"], 63);
+    assert_eq!(covered["trained_coarse_key_starts"], 24);
+    assert_eq!(covered["observed_opportunities"], 9);
+    assert_eq!(covered["opportunity_domains"], 3);
+    assert_eq!(covered["selected_sentinels"], 12);
+    assert_eq!(covered["sentinel_overlap"], 0);
+    assert_eq!(covered["selected_cases"], 21);
+    assert_eq!(covered["causal_matches"], 9);
+    assert_eq!(covered["causal_mismatches"], 0);
+    assert_eq!(covered["sentinel_trace_mismatches"], 0);
+    assert_eq!(covered["triggered_resolution_wins"], 1);
+    assert_eq!(covered["triggered_restorations"], 1);
+    assert_eq!(covered["triggered_novel_resolutions"], 0);
+    assert_eq!(covered["triggered_cost_wins"], 3);
+    assert_eq!(covered["total_starts"], 495);
+    assert_eq!(challenge["additional_starts_including_coverage"], 2414);
+    assert_eq!(covered["verdict"], "conditioned_safety_gate_failed");
+    let aliases = covered["exact_prefix_conflicts"].as_array().unwrap();
+    assert_eq!(aliases.len(), 2);
+    assert!(aliases.iter().any(|a| a["pending_ms"] == 800));
+    assert!(aliases.iter().any(|a| a["pending_ms"] == 810
+        && a["benefits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["domain"] == "source"
+                && w["incumbent_terminal"] == "unknown"
+                && w["candidate_terminal"] == "confirmed")));
+
+    assert_eq!(
+        covered["domains"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["paired_evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["matched_cost_regression"] == true)
+                .count())
+            .sum::<usize>(),
+        4
+    );
+
     assert_eq!(
         age["train"]
             .as_array()

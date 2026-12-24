@@ -712,3 +712,66 @@ counter remains 1359; the new study independently charges 176 TRAIN +384
 fresh starts = 560, combined counter 1919. A future independent coverage
 panel should predeclare a broader configuration allocation without
 selecting cases using hidden truth or prior outcome.
+
+### v18 conditional crossed-clock coverage panel
+
+The e9d545c research guard remains exactly frozen. Its broad 96-case
+ChallengeHoldout had no actual activation. To measure conditional behavior
+without choosing favorable terminal outcomes, reserve a separate
+ChallengeCoverage evaluation-only split: all 16 previously declared
+scenario templates (eight from each ChallengeTrain/ChallengeHoldout
+template family), crossed with nine fixed wait/read clock combinations
+Wait={310,410,510}, Reobserve={160,200,245} ms, per each of the three
+physical adapters. Novel jitter is fixed per adapter/template across all
+nine clock combinations, as are scenario parameters, alternate latency and
+journal gate. This is crossed-duration coverage of known template forms,
+not unseen-family generalization. For the observed two-read/one-wait
+prefix, three clock cells have age 800,810,830 ms; this arithmetic is not
+a predicted activation. All 144 effective configurations per domain must
+be unique and disjoint from the entire legacy and prior challenge
+universes, including reserved but unopened cases. Coverage is not admitted
+as TRAIN or issued a training counterfactual receipt; old identities and
+CLI fixture access remain unchanged.
+
+Screen every frozen v16 incumbent episode (432 starts). The screen
+selector uses only the validated actual prior prefix and current
+pre-action observation/intent; it records every first matching applicable
+guard opportunity and selects all hits plus fixed sentinel ordinals
+0,37,106,143 per adapter (union once). No result, current future response,
+terminal or cost is used to enroll cases; the full screen is retained
+and charged, and the selection is frozen before opening candidate or
+other control outcomes. The original exact incumbent screen receipt
+is reused for the selected subset; the frozen table/v14/age-guard
+comparators each execute an independent reset. Every selected opportunity
+must reproduce the exact observable prefix and actual veto; nonhit
+sentinels must remain exact incumbent traces. Report authentic-first,
+second proposal, trained coarse-key and actual age activation counts,
+conditional verified outcomes, restored vs new resolutions/cost and all
+starts. No claims extrapolated to cases without additional comparators;
+no outcome-driven extension, retraining or activation.
+
+Actual frozen-policy result: 432 incumbent screens, 324 authentic first
+prefixes, 63 incumbent second proposals, 24 opportunities with the trained
+coarse key, 9 exact age-guard opportunities (three per adapter). All nine
+selected activations reproduced the exact pre-action prefix and veto.
+Twelve predetermined nontrigger sentinels remained identical to incumbent.
+21 selected cases x three fresh comparator resets = 63 new starts, 495
+total for the conditional study, 2414 combined with the historical challenge
+and age experiments. The e9d545c policy SHA remains
+de0d2930256776ae38eb452ae16ed546b9028429acbc7d154b59f2266904c11d.
+
+One independently verified restoration (Source71) and three matched-cost
+Pareto wins; no novel resolution beyond all controls, no verified outcome
+loss, but four matched-cost regressions. Safety gate therefore fails.
+Two alias groups have the exact same canonical full observable prefix
+digest (not just the same age bin) and opposite measured preference:
+at 800ms, Journal39 and Source39 save one read but add 65ms, while Target39
+saves one decision, two reads and 180ms; at 810ms, Source71 restores an
+unresolved result while Journal71/Target71 add 10ms despite reducing steps
+and reads. These are actual independent selected comparison runs, identified
+by original policy-salted episode IDs. No deterministic rule using only
+that identical pre-action prefix can discriminate these cases; a new
+observable signal or a genuinely legal information-gathering probe is
+needed. This is post-evaluation diagnostic evidence, not new training or
+a license to retune the guard on the evaluated cohort. No population
+generalization or activation claim.

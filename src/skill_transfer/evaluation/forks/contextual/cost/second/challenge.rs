@@ -277,6 +277,7 @@ fn split_label(s: Split) -> &'static str {
         Split::Holdout => "legacy_holdout",
         Split::ChallengeTrain => "challenge_train",
         Split::ChallengeHoldout => "challenge_holdout",
+        Split::ChallengeCoverage => "challenge_coverage",
     }
 }
 fn compare(
@@ -637,6 +638,7 @@ pub(in crate::skill_transfer) struct Report {
     frozen_v16_relative_cost_signal: bool,
     additional_starts: usize,
     additional_starts_including_age: usize,
+    additional_starts_including_coverage: usize,
     old_only_sha256: String,
     allocation: Vec<Allocation>,
     challenge_train: Vec<Cohort>,
@@ -865,6 +867,10 @@ pub(super) fn study(
         additional_starts,
         additional_starts_including_age: additional_starts
             + age_guard.as_ref().map_or(0, age::Report::actual_starts),
+        additional_starts_including_coverage: additional_starts
+            + age_guard
+                .as_ref()
+                .map_or(0, |r| r.actual_starts() + r.coverage_starts()),
         old_only_sha256: prior.aware.capsule.digest()?,
         allocation,
         reused_first_starts: prior.cohorts.iter().map(|c| c.cases.len()).sum(),

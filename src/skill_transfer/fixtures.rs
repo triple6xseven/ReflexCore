@@ -30,6 +30,8 @@ pub enum Split {
     Holdout,
     ChallengeTrain,
     ChallengeHoldout,
+    // Independent research-only coverage split; never admitted as TRAIN.
+    ChallengeCoverage,
 }
 impl Domain {
     fn name(self) -> &'static str {
@@ -86,6 +88,7 @@ impl Split {
             Self::Holdout => "holdout",
             Self::ChallengeTrain => "challenge_train",
             Self::ChallengeHoldout => "challenge_holdout",
+            Self::ChallengeCoverage => "challenge_coverage",
         }
     }
 }
@@ -140,8 +143,12 @@ struct Scenario {
 // supplied to the policy. Repetitions vary timing within their family.
 const N_FAMILIES: u16 = 8;
 const MAX_STEPS: u16 = 16;
+pub(super) const COVERAGE_CASES: u16 = 16 * 9;
 fn scenario(domain: Domain, split: Split, case: u16) -> Scenario {
-    if matches!(split, Split::ChallengeTrain | Split::ChallengeHoldout) {
+    if matches!(
+        split,
+        Split::ChallengeTrain | Split::ChallengeHoldout | Split::ChallengeCoverage
+    ) {
         return challenge::scenario(domain, split, case);
     }
     use Primary::*;
@@ -545,7 +552,10 @@ fn terminal_for_reading(reading: Reading) -> Option<Outcome> {
 
 /// Frozen fixture identity is separate from the policy-specific episode ID.
 fn journal_gate(split: Split, case: u16) -> u32 {
-    if matches!(split, Split::ChallengeTrain | Split::ChallengeHoldout) {
+    if matches!(
+        split,
+        Split::ChallengeTrain | Split::ChallengeHoldout | Split::ChallengeCoverage
+    ) {
         return challenge::journal_gate(split, case);
     }
     let base = match (split, case % N_FAMILIES) {
@@ -576,7 +586,10 @@ fn journal_gate(split: Split, case: u16) -> u32 {
 /// excludes case ordinal, split label and policy. Equal parameterizations have
 /// equal configuration IDs even when they are separately charged starts.
 fn fixture_elapsed(domain: Domain, split: Split, case: u16, intent: Intent) -> u32 {
-    if matches!(split, Split::ChallengeTrain | Split::ChallengeHoldout) {
+    if matches!(
+        split,
+        Split::ChallengeTrain | Split::ChallengeHoldout | Split::ChallengeCoverage
+    ) {
         challenge::elapsed(domain, split, case, intent)
     } else {
         domain.elapsed(intent)
@@ -653,7 +666,11 @@ fn fixture_family(domain: Domain, split: Split, case: u16) -> String {
         "{}.{}.{:05}",
         domain.name(),
         split.name(),
-        case % N_FAMILIES
+        if split == Split::ChallengeCoverage {
+            case % 16
+        } else {
+            case % N_FAMILIES
+        }
     )
 }
 
@@ -800,6 +817,7 @@ fn run_owned_episode(
 ) -> TransferResult<OwnedReceipt> {
     if case > 4095
         || matches!(split, Split::ChallengeTrain | Split::ChallengeHoldout) && case >= 128
+        || split == Split::ChallengeCoverage && case >= COVERAGE_CASES
     {
         return Err("fixture case exceeds supported range".into());
     }
