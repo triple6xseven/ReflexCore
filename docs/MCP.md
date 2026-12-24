@@ -2,7 +2,7 @@
 
 ## Studio connection test (development source)
 
-The 0.5.0 source plugin contains an opt-in [connection test skill](../plugins/reflexcore/skills/studio-control/SKILL.md). It requires a matching Studio build and a fresh `reflexcore` developer MCP process (`-DeveloperTools`). This is not a feature claim for the published 0.4.2 ZIP, an older Studio, a cached plugin or an already open Codex session.
+The 0.5.0 source milestone introduced an opt-in [connection test skill](../plugins/reflexcore/skills/studio-control/SKILL.md). It requires a matching Studio build and a fresh `reflexcore` developer MCP process (`-DeveloperTools`). This is not a feature claim for the published 0.4.2 ZIP, an older Studio, a cached plugin or an already open Codex session.
 
 1. Open **Studio → MCP settings**, turn **MCP On** and find **Studio connection test**. A local operator selects **Allow one connection test**; the grant is valid for one test, for at most 90 seconds.
 2. In the intended connected Codex client, call `get_control_state {}` once. Use only a `ready` packet with a `probe` button and its ticket. Merely discovering the tools or seeing `ready` does not run the test.
@@ -41,11 +41,13 @@ Before relying on a newer developer MCP contract, request explicit preflight and
 
 ## Use
 
-Ask Codex to check a local project's release folder through ReflexCore. The [release-check skill](../plugins/reflexcore/skills/release-check/SKILL.md) calls `list_projects`, selects an available saved preset and submits it once through `submit_saved_handoff`. The current task ID is shown in Studio as a queue-row tooltip. Selecting the pending row shows its folder and checklist name. Approve the specific check in Studio. The server exposes no approval tool.
+Ask Codex to check a local project's release folder through ReflexCore. The [release-check skill](../plugins/reflexcore/skills/release-check/SKILL.md) calls `list_projects`, selects an exact saved preset whose `preset_readiness` is `available`, and submits it once through `submit_saved_handoff`. The current task ID is shown in Studio as a queue-row tooltip. Selecting the pending row shows its folder and checklist name. Approve the specific check in Studio. The server exposes no approval tool.
 
 If a legacy submission reply is lost before a task ID is received, or its reservation-store continuity is unknown, the outcome is unknown. Ask the operator to review the task and exact inputs in Studio and establish the matching ID if possible. Neither timestamp proximity nor matching a project name proves identity. Without established identity and evidence, do not guess a task or submit again. For a known task ID, read its own `get_task_result` receipt rather than creating another task. An identity-bound submission follows the [uncertain typed submission recovery](#recover-an-uncertain-typed-submission) protocol below.
 
 Saved presets are private installation settings. In `data/settings/mcp-handoff-presets.json`, map each project name to a preset name and a project-relative folder. For example, `{"zxclaglab":{"release":"artifacts/portable"}}`. Put the typed checklist at `data/private/mcp-checklists/zxclaglab.release.json`. The queue binds the requested checklist digest at submission. Reports use new names under `data/private/mcp-reports`. Existing projects are used in place.
+
+`list_projects` keeps its project-level `available` boolean (root exists) and configured `presets` names. Current source also returns a `preset_readiness` object keyed by those exact names: `available` means the folder, checklist metadata and report-parent structure passed the scoped checks; `missing` or `invalid` means an input is absent or not eligible; `unavailable` means the metadata could not be established or the global 64-preset inspection bound was reached. Checks are read-only and do not read checklist contents, create output folders, reserve submission IDs or expose paths. Readiness is advisory and may change before submission; it is not approval, checklist verification or write authorization. On an older server without the field, readiness is unknown: ask the operator to verify the exact saved preset locally rather than probe by submitting.
 
 Explicit checks still use `submit_handoff_check` with `folder`, `checklist`, and `report` relative to the selected project. `get_task_result` returns the next operator step, a workflow version, the typed receipt and a separate folder verdict. Verified checks may report missing items. Filenames and hashes stay in the local report. Cancellation requests and completed cancellation are separate outcomes.
 
@@ -78,7 +80,7 @@ The client has no permission to set a window handle, supply an endpoint, run a s
 
 ## Local Codex plugin
 
-The source checkout includes the ReflexCore plugin catalog: release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control and studio-activity. The studio-control skill is a Studio-only 0.5.0 draft connection test, not a released desktop automation capability. The studio-activity skill and revised release-check guidance are source updates, not changes to the published 0.4.2 ZIP, its installed cache or an already open client session. The Windows app package does not install this Codex plugin. The plugin contributes skills, not its own MCP registration; it uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings. Keep the published 0.4.2 installation unchanged until the new source combination is independently qualified.
+The source checkout includes the ReflexCore plugin catalog: release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control, studio-activity and studio-composition. The studio-control skill is a Studio-only connection test introduced in source 0.5.0, not a released desktop automation capability. The source 0.5.1 catalogue adds the background-only studio-composition fixture skill. The studio-activity skill and revised release-check guidance are source updates, not changes to the published 0.4.2 ZIP, its installed cache or an already open client session. The Windows app package does not install this Codex plugin. The plugin contributes skills, not its own MCP registration; it uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings. Keep the published 0.4.2 installation unchanged until the new source combination is independently qualified.
 
 ~~~powershell
 codex plugin marketplace add (Get-Location).Path
@@ -98,7 +100,7 @@ cargo build --release --locked
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tasks\Test-Handoff.ps1 -Mcp
 ```
 
-The fixture covers stdio initialization, tool discovery, the off switch, scope rejection, saved presets, approval, edited-checklist rejection, independent report readback, typed receipts, cancellation before execution and rejection of foreign lab summaries. Its inert panel checks the 101st task, contended access, conflicting names, a pending-to-running move and cancellation against the retained on-disk receipt without pumping the tray.
+The fixture covers stdio initialization, tool discovery, the off switch, scope rejection, saved presets and bounded read-only readiness, approval, edited-checklist rejection, independent report readback, typed receipts, cancellation before execution and rejection of foreign lab summaries. Its inert panel checks the 101st task, contended access, conflicting names, a pending-to-running move and cancellation against the retained on-disk receipt without pumping the tray.
 
 If the MCP launcher lives outside the runtime folder, add `-CompareMcpReaders $launcherRoot` to the test command. Set `$launcherRoot` to the full local directory containing the launcher’s `tools` folder. This option compares the MCP entry script and all three C# sources it compiles against the checkout under test. A mismatch stops the test before any fixture runs. The test only reads the specified folder.
 
@@ -111,6 +113,8 @@ The `compositions` array in `list_skills` describes the two native plans, typed 
 ## Phase C approved composition checkpoint
 
 Use `submit_composition` only when explicitly discovered through the compatible `reflexcore` connection and the current `runtime_composition` is `same_installation`. Older clients without the capability field must not infer that a native plan permits MCP submission; verify the matching runtime before proceeding. The same-installation value is one precondition, not provenance or permission: the Studio, native/worker builds, registered editor, scoped project and local approval gates still apply. Use only a supported editor and output paths relative to a configured project. Do not switch to a different launcher or control method to work around an incompatible queue. Studio approval is required before launch. Read `get_task_result` for the returned task ID or request `cancel_task`; the client cannot approve its own request.
+
+For an explicitly requested owned scratch workflow, the source-only [studio-composition skill](../plugins/reflexcore/skills/studio-composition/SKILL.md) routes Codex through the existing background-only `winforms-background` fixture. It does not create arbitrary documents: the registered editor creates `ReflexCore verified 010` and the typed graph appends one or two literal suffixes to fresh project-relative `.txt` outputs. Discover the exact compatible catalogue, record a supported `submission_id`, submit once, and let the operator review and approve in Studio. A visible plan in a split runtime, missing capability, uncertain request or mismatched receipt is a blocker, not permission to use another editor or control path. No new runtime tools or authorizations are added by the skill.
 
 Developer checkpoints and the optional build provenance check are documented in [Codex integration](CODEX-INTEGRATION.md).
 
