@@ -1,0 +1,233 @@
+{
+  "base": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+  "git_blob": {
+    "src/batch/shelf/inventory/thumbnail.rs": "d00131fb281b38d48d4fd49a9f079d35a164c999",
+    "src/dev_context.rs": "122e71530e543b3a8eb2783149bdf09bba1f4ad4",
+    "src/agent_memory.rs": "b5481ce9d5fa4582140e5eb234b0003a785f4ba9",
+    "src/bin/reflex-vision-capture/wgc.rs": "e3fc4cb8f5d9a4b223e0f4a92407d70b8be5958a",
+    "src/batch/shelf/inventory/store.rs": "efab744662391ccca05ff519f2f6c0f61c1ed21b",
+    "src/file_intelligence/windows.rs": "935b416fb2c3ee3e2b8655df581b755cc033e921",
+    "src/file_intelligence.rs": "d2765f186b3fd5ee5a75df0e24a76bd4f97e42ca",
+    "src/file_intelligence/content.rs": "b5f54f59ea361c2321e147535763f53e1c529bd1",
+    "src/file_intelligence/delta.rs": "a3c79f6a2a35a6290a95c770dae14d702021e320",
+    "src/flow.rs": "902794b3aa7a1e411282fdbd5228c9561f378f47",
+    "src/neural_runtime/ollama.rs": "ae7d52e816ef848b4475c3e593d2d8c5736b24f5",
+    "src/skill_registry/admission.rs": "a2e9f3f0435b9ab203befa05c9896b762cba7f9e",
+    "src/neural_runtime/evaluation.rs": "a9fd8151459083f3380cd7b0d9a4cd2766edb99c",
+    "src/repository_knowledge.rs": "79a961dc27096a7b1f71f7d6d6e88c115db681e6",
+    "src/local_files.rs": "80d58593af35b5c2922c5b8188b8ab0d4c79e0fd",
+    "src/skill_registry/saved_text.rs": "11409e774864fed5e74e7c5f0ef24436da8da1b0",
+    "src/skill_registry/sdk/effect.rs": "d58e6b6dc98cc61b79b61a032b1f8fcb6567bd46",
+    "src/skill_registry/experience.rs": "9f2ac732636c038e9b9b1c8e6a57274091d1fae8",
+    "src/skill_registry/sdk.rs": "c455a770de9505c03ca48a378fe7237c46680baf",
+    "src/skill_registry/experience/tests.rs": "fe99add2ac04602848506357a62e3fe1727ca754",
+    "src/skill_registry/semantic.rs": "31df5212d1305aef4d2470bb22ea99a3e169f4fa",
+    "src/vision/clip/pixels.rs": "38da14bf86e0bb86682c3de5d40f9597714f79d9",
+    "src/vision/clip.rs": "aebff4172b7a5882f9fbca5361b4d67827305508",
+    "src/uia_actions.rs": "49215f6e3e83f6028fad744b5dd7e3231301445c",
+    "tools/ReflexCore-ModelPanel.cs": "1f4d52eb17d9cfbc815b0db6206250fcfe1775c9",
+    "src/privacy.rs": "a1f3b6aaa449381d4632efd5904c2e41059fd45b",
+    "src/uia_explorer.rs": "918053246c1e6be6245a8c6d8af25b34ea478ce3"
+  },
+  "resource_patches": [
+    {
+      "patch": "production-resources-65b6f6c/flow-metrics/move-flow-metrics.patch",
+      "paths": [
+        "src/flow.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources-65b6f6c/delta-checkpoint/delta-checkpoint-memory.patch",
+      "paths": [
+        "src/file_intelligence/delta.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources-65b6f6c/experience/experience-row-cache.patch",
+      "paths": [
+        "src/skill_registry/experience.rs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "production-resources-65b6f6c/ollama-json/projection.patch.txt",
+      "paths": [
+        "src/neural_runtime/ollama.rs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "production-resources-65b6f6c/clip-pixels/center-rgb.patch",
+      "paths": [
+        "src/vision/clip/pixels.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources2-65b6f6c/uia-selectors/prepared-uia-selectors.patch",
+      "paths": [
+        "src/uia_actions.rs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "production-resources2-65b6f6c/file-scanner/scanner-entry-allocation.patch",
+      "paths": [
+        "src/local_files.rs",
+        "src/file_intelligence/windows.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 1,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources2-65b6f6c/semantic/semantic-normalization.patch",
+      "paths": [
+        "src/skill_registry/semantic.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 1,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources2-65b6f6c/clip-projection/projection.patch.txt",
+      "paths": [
+        "src/vision/clip.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 1,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources2-65b6f6c/recovery-snapshot/recovery-snapshot.patch",
+      "paths": [
+        "src/dev_context.rs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "production-resources3-b604223/storage-date-rank/storage-date-ranking.patch",
+      "paths": [
+        "src/file_intelligence.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources3-b604223/sdk/sdk-resolution-digest.patch",
+      "paths": [
+        "src/skill_registry/sdk.rs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "production-resources3-b604223/catalog/catalog-directory.patch",
+      "paths": [
+        "src/repository_knowledge.rs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "production-resources3-b604223/evaluation-identity/identity.patch.txt",
+      "paths": [
+        "src/neural_runtime/evaluation.rs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "integration-series-876a17c/bridge-after-snapshot.patch",
+      "paths": [
+        "src/dev_context.rs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 1,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "production-resources4-b604223/content-sample/content-sample-order.patch",
+      "paths": [
+        "src/file_intelligence/content.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 1,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources4-b604223/desktop-scale/nearest-pixel-quotient.patch",
+      "paths": [
+        "src/bin/reflex-vision-capture/wgc.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 1,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources4-b604223/goal-memory/goal-memory-stream-key.patch",
+      "paths": [
+        "src/agent_memory.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 1,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "production-resources4-b604223/model-panel-pipes/bounded-pipe.patch.txt",
+      "paths": [
+        "tools/ReflexCore-ModelPanel.cs"
+      ],
+      "exact_base": true,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": true
+    },
+    {
+      "patch": "production-resources4-b604223/shelf-envelope/streamed-catalog-envelope.patch",
+      "paths": [
+        "src/batch/shelf/inventory/store.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "resource-audit-86a7f61/png-thumbnail/streamed-png-thumbnail.patch",
+      "paths": [
+        "src/batch/shelf/inventory/thumbnail.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 1,
+      "ordered_clean_subset_applied": false
+    },
+    {
+      "patch": "resource-audit-86a7f61/shelf-wire-followup/shelf-wire-budget.patch",
+      "paths": [
+        "src/batch/shelf/inventory/thumbnail.rs"
+      ],
+      "exact_base": false,
+      "individual_text_check": 0,
+      "ordered_clean_subset_applied": false
+    }
+  ]
+}
