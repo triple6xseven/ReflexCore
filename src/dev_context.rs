@@ -319,6 +319,99 @@ pub(crate) fn session_start(root: &Path) -> Result<()> {
     Ok(())
 }
 
+// Exact evidence is a separate read-only observer operation. Validate every
+// argument before inspecting a worktree or attempting the committed lookup.
+fn parse_evidence_args<'a>(
+    session: &str,
+    rest: &'a [String],
+) -> Result<(&'a str, &'a str, Option<&'a str>)> {
+    if session != "auto" {
+        return Err("Evidence retrieval requires the auto session".into());
+    }
+    let (id, field, expected) = match rest {
+        [id, field] => (id.as_str(), field.as_str(), None),
+        [id, field, expected] => (id.as_str(), field.as_str(), Some(expected.as_str())),
+        _ => return Err("Expected evidence record ID, field and optional SHA-256".into()),
+    };
+    if !engineering_memory::valid_topic(id) {
+        return Err("Invalid evidence record ID".into());
+    }
+    if !matches!(field, "statement" | "rationale") {
+        return Err("Invalid evidence field".into());
+    }
+    if expected.is_some_and(|sha| {
+        sha.len() != 64
+            || !sha
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }) {
+        return Err("Invalid expected evidence SHA-256".into());
+    }
+    Ok((id, field, expected))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct EvidenceWorktree {
+    root: PathBuf,
+    private: PathBuf,
+    common: PathBuf,
+    head: String,
+    branch: String,
+}
+
+fn evidence_worktree() -> Result<EvidenceWorktree> {
+    let root = git_path("--show-toplevel")?;
+    if fs::canonicalize(".")? != root {
+        return Err("Run from the worktree root".into());
+    }
+    let private = git_path("--absolute-git-dir")?;
+    let common = String::from_utf8(git(&[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+    ])?)?;
+    let common = fs::canonicalize(common.trim())?;
+    let head = String::from_utf8(git(&["rev-parse", "HEAD"])?)?;
+    let branch = String::from_utf8(git(&["symbolic-ref", "--short", "HEAD"])?)?;
+    if head.trim().len() != 40
+        || !head
+            .trim()
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || branch.trim().is_empty()
+        || branch.trim().chars().any(char::is_control)
+    {
+        return Err("Invalid evidence worktree identity".into());
+    }
+    Ok(EvidenceWorktree {
+        root,
+        private,
+        common,
+        head,
+        branch,
+    })
+}
+
+// Windows PowerShell 5.1 can decode native stdout with a legacy code page.
+// Escape only non-ASCII characters of the already serialized JSON. Decoding
+// Unicode escapes reproduces the original text (including surrogate pairs)
+// without changing the UTF-8 bytes over which the evidence digest was made.
+fn ascii_evidence_json(packet: &serde_json::Value) -> String {
+    let encoded = packet.to_string();
+    let mut ascii = String::with_capacity(encoded.len());
+    for ch in encoded.chars() {
+        if ch.is_ascii() {
+            ascii.push(ch);
+        } else {
+            let mut utf16 = [0u16; 2];
+            for unit in ch.encode_utf16(&mut utf16) {
+                ascii.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+    }
+    ascii
+}
+
 fn run_impl(args: &[String], hook: bool) -> Result<()> {
     let [action, session, component, rest @ ..] = args else {
         return Err("Expected status or record, session ID and component".into());
@@ -367,6 +460,37 @@ fn run_impl(args: &[String], hook: bool) -> Result<()> {
         println!(
             "{}",
             json!({"schema":1,"tree":tree,"scope":component,"branch":branch.trim(),"head":head.trim(),"knowledge":knowledge})
+        );
+        return Ok(());
+    }
+    if action == "evidence" {
+        if hook {
+            return Err("Evidence retrieval is not a recovery hook operation".into());
+        }
+        let (id, field, expected) = parse_evidence_args(session, rest)?;
+        let before = evidence_worktree()?;
+        let tree = format!(
+            "{:x}",
+            Sha256::digest(before.private.as_os_str().as_encoded_bytes())
+        );
+        // Unlike find, the exact evidence lookup reads the committed record
+        // without using the rebuildable index or any private task state.
+        let evidence = engineering_memory::repository_knowledge::lookup_evidence(
+            before.head.trim(),
+            component,
+            id,
+            field,
+            expected,
+        )?;
+        // A linked worktree can have the same HEAD and branch but a different
+        // private Git directory. Recheck all captured identity fields before
+        // exposing any evidence, not just HEAD or the visible branch name.
+        if evidence_worktree()? != before {
+            return Err("Worktree changed during evidence retrieval".into());
+        }
+        println!(
+            "{}",
+            ascii_evidence_json(&json!({"schema":1,"tree":tree,"scope":component,"branch":before.branch.trim(),"head":before.head.trim(),"evidence":evidence}))
         );
         return Ok(());
     }
@@ -986,6 +1110,83 @@ fn compact_packet(packet: &mut serde_json::Value, limit: usize) {
                 .as_array_mut()
                 .unwrap()
                 .push(json!("required_evidence.summary"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::{ascii_evidence_json, parse_evidence_args};
+
+    fn args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn accepts_only_exact_evidence_fields_and_optional_digest() {
+        let input = args(&["bridge-01_2", "statement"]);
+        assert_eq!(
+            parse_evidence_args("auto", &input).unwrap(),
+            ("bridge-01_2", "statement", None)
+        );
+        let sha = "0123456789abcdef".repeat(4);
+        let input = args(&["mcp_7", "rationale", &sha]);
+        assert_eq!(
+            parse_evidence_args("auto", &input).unwrap(),
+            ("mcp_7", "rationale", Some(sha.as_str()))
+        );
+    }
+
+    #[test]
+    fn refuses_other_sessions_arity_fields_and_ids() {
+        let valid = args(&["record-1", "statement"]);
+        for session in ["AUTO", "session", ""] {
+            assert!(parse_evidence_args(session, &valid).is_err());
+        }
+        for items in [
+            &[][..],
+            &["record-1"][..],
+            &["record-1", "statement", "", "extra"][..],
+            &["record-1", "Statement"][..],
+            &["record-1", "topic"][..],
+            &["", "statement"][..],
+            &["../record", "statement"][..],
+            &["record with spaces", "rationale"][..],
+        ] {
+            assert!(
+                parse_evidence_args("auto", &args(items)).is_err(),
+                "{items:?}"
+            );
+        }
+        let invalid = "x".repeat(65);
+        assert!(parse_evidence_args("auto", &args(&[&invalid, "statement"])).is_err());
+    }
+
+    #[test]
+    fn ascii_transport_round_trips_unicode_and_existing_escapes() {
+        let text = "\u{041f}\u{0440}\u{043e}\u{0432}\u{0435}\u{0440}\u{043a}\u{0430} \u{1f680} | literal \\u0410 | quote \" | tab\tline\n";
+        let packet = serde_json::json!({"schema":1,"evidence":{"text":text},"branch":"\u{0432}\u{0435}\u{0442}\u{043a}\u{0430}"});
+        let ascii = ascii_evidence_json(&packet);
+        assert!(ascii.is_ascii());
+        assert!(ascii.contains(r"\u041f\u0440\u043e"));
+        assert!(ascii.contains(r"\ud83d\ude80"));
+        assert!(ascii.contains(r"literal \\u0410"));
+        let decoded: serde_json::Value = serde_json::from_str(&ascii).unwrap();
+        assert_eq!(decoded, packet);
+        assert_eq!(decoded["evidence"]["text"].as_str().unwrap().as_bytes(), text.as_bytes());
+    }
+
+    #[test]
+    fn refuses_noncanonical_digest_before_observation() {
+        for sha in [
+            "".to_owned(),
+            "f".repeat(63),
+            "f".repeat(65),
+            "A".repeat(64),
+            "g".repeat(64),
+            format!("{} ", "0".repeat(63)),
+        ] {
+            assert!(parse_evidence_args("auto", &args(&["record-1", "statement", &sha])).is_err());
         }
     }
 }
