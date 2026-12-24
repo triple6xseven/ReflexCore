@@ -187,8 +187,83 @@ def run_selective(exe: Path) -> None:
               hashlib.sha256(first.stdout).hexdigest())
 
 
+
+def run_risk(exe: Path) -> None:
+    with tempfile.TemporaryDirectory(prefix="reflex-transfer-risk-") as temporary:
+        cwd = Path(temporary)
+        profile = cwd / "profile"
+        profile.mkdir()
+        env = dict(os.environ, LOCALAPPDATA=str(profile))
+
+        def request(*args):
+            return subprocess.run([str(exe), "learning", "transfer-risk", *args],
+                                  cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=90, check=False)
+
+        first, second = request(), request()
+        assert first.returncode == second.returncode == 0, first.stderr.decode(errors="replace")
+        assert first.stdout == second.stdout, "nondeterministic paired-risk report"
+        assert request("--persist").returncode != 0, "unexpected persistence path"
+        r = json.loads(first.stdout)
+        assert r["schema"] == "reflexcore.transfer-risk.v1"
+        assert r["scope"] == "owned_synthetic_only" and r["activation"] is False and r["persistence"] is False
+        assert r["risk_parameters"] == 254 and r["risk_epochs_per_fit"] == 32
+        assert r["allocated_cases"] == 1728 and r["training_pair_cases_observed"] == 576
+        assert r["raw_training"]["P2_train_only_cases"] == 576
+        assert r["pair_resets"] == {"train":1152,"calibration":512,"validation":768,"final":768}
+        assert r["source_risk_envelope"]["schema"] == "reflexcore.synthetic-pair-risk.v1"
+        assert r["source_risk_envelope"]["bytes"] <= 16384
+        assert {s["domain"] for s in r["target_studies"]} == {"DispatchBench","ProofBench"}
+        assert {s["domain"] for s in r["final_reports"]} == {"DispatchBench","ProofBench"}
+        for study in r["target_studies"]:
+            assert study["source_risk_import_sha256"] == r["source_risk_checkpoint"]
+            assert study["calibration_pairs"] == study["validation_pairs"] == 128
+            incumbent = "fixed-heuristic-v1"
+            cumulative = 0
+            for index,wave in enumerate(study["waves"]):
+                assert wave["wave"] == index and wave["prior_identity"] == incumbent
+                t = wave["training"]
+                assert t["total"] == 64 == t["changed"] + t["unchanged"]
+                assert t["changed"] == t["verified_changed"] + t["changed_unknown"] + t["changed_interrupted"]
+                assert t["independent_resets"] == t["total"] * 2
+                cumulative += t["verified_changed"]
+                assert wave["cumulative_verified_changed"] == cumulative
+                assert wave["replay_fit"]["sample_presentations"] == wave["compute_repeat_fit"]["sample_presentations"]
+                assert wave["scratch_fit"]["sample_presentations"] == wave["adapted_fit"]["sample_presentations"] == cumulative * 32
+                cal=wave["calibration"]
+                assert cal["total"] == 128 and len(cal["grid"]) == 9
+                assert cal["paired"] + cal["unavailable"] == cal["total"]
+                for rule in cal["grid"]:
+                    if rule["eligible"]:
+                        assert rule["selected_verified"] >= 16 and rule["candidate_only_stopped"] == 0
+                        assert rule["conditional_mean_lift"] >= .02 and rule["conditional_bootstrap_95pct"][0] > 0
+                eligible=[rule for rule in cal["grid"] if rule["eligible"]]
+                if cal["chosen"] is None:
+                    assert not eligible and not wave["promoted"]
+                else:
+                    assert cal["chosen"] == max(eligible,key=lambda x:x["full_panel_mean_lift"])["rule"]
+                for metrics in wave["target_risk_metrics"].values():
+                    assert metrics["verified_changed"] == metrics["candidate_only_stops"] + metrics["non_new_stops"]
+                    assert metrics["verified_changed"] <= metrics["total_pairs"] - metrics["unchanged_attempted"]
+                if wave["promoted"]:
+                    assert wave["source_risk_noninferior"] and wave["risk_class_support"]
+                    assert wave["raw_source_and_target_gate"]["accepted"]
+                    incumbent=wave["challenger_identity"]
+                assert wave["selected_identity"] == incumbent
+            final=next(x for x in r["final_reports"] if x["domain"]==study["domain"])
+            assert final["selected_identity"] == study["validation_selected_identity"] == incumbent
+            for report in (final["baseline"],final["raw"],final["selective_candidate"],final["validation_selected"]):
+                assert report["verified"] + report["unknown"] + report["interrupted"] == report["total"] == 128
+            for metrics in final["target_risk_final"].values():
+                assert metrics["verified_changed"] == metrics["candidate_only_stops"] + metrics["non_new_stops"]
+        assert list(cwd.iterdir()) == [profile] and not list(profile.iterdir()), "risk lab changed local state"
+        print("PASS: verified pair-risk training, conservative selection, unchanged live state;",
+              hashlib.sha256(first.stdout).hexdigest())
+
+
 if __name__ == "__main__":
     exe = Path(sys.argv[1]).resolve(strict=True)
     run(exe)
     run_progression(exe)
     run_selective(exe)
+    run_risk(exe)

@@ -225,3 +225,9 @@ P2 does not open a game, use a real desktop, call an external agent/model,
 read private history, replay clicks/coordinates/screenshots, change
 permissions or grant a model new authority. Synthetic qualification cannot
 establish a live-game skill, runtime or deployment result.
+
+## P3 follow-up
+
+See [paired-risk prediction](TRANSFER-RISK.md) for a separate fresh
+experiment on verified paired risk evidence, with the original P2 model
+reconstructed only from P2 Train. The P2 report and panels remain unchanged.

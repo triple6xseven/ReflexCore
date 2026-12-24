@@ -13,6 +13,11 @@ mod selective;
 mod selective_calibration;
 mod selective_fixtures;
 mod selective_policy;
+mod risk_study;
+mod risk_fixtures;
+mod risk_model;
+mod risk_evidence;
+mod risk_calibration;
 #[cfg(test)]
 mod qualification;
 
@@ -29,5 +34,10 @@ pub(crate) fn run_progression() -> Result<(), Box<dyn std::error::Error>> {
 
 pub(crate) fn run_selective() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", serde_json::to_string_pretty(&selective::run()?)?);
+    Ok(())
+}
+
+pub(crate) fn run_risk() -> Result<(), Box<dyn std::error::Error>> {
+    println!("{}", serde_json::to_string_pretty(&risk_study::run()?)?);
     Ok(())
 }
