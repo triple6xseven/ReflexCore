@@ -1,0 +1,46 @@
+name: Dot Y media burst qualification (experiment only)
+on:
+  push:
+    branches:
+      - dot-y/perf-thumbnail-burst-exp-20261224-1547
+permissions:
+  contents: read
+jobs:
+  media-burst:
+    if: github.repository == 'triple6xseven/ReflexCore' && github.event_name == 'push' && github.ref == 'refs/heads/dot-y/perf-thumbnail-burst-exp-20261224-1547'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate source and portable experiment helpers
+        shell: pwsh
+        run: |
+          python -B experiments/transfer-qualification/owner-handoff/doty-media-burst-7279fb3/Test-MeasureThumbnailBurst.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $actual = git rev-parse HEAD
+          if ($actual -ne $env:GITHUB_SHA -or (git rev-parse HEAD^) -ne '7279fb3d251c72a389ce2d57b7fe0a24558c3959') { throw 'Checkout/parent mismatch' }
+          rustc -vV
+          cargo -Vv
+      - name: Native framed bounds and full release binary
+        shell: pwsh
+        run: |
+          cargo test --release --locked --bin reflexcore thumbnail_burst_experiment::tests::transport_bounds_and_overlap
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --bin reflexcore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Measure exact native cold and serial burst readback
+        shell: pwsh
+        run: |
+          python -B experiments/transfer-qualification/owner-handoff/doty-media-burst-7279fb3/Measure-ThumbnailBurst.py --repository . --exe target/release/reflexcore.exe --output "$env:RUNNER_TEMP/dot-y-thumbnail-burst.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Keep sanitized results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dot-y-thumbnail-burst
+          path: ${{ runner.temp }}/dot-y-thumbnail-burst.json
+          retention-days: 7
+          if-no-files-found: warn

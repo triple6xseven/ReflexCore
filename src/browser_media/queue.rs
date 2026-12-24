@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 
 pub(crate) mod automatic;
 mod subjects;
+// Branch-only experiment; not a production Studio entry point.
+mod thumbnail_burst_experiment;
 
 const MANUAL: &str = "manual.lock";
 const WORKER: &str = "worker.lock";
@@ -724,6 +726,24 @@ fn drain(journal: &Journal) -> Checked<()> {
     Ok(())
 }
 
+fn media_thumbnail(selection: MediaSelection) -> Checked<Value> {
+    let home = std::env::var_os("LOCALAPPDATA").ok_or(ERROR)?;
+    let home = Path::new(&home);
+    let download = selection.retained(home)?;
+    // Release the queue lease while reading and decoding the pinned
+    // source. A concurrent eviction invalidates the response.
+    let mut frame = crate::batch::shelf::inventory::render_download(&download)
+        .map_err(|_| "Cannot verify the saved image.")?;
+    if frame["source_width"] != selection.width
+        || frame["source_height"] != selection.height
+        || selection.retained(home)? != download
+    {
+        return Err("Refresh the queue and select the image again.");
+    }
+    frame["id"] = Value::String(selection.id);
+    Ok(frame)
+}
+
 fn control(operation: &str) -> Checked<Value> {
     if operation == "media-rank" {
         return subjects::run();
@@ -733,21 +753,7 @@ fn control(operation: &str) -> Checked<Value> {
     }
     if operation == "media-thumbnail" {
         let selection: MediaSelection = read_input(io::stdin().lock(), "Invalid preview request.")?;
-        let home = std::env::var_os("LOCALAPPDATA").ok_or(ERROR)?;
-        let home = Path::new(&home);
-        let download = selection.retained(home)?;
-        // Release the queue lease while reading and decoding the pinned
-        // source. A concurrent eviction invalidates the response.
-        let mut frame = crate::batch::shelf::inventory::render_download(&download)
-            .map_err(|_| "Cannot verify the saved image.")?;
-        if frame["source_width"] != selection.width
-            || frame["source_height"] != selection.height
-            || selection.retained(home)? != download
-        {
-            return Err("Refresh the queue and select the image again.");
-        }
-        frame["id"] = Value::String(selection.id);
-        return Ok(frame);
+        return media_thumbnail(selection);
     }
     let journal = Journal::open()?;
     if operation == "auto-filters" {
@@ -853,6 +859,7 @@ pub(crate) fn command(operation: &str) -> crate::Result<()> {
     match operation {
         "save-png" => run(),
         "media-rank-session" => subjects::session::run(),
+        "media-thumbnail-burst-experiment" => thumbnail_burst_experiment::run(),
         "run-media" => drain(&Journal::open()?).map_err(Into::into),
         _ => {
             let response = control(operation).unwrap_or_else(failed);
