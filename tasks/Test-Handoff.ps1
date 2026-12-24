@@ -41,6 +41,7 @@ if($Mcp){
     & (Join-Path $PSScriptRoot 'Test-RetainedReceipts.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpRuntimeDiscovery.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpPresetReadiness.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpConnectionEvidence.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpSubmissionReplay.ps1')
     & (Join-Path $PSScriptRoot 'Test-CombinedMcpEvidence.ps1')
 }
@@ -700,8 +701,9 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             $hello=Invoke-Mcp 'initialize' @{protocolVersion='2025-06-18';capabilities=@{};clientInfo=@{name='test';version='1'}}
             Require ($hello.serverInfo.name -eq 'reflexcore') 'MCP server identity not found'
             Invoke-Mcp 'notifications/initialized' @{} -Notification
-            Require ((Invoke-Mcp 'tools/list' @{}).tools.Count -eq 11) 'Wrong MCP tools'
+            Require ((Invoke-Mcp 'tools/list' @{}).tools.Count -eq 12) 'Wrong MCP tools'
             Require ((Invoke-Tool 'list_skills' @{}).isError) 'MCP did not honor the off switch'
+            Require ((Invoke-Tool 'get_connection_evidence' @{}).isError) 'Connection evidence bypassed the off switch'
             [IO.File]::WriteAllText((Join-Path $settings 'mcp.enabled'),'on')
             # The live MCP connection must address an exact ID beyond Studio's
             # first 100 rows. These fixtures never call the tray pump.
