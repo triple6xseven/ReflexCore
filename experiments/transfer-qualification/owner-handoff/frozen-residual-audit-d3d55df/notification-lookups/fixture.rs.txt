@@ -1,0 +1,90 @@
+use rusqlite::{Connection, OptionalExtension, params, trace::{TraceEvent,TraceEventCodes}};
+use std::{collections::BTreeSet, fs::{self, File}, path::{Path,PathBuf}, sync::atomic::{AtomicBool,AtomicUsize,Ordering}, time::Instant};
+use serde_json::json;
+use std::os::unix::fs::MetadataExt;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const MAX_BATCH_DIRS:usize=48;
+#[derive(Clone,Debug)]
+struct Change{action:u32,path:PathBuf}
+struct Scope{id:i64}
+static SQL:AtomicUsize=AtomicUsize::new(0);
+static SCOPE:AtomicUsize=AtomicUsize::new(0);
+static OPEN:AtomicUsize=AtomicUsize::new(0);
+static DYNAMIC:AtomicBool=AtomicBool::new(false);
+mod windows {
+    use super::*;
+    pub struct Pinned{pub path:PathBuf}
+    pub struct Observation{pub directory:bool,pub identity:Option<String>}
+    pub fn scope(path:&Path)->Result<Pinned>{
+        SCOPE.fetch_add(1,Ordering::Relaxed);
+        if !fs::metadata(path)?.is_dir(){return Err("not a directory".into());}
+        Ok(Pinned{path:path.to_owned()})
+    }
+    pub fn observe_handle(_name:String,handle:&File)->Result<Observation>{
+        let meta=handle.metadata()?;
+        Ok(Observation{directory:meta.is_dir(),identity:Some(format!("{}:{}",meta.dev(),meta.ino()))})
+    }
+}
+mod local_files {
+    use super::*;
+    pub fn open(path:&Path, _dir:bool, _share:u32)->Result<File>{let observed = OPEN.fetch_add(1,Ordering::Relaxed); if DYNAMIC.load(Ordering::Relaxed) && observed % 2 == 1 { Ok(File::open(path.with_file_name("new.txt"))?) } else {Ok(File::open(path)?)}}
+}
+mod before;
+mod after;
+fn id(path:&Path)->String{let m=fs::metadata(path).unwrap();format!("{}:{}",m.dev(),m.ino())}
+fn change(action:u32,path:impl Into<PathBuf>)->Change{Change{action,path:path.into()}}
+fn parents(events:&[Change])->BTreeSet<PathBuf>{events.iter().filter_map(|e|e.path.parent().map(Path::to_owned)).collect()}
+fn execute(db:&Connection,root:&Path,events:&[Change],candidate:bool,cancel:bool)->(String,[usize;3],f64){
+    SQL.store(0,Ordering::Relaxed); SCOPE.store(0,Ordering::Relaxed);OPEN.store(0,Ordering::Relaxed);
+    let mut dirty=parents(events);let scope=Scope{id:1};
+    let stop=AtomicBool::new(cancel);let start=Instant::now();
+    let result=if candidate{after::expand_events(db,&scope,root,events,&mut dirty,&stop)} else{before::expand_events(db,&scope,root,events,&mut dirty)};
+    let time=start.elapsed().as_secs_f64()*1000.;
+    let counters=[SQL.load(Ordering::Relaxed),SCOPE.load(Ordering::Relaxed),OPEN.load(Ordering::Relaxed)];
+    let evidence=match result{Ok((rebuild,refresh))=>json!({"rebuild":rebuild,"refresh":refresh,"parents":dirty}),Err(error)=>json!({"error":error.to_string()})};
+    (evidence.to_string(),counters,time)
+}
+fn main()->Result<()> {
+    let supplied=std::env::args().nth(1).ok_or("provide a new fixture directory")?;
+    let root=Path::new(&supplied);fs::create_dir(root)?;
+    fs::create_dir(root.join("folder"))?;
+    fs::create_dir(root.join("fresh"))?;
+    fs::write(root.join("main.txt"),b"x")?;
+    fs::hard_link(root.join("main.txt"),root.join("Alias.txt"))?;
+    fs::write(root.join("new.txt"),b"y")?;
+    fs::write(root.join("folder/z.txt"),b"z")?;
+    let mut db=Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE directory(id INTEGER PRIMARY KEY, scope INTEGER, relative TEXT, files INTEGER, logical INTEGER); CREATE INDEX parent_dir ON directory(scope,relative); CREATE TABLE entry(scope INTEGER,parent INTEGER,name TEXT,is_directory INTEGER,file_id TEXT); CREATE INDEX entry_name ON entry(scope,parent,name); INSERT INTO directory VALUES(1,1,'',4,4),(2,1,'folder',1,1),(3,2,'folder',1,1);")?;
+    for (parent,name,is_dir,identity) in [(1,"main.txt",false,id(&root.join("main.txt"))),(1,"Alias.txt",false,id(&root.join("Alias.txt"))),(1,"old.txt",false,"gone".to_string()),(1,"folder",true,id(&root.join("folder"))),(2,"z.txt",false,id(&root.join("folder/z.txt")))]{
+      db.execute("INSERT INTO entry VALUES(1,?,?,?,?)",params![parent,name,is_dir,identity])?;
+    }
+    // Distinct names for the no-repeat control, actual owned files.
+    let mut unique=vec![];for i in 0..2048{let name=format!("distinct-{i:04}.txt");fs::write(root.join(&name),b"d")?;db.execute("INSERT INTO entry VALUES(1,1,?,0,?)",params![name,id(&root.join(&name))])?;unique.push(change(3,name));}
+    db.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT,Some(|event:TraceEvent<'_>|{if matches!(event,TraceEvent::Stmt(..)){SQL.fetch_add(1,Ordering::Relaxed);}}))?;
+    let mixed=[change(3,"folder"),change(1,"folder"),change(2,"folder"),change(3,"main.txt"),change(4,"old.txt"),change(5,"new.txt"),change(3,"Alias.txt"),change(3,"folder/z.txt"),change(3,"fresh/unknown.txt"),change(2,"missing.txt"),change(5,"MAIN.txt")];
+    let mut parity=0;for mask in 0..(1usize<<mixed.len()){
+      let events:Vec<_>=mixed.iter().enumerate().filter(|(i,_)|(mask & (1<<i))!=0).flat_map(|(_,item)|[item.clone(),item.clone()]).collect();
+      assert_eq!(execute(&db,root,&events,false,false).0,execute(&db,root,&events,true,false).0,"mask {mask}");parity+=1;
+    }
+    println!("{}",json!({"parity_cases":parity,"stationary_fixture":true,"native_windows_io":false}));
+    let overflow:Vec<_>=(0..49).map(|i|change(3,format!("dir{i}/item"))).chain([change(3,"main.txt")]).collect();
+    let base=execute(&db,root,&overflow,false,false);let next=execute(&db,root,&overflow,true,false);
+    assert_eq!(base.0,next.0);assert!(base.0.contains("affected-directory limit"));
+    let distinct_case=execute(&db,root,&mixed,false,false);assert_eq!(distinct_case.0,execute(&db,root,&mixed,true,false).0);
+    // Controlled fresh-witness interleaving: the second probe reads another
+    // existing physical object. Preserve both identities; cache SQL only.
+    DYNAMIC.store(true,Ordering::Relaxed);
+    let events=vec![change(3,"main.txt");2];
+    let old_dynamic=execute(&db,root,&events,false,false);let new_dynamic=execute(&db,root,&events,true,false);
+    DYNAMIC.store(false,Ordering::Relaxed);
+    assert_eq!(old_dynamic.0,new_dynamic.0);assert!(new_dynamic.0.contains(&id(&root.join("new.txt"))));assert_eq!(new_dynamic.1,[2,2,2]);
+    println!("{}",json!({"dynamic_witness_fixture":"alternating two generated objects","before_counts":old_dynamic.1,"after_counts":new_dynamic.1,"identities_preserved":true}));
+    for (label,events) in [("one",vec![change(3,"main.txt")]),("2048_same",vec![change(3,"main.txt");2048]),("mixed_repeats",mixed.iter().cycle().take(2048).cloned().collect()),("all_distinct",unique)] {
+      let mut a=vec![];let mut b=vec![];let mut counts=None;
+      for i in 0..9{let (old,new)=if i%2==0{let a=execute(&db,root,&events,false,false);(a,execute(&db,root,&events,true,false))}else{let b=execute(&db,root,&events,true,false);(execute(&db,root,&events,false,false),b)};assert_eq!(old.0,new.0);if let Some(c)=counts{assert_eq!(c,(old.1,new.1));}else{counts=Some((old.1,new.1))};a.push(old.2);b.push(new.2);}
+      a.sort_by(f64::total_cmp);b.sort_by(f64::total_cmp);
+      let (before,after)=counts.unwrap();println!("{}",json!({"case":label,"hints":events.len(),"pairs":9,"before_counts":before,"after_counts":after,"before_ms":a[4],"after_ms":b[4]}));
+      if label=="2048_same" {assert_eq!(before,[4096,2048,2048]);assert_eq!(after,[2,2048,2048]);let old=execute(&db,root,&events,false,true);let new=execute(&db,root,&events,true,true);assert_eq!(old.1,before);assert_eq!(new.1,[0,0,0]);assert!(new.0.contains("monitoring cancelled"));println!("{}",json!({"pre_cancel_old_counts":old.1,"pre_cancel_new_counts":new.1,"pre_cancel_new_result":new.0}));}
+    }
+    Ok(())
+}

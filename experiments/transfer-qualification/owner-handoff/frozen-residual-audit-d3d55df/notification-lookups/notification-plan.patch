@@ -1,0 +1,73 @@
+--- a/src/file_intelligence/live/reconcile.rs
++++ b/src/file_intelligence/live/reconcile.rs
+@@ -35,24 +35,42 @@
+     root: &Path,
+     changes: &[Change],
+     parents: &mut BTreeSet<PathBuf>,
++    cancel: &AtomicBool,
+ ) -> Result<(BTreeSet<PathBuf>, BTreeSet<String>)> {
+     let mut rebuild = BTreeSet::new();
+     let mut refresh = BTreeSet::new();
++    // The IMMEDIATE transaction has the same indexed parent and child rows
++    // throughout expansion. Memoize only those reads; each raw event still
++    // performs its own fresh physical observation in the original order.
++    let mut directories = BTreeMap::<&str, Option<i64>>::new();
++    let mut originals = BTreeMap::<(i64, &str), Option<(bool, Option<String>)>>::new();
++    check_cancel(cancel)?;
+     for change in changes {
++        check_cancel(cancel)?;
+         let Some((parent, name)) = change.path.parent().zip(change.path.file_name()) else {
+             continue;
+         };
+-        let Some(dir) = find_directory(db, scope.id, parent)? else {
++        let dir = match directories.entry(relative_name(parent)?) {
++            std::collections::btree_map::Entry::Occupied(value) => *value.get(),
++            std::collections::btree_map::Entry::Vacant(value) => {
++                *value.insert(find_directory(db, scope.id, parent)?.map(|dir| dir.id))
++            }
++        };
++        let Some(dir) = dir else {
+             continue;
+         };
+         let name = name.to_str().ok_or("Unsupported notification name")?;
+-        let original: Option<(bool, Option<String>)> = db
+-            .query_row(
+-                "SELECT is_directory,file_id FROM entry WHERE scope=? AND parent=? AND name=?",
+-                params![scope.id, dir.id, name],
+-                |row| Ok((row.get(0)?, row.get(1)?)),
+-            )
+-            .optional()?;
++        let original = match originals.entry((dir, name)) {
++            std::collections::btree_map::Entry::Occupied(value) => value.into_mut(),
++            std::collections::btree_map::Entry::Vacant(value) => value.insert(
++                db.query_row(
++                    "SELECT is_directory,file_id FROM entry WHERE scope=? AND parent=? AND name=?",
++                    params![scope.id, dir, name],
++                    |row| Ok((row.get(0)?, row.get(1)?)),
++                )
++                .optional()?,
++            ),
++        };
+         if original.as_ref().is_some_and(|(directory, _)| *directory) {
+             if change.action == 3 {
+                 parents.insert(change.path.clone());
+@@ -63,8 +81,8 @@
+             }
+         } else {
+             let mut ids = BTreeSet::new();
+-            if let Some((false, Some(identity))) = original {
+-                ids.insert(identity);
++            if let Some((false, Some(identity))) = original.as_ref() {
++                ids.insert(identity.clone());
+             }
+             // Fresh identity finds existing aliases when a new name linked to
+             // an already indexed file was used for the modification.
+@@ -105,7 +123,7 @@
+         return Err("Snapshot or monitoring authority changed during reconciliation".into());
+     }
+     let root = live_scope(&scope)?;
+-    let (rebuild, refresh) = expand_events(&tx, &scope, &root.path, changes, parents)?;
++    let (rebuild, refresh) = expand_events(&tx, &scope, &root.path, changes, parents, cancel)?;
+     let mut walk: Vec<_> = parents.iter().collect();
+     walk.sort_by_key(|path| path.components().count());
+     let mut reconciled = BTreeSet::new();
