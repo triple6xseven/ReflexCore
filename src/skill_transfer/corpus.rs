@@ -1,7 +1,7 @@
 //! An immutable, bounded collection of typed research episodes.
 //! Ingestion confers no authority, and keeps unsuccessful, interrupted and
 //! unresolved episodes in the collection instead of silently filtering them.
-use super::contract::{canonical_digest_bytes, EpisodeV1, TransferResult};
+use super::contract::{canonical_digest_bytes, EpisodeV1, TransferResult, EPISODE_SCHEMA};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
@@ -36,38 +36,43 @@ impl CorpusV1 {
         let digest = corpus.digest()?;
         Ok((corpus, digest))
     }
-    fn validate_structure(&self) -> TransferResult<()> {
+    // CorpusV1's closed envelope has exactly these two fields in this order.
+    // Encode each validated episode once, check both uniqueness constraints
+    // using the very bytes appended to the canonical corpus, and reuse the
+    // per-episode scratch. Validate-only callers retain just that scratch.
+    fn encode_validated(&self, mut out: impl Write) -> TransferResult<()> {
         if self.schema != SCHEMA || self.episodes.is_empty() || self.episodes.len() > MAX_EPISODES {
             return Err("invalid transfer corpus schema or episode count".into());
         }
+        let write_error = |_| "transfer corpus exceeds byte limit".to_owned();
+        write!(out, "{{\"schema\":\"{SCHEMA}\",\"episodes\":[").map_err(write_error)?;
         let mut ids = BTreeSet::new();
         let mut hashes = BTreeSet::new();
-        for episode in &self.episodes {
-            let hash = episode.digest()?; // validates once before hashing
+        let mut scratch = BoundedBytes(Vec::new());
+        for (index, episode) in self.episodes.iter().enumerate() {
+            episode.validate()?;
+            scratch.0.clear();
+            serde_json::to_writer(&mut scratch, episode)
+                .map_err(|_| "transfer corpus exceeds byte limit".to_owned())?;
+            let hash = canonical_digest_bytes(EPISODE_SCHEMA, &scratch.0)?;
             if !ids.insert(episode.episode_id.as_str()) || !hashes.insert(hash) {
                 return Err("duplicate transfer episode identity".into());
             }
+            if index != 0 {
+                out.write_all(b",").map_err(write_error)?;
+            }
+            out.write_all(&scratch.0).map_err(write_error)?;
         }
-
+        out.write_all(b"]}").map_err(write_error)?;
         Ok(())
     }
     pub fn validate(&self) -> TransferResult<()> {
-        self.validate_structure()?;
-        // Check the aggregate bound even for callers constructing a corpus
-        // in memory. Do not allocate a second unbounded serialization.
-        let mut size = BoundedSize(0);
-        serde_json::to_writer(&mut size, self)
-            .map_err(|_| "transfer corpus exceeds byte limit".to_owned())?;
-        Ok(())
+        self.encode_validated(BoundedSize(0))
     }
 
     pub fn digest(&self) -> TransferResult<String> {
-        self.validate_structure()?;
-        // Serialize once into a bounded buffer; the former validate+digest
-        // pair walked the entire JSON twice. Same compact bytes/framing.
         let mut bytes = BoundedBytes(Vec::new());
-        serde_json::to_writer(&mut bytes, self)
-            .map_err(|_| "transfer corpus exceeds byte limit".to_owned())?;
+        self.encode_validated(&mut bytes)?;
         canonical_digest_bytes(SCHEMA, &bytes.0)
     }
 
@@ -170,6 +175,9 @@ mod tests {
             crate::skill_transfer::contract::canonical_digest(SCHEMA, &c).unwrap()
         );
         assert_eq!(c.digest().unwrap(), hash);
+        let mut encoded = BoundedBytes(Vec::new());
+        c.encode_validated(&mut encoded).unwrap();
+        assert_eq!(encoded.0, serde_json::to_vec(&c).unwrap());
         c.episodes[0].terminal = crate::skill_transfer::contract::Outcome::Unknown;
         assert!(c.digest().is_err());
     }

@@ -91,7 +91,112 @@ fn append_options<'a>(
     }
     Ok(out)
 }
-fn score(
+// Local outcomes depend solely on the actual frozen episode selected by the
+// mask, never on another case. Evaluate each measured choice once, then reuse
+// only its checked scalar summary while enumerating every mask.
+#[derive(Clone, Copy)]
+struct LocalScore {
+    savings: [i32; 3],
+    recovery: bool,
+}
+fn local_score(c: &CaseOptions<'_>, e: &EpisodeV1, allow_recovery: bool) -> Option<LocalScore> {
+    if (c.original.autonomous_resolution() && e.terminal != c.original.outcome)
+        || (!allow_recovery && e.terminal != c.original.outcome)
+        || e.interventions != 0
+        || c.original.interventions != 0
+        || (eligible(c.base) && e.terminal != c.base.terminal)
+    {
+        return None;
+    }
+    let savings = if c.original.autonomous_resolution() {
+        savings(c.original_trace, &e.decisions)
+    } else {
+        if !(allow_recovery && eligible(e)) && !same(e, c.original) {
+            return None;
+        }
+        [0; 3]
+    };
+    if savings.iter().any(|&v| v < 0) {
+        return None;
+    }
+    Some(LocalScore {
+        savings,
+        recovery: !c.original.autonomous_resolution() && eligible(e),
+    })
+}
+struct ScoredCase {
+    group: usize,
+    base: Option<LocalScore>,
+    // Order is the original trajectory's first matching site, not row ID.
+    choices: Vec<(u32, Option<LocalScore>)>,
+}
+impl ScoredCase {
+    fn new(c: &CaseOptions<'_>, allow_recovery: bool) -> Self {
+        let mut seen = 0u32;
+        let choices = c
+            .choices
+            .iter()
+            .filter_map(|choice| {
+                let bit = 1u32 << choice.row;
+                if seen & bit != 0 {
+                    // A later occurrence of the very same row can never be first.
+                    return None;
+                }
+                seen |= bit;
+                Some((bit, local_score(c, choice.episode, allow_recovery)))
+            })
+            .collect();
+        Self {
+            group: c.group,
+            base: local_score(c, c.base, allow_recovery),
+            choices,
+        }
+    }
+    fn predicted(&self, mask: u32) -> Option<LocalScore> {
+        self.choices
+            .iter()
+            .find(|(bit, _)| mask & bit != 0)
+            .map_or(self.base, |(_, score)| *score)
+    }
+}
+fn score_precomputed(
+    options: &[ScoredCase],
+    groups: usize,
+    mask: u32,
+) -> Option<([i64; 3], usize, usize)> {
+    let mut minimum = [None::<[i32; 3]>; 64];
+    let mut recovered = [None::<bool>; 64];
+    if groups > minimum.len() {
+        return None;
+    }
+    for c in options {
+        let score = c.predicted(mask)?;
+        let v = score.savings;
+        let gain = score.recovery;
+        recovered[c.group] = Some(recovered[c.group].map_or(gain, |old| old && gain));
+        minimum[c.group] =
+            Some(minimum[c.group].map_or(v, |old| std::array::from_fn(|i| old[i].min(v[i]))));
+    }
+    let mut sum = [0i64; 3];
+    let mut wins = 0;
+    for v in minimum[..groups].iter().copied() {
+        let v = v?;
+        wins += usize::from(v.iter().any(|&v| v > 0));
+        for i in 0..3 {
+            sum[i] += i64::from(v[i]);
+        }
+    }
+    Some((
+        sum,
+        wins,
+        recovered[..groups]
+            .iter()
+            .filter(|&&v| v == Some(true))
+            .count(),
+    ))
+}
+#[cfg(test)]
+fn score_reference(
     options: &[CaseOptions<'_>],
     groups: usize,
     mask: u32,
@@ -167,7 +272,7 @@ fn select(p: &Prepared) -> TransferResult<Selection> {
     }
     let (opts, groups) = options(p)?;
     let selection = select_options(&p.rows, &opts, groups, false)?;
-    if score(&opts, groups, (1u32 << p.rows.len()) - 1, false).is_none() {
+    if !selection.full_mask_feasible {
         return Err("full contextual TRAIN is not cost-safe".into());
     }
     Ok(selection)
@@ -193,6 +298,10 @@ fn select_options(
     });
     // Never delete a rule merely because no TRAIN trajectory reaches it.
     // With equal cost evidence retain the largest number of original rules.
+    let scores = opts
+        .iter()
+        .map(|c| ScoredCase::new(c, allow_recovery))
+        .collect::<Vec<_>>();
     let mut best = (all, [0i64; 3], 0usize, 0usize);
     let mut searched = 0;
     let mut feasible = 0;
@@ -201,7 +310,7 @@ fn select_options(
             continue;
         }
         searched += 1;
-        let Some((sum, wins, recoveries)) = score(opts, groups, mask, allow_recovery) else {
+        let Some((sum, wins, recoveries)) = score_precomputed(&scores, groups, mask) else {
             continue;
         };
         feasible += 1;
@@ -228,7 +337,7 @@ fn select_options(
         distinct_train_configurations: groups,
         distinct_strict_wins: best.2,
         distinct_resolution_recoveries: best.3,
-        full_mask_feasible: score(opts, groups, all, allow_recovery).is_some(),
+        full_mask_feasible: score_precomputed(&scores, groups, all).is_some(),
         worst_per_config_savings: best.1,
         removed: rows
             .iter()
@@ -421,4 +530,80 @@ pub(in crate::skill_transfer) fn study(
             + source.panel.ordinals.len()
             + target.panel.ordinals.len());
     Ok(Report{schema:"reflexcore.transfer.contextual-cost-subset-report.v1",protocol:PROTOCOL,scope:"owned one-shot fixture only; candidate inactive; historic panels not used in subset search; parent/original/subset arms",verdict:if passed{"fixture_cost_quality_signal"}else{"not_proven"},active_in_core:false,auto_approved:false,selection:prepared.selection,candidate_capsule:prepared.capsule,full_sha256:prepared.full_sha256,evidence_sha256:prepared.evidence_sha256,additional_acquisition_starts:0,additional_train_starts:prepared.train.totals.starts,heldout_starts,train:prepared.train,train_vs_original:prepared.train_vs_original,train_cost_vs_original:prepared.train_cost_vs_original,behavior:prepared.behavior,journal,source,target})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn precomputed_mask_scores_match_reference_for_every_mask() {
+        let d = Domain::Source;
+        let ord = [0, 1, 2, 3, 4, 5, 6, 7];
+        let policy = TeacherPolicy;
+        let rev = policy.revision();
+        let originals: Vec<_> = ord
+            .iter()
+            .map(|&i| run_episode(d, Split::Train, i, &policy).unwrap())
+            .collect();
+        let alternatives: Vec<_> = ord
+            .iter()
+            .map(|&i| run_episode(d, Split::Train, i, &FixedPolicy).unwrap())
+            .collect();
+        let (arm, _) =
+            Arm::from_owned_episodes(originals.clone(), d, Split::Train, &rev, &ord).unwrap();
+        // Exercise fail-closed paths with intentionally inconsistent synthetic
+        // option metadata; these are not admitted receipts or new evidence.
+        let mut intervened = originals[0].clone();
+        intervened.interventions = 1;
+        let mut wrong_terminal = originals[0].clone();
+        wrong_terminal.terminal = Outcome::Mismatch;
+        let opts: Vec<_> = originals
+            .iter()
+            .zip(&alternatives)
+            .zip(&arm.cases)
+            .enumerate()
+            .map(|(i, ((base, alt), original))| {
+                let choices = vec![
+                    Choice {
+                        row: 15 - i,
+                        episode: &intervened,
+                    },
+                    Choice {
+                        row: i,
+                        episode: alt,
+                    },
+                    Choice {
+                        row: 15 - i,
+                        episode: base,
+                    }, // shadowed duplicate row
+                    Choice {
+                        row: (i + 3) % 16,
+                        episode: &wrong_terminal,
+                    },
+                    Choice {
+                        row: (i + 9) % 16,
+                        episode: base,
+                    },
+                ];
+                CaseOptions {
+                    base,
+                    choices,
+                    original,
+                    original_trace: original.trace().unwrap(),
+                    group: i / 2,
+                }
+            })
+            .collect();
+        for allow in [false, true] {
+            let cached: Vec<_> = opts.iter().map(|c| ScoredCase::new(c, allow)).collect();
+            for mask in 0..=u16::MAX as u32 {
+                assert_eq!(
+                    score_precomputed(&cached, 4, mask),
+                    score_reference(&opts, 4, mask, allow),
+                    "mask={mask:016b}, allow_recovery={allow}"
+                );
+            }
+            assert!(score_precomputed(&cached, 5, 0).is_none());
+        }
+    }
 }

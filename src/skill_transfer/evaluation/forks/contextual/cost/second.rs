@@ -139,7 +139,7 @@ fn prepare(
         tables.push(t);
         plans.push(plan);
     }
-    let table_corpus_sha256 = CorpusV1::new(tables.clone())?.digest()?;
+    let (_, table_corpus_sha256) = CorpusV1::new_and_digest(tables.clone())?;
     let fork_plan_sha256 = canonical_digest(
         "reflexcore.transfer.second-fork-plan.v1",
         &cases

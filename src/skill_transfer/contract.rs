@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 pub type TransferResult<T> = Result<T, String>;
 
-const EPISODE_SCHEMA: &str = "reflexcore.transfer.episode.v1";
+pub(super) const EPISODE_SCHEMA: &str = "reflexcore.transfer.episode.v1";
 const CONTRACT_DOMAIN: &str = "reflexcore.transfer.contract.v1";
 const MAX_STEPS: usize = 128;
 pub(super) const MAX_PENDING_MS: u32 = 120_000;
@@ -74,18 +74,28 @@ pub struct Contract {
 }
 
 impl Contract {
+    const SKILL: &'static str = "effect.resolve_pending";
+    const OBSERVATION_SCHEMA: &'static str = "reflexcore.transfer.observation.v1";
+    const INTENT_SCHEMA: &'static str = "reflexcore.transfer.intent.v1";
+    const OUTCOME_SCHEMA: &'static str = "reflexcore.transfer.outcome.v1";
+
     pub fn pending() -> Self {
         Self {
-            skill: "effect.resolve_pending".into(),
+            skill: Self::SKILL.into(),
             version: 1,
-            observation_schema: "reflexcore.transfer.observation.v1".into(),
-            intent_schema: "reflexcore.transfer.intent.v1".into(),
-            outcome_schema: "reflexcore.transfer.outcome.v1".into(),
+            observation_schema: Self::OBSERVATION_SCHEMA.into(),
+            intent_schema: Self::INTENT_SCHEMA.into(),
+            outcome_schema: Self::OUTCOME_SCHEMA.into(),
         }
     }
 
     pub fn validate(&self) -> TransferResult<()> {
-        if *self == Self::pending() {
+        if self.version == 1
+            && self.skill == Self::SKILL
+            && self.observation_schema == Self::OBSERVATION_SCHEMA
+            && self.intent_schema == Self::INTENT_SCHEMA
+            && self.outcome_schema == Self::OUTCOME_SCHEMA
+        {
             Ok(())
         } else {
             Err("unsupported transfer skill or schema version".into())

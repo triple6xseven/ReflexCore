@@ -480,3 +480,47 @@ comparison changed only the 12 expected implementation/recipe fingerprint
 fields and the two physical replay accounting fields (344→256, +88 reuse).
 All serialized episode, fork, configuration, policy, outcome and quality
 evidence remained identical. No new qualification or activation.
+
+### v17 internal compute pass: exact subset scores and corpus bytes
+
+The frozen 16-row subset search still enumerates every admissible mask.
+Precompute the original per-case admissibility, cost vector and resolution
+recovery for each actual measured option once. Selecting a mask retains
+first-match trajectory order, including a rejected first option (never fall
+through to a later legal option). Repeated occurrences of the same row
+cannot win after their first occurrence. Group minima, recovery conjunction,
+mandatory rows, strict support thresholds and the tie-break remain exact.
+Actual candidate replay still uses the original complete measured episode.
+The differential test compares the original scoring algorithm against the
+precomputed one for all 65,536 masks in both recovery modes, including
+configuration aliases, invalid alternatives and shadowed rows.
+
+CorpusV1 now emits its fixed compact two-field envelope using each validated
+episode's compact bytes once, checking both episode ID and digest uniqueness
+against precisely the appended bytes. The encoding test compares the full
+bytes against normal typed serde serialization. Aggregate 8 MiB and per-item
+bounds, field order, domain-separated length framing and rejection of
+duplicate/invalid episodes remain unchanged. Validate-only callers retain one
+bounded reusable episode scratch instead of the full corpus. Fixed contract
+and binding comparisons no longer allocate temporary identity strings; table
+cohort digest acquisition no longer validates/serializes the identical corpus
+twice. No physical fixture reset or independent check was removed.
+
+Single-worker cloud debug executable, interleaved old/new/new/old sequence
+with no concurrent local test or compilation during timing:
+
+| Version | Wall time (s) | Total CPU (s) | Process peak RSS (MiB) |
+|---|---:|---:|---:|
+| 99e762b old A | 31.250 | 22.605 | 26.44 |
+| compute pass A | 24.246 | 16.482 | 26.57 |
+| compute pass B | 24.577 | 16.752 | 26.60 |
+| 99e762b old B | 28.163 | 19.237 | 26.61 |
+
+Mean elapsed 29.707→24.412 s (17.8% less); mean CPU 20.921→16.617 s
+(20.6% less). Peak RSS remained essentially unchanged. Host workload varies;
+these are separate measurements from previous speed and resource passes, not
+a combined speed estimate and not Windows runtime data. Both old and both
+new reports were respectively byte-identical. Across revisions exactly 12
+implementation/recipe fingerprint fields changed; all other serialized
+evidence, decisions, policy/corpus/case IDs, quality, and physical replay
+counts matched. No new qualification or activation.

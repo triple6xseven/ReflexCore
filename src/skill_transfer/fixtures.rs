@@ -39,12 +39,23 @@ impl Domain {
             Self::Journal => "journal",
         }
     }
-    fn binding(self) -> Binding {
-        let (adapter, verifier) = match self {
+    fn adapter_names(self) -> (&'static str, &'static str) {
+        match self {
             Self::Source => ("memory_mailbox", "mailbox_readback"),
             Self::Target => ("owned_file_export", "independent_disk_readback"),
             Self::Journal => ("owned_transaction_journal", "independent_committed_record"),
-        };
+        }
+    }
+    fn matches_binding(self, binding: &Binding) -> bool {
+        let (adapter, verifier) = self.adapter_names();
+        binding.environment == self.name()
+            && binding.adapter == adapter
+            && binding.adapter_version == 1
+            && binding.verifier == verifier
+            && binding.verifier_version == 1
+    }
+    fn binding(self) -> Binding {
+        let (adapter, verifier) = self.adapter_names();
         Binding {
             environment: self.name().into(),
             adapter: adapter.into(),
@@ -659,8 +670,8 @@ pub(super) fn matches_fixture_case(
     episode.episode_id == fixture_episode_id(domain, split, case, revision)
         && episode.policy_sha256 == revision
         && episode.family == fixture_family(domain, split, case)
-        && episode.binding == domain.binding()
-        && episode.contract == Contract::pending()
+        && domain.matches_binding(&episode.binding)
+        && episode.contract.validate().is_ok()
 }
 
 /// Minted exclusively by the actual owned fixture execution below. No
