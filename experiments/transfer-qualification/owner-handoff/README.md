@@ -1,0 +1,10 @@
+# Un-applied owner patch proposals
+
+Read the current integration base before applying any proposal. These files are not product changes, and none was merged through this evidence branch.
+
+- `world-ambiguity.patch.txt`: two raw fact checks and regression tests.
+- `uia-selector-proof.patch.txt`: tri-state selector verification; partial fix, subsequent identity-continuity work adds a final selector recheck. Do not equate this patch alone with end-to-end atomic uniqueness.
+- **`retained-folder-proof-and-boundary-corrected.patch.txt`**: current combined proposal against `ef5d9a3` (source identical to historical `a6b7a21`). The earlier combined and incremental patches/store fixtures are preserved as superseded evidence only; do not apply them instead. The earlier optimization held two leaf file handles during a blocked synchronous stderr progress notification; corrected version emits the notification before acquiring the retained proof handles. Differential actual pipe fixture: two open handles → zero; same 4,096-byte full pipe, both finish after drain. No new progress/response pipe output with data handles held; real Windows sharing semantics still require native tests.
+  - Corrected benchmark, 16 × 1 MiB: conditional fallback 48→32 MiB, 22.405→15.576ms median; duplicate last 32→16 MiB, 18.674→7.880ms; found groups/no fallback 32→16 MiB, 4.012→2.484ms; metadata-only no data reads. Exact generated same-mtime change still triggers replanning, stale fallback never runs. These are warm portable Linux extracted-loop timings, not Windows end-to-end performance. Windows target typecheck success; native Windows share-lock tests still pending.
+  - `folder-benchmark-corrected/` contains the exact extraction inputs, scripts (only root path/RUSTC config adapted to relative), synthetic result JSON for counts and blocked stderr. Reproduce in a Linux environment with `python3 measure.py`, `python3 blocked-stderr.py`, `python3 replan-replay.py`, `rustc` available. Do not use user files.
+- `clearance-geometry.patch.txt`: independently published as #326, not a second application to the same checkout.
