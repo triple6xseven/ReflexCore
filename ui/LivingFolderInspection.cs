@@ -77,6 +77,10 @@ public static class FolderInspectionResult
 
     internal static Preview ReadPreview(string output)
     {
+        // Count fields only after refusing duplicate decoded names: the Framework
+        // dictionary silently overwrites earlier members before exposing its Keys.
+        if (!ValidJsonMembers(output, 4096, 4, StringComparer.Ordinal))
+            throw new InvalidDataException("Unexpected skill preview.");
         // Only an unsupported object with two exact parsed fields may enter the legacy
         // fallback; typed DTO conversion alone discards unexpected properties.
         var wire = new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 4 }
@@ -172,33 +176,92 @@ public static class FolderInspectionResult
         return true;
     }
 
-    static bool ValidJsonUnicode(string output)
+    // Read a complete JSON string, preserving the existing surrogate check.
+    // Decode escapes here because escaped and literal spellings name the same member.
+    static bool JsonString(string output, ref int index, out string decoded)
     {
-        if (output == null || output.Length > 16384) return false;
+        decoded = null;
+        var value = new StringBuilder();
+        for (++index; index < output.Length; index++)
+        {
+            char c = output[index];
+            if (c == '"')
+            {
+                decoded = value.ToString();
+                return true;
+            }
+            if (c < ' ') return false;
+            if (c != '\\') { value.Append(c); continue; }
+            if (++index >= output.Length) return false;
+            switch (output[index])
+            {
+                case '"': value.Append('"'); break;
+                case '\\': value.Append('\\'); break;
+                case '/': value.Append('/'); break;
+                case 'b': value.Append('\b'); break;
+                case 'f': value.Append('\f'); break;
+                case 'n': value.Append('\n'); break;
+                case 'r': value.Append('\r'); break;
+                case 't': value.Append('\t'); break;
+                case 'u':
+                    if (!JsonCodeUnit(output, index + 1, out int unit) ||
+                        Char.IsLowSurrogate((char)unit)) return false;
+                    index += 4;
+                    value.Append((char)unit);
+                    if (Char.IsHighSurrogate((char)unit))
+                    {
+                        if (index + 6 >= output.Length || output[index + 1] != '\\' ||
+                            output[index + 2] != 'u' ||
+                            !JsonCodeUnit(output, index + 3, out int low) ||
+                            !Char.IsLowSurrogate((char)low)) return false;
+                        value.Append((char)low);
+                        index += 6;
+                    }
+                    break;
+                default: return false;
+            }
+        }
+        return false;
+    }
+
+    // Reject lossy member-name conversion before JavaScriptSerializer parses the
+    // object. Stacks are bounded by the deserializer depth; array slots do not
+    // share member sets. Leave other syntax and schema checks to the parser.
+    static bool ValidJsonMembers(string output, int maxLength, int maxDepth, StringComparer comparer)
+    {
+        if (output == null || output.Length > maxLength) return false;
         try { StrictUtf8.GetByteCount(output); }
         catch (EncoderFallbackException) { return false; }
-        bool quoted = false;
+        var containers = new Stack<HashSet<string>>();
         for (int i = 0; i < output.Length; i++)
         {
-            if (output[i] == '"') { quoted = !quoted; continue; }
-            if (!quoted)
+            char c = output[i];
+            if (c is '{' or '[')
             {
-                if (output[i] == '\'' || output[i] == '\\') return false;
-                continue;
+                if (containers.Count >= maxDepth) return false;
+                containers.Push(c == '{' ? new HashSet<string>(comparer) : null);
             }
-            if (output[i] != '\\') continue;
-            if (++i >= output.Length) return false;
-            if (output[i] != 'u') continue;
-            if (!JsonCodeUnit(output, i + 1, out int unit)) return false;
-            i += 4;
-            if (Char.IsLowSurrogate((char)unit)) return false;
-            if (!Char.IsHighSurrogate((char)unit)) continue;
-            if (i + 6 >= output.Length || output[i + 1] != '\\' || output[i + 2] != 'u' ||
-                !JsonCodeUnit(output, i + 3, out int low) ||
-                !Char.IsLowSurrogate((char)low)) return false;
-            i += 6;
+            else if (c is '}' or ']')
+            {
+                if (containers.Count == 0 || (containers.Pop() != null) != (c == '}')) return false;
+            }
+            else if (c == '"')
+            {
+                if (!JsonString(output, ref i, out string token)) return false;
+                int next = i + 1;
+                while (next < output.Length && output[next] is ' ' or '\t' or '\r' or '\n') next++;
+                if (next < output.Length && output[next] == ':')
+                {
+                    if (containers.Count == 0 || containers.Peek() == null ||
+                        !containers.Peek().Add(token)) return false;
+                    i = next;
+                }
+            }
+            // An unquoted member name (or single-quoted string) must not be
+            // accepted merely because the Framework also accepts it.
+            else if (c is ':' or '\'' or '\\') return false;
         }
-        return !quoted;
+        return containers.Count == 0;
     }
 
     static string RegisteredObjective(string tool) => tool switch
@@ -213,7 +276,9 @@ public static class FolderInspectionResult
 
     internal static string Display(string output, string model, Preview approved)
     {
-        if (!ValidJsonUnicode(output)) return null;
+        // Framework DTO binding is case-insensitive, unlike exact preview keys.
+        // Refuse conflicting aliases before binding any receipt values.
+        if (!ValidJsonMembers(output, 16384, 12, StringComparer.OrdinalIgnoreCase)) return null;
         var receipt = new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 12 }.Deserialize<Receipt>(output);
         if (receipt?.schema != "reflexcore.folder.inspection.v1" || receipt.model != model ||
             receipt.status != "completed" ||
