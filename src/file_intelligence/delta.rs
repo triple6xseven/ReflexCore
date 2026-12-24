@@ -40,10 +40,25 @@ struct Effects {
 }
 
 impl BatchRequest {
-    fn effects(&self, before: &Checkpoint, after: &Observation) -> Result<Effects> {
+    fn effects(
+        &self,
+        before: CheckpointHeader<'_>,
+        after: ObservationHeader<'_>,
+    ) -> Result<Effects> {
         let outputs = crate::batch::shelf::saved_outputs(&self.run, &self.references).ok_or(
             "The saved Batch list has expired or is invalid. Save verified outputs from a new run.",
         )?;
+        self.effects_from_outputs(before, after, outputs)
+    }
+
+    // Separate validation of already-verified receipts from the Shelf lookup.
+    // The production entry calls this only with saved_outputs above.
+    fn effects_from_outputs(
+        &self,
+        before: CheckpointHeader<'_>,
+        after: ObservationHeader<'_>,
+        outputs: Vec<crate::batch::shelf::SavedOutput>,
+    ) -> Result<Effects> {
         let mut files = BTreeMap::new();
         for output in outputs {
             if format!("{:016x}", output.directory.0) != after.volume
@@ -138,6 +153,73 @@ struct Checkpoint {
     name: String,
     saved_utc_ms: i64,
     observation: Observation,
+}
+
+// A checkpoint's selection and batch evidence are independent of how its
+// file rows are stored. Keep these borrowed views out of the v1 JSON wire
+// format; a future bounded row store can supply the same verified metadata.
+#[derive(Clone, Copy)]
+struct ObservationHeader<'a> {
+    scope: i64,
+    root: &'a str,
+    volume: &'a str,
+    root_file: &'a str,
+    generation: i64,
+    scanned_utc_ms: i64,
+    coverage: &'a str,
+}
+
+impl ObservationHeader<'_> {
+    fn same_root(&self, scope: &Scope) -> bool {
+        scope.root_volume.as_deref() == Some(self.volume)
+            && scope.root_file.as_deref() == Some(self.root_file)
+    }
+
+    fn valid_selection(&self, scope: &Scope) -> bool {
+        self.scope == scope.id && self.root == scope.root && self.generation <= scope.generation
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CheckpointHeader<'a> {
+    id: &'a str,
+    name: &'a str,
+    saved_utc_ms: i64,
+    observation: ObservationHeader<'a>,
+}
+
+impl CheckpointHeader<'_> {
+    fn descriptor(self) -> Json {
+        json!({
+            "id": self.id, "name": self.name, "generation": self.observation.generation,
+            "scanned_utc_ms": self.observation.scanned_utc_ms, "coverage": self.observation.coverage
+        })
+    }
+}
+
+impl Observation {
+    fn header(&self) -> ObservationHeader<'_> {
+        ObservationHeader {
+            scope: self.scope,
+            root: &self.root,
+            volume: &self.volume,
+            root_file: &self.root_file,
+            generation: self.generation,
+            scanned_utc_ms: self.scanned_utc_ms,
+            coverage: &self.coverage,
+        }
+    }
+}
+
+impl Checkpoint {
+    fn header(&self) -> CheckpointHeader<'_> {
+        CheckpointHeader {
+            id: &self.id,
+            name: &self.name,
+            saved_utc_ms: self.saved_utc_ms,
+            observation: self.observation.header(),
+        }
+    }
 }
 
 // Only compare needs the encoded byte count, not the document itself. Keep
@@ -287,17 +369,15 @@ fn load(db: &Connection, scope: &Scope) -> Result<Option<Checkpoint>> {
         return Err(INVALID.into());
     }
     let record: Checkpoint = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
-    let saved = &record.observation;
+    let header = record.header();
     if record.version != 1
-        || !valid_name(&record.name)
-        || !identity(&record.id, 56)
-        || saved.scope != scope.id
-        || saved.root != scope.root
-        || saved.generation > scope.generation
+        || !valid_name(header.name)
+        || !identity(header.id, 56)
+        || !header.observation.valid_selection(scope)
     {
         return Err(INVALID.into());
     }
-    saved.validate()?;
+    record.observation.validate()?;
     Ok(Some(record))
 }
 
@@ -546,15 +626,14 @@ impl Request {
         };
         let scope = self.selected(&tx)?;
         let mut baseline = load(&tx, &scope)?;
-        if self.action != "status" && self.baseline.as_ref() != baseline.as_ref().map(|b| &b.id) {
+        if self.action != "status"
+            && self.baseline.as_deref() != baseline.as_ref().map(|b| b.header().id)
+        {
             return Err(STALE.into());
         }
         if matches!(self.action.as_str(), "save" | "compare" | "compare_batch") {
             if let Some(record) = &baseline {
-                let prior = &record.observation;
-                if scope.root_volume.as_ref() != Some(&prior.volume)
-                    || scope.root_file.as_ref() != Some(&prior.root_file)
-                {
+                if !record.header().observation.same_root(&scope) {
                     return Err(ROOT.into());
                 }
             }
@@ -578,7 +657,7 @@ impl Request {
             "compare" | "compare_batch" => {
                 let checkpoint = baseline.as_ref().ok_or(STALE)?;
                 let prior = &checkpoint.observation;
-                if scope.generation <= prior.generation {
+                if scope.generation <= checkpoint.header().observation.generation {
                     return Err("Refresh this scope to compare a newer observation.".into());
                 }
                 let current = Observation::collect(&tx, &scope)?;
@@ -586,7 +665,7 @@ impl Request {
                 let effects = self
                     .batch
                     .as_ref()
-                    .map(|request| request.effects(checkpoint, &current))
+                    .map(|request| request.effects(checkpoint.header(), current.header()))
                     .transpose()?;
                 report = compare(prior, &current, effects.as_ref())?;
             }
@@ -604,10 +683,7 @@ impl Request {
             "status" => {}
             _ => return Err(INVALID.into()),
         }
-        let descriptor = baseline.map(|record| json!({
-            "id":record.id, "name":record.name, "generation":record.observation.generation,
-            "scanned_utc_ms":record.observation.scanned_utc_ms, "coverage":record.observation.coverage
-        }));
+        let descriptor = baseline.as_ref().map(|record| record.header().descriptor());
         let response = json!({
             "scope":scope.id,"generation":scope.generation,"root":scope.root,
             "scanned_utc_ms":scope.scanned_utc_ms,"coverage":coverage(&scope),
@@ -895,6 +971,379 @@ mod tests {
         assert!(load(&db, &scope).is_err());
         db.execute("DELETE FROM scope WHERE id=1", [])?;
         assert!(load(&db, &scope)?.is_none());
+        Ok(())
+    }
+    // Synthetic action-level fixture: use the native v1 scope/directory/entry
+    // shape, but never discover or open the operator's index.
+    fn action_fixture() -> Result<Connection> {
+        let db = Connection::open_in_memory()?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.execute_batch(
+            r"CREATE TABLE scope(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, root TEXT NOT NULL UNIQUE,
+                root_volume TEXT, root_file TEXT, generation INTEGER NOT NULL,
+                files INTEGER NOT NULL, dirs INTEGER NOT NULL, skipped INTEGER NOT NULL,
+                coverage TEXT NOT NULL CHECK(coverage IN ('complete','partial')),
+                scanned_ms INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL,
+                logical INTEGER NOT NULL, previous_logical INTEGER);
+             CREATE TABLE directory(
+                id INTEGER PRIMARY KEY, scope INTEGER NOT NULL REFERENCES scope(id) ON DELETE CASCADE,
+                relative TEXT NOT NULL, path_key TEXT NOT NULL,
+                logical INTEGER NOT NULL DEFAULT 0, files INTEGER NOT NULL DEFAULT 0);
+             CREATE INDEX directory_scope ON directory(scope);
+             CREATE TABLE entry(
+                id INTEGER PRIMARY KEY, scope INTEGER NOT NULL REFERENCES scope(id) ON DELETE CASCADE,
+                parent INTEGER NOT NULL REFERENCES directory(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, name_key TEXT NOT NULL, extension TEXT NOT NULL,
+                is_directory INTEGER NOT NULL, size INTEGER, created INTEGER, modified INTEGER,
+                attributes INTEGER NOT NULL, file_id TEXT);
+             CREATE INDEX entry_name ON entry(scope,name_key);
+             CREATE INDEX entry_size ON entry(scope,size DESC);
+             INSERT INTO scope(id,root,root_volume,root_file,generation,files,dirs,skipped,coverage,scanned_ms,elapsed_ms,logical) VALUES
+                (1,'C:\Decoy','aaaaaaaaaaaaaaaa','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,2,1,0,'complete',100,1,30),
+                (7,'C:\Target','bbbbbbbbbbbbbbbb','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',1,2,1,0,'complete',100,1,30);
+             INSERT INTO directory(id,scope,relative,path_key) VALUES (10,1,'','ROOT'),(70,7,'','ROOT');"
+        )?;
+        for (scope, parent) in [(1_i64, 10_i64), (7, 70)] {
+            for (name, id, size) in [("keep", 1, 10), ("gone", 2, 20)] {
+                db.execute("INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,size,created,modified,attributes,file_id) VALUES(?,?,?,?,'',0,?,100,100,32,?)",params![scope,parent,name,name,size,format!("{id:032x}")])?;
+            }
+        }
+        // Both directions of cross-scope parent references must be excluded by ENTRY_TABLES.
+        db.execute_batch("INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,size,attributes,file_id) VALUES (7,10,'decoy','DECOY','',0,999,32,NULL),(1,70,'decoy','DECOY','',0,999,32,NULL);")?;
+        Ok(db)
+    }
+
+    fn action(db: &mut Connection, value: Json, deadline: Instant) -> Result<Json> {
+        let request: Request = decode(&serde_json::to_vec(&value)?)?;
+        request.validate()?;
+        Ok(serde_json::from_str(&request.execute(db, deadline)?)?)
+    }
+
+    fn action_request(
+        scope: i64,
+        generation: i64,
+        action: &str,
+        baseline: Option<&str>,
+        name: Option<&str>,
+    ) -> Json {
+        json!({"scope":scope,"generation":generation,"action":action,"baseline":baseline,"name":name})
+    }
+
+    fn checkpoint_bytes(db: &Connection, scope: i64) -> Result<(Vec<u8>, Vec<u8>)> {
+        Ok(db.query_row(
+            "SELECT document,digest FROM file_delta_checkpoint WHERE scope=?",
+            [scope],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    }
+
+    #[test]
+    fn native_actions_preserve_v1_wire_and_scope_isolation() -> Result<()> {
+        let mut db = action_fixture()?;
+        let deadline = || Instant::now() + Duration::from_secs(12);
+        let absent = action(
+            &mut db,
+            action_request(7, 1, "status", None, None),
+            deadline(),
+        )?;
+        assert!(absent["baseline"].is_null() && !table_exists(&db)?);
+        let decoy = action(
+            &mut db,
+            action_request(1, 1, "save", None, Some("decoy")),
+            deadline(),
+        )?;
+        let decoy_bytes = checkpoint_bytes(&db, 1)?;
+        let saved = action(
+            &mut db,
+            action_request(7, 1, "save", None, Some("before")),
+            deadline(),
+        )?;
+        let id = saved["baseline"]["id"].as_str().ok_or(INVALID)?.to_owned();
+        let before = checkpoint_bytes(&db, 7)?;
+        assert_eq!(Sha256::digest(&before.0)[..], before.1);
+        let record: Checkpoint = serde_json::from_slice(&before.0)?;
+        assert_eq!(record.version, 1);
+        assert_eq!(record.observation.scope, 7);
+        assert_eq!(serde_json::to_vec(&record)?, before.0);
+        assert_eq!(record.observation.files.len(), 2);
+        assert!(!record.observation.files.contains_key("decoy"));
+        assert_eq!(
+            saved["baseline"],
+            json!({"id":id,"name":"before","generation":1,"scanned_utc_ms":100,"coverage":"complete"})
+        );
+        let scope = load_scope(&db, 7)?;
+        let status = action(
+            &mut db,
+            action_request(7, 1, "status", None, None),
+            deadline(),
+        )?;
+        assert_eq!(status, saved);
+        assert_eq!(checkpoint_bytes(&db, 7)?, before);
+        assert!(action(
+            &mut db,
+            action_request(7, 1, "compare", Some(&id), None),
+            deadline()
+        )
+        .is_err());
+        // Actual native request guard validates baseline before a replacement.
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(
+                    7,
+                    1,
+                    "save",
+                    decoy["baseline"]["id"].as_str(),
+                    Some("wrong")
+                ),
+                deadline()
+            )
+            .unwrap_err()
+            .to_string(),
+            STALE
+        );
+        // The expired write stages a replacement but must roll it back.
+        assert!(action(
+            &mut db,
+            action_request(7, 1, "save", Some(&id), Some("expired")),
+            Instant::now()
+        )
+        .is_err());
+        assert_eq!(checkpoint_bytes(&db, 7)?, before);
+        assert!(db.is_autocommit());
+        db.execute_batch("UPDATE entry SET size=11 WHERE scope=7 AND parent=70 AND name='keep'; UPDATE entry SET name='new',name_key='NEW',file_id='00000000000000000000000000000003',size=22 WHERE scope=7 AND parent=70 AND name='gone'; UPDATE scope SET generation=2,scanned_ms=200 WHERE id=7;")?;
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(7, 1, "status", None, None),
+                deadline()
+            )
+            .unwrap_err()
+            .to_string(),
+            STALE
+        );
+        let current = Observation::collect(&db, &load_scope(&db, 7)?)?;
+        let report = action(
+            &mut db,
+            action_request(7, 2, "compare", Some(&id), None),
+            deadline(),
+        )?;
+        assert_eq!(
+            report["report"],
+            compare(&record.observation, &current, None)?
+        );
+        assert_eq!(report["report"]["added"], 1);
+        assert_eq!(report["report"]["missing"], 1);
+        assert_eq!(report["report"]["metadata"], 1);
+        assert_eq!(report["report"]["net_bytes"], 3);
+        // A replaced physical root does not revoke the ability to inspect/forget
+        // the explicitly chosen historical checkpoint, but prevents comparison or save.
+        db.execute(
+            "UPDATE scope SET root_file='cccccccccccccccccccccccccccccccc' WHERE id=7",
+            [],
+        )?;
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(7, 2, "compare", Some(&id), None),
+                deadline()
+            )
+            .unwrap_err()
+            .to_string(),
+            ROOT
+        );
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(7, 2, "save", Some(&id), Some("wrong root")),
+                deadline()
+            )
+            .unwrap_err()
+            .to_string(),
+            ROOT
+        );
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(7, 2, "status", None, None),
+                deadline()
+            )?["baseline"],
+            saved["baseline"]
+        );
+        assert!(action(
+            &mut db,
+            action_request(7, 2, "forget", Some(&id), None),
+            Instant::now()
+        )
+        .is_err());
+        assert_eq!(checkpoint_bytes(&db, 7)?, before);
+        let forgotten = action(
+            &mut db,
+            action_request(7, 2, "forget", Some(&id), None),
+            deadline(),
+        )?;
+        assert!(forgotten["baseline"].is_null());
+        assert!(load(&db, &scope)?.is_none());
+        assert_eq!(checkpoint_bytes(&db, 1)?, decoy_bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn native_actions_preserve_unknown_checkpoint_and_existing_limit() -> Result<()> {
+        let mut db = action_fixture()?;
+        let deadline = || Instant::now() + Duration::from_secs(12);
+        let saved = action(
+            &mut db,
+            action_request(7, 1, "save", None, Some("before")),
+            deadline(),
+        )?;
+        let id = saved["baseline"]["id"].as_str().ok_or(INVALID)?.to_owned();
+        let old = checkpoint_bytes(&db, 7)?;
+        // Simulate an unsupported future format with a correct outer digest; it
+        // must never be treated as absence or silently overwritten.
+        let marker = serde_json::to_vec(&json!({"version":7,"id":id}))?;
+        db.execute(
+            "UPDATE file_delta_checkpoint SET document=?,digest=? WHERE scope=7",
+            params![&marker, &Sha256::digest(&marker)[..]],
+        )?;
+        let foreign = checkpoint_bytes(&db, 7)?;
+        for request in [
+            action_request(7, 1, "status", None, None),
+            action_request(7, 1, "save", None, Some("overwrite")),
+            action_request(7, 1, "forget", Some(&id), None),
+        ] {
+            assert_eq!(
+                action(&mut db, request, deadline())
+                    .unwrap_err()
+                    .to_string(),
+                INVALID
+            );
+            assert_eq!(checkpoint_bytes(&db, 7)?, foreign);
+        }
+        db.execute(
+            "UPDATE file_delta_checkpoint SET document=?,digest=? WHERE scope=7",
+            params![old.0, old.1],
+        )?;
+        // A semantically valid v1 document with a re-hashed but foreign
+        // scope ID is not a valid selected checkpoint.
+        let mut wrong_scope: Checkpoint = serde_json::from_slice(&checkpoint_bytes(&db, 7)?.0)?;
+        wrong_scope.observation.scope = 1;
+        let bytes = serde_json::to_vec(&wrong_scope)?;
+        db.execute(
+            "UPDATE file_delta_checkpoint SET document=?,digest=? WHERE scope=7",
+            params![&bytes, &Sha256::digest(&bytes)[..]],
+        )?;
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(7, 1, "status", None, None),
+                deadline()
+            )
+            .unwrap_err()
+            .to_string(),
+            INVALID
+        );
+        db.execute(
+            "UPDATE file_delta_checkpoint SET document=?,digest=? WHERE scope=7",
+            params![old.0, old.1],
+        )?;
+        // Real oversized source, not a forged count. Existing v1 limit remains
+        // unchanged until the streaming packed reader/writer is ready.
+        db.execute_batch("DELETE FROM entry WHERE scope=7; WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20001) INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,size,attributes,file_id) SELECT 7,70,printf('f%05d',i),printf('F%05d',i),'',0,1,32,printf('%032x',i) FROM n; UPDATE scope SET files=20001,generation=2 WHERE id=7;")?;
+        let before = checkpoint_bytes(&db, 7)?;
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(7, 2, "compare", Some(&id), None),
+                deadline()
+            )
+            .unwrap_err()
+            .to_string(),
+            LIMIT
+        );
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(7, 2, "save", Some(&id), Some("too large")),
+                deadline()
+            )
+            .unwrap_err()
+            .to_string(),
+            LIMIT
+        );
+        assert_eq!(checkpoint_bytes(&db, 7)?, before);
+        assert_eq!(
+            action(
+                &mut db,
+                action_request(7, 2, "status", None, None),
+                deadline()
+            )?["baseline"],
+            saved["baseline"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn format_neutral_headers_preserve_batch_receipt_authority() -> Result<()> {
+        let before = Checkpoint {
+            version: 1,
+            id: "a".repeat(56),
+            name: "Before".into(),
+            saved_utc_ms: 110,
+            observation: observation(&[]),
+        };
+        let mut after = observation(&[]);
+        after.scanned_utc_ms = 200;
+        after.volume = "0000000000000001".into();
+        after.root_file = "bb".repeat(16);
+        let request = BatchRequest {
+            run: "fixture-run".into(),
+            references: vec!["ref-A".into(), "ref-B".into()],
+        };
+        let output = |name: &str, observed: u64, volume: u64| crate::batch::shelf::SavedOutput {
+            name: name.into(),
+            directory: (volume, [0xbb; 16]),
+            file: (volume, [1; 16]),
+            created: 116_444_736_000_500_000,
+            modified: 116_444_736_001_000_000,
+            bytes: 8,
+            observed,
+        };
+        let effects = request.effects_from_outputs(
+            before.header(),
+            after.header(),
+            vec![output("new", 150, 1)],
+        )?;
+        assert_eq!(
+            effects.binding,
+            format!("{:x}", Sha256::digest(b"fixture-run\nref-A\nref-B"))
+        );
+        let file = Metadata {
+            id: Some("01".repeat(16)),
+            size: Some(8),
+            created: Some(50),
+            modified: Some(100),
+            attributes: 32,
+        };
+        assert!(effects.matches("new", &file));
+        assert!(!effects.matches("other", &file));
+        assert!(request
+            .effects_from_outputs(before.header(), after.header(), vec![output("new", 110, 1)])
+            .is_err());
+        assert!(request
+            .effects_from_outputs(before.header(), after.header(), vec![output("new", 200, 1)])
+            .is_err());
+        assert!(request
+            .effects_from_outputs(before.header(), after.header(), vec![output("new", 150, 2)])
+            .is_err());
+        assert!(request
+            .effects_from_outputs(
+                before.header(),
+                after.header(),
+                vec![output("new", 150, 1), output("new", 151, 1)]
+            )
+            .is_err());
         Ok(())
     }
 }
