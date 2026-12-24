@@ -283,3 +283,25 @@ fn final_ownership_loss_never_retains_an_earlier_known_ui_value() {
         assert!(!matches!(actual.1, Fact::Known { .. }));
     }
 }
+
+#[test]
+fn incomplete_capture_cannot_publish_facts_before_any_read_finishes() {
+    let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+    let t = stream.epoch + Duration::from_millis(2);
+    let future = t + Duration::from_millis(10);
+    for channel in 0..5 {
+        let mut f = frame(&stream, t, 1);
+        match channel {
+            0 => f.reads.ownership_at = future,
+            1 => f.reads.ui.as_mut().unwrap().interval.end = future,
+            2 => f.reads.disk.interval.end = future,
+            3 => f.reads.ui.as_mut().unwrap().interval.start = future,
+            _ => f.reads.disk.interval.start = future,
+        }
+        assert!(stream.accept(f, t).is_err(), "channel {channel}");
+        assert!(stream.last.is_none());
+    }
+    let complete = frame(&stream, future, 1);
+    stream.accept(complete, future).unwrap();
+    assert_eq!(stream.last.as_ref().unwrap().sequence, 1);
+}

@@ -105,6 +105,8 @@ struct Current<'a> {
     capture_unix_ms: Option<u64>,
     facts: Option<Facts>,
     latest_blockage: Option<Reason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    latest_disk_blockage: Option<Reason>,
 }
 
 struct Index {
@@ -139,6 +141,11 @@ impl Entry {
             .or_else(|| blockage(facts.owned_window))
             .or_else(|| blockage(facts.output_element))
             .or_else(|| blockage(facts.output_value))
+    }
+
+    fn latest_disk_blockage(&self) -> Option<Reason> {
+        let facts = self.stream.last.as_ref()?.facts;
+        blockage(facts.independent_disk).or_else(|| blockage(facts.owned_artifact))
     }
 
     fn update_timestamps(&mut self, facts: Facts, at: Instant) {
@@ -193,6 +200,7 @@ impl Entry {
             capture_unix_ms: frame.map(|frame| frame.capture_unix_ms),
             facts: self.effective(now),
             latest_blockage: self.latest_blockage(),
+            latest_disk_blockage: self.latest_disk_blockage(),
         }
     }
 }

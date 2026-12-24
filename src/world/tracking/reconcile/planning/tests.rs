@@ -418,3 +418,28 @@ fn expired_confirmation_does_not_hide_latest_raw_ambiguity() {
     assert!(plan.input.is_none());
     assert!(plan.route.is_none());
 }
+
+#[test]
+fn unbound_ambiguity_cannot_override_incompatible_evidence() {
+    let now = Instant::now();
+    for invalid_verifier in [false, true] {
+        let mut index = Index::new(Freshness::default(), now).unwrap();
+        let slot = open(&mut index, None, now);
+        let ambiguous = Facts {
+            output_value: Fact::Ambiguous {
+                reason: ObservationReason::MultipleElements,
+            },
+            ..facts(true)
+        };
+        let mut f = frame(&index, slot, 1, now, ambiguous);
+        if invalid_verifier {
+            f.reads.verifier.version += 1;
+        } else {
+            f.reads.disk.capture += 1;
+        }
+        index.ingest(f, now).unwrap();
+        let plan = inspect(&mut index, slot, now, Goal::DeriveCopy);
+        assert_eq!(plan.reason, Reason::IncompatibleEvidence);
+        assert!(plan.input.is_none() && plan.route.is_none());
+    }
+}

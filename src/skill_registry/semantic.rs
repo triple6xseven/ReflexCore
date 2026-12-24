@@ -1,6 +1,7 @@
 //! Discovery is descriptive only. No path, capability or command comes from the vocabulary.
 use super::{Operation, Skill, SKILLS};
 use serde::Serialize;
+use std::borrow::Cow;
 
 pub(crate) const MAX_FILES: usize = 16;
 pub(crate) const MAX_ENTRIES: usize = 128;
@@ -233,8 +234,27 @@ impl Vocabulary {
 
 // Preserve Unicode whitespace and whole-string lowercasing semantics;
 // avoid a vector of word slices and a second allocation on ASCII input.
-fn normalized_brief(brief: &str) -> Option<String> {
-    if brief.len() > 768 || brief.chars().any(|c| c.is_control()) {
+fn normalized_brief(brief: &str) -> Option<Cow<'_, str>> {
+    if brief.len() > 768 {
+        return None;
+    }
+    // A canonical ASCII brief already has the desired normalization.
+    // Reject controls (including DEL) and distinguish repeated/edge spaces.
+    if brief.is_ascii() {
+        let mut canonical = !brief.starts_with(' ') && !brief.ends_with(' ');
+        let mut previous_space = false;
+        for byte in brief.bytes() {
+            if byte.is_ascii_control() {
+                return None;
+            }
+            let space = byte == b' ';
+            canonical &= !byte.is_ascii_uppercase() && !(previous_space && space);
+            previous_space = space;
+        }
+        if canonical {
+            return Some(Cow::Borrowed(brief));
+        }
+    } else if brief.chars().any(|c| c.is_control()) {
         return None;
     }
     let mut text = String::with_capacity(brief.len());
@@ -246,9 +266,9 @@ fn normalized_brief(brief: &str) -> Option<String> {
     }
     if text.is_ascii() {
         text.make_ascii_lowercase();
-        Some(text)
+        Some(Cow::Owned(text))
     } else {
-        Some(text.to_lowercase())
+        Some(Cow::Owned(text.to_lowercase()))
     }
 }
 
@@ -301,7 +321,11 @@ mod tests {
             for b in pieces {
                 for c in pieces {
                     let text = format!("{a}{b}{c}");
-                    assert_eq!(normalized_brief(&text), reference(&text), "{text:?}");
+                    assert_eq!(
+                        normalized_brief(&text).as_deref(),
+                        reference(&text).as_deref(),
+                        "{text:?}"
+                    );
                 }
             }
         }
@@ -311,8 +335,31 @@ mod tests {
             "Я".repeat(384),
             "Я".repeat(385),
         ] {
-            assert_eq!(normalized_brief(&brief), reference(&brief));
+            assert_eq!(
+                normalized_brief(&brief).as_deref(),
+                reference(&brief).as_deref()
+            );
         }
+    }
+
+    #[test]
+    fn canonical_ascii_is_borrowed_and_other_inputs_keep_exact_semantics() {
+        for brief in ["", "show empty files", "preview this shelf webp as png."] {
+            assert!(
+                matches!(normalized_brief(brief), Some(Cow::Borrowed(value)) if value == brief)
+            );
+        }
+        for brief in [
+            " show empty files",
+            "show  empty files",
+            "SHOW EMPTY FILES",
+            "show empty files ",
+        ] {
+            assert!(
+                matches!(normalized_brief(brief), Some(Cow::Owned(value)) if value == "show empty files")
+            );
+        }
+        assert!(normalized_brief("show empty files\u{7f}").is_none());
     }
 
     #[test]

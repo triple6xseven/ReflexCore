@@ -81,50 +81,72 @@ fn field_groups(labels: &[Label], current: &[Anchor], previous: &[Anchor]) -> Ve
         old.right_of.map(|n| identity(&previous[n as usize - 1]))
             == a.right_of.map(|n| identity(&current[n as usize - 1]))
     };
-    let mut groups: Vec<FieldGroup> = Vec::new();
-    let mut names = Vec::<String>::new();
+    // Current OCR is capped at 48 labels. Keep candidate words/names inline;
+    // only materialize the small admitted list after ambiguity checks.
+    struct Candidate {
+        words: [u8; 3],
+        word_count: usize,
+        name: [u8; 40],
+        name_len: usize,
+        value: u8,
+        unit: FieldUnit,
+        eligible: bool,
+    }
+    impl Candidate {
+        fn words(&self) -> &[u8] {
+            &self.words[..self.word_count]
+        }
+        fn name(&self) -> &[u8] {
+            &self.name[..self.name_len]
+        }
+    }
+    let mut candidates = Vec::<Candidate>::new();
     for (i, anchor) in current.iter().enumerate() {
-        if !anchor.number_like || anchor.seen < 2 || !edge_repeated(*anchor) {
+        if !anchor.number_like {
             continue;
         }
-        let mut words = Vec::new();
+        let mut eligible = anchor.seen >= 2 && edge_repeated(*anchor);
+        let mut words = [0; 3];
+        let mut word_count = 0;
         let mut next = anchor.right_of;
         while let Some(ordinal) = next {
             let item = current[ordinal as usize - 1];
             if item.number_like {
                 break;
             }
-            if words.len() >= 3 || item.seen < 2 || !edge_repeated(item) {
-                words.clear();
+            if word_count == words.len() {
+                word_count = 0;
                 break;
             }
-            words.push(ordinal);
+            eligible &= item.seen >= 2 && edge_repeated(item);
+            words[word_count] = ordinal;
+            word_count += 1;
             next = item.right_of;
         }
-        if words.is_empty() {
+        if word_count == 0 {
             continue;
         }
-        words.reverse();
-        let name = words
-            .iter()
-            .map(|n| labels[*n as usize - 1].text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-        if !valid_field_label(&name) {
+        words[..word_count].reverse();
+        let mut name = [0; 40];
+        let mut name_len = 0;
+        let mut too_long = false;
+        for (j, ordinal) in words[..word_count].iter().enumerate() {
+            let text = labels[*ordinal as usize - 1].text.as_bytes();
+            let separator = usize::from(j != 0);
+            let end = name_len + separator + text.len();
+            if end > name.len() {
+                too_long = true;
+                break;
+            }
+            if separator != 0 {
+                name[name_len] = b' ';
+            }
+            name[name_len + separator..end].copy_from_slice(text);
+            name_len = end;
+        }
+        if too_long || !std::str::from_utf8(&name[..name_len]).is_ok_and(valid_field_label) {
             continue;
         }
-        // A tall word may be the nearest left neighbor on two lines. Even
-        // different phrases then share an anchor. Withhold the proposals,
-        // keeping ordinary text available to the observer.
-        if names.len() == MAX_FIELDS
-            || names.iter().any(|old| old.eq_ignore_ascii_case(&name))
-            || groups
-                .iter()
-                .any(|g| g.words.iter().any(|w| words.contains(w)))
-        {
-            return Vec::new();
-        }
-        names.push(name);
         let text = &labels[i].text;
         let unit = if text.ends_with('%') {
             FieldUnit::Percent
@@ -133,12 +155,47 @@ fn field_groups(labels: &[Label], current: &[Anchor], previous: &[Anchor]) -> Ve
         } else {
             FieldUnit::Number
         };
-        groups.push(FieldGroup {
+        candidates.push(Candidate {
             words,
+            word_count,
+            name,
+            name_len,
             value: (i + 1) as u8,
             unit,
+            eligible,
         });
     }
+    // A changed numeric value may lose its repeated anchor while the
+    // competing label relation remains present. It still vetoes a claim of
+    // unique identity, but is never admitted as a confirmed field itself.
+    let mut count = 0;
+    for (i, group) in candidates.iter().enumerate() {
+        if !group.eligible {
+            continue;
+        }
+        count += 1;
+        if count > MAX_FIELDS
+            || candidates.iter().enumerate().any(|(j, other)| {
+                i != j
+                    && (group.name().eq_ignore_ascii_case(other.name())
+                        || group
+                            .words()
+                            .iter()
+                            .any(|word| other.words().contains(word)))
+            })
+        {
+            return Vec::new();
+        }
+    }
+    let mut groups: Vec<_> = candidates
+        .into_iter()
+        .filter(|group| group.eligible)
+        .map(|group| FieldGroup {
+            words: group.words().to_vec(),
+            value: group.value,
+            unit: group.unit,
+        })
+        .collect();
     groups.sort_by_key(|g| {
         let value = &labels[g.value as usize - 1];
         (value.top, value.left)
@@ -561,6 +618,59 @@ mod tests {
         assert_eq!(delta.anchors[3].right_of, Some(1));
         assert!(delta.fields.is_empty());
         assert!(delta.anchors.iter().all(|a| a.seen == 2));
+
+        let mut changed = make();
+        changed[3].text = "7".into();
+        let delta = Layout::compare(
+            Some(&start(make(), false)),
+            observed(2),
+            DARK,
+            &changed,
+            false,
+            false,
+        )
+        .0;
+        assert_eq!(delta.anchors[3].seen, 1);
+        assert!(delta.fields.is_empty());
+    }
+
+    #[test]
+    fn a_changed_duplicate_value_does_not_make_the_label_unique() {
+        let make = || {
+            vec![
+                word(5, 3, "Done"),
+                word(37, 3, "71%"),
+                word(5, 45, "Done"),
+                word(37, 45, "23%"),
+            ]
+        };
+        let before = start(make(), false);
+        let mut next = make();
+        next[3].text = "24%".into();
+        let compare = |items: &[Label]| {
+            Layout::compare(Some(&before), observed(2), DARK, items, false, false).0
+        };
+        assert!(compare(&next).fields.is_empty());
+        next.swap(0, 3);
+        assert!(compare(&next).fields.is_empty());
+    }
+
+    #[test]
+    fn inline_candidate_names_keep_the_previous_grammar_and_byte_limit() {
+        let cases = [
+            ("a".repeat(40), true),
+            ("a".repeat(41), false),
+            ("A B C".into(), true),
+            ("A B C D".into(), false),
+            ("A  B".into(), false),
+            ("Å".into(), false),
+        ];
+        for (name, expected) in cases {
+            let make = || vec![word(5, 3, &name), word(37, 3, "71%")];
+            let before = start(make(), false);
+            let delta = Layout::compare(Some(&before), observed(2), DARK, &make(), false, false).0;
+            assert_eq!(delta.fields.len(), usize::from(expected), "{name:?}");
+        }
     }
 
     #[test]

@@ -368,3 +368,26 @@ In the semantic registry, whole-utterance matching keeps the prior bounded
 control-character/Unicode whitespace and lowercase rules, but normalizes
 directly into one string and lowercases ASCII in place. It does not expand
 the catalog, infer an operand, discard negation or admit execution.
+
+A capture is accepted only after the recorded UI/disk read intervals and
+final ownership check have finished, so an incomplete receipt cannot acquire
+valid evidence merely as time advances. Incompatible verifier/receipt binding
+takes precedence over ambiguity inferred from that untrusted receipt.
+Tracking preserves the latest raw independent-disk blockage in the optional
+`latest_disk_blockage` field even after its projected fact becomes stale;
+it does not alter UI lifecycle state or refresh the confirmation timestamp.
+A missing artifact remains a conclusive absence.
+
+Visual field grouping checks uniqueness against structural candidates in the
+current reading even when a changed value no longer has a repeated anchor.
+A competing label or shared word can veto a confirmed field; the competing
+unconfirmed value itself is not promoted, and ordinary labels remain available.
+Canonical lowercase ASCII semantic requests borrow their input without allocating;
+all other requests retain the same bounded normalization.
+
+The World State producer compatibility key now also binds the files providing
+fixture setup, local artifact identity/readback, task-integrity receipts and
+fixture admission. This is conservative file-level source binding, not a
+complete executable or platform attestation; separate WPF profile binding
+remains a distinct concern. Existing admission/experience implementation
+files are unchanged.

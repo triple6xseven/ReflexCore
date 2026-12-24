@@ -267,6 +267,12 @@ fn compatibility() -> &'static str {
             std::env::consts::ARCH.as_bytes(),
             include_bytes!("world.rs").as_slice(),
             include_bytes!("observer.rs").as_slice(),
+            // These modules supply owned-generation and independent disk
+            // evidence, not merely downstream consumers of the report.
+            include_bytes!("flow.rs").as_slice(),
+            include_bytes!("local_files.rs").as_slice(),
+            include_bytes!("task_integrity.rs").as_slice(),
+            include_bytes!("skill_registry/admission.rs").as_slice(),
             include_bytes!("uia_actions.rs").as_slice(),
             include_bytes!("uia_actions/session.rs").as_slice(),
             include_bytes!("skill_registry/saved_text.rs").as_slice(),
@@ -310,6 +316,12 @@ impl Stream {
             || frame.sequence != next
             || frame.capture_start < self.epoch
             || frame.capture_start > now
+            || frame.reads.ownership_at > now
+            || frame.reads.ui.is_some_and(|read| {
+                read.interval.start > now || read.interval.end > now
+            })
+            || frame.reads.disk.interval.start > now
+            || frame.reads.disk.interval.end > now
             || self.last.as_ref().is_some_and(|prior| {
                 frame.capture_start <= prior.capture_start || frame.capture <= prior.capture
             })

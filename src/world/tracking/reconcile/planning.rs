@@ -160,6 +160,12 @@ fn refusal(evidence: &Evidence<'_>, decision: Decision) -> (Outcome, Reason) {
     if decision.outcome == VerdictOutcome::Disagreement {
         return (Outcome::PlanningBlocked, Reason::ReconciliationConflict);
     }
+    if matches!(
+        decision.reason,
+        Explanation::IncompatibleVerifier | Explanation::EvidenceBindingMismatch
+    ) {
+        return (Outcome::PlanningBlocked, Reason::IncompatibleEvidence);
+    }
     if matches!(evidence.projected.owned_window, Fact::Ambiguous { .. })
         || matches!(evidence.projected.output_value, Fact::Ambiguous { .. })
         // Expiry of the previous conclusive observation must not erase a
@@ -169,15 +175,10 @@ fn refusal(evidence: &Evidence<'_>, decision: Decision) -> (Outcome, Reason) {
     {
         return (Outcome::PlanningBlocked, Reason::AmbiguousEvidence);
     }
-    match decision.reason {
-        Explanation::IncompatibleVerifier | Explanation::EvidenceBindingMismatch => {
-            (Outcome::PlanningBlocked, Reason::IncompatibleEvidence)
-        }
-        _ => (
-            Outcome::FreshObservationRequired,
-            Reason::InsufficientEvidence,
-        ),
-    }
+    (
+        Outcome::FreshObservationRequired,
+        Reason::InsufficientEvidence,
+    )
 }
 
 fn copy_route(
