@@ -17,12 +17,12 @@ $runtimePath=[IO.Path]::GetFullPath($RuntimeRoot).TrimEnd([char[]]@('\','/'))
 $separateRuntime=![string]::Equals($launcherPath,$runtimePath,[StringComparison]::Ordinal)
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-# Pin the exact three regular compilation inputs through Add-Type. FileShare.Read
+# Pin the ordered set of regular compilation inputs through Add-Type. FileShare.Read
 # denies writes and deletes to the open Windows files, including concurrent edits.
 # The second path-based snapshot rejects a changed/unavailable source path before
 # serving requests. This is source provenance, not installed Studio or Codex cache evidence.
 function Open-ReflexMcpSources([string]$Directory) {
-    $names=@('ReflexCore-Queue.cs','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs')
+    $names=@('ReflexCore-Queue.cs','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-OracleObservationProtocol.cs')
     $paths=@()
     $streams=@()
     $hashes=[ordered]@{}

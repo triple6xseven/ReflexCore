@@ -30,7 +30,7 @@ public static class McpReconnectRecoveryFixture
         string settings=Path.Combine(p,"data","settings");
         foreach(string path in new[]{settings,Path.Combine(p,"folder"),Path.Combine(p,"tasks"),Path.Combine(p,"tools"),Path.Combine(p,"codex-home")})
             Directory.CreateDirectory(path);
-        foreach(string f in new[]{"ReflexCore-Mcp.ps1","ReflexCore-Mcp.cs","ReflexCore-McpLab.cs","ReflexCore-Queue.cs"})
+        foreach(string f in new[]{"ReflexCore-Mcp.ps1","ReflexCore-Mcp.cs","ReflexCore-McpLab.cs","ReflexCore-OracleObservationProtocol.cs","ReflexCore-Queue.cs"})
             File.Copy(Path.Combine(source,f),Path.Combine(p,"tools",f));
         File.WriteAllText(Path.Combine(settings,"mcp.enabled"),"on");
         File.WriteAllText(Path.Combine(settings,"mcp-scope.txt"),p);
@@ -61,7 +61,7 @@ public static class McpReconnectRecoveryFixture
                 var names=((object[])Call("tools/list",Row())["tools"]).Select(x=>(string)Dict(x)["name"]).ToArray();
                 foreach(string n in new[]{"get_connection_evidence","submit_handoff_check","get_submission_status","get_task_result","cancel_task"})
                     Check(names.Contains(n),"Missing discovered tool "+n);
-                foreach(string developerTool in new[]{"press_control","get_shared_controls","press_shared_button"})
+                foreach(string developerTool in new[]{"press_control","get_shared_controls","press_shared_button","get_window_observation"})
                     Check(!names.Contains(developerTool),"Unexpected developer capability in standard fixture: "+developerTool);
                 var packet=Dict(Typed("get_connection_evidence",Row())["packet"]);
                 Guid instance;
@@ -123,7 +123,12 @@ public static class McpReconnectRecoveryFixture
     static void Run(string scratch,string source)
     {
         if(!File.Exists(Path.Combine(scratch,"fixture.owned")))throw new IOException("Use a fresh owned fixture");
-        string p=Setup(scratch,"pinned installation",source),other=Setup(scratch,"different installation",source);
+        string p=Setup(scratch,"local A",source),other=Setup(scratch,"local B",source);
+        // File.Exists on the .NET Framework verifier can silently return false
+        // above MAX_PATH even if PowerShell successfully created the marker.
+        // Budget for the terminal job and its same-directory GUID staging file.
+        if (Path.Combine(JobDir(p), new string('0', 50) + ".job." + Guid.Empty.ToString("N") + ".tmp").Length >= 260)
+            throw new PathTooLongException("Choose a shorter isolated TEMP for the reconnect fixture.");
         string key=Guid.NewGuid().ToString("N"),initial,expected;
         string claim=Path.Combine(Ledger(p),key+".claim");
         byte[] retained;DateTime written;

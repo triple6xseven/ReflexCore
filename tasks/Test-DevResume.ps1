@@ -9,11 +9,12 @@ function RunObserver([string[]]$Arguments){(& ./tools/Invoke-DevObserver.ps1 -Ob
 function Fire($event,$tool,$inputData){
     @{cwd=$root;session_id='original';hook_event_name=$event;tool_name=$tool;tool_input=$inputData}|ConvertTo-Json -Compress | powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Record-DevHook.ps1 -Worktree $root
 }
-function Resume([hashtable]$options=@{}) {
+function Resume([hashtable]$options=@{},[string]$tool='get_development_context') {
     $OutputEncoding=New-Object Text.UTF8Encoding($false)
-    $arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}
+    $arguments=@{}
+    if($tool -ceq 'get_development_context'){$arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}}
     foreach($key in $options.Keys){$arguments[$key]=$options[$key]}
-    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress))
+    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name=$tool;arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress))
     # Exercise the stdio child with an isolated module search path like a desktop host.
     $savedModulePath=$env:PSModulePath
     try {
@@ -26,7 +27,7 @@ function Resume([hashtable]$options=@{}) {
 try {
     git init -q
     foreach($dir in 'src','tools','data/settings','.git/reflex-observer'){[void][IO.Directory]::CreateDirectory((Join-Path $root $dir))}
-    foreach($name in 'Record-DevHook.ps1','ReflexCore-DevGuard.ps1','ReflexCore-DevCi.ps1','Invoke-DevObserver.ps1','ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
+    foreach($name in 'Record-DevHook.ps1','ReflexCore-DevGuard.ps1','ReflexCore-DevCi.ps1','Invoke-DevObserver.ps1','ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs','ReflexCore-OracleObservationProtocol.cs'){
         Copy-Item -LiteralPath (Join-Path $repo "tools/$name") -Destination tools
     }
     Set-Content src/main.rs 'fn main() {}'
@@ -325,6 +326,14 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
             $refused=Resume $incomplete
             if(!$refused.isError -or $refused.structuredContent){throw "MCP accepted evidence without $missingKey"}
         }
+        # The new Oracle observation route must reject literal memory arguments
+        # at the common boundary, before any Studio pipe or ticket lookup.
+        $crossed=Resume @{ticket=('a'*32);memory_evidence_id='fixture-witness-01'} 'get_window_observation'
+        if(!$crossed.isError -or $crossed.structuredContent -or
+            $crossed.content[0].text -cne 'Exact memory evidence is only available in development context.'){
+            throw 'Oracle observation accepted or misrouted memory evidence'
+        }
+        'PASS: literal evidence arguments rejected before Oracle observation routing.'
         # Dirty source is not the committed witness. A hash pin never upgrades its status.
         $record.records[0].rationale='Uncommitted replacement text'
         [IO.File]::WriteAllText($part,($record|ConvertTo-Json -Depth 8))

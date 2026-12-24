@@ -69,7 +69,7 @@ function Prove-Discovery([string]$RuntimeRoot,[bool]$Compatible,[string]$Project
         Require (($catalog.name -ccontains 'submit_composition') -eq $Compatible) 'MCP discovery disagrees with runtime compatibility'
         # These remain developer-only in the current main. Discovery here
         # only checks their absence; it does not fetch or invoke controls.
-        foreach($name in 'get_control_state','press_control','get_shared_controls','press_shared_button'){
+        foreach($name in 'get_control_state','press_control','get_shared_controls','press_shared_button','get_window_observation'){
             Require ($catalog.name -cnotcontains $name) "Developer-only tool advertised by regular launcher: $name"
         }
         $lookup=$catalog|Where-Object name -ceq 'get_submission_status'
@@ -156,7 +156,7 @@ static class RegistryFixture {
             [void][IO.Directory]::CreateDirectory((Join-Path $base $dir))
         }
         [IO.File]::WriteAllText((Join-Path $base 'fixture.owned'),$tag)
-        foreach($f in 'ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
+        foreach($f in 'ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs','ReflexCore-OracleObservationProtocol.cs'){
             [IO.File]::Copy((Join-Path $tools $f),(Join-Path $base ('tools\'+$f)))
         }
         [IO.File]::Copy($stub,(Join-Path $base 'target\release\reflexcore.exe'))

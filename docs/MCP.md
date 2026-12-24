@@ -2,7 +2,7 @@
 
 ## Control one window
 
-On current source, use the [0.6.1 plugin](../plugins/reflexcore/skills/shared-window/SKILL.md) with the matching Studio and the `-DeveloperTools` MCP launcher. Start a fresh connection after updating both. The published 0.4.2 ZIP and existing sessions can lack the new tools.
+On current source, use the [0.7.0 plugin](../plugins/reflexcore/skills/shared-window/SKILL.md) with the matching Studio and the `-DeveloperTools` MCP launcher. Start a fresh connection after updating both. The published 0.4.2 ZIP and existing sessions can lack the new tools.
 
 1. Enable **MCP**. Logging and activity sharing are optional. Choose one mode below.
 2. **Project Oracle** · Select an application's visible main window, click **Share buttons…**, review up to eight named controls and click **Share for 15 min**. Only share buttons that are safe to press repeatedly. The connected client can read those labels. Keep either Studio or the chosen window active. Duplicate captions, hidden controls, unavailable UI Automation providers and custom canvas buttons can be absent.
@@ -21,6 +21,16 @@ The two tools use a dedicated current-user pipe to the running Studio process. T
 Each ticket accepts one button. A repeat can read its receipt while it is the most recent request. A different button conflicts. Use `next` only for a new command. A missing receipt leaves the outcome unknown. Check the target before deciding whether a new action is appropriate. A desktop `invoked` result distinguishes a changed button from an unknown effect. Verify the actual task separately. Unconfirmed battles carry no final score.
 
 The [stdio fixture](../tasks/Test-PracticeBridge.ps1) measures UTF-8 bytes of compact packets. Tool schemas, MCP wrappers, images, model usage and account limits are separate costs. [Test-ControlButtons](../tasks/Test-ControlButtons.ps1) is an interactive Windows PowerShell `-MTA` check with a disposable window.
+
+## Check a displayed Oracle frame
+
+The development plugin can confirm that a selected preview has a fresh frame. It returns dimensions, frame identifiers and age. It cannot see the contents or verify a button's effect.
+
+1. In Codex, request `get_connection_evidence {}` on the intended ReflexCore developer connection. Confirm `developer_tools=true` and `mcp_source_state=matching_loaded_source`. Copy the 32-character `connection_instance`.
+2. In **Project Oracle**, select a window and choose **Start observation**. Once the preview is live, choose **Share frame info…**, paste that connection ID and select **Allow once**. Leaving this page, losing the preview, Esc or turning off MCP ends the offer.
+3. Copy the selected ticket to the same Codex connection. Request `get_window_observation {"ticket":"<ticket>"}` once within 30 seconds. Only the operator can grant another read. A new connection has a different identity.
+
+`fresh_displayed` means the frame passed the checks within a conservative 650 ms budget at the local read. `unavailable` gives no information about the screen. Do not retry an uncertain read or use it to authorize input. No pixels, OCR, paths, window name, connection ID or ticket are returned in this packet. See [permission lifecycle](ORACLE-OBSERVATION-GRANT.md) and [OW1 framing](ORACLE-OBSERVATION-PROTOCOL.md).
 
 ## Studio connection test (development source)
 
@@ -139,7 +149,7 @@ The client has no permission to set a window handle, supply an endpoint, run a s
 
 ## Local Codex plugin
 
-The source checkout includes the ReflexCore plugin catalog with release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control, studio-activity, studio-composition and shared-window. Use studio-control for the inert connection test introduced in source 0.5.0. Version 0.5.1 added studio-composition for approved background fixtures. Version 0.5.2 added the read-only `get_connection_evidence` preflight. It creates no grants or registrations. Only shared-window in 0.6.0 handles the buttons you explicitly grant in Studio. Source 0.6.1 retains that existing supervised feature and adds exact typed handoff/composition lifecycle evidence, corrected pending Stop presentation and the read-only `get_submission_status` lookup. The typed queue changes add no control permission or grant and do not replay, approve or execute a submission. These additions and the revised release-check guidance leave the published 0.4.2 ZIP, its installed cache or an already open client session unchanged. The Windows app package does not install this Codex plugin. The plugin contributes skills and uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings. Qualify the new source combination before updating a working 0.4.2 installation.
+The source checkout includes the ReflexCore plugin catalog with release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control, studio-activity, studio-composition, shared-window and [reflex-desktop](REFLEX-DESKTOP.md). Use studio-control for the inert connection test introduced in source 0.5.0. Version 0.5.1 added studio-composition for approved background fixtures. Version 0.5.2 added the read-only `get_connection_evidence` preflight. It creates no grants or registrations. Only shared-window in 0.6.0 handles the buttons you explicitly grant in Studio. Source 0.6.1 retains that existing supervised feature and adds exact typed handoff/composition lifecycle evidence, corrected pending Stop presentation and the read-only `get_submission_status` lookup. The typed queue changes add no control permission or grant and do not replay, approve or execute a submission. These additions and the revised release-check guidance leave the published 0.4.2 ZIP, its installed cache or an already open client session unchanged. The Windows app package does not install this Codex plugin. The plugin contributes skills and uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings. Qualify the new source combination before updating a working 0.4.2 installation.
 
 ~~~powershell
 codex plugin marketplace add (Get-Location).Path
@@ -161,7 +171,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tasks\Test-Handoff.ps1
 
 The fixture covers stdio initialization, tool discovery, the off switch, scope rejection, saved presets and bounded read-only readiness, approval, edited-checklist rejection, independent report readback, typed receipts, cancellation before execution and rejection of foreign lab summaries. Its inert panel checks the 101st task, contended access, conflicting names, a pending-to-running move and cancellation against the retained on-disk receipt without pumping the tray.
 
-If the MCP launcher lives outside the runtime folder, add `-CompareMcpReaders $launcherRoot` to the test command. Set `$launcherRoot` to the full local directory containing the launcher’s `tools` folder. This option compares the MCP entry script and all three C# sources it compiles against the checkout under test. A mismatch stops the test before any fixture runs. The test only reads the specified folder.
+If the MCP launcher lives outside the runtime folder, add `-CompareMcpReaders $launcherRoot` to the test command. Set `$launcherRoot` to the full local directory containing the launcher’s `tools` folder. This option compares the MCP entry script and all four C# sources it compiles against the checkout under test. A mismatch stops the test before any fixture runs. The test only reads the specified folder.
 
 After a launcher update, connect a new MCP process and verify the project list and exact task lookup. A running process may have loaded the previous reader. File equality does not prove which version is in memory. The comparison does not cover developer permissions, project mappings or account state.
 

@@ -77,6 +77,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetAutomationId(timeline, "Observation timeline");
             windows.SelectionChanged += (_, _) =>
             {
+                CloseFrameSharing();
                 CloseTrialReview();
                 events.Clear();
                 timeline.Text = "";
@@ -86,7 +87,7 @@ public sealed partial class StudioWindow
             pick.Children.Add(windows);
             Space(header, pick, 9);
             var controls = new WrapPanel();
-            start = studio.LivingButton("Start observation", Start, true);
+            start = studio.LivingButton("Start observation", () => Start(manual: true), true);
             stop = studio.LivingButton("Stop observation", Stop);
             stop.Margin = new Thickness(8, 0, 12, 0);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
@@ -123,6 +124,7 @@ public sealed partial class StudioWindow
             surface.Children.Add(overlay);
             surface.Children.Add(prompt);
             surface.Children.Add(trialReview);
+            AddFrameCard(surface);
             var viewport = studio.LivingCard(WithInspector(surface));
             viewport.Margin = new Thickness(0, 9, 0, 9);
             panel.Children.Add(viewport);
@@ -183,7 +185,14 @@ public sealed partial class StudioWindow
         {
             windows.IsEnabled = refresh.IsEnabled = session == null && !sharing && provider == null;
             start.IsEnabled = windows.IsEnabled && windows.SelectedItem is VisionWindowSource;
-            share.IsEnabled = sharing || start.IsEnabled;
+            share.IsEnabled = sharing || start.IsEnabled || ManualFrame;
+            if (!sharing)
+            {
+                share.Content = manualPreview ? "Share frame info…" : "Share buttons…";
+                share.ToolTip = manualPreview ? "Share only frame size, number and age once with a Codex connection."
+                    : "Choose individual Windows buttons for one local Codex client. Observation stays separate.";
+                AutomationProperties.SetHelpText(share, (string)share.ToolTip);
+            }
             stop.IsEnabled = session != null;
             trialButton.IsEnabled = start.IsEnabled;
         }
@@ -195,7 +204,7 @@ public sealed partial class StudioWindow
             timeline.Text = string.Join("    ·    ", events);
         }
 
-        void Start()
+        void Start(bool manual = false)
         {
             if (studio.active != OraclePage || sharing || provider != null || session != null || windows.SelectedItem is not VisionWindowSource source) return;
             if (!ObservationWindows.Measure(source.Window, source.Pid, out _))
@@ -220,6 +229,7 @@ public sealed partial class StudioWindow
             {
                 preview = new VisionPreview(studio.projectRoot, source, Fps, WidthLimit, FreshMs,
                     studio.Dispatcher, Present, ReadText, studio.CaptureLight);
+                manualPreview = manual;
                 FitForecast();
                 UpdateButtons();
             }
@@ -233,6 +243,7 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
+            CloseFrameSharing();
             if (sharing) studio.EndControl();
             provider?.Cancel();
             if (session != null) Finish("Observation stopped.", OperationalEvent.VisionStopped);
@@ -241,6 +252,8 @@ public sealed partial class StudioWindow
 
         void Finish(string reason, OperationalEvent result)
         {
+            CloseFrameSharing();
+            manualPreview = false;
             // Stopped already appears in the status. Keep all three readings
             // available for review without holding an image or a live offer.
             bool keepDecisions = result == OperationalEvent.VisionStopped && notedResponse != 0;
@@ -266,6 +279,8 @@ public sealed partial class StudioWindow
 
         void Clear(string message, bool allowIdle = false)
         {
+            CloseFrameSharing();
+            if (manualPreview) share.IsEnabled = false;
             trial?.Reset();
             StopReading(false);
             picture.Source = null;
@@ -364,7 +379,9 @@ public sealed partial class StudioWindow
             if (first) studio.logs.Record(OperationalEvent.VisionFirstFrame, id, clock.ElapsedMilliseconds);
             if (previous?.Generation != displayed.Generation)
             {
+                CloseFrameSharing();
                 picture.Source = preview.Image;
+                if (manualPreview) share.IsEnabled = ManualFrame;
                 prompt.Visibility = Visibility.Collapsed;
                 Note($"Live G{displayed.Generation}");
             }

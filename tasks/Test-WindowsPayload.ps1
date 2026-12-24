@@ -45,7 +45,7 @@ try {
     $skills=@(& git -C $root ls-files -- ':(glob)plugins/reflexcore/skills/*/SKILL.md')
     if($LASTEXITCODE -or !$skills.Count){throw 'Missing source plugin skills.'}
     $manifest='plugins/reflexcore/.codex-plugin/plugin.json'
-    $bridgeFiles=@($manifest,'tools/ReflexCore-Mcp.ps1','tools/ReflexCore-Queue.cs','tools/ReflexCore-Mcp.cs','tools/ReflexCore-McpLab.cs')+$skills
+    $bridgeFiles=@($manifest,'tools/ReflexCore-Mcp.ps1','tools/ReflexCore-Queue.cs','tools/ReflexCore-Mcp.cs','tools/ReflexCore-McpLab.cs','tools/ReflexCore-OracleObservationProtocol.cs')+$skills
     $shared=@('README.md','CHANGELOG.md','LICENSE','SECURITY.md','Cargo.toml','Cargo.lock',
         'docs/Help.md',("docs/Caf$([char]0xE9) note.md"),'ui/Fonts/catalog.json','ui/Fonts/Licenses/example.txt',
         'browser/chrome/popup.js','browser/chrome/next-module.js','plugins/reflexcore/plugin.json',
