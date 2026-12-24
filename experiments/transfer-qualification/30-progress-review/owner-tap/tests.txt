@@ -1,0 +1,18 @@
+
+running 14 tests
+test tap_controls::deleting_an_unreadable_event_fabricates_a_qualified_plateau_without_coverage_check ... ok
+test tap_controls::omitted_first_or_last_is_detected_by_independently_owned_endpoints ... ok
+test tap_controls::holding_the_length_by_replaying_a_good_event_is_not_coverage ... ok
+test tap_controls::complete_panel_and_skipped_capture_identifiers ... ok
+test tap_controls::stop_replacement_cutoff_overflow_and_uncorrelated_goal_cannot_join ... ok
+test tests::continuous_plateau_reaches_only_the_frozen_reference ... ok
+test tests::foreign_run_session_generation_or_goal_fails_closed ... ok
+test tests::interrupted_nonmonotone_complete_and_invalid_readings_are_not_features ... ok
+test tests::observed_gain_anchors_known_fraction_and_exact_zero ... ok
+test tests::real_gap_limit_does_not_require_consecutive_capture_numbers ... ok
+test tests::exact_controller_probe_has_equal_transcripts_but_different_sample_eligibility ... ok
+test tests::replay_reorder_future_and_observation_age_are_independent_gates ... ok
+test tests::short_flat_prefix_cannot_guess_the_timer_origin ... ok
+test tests::unknown_and_sparse_histories_cannot_be_substituted_for_a_plateau ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

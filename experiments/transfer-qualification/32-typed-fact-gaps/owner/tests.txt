@@ -1,0 +1,9 @@
+
+running 4 tests
+test review::addressed_result_does_not_encode_search_scope ... ok
+test review::first_reason_is_not_the_full_gap_set ... same diagnostic=UiUnavailable; independently missing fact sets={ui} and {ui,disk}
+ok
+test review::independent_read_cannot_be_spliced_into_old_capture ... ok
+test review::stale_confirmed_absence_and_failed_read_remain_distinct ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

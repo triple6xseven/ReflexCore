@@ -1,0 +1,31 @@
+compat-RGB-0-none (27, 19) ordinary exact RGB parity oracle_max 2 oracle_mean 0.426
+compat-RGB-0-unoriented (27, 19) ordinary exact RGB parity oracle_max 2 oracle_mean 0.426
+compat-RGB-0-orientation1 (27, 19) ordinary exact RGB parity oracle_max 2 oracle_mean 0.426
+compat-RGB-0-orientation6 (19, 27) exact transpose of prior raw RGB oracle_max 2 oracle_mean 0.426
+compat-RGB-0-orientation8 (19, 27) exact transpose of prior raw RGB oracle_max 2 oracle_mean 0.426
+compat-RGB-1-none (27, 19) ordinary exact RGB parity oracle_max 2 oracle_mean 0.426
+compat-RGB-1-unoriented (27, 19) ordinary exact RGB parity oracle_max 2 oracle_mean 0.426
+compat-RGB-1-orientation1 (27, 19) ordinary exact RGB parity oracle_max 2 oracle_mean 0.426
+compat-RGB-1-orientation6 (19, 27) exact transpose of prior raw RGB oracle_max 2 oracle_mean 0.426
+compat-RGB-1-orientation8 (19, 27) exact transpose of prior raw RGB oracle_max 2 oracle_mean 0.426
+compat-L-0-none (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.016
+compat-L-0-unoriented (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.016
+compat-L-0-orientation1 (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.016
+compat-L-0-orientation6 (19, 27) exact transpose of prior raw RGB oracle_max 1 oracle_mean 0.016
+compat-L-0-orientation8 (19, 27) exact transpose of prior raw RGB oracle_max 1 oracle_mean 0.016
+compat-L-1-none (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.016
+compat-L-1-unoriented (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.016
+compat-L-1-orientation1 (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.016
+compat-L-1-orientation6 (19, 27) exact transpose of prior raw RGB oracle_max 1 oracle_mean 0.016
+compat-L-1-orientation8 (19, 27) exact transpose of prior raw RGB oracle_max 1 oracle_mean 0.016
+compat-CMYK-0-none (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.031
+compat-CMYK-0-unoriented (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.031
+compat-CMYK-0-orientation1 (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.031
+compat-CMYK-0-orientation6 (19, 27) exact transpose of prior raw RGB oracle_max 1 oracle_mean 0.031
+compat-CMYK-0-orientation8 (19, 27) exact transpose of prior raw RGB oracle_max 1 oracle_mean 0.031
+compat-CMYK-1-none (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.031
+compat-CMYK-1-unoriented (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.031
+compat-CMYK-1-orientation1 (27, 19) ordinary exact RGB parity oracle_max 1 oracle_mean 0.031
+compat-CMYK-1-orientation6 (19, 27) exact transpose of prior raw RGB oracle_max 1 oracle_mean 0.031
+compat-CMYK-1-orientation8 (19, 27) exact transpose of prior raw RGB oracle_max 1 oracle_mean 0.031
+All 30 compatibility fixtures passed.

@@ -1,0 +1,5 @@
+calls,kind,old_elapsed_ns,new_elapsed_ns,old_allocations,new_allocations,old_cumulative_bytes,new_cumulative_bytes
+1,cold,227118,281008,119,120,338656,338720
+1,warm,168421,40,119,1,338656,64
+8,warm,1402705,150,952,8,2709248,512
+64,warm,11088009,1152,7616,64,21673984,4096

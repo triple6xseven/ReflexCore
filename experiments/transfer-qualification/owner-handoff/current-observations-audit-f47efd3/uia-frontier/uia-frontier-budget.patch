@@ -1,0 +1,26 @@
+--- a/src/uia_explorer.rs
++++ b/src/uia_explorer.rs
+@@ -369,6 +369,14 @@
+             continue;
+         }
+ 
++        // A node-budget stop during child enumeration means every remaining
++        // slot is already reserved by the frontier, not that it was emitted.
++        // Drain those frames without requesting more children. The wall-clock
++        // check at the top still applies to every pending description.
++        if stop_reason == Some("node_budget") {
++            continue;
++        }
++
+         let mut children: Vec<(IUIAutomationElement, usize)> = Vec::new();
+         if let Ok(mut child) = unsafe { walker.GetFirstChildElement(&frame.element) } {
+             loop {
+@@ -397,7 +405,7 @@
+                 path: format!("{}/{}", frame.path, ordinal),
+             });
+         }
+-        if stop_reason == Some("time_budget") || stop_reason == Some("node_budget") {
++        if stop_reason == Some("time_budget") {
+             break;
+         }
+     }

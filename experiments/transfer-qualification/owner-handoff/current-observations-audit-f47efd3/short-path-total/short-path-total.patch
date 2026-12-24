@@ -1,0 +1,52 @@
+--- a/src/file_intelligence.rs
++++ b/src/file_intelligence.rs
+@@ -465,6 +465,21 @@
+ 
+ #[cfg(test)]
+ #[test]
++fn short_path_pages_need_a_proof_of_exhaustion() {
++    for (path, offset, limit, rows, expected) in [
++        (Some("docs"), 0, 3, 0, Some(0)),
++        (Some("docs"), 7, 3, 2, Some(9)),
++        (Some("docs"), 7, 3, 0, None),
++        (Some("docs"), 0, 3, 3, None),
++        (None, 0, 3, 2, None),
++        (Some(""), 0, 3, 2, None),
++    ] {
++        assert_eq!(exhausted_path_total(path, offset, limit, rows), expected);
++    }
++}
++
++#[cfg(test)]
++#[test]
+ fn preview_count_plan_uses_only_proven_candidate_domains() -> Result<()> {
+     let db = Connection::open_in_memory()?;
+     db.execute_batch(
+@@ -496,6 +511,16 @@
+     Ok(())
+ }
+ 
++// Only infer totals when the page and COUNT have the same proven row domain:
++// path search either joins directory directly or admits parents from this scope.
++// A late empty page proves only total <= offset; a full page is not exhaustion.
++fn exhausted_path_total(path: Option<&str>, offset: u32, limit: u32, returned: usize) -> Option<i64> {
++    (path.is_some_and(|p| !p.is_empty())
++        && returned < limit as usize
++        && (offset == 0 || returned != 0))
++        .then(|| i64::from(offset) + returned as i64)
++}
++
+ fn search_page(
+     db: &mut Connection,
+     query: Search,
+@@ -652,7 +677,9 @@
+         }))?;
+     }
+     let count_start = Instant::now();
+-    let total = legacy_total.map_or_else(count, Ok)?;
++    let total = legacy_total
++        .or_else(|| exhausted_path_total(query.path.as_deref(), offset, size, data.len()))
++        .map_or_else(count, Ok)?;
+     let count_elapsed = count_start.elapsed().as_secs_f64() * 1000.0;
+     let mut response = json!({
+         "scope": scope.id, "generation": scope.generation, "rows":data, "total":total,

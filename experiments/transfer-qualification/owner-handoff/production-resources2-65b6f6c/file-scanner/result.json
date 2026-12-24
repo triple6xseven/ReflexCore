@@ -1,0 +1,127 @@
+{
+  "fallback_parity": 1,
+  "hex_byte_controls": 256,
+  "name_guard_fold_parity": 1113492,
+  "native_observation_parity": 4243,
+  "native_replay": {
+    "after": {
+      "allocated_bytes": {
+        "p50": 87687500.0,
+        "p95": 87687500.0
+      },
+      "allocations": {
+        "p50": 4505854.0,
+        "p95": 4505854.0
+      },
+      "heap_peak_delta_bytes": {
+        "p50": 87.0,
+        "p95": 87.0
+      },
+      "host_probes_per_run": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "thread_cpu_ms": {
+        "p50": 385.613646,
+        "p95": 429.998404
+      },
+      "wall_ms": {
+        "p50": 385.700702,
+        "p95": 447.300024
+      }
+    },
+    "before": {
+      "allocated_bytes": {
+        "p50": 177562736.0,
+        "p95": 177562736.0
+      },
+      "allocations": {
+        "p50": 8900394.0,
+        "p95": 8900394.0
+      },
+      "heap_peak_delta_bytes": {
+        "p50": 104.0,
+        "p95": 104.0
+      },
+      "host_probes_per_run": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "thread_cpu_ms": {
+        "p50": 750.308761,
+        "p95": 939.546472
+      },
+      "wall_ms": {
+        "p50": 750.58607,
+        "p95": 940.481244
+      }
+    },
+    "rounds": 15
+  },
+  "physical_scan": {
+    "after": {
+      "allocated_bytes": {
+        "p50": 1273801.0,
+        "p95": 1273801.0
+      },
+      "allocations": {
+        "p50": 30939.0,
+        "p95": 30939.0
+      },
+      "heap_peak_delta_bytes": {
+        "p50": 898.0,
+        "p95": 898.0
+      },
+      "host_probes_per_run": [
+        9,
+        4127,
+        9,
+        8
+      ],
+      "thread_cpu_ms": {
+        "p50": 7.745052,
+        "p95": 8.8768
+      },
+      "wall_ms": {
+        "p50": 7.744487,
+        "p95": 8.899636000000001
+      }
+    },
+    "before": {
+      "allocated_bytes": {
+        "p50": 1643049.0,
+        "p95": 1643049.0
+      },
+      "allocations": {
+        "p50": 49028.0,
+        "p95": 49028.0
+      },
+      "heap_peak_delta_bytes": {
+        "p50": 898.0,
+        "p95": 898.0
+      },
+      "host_probes_per_run": [
+        9,
+        4127,
+        9,
+        8
+      ],
+      "thread_cpu_ms": {
+        "p50": 8.978252,
+        "p95": 9.981959
+      },
+      "wall_ms": {
+        "p50": 9.030759,
+        "p95": 9.980770999999999
+      }
+    },
+    "rounds": 15
+  },
+  "physical_scan_file_entries": 4098,
+  "real_replacement_cases": 2,
+  "stop_cases": 4
+}

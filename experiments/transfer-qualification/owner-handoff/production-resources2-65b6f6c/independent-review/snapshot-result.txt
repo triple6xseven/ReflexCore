@@ -1,0 +1,1 @@
+4096 exact generated packet/digest comparisons, no mutation, 4 nonobject refusals.

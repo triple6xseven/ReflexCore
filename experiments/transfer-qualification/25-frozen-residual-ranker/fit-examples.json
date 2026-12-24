@@ -1,0 +1,139 @@
+{
+  "illustrations": {
+    "highest_first": {
+      "best_alternative": {
+        "completed_goals": [
+          6
+        ],
+        "order": [
+          6,
+          5,
+          7
+        ],
+        "probes": 8,
+        "utility": -0.0782967032967033,
+        "writes": 2
+      },
+      "best_heavy": {
+        "completed_goals": [
+          7
+        ],
+        "order": [
+          7,
+          5,
+          6
+        ],
+        "probes": 8,
+        "utility": -0.019917582417582402,
+        "writes": 3
+      },
+      "cap": 4,
+      "current": [
+        false,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "graph": [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [
+          0,
+          1
+        ],
+        [
+          2,
+          4
+        ],
+        [
+          1,
+          2,
+          3
+        ]
+      ],
+      "highest": 7,
+      "id": 60035,
+      "weights": [
+        26,
+        27,
+        38
+      ]
+    },
+    "pair_first": {
+      "best_alternative": {
+        "completed_goals": [
+          5,
+          6
+        ],
+        "order": [
+          5,
+          6,
+          7
+        ],
+        "probes": 8,
+        "utility": 0.10869565217391308,
+        "writes": 4
+      },
+      "best_heavy": {
+        "completed_goals": [
+          7
+        ],
+        "order": [
+          7,
+          5,
+          6
+        ],
+        "probes": 8,
+        "utility": -0.10869565217391303,
+        "writes": 4
+      },
+      "cap": 4,
+      "current": [
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "graph": [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [
+          1,
+          4
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          2,
+          3,
+          4
+        ]
+      ],
+      "highest": 7,
+      "id": 60004,
+      "weights": [
+        6,
+        8,
+        9
+      ]
+    }
+  },
+  "physical_trials": 174,
+  "scope": "descriptive fit examples only, full panel frozen before trials"
+}

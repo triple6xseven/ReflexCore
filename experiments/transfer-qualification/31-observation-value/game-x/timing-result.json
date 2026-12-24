@@ -1,0 +1,43 @@
+{
+  "execution": false,
+  "fast_at_cutoff": {
+    "capture_age_at_delivery_100ns": 600000,
+    "cpu_us": null,
+    "marginal_utility": null,
+    "request_wall_lower_100ns": 400000,
+    "request_wall_upper_100ns": 400000,
+    "state": "observed",
+    "worker_reported_phase_us": [
+      3000,
+      5000,
+      1000
+    ]
+  },
+  "fixture_only": true,
+  "observed_followup_is_a_training_label": false,
+  "real_sessions": 0,
+  "slow_after_cutoff": {
+    "capture_age_at_delivery_100ns": 5300000,
+    "cpu_us": null,
+    "marginal_utility": null,
+    "request_wall_lower_100ns": 5100000,
+    "request_wall_upper_100ns": 5100000,
+    "state": "observed",
+    "worker_reported_phase_us": [
+      3000,
+      5000,
+      1000
+    ]
+  },
+  "slow_at_cutoff": {
+    "capture_age_at_delivery_100ns": null,
+    "cpu_us": null,
+    "marginal_utility": null,
+    "request_wall_lower_100ns": 5000000,
+    "request_wall_upper_100ns": null,
+    "state": "pending",
+    "worker_reported_phase_us": null
+  },
+  "training": false,
+  "without_read_outcome_observed": false
+}

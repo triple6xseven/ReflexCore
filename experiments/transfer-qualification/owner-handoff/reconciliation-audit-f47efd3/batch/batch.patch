@@ -1,0 +1,56 @@
+--- a/src/batch.rs
++++ b/src/batch.rs
+@@ -259,6 +259,7 @@
+             || info.color_type != self.color()
+             || info.bit_depth != png::BitDepth::Eight
+             || info.interlaced
++            || info.trns.is_some()
+             || info.srgb != Some(png::SrgbRenderingIntent::Perceptual)
+             || info.animation_control.is_some()
+             || info.frame_control.is_some()
+@@ -623,6 +624,45 @@
+     }
+ 
+     #[test]
++    fn rgb_readback_rejects_transparency_hidden_in_metadata() {
++        let stop = AtomicBool::new(false);
++        let mut source = vec![];
++        let rgb = [10, 40, 80, 45, 33, 99];
++        image_webp::WebPEncoder::new(&mut source)
++            .encode(&rgb, 2, 1, image_webp::ColorType::Rgb8)
++            .unwrap();
++        let image = Image::decode(source, WebpUse::Convert).unwrap();
++        assert!(!image.alpha);
++        assert_eq!(image.pixels, rgb);
++
++        let mut changed = Vec::new();
++        let mut encoder = png::Encoder::new(&mut changed, 2, 1);
++        encoder.set_color(png::ColorType::Rgb);
++        encoder.set_depth(png::BitDepth::Eight);
++        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
++        // tRNS declares the first RGB sample fully transparent. The six
++        // channel bytes match the source, but the displayed alpha does not.
++        encoder.set_trns(vec![0, 10, 0, 40, 0, 80]);
++        let mut writer = encoder.write_header().unwrap();
++        writer.write_image_data(&rgb).unwrap();
++        writer.finish().unwrap();
++        let mut decoder = png::Decoder::new(Cursor::new(&changed));
++        decoder.set_transformations(png::Transformations::EXPAND);
++        let mut reader = decoder.read_info().unwrap();
++        let mut pixels = [0; 8];
++        let output = reader.next_frame(&mut pixels).unwrap();
++        assert_eq!(output.color_type, png::ColorType::Rgba);
++        assert_eq!(pixels, [10, 40, 80, 0, 45, 33, 99, 255]);
++        assert_eq!(image.verify(Cursor::new(&changed), &stop), Err(MISMATCH));
++
++        let mut ordinary = Vec::new();
++        image
++            .encode(&mut ordinary, png::Compression::Fast, &stop)
++            .unwrap();
++        image.verify(Cursor::new(&ordinary), &stop).unwrap();
++    }
++
++    #[test]
+     fn embedded_profile_is_preview_only_and_cannot_hide_a_second_frame() {
+         let original = webp();
+         let mut tagged = original[..12].to_vec();

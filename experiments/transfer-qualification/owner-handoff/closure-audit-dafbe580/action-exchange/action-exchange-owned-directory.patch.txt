@@ -1,0 +1,101 @@
+--- a/src/task_integrity.rs
++++ b/src/task_integrity.rs
+@@ -208,15 +208,25 @@
+ 
+ pub(crate) struct ActionExchange {
+     dir: PathBuf,
++    directory: crate::local_files::Directory,
+     run_id: String,
+     action_id: usize,
+ }
+ impl ActionExchange {
+     pub(crate) fn new(run: &str, action_id: usize) -> Result<Self> {
+-        let dir = std::env::temp_dir().join(format!("reflexcore-act-{}", run_id()));
+-        fs::create_dir(&dir)?;
++        // Own the exact new directory rather than only its temporary name.
++        // Allow publication of a response inside it while excluding rename
++        // or replacement of the directory and its ancestors.
++        let parent = crate::local_files::Directory::owned_parent(&std::env::temp_dir())?;
++        let mut directory = parent.create_child(&format!("reflexcore-act-{}", run_id()))?;
++        if let Err(error) = directory.finish_child_setup() {
++            let _ = directory.remove_created_child();
++            return Err(error.into());
++        }
++        let dir = directory.path.clone();
+         Ok(Self {
+             dir,
++            directory,
+             run_id: run.to_owned(),
+             action_id,
+         })
+@@ -235,9 +245,11 @@
+     pub(crate) fn read(&self) -> Result<Value> {
+         use std::io::Read;
+         let mut bytes = Vec::new();
+-        fs::File::open(self.path())?
+-            .take(262_145)
+-            .read_to_end(&mut bytes)?;
++        let file = crate::local_files::open(&self.path(), true, 1)?;
++        if !file.metadata()?.is_file() {
++            return Err("UIA response must be a regular file".into());
++        }
++        file.take(262_145).read_to_end(&mut bytes)?;
+         if bytes.len() > 262_144 {
+             return Err("UIA response exceeds limit".into());
+         }
+@@ -255,7 +267,7 @@
+     fn drop(&mut self) {
+         let _ = fs::remove_file(self.path());
+         let _ = fs::remove_file(self.path().with_extension("tmp"));
+-        let _ = fs::remove_dir(&self.dir);
++        let _ = self.directory.remove_created_child();
+     }
+ }
+ 
+@@ -286,6 +298,46 @@
+         assert_eq!(second.read().unwrap(), good);
+     }
+ 
++    #[test]
++    fn exchange_directory_cannot_be_substituted_before_read_or_cleanup() {
++        let run = run_id();
++        let exchange = ActionExchange::new(&run, 1).unwrap();
++        let dir = exchange.dir.clone();
++        let moved = dir.with_extension("moved");
++        let good = serde_json::json!({"schema":"reflexcore.uia.action.v1", "status":"issued"});
++        let wire = exchange.encode(good.clone()).unwrap();
++        fs::write(exchange.path(), &wire).unwrap();
++        if fs::rename(&dir, &moved).is_ok() {
++            // Negative control: reuse the old directory name and even the
++            // exact envelope. It is not the directory owned by this action.
++            fs::create_dir(&dir).unwrap();
++            fs::write(exchange.path(), &wire).unwrap();
++            fs::write(exchange.path().with_extension("tmp"), b"foreign temporary file").unwrap();
++            let accepted = exchange.read().is_ok();
++            drop(exchange);
++            let kept_response = fs::read(dir.join("response.json")).ok();
++            let kept_temp = fs::read(dir.join("response.tmp")).ok();
++            // The test created both directories; remove only known fixtures.
++            for path in [&dir, &moved] {
++                for name in ["response.json", "response.tmp"] {
++                    let _ = fs::remove_file(path.join(name));
++                }
++                let _ = fs::remove_dir(path);
++            }
++            assert!(
++                !accepted && kept_response.as_deref() == Some(wire.as_bytes())
++                    && kept_temp.as_deref() == Some(b"foreign temporary file"),
++                "an exchange accepted or removed files in a replacement directory"
++            );
++        } else {
++            // Actual Windows ownership keeps the creation directory pinned.
++            assert_eq!(exchange.read().unwrap(), good);
++            assert!(!moved.exists());
++            drop(exchange);
++            assert!(!dir.exists());
++        }
++    }
++
+     fn spawn_test_worker(exchange: &ActionExchange, value: Value) -> std::process::Child {
+         use std::process::{Command, Stdio};
+         Command::new(std::env::current_exe().unwrap())

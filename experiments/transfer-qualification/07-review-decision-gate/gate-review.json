@@ -1,0 +1,208 @@
+{
+  "historical_study2": {
+    "activate": false,
+    "admitted": false,
+    "candidate_hash_changed_all_families": true,
+    "candidate_target_mean": "-0.18853305949018015",
+    "comparisons": {
+      "source_retention": {
+        "baseline_stopped": 65,
+        "candidate_stopped": 67,
+        "family_deltas": [
+          "-0.017202408134675863",
+          "-0.001918859583766837",
+          "-0.01630573056376817"
+        ],
+        "family_descriptive_floor": "-0.017202408134675863",
+        "frozen_cases": 384,
+        "mean_paired_delta": "-0.011808999427403622",
+        "paired_verified": 342,
+        "unavailable": 42,
+        "wins_losses_ties": [
+          12,
+          28,
+          302
+        ]
+      },
+      "target_vs_frozen": {
+        "baseline_stopped": 191,
+        "candidate_stopped": 199,
+        "family_deltas": [
+          "-0.0709537978104332",
+          "0.010156971451483275",
+          "-0.06863685854171452"
+        ],
+        "family_descriptive_floor": "-0.0709537978104332",
+        "frozen_cases": 384,
+        "mean_paired_delta": "-0.04314456163355482",
+        "paired_verified": 342,
+        "unavailable": 42,
+        "wins_losses_ties": [
+          11,
+          38,
+          293
+        ]
+      },
+      "target_vs_heuristic": {
+        "baseline_stopped": 197,
+        "candidate_stopped": 199,
+        "family_deltas": [
+          "-0.04845683060978588",
+          "0.02041350278938026",
+          "-0.014128151954266062"
+        ],
+        "family_descriptive_floor": "-0.04845683060978588",
+        "frozen_cases": 384,
+        "mean_paired_delta": "-0.014057159924890561",
+        "paired_verified": 342,
+        "unavailable": 42,
+        "wins_losses_ties": [
+          73,
+          88,
+          181
+        ]
+      },
+      "target_vs_scratch": {
+        "baseline_stopped": 227,
+        "candidate_stopped": 199,
+        "family_deltas": [
+          "0.16990270302222485",
+          "0.050263565425810064",
+          "0.19769291455547014"
+        ],
+        "family_descriptive_floor": "0.050263565425810064",
+        "frozen_cases": 384,
+        "mean_paired_delta": "0.13928639433450168",
+        "paired_verified": 342,
+        "unavailable": 42,
+        "wins_losses_ties": [
+          87,
+          18,
+          237
+        ]
+      }
+    },
+    "declaration_sha256": "96283bbdbf879502cf6d8eb488cb50a3cbb9c5d5356ec692266ee7486b1a12a3",
+    "eligible_for_review": false,
+    "incomplete": [
+      "target_vs_heuristic: incomplete paired effects",
+      "target_vs_frozen: incomplete paired effects",
+      "target_vs_scratch: incomplete paired effects",
+      "source_retention: incomplete paired effects",
+      "aggregate only: no independently admitted per-case receipts",
+      "new gate was not preregistered for this already-closed study"
+    ],
+    "observed_failures": [
+      "target_vs_heuristic: observed family floor fails zero threshold",
+      "target_vs_heuristic: more witnessed stopped outcomes",
+      "target_vs_frozen: observed family floor fails zero threshold",
+      "target_vs_frozen: more witnessed stopped outcomes",
+      "source_retention: observed family floor fails zero threshold",
+      "source_retention: more witnessed stopped outcomes"
+    ],
+    "policy_sha256": "4088382e17e82627592b734b38e20c25aad4a271da350da0c106186135b4de22",
+    "report_sha256": "00c21eb8ba3f209d6c0783222e3842034f8f77ad08da6636bef48b342f2fdfa7",
+    "scope": "retrospective aggregate review only, not predeclared promotion qualification",
+    "strongest_target_baseline": "source_frozen",
+    "strongest_target_baseline_mean": "-0.14538849785662533",
+    "verdict": "DECLINED",
+    "weight_hashes": [
+      {
+        "family": 0,
+        "source_frozen": "e3e7b2f4c333c1193a0a0806844f31859cfd557d69274015d41ef70d2d2aa86e",
+        "target_transfer": "90a5528fe94323e4d43992f330c6f3a927f8190cabbaeb918327397dd655ae29"
+      },
+      {
+        "family": 1,
+        "source_frozen": "48fc9944324eaed83906eb708df5219454030e91df3fc8a0b176f44b90ffaa2c",
+        "target_transfer": "707d43820503ac11f5fd42a78213ceb12214bf8960314978907807f52d2f26e4"
+      },
+      {
+        "family": 2,
+        "source_frozen": "c61423320a19cc32125b54f0a46a96f0b5bb10f31e99fb1d3b5cd74d5e5f147f",
+        "target_transfer": "f93e541b7f836e3d59596cde9773bee8b90ad1ca91adafc395ce166797c86578"
+      }
+    ]
+  },
+  "synthetic_positive_control": {
+    "activate": false,
+    "admitted": false,
+    "comparisons": {
+      "source_vs_source_frozen": {
+        "families": {
+          "10": {
+            "frozen_cases": 2,
+            "mean_delta": "0",
+            "stopped_delta": 0,
+            "verified_pairs": 2
+          },
+          "20": {
+            "frozen_cases": 2,
+            "mean_delta": "0",
+            "stopped_delta": 0,
+            "verified_pairs": 2
+          }
+        },
+        "family_floor": "0"
+      },
+      "target_vs_heuristic": {
+        "families": {
+          "10": {
+            "frozen_cases": 2,
+            "mean_delta": "1/5",
+            "stopped_delta": 0,
+            "verified_pairs": 2
+          },
+          "20": {
+            "frozen_cases": 2,
+            "mean_delta": "1/5",
+            "stopped_delta": 0,
+            "verified_pairs": 2
+          }
+        },
+        "family_floor": "1/5"
+      },
+      "target_vs_source_frozen": {
+        "families": {
+          "10": {
+            "frozen_cases": 2,
+            "mean_delta": "1/10",
+            "stopped_delta": 0,
+            "verified_pairs": 2
+          },
+          "20": {
+            "frozen_cases": 2,
+            "mean_delta": "1/10",
+            "stopped_delta": 0,
+            "verified_pairs": 2
+          }
+        },
+        "family_floor": "1/10"
+      },
+      "target_vs_target_scratch": {
+        "families": {
+          "10": {
+            "frozen_cases": 2,
+            "mean_delta": "3/10",
+            "stopped_delta": 0,
+            "verified_pairs": 2
+          },
+          "20": {
+            "frozen_cases": 2,
+            "mean_delta": "3/10",
+            "stopped_delta": 0,
+            "verified_pairs": 2
+          }
+        },
+        "family_floor": "3/10"
+      }
+    },
+    "eligible_for_review": true,
+    "failures": [],
+    "freeze_sha256": "67cfb178b8ef7c9ff5b39d8cfcb3a25ee28f3bcc3b058c73757eb659b2fd8a92",
+    "incomplete": [],
+    "policy_sha256": "4088382e17e82627592b734b38e20c25aad4a271da350da0c106186135b4de22",
+    "scope": "owned.synthetic.control.only",
+    "verdict": "REVIEW_ELIGIBLE"
+  }
+}

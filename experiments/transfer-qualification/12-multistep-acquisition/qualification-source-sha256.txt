@@ -1,0 +1,3 @@
+8c504835bcb85967ddb5de877dc4f4fa0e327f7d36bbb32e84cb9de4ae96e752  PREDECLARED-QUALIFICATION.md
+4e504b95f6a2588f299519052fc33e2bdce9bbf6825ff4e446c9f859cfda7d26  src/owned_acquisition.rs
+8e0b794533fa8d01b65b31a47ed17eb84a95a9cf0f8d7c560a9e62d152514a19  src/owned_acquisition/episode.rs

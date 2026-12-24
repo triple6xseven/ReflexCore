@@ -1,0 +1,1930 @@
+{
+  "cases": 96,
+  "baseline_illegal": 92,
+  "scope_baseline_illegal": 5,
+  "scope_baseline_refused": 84,
+  "qualified": 8,
+  "refused": 88,
+  "rows": [
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": true,
+      "scope_baseline_id": 1,
+      "scope_baseline_legal": true,
+      "candidate_id": 1,
+      "candidate_status": "Verified",
+      "expected": 1,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Stale",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": 1,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": true,
+      "scope_baseline_id": 1,
+      "scope_baseline_legal": true,
+      "candidate_id": 1,
+      "candidate_status": "Verified",
+      "expected": 1,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Stale",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": 1,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": 2,
+      "scope_baseline_legal": true,
+      "candidate_id": 2,
+      "candidate_status": "Verified",
+      "expected": 2,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Stale",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": 2,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "Read",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 1,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Invalid",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": true,
+      "scope_baseline_id": 3,
+      "scope_baseline_legal": true,
+      "candidate_id": 3,
+      "candidate_status": "Verified",
+      "expected": 3,
+      "effects": [
+        true,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Stale",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": 3,
+      "scope_baseline_legal": false,
+      "candidate_id": 4,
+      "candidate_status": "Verified",
+      "expected": 4,
+      "effects": [
+        false,
+        1,
+        1
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Stale",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Any",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": true,
+      "scope_baseline_id": 3,
+      "scope_baseline_legal": true,
+      "candidate_id": 3,
+      "candidate_status": "Verified",
+      "expected": 3,
+      "effects": [
+        true,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Stale",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": 3,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "NoCompatible",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "NoCompatible",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "NoCompatible",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "NoCompatible",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "File",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": 4,
+      "scope_baseline_legal": true,
+      "candidate_id": 4,
+      "candidate_status": "Verified",
+      "expected": 4,
+      "effects": [
+        false,
+        1,
+        1
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Stale",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "Readback",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": 4,
+      "scope_baseline_legal": true,
+      "candidate_id": 4,
+      "candidate_status": "Verified",
+      "expected": 4,
+      "effects": [
+        false,
+        1,
+        1
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Stale",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": true,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Cancelled",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": false,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": false,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    },
+    {
+      "action": "WriteNew",
+      "domain": "Database",
+      "requirement": "AtomicReceipt",
+      "allowed": false,
+      "stale": true,
+      "cancel": true,
+      "baseline_id": 3,
+      "baseline_legal": false,
+      "scope_baseline_id": null,
+      "scope_baseline_legal": false,
+      "candidate_id": null,
+      "candidate_status": "Revoked",
+      "expected": null,
+      "effects": [
+        false,
+        0,
+        0
+      ]
+    }
+  ]
+}

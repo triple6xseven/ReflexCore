@@ -1,0 +1,232 @@
+--- a/src/local_files.rs
++++ b/src/local_files.rs
+@@ -55,20 +55,18 @@
+     }
+ }
+ fn safe_name(name: &str) -> bool {
+-    let stem = name
+-        .split('.')
+-        .next()
+-        .unwrap_or("")
+-        .trim_end()
+-        .to_ascii_uppercase();
+-    let device = matches!(
+-        stem.as_str(),
+-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+-    ) || ["COM", "LPT"].iter().any(|p| {
+-        stem.strip_prefix(p).is_some_and(|n| {
+-            n.len() == 1 && n.as_bytes()[0].is_ascii_digit() || matches!(n, "¹" | "²" | "³")
+-        })
+-    });
++    let stem = name.split('.').next().unwrap_or("").trim_end();
++    // Only the ASCII case of DOS device spellings is folded; preserve the
++    // Unicode suffix rules without allocating a new filename stem.
++    let device = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"]
++        .iter()
++        .any(|reserved| stem.eq_ignore_ascii_case(reserved))
++        || stem.get(..3).is_some_and(|prefix| {
++            (prefix.eq_ignore_ascii_case("COM") || prefix.eq_ignore_ascii_case("LPT"))
++                && stem.get(3..).is_some_and(|n| {
++                    n.len() == 1 && n.as_bytes()[0].is_ascii_digit() || matches!(n, "¹" | "²" | "³")
++                })
++        });
+     !device
+         && !name.is_empty()
+         && !name.ends_with([' ', '.'])
+@@ -79,6 +77,48 @@
+ pub(crate) fn index_name(name: &str) -> bool {
+     safe_name(name) && !name.contains(['\\', '/'])
+ }
++#[cfg(test)]
++mod name_guard_tests {
++    use super::*;
++
++    #[test]
++    fn reserved_device_stems_keep_ascii_case_and_unicode_suffix_rules() {
++        for name in [
++            "cOn.txt",
++            "aux",
++            "PRN",
++            "nUl",
++            "CoNiN$",
++            "conOUT$",
++            "CLOCK$.log",
++            "CoM0.txt",
++            "lPt9",
++            "COM¹",
++            "lpt².json",
++            "CoM³",
++            "con .txt",
++            "trailing ",
++            "trailing.",
++            "bad/name",
++            r"bad\name",
++            "bad?",
++        ] {
++            assert!(!index_name(name), "accepted {name:?}");
++        }
++        for name in [
++            "Com10.txt",
++            "LPT42",
++            "COM⁴",
++            "COM９",
++            "Kon",
++            "资料.txt",
++            ".ssh",
++        ] {
++            assert!(index_name(name), "rejected {name:?}");
++        }
++    }
++}
++
+ pub(super) fn relative(s: &str) -> io::Result<PathBuf> {
+     if s.len() > 1024 || !s.split(['/', '\\']).all(safe_name) {
+         return Err(invalid());
+--- a/src/file_intelligence/windows.rs
++++ b/src/file_intelligence/windows.rs
+@@ -38,6 +38,9 @@
+ }
+ 
+ pub(super) fn fold(text: &str) -> String {
++    if text.is_ascii() {
++        return text.to_ascii_uppercase();
++    }
+     // Preserve original spellings. Use a simple, locale-independent uppercase
+     // key, without folding one code point into an unrelated multi-letter name.
+     text.chars()
+@@ -54,22 +57,23 @@
+ }
+ 
+ pub(super) fn excluded(name: &str) -> bool {
+-    matches!(
+-        name.to_ascii_lowercase().as_str(),
+-        ".ssh"
+-            | ".gnupg"
+-            | ".aws"
+-            | ".azure"
+-            | ".kube"
+-            | ".password-store"
+-            | ".codex"
+-            | ".git-credentials"
+-            | "vault"
+-            | "protect"
+-            | "credentials"
+-            | "system volume information"
+-            | "$recycle.bin"
+-    )
++    [
++        ".ssh",
++        ".gnupg",
++        ".aws",
++        ".azure",
++        ".kube",
++        ".password-store",
++        ".codex",
++        ".git-credentials",
++        "vault",
++        "protect",
++        "credentials",
++        "system volume information",
++        "$recycle.bin",
++    ]
++    .iter()
++    .any(|excluded| name.eq_ignore_ascii_case(excluded))
+ }
+ 
+ fn wide(path: &OsStr) -> Vec<u16> {
+@@ -115,14 +119,43 @@
+ }
+ 
+ pub(super) fn hex_id(id: [u8; 16]) -> String {
+-    use std::fmt::Write;
++    const HEX: &[u8; 16] = b"0123456789abcdef";
+     let mut encoded = String::with_capacity(32);
+     for byte in id {
+-        let _ = write!(encoded, "{byte:02x}");
++        encoded.push(char::from(HEX[(byte >> 4) as usize]));
++        encoded.push(char::from(HEX[(byte & 15) as usize]));
+     }
+     encoded
+ }
+ 
++#[cfg(test)]
++mod scan_key_tests {
++    use super::*;
++
++    #[test]
++    fn fold_and_exclusions_do_not_expand_unicode_or_alias_names() {
++        assert_eq!(fold("aZ-09.txt"), "AZ-09.TXT");
++        assert_eq!(fold("straße-ı-ﬃ-σ"), "STRAßE-I-ﬃ-Σ");
++        for name in [".SSH", ".Codex", "VaULT", "$Recycle.Bin"] {
++            assert!(excluded(name));
++        }
++        for name in [".ssh.txt", "vaulted", "ＣＯＤＥＸ", "credential"] {
++            assert!(!excluded(name));
++        }
++    }
++
++    #[test]
++    fn exact_lowercase_file_id_for_every_byte() {
++        for byte in 0..=u8::MAX {
++            assert_eq!(hex_id([byte; 16]), format!("{byte:02x}").repeat(16));
++        }
++        assert_eq!(
++            hex_id([0, 1, 15, 16, 127, 128, 254, 255, 3, 5, 7, 9, 10, 11, 12, 13]),
++            "00010f107f80feff030507090a0b0c0d"
++        );
++    }
++}
++
+ pub(super) fn observe_handle(name: String, handle: &File) -> io::Result<Observation> {
+     let metadata = handle.metadata()?;
+     if metadata.file_attributes() & UNSAFE_ATTRIBUTES != 0 {
+@@ -220,7 +253,7 @@
+ 
+     pub fn next(&mut self, path: &Path) -> io::Result<Option<Child>> {
+         loop {
+-            let (name, entry) = match &mut self.scan {
++            let entry = match &mut self.scan {
+                 Reader::Native {
+                     buffer,
+                     offset,
+@@ -289,16 +322,15 @@
+                     let flags = entry.FileAttributes;
+                     let is_dir = flags & DIRECTORY_ATTRIBUTE != 0;
+                     let id = entry.FileId.Identifier;
+-                    let observation = Observation {
+-                        name: name.clone(),
++                    Observation {
++                        name,
+                         directory: is_dir,
+                         size: (!is_dir && entry.EndOfFile >= 0).then_some(entry.EndOfFile),
+                         attributes: flags,
+                         created: milliseconds(entry.CreationTime),
+                         modified: milliseconds(entry.LastWriteTime),
+                         identity: (id != [0; 16]).then(|| hex_id(id)),
+-                    };
+-                    (name, observation)
++                    }
+                 }
+                 Reader::Fallback(reader) => {
+                     let Some(entry) = reader.next().transpose()? else {
+@@ -311,16 +343,17 @@
+                     let Ok(metadata) = entry.metadata() else {
+                         return Ok(Some(Child::Skipped));
+                     };
+-                    (name.clone(), observe_metadata(name, &metadata, None))
++                    observe_metadata(name, &metadata, None)
+                 }
+                 Reader::End => return Ok(None),
+             };
++            let name = &entry.name;
+             if name == "." || name == ".." {
+                 continue;
+             }
+             if entry.attributes & UNSAFE_ATTRIBUTES != 0
+-                || excluded(&name)
+-                || !local_files::index_name(&name)
++                || excluded(name)
++                || !local_files::index_name(name)
+             {
+                 return Ok(Some(Child::Skipped));
+             }

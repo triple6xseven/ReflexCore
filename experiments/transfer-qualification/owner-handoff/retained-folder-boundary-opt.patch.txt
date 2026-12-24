@@ -1,0 +1,322 @@
+--- a/src/handoff/owned_agent/inspection.rs
++++ b/src/handoff/owned_agent/inspection.rs
+@@ -194,20 +194,22 @@
+     Ok(found)
+ }
+ 
+-fn inspect(
+-    tool: Tool,
++// Read access is needed only for files participating in a byte comparison.
++// Hold this complete observation for one native decision, never model waits.
++fn pin_inspection(
+     root: &Directory,
+     boundary: &Path,
+     files: &[Candidate],
++    compare_contents: bool,
+     cancelled: &impl Fn() -> bool,
+-) -> AgentResult<Finding> {
++) -> AgentResult<Vec<File>> {
+     let mut pins = Vec::with_capacity(files.len());
+     for candidate in files {
+         if cancelled() {
+             return Err("folder inspection stopped".into());
+         }
+         let path = root.path.join(&candidate.name);
+-        let pin = if tool == Tool::FindDuplicateContent
++        let pin = if compare_contents
+             && candidate.bytes != 0
+             && candidate.bytes <= MAX_INPUT_BYTES
+             && files
+@@ -227,55 +229,117 @@
+         }
+         pins.push(pin);
+     }
++    Ok(pins)
++}
++
++fn pinned_finding(
++    tool: Tool,
++    files: &[Candidate],
++    pins: &[File],
++    cancelled: &impl Fn() -> bool,
++) -> AgentResult<Finding> {
+     let groups = match tool {
+         Tool::FindEmpty => singleton_groups(files, 0),
+         Tool::FindLargest => {
+             singleton_groups(files, files.iter().map(|f| f.bytes).max().unwrap_or(0))
+         }
+-        Tool::FindDuplicateContent => duplicates(files, &pins, cancelled)?,
++        Tool::FindDuplicateContent => duplicates(files, pins, cancelled)?,
+         _ => return Err("model selected an inapplicable folder skill".into()),
+     };
++    Ok(Finding { tool, groups })
++}
++
++fn check_inventory(root: &Directory, boundary: &Path, files: &[Candidate]) -> AgentResult<()> {
+     if draft_inventory(root, boundary)? != files {
+         return Err("inventory changed during folder inspection".into());
+     }
+-    Ok(Finding { tool, groups })
++    Ok(())
++}
++
++fn inspect(
++    tool: Tool,
++    root: &Directory,
++    boundary: &Path,
++    files: &[Candidate],
++    cancelled: &impl Fn() -> bool,
++) -> AgentResult<Finding> {
++    let pins = pin_inspection(
++        root,
++        boundary,
++        files,
++        tool == Tool::FindDuplicateContent,
++        cancelled,
++    )?;
++    let result = pinned_finding(tool, files, &pins, cancelled)?;
++    check_inventory(root, boundary, files)?;
++    Ok(result)
++}
++
++enum Observation {
++    Changed(Vec<Candidate>),
++    Current(Option<Vec<File>>),
+ }
+ 
+ // A metadata inventory cannot establish the continued truth of a byte
+ // predicate: bytes can change in place without a change in length or mtime.
+-// Recheck retained content findings while pinned, without holding pins across
+-// a model request. The existing inventory and comparison limits still apply.
+-fn changed_observation(
++// When a retained duplicate finding is current, keep its read handles for
++// the following native step so its proof remains valid through that step.
++fn recheck_observation(
+     root: &Directory,
+     boundary: &Path,
+     files: &[Candidate],
+     findings: &[Finding],
+     cancelled: &impl Fn() -> bool,
+-) -> AgentResult<Option<Vec<Candidate>>> {
++) -> AgentResult<Observation> {
+     if cancelled() {
+         return Err("folder inspection stopped".into());
+     }
+     let fresh = draft_inventory(root, boundary)?;
+-    let mut changed = fresh != files;
+-    if !changed {
+-        for finding in findings {
+-            match finding.tool {
+-                Tool::FindEmpty | Tool::FindLargest => {}
+-                Tool::FindDuplicateContent => {
+-                    let checked = inspect(finding.tool, root, boundary, &fresh, cancelled)?;
+-                    if checked.groups != finding.groups {
+-                        changed = true;
+-                        break;
+-                    }
++    if cancelled() {
++        return Err("folder inspection stopped".into());
++    }
++    if fresh != files {
++        return Ok(Observation::Changed(fresh));
++    }
++    let mut held = None;
++    for finding in findings {
++        match finding.tool {
++            Tool::FindEmpty | Tool::FindLargest => {}
++            Tool::FindDuplicateContent if held.is_none() => {
++                let pins = pin_inspection(root, boundary, files, true, cancelled)?;
++                let checked = pinned_finding(finding.tool, files, &pins, cancelled)?;
++                check_inventory(root, boundary, files)?;
++                if cancelled() {
++                    return Err("folder inspection stopped".into());
+                 }
+-                _ => return Err("unsupported retained folder finding".into()),
++                if checked.groups != finding.groups {
++                    return Ok(Observation::Changed(fresh));
++                }
++                held = Some(pins);
+             }
++            _ => return Err("unsupported retained folder finding".into()),
+         }
+     }
+     if cancelled() {
+         return Err("folder inspection stopped".into());
+     }
+-    Ok(changed.then_some(fresh))
++    Ok(Observation::Current(held))
++}
++
++#[cfg(test)]
++fn changed_observation(
++    root: &Directory,
++    boundary: &Path,
++    files: &[Candidate],
++    findings: &[Finding],
++    cancelled: &impl Fn() -> bool,
++) -> AgentResult<Option<Vec<Candidate>>> {
++    Ok(
++        match recheck_observation(root, boundary, files, findings, cancelled)? {
++            Observation::Changed(fresh) => Some(fresh),
++            Observation::Current(_) => None,
++        },
++    )
+ }
+ 
+ fn singleton_groups(files: &[Candidate], size: u64) -> Vec<Vec<String>> {
+@@ -387,11 +451,9 @@
+     let mut findings = Vec::new();
+     let mut trace = Vec::new();
+     let mut generation = 1u32;
+-    loop {
++    let terminal_pins = loop {
+         let pending = goal.pending(&findings);
+-        if pending.is_empty() {
+-            break;
+-        }
++        debug_assert!(!pending.is_empty());
+         if cancelled() {
+             return Err("folder inspection stopped".into());
+         }
+@@ -413,41 +475,69 @@
+         if cancelled() {
+             return Err("folder inspection stopped".into());
+         }
+-        if let Some(fresh) = changed_observation(root, boundary, &files, &findings, &cancelled)? {
+-            if generation > 1 {
+-                return Err("folder changed again during replanning".into());
++        let held = match recheck_observation(root, boundary, &files, &findings, &cancelled)? {
++            Observation::Changed(fresh) => {
++                if generation > 1 {
++                    return Err("folder changed again during replanning".into());
++                }
++                eprintln!("reflexcore-inspection-progress:replanning");
++                trace.push(
++                    json!({"generation":generation,"files":files.len(),"outcome":"superseded"}),
++                );
++                generation += 1;
++                files = fresh;
++                findings.clear();
++                continue;
+             }
+-            eprintln!("reflexcore-inspection-progress:replanning");
+-            trace.push(json!({"generation":generation,"files":files.len(),"outcome":"superseded"}));
+-            generation += 1;
+-            files = fresh;
+-            findings.clear();
+-            continue;
+-        }
++            Observation::Current(held) => held,
++        };
+         let tool = admit(plan, &pending)?;
+         eprintln!("reflexcore-inspection-progress:verifying");
+         let verified_before = findings.len();
+-        let result = inspect(tool, root, boundary, &files, &cancelled)?;
++        let pins = match held {
++            Some(pins) if tool != Tool::FindDuplicateContent => pins,
++            Some(_) => return Err("duplicate content finding already observed".into()),
++            None => pin_inspection(
++                root,
++                boundary,
++                &files,
++                tool == Tool::FindDuplicateContent,
++                &cancelled,
++            )?,
++        };
++        let result = pinned_finding(tool, &files, &pins, &cancelled)?;
++        check_inventory(root, boundary, &files)?;
+         trace.push(json!({"generation":generation,"files":files.len(),
+             "observations_used":verified_before,"skill":folder_skill(tool).expect("admitted tool").id,
+             "result_groups":result.groups.len(),"outcome":"verified"}));
+         findings.push(result);
+-    }
++        if goal.pending(&findings).is_empty() {
++            break pins;
++        }
++        // Never carry read handles through a request to the model.
++    };
+     if cancelled() {
+         return Err("folder inspection stopped".into());
+     }
+-    if changed_observation(root, boundary, &files, &findings, &cancelled)?.is_some() {
++    // Both retained content predicates and this last result were verified
++    // under these same native handles. Recheck names and metadata before
++    // sealing the response; a second byte read would observe the pinned files.
++    if draft_inventory(root, boundary)? != files {
+         return Err("inventory changed before returning folder inspection".into());
+     }
+-    println!(
+-        "{}",
+-        json!({"schema":"reflexcore.folder.inspection.v1","model":request.model,
++    if cancelled() {
++        return Err("folder inspection stopped".into());
++    }
++    let receipt = json!({"schema":"reflexcore.folder.inspection.v1","model":request.model,
+             "objective":goal.objective(),"decision_source":"local_model","status":"completed",
+             "verification":"pinned_inventory","model_requests":requests,"decision_count":requests.len(),
+             "decision_trace":trace,"replanned":generation > 1,"changed_inventory":generation > 1,
+             "results":findings,"files_witnessed":files.len(),
+-            "elapsed_ms":clock.elapsed().as_millis(),"peak_private_bytes":peak_private()})
+-    );
++            "elapsed_ms":clock.elapsed().as_millis(),"peak_private_bytes":peak_private()});
++    // The consumer may be slow or disconnected. Don't hold locks while
++    // writing the response to its pipe.
++    drop(terminal_pins);
++    println!("{receipt}");
+     Ok(())
+ }
+ 
+@@ -583,6 +673,53 @@
+ 
+         drop(root);
+         fs::remove_file(a).unwrap();
++        fs::remove_file(b).unwrap();
++        fs::remove_dir(home).unwrap();
++    }
++
++    #[test]
++    fn retained_content_pins_cover_the_next_step_and_release_before_model_wait() {
++        use std::fs;
++
++        let home =
++            std::env::temp_dir().join(format!("ReflexInspection-{}", task_integrity::run_id()));
++        fs::create_dir(&home).unwrap();
++        let a = home.join("a.txt");
++        let b = home.join("b.txt");
++        fs::write(&a, b"AAAA").unwrap();
++        fs::write(&b, b"BBBB").unwrap();
++        let root = Directory::owned_parent(&home).unwrap();
++        let boundary = root.physical().unwrap();
++        let files = draft_inventory(&root, &boundary).unwrap();
++        let prior = inspect(
++            Tool::FindDuplicateContent,
++            &root,
++            &boundary,
++            &files,
++            &|| false,
++        )
++        .unwrap();
++        assert!(prior.groups.is_empty());
++
++        // The first step released its handles before the model wait.
++        assert!(fs::File::options().write(true).open(&b).is_ok());
++        let Observation::Current(Some(pins)) =
++            recheck_observation(&root, &boundary, &files, &[prior], &|| false).unwrap()
++        else {
++            panic!("expected checked byte observation");
++        };
++        // A data handle with share-read only denies a mutating open while
++        // the next native decision and terminal inventory check take place.
++        assert!(fs::File::options().write(true).open(&b).is_err());
++        let latest = pinned_finding(Tool::FindLargest, &files, &pins, &|| false).unwrap();
++        assert_eq!(latest.groups, [["a.txt"], ["b.txt"]]);
++        check_inventory(&root, &boundary, &files).unwrap();
++        assert!(fs::File::options().write(true).open(&a).is_err());
++        drop(pins);
++        assert!(fs::File::options().write(true).open(&b).is_ok());
++
++        drop(root);
++        fs::remove_file(a).unwrap();
+         fs::remove_file(b).unwrap();
+         fs::remove_dir(home).unwrap();
+     }

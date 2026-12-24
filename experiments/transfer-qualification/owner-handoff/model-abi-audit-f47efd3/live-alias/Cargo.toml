@@ -1,0 +1,8 @@
+[package]
+name="reflex-live-alias-audit-optimized"
+version="0.0.1"
+edition="2021"
+[dependencies]
+rusqlite={version="0.43",features=["bundled","hooks"]}
+serde={version="1",features=["derive"]}
+serde_json="1"

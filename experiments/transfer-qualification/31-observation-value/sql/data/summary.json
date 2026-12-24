@@ -1,0 +1,43 @@
+{
+  "all": {
+    "admissible": 236,
+    "both": 230,
+    "n": 320,
+    "negative": 89,
+    "positive": 141,
+    "ties": 0,
+    "unknown": 7
+  },
+  "calibration": {
+    "admissible": 40,
+    "both": 38,
+    "n": 64,
+    "negative": 14,
+    "positive": 24,
+    "ties": 0,
+    "unknown": 2
+  },
+  "eval": {
+    "admissible": 91,
+    "both": 89,
+    "n": 128,
+    "negative": 34,
+    "positive": 55,
+    "ties": 0,
+    "unknown": 3
+  },
+  "inventory_status": {
+    "not_requested": 84,
+    "observed": 217,
+    "unavailable": 19
+  },
+  "train": {
+    "admissible": 105,
+    "both": 103,
+    "n": 128,
+    "negative": 41,
+    "positive": 62,
+    "ties": 0,
+    "unknown": 2
+  }
+}

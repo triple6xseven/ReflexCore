@@ -1,0 +1,132 @@
+--- a/src/file_intelligence/delta.rs
++++ b/src/file_intelligence/delta.rs
+@@ -2,7 +2,7 @@
+ //! opens a source path or treats a stored observation as live verification.
+ use super::*;
+ use sha2::{Digest, Sha256};
+-use std::collections::{BTreeMap, BTreeSet, HashMap};
++use std::collections::{BTreeMap, HashMap};
+ 
+ const MAX_FILES: usize = 20_000;
+ const MAX_DOCUMENT: usize = 4 * 1024 * 1024;
+@@ -393,6 +393,39 @@
+         .collect()
+ }
+ 
++// Observations are already in the same path order. Merge their iterators
++// directly so a bounded detail page needs no second collection of every path.
++fn joined_files<'a>(
++    before: &'a Observation,
++    after: &'a Observation,
++) -> impl Iterator<Item = (&'a String, Option<&'a Metadata>, Option<&'a Metadata>)> {
++    use std::cmp::Ordering::*;
++    let mut left = before.files.iter().peekable();
++    let mut right = after.files.iter().peekable();
++    std::iter::from_fn(move || {
++        let side = match (left.peek(), right.peek()) {
++            (Some((a, _)), Some((b, _))) => a.cmp(b),
++            (Some(_), None) => Less,
++            (None, Some(_)) => Greater,
++            (None, None) => return None,
++        };
++        Some(match side {
++            Less => {
++                let (path, a) = left.next()?;
++                (path, Some(a), None)
++            }
++            Greater => {
++                let (path, b) = right.next()?;
++                (path, None, Some(b))
++            }
++            Equal => {
++                let (path, a) = left.next()?;
++                (path, Some(a), Some(right.next()?.1))
++            }
++        })
++    })
++}
++
+ fn compare(before: &Observation, after: &Observation, effects: Option<&Effects>) -> Result<Json> {
+     let old = Identities::new(before);
+     let new = Identities::new(after);
+@@ -421,14 +454,7 @@
+         ("uncertain", 0),
+         ("unchanged", 0usize),
+     ]);
+-    let paths = before
+-        .files
+-        .keys()
+-        .chain(after.files.keys())
+-        .collect::<BTreeSet<_>>();
+-    for path in &paths {
+-        let a = before.files.get(*path);
+-        let b = after.files.get(*path);
++    for (path, a, b) in joined_files(before, after) {
+         // No link-count witness in this backend. An ID seen under another
+         // name is insufficient to distinguish a move from alias changes.
+         let kind = match (a, b) {
+@@ -452,7 +478,7 @@
+         if kind == "added"
+             && effects.is_some_and(|batch| b.is_some_and(|file| batch.matches(path, file)))
+         {
+-            matched.push(*path);
++            matched.push(path);
+         }
+         if kind != "unchanged" && rows.len() < MAX_PAGE as usize && detail_budget > 0 {
+             let row = json!({"kind":kind,"path":path,"before":a.and_then(|m| m.size),"after":b.and_then(|m| m.size)});
+@@ -463,8 +489,9 @@
+             detail_budget = detail_budget.saturating_sub(size);
+         }
+     }
++    let changed = counts.values().sum::<usize>() - counts["unchanged"];
+     let mut report = json!(counts);
+-    report["total"] = json!(paths.len() - counts["unchanged"]);
++    report["total"] = json!(changed);
+     report["net_bytes"] = json!(net);
+     report["rows"] = Json::Array(rows);
+     report["growth"] = Json::Array(directories);
+@@ -474,7 +501,7 @@
+             "saved": batch.files.len(),
+             "matched": matched,
+             "unmatched": batch.files.len() - matched.len(),
+-            "unattributed": paths.len() - counts["unchanged"] - matched.len()
++            "unattributed": changed - matched.len()
+         });
+     }
+     Ok(report)
+@@ -652,6 +679,35 @@
+     }
+ 
+     #[test]
++    fn path_join_merges_interleaved_names_and_drains_each_tail() {
++        let left = observation(&[("a", 1, 10), ("b", 2, 20), ("z", 3, 30)]);
++        let right = observation(&[("b", 4, 40), ("x", 5, 50)]);
++        let sides = |a, b| {
++            joined_files(a, b)
++                .map(|(path, old, new)| {
++                    (
++                        path.clone(),
++                        old.and_then(|m| m.size),
++                        new.and_then(|m| m.size),
++                    )
++                })
++                .collect::<Vec<_>>()
++        };
++        let expected = vec![
++            ("a".to_owned(), Some(10), None),
++            ("b".to_owned(), Some(20), Some(40)),
++            ("x".to_owned(), None, Some(50)),
++            ("z".to_owned(), Some(30), None),
++        ];
++        assert_eq!(sides(&left, &right), expected);
++        let reversed = expected
++            .into_iter()
++            .map(|(p, a, b)| (p, b, a))
++            .collect::<Vec<_>>();
++        assert_eq!(sides(&right, &left), reversed);
++    }
++
++    #[test]
+     fn exact_names_and_identities_are_separate_evidence() -> Result<()> {
+         let old = observation(&[
+             ("a", 1, 100),

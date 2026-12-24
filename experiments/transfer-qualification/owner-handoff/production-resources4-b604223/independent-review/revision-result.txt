@@ -1,0 +1,1 @@
+exact_inventory_pairs=8192

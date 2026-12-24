@@ -1,0 +1,5 @@
+{"exact_raw_row_pairs": 1600, "sqlite_version": "3.55.0"}
+{"style": "dense", "input_rows": 32768, "old_cpu_ns_median": 7173539.4, "candidate_cpu_ns_median": 69974.36666666667, "old_range": [6033538.6, 8213369.2], "candidate_range": [54144.73333333333, 123778.26666666666]}
+{"style": "late", "input_rows": 32768, "old_cpu_ns_median": 11079.2, "candidate_cpu_ns_median": 881787.2333333333, "old_range": [10208.9, 12938.3], "candidate_range": [834802.4666666667, 996001.2333333333]}
+{"style": "absent", "input_rows": 32768, "old_cpu_ns_median": 3362.0333333333333, "candidate_cpu_ns_median": 805702.0666666667, "old_range": [2818.866666666667, 5704.5], "candidate_range": [785748.6333333333, 1268821.1333333333]}
+{"style": "foreign_prefix", "input_rows": 32768, "old_cpu_ns_median": 1514367.4, "candidate_cpu_ns_median": 2807046.3, "old_range": [1418645.3, 2171393.7333333334], "candidate_range": [2470460.433333333, 3959703.4]}

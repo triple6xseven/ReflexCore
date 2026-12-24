@@ -1,0 +1,127 @@
+{
+  "final_evaluate_with_receipt_witness_digest": {
+    "alloc_counting_disabled": true,
+    "baseline_cpu": {
+      "mean_us": 345.83996249999996,
+      "p50_us": 342.5085,
+      "p95_us": 364.56125,
+      "samples": 60
+    },
+    "baseline_wall": {
+      "mean_us": 345.91456250000005,
+      "p50_us": 342.58175,
+      "p95_us": 364.65425,
+      "samples": 60
+    },
+    "buffered_cpu": {
+      "mean_us": 402.3834791666667,
+      "p50_us": 396.997,
+      "p95_us": 436.4035,
+      "samples": 60
+    },
+    "buffered_wall": {
+      "mean_us": 404.06507916666686,
+      "p50_us": 397.43575,
+      "p95_us": 438.20625,
+      "samples": 60
+    },
+    "direct_cpu": {
+      "mean_us": 325.44279166666655,
+      "p50_us": 321.58225,
+      "p95_us": 343.37975,
+      "samples": 60
+    },
+    "direct_wall": {
+      "mean_us": 325.52442499999995,
+      "p50_us": 321.64275,
+      "p95_us": 343.4505,
+      "samples": 60
+    },
+    "reps": 4
+  },
+  "final_hash_workload": {
+    "alloc_counting_disabled": true,
+    "baseline_cpu": {
+      "mean_us": 222.0256583333333,
+      "p50_us": 217.40925,
+      "p95_us": 243.3705,
+      "samples": 60
+    },
+    "baseline_wall": {
+      "mean_us": 222.22812499999998,
+      "p50_us": 217.468,
+      "p95_us": 243.43925,
+      "samples": 60
+    },
+    "buffered_cpu": {
+      "mean_us": 285.751375,
+      "p50_us": 279.6345,
+      "p95_us": 308.435,
+      "samples": 60
+    },
+    "buffered_wall": {
+      "mean_us": 286.12387083333334,
+      "p50_us": 279.74825,
+      "p95_us": 308.50575,
+      "samples": 60
+    },
+    "direct_cpu": {
+      "mean_us": 201.31312499999993,
+      "p50_us": 197.7975,
+      "p95_us": 215.6315,
+      "samples": 60
+    },
+    "direct_wall": {
+      "mean_us": 201.43017916666668,
+      "p50_us": 197.834,
+      "p95_us": 215.76075,
+      "samples": 60
+    },
+    "reps": 4
+  },
+  "final_identity_values": 244,
+  "final_receipts": 240,
+  "large_serializable_value_bytes": 249643,
+  "large_serialize_hash": {
+    "alloc_counting_disabled": true,
+    "baseline_cpu": {
+      "mean_us": 275.16880000000003,
+      "p50_us": 259.22675,
+      "p95_us": 378.517,
+      "samples": 60
+    },
+    "baseline_wall": {
+      "mean_us": 275.2688166666667,
+      "p50_us": 259.27775,
+      "p95_us": 378.67775,
+      "samples": 60
+    },
+    "buffered_cpu": {
+      "mean_us": 530.6663874999998,
+      "p50_us": 488.3485,
+      "p95_us": 735.099,
+      "samples": 60
+    },
+    "buffered_wall": {
+      "mean_us": 530.7751916666666,
+      "p50_us": 488.41575,
+      "p95_us": 735.24525,
+      "samples": 60
+    },
+    "direct_cpu": {
+      "mean_us": 473.4533375000001,
+      "p50_us": 461.71875,
+      "p95_us": 513.894,
+      "samples": 60
+    },
+    "direct_wall": {
+      "mean_us": 473.56117916666676,
+      "p50_us": 461.76875,
+      "p95_us": 514.03125,
+      "samples": 60
+    },
+    "reps": 4
+  },
+  "same_digests_and_report": true,
+  "scope": "generated evaluation fixtures; production scoring and receipt witness digest, no SQL/network/actual predictions"
+}

@@ -1,0 +1,35 @@
+{
+  "early_stop_counterexample": {
+    "adapter": "file",
+    "baseline_probes": 2,
+    "consumed_pre": [
+      1
+    ],
+    "id": 5,
+    "order": [
+      6,
+      5,
+      7
+    ],
+    "pre": [
+      1,
+      0
+    ],
+    "reused_probes": 3,
+    "separately_counted_effect_reads": 1,
+    "status": "Revoked"
+  },
+  "old_cases": 32,
+  "order_pairs": 192,
+  "physical_task_trials": 768,
+  "reuse_extra_probes_vs_original": {
+    "0": 186,
+    "1": 6
+  },
+  "unchanged_statuses": {
+    "Blocked": 12,
+    "Revoked": 12,
+    "Unknown": 12,
+    "Verified": 156
+  }
+}

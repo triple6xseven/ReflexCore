@@ -1,0 +1,42 @@
+{
+  "baseline_profile": {
+    "six_feature_rows": {
+      "mean_ns": 743.0042154947917,
+      "p50_ns": 688.5,
+      "p95_ns": 741.125,
+      "samples": 15360
+    },
+    "three_scores_preformed_features": {
+      "mean_ns": 6871.002962239583,
+      "p50_ns": 6522.125,
+      "p95_ns": 8679.125,
+      "samples": 15360
+    }
+  },
+  "bit_mismatches_before_after": 0,
+  "cases": 512,
+  "choice_mismatches_before_after": 0,
+  "feature_scalars": 67584,
+  "latency": {
+    "after": {
+      "mean_ns": 6284.291813151041,
+      "p50_ns": 5709.75,
+      "p95_ns": 7776.5,
+      "samples": 15360
+    },
+    "allocation_counting_disabled": true,
+    "before": {
+      "mean_ns": 8126.3838297526045,
+      "p50_ns": 7337.125,
+      "p95_ns": 10337.875,
+      "samples": 15360
+    },
+    "repeats_per_block": 8,
+    "rounds": 30
+  },
+  "orders": 3072,
+  "panel_sha256": "73a9f2de1d1cedc7fa7e0472f5ff28951b89a68e0f92f0c13ae0f200c00181cc",
+  "python_score_bit_mismatches": 0,
+  "scope": "hot six-order scoring; decoded immutable cases, parameter admission outside timed path; no adapter or I/O",
+  "score_scalars": 9216
+}

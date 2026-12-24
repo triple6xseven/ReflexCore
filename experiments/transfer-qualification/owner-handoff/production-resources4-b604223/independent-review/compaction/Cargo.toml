@@ -1,0 +1,9 @@
+[package]
+name="compact_packet_fixture"
+version="0.1.0"
+edition="2021"
+[dependencies]
+serde_json="=1.0.154"
+libc="0.2"
+[features]
+counted=[]

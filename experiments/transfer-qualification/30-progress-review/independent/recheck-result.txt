@@ -1,0 +1,1 @@
+{"file:complete_observed": 9, "file:observed_plateau": 3, "file:refused": 18, "sql:advancing": 24, "sql:observed_plateau": 56, "sql:refused": 112}
