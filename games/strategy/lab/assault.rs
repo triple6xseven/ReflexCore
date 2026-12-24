@@ -131,6 +131,38 @@ fn targets(px: &[u8], perimeter: &[[u16; 3]]) -> Vec<Point> {
     result
 }
 
+// A short red fragment may be too small to contribute to a fitted side,
+// but it is still evidence against a clear landing disk. Use the same
+// local chroma and 15px clearance as the silhouette sensor; color alone
+// (including a uniformly tinted floor) is not sufficient for this veto.
+fn projected_clearance(px: &[u8], x: usize, y: usize) -> bool {
+    let delta = |u, v| {
+        let [b, g, r] = pixel(px, u, v).map(i32::from);
+        (2 * r - b - g, r, g, b)
+    };
+    for v in y - 15..=y + 15 {
+        for u in x - 15..=x + 15 {
+            if u.abs_diff(x).pow(2) + v.abs_diff(y).pow(2) > 225 {
+                continue;
+            }
+            let (s, r, g, b) = delta(u, v);
+            if r < 60 {
+                continue;
+            }
+            let (up, ru, gu, bu) = delta(u, v - 4);
+            let (lo, rl, gl, bl) = delta(u, v + 4);
+            let visible = r >= g + 19 && r >= b + 17 && s >= 68;
+            let mixed = r - g > (ru - gu).max(rl - gl) + 26
+                && r - b > (ru - bu).max(rl - bl) + 26
+                && r >= (ru + rl) / 2 - 12;
+            if s > up.max(lo) + 34 && (visible || mixed) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 // The standard sensor already checks red clearance and the outer half-plane.
 // Where a narrow or textured strip fails its floor test, fit the *visible*
 // isometric sides. A partial inner court or a bare screen corner is not a side.
@@ -212,7 +244,7 @@ fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
                             }
                         }
                     }
-                    if smooth >= 29 && middle >= 6 {
+                    if smooth >= 29 && middle >= 6 && projected_clearance(px, x, y) {
                         ranked.push((3 * smooth + 4 * middle - advance, [x as u16, r[0]]));
                     }
                 }
@@ -765,4 +797,63 @@ mod opening_geometry {
         assert!(targets(&px, &[]).is_empty());
         assert_eq!(targets(&px, &[[216, 380, 430]]), vec![[405, 216]]);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn projection_keeps_a_clear_disk_around_short_red_fragments() {
+    let mut px = vec![0; 960 * 540 * 4];
+    for y in 76i32..164 {
+        let x = 350 - (4 * (y - 84)).div_euclid(3);
+        for center in [x, 960 - x] {
+            for u in center - 1..=center + 1 {
+                let i = (y as usize * 960 + u as usize) * 4;
+                px[i..i + 3].copy_from_slice(&[10, 70, 200]);
+            }
+        }
+    }
+    let (sites, rim, _, _) = boundary::entries(&px, &mut [0; 16]);
+    assert!(sites.is_empty() && !rim.is_empty());
+    let clean = projected(&px, &rim);
+    assert!(!clean.is_empty());
+    eprintln!("clean projected: {}", clean.len());
+    for [x, y] in [[735u16, 144u16], [225, 144]] {
+        let mut changed = px.clone();
+        for u in x - 4..=x + 4 {
+            let i = (usize::from(y) * 960 + usize::from(u)) * 4;
+            changed[i..i + 3].copy_from_slice(&[10, 70, 200]);
+        }
+        let (measured, observed, _, _) = boundary::entries(&changed, &mut [0; 16]);
+        assert!(measured.is_empty());
+        assert_eq!(observed, rim); // short obstacle is not an isometric side
+        let proposals = projected(&changed, &observed);
+        assert!(!proposals.is_empty());
+        eprintln!("short fragment [{x},{y}], remaining={} ", proposals.len());
+        for p in &proposals {
+            let dx = i32::from(p[0].abs_diff(x).saturating_sub(4));
+            let dy = i32::from(p[1].abs_diff(y));
+            assert!(
+                dx * dx + dy * dy > 225,
+                "candidate intersects red fragment: {p:?}, [{x},{y}]"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn projection_clearance_is_a_local_chroma_veto_not_a_color_mask() {
+    let mut px = vec![0; 960 * 540 * 4];
+    for p in px.chunks_exact_mut(4) {
+        p[..3].copy_from_slice(&[10, 70, 200]);
+    }
+    assert!(projected_clearance(&px, 480, 240)); // uniformly tinted floor
+    for p in px.chunks_exact_mut(4) {
+        p[..3].fill(0);
+    }
+    px[(240 * 960 + 480) * 4..(240 * 960 + 480) * 4 + 3].fill(255);
+    assert!(projected_clearance(&px, 480, 240)); // achromatic highlight
+    px[(240 * 960 + 495) * 4..(240 * 960 + 495) * 4 + 3].copy_from_slice(&[10, 70, 200]);
+    assert!(!projected_clearance(&px, 480, 240)); // exact disk boundary included
+    assert!(projected_clearance(&px, 479, 240)); // outside disk, no broad veto
 }
