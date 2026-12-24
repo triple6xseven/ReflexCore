@@ -12,8 +12,8 @@
 use super::{
     capsule::CapsuleV1,
     contract::{
-        sha256, valid_hash, EffectState, EpisodeV1, Freshness, Intent, Observation, Outcome,
-        TransferResult, MAX_PENDING_MS,
+        canonical_digest, sha256, valid_hash, EffectState, EpisodeV1, Freshness, Intent,
+        Observation, Outcome, TransferResult, MAX_PENDING_MS,
     },
     corpus::CorpusV1,
 };
@@ -171,7 +171,7 @@ pub struct TablePolicy {
 
 impl Policy for TablePolicy {
     fn propose(&self, observation: &Observation) -> Intent {
-        if observation.validate().is_err() {
+        if observation.validate().is_err() || observation.remaining_reads == 0 {
             return Intent::Stop;
         }
         let Some(counts) = self.counts.get(&context(observation)) else {
@@ -298,6 +298,113 @@ fn is_training_fixture(episode: &EpisodeV1) -> bool {
             .is_some_and(|suffix| !suffix.is_empty())
 }
 
+fn training_pairs(episode: &EpisodeV1) -> BTreeSet<(u16, usize)> {
+    if !matches!(episode.terminal, Outcome::Confirmed | Outcome::Mismatch)
+        || episode.interventions != 0
+    {
+        return BTreeSet::new();
+    }
+    episode
+        .decisions
+        .iter()
+        .map(|decision| {
+            (
+                context(&decision.observation),
+                intent_index(decision.intent),
+            )
+        })
+        .collect()
+}
+
+// The common piecewise-constant partition of this recovery table, the fixed
+// fallback, and legal intent masks. Extra boundaries at 2000 and MAX_PENDING_MS
+// split two time bins. Other exact time and budget values do not affect either
+// implementation. Do not use this as a census of an arbitrary Policy backend.
+fn behavior_observations() -> Vec<Observation> {
+    let mut observations = Vec::new();
+    for key in 0..CONTEXTS {
+        let base = representative(key);
+        observations.push(base.clone());
+        for pending_ms in [2_000, MAX_PENDING_MS] {
+            let mut probe = base.clone();
+            probe.pending_ms = pending_ms;
+            if context(&probe) == key && pending_ms != base.pending_ms {
+                observations.push(probe);
+            }
+        }
+    }
+    observations
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct BehaviorComparison {
+    pub(super) partition_classes: usize,
+    pub(super) nonterminal_classes: usize,
+    // Base table rows receiving an eligible vote; other subclasses of a row
+    // may change without their exact observation being present in training.
+    pub(super) touched_contexts: usize,
+    pub(super) changed_classes: usize,
+    pub(super) changed_touched_classes: usize,
+    pub(super) changed_untouched_classes: usize,
+    pub(super) parent_behavior_sha256: String,
+    pub(super) candidate_behavior_sha256: String,
+}
+
+/// Exact decision-class comparison for these two finite table policies, not
+/// observed performance, statistical evidence or a live admission decision.
+/// A behavioral fingerprint excludes lineage and capsule metadata.
+pub(super) fn compare_behavior(
+    parent: &TablePolicy,
+    candidate: &TablePolicy,
+    corpus: &CorpusV1,
+) -> TransferResult<BehaviorComparison> {
+    let touched: BTreeSet<_> = corpus
+        .episodes
+        .iter()
+        .flat_map(training_pairs)
+        .map(|(key, _)| key)
+        .collect();
+    let mut old = Vec::new();
+    let mut new = Vec::new();
+    let mut nonterminal = 0;
+    let mut changed_touched = 0;
+    let mut changed_untouched = 0;
+    for obs in behavior_observations() {
+        let left = parent.propose(&obs);
+        let right = candidate.propose(&obs);
+        if obs.permits(Intent::Stop) {
+            nonterminal += 1;
+            if !obs.permits(left) || !obs.permits(right) {
+                return Err("unpermitted recovery proposal in decision partition".into());
+            }
+        } else if left != Intent::Stop || right != Intent::Stop {
+            return Err("terminal recovery observation proposed an action".into());
+        }
+        if left != right {
+            if touched.contains(&context(&obs)) {
+                changed_touched += 1;
+            } else {
+                changed_untouched += 1;
+            }
+        }
+        old.push((obs.clone(), left));
+        new.push((obs, right));
+    }
+    Ok(BehaviorComparison {
+        partition_classes: old.len(),
+        nonterminal_classes: nonterminal,
+        touched_contexts: touched.len(),
+        changed_classes: changed_touched + changed_untouched,
+        changed_touched_classes: changed_touched,
+        changed_untouched_classes: changed_untouched,
+        parent_behavior_sha256: canonical_digest("reflexcore.transfer.recovery-behavior.v1", &old)?,
+        candidate_behavior_sha256: canonical_digest(
+            "reflexcore.transfer.recovery-behavior.v1",
+            &new,
+        )?,
+    })
+}
+
 /// Fit an inactive candidate with a new dataset digest and optional, exact
 /// parent digest. Each distinct (context,intent) pair contributes at most one
 /// vote per eligible episode, so repeated observations within one run cannot
@@ -332,21 +439,7 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
     };
     let mut demonstrations = 0u16;
     for episode in &corpus.episodes {
-        if !matches!(episode.terminal, Outcome::Confirmed | Outcome::Mismatch)
-            || episode.interventions != 0
-        {
-            continue;
-        }
-        let selected: BTreeSet<_> = episode
-            .decisions
-            .iter()
-            .map(|decision| {
-                (
-                    context(&decision.observation),
-                    intent_index(decision.intent),
-                )
-            })
-            .collect();
+        let selected = training_pairs(episode);
         if selected.is_empty() {
             continue;
         }
@@ -382,7 +475,7 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
     };
     let bytes = serde_json::to_vec(&artifact).map_err(|error| error.to_string())?;
     let parent_sha256 = parent.map(CapsuleV1::digest).transpose()?;
-    CapsuleV1::new(
+    let candidate = CapsuleV1::new(
         BACKEND,
         if parent.is_some() {
             ADAPTED_BACKEND_VERSION
@@ -392,7 +485,16 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
         parent_sha256,
         corpus.digest()?,
         bytes,
-    )
+    )?;
+    // Enforce the structural retention claim on every new adaptation, not
+    // just in one benchmark. New verified evidence can change touched rows.
+    if let Some(parent) = parent {
+        let comparison = compare_behavior(&load(parent)?, &load(&candidate)?, corpus)?;
+        if comparison.changed_untouched_classes != 0 {
+            return Err("adaptation changed an observation class without new evidence".into());
+        }
+    }
+    Ok(candidate)
 }
 
 /// Reject invalid envelopes, wrong backend versions and noncanonical or
@@ -439,7 +541,7 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     let mut counts = BTreeMap::new();
     let mut previous = None;
     let lineage = artifact.eligible_ids.len();
-    let mut total_support = 0usize;
+    let mut read_support = 0usize;
     for row in artifact.rows {
         if row.context >= CONTEXTS
             || previous.is_some_and(|key| key >= row.context)
@@ -459,12 +561,10 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
             .iter()
             .map(|&count| u32::from(count.saturating_sub(artifact.demonstrations)))
             .sum();
-        total_support += row
-            .counts
-            .iter()
-            .map(|&count| usize::from(count))
-            .sum::<usize>();
+        read_support += usize::from(row.counts[intent_index(Intent::Reobserve)])
+            + usize::from(row.counts[intent_index(Intent::AlternateCheck)]);
         if prior_excess > u32::from(PRIOR_LIMIT)
+            || observation.remaining_reads == 0
             || observation.validate().is_err()
             || INTENTS.into_iter().zip(row.counts).any(|(intent, count)| {
                 count > cap
@@ -476,8 +576,10 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
         }
         counts.insert(row.context, row.counts);
     }
-    if total_support < usize::from(artifact.demonstrations) {
-        return Err("recovery table lacks support for claimed demonstrations".into());
+    // Every newly eligible demonstration necessarily ends in an
+    // independent read; passive waits cannot supply a verified finding.
+    if read_support < usize::from(artifact.demonstrations) {
+        return Err("recovery table lacks independent reads for claimed demonstrations".into());
     }
     Ok(TablePolicy {
         counts,
@@ -1004,6 +1106,93 @@ mod tests {
         )
         .unwrap();
         assert!(load(&invalid).is_err());
+    }
+
+    #[test]
+    fn behavioral_identity_is_not_capsule_identity() {
+        let source = corpus(vec![
+            demonstration("one", Intent::Reobserve),
+            demonstration("two", Intent::Reobserve),
+        ]);
+        let parent = fit(None, &source).unwrap();
+        let same = corpus(vec![target_demonstration("same-intent", Intent::Reobserve)]);
+        let child = fit(Some(&parent), &same).unwrap();
+        assert_ne!(parent.digest().unwrap(), child.digest().unwrap());
+        assert_ne!(parent.artifact_sha256, child.artifact_sha256);
+        let measured =
+            compare_behavior(&load(&parent).unwrap(), &load(&child).unwrap(), &same).unwrap();
+        assert_eq!(measured.partition_classes, 672);
+        assert_eq!(measured.nonterminal_classes, 560);
+        assert_eq!(measured.changed_classes, 0);
+        assert_eq!(
+            measured.parent_behavior_sha256,
+            measured.candidate_behavior_sha256
+        );
+        let different = corpus(
+            (0..4)
+                .map(|i| target_demonstration(&format!("different-{i}"), Intent::AlternateCheck))
+                .collect(),
+        );
+        let child = fit(Some(&parent), &different).unwrap();
+        let measured =
+            compare_behavior(&load(&parent).unwrap(), &load(&child).unwrap(), &different).unwrap();
+        assert!(measured.changed_touched_classes > 0);
+        assert_eq!(measured.changed_untouched_classes, 0);
+        assert_ne!(
+            measured.parent_behavior_sha256,
+            measured.candidate_behavior_sha256
+        );
+        // Ignored evidence cannot make an otherwise changed row "touched".
+        // Compare the legitimate changed child against unrelated claims.
+        let mut ignored = target_demonstration("intervened", Intent::AlternateCheck);
+        ignored.interventions = 1;
+        let wrong_evidence = corpus(vec![ignored]);
+        let measured = compare_behavior(
+            &load(&parent).unwrap(),
+            &load(&child).unwrap(),
+            &wrong_evidence,
+        )
+        .unwrap();
+        assert_eq!(measured.touched_contexts, 0);
+        assert!(measured.changed_untouched_classes > 0);
+        assert_eq!(measured.changed_touched_classes, 0);
+    }
+
+    #[test]
+    fn exhausted_read_budget_cannot_have_a_learned_wait_row() {
+        let source = corpus(vec![
+            demonstration("one", Intent::AlternateCheck),
+            demonstration("two", Intent::AlternateCheck),
+        ]);
+        let root = fit(None, &source).unwrap();
+        let mut artifact: TableArtifact = serde_json::from_slice(&root.artifact).unwrap();
+        let mut exhausted = observation();
+        exhausted.remaining_reads = 0;
+        artifact.rows[0].context = context(&exhausted);
+        artifact.rows[0].counts = [2, 0, 0, 0];
+        let impossible = CapsuleV1::new(
+            BACKEND,
+            BASE_BACKEND_VERSION,
+            None,
+            root.corpus_sha256.clone(),
+            serde_json::to_vec(&artifact).unwrap(),
+        )
+        .unwrap();
+        assert!(exhausted.permits(Intent::Wait)); // lawful to wait, not to learn a verified decision
+        assert_eq!(FixedPolicy.propose(&exhausted), Intent::Stop);
+        assert!(load(&impossible).is_err());
+        // The same unsupported passive-only row is impossible even with
+        // four remaining reads: no eligible episode has a Wait-only final.
+        artifact.rows[0].context = context(&observation());
+        let passive_only = CapsuleV1::new(
+            BACKEND,
+            BASE_BACKEND_VERSION,
+            None,
+            root.corpus_sha256.clone(),
+            serde_json::to_vec(&artifact).unwrap(),
+        )
+        .unwrap();
+        assert!(load(&passive_only).is_err());
     }
 
     #[test]

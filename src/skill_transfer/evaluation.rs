@@ -1,13 +1,13 @@
 //! Fixed-budget, paired evaluation of the synthetic pending-effect research
 //! skill. No live controller, automatic admission, or active model update.
 use super::{
-    contract::{EpisodeV1, Outcome, TransferResult},
+    contract::{canonical_digest, Decision, EpisodeV1, Outcome, TransferResult},
     corpus::CorpusV1,
     fixtures::{
         fixture_case_id, fixture_config_id, matches_fixture_case, run_episode, Domain, Split,
         TeacherPolicy,
     },
-    policy::{fit, load, FixedPolicy, Policy},
+    policy::{compare_behavior, fit, load, BehaviorComparison, FixedPolicy, Policy},
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -85,12 +85,15 @@ struct Capsules {
     adaptation_and_scratch_corpus_sha256: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct CaseScore {
     case: usize,
     case_id: String,
     configuration_sha256: String,
     episode_id: String,
+    effective_intent_trace_sha256: String,
+    #[serde(skip)]
+    trace: Vec<Decision>,
     outcome: Outcome,
     decisions: usize,
     interventions: u16,
@@ -145,6 +148,15 @@ impl Arm {
                 case_id: fixture_case_id(domain, split, case as u16),
                 configuration_sha256: fixture_config_id(domain, split, case as u16),
                 episode_id: episode.episode_id.clone(),
+                effective_intent_trace_sha256: canonical_digest(
+                    "reflexcore.transfer.fixture-effective-intents.v1",
+                    &episode
+                        .decisions
+                        .iter()
+                        .map(|d| (&d.observation, d.intent))
+                        .collect::<Vec<_>>(),
+                )?,
+                trace: episode.decisions.clone(),
                 outcome: episode.terminal,
                 decisions: episode.decisions.len(),
                 interventions: episode.interventions,
@@ -172,6 +184,42 @@ impl Arm {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TraceComparison {
+    SameEffectiveTrace,
+    DifferentIntentAtSameObservation,
+    ObservationDivergedFirst,
+    LengthDivergedFirst,
+    NoDecisions,
+    Intervened,
+}
+
+// Score only the first unequal effective intent on the same pre-observation.
+// A later observation may already be a consequence of an earlier decision;
+// it must not be counted as an independent counterfactual. The fixture
+// records effective intents, not rejected raw proposals; intervention
+// invalidates attribution, but all matched starts stay in the denominator.
+fn compare_trace(a: &CaseScore, b: &CaseScore) -> TraceComparison {
+    if a.interventions != 0 || b.interventions != 0 {
+        return TraceComparison::Intervened;
+    }
+    for (x, y) in a.trace.iter().zip(&b.trace) {
+        if x.observation != y.observation {
+            return TraceComparison::ObservationDivergedFirst;
+        }
+        if x.intent != y.intent {
+            return TraceComparison::DifferentIntentAtSameObservation;
+        }
+    }
+    if a.trace.len() != b.trace.len() {
+        return TraceComparison::LengthDivergedFirst;
+    }
+    if a.trace.is_empty() {
+        return TraceComparison::NoDecisions;
+    }
+    TraceComparison::SameEffectiveTrace
+}
+
 #[derive(Default, Debug, Serialize)]
 struct Paired {
     starts: usize,
@@ -186,6 +234,12 @@ struct Paired {
     more_decisions_when_both_resolved: usize,
     equal_decisions_when_both_resolved: usize,
     new_intervened_starts: usize,
+    same_effective_trace: usize,
+    different_intent_same_observation: usize,
+    observation_diverged_first: usize,
+    length_diverged_first: usize,
+    no_decisions: usize,
+    intervened_trace_pairs: usize,
 }
 
 fn paired(candidate: &Arm, baseline: &Arm) -> TransferResult<Paired> {
@@ -201,6 +255,16 @@ fn paired(candidate: &Arm, baseline: &Arm) -> TransferResult<Paired> {
             return Err("unmatched evaluation case order".into());
         }
         p.starts += 1;
+        match compare_trace(a, b) {
+            TraceComparison::SameEffectiveTrace => p.same_effective_trace += 1,
+            TraceComparison::DifferentIntentAtSameObservation => {
+                p.different_intent_same_observation += 1
+            }
+            TraceComparison::ObservationDivergedFirst => p.observation_diverged_first += 1,
+            TraceComparison::LengthDivergedFirst => p.length_diverged_first += 1,
+            TraceComparison::NoDecisions => p.no_decisions += 1,
+            TraceComparison::Intervened => p.intervened_trace_pairs += 1,
+        }
         match (a.autonomous_resolution(), b.autonomous_resolution()) {
             (true, false) => p.resolution_wins += 1,
             (false, true) => p.resolution_losses += 1,
@@ -244,6 +308,9 @@ struct SetReport {
 #[derive(Debug, Serialize)]
 struct Gate {
     changed_artifact: bool,
+    behavior_changed_on_partition: bool,
+    target_choice_change_observed: bool,
+    untouched_contexts_retained: bool,
     source_retained: bool,
     target_gain_over_scratch: bool,
     target_gain_over_frozen: bool,
@@ -254,6 +321,9 @@ struct Gate {
 impl Gate {
     fn passed(&self) -> bool {
         self.changed_artifact
+            && self.behavior_changed_on_partition
+            && self.target_choice_change_observed
+            && self.untouched_contexts_retained
             && self.source_retained
             && self.target_gain_over_scratch
             && self.target_gain_over_frozen
@@ -272,6 +342,7 @@ pub struct BenchmarkReport {
     source_train: Dataset,
     target_train: Dataset,
     capsules: Capsules,
+    behavior: BehaviorComparison,
     source: SetReport,
     target: SetReport,
     gates: Gate,
@@ -425,6 +496,7 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let parent_policy = load(&parent)?;
     let scratch_policy = load(&scratch)?;
     let adapted_policy = load(&adapted)?;
+    let behavior = compare_behavior(&parent_policy, &adapted_policy, &target_training)?;
     let source = evaluate_set(
         Domain::Source,
         &source_holdout,
@@ -441,6 +513,10 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     )?;
     let gates = Gate {
         changed_artifact: capsules.adapted_artifact_sha256 != capsules.parent_artifact_sha256,
+        behavior_changed_on_partition: behavior.changed_classes > 0,
+        target_choice_change_observed: target.adapted_vs_parent.different_intent_same_observation
+            > 0,
+        untouched_contexts_retained: behavior.changed_untouched_classes == 0,
         // No individual autonomously resolved source case may be lost.
         source_retained: source.adapted_vs_parent.resolution_losses == 0,
         target_gain_over_scratch: target.adapted_vs_target_only.resolution_wins
@@ -453,18 +529,130 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
             && target.adapted.totals.interventions == 0,
     };
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v2",
+        schema: "reflexcore.transfer.benchmark.v3",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
         auto_approved: false,
-        source_train, target_train, capsules, source, target, gates,
+        source_train, target_train, capsules, behavior, source, target, gates,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn equal_outcomes_and_lengths_can_hide_different_choices() {
+        use super::super::contract::{sha256, Intent, Observation};
+        struct Probe {
+            read: Intent,
+            revision: &'static str,
+        }
+        impl Policy for Probe {
+            fn propose(&self, obs: &Observation) -> Intent {
+                if obs.pending_ms < 2800 && obs.permits(Intent::Wait) {
+                    Intent::Wait
+                } else if obs.permits(self.read) {
+                    self.read
+                } else {
+                    Intent::Stop
+                }
+            }
+            fn revision(&self) -> String {
+                sha256(self.revision.as_bytes())
+            }
+        }
+        let a = Probe {
+            read: Intent::Reobserve,
+            revision: "probe-a",
+        };
+        let b = Probe {
+            read: Intent::AlternateCheck,
+            revision: "probe-b",
+        };
+        let alias = Probe {
+            read: Intent::Reobserve,
+            revision: "alias-different-metadata",
+        };
+        let arm = |policy: &dyn Policy| {
+            let corpus = collect(Domain::Source, Split::Holdout, 8, policy).unwrap();
+            Arm::from_corpus(&corpus, Domain::Source, Split::Holdout, &policy.revision()).unwrap()
+        };
+        let a = arm(&a);
+        let b = arm(&b);
+        let alias = arm(&alias);
+        let x = &a.cases[7];
+        let y = &b.cases[7];
+        let z = &alias.cases[7];
+        assert_eq!(x.outcome, Outcome::Confirmed);
+        assert_eq!(x.outcome, y.outcome);
+        assert_eq!(x.decisions, y.decisions);
+        assert_eq!(x.interventions, 0);
+        assert_eq!(y.interventions, 0);
+        assert_eq!(
+            compare_trace(x, y),
+            TraceComparison::DifferentIntentAtSameObservation
+        );
+        assert_ne!(
+            x.effective_intent_trace_sha256,
+            y.effective_intent_trace_sha256
+        );
+        assert_ne!(x.episode_id, z.episode_id);
+        assert_eq!(
+            x.effective_intent_trace_sha256,
+            z.effective_intent_trace_sha256
+        );
+        assert_eq!(compare_trace(x, z), TraceComparison::SameEffectiveTrace);
+        // Classification is based on ordered pre-observations and effective
+        // choices, not merely the trace hash or length. Negative controls use
+        // copied scores only, never enter a benchmark corpus.
+        let mut drift = x.clone();
+        drift.trace[0].observation.pending_ms += 1;
+        assert_eq!(
+            compare_trace(x, &drift),
+            TraceComparison::ObservationDivergedFirst
+        );
+        let mut shorter = x.clone();
+        shorter.trace.pop();
+        assert_eq!(
+            compare_trace(x, &shorter),
+            TraceComparison::LengthDivergedFirst
+        );
+        let mut empty = x.clone();
+        empty.trace.clear();
+        assert_eq!(compare_trace(&empty, &empty), TraceComparison::NoDecisions);
+        let mut intervened = y.clone();
+        intervened.interventions = 1;
+        assert_eq!(compare_trace(x, &intervened), TraceComparison::Intervened);
+    }
+
+    #[test]
+    fn metadata_only_change_cannot_pass_behavior_gate() {
+        let mut gate = Gate {
+            changed_artifact: true,
+            behavior_changed_on_partition: false,
+            target_choice_change_observed: true,
+            untouched_contexts_retained: true,
+            source_retained: true,
+            target_gain_over_scratch: true,
+            target_gain_over_frozen: true,
+            target_no_regression_vs_fixed: true,
+            adaptive_arms_no_interventions: true,
+        };
+        assert!(!gate.passed(), "artifact bytes are not a learned behavior");
+        gate.behavior_changed_on_partition = true;
+        gate.target_choice_change_observed = false;
+        assert!(
+            !gate.passed(),
+            "offline difference is not witnessed target behavior"
+        );
+        gate.target_choice_change_observed = true;
+        gate.untouched_contexts_retained = false;
+        assert!(!gate.passed(), "unrelated context regression must fail");
+        gate.untouched_contexts_retained = true;
+        assert!(gate.passed());
+    }
 
     #[test]
     fn same_family_reordering_cannot_pass_pair_validation() {
@@ -524,7 +712,9 @@ mod tests {
             report.target.frozen_teacher_corpus.unique_configurations,
             43
         );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v2");
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v3");
+        assert_eq!(report.behavior.partition_classes, 672);
+        assert_eq!(report.behavior.changed_untouched_classes, 0);
         // Distinct starts of the same effective scenario stay charged; their
         // case identities are different, their configuration identity is not.
         let cases = &report.source.teacher.cases;
@@ -567,6 +757,16 @@ mod tests {
                 &set.adapted_vs_target_only,
             ] {
                 assert_eq!(p.starts, HOLDOUT as usize);
+                assert_eq!(
+                    p.starts,
+                    p.same_effective_trace
+                        + p.different_intent_same_observation
+                        + p.observation_diverged_first
+                        + p.length_diverged_first
+                        + p.no_decisions
+                        + p.intervened_trace_pairs
+                );
+
                 assert_eq!(
                     p.starts,
                     p.resolution_wins + p.resolution_losses + p.resolution_ties
