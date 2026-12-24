@@ -122,6 +122,9 @@ pub(super) struct Gates {
     keys: BTreeSet<(usize, Option<u8>)>,
 }
 impl Gates {
+    pub(super) fn is_v14(&self) -> bool {
+        self.mode == Mode::PrimaryHistory
+    }
     pub(super) fn veto(&self, row: usize, input: PolicyInput<'_>) -> bool {
         let key = self.mode.uses_history().then(|| primary_key(input));
         let matched = self.keys.contains(&(row, key));

@@ -19,7 +19,7 @@ pub(in crate::skill_transfer) fn class(o: &Observation) -> u16 {
     };
     context(o) * 3 + special
 }
-fn observation_for_class(k: u16) -> Option<Observation> {
+pub(super) fn observation_for_class(k: u16) -> Option<Observation> {
     if k / 3 >= CONTEXTS {
         return None;
     }

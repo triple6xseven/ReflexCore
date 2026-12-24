@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v15");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v16");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -814,6 +814,113 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert_eq!(positive_case["terminal"], base_case["terminal"]);
     let raw_corpus = valid(&["fixture-corpus", "source", "1"], None);
     assert!(!invoke(&["fit"],Some(&json!({"schema":"reflexcore.transfer.fit.v1","parent":positive["capsule"],"corpus":raw_corpus}))).status.success());
+    let second = &multi["second_correction"];
+    assert_eq!(second["verdict"], "not_proven");
+    assert_eq!(second["train_qualified"], true);
+    assert_eq!(second["same_family_relative_resolution_signal"], true);
+    assert_eq!(second["active_in_core"], false);
+    assert_eq!(second["auto_approved"], false);
+    assert_eq!(second["distinct_train_configs"], 127);
+    assert_eq!(second["reused_first_starts"], 86);
+    assert_eq!(second["new_first_starts"], 42);
+    assert_eq!(second["new_table_starts"], 42);
+    assert_eq!(second["branch_starts"], 422);
+    assert_eq!(second["train_replay_starts"], 256);
+    assert_eq!(second["heldout_starts"], 300);
+    assert_eq!(second["same_family_starts"], 210);
+    assert_eq!(second["aware"]["rows"].as_array().unwrap().len(), 6);
+    assert_eq!(second["erased"]["rows"].as_array().unwrap().len(), 3);
+    for (i, total) in [36, 30, 30].into_iter().enumerate() {
+        let d = &second["train"][i];
+        assert_eq!(
+            d["panel"]["arms"][3]["totals"]["autonomous_resolutions"],
+            total
+        );
+        assert_eq!(d["vs_first"]["resolution_wins"], if i == 0 { 3 } else { 0 });
+        assert_eq!(d["vs_first"]["resolution_losses"], 0);
+        assert_eq!(d["vs_table"]["resolution_losses"], 0);
+        assert_eq!(d["cost_vs_first"]["pareto_regressions"], 0);
+        assert_eq!(d["actual_second_starts"], [13, 3, 2][i]);
+    }
+    let c = second["cohorts"][0]["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["case"] == 55)
+        .unwrap();
+    let b = c["branches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["spec"]["index"] == 2 && b["spec"]["alternative"] == "alternate_check")
+        .unwrap();
+    assert_eq!(c["baseline"]["terminal"], "cancelled");
+    assert_eq!(b["episode"]["terminal"], "confirmed");
+    assert_eq!(b["episode"]["decisions"][0], c["baseline"]["decisions"][0]);
+    assert_eq!(b["episode"]["decisions"][1], c["baseline"]["decisions"][1]);
+    assert_eq!(b["episode"]["decisions"][2]["next"]["pending_ms"], 1500);
+    for (i, total) in [20, 4, 5].into_iter().enumerate() {
+        let d = &second["heldout"][i];
+        assert_eq!(
+            d["panel"]["arms"][4]["totals"]["autonomous_resolutions"],
+            total
+        );
+        assert_eq!(d["vs_first"]["resolution_wins"], 0);
+        assert_eq!(d["vs_first"]["resolution_losses"], 0);
+        assert_eq!(
+            d["cost_vs_first"]["pareto_regressions"],
+            if i == 0 { 0 } else { 2 }
+        );
+        assert_eq!(d["actual_second_starts"], if i == 0 { 0 } else { 2 });
+    }
+    let family = &second["same_family"][0];
+    assert_eq!(family["vs_first"]["resolution_wins"], 2);
+    assert_eq!(family["vs_erased"]["resolution_wins"], 2);
+    assert_eq!(family["vs_first"]["resolution_losses"], 0);
+    assert_eq!(family["actual_second_starts"], 6);
+    for case in [103, 111] {
+        let panel = &family["panel"];
+        let i = panel["ordinals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|v| v == case)
+            .unwrap();
+        assert_eq!(panel["arms"][1]["cases"][i]["outcome"], "cancelled");
+        assert_eq!(panel["arms"][3]["cases"][i]["outcome"], "cancelled");
+        assert_eq!(panel["arms"][4]["cases"][i]["outcome"], "confirmed");
+    }
+    let two = &second["aware"]["capsule"];
+    let two_receipt = valid(&["inspect-capsule"], Some(two));
+    assert_eq!(two_receipt["backend"], "recovery.second-correction");
+    assert_eq!(
+        two_receipt["parent_sha256"],
+        history_receipt["capsule_sha256"]
+    );
+    assert_eq!(two_receipt["active_in_core"], false);
+    let first_case = valid(
+        &["run-fixture", "source", "train", "48"],
+        Some(&h["history"]["capsule"]),
+    );
+    let two_case = valid(&["run-fixture", "source", "train", "48"], Some(two));
+    let left = first_case["decisions"].as_array().unwrap();
+    let right = two_case["decisions"].as_array().unwrap();
+    assert_eq!(&left[..3], &right[..3]);
+    assert_eq!(left[3]["intent"], "wait");
+    assert_eq!(right[3]["intent"], "reobserve");
+    assert_eq!(right.len() + 1, left.len());
+    assert_eq!(two_case["terminal"], first_case["terminal"]);
+    let mut mislabel = h["history"]["capsule"].clone();
+    mislabel["backend"] = json!("recovery.second-correction");
+    assert!(!invoke(&["inspect-capsule"], Some(&mislabel))
+        .status
+        .success());
+    assert!(!invoke(
+        &["fit"],
+        Some(&json!({"schema":"reflexcore.transfer.fit.v1","parent":two,"corpus":raw_corpus}))
+    )
+    .status
+    .success());
     let cf = &j["contextual"];
     assert_eq!(cf["baseline_starts"], 16);
     assert_eq!(cf["branch_starts"], 120);

@@ -14,6 +14,7 @@ pub(super) mod contextual;
 pub(super) mod history_gate;
 pub(super) mod preference;
 pub(super) mod probe;
+pub(super) mod second_step;
 
 use super::{
     capsule::CapsuleV1,
@@ -179,6 +180,7 @@ pub struct TablePolicy {
     preferences: Vec<preference::Row>,
     contextual: Vec<contextual::Row>,
     history_gate: Option<history_gate::Gates>,
+    second_step: Option<second_step::Rules>,
     probe: Option<probe::Rules>,
 }
 
@@ -198,25 +200,9 @@ impl TablePolicy {
         }
         learned_intent(permitted).unwrap_or_else(|| FixedPolicy.propose(observation))
     }
-}
-
-impl Policy for TablePolicy {
-    fn propose(&self, observation: &Observation) -> Intent {
-        let baseline = self.base_propose(observation);
-        self.preferences
-            .iter()
-            .find(|row| {
-                row.observation == *observation
-                    && row.baseline == baseline
-                    && observation.permits(row.alternative)
-            })
-            .map_or(baseline, |row| row.alternative)
-    }
-    fn propose_history(&self, input: PolicyInput<'_>) -> Intent {
+    fn one_shot(&self, input: PolicyInput<'_>) -> Intent {
         let baseline = self.propose(input.observation());
         if !self.contextual.is_empty() {
-            // The one-shot policy matches a single-intervention experiment:
-            // after any actual deviation from the frozen parent, revert.
             let deviated = input
                 .prefix()
                 .iter()
@@ -244,6 +230,26 @@ impl Policy for TablePolicy {
         self.probe
             .as_ref()
             .map_or(baseline, |rules| rules.choose(input, baseline))
+    }
+}
+
+impl Policy for TablePolicy {
+    fn propose(&self, observation: &Observation) -> Intent {
+        let baseline = self.base_propose(observation);
+        self.preferences
+            .iter()
+            .find(|row| {
+                row.observation == *observation
+                    && row.baseline == baseline
+                    && observation.permits(row.alternative)
+            })
+            .map_or(baseline, |row| row.alternative)
+    }
+    fn propose_history(&self, input: PolicyInput<'_>) -> Intent {
+        let baseline = self.one_shot(input);
+        self.second_step
+            .as_ref()
+            .map_or(baseline, |rules| rules.choose(self, input, baseline))
     }
     fn revision(&self) -> String {
         self.revision.clone()
@@ -428,6 +434,8 @@ pub(super) fn compare_behavior(
         || !candidate.contextual.is_empty()
         || parent.history_gate.is_some()
         || candidate.history_gate.is_some()
+        || parent.second_step.is_some()
+        || candidate.second_step.is_some()
     {
         return Err("table partition is not an exact census of a preference overlay".into());
     }
@@ -585,6 +593,9 @@ fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Cap
 /// authority and does not turn an inactive candidate into a live policy.
 pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     capsule.validate()?;
+    if capsule.backend == second_step::BACKEND {
+        return second_step::load(capsule);
+    }
     if matches!(
         capsule.backend.as_str(),
         history_gate::BACKEND | history_gate::PERMISSION_BACKEND
@@ -686,6 +697,7 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
         preferences: Vec::new(),
         contextual: Vec::new(),
         history_gate: None,
+        second_step: None,
         probe: None,
     })
 }

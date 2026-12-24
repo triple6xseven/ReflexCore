@@ -265,3 +265,63 @@ parent; Source/Target retain the parent 10/14 each, versus full 8/14.
 This is one real resolution gain in a familiar family, not a proof of broad
 transfer or speedup over the earlier overlay. Total additional resets 1045.
 No activation, Game X action, or new fitting authority.
+
+## Genuine second correction (benchmark v16)
+
+The first-action policy is the exact immutable v14 primary-history capsule;
+its broader first-action repertoire leaves actual nonterminal continuations
+(v15's seven TRAIN permissions instead all resolve at the first deviation).
+The new inactive `recovery.second-correction` backend binds that precise v14
+parent, not a relabeled positive-permission or nested two-step capsule.
+The original v12/v14/v15 inference and archive identities are unchanged.
+The next decision can differ from v14 only if the entire observed prefix
+matches v14's original decisions and contains exactly one actual correction
+relative to the plain table. A skipped/foreign first action cannot arm the
+second. After the extra deviation the same check disarms all further ones.
+The first response (actual previous action pair and returned state/freshness),
+current finite class and exact remaining reads are the only keys. A separate
+erased control ignores the first response but enforces the same arming and
+budget. No environment identity, hidden timing, future outcome or authority
+is a runtime feature. Missing evidence falls back to v14.
+
+Reuse all 86 actual v14 first-only TRAIN receipts from v15, not composed
+single-fork receipts or recreated episodes from scores. New TRAIN allocations
+Journal 80–95, Source/Target 112–127, excluding duplicate no-effect family5,
+produce 42 actual new v14 and 42 table control resets. Across 128 cases
+(127 unique effective configs), 96 actually take the first correction,
+with 251 eligible subsequent sites. Freeze the complete legal non-Stop
+sibling plan (cap 2048) before executing every second branch, in an actual
+new owned reset with exact prefix including the first response, one extra
+choice and frozen v14 continuation on the branch's own observations.
+422 second forks actually run. Support groups include shadowed and adverse
+visits, require at least two strict independent configurations; costs are
+credited only for the same verified outcome, and any loss, censor, cost
+regression or measured same-site sibling domination vetoes the rule.
+Multiple qualified alternatives abstain. Full replay must equal a measured
+branch or the actual first-only trajectory. All evaluated actual prefixes
+are checked again for authentic first and at most one extra deviation;
+contradictory verified outcomes across controls abort.
+
+Six second rules qualify with response history versus three erased rules.
+256 additional TRAIN replays preserve every verified table/v14 outcome,
+restore Journal55/63/95 (cancelled→confirmed) relative to v14 and erased,
+and yield 15 matched cost wins without regressions. For Journal55, the
+actual first correction waits, then an alternate observation at 880 ms is
+still pending. Rather than wait to 1140 ms (then cancel at 1760), the second
+correction reads the alternate at 1500 ms and independently confirms.
+The actual prefix is identical; this is not a predicted or composed outcome.
+
+Novel-family evaluation-only Journal HOLDOUT240–271, Source/Target240–255
+excluding family5: 60 configs × five arms (table/v14/v15/erased/second).
+Resolution is identical to v14 (20/32,4/14,5/14) with four matched cost
+regressions in Source/Target. No broad-transfer or speedup claim. Reserved
+familiar-family validation-only Journal96–111 and Source/Target128–143
+excluding family5: 42 configs × five arms, completely held apart from fit.
+Two independent Journal103/111 recover cancelled→confirmed against v14 and
+erased (10/14→12/14), no added resolution loss or matched cost regression
+in any domain; table/v15 already resolve these cases. This is a genuine
+history-dependent second-step recovery signal within familiar fixture
+families, not a new task success over the plain table or a qualified
+replacement. 1272 additional physical starts in total (84 controls/baselines,
+422 forks, 256 TRAIN replays, 300 novel + 210 reserved evaluations). No Game X,
+activation, external evidence, new training admission or third action.

@@ -277,6 +277,8 @@ fn expected<'a>(
 }
 #[derive(Debug, Serialize)]
 struct Comparison {
+    #[serde(skip)]
+    first_receipts: Option<CorpusV1>,
     domain: &'static str,
     panel: Panel,
     vs_parent: Paired,
@@ -286,7 +288,9 @@ struct Comparison {
     cost_vs_parent: MatchedEfficiency,
     cost_vs_history: MatchedEfficiency,
 }
-fn verify_outcomes<'a>(verified: impl Iterator<Item = (&'a str, Outcome)>) -> TransferResult<()> {
+pub(super) fn verify_outcomes<'a>(
+    verified: impl Iterator<Item = (&'a str, Outcome)>,
+) -> TransferResult<()> {
     let mut known = BTreeMap::new();
     for (configuration, outcome) in verified {
         if known
@@ -310,6 +314,7 @@ fn compare(d: Domain, panel: Panel) -> TransferResult<Comparison> {
             .map(|c| (c.configuration_sha256.as_str(), c.outcome)),
     )?;
     Ok(Comparison {
+        first_receipts: None,
         domain: label(d),
         vs_parent: paired(&a[4], &a[0])?,
         vs_original: paired(&a[4], &a[1])?,
@@ -330,6 +335,7 @@ fn train(
     let ord = inv.cases.iter().map(|c| c.case).collect::<Vec<_>>();
     let d = inv.domain;
     let mut arms = vec![];
+    let mut first_receipts = None;
     for (i, policy) in policies.iter().enumerate() {
         let mut episodes = vec![];
         for c in &inv.cases {
@@ -357,15 +363,19 @@ fn train(
             }
             episodes.push(actual);
         }
+        let corpus = CorpusV1::new(episodes)?;
         arms.push(Arm::from_ordinals(
-            &CorpusV1::new(episodes)?,
+            &corpus,
             d,
             Split::Train,
             &policy.revision(),
             &ord,
         )?);
+        if i == 2 {
+            first_receipts = Some(corpus);
+        }
     }
-    compare(
+    let mut comparison = compare(
         d,
         Panel {
             manifest_sha256: canonical_digest(
@@ -375,7 +385,9 @@ fn train(
             ordinals: ord,
             arms,
         },
-    )
+    )?;
+    comparison.first_receipts = first_receipts;
+    Ok(comparison)
 }
 fn fresh(d: Domain, policies: &[&dyn Policy], same_family: bool) -> TransferResult<Comparison> {
     let begin = calibration_start(d) + 16;
@@ -464,6 +476,36 @@ pub(in crate::skill_transfer) struct Report {
     train: Vec<Comparison>,
     heldout: Vec<Comparison>,
     same_family: Vec<Comparison>,
+}
+impl Report {
+    pub(super) fn table_cases(&self, domain: Domain) -> TransferResult<&[Case]> {
+        Ok(&self
+            .inventory
+            .iter()
+            .find(|i| i.domain == domain)
+            .ok_or("missing table training cohort")?
+            .cases)
+    }
+    pub(super) fn positive_capsule(&self) -> &CapsuleV1 {
+        &self.positive.capsule
+    }
+    pub(super) fn measured_first_training(
+        &self,
+        domain: Domain,
+    ) -> TransferResult<(&[u16], &[EpisodeV1])> {
+        let t = self
+            .train
+            .iter()
+            .find(|t| t.domain == label(domain))
+            .ok_or("missing first policy receipts")?;
+        Ok((
+            &t.panel.ordinals,
+            &t.first_receipts
+                .as_ref()
+                .ok_or("missing actual first policy corpus")?
+                .episodes,
+        ))
+    }
 }
 pub(super) fn study(
     parent: &CapsuleV1,
