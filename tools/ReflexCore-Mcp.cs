@@ -137,7 +137,7 @@ namespace ReflexCore.Bridge
                         throw new ArgumentException("MCP is off. Enable it in ReflexCore Studio.");
                     var name=StringArg(call,"name");
                     var result=Call(name,Object(Get(call,"arguments")??new Dictionary<string,object>()));
-                    if(name=="get_connection_evidence" && !File.Exists(Path.Combine(settings,"mcp.enabled")))
+                    if((name=="get_connection_evidence" || name=="get_submission_status") && !File.Exists(Path.Combine(settings,"mcp.enabled")))
                         throw new ArgumentException("MCP is off. Enable it in ReflexCore Studio.");
                     Reply(id,new {structuredContent=result,content=new[]{new {type="text",text=json.Serialize(result)}}});
                 }
@@ -161,9 +161,20 @@ namespace ReflexCore.Bridge
             foreach(var field in optional??new string[0])
                 properties.Add(field,field=="submission_id"?(object)new {type="string",minLength=32,maxLength=32,
                     pattern="^(?!0{32}$)[0-9a-f]{32}$",description="Optional recovery identity for this exact submission. Preserve it and all arguments if the reply is lost."}:new {type="string"});
-            var resultProperties=output.ToDictionary(key=>key,key=>new {type=
+            var resultProperties=output.ToDictionary(key=>key,key=>(object)new {type=
                 new[]{"projects","skills","compositions","bounded_replay_statistics","workflows","runs"}.Contains(key)?(object)"array":
                 key=="cancellation_requested"?"boolean":new[]{"handoff_feedback","run","baseline","candidate","packet"}.Contains(key)?"object":key=="receipt"?new[]{"object","null"}:(object)"string"});
+            if(name=="get_task_result"){
+                // Only exact handoff/composition rows carry lifecycle evidence.
+                // Keep all existing required result fields and legacy variants.
+                var lifecycleProperties=new Dictionary<string,object>{
+                    {"workflow_kind",new {type="string",@enum=new[]{"handoff","composition"}}},
+                    {"approval_state",new {type="string",@enum=new[]{"awaiting_operator","recorded","not_pending","unknown"}}},
+                    {"cancellation_state",new {type="string",@enum=new[]{"requested","confirmed","not_observed","unknown"}}},
+                    {"receipt_state",new {type="string",@enum=new[]{"absent","verified","not_verified"}}}};
+                resultProperties.Add("lifecycle",new {type="object",required=lifecycleProperties.Keys.ToArray(),
+                    additionalProperties=false,properties=lifecycleProperties});
+            }
             return new {name,description,inputSchema=new {type="object",required=fields,additionalProperties=false,properties},
                 outputSchema=new {type="object",required=output,properties=resultProperties},
                 annotations=new {readOnlyHint=readOnly,destructiveHint=name=="press_shared_button",openWorldHint=name=="press_shared_button"}};
@@ -183,6 +194,27 @@ namespace ReflexCore.Bridge
                 inputSchema=new {type="object",required=new string[0],additionalProperties=false,properties=new Dictionary<string,object>()},
                 outputSchema=new {type="object",required=new[]{"packet"},additionalProperties=false,properties=new {
                     packet=new {type="object",required=packetProperties.Keys.ToArray(),additionalProperties=false,properties=packetProperties}}},
+                annotations=new {readOnlyHint=true,destructiveHint=false,openWorldHint=false}};
+        }
+
+        static object SubmissionObservationTool()
+        {
+            var idSchema=new {type="string",minLength=32,maxLength=32,pattern="^(?!0{32}$)[0-9a-f]{32}$"};
+            var fields=new Dictionary<string,object>{
+                {"method",new {type="string",@enum=new[]{"submit_saved_handoff","submit_handoff_check","submit_composition"}}},
+                {"submission_id",idSchema}};
+            foreach(string field in new[]{"project","preset","folder","checklist","report","goal","editor","destination","suffix","second_destination","second_suffix"})
+                fields.Add(field,new {type="string",minLength=1,maxLength=2048});
+            var results=new Dictionary<string,object>{
+                {"submission_id",idSchema},
+                {"reservation_state",new {type="string",@enum=new[]{"claimed","staged","not_observed","unavailable"}}},
+                {"task_id",new {type=new[]{"string","null"},pattern="^[0-9]{17}-[0-9a-f]{32}$"}},
+                {"state",new {type="string",@enum=new[]{"pending_approval","queued","running","stopping","completed","cancelled","failed","interrupted","unknown"}}},
+                {"next_action",new {type="string",@enum=new[]{"approve_in_studio","wait_for_status","review_result","check_in_studio"}}}};
+            return new {name="get_submission_status",
+                description="Observe an existing submission reservation without dispatching or retrying. Supply the original method, submission_id and all exact typed arguments, including any optional fields. Text composition requires a matching Studio queue. Read get_task_result separately for a receipt.",
+                inputSchema=new {type="object",required=new[]{"method","submission_id"},additionalProperties=false,properties=fields},
+                outputSchema=new {type="object",required=results.Keys.ToArray(),additionalProperties=false,properties=results},
                 annotations=new {readOnlyHint=true,destructiveHint=false,openWorldHint=false}};
         }
 
@@ -216,6 +248,7 @@ namespace ReflexCore.Bridge
                     new[]{"folder","checklist","report"},new[]{"project","submission_id"},false),
                 Tool("submit_saved_handoff","Request a saved check for Studio approval. Choose a project and preset returned by list_projects.",new[]{"task_id","state","next_action"},
                     new[]{"project","preset"},new[]{"submission_id"},false),
+                SubmissionObservationTool(),
                 Tool("get_task_result","Read a queue receipt or a locally authorized practice result by task ID.",new[]{"task_id","state","next_action","receipt"},new[]{"task_id"}),
                 Tool("cancel_task","Request cancellation. Read get_task_result for terminal confirmation.",new[]{"task_id","cancellation_requested"},new[]{"task_id"},null,false),
                 ConnectionEvidenceTool(),
@@ -625,6 +658,8 @@ namespace ReflexCore.Bridge
                         if(args.ContainsKey("second_suffix"))input.second_suffix=StringArg(args,"second_suffix");
                         return queue.SubmitComposition(input,reservedId);
                     });
+                case "get_submission_status":
+                    return ObserveSubmission(args);
                 case "submit_saved_handoff":
                     return SubmitMcp(name,args,"handoff",reservedId=>SubmitSaved(StringArg(args,"project"),StringArg(args,"preset"),reservedId));
                 case "submit_handoff_check":
@@ -655,10 +690,11 @@ namespace ReflexCore.Bridge
                         damage_event_change=candidate.damage_events-baseline.damage_events};
                 case "get_task_result":
                 case "cancel_task":
+                    if(args.Count!=1)throw new ArgumentException("Invalid task ID.");
                     var id=StringArg(args,"task_id");
                     if(id.StartsWith(PracticePrefix,StringComparison.Ordinal))
                     {
-                        if(args.Count!=1 || !developerTools)throw new ArgumentException("Invalid task ID.");
+                        if(!developerTools)throw new ArgumentException("Invalid task ID.");
                         return Practice(name=="cancel_task"?"cancel":"result",id.Substring(PracticePrefix.Length),"-");
                     }
                     if(!QueueStore.ValidId(id))throw new ArgumentException("Invalid task ID.");
@@ -673,18 +709,19 @@ namespace ReflexCore.Bridge
                          ((row.Receipt.skill.adapter=="winforms" && (row.Task=="uia" || row.Task=="uia-background")) ||
                           (row.Receipt.skill.adapter=="notepad" && (row.Task=="notepad" || row.Task=="visual"))))))
                         throw new ArgumentException("Task unavailable for this operation.");
-            if(row.Task!="handoff" && row.Task!="composition")return new {task_id=id,state=row.State,next_action="review_result",
+                    if(row.Task!="handoff" && row.Task!="composition")return new {task_id=id,state=row.State,next_action="review_result",
                         receipt=row.Receipt,workflow=new {id=row.Receipt.skill.skill_id,version=row.Receipt.skill.skill_version}};
                     string state=QueueState(row);
                     var next=QueueNextAction(state);
-            if(row.Task=="composition")return new {task_id=id,state,next_action=next,receipt=row.Receipt};
+                    var lifecycle=QueueLifecycle(row,state);
+                    if(row.Task=="composition")return new {task_id=id,state,next_action=next,receipt=row.Receipt,lifecycle};
                     // A cancelled or unconfirmed task is not a successful workflow,
                     // even when a cancelled receipt retains independently verified counts.
                     string verdict=VerifiedHandoff(row)?(row.Receipt.handoff.ready?"ready":"needs_attention"):null;
                     // Keep the private report fingerprint local to Studio and queue history.
                     if(row.Receipt!=null && row.Receipt.handoff!=null)row.Receipt.handoff.report_sha256=null;
                     return new {task_id=id,state,next_action=next,receipt=row.Receipt,folder_verdict=verdict,
-                        workflow=new {id="verify_handoff",version=1}};
+                        workflow=new {id="verify_handoff",version=1},lifecycle};
                 default: throw new ArgumentException("Unknown tool.");
             }
         }
@@ -738,6 +775,21 @@ namespace ReflexCore.Bridge
             return new[]{"queued","running","stopping","completed","cancelled","failed","interrupted"}.Contains(row.State)?row.State:"unknown";
         }
 
+        // Independent observations of the exact accepted queue row. A
+        // recorded review is not an approval prompt; a terminal cancellation
+        // is not proof of undo; a verified retained receipt is not success.
+        static object QueueLifecycle(QueueEntry row,string state)
+        {
+            string approval=state=="unknown"?"unknown":
+                row.State=="pending"?(row.ApprovalRecorded?"recorded":"awaiting_operator"):"not_pending";
+            string cancellation=state=="unknown"?"unknown":
+                state=="stopping"?"requested":state=="cancelled"?"confirmed":"not_observed";
+            string receipt=row.Receipt==null?"absent":
+                row.Receipt.verification=="verified"?"verified":"not_verified";
+            return new {workflow_kind=row.Task,approval_state=approval,
+                cancellation_state=cancellation,receipt_state=receipt};
+        }
+
         static string QueueNextAction(string state)
         {
             return state=="pending_approval"?"approve_in_studio":
@@ -760,6 +812,42 @@ namespace ReflexCore.Bridge
             // or replay: Studio may have approved or cancelled it already.
             // A missing, contended or ambiguous row cannot justify another job.
             return SubmissionStatus(result.TaskId,expectedKind,queue.ExactTask(result.TaskId));
+        }
+
+        // Report only an existing exact reservation. Unlike submitting with
+        // the same identity, this never resolves mutable inputs or dispatches.
+        object ObserveSubmission(Dictionary<string,object> args)
+        {
+            string method=StringArg(args,"method");
+            if(method=="submit_composition" && separateRuntime)
+                throw new ArgumentException("Text composition requires a matching Studio queue and worker installation.");
+            string requestId=StringArg(args,"submission_id");
+            var typedArgs=new Dictionary<string,object>(args,StringComparer.Ordinal);
+            typedArgs.Remove("method");
+            string fingerprint;
+            try { fingerprint=SubmissionFingerprint(method,typedArgs); }
+            catch(EncoderFallbackException) { throw new ArgumentException("Invalid submission argument encoding."); }
+            McpSubmissionObservation observed;
+            try { observed=queue.ObserveMcpSubmission(requestId,fingerprint); }
+            catch(ArgumentException) { throw new ArgumentException("Submission identity does not match the supplied request."); }
+            string reservation="unavailable",taskId=null,state="unknown";
+            if(observed!=null){
+                if(observed.State=="not_observed" && observed.TaskId==null)reservation="not_observed";
+                else if((observed.State=="claimed" || observed.State=="staged") && QueueStore.ValidId(observed.TaskId)){
+                    reservation=observed.State;
+                    taskId=observed.TaskId;
+                    // A staged identity is not a published claim. A claimed
+                    // identity alone cannot establish that its job exists.
+                    if(reservation=="claimed"){
+                        var row=queue.ExactTask(taskId);
+                        string expectedKind=method=="submit_composition"?"composition":"handoff";
+                        if(row!=null && row.Id==taskId && row.Task==expectedKind && row.SubmissionMode=="REVIEW")
+                            state=QueueState(row);
+                    }
+                }
+            }
+            return new {submission_id=requestId,reservation_state=reservation,task_id=taskId,state,
+                next_action=QueueNextAction(state)};
         }
 
         static bool SafeName(string name)

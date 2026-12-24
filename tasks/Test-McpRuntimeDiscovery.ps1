@@ -62,11 +62,20 @@ function Prove-Discovery([string]$RuntimeRoot,[bool]$Compatible,[string]$Project
         Require ($hello.serverInfo.name -ceq 'reflexcore') 'MCP identity missing'
         Invoke-Method 'notifications/initialized' @{} -Notification
         $catalog=(Invoke-Method 'tools/list' @{}).tools
-        Require ($catalog.Count -eq $(if($Compatible){12}else{11})) 'Wrong regular tool count'
-        foreach($name in 'list_skills','list_projects','submit_handoff_check','submit_saved_handoff','get_task_result','cancel_task','get_connection_evidence'){
+        Require ($catalog.Count -eq $(if($Compatible){13}else{12})) 'Wrong regular tool count'
+        foreach($name in 'list_skills','list_projects','submit_handoff_check','submit_saved_handoff','get_task_result','cancel_task','get_connection_evidence','get_submission_status'){
             Require ($catalog.name -ccontains $name) "Lost existing runtime tool: $name"
         }
         Require (($catalog.name -ccontains 'submit_composition') -eq $Compatible) 'MCP discovery disagrees with runtime compatibility'
+        # These remain developer-only in the current main. Discovery here
+        # only checks their absence; it does not fetch or invoke controls.
+        foreach($name in 'get_control_state','press_control','get_shared_controls','press_shared_button'){
+            Require ($catalog.name -cnotcontains $name) "Developer-only tool advertised by regular launcher: $name"
+        }
+        $lookup=$catalog|Where-Object name -ceq 'get_submission_status'
+        Require ($lookup.annotations.readOnlyHint -eq $true -and $lookup.annotations.destructiveHint -eq $false -and
+            $lookup.annotations.openWorldHint -eq $false -and $lookup.inputSchema.additionalProperties -eq $false -and
+            (($lookup.inputSchema.required|Sort-Object) -join ',') -ceq 'method,submission_id') 'Submission lookup must remain an exact read-only recovery tool'
         if($Compatible){
             $submit=$catalog|Where-Object name -ceq 'submit_composition'
             $schema=$submit.inputSchema

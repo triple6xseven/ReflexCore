@@ -101,7 +101,7 @@ public static class ConnectionEvidenceFixture
     static void Catalogue(Dictionary<string,object> result,bool developer,bool split)
     {
         var tools=((object[])result["tools"]).Select(Dict).ToArray();
-        Equal((developer?22:12)-(split?1:0),tools.Length,"tool count");
+        Equal((developer?23:13)-(split?1:0),tools.Length,"tool count");
         var row=tools.Single(x=>Object.Equals(x["name"],"get_connection_evidence"));
         Check(Object.Equals(Dict(row["annotations"])["readOnlyHint"],true),"Evidence is not advertised read-only");
         var input=Dict(row["inputSchema"]);
@@ -134,10 +134,19 @@ public static class ConnectionEvidenceFixture
         var b=Packet(first[6],"matching_loaded_source",Revision,"declared",false,false);
         Equal(a["connection_instance"],b["connection_instance"],"Instance rotated on repeat evidence read");
         Equal(2,calls,"Non-evidence request sampled callback");
-        var fresh=Run(p,true,true,()=>"stale_or_unavailable",false,List(),Evidence());
+        var fresh=Run(p,true,true,()=>"stale_or_unavailable",false,List(),Evidence(),
+            Tool("get_control_state",Obj("ticket",a["connection_instance"])));
         Catalogue(fresh[2],true,true);
         var c=Packet(fresh[3],"stale_or_unavailable",Revision,"declared",true,true);
         Check(!Object.Equals(a["connection_instance"],c["connection_instance"]),"Connection instance reused after restart");
+        // A syntactically valid old connection ID is not a Studio receipt.
+        // An unarmed owned root may echo a read-only ticket query, never grant it.
+        var unarmed=Dict(Dict(fresh[4]["structuredContent"])["packet"]);
+        Check(unarmed.Count==3 && Object.Equals(Field(unarmed,"state"),"unavailable") &&
+            Object.Equals(Field(unarmed,"ticket"),a["connection_instance"]) &&
+            Object.Equals(Field(unarmed,"next_action"),"check_ticket_in_studio"),
+            "Old connection ID was presented as an armed or completed Studio ticket");
+        NoEffects(p);
         // Preserve the old constructor/Run path; absence or invalid callback is
         // advisory unknown, never an exception or an arbitrary value leak.
         var old=Run(p,false,false,null,true,Evidence());
@@ -249,19 +258,41 @@ public static class ConnectionEvidenceFixture
         string launcher=NewRoot("launcher"),runtime=NewRoot("runtime");
         CopyLauncher(launcher,sourceTools);CopyLauncher(runtime,sourceTools);
         WriteStamp(launcher,Revision);WriteStamp(runtime,OtherRevision);
-        object instance;
+        object instance,replacement;
+        string compileInput=Path.Combine(launcher,"tools","ReflexCore-McpLab.cs");
+        byte[] original=File.ReadAllBytes(compileInput);
+        string enabled=Path.Combine(launcher,"data","settings","mcp.enabled");
         using(var client=new Client(launcher,null,false)){
             Catalogue(client.Method("tools/list",Obj()),false,false);
             var first=Packet(client.Evidence(),"matching_loaded_source",Revision,"declared",false,false);
             instance=first["connection_instance"];
             // Change a compilation dependency, not the MCP.cs hash itself.
-            File.AppendAllText(Path.Combine(launcher,"tools","ReflexCore-McpLab.cs"),"\n// inert fixture edit\n");
+            File.AppendAllText(compileInput,"\n// inert fixture edit\n");
             var second=Packet(client.Evidence(),"stale_or_unavailable",Revision,"declared",false,false);
             Equal(instance,second["connection_instance"],"Source change relabelled active connection");
         }
+        WriteStamp(launcher,OtherRevision);
         using(var reconnect=new Client(launcher,null,false)){
-            var fresh=Packet(reconnect.Evidence(),"matching_loaded_source",Revision,"declared",false,false);
-            Check(!Object.Equals(instance,fresh["connection_instance"]),"Fresh launcher reused connection instance");
+            var fresh=Packet(reconnect.Evidence(),"matching_loaded_source",OtherRevision,"declared",false,false);
+            replacement=fresh["connection_instance"];
+            Check(!Object.Equals(instance,replacement),"Fresh launcher reused connection instance");
+            // Roll back the *owned fixture's* files while B remains connected.
+            // Discoverable tools and a valid A stamp cannot override MCP Off.
+            File.Delete(enabled);
+            File.WriteAllBytes(compileInput,original);
+            WriteStamp(launcher,Revision);
+            Catalogue(reconnect.Method("tools/list",Obj()),false,false);
+            var off=reconnect.Evidence();
+            Check(IsError(off) && Field(off,"structuredContent")==null,"Disabled connection exposed rollback evidence");
+            NoEffects(launcher);
+            File.WriteAllText(enabled,"on");
+            var stale=Packet(reconnect.Evidence(),"stale_or_unavailable",Revision,"declared",false,false);
+            Equal(replacement,stale["connection_instance"],"Disk rollback silently replaced the live server");
+        }
+        using(var restored=new Client(launcher,null,false)){
+            var fresh=Packet(restored.Evidence(),"matching_loaded_source",Revision,"declared",false,false);
+            Check(!Object.Equals(instance,fresh["connection_instance"]) &&
+                !Object.Equals(replacement,fresh["connection_instance"]),"Restored source resurrected a prior connection");
         }
         using(var split=new Client(launcher,runtime,true)){
             Catalogue(split.Method("tools/list",Obj()),true,true);
