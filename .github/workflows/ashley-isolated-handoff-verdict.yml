@@ -1,0 +1,48 @@
+name: Ashley isolated Handoff presentation before and after
+on:
+  push:
+    branches:
+      - ashley/qualify-folder-verdict-20261224-1512
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 3
+      - name: Confirm exact source and fixture
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          git merge-base --is-ancestor 7279fb3d251c72a389ce2d57b7fe0a24558c3959 HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong baseline ancestry' }
+          if ((git hash-object tools/ReflexCore-ControlCenter.cs) -ne '96b1cd2eb4148197286f62569eb128452f2f53de' -or
+              (git hash-object tasks/Test-AshleyControlCenterFolderVerdict.ps1) -ne '5537e0f0467831568c2e36f48412e484ccf7417b') { throw 'Wrong candidate or fixture' }
+      - name: Existing actual MCP retained-result qualification
+        shell: pwsh
+        run: |
+          & powershell.exe -NoProfile -NonInteractive -File tasks/Test-RetainedReceipts.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'MCP and Queue retained fixture failed' }
+      - name: Actual baseline StudioHost projection
+        shell: pwsh
+        run: |
+          git checkout 7279fb3d251c72a389ce2d57b7fe0a24558c3959 -- tools/ReflexCore-ControlCenter.cs
+          if ($LASTEXITCODE -ne 0 -or (git hash-object tools/ReflexCore-ControlCenter.cs) -ne '696aea7d5392d1f99570c869f02f740b93c1c3c3') { throw 'Wrong baseline source' }
+          dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline StudioHost build failed' }
+          & powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyControlCenterFolderVerdict.ps1 -HostAssembly tools/bin/Release/net48/ReflexCore.StudioHost.exe -Baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline did not reproduce only the predicted verdict failures' }
+      - name: Actual corrected StudioHost projection and legacy detail
+        shell: pwsh
+        run: |
+          git checkout HEAD -- tools/ReflexCore-ControlCenter.cs
+          if ($LASTEXITCODE -ne 0 -or (git hash-object tools/ReflexCore-ControlCenter.cs) -ne '96b1cd2eb4148197286f62569eb128452f2f53de' -or
+              (git hash-object tasks/Test-AshleyControlCenterFolderVerdict.ps1) -ne '5537e0f0467831568c2e36f48412e484ccf7417b') { throw 'Wrong candidate source or fixture' }
+          dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo -t:Rebuild
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate StudioHost build failed' }
+          & powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyControlCenterFolderVerdict.ps1 -HostAssembly tools/bin/Release/net48/ReflexCore.StudioHost.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate fixture failed' }
+          if (git diff --name-only HEAD) { throw 'Candidate tracked source changed during qualification' }
