@@ -43,5 +43,77 @@ def run(exe: Path) -> None:
         print("PASS: deterministic isolated synthetic transfer report, no activation or persistence;", hashlib.sha256(first.stdout).hexdigest())
 
 
+
+def run_progression(exe: Path) -> None:
+    with tempfile.TemporaryDirectory(prefix="reflex-transfer-progress-") as temporary:
+        cwd = Path(temporary)
+        profile = cwd / "profile"
+        profile.mkdir()
+        env = dict(os.environ, LOCALAPPDATA=str(profile))
+
+        def request(*args):
+            return subprocess.run([str(exe), "learning", "transfer-progress", *args],
+                                  cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=60, check=False)
+
+        first, second = request(), request()
+        assert first.returncode == second.returncode == 0, first.stderr.decode(errors="replace")
+        assert first.stdout == second.stdout, "nondeterministic progression report"
+        assert request("--persist").returncode != 0, "unexpected persistence path"
+        r = json.loads(first.stdout)
+        assert r["schema"] == "reflexcore.transfer-progression.v1"
+        assert r["scope"] == "owned_synthetic_only" and r["activation"] is False and r["persistence"] is False
+        assert r["training_cases_observed"] == 576 and r["waves"] == 3 and r["epochs_per_fit"] == 24
+        assert r["model_parameters"] == 160 and len(r["source_fits"]) == 3
+        assert {s["domain"] for s in r["target_validation_studies"]} == {"QueueLab", "AgentWorkflow"}
+        assert {s["domain"] for s in r["independent_final_reports"]} == {"QueueLab", "AgentWorkflow"}
+        envelope_ids = set()
+        for study in r["target_validation_studies"]:
+            imported = study["source_artifact_import"]
+            assert imported["schema"] == "reflexcore.synthetic-score-transfer.v1"
+            assert imported["weights_sha256"] == r["source_checkpoint"] and imported["byte_size"] <= 8192
+            envelope_ids.add(imported["envelope_sha256"])
+            incumbent = "fixed-heuristic-v1"
+            cumulative = 0
+            for index, wave in enumerate(study["waves"]):
+                assert wave["wave"] == index and wave["prior_identity"] == incumbent
+                evidence = wave["training"]
+                assert evidence["total"] == 64 == evidence["verified"] + evidence["unknown"] + evidence["interrupted"]
+                cumulative += evidence["verified"]
+                assert cumulative == wave["cumulative_verified"]
+                assert wave["source_replay_presentations"] == cumulative * 24
+                assert wave["replay_fit"]["sample_presentations"] == wave["compute_repeat_fit"]["sample_presentations"]
+                assert wave["scratch_fit"]["sample_presentations"] == wave["adapted_fit"]["sample_presentations"] == cumulative * 24
+                for domain in ("target", "source"):
+                    gate = wave["gate"][domain]
+                    assert gate["paired"] + gate["unavailable"] == gate["total"] == 128
+                if wave["gate"]["accepted"]:
+                    incumbent = wave["candidate_identity"]
+                    assert wave["gate"]["target"]["candidate_only_stopped"] == 0
+                    assert wave["gate"]["source"]["candidate_only_stopped"] == 0
+                assert wave["selected_identity"] == incumbent
+            assert study["validation_selected_identity"] == incumbent
+            final = next(x for x in r["independent_final_reports"] if x["domain"] == study["domain"])
+            assert final["arms"]["validation_selected"]["identity"] == incumbent
+            assert set(final["arms"]) == {"heuristic", "untrained", "frozen_source", "scratch",
+                                          "source_adapted", "source_compute_target_repeat", "source_replay", "validation_selected"}
+            panel_digests = set()
+            for arm in final["arms"].values():
+                observed = arm["target"]
+                panel_digests.add(observed["panel_sha256"])
+                assert observed["verified"] + observed["unknown"] + observed["interrupted"] == observed["total"] == 128
+                paired = arm["target_vs_heuristic"]
+                assert paired["paired_verified"] + paired["unavailable"] == 128
+                assert paired["wins"] + paired["losses"] + paired["ties"] == paired["paired_verified"]
+                assert arm["source"]["panel_sha256"] == r["source_final"]["panel_sha256"]
+            assert len(panel_digests) == 1
+        assert len(envelope_ids) == 1
+        assert list(cwd.iterdir()) == [profile] and not list(profile.iterdir()), "progression changed local state"
+        print("PASS: verified synthetic skill exchange, progression and independent final reports; no activation or persistence;",
+              hashlib.sha256(first.stdout).hexdigest())
+
+
 if __name__ == "__main__":
-    run(Path(sys.argv[1]).resolve(strict=True))
+    exe = Path(sys.argv[1]).resolve(strict=True)
+    run(exe)
+    run_progression(exe)

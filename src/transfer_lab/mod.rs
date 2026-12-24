@@ -4,11 +4,21 @@ mod contract;
 mod evaluation;
 mod fixtures;
 mod model;
+mod progression;
+mod progression_artifact;
+mod progression_fixtures;
+mod progression_gate;
+mod progression_receipts;
 #[cfg(test)]
 mod qualification;
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let report = evaluation::run()?;
     println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+pub(crate) fn run_progression() -> Result<(), Box<dyn std::error::Error>> {
+    println!("{}", serde_json::to_string_pretty(&progression::run()?)?);
     Ok(())
 }
