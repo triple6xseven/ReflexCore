@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **MCP settings** can arm a one-time Studio connection test. The developer Bridge can request only the local test indicator, then read the same receipt without repeating the action. Closing or stopping the grant revokes it; no application input or expanded desktop permissions.
+
 - Studio now counts time spent sending a media request toward its deadline. Cancelling a blocked Shelf lookup releases the reader. A save that has already published can still return its receipt.
 
 - **Sun** stays above pinned Live strategy panels. Advanced glow adds drifting violet, pink and gold light on the observed display. The Classic preview no longer draws a second outline. Windows controls its own capture indicator.

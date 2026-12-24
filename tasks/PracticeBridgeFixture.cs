@@ -16,6 +16,12 @@ static class PracticeBridgeFixture
     static Assembly studio;
     static object owner, run, contract;
     static string id;
+    static object probe;
+    static int probeEffects;
+    static Action ensureProbeListener;
+    static CancellationTokenSource probeLifetime;
+    static Task probeListener;
+    static bool dropProbeReply;
     static int dispatched;
     static bool ready = true;
     static Type Resolve(string name) { return studio.GetType("ReflexCore.Studio." + name, true); }
@@ -63,8 +69,42 @@ static class PracticeBridgeFixture
         }
     }
 
+    // This local-only grant is armed from the fixture's stdin, not through MCP.
+    // The effect is an owned receipt file; no window, provider, input or game exists.
+    static void ArmProbe(bool failAfterEffect, bool dropReply)
+    {
+        if (probe != null || (probeListener != null && !probeListener.IsCompleted))
+            throw new InvalidOperationException("Revoke and drain previous grant first");
+        if (probeLifetime != null) probeLifetime.Dispose();
+        dropProbeReply = dropReply;
+        Action effect = () =>
+        {
+            probeEffects++;
+            File.AppendAllText("probe-effects", "probe\n");
+            if (failAfterEffect) throw new InvalidOperationException("Synthetic failure after the effect");
+        };
+        probe = Resolve("StudioProbe").GetConstructors(Methods)[0].Invoke(
+            new object[] { effect, null });
+        ensureProbeListener();
+    }
+
+    static void RevokeProbe()
+    {
+        if (probe != null) Call(probe, "Close");
+        probe = null;
+        if (probeLifetime != null) probeLifetime.Cancel();
+    }
+
     static string Control(string name)
     {
+        if (name == "probe-arm" || name == "probe-arm-failure" || name == "probe-arm-drop")
+        {
+            ArmProbe(name == "probe-arm-failure", name == "probe-arm-drop");
+            return "armed";
+        }
+        if (name == "probe-count") return probeEffects.ToString();
+        if (name == "probe-idle") return probeListener == null || probeListener.IsCompleted ? "yes" : "no";
+        if (name == "probe-revoke") { RevokeProbe(); return "revoked"; }
         if (name == "arm") return ((Guid)Call(owner, "Arm", 0, Profile, 1u)).ToString("N");
         if (name == "starts") return dispatched.ToString();
         if (name == "invalidate") { ready = false; return "invalidated"; }
@@ -127,6 +167,26 @@ static class PracticeBridgeFixture
             var task = (Task)serve.Invoke(null, new object[] { generation, new Func<bool>(() => true),
                 new Func<string, string>(Handle), lifetime.Token });
             if (task.IsFaulted) throw task.Exception;
+            ensureProbeListener = () =>
+            {
+                var expected = probe;
+                probeLifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                var listen = Resolve("StudioWindow").GetMethod("ServeProbe", BindingFlags.Static | BindingFlags.NonPublic);
+                probeListener = (Task)listen.Invoke(null, new object[] { generation, new Func<bool>(() => probe == expected),
+                    new Func<string, string>(line =>
+                    {
+                        string result = (string)Call(expected, "Receive", line);
+                        if (dropProbeReply && result.StartsWith("done ", StringComparison.Ordinal))
+                        {
+                            dropProbeReply = false;
+                            // Simulate a lost response at the real pipe boundary,
+                            // after the exact on-dispatcher operation consumed its grant.
+                            throw new IOException("Fixture intentionally drops the accepted response");
+                        }
+                        return result;
+                    }), probeLifetime.Token });
+                if (probeListener.IsFaulted) throw probeListener.Exception;
+            };
             Console.WriteLine(generation);
             var input = Task.Run(() =>
             {
@@ -145,7 +205,7 @@ static class PracticeBridgeFixture
                 }
                 finally
                 {
-                    dispatcher.Invoke(new Action(() => { Call(owner, "Cancel"); lifetime.Cancel(); dispatcher.InvokeShutdown(); }));
+                    dispatcher.Invoke(new Action(() => { Call(owner, "Cancel"); RevokeProbe(); lifetime.Cancel(); dispatcher.InvokeShutdown(); }));
                 }
             });
             Dispatcher.Run();

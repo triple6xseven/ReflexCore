@@ -95,6 +95,16 @@ The [Studio reset note](STUDIO.md#keep-a-codex-reset-note) has a separate, manua
 
 The installed connection measured 2623 ms and 1064 serialized packet bytes for a cold recovery. A warm unchanged reply took 925 ms and returned 107 bytes. A warm cache read took 144 ms. These are individual measurements with zero additional model turns. Component CPU costs, private memory and token savings remain unmeasured.
 
+## Studio connection test source qualification
+
+Source plugin 0.5.0 adds the `studio-control` skill for an inert [Studio connection test](MCP.md#studio-connection-test-development-source). The public Bridge 0.4.2 ZIP above is unchanged. This source milestone does not qualify or install a live runtime and provides no external window or emulator control.
+
+Before considering installation, build a matching isolated Studio and use the exact source's MCP launcher with `-DeveloperTools`. Use the established single `reflexcore` server registration rather than adding another. Preserve `-RuntimeRoot` if used, the runtime directory, queue and approvals, project settings and developer pointers. Start a fresh client connection. Inspect tool discovery for both `get_control_state` and `press_control`, and verify that a normal non-developer launcher does not expose them. A cached skill or an on-disk manifest alone is not functional verification.
+
+Acceptance is one locally armed 90-second test in the isolated Studio, a single `probe`, matching ticket receipt and exactly one local indicator acknowledgement. Repeat discovery, stale receipts, wrong tickets, expiry, cancellation and revocation without invoking another probe; a removed or expired grant must not produce an effect. Existing handoff and recovery commands remain separate. This does not measure game automation, token savings, model speed or machine performance.
+
+Keep the current registration, plugin marketplace/source selection and installed version available for rollback. Use the supported local plugin installation process in the [MCP guide](MCP.md#local-codex-plugin) only after qualification and operator approval. Preserve existing settings by restoring the prior documented registration and plugin source/version if the switch fails; reconnect to the previous client/Studio combination and check its tool catalogue. Do not edit the installed plugin cache by hand, persist an old grant or overwrite the live SQLite database. A mismatched or unavailable combination is a blocker, not a reason to use another computer-control path.
+
 ## Historical DI qualification
 
 - DI-1 has worktree-isolated checkpoints, build provenance and verified fixture evidence. Run tools/Resolve-DevCi.ps1 with RunId, Commit and Attempt for one GitHub request and local reconciliation by exact identity. Recovery reads the local record without polling. The CI identity, result classifier and bounded v1 ledger are shared by Resolve-DevCi, MCP recovery and Tip-Top. A local receipt remains a local observation; Tip-Top can additionally check the exact remote run when online. Foreign identities, ambiguous rows and malformed observations remain unknown. No reader updates the ledger. Runs 46073391351 and 46074016593 both completed successfully on attempt 1. The latter was verified directly against GitHub.

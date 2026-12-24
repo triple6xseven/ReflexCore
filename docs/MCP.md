@@ -1,8 +1,21 @@
 # Local MCP server
 
+## Studio connection test (development source)
+
+The 0.5.0 source plugin contains an opt-in [connection test skill](../plugins/reflexcore/skills/studio-control/SKILL.md). It requires a matching Studio build and a fresh `reflexcore` developer MCP process (`-DeveloperTools`). This is not a feature claim for the published 0.4.2 ZIP, an older Studio, a cached plugin or an already open Codex session.
+
+1. Open **Studio → MCP settings**, turn **MCP On** and find **Studio connection test**. A local operator selects **Allow one connection test**; the grant is valid for one test, for at most 90 seconds.
+2. In the intended connected Codex client, call `get_control_state {}` once. Use only a `ready` packet with a `probe` button and its ticket. Merely discovering the tools or seeing `ready` does not run the test.
+3. For the requested test, send `press_control {"ticket":"<ticket>","button":"probe"}` once. This can only acknowledge the connection in an in-memory Studio indicator (**Connection test acknowledged.**). It does not manipulate an application, a game, an emulator or the desktop. It is not a way to replace another computer-control tool.
+4. Check the result using `get_control_state {"ticket":"<same ticket>"}`. `done` confirms the local indicator effect, `stopped` means no probe was performed, and `unconfirmed` or an unavailable receipt leaves the result unknown. If a reply is lost, read that same ticket only; never press again to recover a missing result. Do not request a fresh ticket, poll, wait or re-arm automatically.
+
+For cancellation before invocation, send `press_control {"ticket":"<same ticket>","button":"stop"}` or choose **Stop** in Studio. Stop cannot undo an already acknowledged test. Closing the settings dialog (including Esc), minimizing, hiding or closing Studio, or switching MCP off revokes the grant. No permission persists on restart. A busy, stale, expired, invalid or unavailable state is not permission to act.
+
+Only the local operator can grant access. The first local developer MCP connection to submit the exact ticket owns its receipt; this does not authenticate a particular Codex chat. The developer-only MCP methods accept the opaque ticket and the fixed `probe`/`stop` buttons; they do not accept coordinates, keys, window names, scripts, arbitrary text, paths or visual input. A consumed grant has a bounded receipt; later discovery cannot create another command. The only effect of the connection test is the Studio-owned observation itself.
+
 ## Read current Studio activity
 
-In Windows Preview 6, enable **MCP** and turn on **Logs → Enable logging** and **Share activity with MCP**. The sharing preference is local and defaults to off. A developer client can call `get_studio_activity` with no arguments. Reconnect older clients to discover the new tool.
+In Windows Preview 6, enable **MCP** and turn on **Logs → Enable logging** and **Share activity with MCP**. The sharing preference is local and defaults to off. A developer client can call `get_studio_activity` with no arguments. Reconnect older clients to discover the tool. A source-only [studio-activity skill](../plugins/reflexcore/skills/studio-activity/SKILL.md) routes explicit questions such as "Report current Studio activity through ReflexCore" to one bounded read through the existing connection. It is not part of the published 0.4.2 plugin ZIP. The operator must enable sharing locally; if the tool or sharing is unavailable, report that blocker instead of opening or controlling Studio through another method. Do not poll, start tasks or automatically change settings.
 
 The tool returns a fresh time-stamped packet from the verified running Studio process. It contains at most 32 recent event codes since opt-in, the last accepted Delta counts and the last observed Media Hunter queue counts and Batch totals. Batch distinguishes preview from conversion. A passed preview means ready, while a passed conversion means verified. Observation times can be older than the packet. A missing observation means unknown. A closed Studio, disabled sharing or an unverifiable connection returns unavailable. Turning sharing off clears this session's shared observations.
 
@@ -26,7 +39,9 @@ Queue actions use the runtime installation shared with Studio. A separate develo
 
 ## Use
 
-Ask Codex to check a local project's release folder. The client calls `list_projects`, selects a saved preset, and submits it through `submit_saved_handoff`. The current task ID is shown in Studio as a queue-row tooltip. Selecting the pending row shows its folder and checklist name. Approve the specific check in Studio. The server exposes no approval tool.
+Ask Codex to check a local project's release folder through ReflexCore. The [release-check skill](../plugins/reflexcore/skills/release-check/SKILL.md) calls `list_projects`, selects an available saved preset and submits it once through `submit_saved_handoff`. The current task ID is shown in Studio as a queue-row tooltip. Selecting the pending row shows its folder and checklist name. Approve the specific check in Studio. The server exposes no approval tool.
+
+If a legacy submission reply is lost before a task ID is received, or its reservation-store continuity is unknown, the outcome is unknown. Ask the operator to review the task and exact inputs in Studio and establish the matching ID if possible. Neither timestamp proximity nor matching a project name proves identity. Without established identity and evidence, do not guess a task or submit again. For a known task ID, read its own `get_task_result` receipt rather than creating another task. An identity-bound submission follows the [uncertain typed submission recovery](#recover-an-uncertain-typed-submission) protocol below.
 
 Saved presets are private installation settings. In `data/settings/mcp-handoff-presets.json`, map each project name to a preset name and a project-relative folder. For example, `{"zxclaglab":{"release":"artifacts/portable"}}`. Put the typed checklist at `data/private/mcp-checklists/zxclaglab.release.json`. The queue binds the requested checklist digest at submission. Reports use new names under `data/private/mcp-reports`. Existing projects are used in place.
 
@@ -35,6 +50,16 @@ Explicit checks still use `submit_handoff_check` with `folder`, `checklist`, and
 On current source, exact task lookup examines only the named task in the configured runtime's pending, running and retained history states. Studio's 100-row-per-state projection and history retention continue to apply to the view and storage respectively. MCP refuses an ambiguous, foreign, malformed or contended task. If a live claim is moving between states, a later read can reconcile it. Cancellation checks workflow scope under the task decision lock. Eligible handoff and composition work may be cancelled, and supported editor receipts remain read-only. A retained terminal row cannot accept another cancellation.
 
 `list_skills` exposes the executable workflow separately from the experimental movement catalog. It distinguishes missing memory from an empty replay history and groups retained handoff receipts by verified, cancelled, interrupted and other unverified outcomes. The optional `data/settings/mcp-memory-root.txt` selects another local ReflexCore installation for read-only SQLite access. Values and paths stay local. The bridge does not add a trainer or share observations between incompatible workflows.
+
+## Recover an uncertain typed submission
+
+On current source, `submit_saved_handoff`, `submit_handoff_check` and, when available for the same installation, `submit_composition` advertise the optional string `submission_id` in their tool schemas. Before the first identity-bound call, confirm this field through fresh `tools/list` on the exact current connection and runtime. For each distinct authorized logical action, generate one unique nonzero GUID in the 32-character lowercase hexadecimal form (no hyphens), and record it with the exact method and typed argument values in private task context. Preserve that record across restarts. Older installed servers or cached schemas that lack this field do not offer this guarantee. Older servers may ignore unknown arguments and enqueue a duplicate. Never send a bound ID to an old or mismatched server or resend a lost request to it.
+
+A reservation binds the ID to that exact method and arguments, independent of JSON field order. An identical submission can return the reserved original task ID and its current `state` and `next_action`; the same ID with different method or argument values is rejected. This is a submission-identity contract, not approval, completion, effect verification or a general permission. Read a known task ID with `get_task_result`; continue to honor local review, cancellation and scoped submission conditions.
+
+After a missing submission reply, do not automatically replay. Only if the operator directs reconciliation of that same pending request, fresh `tools/list` again advertises the field on the same runtime, and the request and reservation-store continuity are established, use the same method, exact arguments and ID to recover the original identity. If the runtime or installation root changed, separately verify the same reservation history before considering recovery; without it the result stays unknown and no retry is safe. If the first request did not reach the server, this same submission may register the original pending request; it does not approve or perform the requested effect. A missing or ambiguous reserved task row returns its reserved ID, `state=unknown` and `next_action=check_in_studio`. Stop and coordinate an explicit review of the task and inputs in Studio; no result is inferred. Do not issue a new ID, a changed request or an automatic retry to resolve missing evidence.
+
+The private runtime reservation store retains immutable request fingerprints and task IDs, not report or output contents. Its bound is 4,096 reserved or staged entries. No automatic expiry, pruning or reuse occurs when queue/history rows disappear. Existing valid IDs remain recoverable at capacity; new IDs fail closed. An unfinished staging record blocks that ID instead of triggering another submission. Do not delete, edit, recreate or move the store in order to retry. If capacity or an inconsistency blocks identity recovery, leave the outcome unknown and coordinate recovery with the operator.
 
 ## One private practice
 
@@ -51,14 +76,14 @@ The client has no permission to set a window handle, supply an endpoint, run a s
 
 ## Local Codex plugin
 
-The source checkout includes the ReflexCore plugin catalog. It carries release-check, offline-lab-evidence, reflex-continue, reflex-resume, and reflex-validate. The Windows app package does not install this Codex plugin. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
+The source checkout includes the ReflexCore plugin catalog: release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control and studio-activity. The studio-control skill is a Studio-only 0.5.0 draft connection test, not a released desktop automation capability. The studio-activity skill and revised release-check guidance are source updates, not changes to the published 0.4.2 ZIP, its installed cache or an already open client session. The Windows app package does not install this Codex plugin. The plugin contributes skills, not its own MCP registration; it uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings. Keep the published 0.4.2 installation unchanged until the new source combination is independently qualified.
 
 ~~~powershell
 codex plugin marketplace add (Get-Location).Path
 codex plugin add reflexcore@reflexcore-local
 ~~~
 
-Open a new Codex session after installation so the new tools and workflows can be discovered.
+Open a new Codex session after installation so the new tools and workflows can be discovered. For a qualified upgrade, use the correct local marketplace source; updating the plugin alone does not update the MCP launcher or the running Studio. Compare versions and discovery in the new session, not the old session's cached catalogue. See [developer integration and rollback](CODEX-INTEGRATION.md#studio-connection-test-source-qualification).
 
 ## Offline lab evidence
 
@@ -79,11 +104,11 @@ After a launcher update, connect a new MCP process and verify the project list a
 
 For the owned combat fixture, use list_combat_runs for discovery, get_combat_run for a diagnosis by run ID, and compare_combat_runs for compatible pairs. The returned evidence separates command delivery, primary attack, discharge, and damage. See [the fixture and reproduction commands](CS16-BENCHMARK.md#offline-combat-fixture).
 
-The compositions array in list_skills describes the two CLI plans, typed ports, permissions and dependencies. Submission is direct_cli. This discovery result contains no artifact references or execution grant.
+The `compositions` array in `list_skills` describes the two native plans, typed ports, permissions and dependencies. It is informational, not an execution grant. On current source, the accompanying `runtime_composition` field identifies the queue boundary: `same_installation` means the resolved launcher and runtime root are the same installation; `incompatible_queue` means a separate runtime. A split connection omits `submit_composition` from tool discovery and refuses a direct submission, even when the native registry lists composition plans. An older client can have a cached catalogue, so reconnect after the bridge update.
 
 ## Phase C approved composition checkpoint
 
-Use submit_composition for a supported editor and output paths relative to a configured project. Studio approval is required before launch. Poll get_task_result with the returned task ID or call cancel_task. The client cannot approve its own request.
+Use `submit_composition` only when explicitly discovered through the compatible `reflexcore` connection and the current `runtime_composition` is `same_installation`. Older clients without the capability field must not infer that a native plan permits MCP submission; verify the matching runtime before proceeding. The same-installation value is one precondition, not provenance or permission: the Studio, native/worker builds, registered editor, scoped project and local approval gates still apply. Use only a supported editor and output paths relative to a configured project. Do not switch to a different launcher or control method to work around an incompatible queue. Studio approval is required before launch. Read `get_task_result` for the returned task ID or request `cancel_task`; the client cannot approve its own request.
 
 Developer checkpoints and the optional build provenance check are documented in [Codex integration](CODEX-INTEGRATION.md).
 

@@ -4,12 +4,17 @@ $ErrorActionPreference='Stop'
 # Load the system utility module before registering delegates with the stdio server.
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 
-$root=(Resolve-Path (Split-Path $PSScriptRoot -Parent)).Path
-$separateRuntime=[bool]$RuntimeRoot
-if($separateRuntime){
-    $RuntimeRoot=(Resolve-Path -LiteralPath $RuntimeRoot).Path
+$root=(Resolve-Path -LiteralPath (Split-Path $PSScriptRoot -Parent)).ProviderPath
+if($RuntimeRoot){
+    $RuntimeRoot=(Resolve-Path -LiteralPath $RuntimeRoot).ProviderPath
     if(!(Test-Path -LiteralPath (Join-Path $RuntimeRoot 'tools/ReflexCore-Mcp.ps1') -PathType Leaf)){throw 'Runtime installation unavailable'}
 }else{$RuntimeRoot=$root}
+# Passing the same resolved root explicitly does not make its queue incompatible.
+# Compare exact normalized paths, not case-folded names or aliases: an ambiguous
+# identity must not grant access to text composition in another installation.
+$launcherPath=[IO.Path]::GetFullPath($root).TrimEnd([char[]]@('\','/'))
+$runtimePath=[IO.Path]::GetFullPath($RuntimeRoot).TrimEnd([char[]]@('\','/'))
+$separateRuntime=![string]::Equals($launcherPath,$runtimePath,[StringComparison]::Ordinal)
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -Path @((Join-Path $PSScriptRoot 'ReflexCore-Queue.cs'),(Join-Path $PSScriptRoot 'ReflexCore-Mcp.cs'),(Join-Path $PSScriptRoot 'ReflexCore-McpLab.cs')) -ReferencedAssemblies 'System.Core.dll','System.Web.Extensions.dll'
