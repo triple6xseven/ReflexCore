@@ -23,14 +23,16 @@ pub(super) fn facts(truth: bool) -> Facts {
 }
 
 pub(super) fn frame(index: &Index, slot: usize, seq: u64, at: Instant, facts: Facts) -> Frame {
+    let binding = (&index.entries[slot].stream).binding(seq, seq);
     Frame {
-        source: compatibility(),
+        binding,
+        source: (&index.entries[slot].stream).profile.compatibility(),
         capture: seq,
         session: index.session.clone(),
         entity: index.entries[slot].stream.entity.clone(),
         sequence: seq,
         capture_start: at,
-        reads: SourceReads::instant(at, seq, facts),
+        reads: SourceReads::instant(at, binding, facts),
         capture_unix_ms: 10,
         facts,
         capture_us: 0,
@@ -337,4 +339,111 @@ fn benchmark_bounded_planning() {
             "stored_proposals_in_index":0,
         })
     );
+}
+
+#[test]
+fn expired_applicability_query_advances_session_clock_and_cannot_resurrect() {
+    let t = Instant::now();
+    let mut index = Index::new(Freshness::default(), t).unwrap();
+    let slot = open(&mut index, None, t);
+    index
+        .ingest(frame(&index, slot, 1, t, facts(true)), t)
+        .unwrap();
+    let plan = inspect(&mut index, slot, t, Goal::DeriveCopy);
+    let expired = plan.revision.deadline + Duration::from_micros(1);
+    assert_eq!(
+        plan.applicability(&mut index, slot, expired),
+        Applicability::Expired
+    );
+    let earlier = t + Duration::from_micros(1);
+    assert_eq!(
+        plan.applicability(&mut index, slot, earlier),
+        Applicability::ClockInvalid
+    );
+    assert!(index
+        .ingest(frame(&index, slot, 2, earlier, facts(true)), earlier)
+        .is_err());
+    index
+        .ingest(
+            frame(
+                &index,
+                slot,
+                2,
+                expired + Duration::from_micros(1),
+                facts(true),
+            ),
+            expired + Duration::from_micros(1),
+        )
+        .unwrap();
+}
+
+#[test]
+fn expired_confirmation_does_not_hide_latest_raw_ambiguity() {
+    let t = Instant::now();
+    let mut index = Index::new(
+        Freshness {
+            value_ms: 100,
+            ..Freshness::default()
+        },
+        t,
+    )
+    .unwrap();
+    let slot = open(&mut index, None, t);
+    index
+        .ingest(frame(&index, slot, 1, t, facts(true)), t)
+        .unwrap();
+    let later = t + Duration::from_millis(101);
+    let ambiguous = Facts {
+        output_element: Fact::Ambiguous {
+            reason: ObservationReason::MultipleElements,
+        },
+        output_value: Fact::Ambiguous {
+            reason: ObservationReason::MultipleElements,
+        },
+        ..facts(true)
+    };
+    index
+        .ingest(frame(&index, slot, 2, later, ambiguous), later)
+        .unwrap();
+    let evidence = index.reconciliation(slot, later).unwrap();
+    assert!(matches!(
+        evidence.projected.output_value,
+        Fact::Stale { .. }
+    ));
+    assert!(matches!(
+        evidence.frame.facts.output_value,
+        Fact::Ambiguous { .. }
+    ));
+    let plan = inspect(&mut index, slot, later, Goal::DeriveCopy);
+    assert_eq!(plan.outcome, Outcome::PlanningBlocked);
+    assert_eq!(plan.reason, Reason::AmbiguousEvidence);
+    assert!(plan.input.is_none());
+    assert!(plan.route.is_none());
+}
+
+#[test]
+fn unbound_ambiguity_cannot_override_incompatible_evidence() {
+    let now = Instant::now();
+    for invalid_verifier in [false, true] {
+        let mut index = Index::new(Freshness::default(), now).unwrap();
+        let slot = open(&mut index, None, now);
+        let ambiguous = Facts {
+            output_value: Fact::Ambiguous {
+                reason: ObservationReason::MultipleElements,
+            },
+            ..facts(true)
+        };
+        let mut f = frame(&index, slot, 1, now, ambiguous);
+        if invalid_verifier {
+            f.reads.verifier.version += 1;
+        } else {
+            // The structure is deliberately malformed inside the same
+            // capture: preserve the planner's defensive refusal path.
+            f.reads.disk.finding = Fact::known(DiskFinding::NegativeControl);
+        }
+        index.ingest(f, now).unwrap();
+        let plan = inspect(&mut index, slot, now, Goal::DeriveCopy);
+        assert_eq!(plan.reason, Reason::IncompatibleEvidence);
+        assert!(plan.input.is_none() && plan.route.is_none());
+    }
 }
