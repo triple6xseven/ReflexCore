@@ -4,6 +4,7 @@
 //! Imported reports, capsules and expected hashes are never authority.
 use super::*;
 use std::io::Read;
+pub(super) mod contextual;
 
 const SCHEMA: &str = "reflexcore.transfer.owned-recipe.v1";
 const PROTOCOL: &str = "owned.pending-effect.fixture-admission.table.v1";

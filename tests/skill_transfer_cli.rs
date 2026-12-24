@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v11");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v12");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -503,6 +503,38 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
             .success(),
         "legacy CLI remains source/target only"
     );
+    let portable = &j["contextual_requalification"];
+    assert_eq!(portable["physical_replay_starts"], 248);
+    assert_eq!(portable["logical_parent_starts"], 96);
+    assert_eq!(portable["new_logical_support"], 0);
+    assert_eq!(portable["active_in_core"], false);
+    assert_eq!(portable["auto_approved"], false);
+    assert_eq!(
+        portable["restored_capsule_sha256"],
+        portable["export"]["recipe"]["proof"]["capsule_sha256"]
+    );
+    let fresh = &portable["fresh_panel"];
+    assert_eq!(fresh["physical_starts"], 96);
+    assert_eq!(fresh["exact_trajectory_match"], true);
+    assert_eq!(fresh["restored_vs_original"]["same_effective_trace"], 32);
+    assert_eq!(fresh["restored_vs_parent"]["resolution_wins"], 3);
+    assert_eq!(fresh["restored_vs_parent"]["resolution_losses"], 0);
+    assert_eq!(
+        fresh["restored_vs_parent"]["different_intent_same_observation"],
+        16
+    );
+    assert_eq!(
+        fresh["panel"]["arms"][0]["totals"]["autonomous_resolutions"],
+        17
+    );
+    assert_eq!(
+        fresh["panel"]["arms"][2]["totals"]["autonomous_resolutions"],
+        20
+    );
+    assert_eq!(
+        fresh["efficiency_vs_parent"]["all_start_savings"],
+        json!([-11, -2, -8320])
+    );
     let cf = &j["contextual"];
     assert_eq!(cf["baseline_starts"], 16);
     assert_eq!(cf["branch_starts"], 120);
@@ -528,6 +560,10 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert_eq!(cf["active_in_core"], false);
     let contextual_receipt = valid(&["inspect-capsule"], Some(&cf["contextual_capsule"]));
     assert_eq!(contextual_receipt["backend"], "recovery.context-preference");
+    assert_eq!(
+        contextual_receipt["capsule_sha256"],
+        portable["restored_capsule_sha256"]
+    );
     assert_eq!(
         contextual_receipt["parent_sha256"],
         j["adapted"]["capsule_sha256"]

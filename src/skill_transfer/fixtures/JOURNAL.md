@@ -87,3 +87,31 @@ fresh Source/Target retention ordinals 160–175 excluding repeated
 no-effect family. The ordinary control has the same TRAIN cases but fewer
 acquisition resets, so no equal-acquisition-cost claim. Resolution and
 efficiency remain separate, and all starts and costs are reported.
+
+## Reconstructing the contextual skill (benchmark v12)
+
+The benchmark exports an independently pinnable contextual recipe, not a
+trusted serialized model. It includes the exact admitted table recipe and
+lineage, fixed Journal TRAIN cases, physical allocation, baseline manifest,
+full branch evidence and rebuilt capsule and TRAIN trajectory digests. The
+outer recipe is bounded to 256 KiB. Requalification checks the pinned digest,
+protocol and complete nested allocation; it re-executes only owned fixtures.
+After the baseline has been observed, the **entire** legal branch inventory
+must match the claimed count before any branch reset. A smaller claimed
+allocation cannot truncate acquisition. The exact current recipe reproduces
+96 parent starts + 16 baseline + 120 forks + 16 TRAIN trajectory replays =
+248 physical starts, without adding any logical support or fit generation.
+A changed implementation fingerprint is diagnostic: every actual result
+must still match. The restored experimental overlay cannot be passed to the
+sealed table trainer or grant any runtime authority.
+
+A separate predeclared panel (Journal HOLDOUT 80–111, 32 distinct configs,
+no overlap with prior panels or TRAIN) compares parent, original overlay and
+independently rebuilt overlay on 96 fresh resets. Exact serialized arms
+must match, not only outcome percentages. The archived actual export is also
+replayed by a separate test process that receives recipe bytes and a pinned
+SHA, never the original capsule; its reconstructed held-out corpus must match
+the frozen baseline proof. The separate-process repeat is a reproducibility
+check, not extra learning or an independent generalization panel. The fresh
+panel measures the same controlled environment, not Game X autonomy or
+lower latency. Imported recipes do not authenticate historic activity.

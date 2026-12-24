@@ -3,12 +3,13 @@
 //! after all rules and the equal-case ordinary refit are frozen.
 use super::*;
 use crate::skill_transfer::policy::contextual as backend;
+use serde::Deserialize;
 use std::collections::BTreeMap;
 
-const TRAIN_START: u16 = 16;
-const TRAIN_END: u16 = 32;
+pub(in crate::skill_transfer) const TRAIN_START: u16 = 16;
+pub(in crate::skill_transfer) const TRAIN_END: u16 = 32;
 const MAX_SITES: usize = 16;
-const MAX_ACQUISITION_STARTS: usize = 16 * (1 + MAX_SITES * 2);
+pub(in crate::skill_transfer) const MAX_ACQUISITION_STARTS: usize = 16 * (1 + MAX_SITES * 2);
 const PROTOCOL:&str="journal TRAIN 16..31; every legal non-Stop alternative at every frozen non-Stop baseline site; equal config worst paired costs, resolution losses/censor/sibling dominance veto, >=3 distinct strict supports, efficiency only: Pareto aggregate+leave-one-config-out and bounded individual cost regressions; unique robust coarse winner, otherwise disjoint exact-read-budget refinements with two strict distinct supports and no cost regressions; one deviation per episode then frozen parent";
 
 #[derive(Debug, Serialize)]
@@ -227,6 +228,7 @@ pub(in crate::skill_transfer) struct Prepared {
     rows: Vec<backend::Row>,
     capsule: CapsuleV1,
     evidence_sha256: String,
+    baseline_manifest_sha256: String,
     ordinary_fit_corpus_sha256: Option<String>,
     branch_starts: usize,
     acquisition_decisions: usize,
@@ -235,9 +237,56 @@ pub(in crate::skill_transfer) struct Prepared {
     train_vs_parent: Paired,
     pre_deviation_behavior: backend::PreDeviationBehavior,
 }
+// A bounded replay commits to the complete observed fork inventory before
+// any branch reset. An imported count may reduce the allowance, never omit a fork.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(in crate::skill_transfer) struct ReplayProof {
+    pub parent_sha256: String,
+    pub batch_manifest_sha256: String,
+    pub evidence_sha256: String,
+    pub capsule_sha256: String,
+    pub baseline_starts: usize,
+    pub branch_starts: usize,
+    pub acquisition_decisions: usize,
+    pub train_replay_starts: usize,
+    pub train_replay_sha256: String,
+}
+impl Prepared {
+    pub(in crate::skill_transfer) fn capsule(&self) -> &CapsuleV1 {
+        &self.capsule
+    }
+    pub(in crate::skill_transfer) fn proof(&self) -> TransferResult<ReplayProof> {
+        Ok(ReplayProof {
+            parent_sha256: self
+                .capsule
+                .parent_sha256
+                .clone()
+                .ok_or("missing contextual parent")?,
+            batch_manifest_sha256: self.baseline_manifest_sha256.clone(),
+            evidence_sha256: self.evidence_sha256.clone(),
+            capsule_sha256: self.capsule.digest()?,
+            baseline_starts: self.cases.len(),
+            branch_starts: self.branch_starts,
+            acquisition_decisions: self.acquisition_decisions,
+            train_replay_starts: self.candidate_train.totals.starts,
+            train_replay_sha256: canonical_digest(
+                "reflexcore.transfer.contextual-train-replay.v1",
+                &self.candidate_train,
+            )?,
+        })
+    }
+}
 pub(in crate::skill_transfer) fn prepare(
     parent: &CapsuleV1,
     batch: &crate::skill_transfer::policy::admission::Batch,
+) -> TransferResult<Prepared> {
+    prepare_bounded(parent, batch, None)
+}
+pub(in crate::skill_transfer) fn prepare_bounded(
+    parent: &CapsuleV1,
+    batch: &crate::skill_transfer::policy::admission::Batch,
+    expected_branches: Option<usize>,
 ) -> TransferResult<Prepared> {
     let baseline = batch.raw();
     let frozen = load(parent)?;
@@ -249,15 +298,25 @@ pub(in crate::skill_transfer) fn prepare(
         &frozen.revision(),
         &ordinals,
     )?;
-    let mut cases = vec![];
-    let mut branch_starts = 0usize;
-    let mut acquisition_decisions = 0usize;
+    let mut inventory = Vec::new();
     for (&case, base) in ordinals.iter().zip(&baseline.episodes) {
         validate_base_for_domain(Domain::Journal, &frozen, case, base)?;
         let plan = plan_sites(base, MAX_SITES);
         if base.decisions.len() > MAX_SITES || plan.len() > 2 * MAX_SITES {
             return Err("contextual fork plan exceeds bound".into());
         }
+        inventory.push(plan);
+    }
+    let planned: usize = inventory.iter().map(Vec::len).sum();
+    if expected_branches.is_some_and(|n| n != planned)
+        || planned + ordinals.len() > MAX_ACQUISITION_STARTS
+    {
+        return Err("complete contextual fork inventory exceeds explicit replay allowance".into());
+    }
+    let mut cases = vec![];
+    let mut branch_starts = 0usize;
+    let mut acquisition_decisions = 0usize;
+    for ((&case, base), plan) in ordinals.iter().zip(&baseline.episodes).zip(inventory) {
         let branches = plan
             .into_iter()
             .map(|spec| run_fork_for_domain(Domain::Journal, &frozen, case, base, spec))
@@ -321,6 +380,7 @@ pub(in crate::skill_transfer) fn prepare(
         rows,
         capsule,
         evidence_sha256,
+        baseline_manifest_sha256: batch.manifest_sha256().to_owned(),
         ordinary_fit_corpus_sha256: batch.fit_corpus_sha256().map(str::to_owned),
         branch_starts,
         acquisition_decisions,
@@ -481,6 +541,7 @@ pub(in crate::skill_transfer) fn study(
         rows,
         capsule,
         evidence_sha256,
+        baseline_manifest_sha256: _,
         ordinary_fit_corpus_sha256,
         branch_starts,
         acquisition_decisions,
@@ -569,4 +630,68 @@ pub(in crate::skill_transfer) fn study(
         train_replay_starts:candidate_train.totals.starts,heldout_starts:journal.ordinals.len()*4,retention_starts:(source_retention.ordinals.len()+target_retention.ordinals.len())*2,
         cases,audits,rows,pre_deviation_behavior,parent_train,candidate_train,train_vs_parent,journal,source_retention,target_retention,
         contextual_vs_parent,contextual_vs_ordinary,contextual_vs_fixed,source_retained,target_retained,efficiency_vs_parent,efficiency_vs_ordinary})
+}
+
+#[derive(Debug, Serialize)]
+pub(in crate::skill_transfer) struct ReplayPanel {
+    panel: Panel,
+    restored_vs_original: Paired,
+    restored_vs_parent: Paired,
+    efficiency_vs_parent: MatchedEfficiency,
+    exact_trajectory_match: bool,
+    physical_starts: usize,
+}
+pub(in crate::skill_transfer) fn replay_panel(
+    parent: &CapsuleV1,
+    original: &CapsuleV1,
+    restored: &CapsuleV1,
+) -> TransferResult<ReplayPanel> {
+    if original.digest()? != restored.digest()?
+        || original.parent_sha256.as_deref() != Some(parent.digest()?.as_str())
+    {
+        return Err("restored contextual capsule differs".into());
+    }
+    let (p, o, r) = (load(parent)?, load(original)?, load(restored)?);
+    let prior: BTreeSet<_> = (0..32)
+        .map(|i| fixture_config_id(Domain::Journal, Split::Train, i))
+        .chain((16..80).map(|i| fixture_config_id(Domain::Journal, Split::Holdout, i)))
+        .collect();
+    let panel = panel(Domain::Journal, (80..112).collect(), &[&p, &o, &r], &prior)?;
+    let exact_trajectory_match = canonical_digest(
+        "reflexcore.transfer.contextual-replay-arm.v1",
+        &panel.arms[1],
+    )? == canonical_digest(
+        "reflexcore.transfer.contextual-replay-arm.v1",
+        &panel.arms[2],
+    )?;
+    if !exact_trajectory_match {
+        return Err("restored contextual trajectory diverges".into());
+    }
+    let restored_vs_original = paired(&panel.arms[2], &panel.arms[1])?;
+    let restored_vs_parent = paired(&panel.arms[2], &panel.arms[0])?;
+    let efficiency_vs_parent = efficiency(&panel.arms[2], &panel.arms[0])?;
+    let physical_starts = panel.ordinals.len() * 3;
+    Ok(ReplayPanel {
+        panel,
+        restored_vs_original,
+        restored_vs_parent,
+        efficiency_vs_parent,
+        exact_trajectory_match,
+        physical_starts,
+    })
+}
+
+#[cfg(test)]
+pub(in crate::skill_transfer) fn archived_replay_panel_digest(
+    restored: &CapsuleV1,
+) -> TransferResult<String> {
+    // Same frozen v12 panel, only restored policy; not additional evidence
+    // or an opportunity to fit using the now historical results.
+    let r = load(restored)?;
+    let prior: BTreeSet<_> = (0..32)
+        .map(|i| fixture_config_id(Domain::Journal, Split::Train, i))
+        .chain((16..80).map(|i| fixture_config_id(Domain::Journal, Split::Holdout, i)))
+        .collect();
+    let panel = panel(Domain::Journal, (80..112).collect(), &[&r], &prior)?;
+    Ok(panel.arms[0].corpus_sha256.clone())
 }
