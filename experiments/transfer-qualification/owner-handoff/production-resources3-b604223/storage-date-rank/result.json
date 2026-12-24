@@ -1,0 +1,181 @@
+{
+  "interrupt_controls": 2,
+  "multi": {
+    "other_rows": 200000,
+    "result": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 242678.0,
+          "p95": 242678.0
+        },
+        "allocations": {
+          "p50": 2322.0,
+          "p95": 2322.0
+        },
+        "cache_hits": {
+          "p50": 1178705.0,
+          "p95": 1178705.0
+        },
+        "cache_misses": {
+          "p50": 23756.0,
+          "p95": 23758.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 192254.0,
+          "p95": 192254.0
+        },
+        "host_witness_per_run": [
+          1,
+          1,
+          1
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 8491568.0,
+          "p95": 8491568.0
+        },
+        "thread_cpu_ms": {
+          "p50": 153.082693,
+          "p95": 199.11653
+        },
+        "wall_ms": {
+          "p50": 153.078711,
+          "p95": 199.212698
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 261688.0,
+          "p95": 261688.0
+        },
+        "allocations": {
+          "p50": 2330.0,
+          "p95": 2330.0
+        },
+        "cache_hits": {
+          "p50": 1314609.0,
+          "p95": 1314612.0
+        },
+        "cache_misses": {
+          "p50": 23742.0,
+          "p95": 23742.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 195134.0,
+          "p95": 195134.0
+        },
+        "host_witness_per_run": [
+          1,
+          1,
+          1
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 8491568.0,
+          "p95": 8491568.0
+        },
+        "thread_cpu_ms": {
+          "p50": 168.698831,
+          "p95": 224.112566
+        },
+        "wall_ms": {
+          "p50": 168.69494300000002,
+          "p95": 227.806568
+        }
+      },
+      "rounds": 11,
+      "vm_1k_hooks_after": 8958,
+      "vm_1k_hooks_before": 10542
+    },
+    "selected_rows": 200000
+  },
+  "paired_scenarios": 108,
+  "replaced_root_controls": 2,
+  "single": {
+    "dirs": 4001,
+    "result": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 242681.0,
+          "p95": 242681.0
+        },
+        "allocations": {
+          "p50": 2322.0,
+          "p95": 2322.0
+        },
+        "cache_hits": {
+          "p50": 1950047.0,
+          "p95": 1950047.0
+        },
+        "cache_misses": {
+          "p50": 87776.0,
+          "p95": 87810.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 192256.0,
+          "p95": 192256.0
+        },
+        "host_witness_per_run": [
+          1,
+          1,
+          1
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 8508952.0,
+          "p95": 8508952.0
+        },
+        "thread_cpu_ms": {
+          "p50": 569.697043,
+          "p95": 1133.276771
+        },
+        "wall_ms": {
+          "p50": 569.707423,
+          "p95": 1143.950429
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 261691.0,
+          "p95": 261691.0
+        },
+        "allocations": {
+          "p50": 2330.0,
+          "p95": 2330.0
+        },
+        "cache_hits": {
+          "p50": 7822116.0,
+          "p95": 7822150.0
+        },
+        "cache_misses": {
+          "p50": 136408.0,
+          "p95": 136408.0
+        },
+        "heap_peak_delta_bytes": {
+          "p50": 195136.0,
+          "p95": 195136.0
+        },
+        "host_witness_per_run": [
+          1,
+          1,
+          1
+        ],
+        "sqlite_peak_delta_bytes": {
+          "p50": 8508952.0,
+          "p95": 8508952.0
+        },
+        "thread_cpu_ms": {
+          "p50": 1187.050822,
+          "p95": 1784.685499
+        },
+        "wall_ms": {
+          "p50": 1199.840738,
+          "p95": 1806.077405
+        }
+      },
+      "rounds": 11,
+      "vm_1k_hooks_after": 44616,
+      "vm_1k_hooks_before": 52480
+    },
+    "rows": 995999
+  },
+  "sqlite": "3.54.1",
+  "wal_snapshot_controls": 2
+}

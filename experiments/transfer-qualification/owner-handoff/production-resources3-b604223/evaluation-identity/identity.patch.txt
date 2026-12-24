@@ -1,0 +1,52 @@
+--- a/src/neural_runtime/evaluation.rs
++++ b/src/neural_runtime/evaluation.rs
+@@ -118,7 +118,9 @@
+ }
+ 
+ fn identity(value: &impl Serialize) -> Result<String> {
+-    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
++    let mut hash = Sha256::new();
++    serde_json::to_writer(&mut hash, value)?;
++    Ok(format!("{:x}", hash.finalize()))
+ }
+ 
+ fn digest(value: &str) -> bool {
+@@ -853,3 +855,38 @@
+ 
+ #[cfg(test)]
+ mod tests;
++
++#[cfg(test)]
++mod identity_contract_tests {
++    use super::*;
++
++    #[test]
++    fn streamed_identity_matches_compact_json_bytes() {
++        for size in [0, 1, 63, 64, 65, 127, 128, 1023, 1024, 1025, 4096, 65536] {
++            let value = serde_json::json!({
++                "text": "a\n\"語".repeat(size),
++                "other": [null, true, false, 42, 1.25],
++            });
++            let expected = format!("{:x}", Sha256::digest(serde_json::to_vec(&value).unwrap()));
++            assert_eq!(identity(&value).unwrap(), expected);
++        }
++    }
++
++    #[test]
++    fn serialization_error_never_returns_partial_identity() {
++        struct Broken;
++        impl Serialize for Broken {
++            fn serialize<S: serde::Serializer>(
++                &self,
++                serializer: S,
++            ) -> std::result::Result<S::Ok, S::Error> {
++                use serde::ser::{Error, SerializeSeq};
++                let mut sequence = serializer.serialize_seq(Some(2))?;
++                sequence.serialize_element(&"first".repeat(1024))?;
++                Err(S::Error::custom("synthetic serialization failure"))
++            }
++        }
++        assert!(serde_json::to_vec(&Broken).is_err());
++        assert!(identity(&Broken).is_err());
++    }
++}

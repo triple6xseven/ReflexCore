@@ -1,0 +1,580 @@
+{
+  "userAgent": "controlled-fixture-dom (not Chromium)",
+  "cases": [
+    {
+      "fixture": "normal-heading",
+      "name": "document",
+      "size": 0,
+      "count": 1,
+      "before": {
+        "value": {
+          "value": {
+            "headings": [
+              "Restore procedure"
+            ],
+            "links": [
+              "Link"
+            ],
+            "complete": true,
+            "exactHeadings": true
+          }
+        },
+        "stats": {
+          "fullReads": 6,
+          "fullUnits": 42,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "headings": [
+              "Restore procedure"
+            ],
+            "links": [
+              "Link"
+            ],
+            "complete": true,
+            "exactHeadings": true
+          }
+        },
+        "stats": {
+          "fullReads": 3,
+          "fullUnits": 21,
+          "lengthReads": 3,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      }
+    },
+    {
+      "fixture": "normal-summary",
+      "name": "disclosure-document",
+      "size": 0,
+      "count": 1,
+      "before": {
+        "value": {
+          "value": {
+            "complete": true,
+            "controls": [
+              {
+                "label": "Restore procedure",
+                "open": false
+              }
+            ]
+          }
+        },
+        "stats": {
+          "fullReads": 4,
+          "fullUnits": 34,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "complete": true,
+            "controls": [
+              {
+                "label": "Restore procedure",
+                "open": false
+              }
+            ]
+          }
+        },
+        "stats": {
+          "fullReads": 2,
+          "fullUnits": 17,
+          "lengthReads": 2,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      }
+    },
+    {
+      "fixture": "surrogate",
+      "name": "document",
+      "size": 0,
+      "count": 1,
+      "before": {
+        "value": {
+          "value": {
+            "headings": [
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ud83d"
+            ],
+            "links": [],
+            "complete": true,
+            "exactHeadings": false
+          }
+        },
+        "stats": {
+          "fullReads": 2,
+          "fullUnits": 204,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "headings": [
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ud83d"
+            ],
+            "links": [],
+            "complete": true,
+            "exactHeadings": false
+          }
+        },
+        "stats": {
+          "fullReads": 0,
+          "fullUnits": 0,
+          "lengthReads": 1,
+          "substringReads": 1,
+          "substringUnits": 100,
+          "hiddenValueReads": 0
+        }
+      }
+    },
+    {
+      "fixture": "zero-remain",
+      "name": "document",
+      "size": 0,
+      "count": 1,
+      "before": {
+        "value": {
+          "value": {
+            "headings": [
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "links": [],
+            "complete": true,
+            "exactHeadings": false
+          }
+        },
+        "stats": {
+          "fullReads": 4,
+          "fullUnits": 64200,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "headings": [
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "links": [],
+            "complete": true,
+            "exactHeadings": false
+          }
+        },
+        "stats": {
+          "fullReads": 1,
+          "fullUnits": 100,
+          "lengthReads": 2,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      }
+    },
+    {
+      "fixture": "bidi",
+      "name": "disclosure-document",
+      "size": 0,
+      "count": 1,
+      "before": {
+        "value": {
+          "value": {
+            "complete": false,
+            "controls": []
+          }
+        },
+        "stats": {
+          "fullReads": 2,
+          "fullUnits": 28,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "complete": false,
+            "controls": []
+          }
+        },
+        "stats": {
+          "fullReads": 1,
+          "fullUnits": 14,
+          "lengthReads": 1,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      }
+    },
+    {
+      "fixture": "forbidden",
+      "name": "disclosure-document",
+      "size": 0,
+      "count": 1,
+      "before": {
+        "value": {
+          "value": {
+            "complete": true,
+            "controls": []
+          }
+        },
+        "stats": {
+          "fullReads": 2,
+          "fullUnits": 10,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "complete": true,
+            "controls": []
+          }
+        },
+        "stats": {
+          "fullReads": 1,
+          "fullUnits": 5,
+          "lengthReads": 1,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      }
+    },
+    {
+      "fixture": "hidden-summary",
+      "name": "disclosure-document",
+      "size": 0,
+      "count": 1,
+      "before": {
+        "value": {
+          "value": {
+            "complete": true,
+            "controls": [
+              {
+                "label": "safe",
+                "open": false
+              }
+            ]
+          }
+        },
+        "stats": {
+          "fullReads": 2,
+          "fullUnits": 8,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "complete": true,
+            "controls": [
+              {
+                "label": "safe",
+                "open": false
+              }
+            ]
+          }
+        },
+        "stats": {
+          "fullReads": 1,
+          "fullUnits": 4,
+          "lengthReads": 1,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      }
+    },
+    {
+      "fixture": "huge-heading",
+      "name": "document",
+      "size": 262144,
+      "count": 8,
+      "before": {
+        "value": {
+          "value": {
+            "headings": [
+              "0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "3xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "4xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "5xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "6xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "7xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            ],
+            "links": [],
+            "complete": true,
+            "exactHeadings": false
+          }
+        },
+        "stats": {
+          "fullReads": 16,
+          "fullUnits": 4194304,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "headings": [
+              "0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "3xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "4xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "5xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "6xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "7xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            ],
+            "links": [],
+            "complete": true,
+            "exactHeadings": false
+          }
+        },
+        "stats": {
+          "fullReads": 0,
+          "fullUnits": 0,
+          "lengthReads": 8,
+          "substringReads": 8,
+          "substringUnits": 800,
+          "hiddenValueReads": 0
+        }
+      }
+    },
+    {
+      "fixture": "huge-summary",
+      "name": "disclosure-document",
+      "size": 262144,
+      "count": 8,
+      "before": {
+        "value": {
+          "value": {
+            "complete": false,
+            "controls": []
+          }
+        },
+        "stats": {
+          "fullReads": 8,
+          "fullUnits": 2097152,
+          "lengthReads": 0,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      },
+      "after": {
+        "value": {
+          "value": {
+            "complete": false,
+            "controls": []
+          }
+        },
+        "stats": {
+          "fullReads": 0,
+          "fullUnits": 0,
+          "lengthReads": 8,
+          "substringReads": 0,
+          "substringUnits": 0,
+          "hiddenValueReads": 0
+        }
+      }
+    }
+  ],
+  "generated": 256,
+  "flows": {
+    "heading": {
+      "observed": {
+        "value": {
+          "headings": [
+            "Restore procedure"
+          ],
+          "links": [
+            "Link"
+          ],
+          "complete": true,
+          "exactHeadings": true
+        }
+      },
+      "checked": {
+        "value": true
+      },
+      "opened": {
+        "value": true
+      },
+      "verified": {
+        "value": true
+      },
+      "outline": true,
+      "stale": {
+        "error": "Observation expired"
+      },
+      "animationGone": true
+    },
+    "truncated": {
+      "complete": false,
+      "open": {
+        "value": false
+      },
+      "animationCount": 0
+    },
+    "disclosure": {
+      "begin": {
+        "value": true
+      },
+      "located": {
+        "status": "found",
+        "open": false,
+        "depth": 1
+      },
+      "opened": {
+        "value": true
+      },
+      "verified": {
+        "value": true
+      },
+      "actualOpen": true,
+      "stale": {
+        "value": false
+      }
+    },
+    "mutated": {
+      "refused": {
+        "value": false
+      },
+      "actualOpen": false
+    }
+  },
+  "timing": {
+    "normal-heading": {
+      "before": {
+        "n": 100,
+        "p50_ms": 0.014491499999998325,
+        "p95_ms": 0.07008399999999426
+      },
+      "after": {
+        "n": 100,
+        "p50_ms": 0.014617000000001212,
+        "p95_ms": 0.041131000000007134
+      },
+      "heap": {
+        "before": {
+          "before": null,
+          "after": null,
+          "delta": null
+        },
+        "after": {
+          "before": null,
+          "after": null,
+          "delta": null
+        }
+      }
+    },
+    "normal-summary": {
+      "before": {
+        "n": 100,
+        "p50_ms": 0.03384049999999661,
+        "p95_ms": 0.1411590000000018
+      },
+      "after": {
+        "n": 100,
+        "p50_ms": 0.03303949999999389,
+        "p95_ms": 0.13392899999999486
+      },
+      "heap": {
+        "before": {
+          "before": null,
+          "after": null,
+          "delta": null
+        },
+        "after": {
+          "before": null,
+          "after": null,
+          "delta": null
+        }
+      }
+    },
+    "huge-heading": {
+      "before": {
+        "n": 50,
+        "p50_ms": 0.0559185000000042,
+        "p95_ms": 0.20724799999999277
+      },
+      "after": {
+        "n": 50,
+        "p50_ms": 0.038602500000003204,
+        "p95_ms": 0.2803069999999934
+      },
+      "heap": {
+        "before": {
+          "before": null,
+          "after": null,
+          "delta": null
+        },
+        "after": {
+          "before": null,
+          "after": null,
+          "delta": null
+        }
+      }
+    },
+    "huge-summary": {
+      "before": {
+        "n": 50,
+        "p50_ms": 0.09269799999999861,
+        "p95_ms": 0.15858599999999967
+      },
+      "after": {
+        "n": 50,
+        "p50_ms": 0.09204650000000214,
+        "p95_ms": 0.18125899999999717
+      },
+      "heap": {
+        "before": {
+          "before": null,
+          "after": null,
+          "delta": null
+        },
+        "after": {
+          "before": null,
+          "after": null,
+          "delta": null
+        }
+      }
+    }
+  },
+  "fixtureMode": "simulated DOM; no native layout, measured string units only; timing is not Chrome latency"
+}
