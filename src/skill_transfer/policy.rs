@@ -11,6 +11,7 @@
 //! retention against the frozen parent before a candidate can be considered.
 pub(super) mod admission;
 pub(super) mod contextual;
+pub(super) mod history_gate;
 pub(super) mod preference;
 pub(super) mod probe;
 
@@ -177,6 +178,7 @@ pub struct TablePolicy {
     revision: String,
     preferences: Vec<preference::Row>,
     contextual: Vec<contextual::Row>,
+    history_gate: Option<history_gate::Gates>,
     probe: Option<probe::Rules>,
 }
 
@@ -223,14 +225,19 @@ impl Policy for TablePolicy {
                 return self
                     .contextual
                     .iter()
-                    .find(|r| {
-                        r.class == contextual::class(input.observation())
+                    .enumerate()
+                    .find(|(i, r)| {
+                        !self
+                            .history_gate
+                            .as_ref()
+                            .is_some_and(|g| g.veto(*i, input))
+                            && r.class == contextual::class(input.observation())
                             && r.remaining_reads
                                 .is_none_or(|reads| reads == input.observation().remaining_reads)
                             && r.baseline == baseline
                             && input.observation().permits(r.alternative)
                     })
-                    .map_or(baseline, |r| r.alternative);
+                    .map_or(baseline, |(_, r)| r.alternative);
             }
             return baseline;
         }
@@ -419,6 +426,8 @@ pub(super) fn compare_behavior(
         || candidate.probe.is_some()
         || !parent.contextual.is_empty()
         || !candidate.contextual.is_empty()
+        || parent.history_gate.is_some()
+        || candidate.history_gate.is_some()
     {
         return Err("table partition is not an exact census of a preference overlay".into());
     }
@@ -576,6 +585,9 @@ fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Cap
 /// authority and does not turn an inactive candidate into a live policy.
 pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     capsule.validate()?;
+    if capsule.backend == history_gate::BACKEND {
+        return history_gate::load(capsule);
+    }
     if capsule.backend == contextual::BACKEND {
         return contextual::load(capsule);
     }
@@ -670,6 +682,7 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
         revision: capsule.digest()?,
         preferences: Vec::new(),
         contextual: Vec::new(),
+        history_gate: None,
         probe: None,
     })
 }

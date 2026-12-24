@@ -162,3 +162,52 @@ additional recovery or speed improvement. This candidate too is explicitly
 or transfer of historical evidence to new logical support. These results
 are simulated-cost and independently observed owned-fixture outcomes, not
 physical latency or general-game performance.
+
+## Primary observation memory (benchmark v14)
+
+A separate inactive backend wraps the exact v12 incumbent capsule. The
+semantic feature is the last actual primary state/freshness: initial sample
+or latest completed `Reobserve.next`. Wait and alternate-channel responses
+cannot overwrite it. No elapsed-time fingerprint, family, domain, case ID,
+fixture schedule or hidden result enters inference. The current observation
+and immutable validated prefix are sufficient; after the first actual
+incumbent deviation, the unchanged table resumes. An embedded compact UTF-8
+incumbent artifact reconstructs the exact original capsule SHA without
+expanding another JSON byte array; the new backend cannot be fitted as a
+table parent. Imports are structural, not authority.
+
+Reuse all 44 actual TRAIN baselines and incumbent-matching forks from v11/v13
+(43 distinct configs). At each applicable old-row site compare its measured
+one-shot branch with the next matching old-row branch, or baseline if none.
+Contradictory verified outcomes anywhere in a configuration invalidate the
+inventory. Per-config worst support, two strict distinct gains, censored or
+losing branches and any negative matched cost are vetoes; a matched costly
+visit cannot be hidden beside a resolution recovery. The control erases
+history and groups the identical contrasts solely by incumbent row.
+
+Two primary-history vetoes qualify, no erased veto does. Both variants are
+actually replayed on all 44 TRAIN cases, proving the predicted first retained
+branch exactly (88 starts, zero new acquisition). The history variant
+restores four verified TRAIN outcomes (two Source, two Target); no losses
+against either control on these cases. No exact same-current cross-case
+history witness occurs in this actual TRAIN inventory. A separate unit test
+constructs two legally validated prefixes with identical current alternate
+observation and different primary readings; it proves the feature semantics,
+not ecological generalization or active probing.
+
+A fresh distinct-family panel (Journal176–207, Source/Target208–223 except5,
+60 configs ×4 arms, 240 resets) observes no history-rule activation relative
+to the erased/full incumbent. Journal19/32 vs parent15/32, Source4/14 and
+Target6/14 vs parent4/14 reflect the incumbent, not incremental history gains.
+The frozen model is not qualified for new-family transfer.
+
+A further reserved **evaluation-only** same-family panel uses Journal32–47
+and Source/Target64–79 except5 (42 distinct configs, 168 resets). The fixture
+schedule calls these Train, but no such case enters fit or gate selection.
+The two capsules are unchanged from the distinct-family experiment. History
+restores four genuinely new verified outcomes versus the full and erased
+incumbents (Source67/75, Target67/75: unavailable→confirmed), no losses against
+them. It retains Journal10/14, where the parent resolves 12/14: two inherited
+losses remain. Thus relative recovery is real on new same-family instances,
+but strict qualification against the original parent is false. No proven
+speedup, active inference, general game transfer or automatic activation.

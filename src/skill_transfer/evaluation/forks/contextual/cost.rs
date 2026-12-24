@@ -2,6 +2,7 @@
 //! TRAIN fork inventory. Never reward a short unresolved attempt or infer
 //! an unmeasured composed trajectory. The old capsule remains immutable.
 use super::*;
+pub(in crate::skill_transfer) mod history;
 pub(in crate::skill_transfer) mod multidomain;
 
 const PROTOCOL: &str = "bounded exhaustive subsets of qualified efficiency rows; preserve every resolution-qualified row; exact first matching measured fork on frozen baseline; same terminal as original overlay and parent resolved terminals; unresolved exact same trace; no per-case cost regression; distinct config worst savings; >=2 strict config wins; maximize saved steps, then charged reads, then simulated ms; ties retain most original rows then lowest canonical mask; no prior holdout input";

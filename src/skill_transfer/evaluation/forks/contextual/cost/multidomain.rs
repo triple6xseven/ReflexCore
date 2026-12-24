@@ -4,13 +4,13 @@ use super::*;
 
 const PROTOCOL_MULTI: &str = "same frozen exhaustive subset rule; add Source/Target TRAIN48..63 except identical no-effect family5; full incumbent and parent actual resets plus every incumbent-matching legal one-shot fork; veto any lost verified outcome against either comparator; allow independently verified recovery from unresolved incumbent without efficiency credit, other unresolved trace must be identical; no new rows or fit; rank distinct recoveries before matched cost, require >=2 recoveries or strict cost wins; only evaluate fresh panels if justified candidate exists";
 #[derive(Debug, Serialize)]
-struct Calibration {
+pub(super) struct Calibration {
     #[serde(skip)]
-    domain: Domain,
+    pub(super) domain: Domain,
     domain_label: &'static str,
-    cases: Vec<Case>,
-    parent: Arm,
-    original: Arm,
+    pub(super) cases: Vec<Case>,
+    pub(super) parent: Arm,
+    pub(super) original: Arm,
     branch_starts: usize,
 }
 fn calibrate(
@@ -147,6 +147,7 @@ pub(in crate::skill_transfer) struct Report {
     calibration: Vec<Calibration>,
     additional_calibration_starts: usize,
     candidate: Option<Candidate>,
+    primary_history: super::history::Report,
 }
 pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> TransferResult<Report> {
     if p.rows.len() > MAX_ROWS
@@ -160,6 +161,7 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
         calibrate(Domain::Source, &frozen, &original, &p.rows)?,
         calibrate(Domain::Target, &frozen, &original, &p.rows)?,
     ];
+    let history_prepared = super::history::prepare(parent, p, &calibration)?;
     let additional_calibration_starts = calibration
         .iter()
         .map(|c| 2 * c.cases.len() + c.branch_starts)
@@ -285,6 +287,7 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
         },
         |c| c.verdict,
     );
+    let primary_history = super::history::study(history_prepared, parent, &p.capsule)?;
     Ok(Report {
         schema: "reflexcore.transfer.contextual-multidomain-cost.v1",
         protocol: PROTOCOL_MULTI,
@@ -295,5 +298,6 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
         calibration,
         additional_calibration_starts,
         candidate,
+        primary_history,
     })
 }

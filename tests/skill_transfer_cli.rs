@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v13");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v14");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -622,6 +622,82 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
         assert_eq!(d["candidate_vs_original"]["resolution_losses"], 0);
         assert_eq!(d["cost_vs_original"]["all_start_savings"], json!([0, 0, 0]));
     }
+    let h = &multi["primary_history"];
+    assert_eq!(h["verdict"], "not_proven");
+    assert_eq!(h["active_in_core"], false);
+    assert_eq!(h["auto_approved"], false);
+    assert_eq!(h["train_qualified"], true);
+    assert_eq!(h["additional_acquisition_starts"], 0);
+    assert_eq!(h["additional_train_starts"], 88);
+    assert_eq!(h["heldout_starts"], 240);
+    assert_eq!(h["same_family_validation_starts"], 168);
+    assert_eq!(h["same_family_resolution_signal"], false);
+    assert_eq!(h["same_family_incumbent_relative_recovery_only"], true);
+    assert_eq!(h["history"]["gates"].as_array().unwrap().len(), 2);
+    assert_eq!(h["history"]["gates"][0]["row"], 2);
+    assert_eq!(h["history"]["gates"][0]["primary"], 11);
+    assert_eq!(h["history"]["gates"][1]["row"], 3);
+    assert_eq!(h["history"]["gates"][1]["primary"], 0);
+    assert_eq!(h["erased"]["gates"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        h["history"]["exact_current_observation_witnesses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    for i in 1..3 {
+        assert_eq!(
+            h["history"]["train"][i]["vs_original"]["resolution_wins"],
+            2
+        );
+        assert_eq!(
+            h["history"]["train"][i]["vs_parent"]["resolution_losses"],
+            0
+        );
+        assert_eq!(h["erased"]["train"][i]["vs_parent"]["resolution_losses"], 2);
+    }
+    for (i, total) in [19, 4, 6].into_iter().enumerate() {
+        let d = &h["fresh"][i];
+        assert_eq!(
+            d["panel"]["arms"][3]["totals"]["autonomous_resolutions"],
+            total
+        );
+        assert_eq!(d["vs_erased"]["different_intent_same_observation"], 0);
+        assert_eq!(d["vs_original"]["resolution_losses"], 0);
+    }
+    assert_eq!(
+        h["same_family_validation"][0]["vs_parent"]["resolution_losses"],
+        2
+    );
+    for i in 1..3 {
+        let d = &h["same_family_validation"][i];
+        assert_eq!(d["vs_original"]["resolution_wins"], 2);
+        assert_eq!(d["vs_erased"]["resolution_wins"], 2);
+        assert_eq!(d["vs_original"]["resolution_losses"], 0);
+        assert_eq!(d["vs_erased"]["different_intent_same_observation"], 2);
+        for case in [67, 75] {
+            let panel = &d["panel"];
+            let at = panel["ordinals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|v| v == case)
+                .unwrap();
+            assert_eq!(panel["arms"][1]["cases"][at]["outcome"], "unavailable");
+            assert_eq!(panel["arms"][3]["cases"][at]["outcome"], "confirmed");
+        }
+    }
+    let history_receipt = valid(&["inspect-capsule"], Some(&h["history"]["capsule"]));
+    assert_eq!(history_receipt["backend"], "recovery.primary-history-gate");
+    let old_receipt = valid(
+        &["inspect-capsule"],
+        Some(&j["contextual"]["contextual_capsule"]),
+    );
+    assert_eq!(
+        history_receipt["parent_sha256"],
+        old_receipt["capsule_sha256"]
+    );
     let cf = &j["contextual"];
     assert_eq!(cf["baseline_starts"], 16);
     assert_eq!(cf["branch_starts"], 120);
