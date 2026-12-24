@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Confirm exact source and prepare inert MCP export
         shell: pwsh
         run: |
@@ -84,7 +84,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Wrong baseline source' }
           $csc=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $exe=Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaBaseline.exe'
-          & $csc /nologo /target:exe "/out:$exe" /codepage:65001 /reference:System.Core.dll /reference:System.Web.Extensions.dll tools/ReflexCore-Mcp.cs tools/ReflexCore-Queue.cs tools/ReflexCore-McpLab.cs tools/ReflexCore-OracleObservationProtocol.cs (Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs')
+          & $csc /nologo /target:exe "/out:$exe" /codepage:65001 /reference:System.Core.dll /reference:System.Web.Extensions.dll (Join-Path (Get-Location).Path 'tools\ReflexCore-Mcp.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-Queue.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-McpLab.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-OracleObservationProtocol.cs') (Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs')
           if ($LASTEXITCODE -ne 0) { throw 'Baseline MCP compilation failed' }
           $scratch=Join-Path $env:RUNNER_TEMP ('ashley-oracle-schema-base-'+[guid]::NewGuid().ToString('N'))
           [IO.Directory]::CreateDirectory($scratch)|Out-Null
@@ -101,7 +101,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Frozen corpus changed' }
           $csc=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $exe=Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaCandidate.exe'
-          & $csc /nologo /target:exe "/out:$exe" /codepage:65001 /reference:System.Core.dll /reference:System.Web.Extensions.dll tools/ReflexCore-Mcp.cs tools/ReflexCore-Queue.cs tools/ReflexCore-McpLab.cs tools/ReflexCore-OracleObservationProtocol.cs (Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs')
+          & $csc /nologo /target:exe "/out:$exe" /codepage:65001 /reference:System.Core.dll /reference:System.Web.Extensions.dll (Join-Path (Get-Location).Path 'tools\ReflexCore-Mcp.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-Queue.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-McpLab.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-OracleObservationProtocol.cs') (Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs')
           if ($LASTEXITCODE -ne 0) { throw 'Candidate MCP compilation failed' }
           $scratch=Join-Path $env:RUNNER_TEMP ('ashley-oracle-schema-candidate-'+[guid]::NewGuid().ToString('N'))
           [IO.Directory]::CreateDirectory($scratch)|Out-Null
