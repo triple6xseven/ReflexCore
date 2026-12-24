@@ -2,7 +2,7 @@
 
 ## Read current Studio activity
 
-In Windows Preview 6, enable **MCP** and turn on **Logs → Enable logging** and **Share activity with MCP**. The sharing preference is local and defaults to off. A developer client can call `get_studio_activity` with no arguments. Reconnect older clients to discover the new tool.
+In Windows Preview 6, enable **MCP** and turn on **Logs → Enable logging** and **Share activity with MCP**. The sharing preference is local and defaults to off. A developer client can call `get_studio_activity` with no arguments. Reconnect older clients to discover the tool. A source-only [studio-activity skill](../plugins/reflexcore/skills/studio-activity/SKILL.md) routes explicit questions such as "Report current Studio activity through ReflexCore" to one bounded read through the existing connection. It is not part of the published 0.4.2 plugin ZIP. The operator must enable sharing locally; if the tool or sharing is unavailable, report that blocker instead of opening or controlling Studio through another method. Do not poll, start tasks or automatically change settings.
 
 The tool returns a fresh time-stamped packet from the verified running Studio process. It contains at most 32 recent event codes since opt-in, the last accepted Delta counts and the last observed Media Hunter queue counts and Batch totals. Batch distinguishes preview from conversion. A passed preview means ready, while a passed conversion means verified. Observation times can be older than the packet. A missing observation means unknown. A closed Studio, disabled sharing or an unverifiable connection returns unavailable. Turning sharing off clears this session's shared observations.
 
@@ -26,7 +26,9 @@ Queue actions use the runtime installation shared with Studio. A separate develo
 
 ## Use
 
-Ask Codex to check a local project's release folder. The client calls `list_projects`, selects a saved preset, and submits it through `submit_saved_handoff`. The current task ID is shown in Studio as a queue-row tooltip. Selecting the pending row shows its folder and checklist name. Approve the specific check in Studio. The server exposes no approval tool.
+Ask Codex to check a local project's release folder through ReflexCore. The [release-check skill](../plugins/reflexcore/skills/release-check/SKILL.md) calls `list_projects`, selects an available saved preset and submits it once through `submit_saved_handoff`. The current task ID is shown in Studio as a queue-row tooltip. Selecting the pending row shows its folder and checklist name. Approve the specific check in Studio. The server exposes no approval tool.
+
+If a submission reply is lost before a task ID is received, the outcome is unknown. Ask the operator to review the task and exact inputs in Studio and establish the matching ID if possible. Neither timestamp proximity nor matching a project name proves identity. Without an established ID, do not claim recovery, guess a task or submit again. For an established ID, read its own `get_task_result` receipt rather than creating another task.
 
 Saved presets are private installation settings. In `data/settings/mcp-handoff-presets.json`, map each project name to a preset name and a project-relative folder. For example, `{"zxclaglab":{"release":"artifacts/portable"}}`. Put the typed checklist at `data/private/mcp-checklists/zxclaglab.release.json`. The queue binds the requested checklist digest at submission. Reports use new names under `data/private/mcp-reports`. Existing projects are used in place.
 
@@ -51,7 +53,7 @@ The client has no permission to set a window handle, supply an endpoint, run a s
 
 ## Local Codex plugin
 
-The source checkout includes the ReflexCore plugin catalog. It carries release-check, offline-lab-evidence, reflex-continue, reflex-resume, and reflex-validate. The Windows app package does not install this Codex plugin. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
+The source checkout includes the ReflexCore plugin catalog: release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top and studio-activity. The studio-activity skill and revised release-check guidance are source updates, not changes to the already published 0.4.2 ZIP, its installed cache or an already open client session. The Windows app package does not install this Codex plugin. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
 
 ~~~powershell
 codex plugin marketplace add (Get-Location).Path
@@ -79,11 +81,11 @@ After a launcher update, connect a new MCP process and verify the project list a
 
 For the owned combat fixture, use list_combat_runs for discovery, get_combat_run for a diagnosis by run ID, and compare_combat_runs for compatible pairs. The returned evidence separates command delivery, primary attack, discharge, and damage. See [the fixture and reproduction commands](CS16-BENCHMARK.md#offline-combat-fixture).
 
-The compositions array in list_skills describes the two CLI plans, typed ports, permissions and dependencies. Submission is direct_cli. This discovery result contains no artifact references or execution grant.
+The `compositions` array in `list_skills` describes the two native plans, typed ports, permissions and dependencies. It is informational, not an execution grant. On current source, the accompanying `runtime_composition` field identifies the queue boundary: `same_installation` means the resolved launcher and runtime root are the same installation; `incompatible_queue` means a separate runtime. A split connection omits `submit_composition` from tool discovery and refuses a direct submission, even when the native registry lists composition plans. An older client can have a cached catalogue, so reconnect after the bridge update.
 
 ## Phase C approved composition checkpoint
 
-Use submit_composition for a supported editor and output paths relative to a configured project. Studio approval is required before launch. Poll get_task_result with the returned task ID or call cancel_task. The client cannot approve its own request.
+Use `submit_composition` only when explicitly discovered through the compatible `reflexcore` connection and the current `runtime_composition` is `same_installation`. Older clients without the capability field must not infer that a native plan permits MCP submission; verify the matching runtime before proceeding. The same-installation value is one precondition, not provenance or permission: the Studio, native/worker builds, registered editor, scoped project and local approval gates still apply. Use only a supported editor and output paths relative to a configured project. Do not switch to a different launcher or control method to work around an incompatible queue. Studio approval is required before launch. Read `get_task_result` for the returned task ID or request `cancel_task`; the client cannot approve its own request.
 
 Developer checkpoints and the optional build provenance check are documented in [Codex integration](CODEX-INTEGRATION.md).
 

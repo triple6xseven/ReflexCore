@@ -38,6 +38,11 @@
 !/tasks/Test-VillageObservations.ps1
 !/tasks/Test-PracticeBridge.ps1
 !/tasks/PracticeBridgeFixture.cs
+!/tasks/RetainedReceiptFixture.cs
+!/tasks/Test-RetainedReceipts.ps1
+!/tasks/QueueInspectorFixture.cs
+!/tasks/Test-QueueInspector.ps1
+!/tasks/Test-McpRuntimeDiscovery.ps1
 !/tasks/OracleObservationFixture.cs
 !/tasks/OracleFieldSample.cs
 !/tasks/vision/

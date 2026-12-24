@@ -36,6 +36,11 @@ if($PSBoundParameters.ContainsKey('CompareMcpReaders')){
     }
     Write-Host 'The four MCP queue reader files matched on disk. Check a fresh process separately.'
 }
+if($Mcp){
+    # Pure typed receipt regression runs before any worker fixture.
+    & (Join-Path $PSScriptRoot 'Test-RetainedReceipts.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpRuntimeDiscovery.ps1')
+}
 $temp=[IO.Path]::GetTempPath()
 $fixture=Join-Path $temp ('ReflexHandoff-'+[guid]::NewGuid().ToString('N'))
 $folder=Join-Path $fixture 'folder'

@@ -157,8 +157,8 @@ namespace ReflexCore.Bridge
         object[] Tools()
         {
             return new[]{
-                Tool("list_skills","Inspect executable editor bindings, verification requirements and experimental movement skills.",new[]{"skills","compositions","bounded_replay_statistics","memory_state","memory_source","workflows","handoff_feedback"}),
-                Tool("submit_composition","Queue a text composition for exact Studio approval. Output names are project-relative .txt files.",new[]{"task_id","state","next_action"},new[]{"project","goal","editor","destination","suffix"},new[]{"second_destination","second_suffix"},false),
+                Tool("list_skills","Inspect runtime editor bindings and verification requirements. Read runtime_composition for queue compatibility.",new[]{"skills","compositions","bounded_replay_statistics","memory_state","memory_source","workflows","handoff_feedback","runtime_composition"}),
+                separateRuntime?null:Tool("submit_composition","Queue a text composition for exact Studio approval. Output names are project-relative .txt files.",new[]{"task_id","state","next_action"},new[]{"project","goal","editor","destination","suffix"},new[]{"second_destination","second_suffix"},false),
                 Tool("list_projects","Discover configured projects and locally saved handoff presets. A preset can be run without entering paths.",new[]{"projects"}),
                 Tool("submit_handoff_check","Submit a handoff check for Studio approval. All paths are relative to the selected project.",new[]{"task_id","state","next_action"},
                     new[]{"folder","checklist","report"},new[]{"project"},false),
@@ -170,7 +170,7 @@ namespace ReflexCore.Bridge
                 Tool("list_combat_runs","Discover measured offline combat trials. Results use engine evidence, with no visual detector in the loop.",new[]{"runs"}),
                 Tool("get_combat_run","Read the stage and evidence for a specific offline combat trial.",new[]{"run"},new[]{"run_id"}),
                 Tool("compare_combat_runs","Compare a completed baseline and candidate from the same controlled scenario and suite.",
-                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
+                    new[]{"baseline","candidate"},new[]{"baseline_run_id","candidate_run_id"})}.Where(tool=>tool!=null).Concat(developerTools ? new[]{Tool("get_development_context","Resume a declared task or compare a known recovery revision.",new[]{"packet"},null,new[]{"component","session","known_revision","cwd","branch","preflight","historical_head","memory_topic","memory_query","since_commit","memory_history","task_id","recovery_mode","detail_cursor"}),
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
                     Tool("submit_practice","Start one Rust-only solo attempt using the 90-second permission from Studio > Strategy Games. Use the exact request_id and exercise (auto, 1 or 2) from Studio. No input instructions.",new[]{"task_id","state","next_action","receipt"},new[]{"request_id","exercise"},null,false),
                     Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),
@@ -375,7 +375,7 @@ namespace ReflexCore.Bridge
                         validation=BuildEvidence();
                     }
                     validation["runtime_build"]=separateRuntime?RuntimeBuildStatus():validation["build"];
-                    validation["runtime_composition"]=separateRuntime?"incompatible_queue":"same_installation";
+                    validation["runtime_composition"]=RuntimeComposition();
                     return validation;
                 case "list_skills": return ReadRegistry();
                 case "list_projects":
@@ -445,8 +445,9 @@ namespace ReflexCore.Bridge
                     var next=state=="pending_approval"?"approve_in_studio":
                         new[]{"queued","pending","running","stopping"}.Contains(state)?"wait_for_status":"review_result";
             if(row.Task=="composition")return new {task_id=id,state,next_action=next,receipt=row.Receipt};
-                    string verdict=row.Receipt!=null && row.Receipt.handoff!=null?
-                        (row.Receipt.handoff.ready?"ready":"needs_attention"):null;
+                    // A cancelled or unconfirmed task is not a successful workflow,
+                    // even when a cancelled receipt retains independently verified counts.
+                    string verdict=VerifiedHandoff(row)?(row.Receipt.handoff.ready?"ready":"needs_attention"):null;
                     // Keep the private report fingerprint local to Studio and queue history.
                     if(row.Receipt!=null && row.Receipt.handoff!=null)row.Receipt.handoff.report_sha256=null;
                     return new {task_id=id,state,next_action=next,receipt=row.Receipt,folder_verdict=verdict,
@@ -581,6 +582,21 @@ namespace ReflexCore.Bridge
             } catch { }
             return evidence;
         }
+        string RuntimeComposition()
+        {
+            return separateRuntime?"incompatible_queue":"same_installation";
+        }
+
+        static bool VerifiedHandoff(QueueEntry row)
+        {
+            var receipt=row.Receipt;
+            return row.Task=="handoff" && row.State=="completed" && receipt!=null &&
+                receipt.task_id==row.Id && receipt.run_id==row.Id && receipt.stage=="handoff" &&
+                receipt.outcome=="verified" && receipt.verification=="verified" && receipt.reason=="disk_readback" &&
+                receipt.metrics!=null && receipt.metrics.model_calls==0 && receipt.handoff!=null && receipt.handoff.IsComplete() &&
+                receipt.handoff.changed==0 && receipt.handoff.unreadable==0;
+        }
+
         string RuntimeBuildStatus()
         {
             if(inspectRuntime==null)return "unknown";
@@ -633,10 +649,10 @@ namespace ReflexCore.Bridge
                     "database_missing":((System.Collections.IList)registry["bounded_replay_statistics"]).Count==0?"no_movement_samples":"available";
                 registry["workflows"]=new[]{new {id="verify_handoff",version=1,approval="studio",
                     inputs=new[]{"project","preset"},verifier="independent_disk_readback",model_calls=0}};
-                var attempts=queue.Snapshot().Where(row=>row.Task=="handoff" && row.Receipt!=null)
-                    .Select(row=>row.Receipt).ToArray();
-                var verified=attempts.Where(receipt=>receipt.stage=="handoff" && receipt.outcome=="verified" &&
-                    receipt.verification=="verified" && receipt.reason=="disk_readback" && receipt.handoff!=null).ToArray();
+                registry["runtime_composition"]=RuntimeComposition();
+                var rows=queue.Snapshot().Where(row=>row.Task=="handoff" && row.Receipt!=null).ToArray();
+                var attempts=rows.Select(row=>row.Receipt).ToArray();
+                var verified=rows.Where(VerifiedHandoff).Select(row=>row.Receipt).ToArray();
                 registry["handoff_feedback"]=new {workflow_version=1,retained_terminal=attempts.Length,
                     verified=verified.Length,verified_needs_attention=verified.Count(receipt=>!receipt.handoff.ready),
                     cancelled=attempts.Count(receipt=>receipt.outcome=="cancelled"),
