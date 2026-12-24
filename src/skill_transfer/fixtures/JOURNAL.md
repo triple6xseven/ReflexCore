@@ -115,3 +115,50 @@ the frozen baseline proof. The separate-process repeat is a reproducibility
 check, not extra learning or an independent generalization panel. The fresh
 panel measures the same controlled environment, not Game X autonomy or
 lower latency. Imported recipes do not authenticate historic activity.
+
+## Cost and transfer counterexample (benchmark v13)
+
+The original v12 capsule and archived recipe are unchanged. A new inactive
+experiment evaluates only subsets of its existing qualified rows. Because
+the policy can deviate once, an early inexpensive-looking choice may prevent
+an even better measured later branch. For the 16-row allocation all 65,536
+masks are considered using already executed TRAIN branches; no new fit or
+acquisition. Every measured outcome must be preserved, unknown/cancelled
+trajectories may not change, every resolved matched case must be Pareto
+non-regressive in decisions, charged reads and simulated time. Config
+aliases contribute their worst savings only once. Rank lexicographically by
+savings; cost ties retain the most original rules. At least two distinct
+strict TRAIN wins are needed. A separate 16-case actual replay must exactly
+match the predicted first branch. The candidate binds the original capsule,
+evidence, fixed selection protocol, selected mask and exact trajectories.
+
+This produces a 13-row subset: 66→62 decisions, 46→42 reads, 28,160→24,560
+simulated ms on TRAIN, 12/12 previously resolved cases preserved. But fresh
+Journal 112–143 (three arms, 96 resets) shows no cost advantage over the full
+16-row overlay (20/32 each, parent 17/32). Prior-domain 176–191 excluding
+family5 (84 starts) reveals two losses: Source179 mismatch→unavailable and
+Target191 confirmed→unknown relative to the original overlay. The subset is
+**not qualified**, and must not replace the full overlay. These are concrete
+counterexamples to deleting apparently redundant rules based on one domain.
+
+A separate multienvironment calibration uses only new Source and Target
+TRAIN 48–63 excluding family5 (28 configs), actual parent and full original
+rollouts and every legal one-step branch matching an existing row (42 forks,
+98 physical acquisitions). It preserves all independently verified outcomes
+of both controls and permits actual recovery of formerly unresolved episodes
+without awarding cost savings for those recoveries. Unknown trajectories
+must otherwise be identical. No new rows or fit authority. The same 65,536
+bounded masks are ranked by distinct verified recoveries first, then matched
+cost savings; require at least two distinct strict gains of either kind.
+
+The full incumbent itself lost four verified TRAIN outcomes (two in each
+older environment). Of 65,536 masks, only 640 satisfy the joint constraints.
+The 15-row choice restores all four in actual TRAIN replay (44 starts); no
+matched cost savings. Newly frozen Journal144–175 and retention192–207
+(excluding family5; 180 starts) preserve the original outcomes and costs in
+all three environments, including Journal20/32 vs parent16/32, but show no
+additional recovery or speed improvement. This candidate too is explicitly
+**not proven**. No retrospective holdout-dependent row selection, activation,
+or transfer of historical evidence to new logical support. These results
+are simulated-cost and independently observed owned-fixture outcomes, not
+physical latency or general-game performance.

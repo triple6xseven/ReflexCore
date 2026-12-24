@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v12");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v13");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -535,6 +535,93 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
         fresh["efficiency_vs_parent"]["all_start_savings"],
         json!([-11, -2, -8320])
     );
+    let cost = &j["contextual_cost"];
+    assert_eq!(cost["verdict"], "not_proven");
+    assert_eq!(cost["active_in_core"], false);
+    assert_eq!(cost["auto_approved"], false);
+    assert_eq!(cost["selection"]["searched_masks"], 65536);
+    assert_eq!(cost["selection"]["feasible_masks"], 5040);
+    assert_eq!(cost["selection"]["selected_rows"], 13);
+    assert_eq!(cost["selection"]["full_mask_feasible"], true);
+    assert_eq!(cost["selection"]["distinct_train_configurations"], 15);
+    assert_eq!(cost["selection"]["distinct_strict_wins"], 6);
+    assert_eq!(
+        cost["train_cost_vs_original"]["all_start_savings"],
+        json!([4, 4, 3600])
+    );
+    assert_eq!(cost["train_vs_original"]["resolution_losses"], 0);
+    assert_eq!(cost["additional_acquisition_starts"], 0);
+    assert_eq!(cost["additional_train_starts"], 16);
+    assert_eq!(cost["heldout_starts"], 180);
+    assert_eq!(cost["journal"]["candidate_vs_parent"]["resolution_wins"], 3);
+    assert_eq!(
+        cost["journal"]["candidate_cost_vs_original"]["all_start_savings"],
+        json!([0, 0, 0])
+    );
+    assert_eq!(
+        cost["source"]["candidate_vs_original"]["resolution_losses"],
+        1
+    );
+    assert_eq!(
+        cost["target"]["candidate_vs_original"]["resolution_losses"],
+        1
+    );
+    // These are actual fresh independent adverse examples, not just totals.
+    for (domain, case, old, new) in [
+        ("source", 179, "mismatch", "unavailable"),
+        ("target", 191, "confirmed", "unknown"),
+    ] {
+        let panel = &cost[domain]["panel"];
+        let at = panel["ordinals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|v| v == case)
+            .unwrap();
+        assert_eq!(panel["arms"][1]["cases"][at]["outcome"], old);
+        assert_eq!(panel["arms"][2]["cases"][at]["outcome"], new);
+    }
+    let multi = &j["multidomain_cost"];
+    assert_eq!(multi["verdict"], "not_proven");
+    assert_eq!(multi["active_in_core"], false);
+    assert_eq!(multi["selection"]["searched_masks"], 65536);
+    assert_eq!(multi["selection"]["feasible_masks"], 640);
+    assert_eq!(multi["selection"]["full_mask_feasible"], false);
+    assert_eq!(multi["selection"]["selected_rows"], 15);
+    assert_eq!(multi["selection"]["distinct_train_configurations"], 43);
+    assert_eq!(multi["selection"]["distinct_resolution_recoveries"], 4);
+    assert_eq!(multi["selection"]["distinct_strict_wins"], 0);
+    assert_eq!(multi["additional_calibration_starts"], 98);
+    assert_eq!(multi["calibration"][0]["branch_starts"], 22);
+    assert_eq!(multi["calibration"][1]["branch_starts"], 20);
+    let mc = &multi["candidate"];
+    assert_eq!(mc["replay_starts"], 44);
+    assert_eq!(mc["heldout_starts"], 180);
+    for i in 0..2 {
+        assert_eq!(
+            multi["calibration"][i]["parent"]["totals"]["autonomous_resolutions"],
+            10
+        );
+        assert_eq!(
+            multi["calibration"][i]["original"]["totals"]["autonomous_resolutions"],
+            8
+        );
+        assert_eq!(mc["train"][i + 1]["totals"]["autonomous_resolutions"], 10);
+    }
+    for (i, total) in [20, 3, 4].into_iter().enumerate() {
+        let d = &mc["fresh"][i];
+        assert_eq!(
+            d["panel"]["arms"][1]["totals"]["autonomous_resolutions"],
+            total
+        );
+        assert_eq!(
+            d["panel"]["arms"][2]["totals"]["autonomous_resolutions"],
+            total
+        );
+        assert_eq!(d["candidate_vs_parent"]["resolution_losses"], 0);
+        assert_eq!(d["candidate_vs_original"]["resolution_losses"], 0);
+        assert_eq!(d["cost_vs_original"]["all_start_savings"], json!([0, 0, 0]));
+    }
     let cf = &j["contextual"];
     assert_eq!(cf["baseline_starts"], 16);
     assert_eq!(cf["branch_starts"], 120);

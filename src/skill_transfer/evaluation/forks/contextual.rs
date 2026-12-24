@@ -4,6 +4,7 @@
 use super::*;
 use crate::skill_transfer::policy::contextual as backend;
 use serde::Deserialize;
+pub(in crate::skill_transfer) mod cost;
 use std::collections::BTreeMap;
 
 pub(in crate::skill_transfer) const TRAIN_START: u16 = 16;

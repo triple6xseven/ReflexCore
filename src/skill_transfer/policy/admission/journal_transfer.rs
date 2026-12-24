@@ -20,6 +20,9 @@ pub(in crate::skill_transfer) struct Report {
     evaluation: crate::skill_transfer::evaluation::journal::Report,
     contextual: crate::skill_transfer::evaluation::forks::contextual::Report,
     contextual_requalification: recipe::contextual::Report,
+    contextual_cost: crate::skill_transfer::evaluation::forks::contextual::cost::Report,
+    multidomain_cost:
+        crate::skill_transfer::evaluation::forks::contextual::cost::multidomain::Report,
     contextual_ordinary_control: CandidateAudit,
     contextual_ordinary_recipe: recipe::Export,
 }
@@ -66,6 +69,8 @@ pub(super) fn study(parent: Requalified) -> TransferResult<Report> {
     )?;
     let prepared =
         crate::skill_transfer::evaluation::forks::contextual::prepare(&frozen, &baseline)?;
+    let cost_prepared =
+        crate::skill_transfer::evaluation::forks::contextual::cost::prepare(&frozen, &prepared)?;
     let contextual_export = recipe::contextual::freeze(&continuation.state, &prepared)?;
     let baseline_manifest = baseline.manifest_sha256().to_owned();
     let ordinary = continuation.state.fit_research_baseline(baseline)?;
@@ -74,7 +79,16 @@ pub(super) fn study(parent: Requalified) -> TransferResult<Report> {
             "ordinary contextual control did not consume the exact sealed baseline batch".into(),
         );
     }
+    let multidomain_cost =
+        crate::skill_transfer::evaluation::forks::contextual::cost::multidomain::study(
+            &frozen, &prepared,
+        )?;
     let contextual_requalification = recipe::contextual::study(contextual_export, &prepared)?;
+    let contextual_cost = crate::skill_transfer::evaluation::forks::contextual::cost::study(
+        cost_prepared,
+        &frozen,
+        prepared.capsule(),
+    )?;
     let contextual = crate::skill_transfer::evaluation::forks::contextual::study(
         prepared,
         &frozen,
@@ -87,5 +101,5 @@ pub(super) fn study(parent: Requalified) -> TransferResult<Report> {
         active_in_core:false,auto_approved:false,additional_train_starts:continuation.audit.charged_starts,
         frozen_parent_sha256:parent_capsule.digest()?,teacher_manifest_sha256,teacher_audit:continuation.audit,
         scratch:scratch_audit,adapted:continuation.candidate_audit,extended_recipe,
-        behavior:continuation.behavior,evaluation,contextual,contextual_requalification,contextual_ordinary_control,contextual_ordinary_recipe})
+        behavior:continuation.behavior,evaluation,contextual,contextual_requalification,contextual_cost,multidomain_cost,contextual_ordinary_control,contextual_ordinary_recipe})
 }
