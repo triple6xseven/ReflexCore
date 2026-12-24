@@ -235,6 +235,7 @@ pub(in crate::skill_transfer) struct Prepared {
     acquisition_decisions: usize,
     parent_train: Arm,
     candidate_train: Arm,
+    candidate_receipts: Option<CorpusV1>,
     train_vs_parent: Paired,
     pre_deviation_behavior: backend::PreDeviationBehavior,
 }
@@ -254,6 +255,13 @@ pub(in crate::skill_transfer) struct ReplayProof {
     pub train_replay_sha256: String,
 }
 impl Prepared {
+    // Last consumer is multidomain/permission acquisition; proof() below
+    // hashes only serialized scores, not the released working traces.
+    pub(in crate::skill_transfer) fn release_training_scratch(&mut self) {
+        self.parent_train.release_traces();
+        self.candidate_train.release_traces();
+        self.candidate_receipts = None;
+    }
     pub(in crate::skill_transfer) fn capsule(&self) -> &CapsuleV1 {
         &self.capsule
     }
@@ -382,8 +390,8 @@ pub(in crate::skill_transfer) fn prepare_bounded(
         }
         replayed.push(e);
     }
-    let candidate_train = Arm::from_ordinals(
-        &CorpusV1::new(replayed)?,
+    let (candidate_train, candidate_receipts) = Arm::from_owned_episodes(
+        replayed,
         Domain::Journal,
         Split::Train,
         &candidate.revision(),
@@ -402,6 +410,7 @@ pub(in crate::skill_transfer) fn prepare_bounded(
         acquisition_decisions,
         parent_train,
         candidate_train,
+        candidate_receipts: Some(candidate_receipts),
         train_vs_parent,
         pre_deviation_behavior,
     })
@@ -412,6 +421,13 @@ struct Panel {
     ordinals: Vec<u16>,
     manifest_sha256: String,
     arms: Vec<Arm>,
+}
+impl Panel {
+    fn release_traces(&mut self) {
+        for a in &mut self.arms {
+            a.release_traces();
+        }
+    }
 }
 fn panel(
     domain: Domain,
@@ -484,7 +500,7 @@ fn efficiency(a: &Arm, b: &Arm) -> TransferResult<MatchedEfficiency> {
         all_start_savings: [0; 3],
     };
     for (x, y) in a.cases.iter().zip(&b.cases) {
-        let v = savings(&y.trace, &x.trace);
+        let v = savings(y.trace()?, x.trace()?);
         for i in 0..3 {
             out.all_start_savings[i] += i64::from(v[i]);
         }
@@ -556,6 +572,7 @@ pub(in crate::skill_transfer) fn study(
         acquisition_decisions,
         parent_train,
         candidate_train,
+        candidate_receipts: _,
         train_vs_parent,
         pre_deviation_behavior,
     } = prepared;
@@ -581,7 +598,7 @@ pub(in crate::skill_transfer) fn study(
         .chain((16..48).map(|i| fixture_config_id(Domain::Journal, Split::Holdout, i)))
         .collect();
     // Arm order is part of the frozen protocol: fixed,parent,ordinary,contextual.
-    let journal = panel(
+    let mut journal = panel(
         Domain::Journal,
         (48..80).collect(),
         &[&FixedPolicy, &p, &m, &c],
@@ -599,8 +616,8 @@ pub(in crate::skill_transfer) fn study(
             &old,
         )
     };
-    let source_retention = retention(Domain::Source)?;
-    let target_retention = retention(Domain::Target)?;
+    let mut source_retention = retention(Domain::Source)?;
+    let mut target_retention = retention(Domain::Target)?;
     let contextual_vs_parent = paired(&journal.arms[3], &journal.arms[1])?;
     let contextual_vs_ordinary = paired(&journal.arms[3], &journal.arms[2])?;
     let contextual_vs_fixed = paired(&journal.arms[3], &journal.arms[0])?;
@@ -632,6 +649,9 @@ pub(in crate::skill_transfer) fn study(
     let efficiency_signal = common
         && strict_eff(&contextual_vs_parent, &efficiency_vs_parent)
         && strict_eff(&contextual_vs_ordinary, &efficiency_vs_ordinary);
+    journal.release_traces();
+    source_retention.release_traces();
+    target_retention.release_traces();
     Ok(Report{schema:"reflexcore.transfer.journal-contextual-report.v1",scope:"owned simulated-time journal only; all one-step baseline forks, unique effective config support; no imported authority or auto approval; ordinary baseline-only refit shares TRAIN cases but fewer acquisition starts; heldout arm order fixed/parent/ordinary/contextual, retention parent/contextual",
         protocol:PROTOCOL,verdict:if passed{"fixture_transfer_signal"}else{"not_proven"},efficiency_signal,active_in_core:false,auto_approved:false,
         evidence_sha256,parent_sha256:parent.digest()?,contextual_capsule:capsule,ordinary_control_sha256:ordinary.digest()?,ordinary_control_fit_corpus_sha256:ordinary_fit_corpus_sha256,

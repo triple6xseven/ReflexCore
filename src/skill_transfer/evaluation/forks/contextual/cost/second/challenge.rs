@@ -227,6 +227,16 @@ struct Comparison {
     cost_vs_incumbent: Option<MatchedEfficiency>,
     actual_second_starts: Vec<usize>,
 }
+impl Comparison {
+    fn release_traces(&mut self) {
+        for a in &mut self.arms {
+            a.release_traces();
+        }
+    }
+    fn release_receipts(&mut self) {
+        self.incumbent_receipts = None;
+    }
+}
 fn split_label(s: Split) -> &'static str {
     match s {
         Split::Train => "legacy_train",
@@ -354,7 +364,9 @@ fn evaluate(
             Arm::from_owned_episodes(episodes, d, s, &p.revision(), &ord).map(|(arm, _)| arm)
         })
         .collect::<TransferResult<Vec<_>>>()?;
-    compare(d, s, ord, arms, first)
+    let mut c = compare(d, s, ord, arms, first)?;
+    c.release_traces();
+    Ok(c)
 }
 fn safe_pooled(c: &Comparison) -> bool {
     [
@@ -445,22 +457,20 @@ struct Refinement {
     challenge_holdout_starts: usize,
     retention_starts: usize,
 }
-fn new_wins(comparisons: &[Comparison]) -> usize {
-    comparisons
+fn new_wins(comparisons: &[Comparison]) -> TransferResult<usize> {
+    let mut wins = BTreeSet::new();
+    for (a, b) in comparisons
         .iter()
         .filter(|c| c.split == "challenge_train")
         .flat_map(|c| c.arms[2].cases.iter().zip(&c.arms[4].cases))
-        .filter(|(a, b)| {
-            b.autonomous_resolution()
-                && (!a.autonomous_resolution() || {
-                    let v = savings(&a.trace, &b.trace);
-                    v.iter().all(|&x| x >= 0) && v.iter().any(|&x| x > 0)
-                })
-        })
-        .map(|(_, b)| &b.configuration_sha256)
-        .collect::<BTreeSet<_>>()
-        .len()
+    {
+        if strict_win(a, b)? {
+            wins.insert(b.configuration_sha256.as_str());
+        }
+    }
+    Ok(wins.len())
 }
+
 fn refine_study(
     table: &TablePolicy,
     first: &TablePolicy,
@@ -496,10 +506,16 @@ fn refine_study(
             .get(i)
             .and_then(|c| c.incumbent_receipts.as_ref())
             .ok_or("missing actual incumbent receipt for refinement")?;
-        train_runs.push(train(c, Some(&receipts.episodes), &policies, first)?);
+        let mut t = train(c, Some(&receipts.episodes), &policies, first)?;
+        t.release_receipts();
+        train_runs.push(t);
     }
-    let train_qualified =
-        !pooled.rows.is_empty() && train_runs.iter().all(safe_pooled) && new_wins(&train_runs) >= 2;
+    let train_qualified = !pooled.rows.is_empty()
+        && train_runs.iter().all(safe_pooled)
+        && new_wins(&train_runs)? >= 2;
+    for c in &mut train_runs {
+        c.release_traces();
+    }
     let (heldout, old_familiar_runs, old_novel_runs) = if train_qualified {
         (
             DOMAINS
@@ -649,22 +665,12 @@ pub(super) fn study(
         new_train_replay_starts += c.cases.len() * (if reused.is_some() { 2 } else { 3 });
         train_runs.push(train(c, reused, &policies, &first)?);
     }
-    let distinct_new_wins = train_runs
-        .iter()
-        .filter(|c| c.split == "challenge_train")
-        .flat_map(|c| c.arms[2].cases.iter().zip(&c.arms[4].cases))
-        .filter(|(a, b)| {
-            b.autonomous_resolution()
-                && (!a.autonomous_resolution() || {
-                    let v = savings(&a.trace, &b.trace);
-                    v.iter().all(|&x| x >= 0) && v.iter().any(|&x| x > 0)
-                })
-        })
-        .map(|(_, b)| &b.configuration_sha256)
-        .collect::<BTreeSet<_>>()
-        .len();
+    let distinct_new_wins = new_wins(&train_runs)?;
     let train_qualified =
         !pooled.rows.is_empty() && train_runs.iter().all(safe_pooled) && distinct_new_wins >= 2;
+    for c in &mut train_runs {
+        c.release_traces();
+    }
     let refinement = if !train_qualified {
         Some(refine_study(
             &table,
@@ -679,6 +685,13 @@ pub(super) fn study(
     } else {
         None
     };
+    for c in &mut train_runs {
+        c.release_receipts();
+    }
+    for c in &mut challenge_train {
+        c.table = Vec::new();
+        c.plans = Vec::new();
+    }
     // A three-frozen-arm baseline is predeclared even if refitting fails; the
     // failed candidate is never run on challenge HOLDOUT. No panel can feed a
     // subsequent fit: only the explicit ChallengeTrain allocation is used.

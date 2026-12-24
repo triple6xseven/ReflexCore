@@ -198,12 +198,13 @@ fn acquire(cohorts: &mut [Cohort], first: &TablePolicy) -> TransferResult<usize>
     for ((a, b, _), receipt) in tasks.into_iter().zip(receipts) {
         cohorts[a].cases[b].branches.push(receipt);
     }
-    for cohort in cohorts.iter() {
+    for cohort in cohorts.iter_mut() {
         for (c, plan) in cohort.cases.iter().zip(&cohort.plans) {
             if c.branches.len() != plan.len() {
                 return Err("missing second fork inventory".into());
             }
         }
+        cohort.plans = Vec::new();
     }
     Ok(n)
 }
@@ -371,16 +372,17 @@ fn verify_second(first: &TablePolicy, baseline: &Arm, candidate: &Arm) -> Transf
             );
         }
         let mut extra = None;
-        for (i, d) in b.trace.iter().enumerate() {
-            let input = PolicyInput::new(&d.observation, &b.trace[..i])?;
+        let (a_trace, b_trace) = (a.trace()?, b.trace()?);
+        for (i, d) in b_trace.iter().enumerate() {
+            let input = PolicyInput::new(&d.observation, &b_trace[..i])?;
             if first.propose_history(input) != d.intent {
                 if extra.is_some()
                     || d.intent == Intent::Stop
                     || backend2::first(first, input).is_none()
-                    || a.trace
+                    || a_trace
                         .get(i)
                         .is_none_or(|x| x.observation != d.observation)
-                    || a.trace[..i] != b.trace[..i]
+                    || a_trace[..i] != b_trace[..i]
                 {
                     return Err(
                         "second correction changed first prefix or attempted a third".into(),
@@ -391,7 +393,7 @@ fn verify_second(first: &TablePolicy, baseline: &Arm, candidate: &Arm) -> Transf
         }
         if extra.is_some() {
             used += 1;
-        } else if a.trace != b.trace || a.outcome != b.outcome || a.interventions != b.interventions
+        } else if a_trace != b_trace || a.outcome != b.outcome || a.interventions != b.interventions
         {
             return Err("unchanged second correction did not reproduce first-only reset".into());
         }
@@ -529,6 +531,12 @@ fn fresh(
         compare(d, panel(d, novel(d), policies, &seen)?, first)
     }
 }
+fn strict_win(a: &CaseScore, b: &CaseScore) -> TransferResult<bool> {
+    let (a_trace, b_trace) = (a.trace()?, b.trace()?);
+    let v = savings(a_trace, b_trace);
+    Ok(b.autonomous_resolution()
+        && (!a.autonomous_resolution() || v.iter().all(|&x| x >= 0) && v.iter().any(|&x| x > 0)))
+}
 fn safe_first(t: &Trial) -> bool {
     safe(&t.vs_first)
         && t.cost_vs_first.pareto_regressions == 0
@@ -557,6 +565,17 @@ pub(in crate::skill_transfer) struct Report {
     train: Vec<Trial>,
     heldout: Vec<Trial>,
     same_family: Vec<Trial>,
+}
+impl Report {
+    pub(super) fn release_scratch(&mut self) {
+        for c in &mut self.cohorts {
+            c.table = Vec::new();
+            c.plans = Vec::new();
+        }
+        for t in &mut self.train {
+            t.candidate_receipts = None;
+        }
+    }
 }
 pub(super) fn challenge_study(
     table: &CapsuleV1,
@@ -587,7 +606,7 @@ pub(super) fn study(
     let erased = variant(&cohorts, first_capsule, &first, backend2::Mode::Erased)?;
     let new = load(&aware.capsule)?;
     let control = load(&erased.capsule)?;
-    let train = if aware.rows.is_empty() && erased.rows.is_empty() {
+    let mut train = if aware.rows.is_empty() && erased.rows.is_empty() {
         vec![]
     } else {
         cohorts
@@ -599,19 +618,17 @@ pub(super) fn study(
     // cost regressions; preserve table and erased-control verification too.
     // Distinct effective configurations, not repeated receipts, count wins.
     // Inherited v14 losses cannot be disguised as improvement.
-    let distinct_wins = train
+    let mut wins = BTreeSet::new();
+    for (a, b) in train
         .iter()
         .flat_map(|t| t.panel.arms[1].cases.iter().zip(&t.panel.arms[3].cases))
-        .filter(|(a, b)| {
-            b.autonomous_resolution()
-                && (!a.autonomous_resolution() || {
-                    let v = savings(&a.trace, &b.trace);
-                    v.iter().all(|&x| x >= 0) && v.iter().any(|&x| x > 0)
-                })
-        })
-        .map(|(_, b)| &b.configuration_sha256)
-        .collect::<BTreeSet<_>>()
-        .len();
+    {
+        if strict_win(a, b)? {
+            wins.insert(b.configuration_sha256.as_str());
+        }
+    }
+    let distinct_wins = wins.len();
+    drop(wins);
     let train_qualified = !aware.rows.is_empty()
         && train
             .iter()
@@ -619,7 +636,10 @@ pub(super) fn study(
         && distinct_wins >= 2;
     let prior_positive = load(previous.positive_capsule())?;
     let policies: [&(dyn Policy + Sync); 5] = [&table, &first, &prior_positive, &control, &new];
-    let (heldout, same_family) = if train_qualified {
+    for t in &mut train {
+        t.panel.release_traces();
+    }
+    let (mut heldout, mut same_family) = if train_qualified {
         (
             domains
                 .iter()
@@ -672,6 +692,9 @@ pub(super) fn study(
             .map(|t| t.vs_erased.resolution_wins)
             .sum::<usize>()
             >= 2;
+    for t in heldout.iter_mut().chain(&mut same_family) {
+        t.panel.release_traces();
+    }
     Ok(Report {
         schema: "reflexcore.transfer.second-correction-study.v1",
         protocol: PROTOCOL,

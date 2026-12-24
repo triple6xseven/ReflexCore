@@ -353,22 +353,21 @@ struct Cost {
     charged_reads: usize,
     simulated_ms: u64,
 }
-fn cost(a: &Arm) -> Cost {
-    Cost {
+fn cost(a: &Arm) -> TransferResult<Cost> {
+    let traces = a.checked_traces()?;
+    Ok(Cost {
         decisions: a.totals.decisions,
-        charged_reads: a
-            .cases
+        charged_reads: traces
             .iter()
-            .flat_map(|x| &x.trace)
+            .flat_map(|t| t.iter())
             .filter(|d| matches!(d.intent, Intent::Reobserve | Intent::AlternateCheck))
             .count(),
-        simulated_ms: a
-            .cases
+        simulated_ms: traces
             .iter()
-            .filter_map(|x| x.trace.last())
+            .filter_map(|t| t.last())
             .map(|d| u64::from(d.next.pending_ms))
             .sum(),
-    }
+    })
 }
 fn panel(
     domain: Domain,
@@ -414,20 +413,29 @@ fn panel_from_arms(
     ordinals: Vec<u16>,
     [parent, probe_only, memoryless, history]: [Arm; 4],
 ) -> TransferResult<Panel> {
-    Ok(Panel {
+    let mut report = Panel {
         ordinals,
         history_vs_parent: paired(&history, &parent)?,
         history_vs_probe_only: paired(&history, &probe_only)?,
         history_vs_memoryless: paired(&history, &memoryless)?,
-        history_cost: cost(&history),
-        parent_cost: cost(&parent),
-        probe_cost: cost(&probe_only),
-        memoryless_cost: cost(&memoryless),
+        history_cost: cost(&history)?,
+        parent_cost: cost(&parent)?,
+        probe_cost: cost(&probe_only)?,
+        memoryless_cost: cost(&memoryless)?,
         parent,
         probe_only,
         memoryless,
         history,
-    })
+    };
+    for arm in [
+        &mut report.parent,
+        &mut report.probe_only,
+        &mut report.memoryless,
+        &mut report.history,
+    ] {
+        arm.release_traces();
+    }
+    Ok(report)
 }
 #[derive(Debug, Serialize)]
 pub(in crate::skill_transfer::evaluation) struct Report {

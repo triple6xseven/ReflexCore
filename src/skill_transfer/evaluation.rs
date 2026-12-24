@@ -107,13 +107,19 @@ struct CaseScore {
     episode_id: String,
     effective_intent_trace_sha256: String,
     #[serde(skip)]
-    trace: Vec<Decision>,
+    trace: Option<Vec<Decision>>,
     outcome: Outcome,
     decisions: usize,
     interventions: u16,
 }
 
 impl CaseScore {
+    fn trace(&self) -> TransferResult<&[Decision]> {
+        self.trace
+            .as_deref()
+            .filter(|t| t.len() == self.decisions)
+            .ok_or_else(|| "evaluation trace released or malformed".into())
+    }
     fn autonomous_resolution(&self) -> bool {
         self.interventions == 0 && matches!(self.outcome, Outcome::Confirmed | Outcome::Mismatch)
     }
@@ -142,6 +148,14 @@ struct Arm {
 }
 
 impl Arm {
+    fn release_traces(&mut self) {
+        for c in &mut self.cases {
+            c.trace = None;
+        }
+    }
+    fn checked_traces(&self) -> TransferResult<Vec<&[Decision]>> {
+        self.cases.iter().map(CaseScore::trace).collect()
+    }
     fn from_corpus(
         corpus: &CorpusV1,
         domain: Domain,
@@ -204,7 +218,7 @@ impl Arm {
                         .map(|d| (&d.observation, d.intent))
                         .collect::<Vec<_>>(),
                 )?,
-                trace: episode.decisions.clone(),
+                trace: Some(episode.decisions.clone()),
                 outcome: episode.terminal,
                 decisions: episode.decisions.len(),
                 interventions: episode.interventions,
@@ -258,25 +272,26 @@ enum TraceComparison {
 // it must not be counted as an independent counterfactual. The fixture
 // records effective intents, not rejected raw proposals; intervention
 // invalidates attribution, but all matched starts stay in the denominator.
-fn compare_trace(a: &CaseScore, b: &CaseScore) -> TraceComparison {
+fn compare_trace(a: &CaseScore, b: &CaseScore) -> TransferResult<TraceComparison> {
+    let (left, right) = (a.trace()?, b.trace()?);
     if a.interventions != 0 || b.interventions != 0 {
-        return TraceComparison::Intervened;
+        return Ok(TraceComparison::Intervened);
     }
-    for (x, y) in a.trace.iter().zip(&b.trace) {
+    for (x, y) in left.iter().zip(right) {
         if x.observation != y.observation {
-            return TraceComparison::ObservationDivergedFirst;
+            return Ok(TraceComparison::ObservationDivergedFirst);
         }
         if x.intent != y.intent {
-            return TraceComparison::DifferentIntentAtSameObservation;
+            return Ok(TraceComparison::DifferentIntentAtSameObservation);
         }
     }
-    if a.trace.len() != b.trace.len() {
-        return TraceComparison::LengthDivergedFirst;
-    }
-    if a.trace.is_empty() {
-        return TraceComparison::NoDecisions;
-    }
-    TraceComparison::SameEffectiveTrace
+    Ok(if left.len() != right.len() {
+        TraceComparison::LengthDivergedFirst
+    } else if left.is_empty() {
+        TraceComparison::NoDecisions
+    } else {
+        TraceComparison::SameEffectiveTrace
+    })
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -314,7 +329,7 @@ fn paired(candidate: &Arm, baseline: &Arm) -> TransferResult<Paired> {
             return Err("unmatched evaluation case order".into());
         }
         p.starts += 1;
-        match compare_trace(a, b) {
+        match compare_trace(a, b)? {
             TraceComparison::SameEffectiveTrace => p.same_effective_trace += 1,
             TraceComparison::DifferentIntentAtSameObservation => {
                 p.different_intent_same_observation += 1
@@ -612,14 +627,14 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let scratch_policy = load(&scratch)?;
     let adapted_policy = load(&adapted)?;
     let behavior = compare_behavior(&parent_policy, &adapted_policy, &target_training)?;
-    let source = evaluate_set(
+    let mut source = evaluate_set(
         Domain::Source,
         &source_holdout,
         &parent_policy,
         &scratch_policy,
         &adapted_policy,
     )?;
-    let target = evaluate_set(
+    let mut target = evaluate_set(
         Domain::Target,
         &target_holdout,
         &parent_policy,
@@ -654,6 +669,17 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &source,
         &target,
     )?;
+    for set in [&mut source, &mut target] {
+        for arm in [
+            &mut set.fixed,
+            &mut set.frozen_parent,
+            &mut set.target_only,
+            &mut set.adapted,
+            &mut set.teacher,
+        ] {
+            arm.release_traces();
+        }
+    }
     Ok(BenchmarkReport {
         schema: "reflexcore.transfer.benchmark.v17",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
@@ -717,7 +743,7 @@ mod tests {
         assert_eq!(x.interventions, 0);
         assert_eq!(y.interventions, 0);
         assert_eq!(
-            compare_trace(x, y),
+            compare_trace(x, y).unwrap(),
             TraceComparison::DifferentIntentAtSameObservation
         );
         assert_ne!(
@@ -729,28 +755,39 @@ mod tests {
             x.effective_intent_trace_sha256,
             z.effective_intent_trace_sha256
         );
-        assert_eq!(compare_trace(x, z), TraceComparison::SameEffectiveTrace);
+        assert_eq!(
+            compare_trace(x, z).unwrap(),
+            TraceComparison::SameEffectiveTrace
+        );
         // Classification is based on ordered pre-observations and effective
         // choices, not merely the trace hash or length. Negative controls use
         // copied scores only, never enter a benchmark corpus.
         let mut drift = x.clone();
-        drift.trace[0].observation.pending_ms += 1;
+        drift.trace.as_mut().unwrap()[0].observation.pending_ms += 1;
         assert_eq!(
-            compare_trace(x, &drift),
+            compare_trace(x, &drift).unwrap(),
             TraceComparison::ObservationDivergedFirst
         );
         let mut shorter = x.clone();
-        shorter.trace.pop();
+        shorter.trace.as_mut().unwrap().pop();
+        shorter.decisions -= 1;
         assert_eq!(
-            compare_trace(x, &shorter),
+            compare_trace(x, &shorter).unwrap(),
             TraceComparison::LengthDivergedFirst
         );
         let mut empty = x.clone();
-        empty.trace.clear();
-        assert_eq!(compare_trace(&empty, &empty), TraceComparison::NoDecisions);
+        empty.trace.as_mut().unwrap().clear();
+        empty.decisions = 0;
+        assert_eq!(
+            compare_trace(&empty, &empty).unwrap(),
+            TraceComparison::NoDecisions
+        );
         let mut intervened = y.clone();
         intervened.interventions = 1;
-        assert_eq!(compare_trace(x, &intervened), TraceComparison::Intervened);
+        assert_eq!(
+            compare_trace(x, &intervened).unwrap(),
+            TraceComparison::Intervened
+        );
     }
 
     #[test]
@@ -823,6 +860,28 @@ mod tests {
         .is_err());
     }
 
+    #[test]
+    fn compacted_report_cannot_be_used_as_empty_or_intervened_evidence() {
+        let c = collect(Domain::Source, Split::Holdout, 1, &TeacherPolicy).unwrap();
+        let rev = TeacherPolicy.revision();
+        let mut a = Arm::from_corpus(&c, Domain::Source, Split::Holdout, &rev).unwrap();
+        let live = Arm::from_corpus(&c, Domain::Source, Split::Holdout, &rev).unwrap();
+        let bytes = serde_json::to_vec(&a).unwrap();
+        a.release_traces();
+        assert_eq!(serde_json::to_vec(&a).unwrap(), bytes);
+        assert!(paired(&a, &live).is_err());
+        assert!(paired(&a, &a).is_err());
+        let mut empty = live.cases[0].clone();
+        empty.trace = Some(vec![]);
+        empty.decisions = 0;
+        assert_eq!(
+            compare_trace(&empty, &empty).unwrap(),
+            TraceComparison::NoDecisions
+        );
+        empty.trace = None;
+        empty.interventions = 1;
+        assert!(compare_trace(&empty, &empty).is_err());
+    }
     #[test]
     fn different_domain_pairs_cannot_pass_validation() {
         let source = collect(Domain::Source, Split::Holdout, 1, &TeacherPolicy).unwrap();

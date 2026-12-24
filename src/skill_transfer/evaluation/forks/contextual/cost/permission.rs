@@ -279,6 +279,10 @@ fn expected<'a>(
 struct Comparison {
     #[serde(skip)]
     first_receipts: Option<CorpusV1>,
+    #[serde(skip)]
+    physical_replays: usize,
+    #[serde(skip)]
+    reused_controls: usize,
     domain: &'static str,
     panel: Panel,
     vs_parent: Paired,
@@ -315,6 +319,8 @@ fn compare(d: Domain, panel: Panel) -> TransferResult<Comparison> {
     )?;
     Ok(Comparison {
         first_receipts: None,
+        physical_replays: 0,
+        reused_controls: 0,
         domain: label(d),
         vs_parent: paired(&a[4], &a[0])?,
         vs_original: paired(&a[4], &a[1])?,
@@ -325,24 +331,93 @@ fn compare(d: Domain, panel: Panel) -> TransferResult<Comparison> {
         panel,
     })
 }
+// Reuse only actual, immutable in-process receipts for the same frozen
+// TRAIN allocation, revision, corpus digest and case identities. Imported or
+// reconstructed episodes cannot enter through this private path.
+fn validate_reused_control(
+    d: Domain,
+    ord: &[u16],
+    revision: &str,
+    arm: &Arm,
+    corpus: &CorpusV1,
+) -> TransferResult<()> {
+    if corpus.episodes.len() != ord.len()
+        || arm.cases.len() != ord.len()
+        || arm.policy_sha256 != revision
+        || corpus.digest()? != arm.corpus_sha256
+    {
+        return Err("permission reused control allocation or digest mismatch".into());
+    }
+    if ord
+        .iter()
+        .zip(&corpus.episodes)
+        .zip(&arm.cases)
+        .any(|((&i, e), c)| {
+            usize::from(i) != c.case
+                || c.case_id != fixture_case_id(d, Split::Train, i)
+                || c.configuration_sha256 != fixture_config_id(d, Split::Train, i)
+                || c.episode_id != e.episode_id
+                || !matches_fixture_case(e, d, Split::Train, i, revision)
+                || c.outcome != e.terminal
+                || c.interventions != e.interventions
+                || c.decisions != e.decisions.len()
+        })
+    {
+        return Err("permission reused control immutable case mismatch".into());
+    }
+    Ok(())
+}
 fn train(
     inv: &Inventory,
     p: &Prepared,
     policies: &[&(dyn Policy + Sync)],
     positive: &Variant,
     erased: &Variant,
+    original_control: (&Arm, &CorpusV1),
+    first_control: (&Arm, &CorpusV1),
 ) -> TransferResult<Comparison> {
     let ord = inv.cases.iter().map(|c| c.case).collect::<Vec<_>>();
     let d = inv.domain;
+    let old_len = inv
+        .cases
+        .len()
+        .checked_sub(inv.baseline_starts)
+        .ok_or("permission old allocation underflow")?;
+    validate_reused_control(
+        d,
+        &ord[..old_len],
+        &policies[1].revision(),
+        original_control.0,
+        original_control.1,
+    )?;
+    validate_reused_control(
+        d,
+        &ord[..old_len],
+        &policies[2].revision(),
+        first_control.0,
+        first_control.1,
+    )?;
     let mut arms = vec![];
     let mut first_receipts = None;
+    let mut physical_replays = 0;
+    let mut reused_controls = 0;
     for (i, policy) in policies.iter().enumerate() {
         let mut episodes = vec![];
-        for c in &inv.cases {
-            let actual = if i == 0 {
-                c.baseline.clone()
-            } else {
-                run_episode(d, Split::Train, c.case, *policy)?
+        for (index, c) in inv.cases.iter().enumerate() {
+            let actual = match i {
+                0 => c.baseline.clone(),
+                1 if index < old_len => {
+                    reused_controls += 1;
+                    original_control.1.episodes[index].clone()
+                }
+                2 if index < old_len => {
+                    reused_controls += 1;
+                    first_control.1.episodes[index].clone()
+                }
+                _ => {
+                    physical_replays += 1;
+                    run_episode(d, Split::Train, c.case, *policy)?
+                }
             };
             if i >= 3 {
                 let (v, mode) = if i == 3 {
@@ -382,6 +457,8 @@ fn train(
         },
     )?;
     comparison.first_receipts = first_receipts;
+    comparison.physical_replays = physical_replays;
+    comparison.reused_controls = reused_controls;
     Ok(comparison)
 }
 fn fresh(
@@ -461,6 +538,7 @@ pub(in crate::skill_transfer) struct Report {
     new_baseline_starts: usize,
     new_branch_starts: usize,
     train_replay_starts: usize,
+    reused_train_control_starts: usize,
     heldout_starts: usize,
     same_family_starts: usize,
     train_qualified: bool,
@@ -477,6 +555,11 @@ pub(in crate::skill_transfer) struct Report {
     same_family: Vec<Comparison>,
 }
 impl Report {
+    pub(super) fn release_receipts(&mut self) {
+        for c in &mut self.train {
+            c.first_receipts = None;
+        }
+    }
     pub(super) fn table_cases(&self, domain: Domain) -> TransferResult<&[Case]> {
         Ok(&self
             .inventory
@@ -510,11 +593,11 @@ pub(super) fn study(
     parent: &CapsuleV1,
     p: &Prepared,
     calibration: &[multidomain::Calibration],
-    history: &CapsuleV1,
+    history: &super::history::PreparedHistory,
 ) -> TransferResult<Report> {
     let base = load(parent)?;
     let original = load(&p.capsule)?;
-    let historic = load(history)?;
+    let historic = load(history.capsule())?;
     let mut inventory = vec![collect(Domain::Journal, &p.cases, &base, &p.rows)?];
     for c in calibration {
         inventory.push(collect(c.domain, &c.cases, &base, &p.rows)?);
@@ -524,9 +607,38 @@ pub(super) fn study(
     let new = load(&positive.capsule)?;
     let control = load(&erased.capsule)?;
     let policies: [&(dyn Policy + Sync); 5] = [&base, &original, &historic, &control, &new];
-    let train = inventory
+    let mut train = inventory
         .iter()
-        .map(|i| train(i, p, &policies, &positive, &erased))
+        .map(|i| {
+            let original = if i.domain == Domain::Journal {
+                (
+                    &p.candidate_train,
+                    p.candidate_receipts
+                        .as_ref()
+                        .ok_or("missing actual contextual control receipts")?,
+                )
+            } else {
+                let c = calibration
+                    .iter()
+                    .find(|c| c.domain == i.domain)
+                    .ok_or("missing original control cohort")?;
+                (
+                    &c.original,
+                    c.original_receipts
+                        .as_ref()
+                        .ok_or("missing actual original control receipts")?,
+                )
+            };
+            train(
+                i,
+                p,
+                &policies,
+                &positive,
+                &erased,
+                original,
+                history.measured(i.domain)?,
+            )
+        })
         .collect::<TransferResult<Vec<_>>>()?;
     let train_qualified = !positive.gates.is_empty()
         && train
@@ -538,7 +650,7 @@ pub(super) fn study(
             .sum::<usize>()
             >= 2;
     let domains = [Domain::Journal, Domain::Source, Domain::Target];
-    let (heldout, same_family) = if train_qualified {
+    let (mut heldout, mut same_family) = if train_qualified {
         (
             domains
                 .iter()
@@ -601,6 +713,9 @@ pub(super) fn study(
             .iter()
             .all(|d| safe(&d.vs_parent) && d.cost_vs_parent.pareto_regressions == 0);
     let same_family_incumbent_safe = !same_family.is_empty() && same_family.iter().all(no_losses);
+    for c in train.iter_mut().chain(&mut heldout).chain(&mut same_family) {
+        c.panel.release_traces();
+    }
     Ok(Report {
         schema: "reflexcore.transfer.positive-permission-study.v1",
         protocol: PROTOCOL,
@@ -609,7 +724,8 @@ pub(super) fn study(
         verdict,
         new_baseline_starts: inventory.iter().map(|i| i.baseline_starts).sum(),
         new_branch_starts: inventory.iter().map(|i| i.sibling_starts).sum(),
-        train_replay_starts: train.iter().map(|d| d.panel.ordinals.len() * 4).sum(),
+        train_replay_starts: train.iter().map(|d| d.physical_replays).sum(),
+        reused_train_control_starts: train.iter().map(|d| d.reused_controls).sum(),
         heldout_starts: heldout.iter().map(|d| d.panel.ordinals.len() * 5).sum(),
         same_family_starts: same_family.iter().map(|d| d.panel.ordinals.len() * 5).sum(),
         train_qualified,
@@ -630,6 +746,27 @@ pub(super) fn study(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reused_control_requires_actual_ordered_receipts_and_revision() {
+        let d = Domain::Source;
+        let ord = [0, 1];
+        let policy = TeacherPolicy;
+        let revision = policy.revision();
+        let episodes = ord
+            .iter()
+            .map(|&i| run_episode(d, Split::Train, i, &policy).unwrap())
+            .collect();
+        let (arm, corpus) =
+            Arm::from_owned_episodes(episodes, d, Split::Train, &revision, &ord).unwrap();
+        validate_reused_control(d, &ord, &revision, &arm, &corpus).unwrap();
+        assert!(validate_reused_control(d, &[1, 0], &revision, &arm, &corpus).is_err());
+        assert!(validate_reused_control(d, &[0], &revision, &arm, &corpus).is_err());
+        assert!(validate_reused_control(d, &ord, "different-revision", &arm, &corpus).is_err());
+        assert!(validate_reused_control(Domain::Target, &ord, &revision, &arm, &corpus).is_err());
+        let mut tampered = arm;
+        tampered.corpus_sha256 = "0".repeat(64);
+        assert!(validate_reused_control(d, &ord, &revision, &tampered, &corpus).is_err());
+    }
     #[test]
     fn verified_control_disagreement_is_not_a_resolution_tie() {
         assert!(verify_outcomes(

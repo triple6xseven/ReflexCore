@@ -15,28 +15,26 @@ struct Cost {
     waits: usize,
     simulated_ms: u64,
 }
-fn cost(a: &Arm) -> Cost {
-    Cost {
+fn cost(a: &Arm) -> TransferResult<Cost> {
+    let traces = a.checked_traces()?;
+    Ok(Cost {
         decisions: a.totals.decisions,
-        charged_read_intents: a
-            .cases
+        charged_read_intents: traces
             .iter()
-            .flat_map(|x| &x.trace)
+            .flat_map(|t| t.iter())
             .filter(|d| matches!(d.intent, Intent::Reobserve | Intent::AlternateCheck))
             .count(),
-        waits: a
-            .cases
+        waits: traces
             .iter()
-            .flat_map(|x| &x.trace)
+            .flat_map(|t| t.iter())
             .filter(|d| d.intent == Intent::Wait)
             .count(),
-        simulated_ms: a
-            .cases
+        simulated_ms: traces
             .iter()
-            .filter_map(|x| x.trace.last())
+            .filter_map(|t| t.last())
             .map(|d| u64::from(d.next.pending_ms))
             .sum(),
-    }
+    })
 }
 fn panel(
     domain: Domain,
@@ -195,10 +193,10 @@ pub(in crate::skill_transfer) fn study(
         && source_retention.adapted.totals.interventions == 0
         && target_retention.adapted.totals.interventions == 0;
     let costs = [
-        ("fixed", cost(&fixed)),
-        ("frozen_parent", cost(&frozen_parent)),
-        ("scratch", cost(&scratch)),
-        ("adapted", cost(&adapted)),
+        ("fixed", cost(&fixed)?),
+        ("frozen_parent", cost(&frozen_parent)?),
+        ("scratch", cost(&scratch)?),
+        ("adapted", cost(&adapted)?),
     ]
     .into_iter()
     .collect();

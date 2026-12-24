@@ -449,3 +449,34 @@ small typed cross-domain rejection test; every original full-report
 assertion is now applied to the same actual CLI integration benchmark
 result. Complete test workflows no longer need to run that full study
 twice. Real independent process/archival replay tests remain unchanged.
+
+### v17 resource pass: reuse actual control receipts and release scratch
+
+The positive-permission study already measured the old TRAIN original and
+first-history controls in earlier stages of the same benchmark. Reuse those
+actual in-process immutable receipts only after checking ordered allocation,
+domain, split, policy revision, full corpus digest, per-case configuration,
+episode identity and outcome metadata. The 42 new configurations and both
+candidate/control variants still execute independently. Its physical TRAIN
+control/candidate replay counter is now 256 rather than 344, with 88 reused
+actual control starts explicitly counted; the logical case denominator and
+all earlier historical measurements remain unchanged. No imported receipt or
+cache from a previous invocation is accepted.
+
+Report-only arms release duplicate decision vectors after the final paired
+and cost consumer; absence is distinct from an actual zero-decision episode.
+Any later attempted comparison of released traces fails closed, including
+intervened cases. The full serialized fork evidence is retained. The v14,
+v15 and v16 temporary receipt corpora are released only after the next
+dependent study; independent recipe reconstruction still executes and
+verifies the entire recipe before its duplicate scratch is released.
+
+Paired single-worker cloud debug executable runs, same frozen benchmark,
+on this later host-load interval: prior 25.708 s wall / 18.947 s CPU /
+27.92 MiB peak process RSS; resource pass 25.180 s wall / 17.148 s CPU /
+26.43 MiB peak RSS. Observed CPU -9.5%, RSS -5.3%, wall -2.1%; single pair,
+not a stable wall-time estimate or a measurement on Windows. The full JSON
+comparison changed only the 12 expected implementation/recipe fingerprint
+fields and the two physical replay accounting fields (344→256, +88 reuse).
+All serialized episode, fork, configuration, policy, outcome and quality
+evidence remained identical. No new qualification or activation.

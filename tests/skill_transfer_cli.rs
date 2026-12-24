@@ -829,7 +829,8 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert_eq!(permission["reused_baseline_starts"], 44);
     assert_eq!(permission["reused_branch_starts"], 92);
     assert_eq!(permission["distinct_train_configurations"], 85);
-    assert_eq!(permission["train_replay_starts"], 344);
+    assert_eq!(permission["train_replay_starts"], 256);
+    assert_eq!(permission["reused_train_control_starts"], 88);
     assert_eq!(permission["heldout_starts"], 300);
     assert_eq!(permission["same_family_starts"], 210);
     assert_eq!(permission["same_family_parent_safe"], true);

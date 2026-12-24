@@ -11,6 +11,8 @@ pub(super) struct Calibration {
     pub(super) cases: Vec<Case>,
     pub(super) parent: Arm,
     pub(super) original: Arm,
+    #[serde(skip)]
+    pub(super) original_receipts: Option<CorpusV1>,
     branch_starts: usize,
 }
 fn calibrate(
@@ -74,8 +76,8 @@ fn calibrate(
         &p.revision(),
         &ordinals,
     )?;
-    let original = Arm::from_ordinals(
-        &CorpusV1::new(original_episodes)?,
+    let (original, original_receipts) = Arm::from_owned_episodes(
+        original_episodes,
         domain,
         Split::Train,
         &o.revision(),
@@ -91,6 +93,7 @@ fn calibrate(
         cases,
         parent,
         original,
+        original_receipts: Some(original_receipts),
         branch_starts,
     })
 }
@@ -119,12 +122,14 @@ fn fresh(domain: Domain, policies: &[&(dyn Policy + Sync)]) -> TransferResult<Fr
         policies,
         &prior,
     )?;
-    Ok(Fresh {
+    let mut report = Fresh {
         candidate_vs_parent: paired(&panel.arms[2], &panel.arms[0])?,
         candidate_vs_original: paired(&panel.arms[2], &panel.arms[1])?,
         cost_vs_original: efficiency(&panel.arms[2], &panel.arms[1])?,
         panel,
-    })
+    };
+    report.panel.release_traces();
+    Ok(report)
 }
 #[derive(Debug, Serialize)]
 struct Candidate {
@@ -160,11 +165,11 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
     }
     let frozen = load(parent)?;
     let original = load(&p.capsule)?;
-    let calibration = vec![
+    let mut calibration = vec![
         calibrate(Domain::Source, &frozen, &original, &p.rows)?,
         calibrate(Domain::Target, &frozen, &original, &p.rows)?,
     ];
-    let history_prepared = super::history::prepare(parent, p, &calibration)?;
+    let mut history_prepared = super::history::prepare(parent, p, &calibration)?;
     let additional_calibration_starts = calibration
         .iter()
         .map(|c| 2 * c.cases.len() + c.branch_starts)
@@ -290,12 +295,20 @@ pub(in crate::skill_transfer) fn study(parent: &CapsuleV1, p: &Prepared) -> Tran
         },
         |c| c.verdict,
     );
-    let positive_permission =
-        super::permission::study(parent, p, &calibration, history_prepared.capsule())?;
-    let second_correction =
+    let mut positive_permission =
+        super::permission::study(parent, p, &calibration, &history_prepared)?;
+    for c in &mut calibration {
+        c.original_receipts = None;
+        c.parent.release_traces();
+        c.original.release_traces();
+    }
+    history_prepared.release_receipts();
+    let mut second_correction =
         super::second::study(parent, history_prepared.capsule(), &positive_permission)?;
+    positive_permission.release_receipts();
     let challenge_transfer =
         super::second::challenge_study(parent, history_prepared.capsule(), &second_correction)?;
+    second_correction.release_scratch();
     let primary_history = super::history::study(history_prepared, parent, &p.capsule)?;
     Ok(Report {
         schema: "reflexcore.transfer.contextual-multidomain-cost.v1",

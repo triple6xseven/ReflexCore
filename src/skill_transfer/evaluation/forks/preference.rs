@@ -276,22 +276,22 @@ struct Cost {
     waits: usize,
     simulated_ms: u64,
 }
-fn cost(arm: &Arm) -> Cost {
-    let ds = arm.cases.iter().flat_map(|c| &c.trace);
-    Cost {
+fn cost(arm: &Arm) -> TransferResult<Cost> {
+    let traces = arm.checked_traces()?;
+    let ds = traces.iter().flat_map(|t| t.iter());
+    Ok(Cost {
         decisions: arm.totals.decisions,
         charged_read_intents: ds
             .clone()
             .filter(|d| matches!(d.intent, Intent::Reobserve | Intent::AlternateCheck))
             .count(),
         waits: ds.filter(|d| d.intent == Intent::Wait).count(),
-        simulated_ms: arm
-            .cases
+        simulated_ms: traces
             .iter()
-            .filter_map(|c| c.trace.last())
+            .filter_map(|t| t.last())
             .map(|d| u64::from(d.next.pending_ms))
             .sum(),
-    }
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -321,27 +321,27 @@ fn matched_cost(candidate: &Arm, parent: &Arm) -> TransferResult<MatchedCost> {
             m.candidate_decisions += a.decisions;
             m.parent_decisions += b.decisions;
             m.candidate_simulated_ms += u64::from(
-                a.trace
+                a.trace()?
                     .last()
                     .ok_or("resolved case lacks decisions")?
                     .next
                     .pending_ms,
             );
             m.parent_simulated_ms += u64::from(
-                b.trace
+                b.trace()?
                     .last()
                     .ok_or("resolved case lacks decisions")?
                     .next
                     .pending_ms,
             );
-            let reads = |c: &CaseScore| {
-                c.trace
+            let reads = |c: &CaseScore| -> TransferResult<usize> {
+                Ok(c.trace()?
                     .iter()
                     .filter(|d| matches!(d.intent, Intent::Reobserve | Intent::AlternateCheck))
-                    .count()
+                    .count())
             };
-            m.candidate_charged_read_intents += reads(a);
-            m.parent_charged_read_intents += reads(b);
+            m.candidate_charged_read_intents += reads(a)?;
+            m.parent_charged_read_intents += reads(b)?;
         }
     }
     Ok(m)
@@ -422,11 +422,12 @@ fn panel(domain: Domain, policies: [&dyn Policy; 5]) -> TransferResult<Panel> {
     ]
     .into_iter()
     .zip(arms.iter().map(cost))
-    .collect();
+    .map(|(name, result)| result.map(|c| (name, c)))
+    .collect::<TransferResult<_>>()?;
     let [frozen_parent, corrected, ordinary_fit, scratch_fit, baseline_only_fit]: [Arm; 5] = arms
         .try_into()
         .map_err(|_| "missing preference comparison arm")?;
-    Ok(Panel {
+    let mut report = Panel {
         ordinals,
         manifest_sha256,
         matched_cost_vs_parent: matched_cost(&corrected, &frozen_parent)?,
@@ -440,7 +441,17 @@ fn panel(domain: Domain, policies: [&dyn Policy; 5]) -> TransferResult<Panel> {
         scratch_fit,
         baseline_only_fit,
         costs,
-    })
+    };
+    for arm in [
+        &mut report.frozen_parent,
+        &mut report.corrected,
+        &mut report.ordinary_fit,
+        &mut report.scratch_fit,
+        &mut report.baseline_only_fit,
+    ] {
+        arm.release_traces();
+    }
+    Ok(report)
 }
 
 #[derive(Debug, Serialize)]
@@ -504,8 +515,8 @@ pub(in crate::skill_transfer::evaluation) fn study(
     };
     let gain = |p: &Paired| safe(p) && p.resolution_wins > 0;
     let train_matched_cost_vs_parent = matched_cost(&train_candidate, &train_parent)?;
-    let train_parent_cost = cost(&train_parent);
-    let train_candidate_cost = cost(&train_candidate);
+    let train_parent_cost = cost(&train_parent)?;
+    let train_candidate_cost = cost(&train_candidate)?;
     let passed = !rows.is_empty()
         && safe(&train_comparison)
         && safe(&source.corrected_vs_parent)

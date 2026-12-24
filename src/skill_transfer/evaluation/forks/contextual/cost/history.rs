@@ -153,6 +153,8 @@ fn infer<'a>(
 }
 #[derive(Debug, Serialize)]
 struct Train {
+    #[serde(skip)]
+    receipts: Option<CorpusV1>,
     domain: &'static str,
     arm: Arm,
     vs_original: Paired,
@@ -209,18 +211,23 @@ fn replay(
         episodes.push(actual);
     }
     let ordinals = cases.iter().map(|c| c.case).collect::<Vec<_>>();
-    let arm = Arm::from_ordinals(
-        &CorpusV1::new(episodes)?,
+    let (mut arm, corpus) = Arm::from_owned_episodes(
+        episodes,
         domain,
         Split::Train,
         &policy.revision(),
         &ordinals,
     )?;
+    let vs_original = paired(&arm, original)?;
+    let vs_parent = paired(&arm, parent)?;
+    let cost_vs_original = efficiency(&arm, original)?;
+    arm.release_traces();
     Ok(Train {
+        receipts: (mode == history_backend::Mode::PrimaryHistory).then_some(corpus),
         domain: label(domain),
-        vs_original: paired(&arm, original)?,
-        vs_parent: paired(&arm, parent)?,
-        cost_vs_original: efficiency(&arm, original)?,
+        vs_original,
+        vs_parent,
+        cost_vs_original,
         arm,
     })
 }
@@ -297,6 +304,25 @@ impl PreparedHistory {
     pub(super) fn capsule(&self) -> &CapsuleV1 {
         &self.history.capsule
     }
+    pub(super) fn measured(&self, d: Domain) -> TransferResult<(&Arm, &CorpusV1)> {
+        let t = self
+            .history
+            .train
+            .iter()
+            .find(|t| t.domain == label(d))
+            .ok_or("missing actual history TRAIN control")?;
+        Ok((
+            &t.arm,
+            t.receipts
+                .as_ref()
+                .ok_or("history TRAIN receipts unavailable")?,
+        ))
+    }
+    pub(super) fn release_receipts(&mut self) {
+        for t in &mut self.history.train {
+            t.receipts = None;
+        }
+    }
 }
 pub(super) fn prepare(
     parent: &CapsuleV1,
@@ -345,7 +371,7 @@ fn fresh(domain: Domain, policies: &[&(dyn Policy + Sync)]) -> TransferResult<Fr
         policies,
         &prior,
     )?;
-    Ok(Fresh {
+    let mut report = Fresh {
         domain: label(domain),
         vs_parent: paired(&panel.arms[3], &panel.arms[0])?,
         vs_original: paired(&panel.arms[3], &panel.arms[1])?,
@@ -353,7 +379,9 @@ fn fresh(domain: Domain, policies: &[&(dyn Policy + Sync)]) -> TransferResult<Fr
         cost_vs_original: efficiency(&panel.arms[3], &panel.arms[1])?,
         cost_vs_erased: efficiency(&panel.arms[3], &panel.arms[2])?,
         panel,
-    })
+    };
+    report.panel.release_traces();
+    Ok(report)
 }
 // Independent configurations from the same calibration families. The
 // fixture labels this schedule Train, but this explicitly reserved allocation
@@ -422,7 +450,7 @@ fn calibration_family_validation(
         manifest_sha256,
         arms,
     };
-    Ok(Fresh {
+    let mut report = Fresh {
         domain: label(domain),
         vs_parent: paired(&panel.arms[3], &panel.arms[0])?,
         vs_original: paired(&panel.arms[3], &panel.arms[1])?,
@@ -430,7 +458,9 @@ fn calibration_family_validation(
         cost_vs_original: efficiency(&panel.arms[3], &panel.arms[1])?,
         cost_vs_erased: efficiency(&panel.arms[3], &panel.arms[2])?,
         panel,
-    })
+    };
+    report.panel.release_traces();
+    Ok(report)
 }
 #[derive(Debug, Serialize)]
 pub(in crate::skill_transfer) struct Report {

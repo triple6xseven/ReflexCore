@@ -18,6 +18,7 @@ struct CaseOptions<'a> {
     base: &'a EpisodeV1,
     choices: Vec<Choice<'a>>,
     original: &'a CaseScore,
+    original_trace: &'a [Decision],
     group: usize,
 }
 impl<'a> CaseOptions<'a> {
@@ -37,7 +38,9 @@ fn matching_row(row: &backend::Row, d: &Decision) -> bool {
         && d.observation.permits(row.alternative)
 }
 fn same(e: &EpisodeV1, a: &CaseScore) -> bool {
-    e.decisions == a.trace && e.terminal == a.outcome && e.interventions == a.interventions
+    a.trace().is_ok_and(|t| e.decisions == t)
+        && e.terminal == a.outcome
+        && e.interventions == a.interventions
 }
 fn options(p: &Prepared) -> TransferResult<(Vec<CaseOptions<'_>>, usize)> {
     let mut groups = BTreeMap::new();
@@ -78,6 +81,7 @@ fn append_options<'a>(
             base: &c.baseline,
             choices,
             original: o,
+            original_trace: o.trace()?,
             group,
         };
         if !same(entry.predicted((1 << rows.len()) - 1), o) {
@@ -110,7 +114,7 @@ fn score(
             return None;
         }
         let v = if c.original.autonomous_resolution() {
-            savings(&c.original.trace, &e.decisions)
+            savings(c.original_trace, &e.decisions)
         } else {
             if !(allow_recovery && eligible(e)) && !same(e, c.original) {
                 return None;
@@ -302,7 +306,7 @@ pub(in crate::skill_transfer) fn prepare(
         episodes.push(actual);
     }
     let ordinals = p.cases.iter().map(|c| c.case).collect::<Vec<_>>();
-    let train = Arm::from_ordinals(
+    let mut train = Arm::from_ordinals(
         &CorpusV1::new(episodes)?,
         Domain::Journal,
         Split::Train,
@@ -311,6 +315,7 @@ pub(in crate::skill_transfer) fn prepare(
     )?;
     let train_vs_original = paired(&train, &p.candidate_train)?;
     let train_cost_vs_original = efficiency(&train, &p.candidate_train)?;
+    train.release_traces();
     Ok(PreparedCost {
         selection,
         capsule,
@@ -349,7 +354,7 @@ fn domain_report(
         .filter(|i| domain == Domain::Journal || i % 8 != 5)
         .collect();
     let panel = panel(domain, ordinals, policies, &history)?;
-    Ok(DomainReport {
+    let mut report = DomainReport {
         candidate_vs_parent: paired(&panel.arms[2], &panel.arms[0])?,
         candidate_vs_original: paired(&panel.arms[2], &panel.arms[1])?,
         original_vs_parent: paired(&panel.arms[1], &panel.arms[0])?,
@@ -357,7 +362,9 @@ fn domain_report(
         candidate_cost_vs_original: efficiency(&panel.arms[2], &panel.arms[1])?,
         original_cost_vs_parent: efficiency(&panel.arms[1], &panel.arms[0])?,
         panel,
-    })
+    };
+    report.panel.release_traces();
+    Ok(report)
 }
 #[derive(Debug, Serialize)]
 pub(in crate::skill_transfer) struct Report {

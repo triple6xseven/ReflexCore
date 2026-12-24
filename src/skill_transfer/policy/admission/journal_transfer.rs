@@ -67,7 +67,7 @@ pub(super) fn study(parent: Requalified) -> TransferResult<Report> {
         &(16..32).collect::<Vec<_>>(),
         16,
     )?;
-    let prepared =
+    let mut prepared =
         crate::skill_transfer::evaluation::forks::contextual::prepare(&frozen, &baseline)?;
     let cost_prepared =
         crate::skill_transfer::evaluation::forks::contextual::cost::prepare(&frozen, &prepared)?;
@@ -83,6 +83,7 @@ pub(super) fn study(parent: Requalified) -> TransferResult<Report> {
         crate::skill_transfer::evaluation::forks::contextual::cost::multidomain::study(
             &frozen, &prepared,
         )?;
+    prepared.release_training_scratch();
     let contextual_requalification = recipe::contextual::study(contextual_export, &prepared)?;
     let contextual_cost = crate::skill_transfer::evaluation::forks::contextual::cost::study(
         cost_prepared,

@@ -214,12 +214,21 @@ pub(in crate::skill_transfer) fn study(
     let total_starts = export.recipe.total_starts;
     let raw = serde_json::to_vec(&export).map_err(|e| e.to_string())?;
     let restored = replay(raw.as_slice(), &export.recipe_sha256, total_starts)?;
-    let fresh_panel = learner::replay_panel(
-        &restored.parent_capsule,
-        prepared.capsule(),
-        restored.prepared.capsule(),
-    )?;
-    Ok(Report{schema:"reflexcore.transfer.contextual-requalification.v1",scope:"independent owned TRAIN reconstruction; caller-pinned recipe is not historical authenticity; no fit authority or production activation; new holdout never used to learn",active_in_core:false,auto_approved:false,export,restored_capsule_sha256:restored.prepared.capsule().digest()?,physical_replay_starts:restored.physical_starts,logical_parent_starts:restored.logical_parent_starts,new_logical_support:0,implementation_changed:restored.implementation_changed,fresh_panel})
+    drop(raw);
+    // The full independent reconstruction already matched its pinned proof.
+    // Do not retain duplicate working corpora during the new panel.
+    let RequalifiedOverlay {
+        prepared: reconstructed,
+        parent_capsule,
+        physical_starts,
+        logical_parent_starts,
+        implementation_changed,
+    } = restored;
+    let restored_capsule = reconstructed.capsule().clone();
+    drop(reconstructed);
+    let fresh_panel =
+        learner::replay_panel(&parent_capsule, prepared.capsule(), &restored_capsule)?;
+    Ok(Report{schema:"reflexcore.transfer.contextual-requalification.v1",scope:"independent owned TRAIN reconstruction; caller-pinned recipe is not historical authenticity; no fit authority or production activation; new holdout never used to learn",active_in_core:false,auto_approved:false,export,restored_capsule_sha256:restored_capsule.digest()?,physical_replay_starts:physical_starts,logical_parent_starts,new_logical_support:0,implementation_changed,fresh_panel})
 }
 
 #[cfg(test)]
