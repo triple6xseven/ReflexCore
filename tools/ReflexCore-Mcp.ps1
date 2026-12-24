@@ -93,6 +93,37 @@ $check = [Func[string]]{
 }
 $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[string,object],string]]{
     param($name,$session,$scope,$request)
+    # Catalogue pages are exclusive committed-record discovery, not resume or evidence.
+    $catalogueLookup=@($request.Keys | Where-Object {$_ -in 'memory_catalogue_prefix','memory_catalogue_after','memory_catalogue_head'}).Count -ne 0
+    if($catalogueLookup){
+        $catalogueAllowed=@('component','session','cwd','branch','recovery_mode','memory_catalogue_prefix','memory_catalogue_after','memory_catalogue_head')
+        if(!$DeveloperTools.IsPresent -or $name -cne 'get_development_context' -or $session -cne 'auto' -or
+           @($request.Keys | Where-Object {$_ -cnotin $catalogueAllowed}).Count -ne 0 -or
+           !$request.ContainsKey('component') -or !$request.ContainsKey('cwd') -or !$request.ContainsKey('branch') -or
+           !$request.ContainsKey('memory_catalogue_prefix') -or !$request.ContainsKey('recovery_mode') -or
+           ($request.ContainsKey('memory_catalogue_after') -ne $request.ContainsKey('memory_catalogue_head'))){
+            throw [ArgumentException]::new('Invalid engineering catalogue lookup.')
+        }
+        $cataloguePrefix=$request['memory_catalogue_prefix']
+        if($scope -cnotin 'bridge','mcp','universal' -or $request['component'] -isnot [string] -or $request['component'] -cne $scope -or
+           ($request.ContainsKey('session') -and ($request['session'] -isnot [string] -or $request['session'] -cne 'auto')) -or
+           $request['cwd'] -isnot [string] -or [string]::IsNullOrWhiteSpace($request['cwd']) -or
+           $request['branch'] -isnot [string] -or [string]::IsNullOrWhiteSpace($request['branch']) -or
+           $request['recovery_mode'] -isnot [string] -or $request['recovery_mode'] -cne 'lookup' -or
+           $cataloguePrefix -isnot [string] -or $cataloguePrefix -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'){
+            throw [ArgumentException]::new('Invalid engineering catalogue lookup.')
+        }
+        $catalogueAfter=$null
+        $catalogueHead=$null
+        if($request.ContainsKey('memory_catalogue_after')){
+            $catalogueAfter=$request['memory_catalogue_after']
+            $catalogueHead=$request['memory_catalogue_head']
+            if($catalogueAfter -isnot [string] -or $catalogueAfter -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z' -or
+               $catalogueHead -isnot [string] -or $catalogueHead -cnotmatch '\A[a-f0-9]{40}\z'){
+                throw [ArgumentException]::new('Invalid engineering catalogue lookup.')
+            }
+        }
+    }
     # Literal evidence is an isolated developer lookup, not optional resume context.
     $literalEvidence=$request.ContainsKey('memory_evidence_id') -or $request.ContainsKey('memory_evidence_field') -or $request.ContainsKey('memory_evidence_sha256')
     if($literalEvidence){
@@ -139,6 +170,87 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         $launcherPin=Join-Path (Get-DevGit $root @('rev-parse','--absolute-git-dir')) 'reflex-observer/active-v2'
         $targetPin=Join-Path $target.private 'reflex-observer/active-v2'
         if([IO.File]::ReadAllText($launcherPin) -cne [IO.File]::ReadAllText($targetPin)){throw 'Installed observer differs from the launcher observer'}
+        if($catalogueLookup){
+            if($target.historical){throw 'Historical HEAD catalogue lookup requires a named worktree'}
+            if($null -ne $catalogueHead -and $catalogueHead -cne $target.head){throw 'Worktree changed during catalogue lookup'}
+            $expectedObserver=[IO.File]::ReadAllText($launcherPin)
+            if([IO.File]::ReadAllText($targetPin) -cne $expectedObserver){throw 'Installed observer changed before catalogue lookup'}
+            $catalogueArguments=@('catalogue','auto',$scope,$cataloguePrefix)
+            if($null -ne $catalogueAfter){$catalogueArguments+=@($catalogueAfter,$catalogueHead)}
+            $invoke=Join-Path $root 'tools/Invoke-DevObserver.ps1'
+            $raw=@(& $invoke -Worktree $target.root -RequireGuard -ObserverArgs $catalogueArguments)
+            if($raw.Count -ne 1 -or $raw[0] -isnot [string] -or !$raw[0].StartsWith('{') -or
+               !$raw[0].EndsWith('}') -or [Text.Encoding]::UTF8.GetByteCount($raw[0]) -gt 16384){
+                throw 'Observer returned an invalid catalogue packet'
+            }
+            $packet=$raw[0] | ConvertFrom-Json
+            $expectedTree=Get-DevHash ('\\?\'+$target.private)
+            $packetKeys=@('schema','tree','scope','branch','head','catalogue')
+            if($packet -isnot [pscustomobject] -or @($packet.PSObject.Properties).Count -ne $packetKeys.Count -or
+               @($packet.PSObject.Properties.Name | Where-Object {$_ -cnotin $packetKeys}).Count -ne 0 -or
+               ($packet.schema -isnot [int] -and $packet.schema -isnot [long]) -or $packet.schema -ne 1 -or
+               $packet.tree -isnot [string] -or $packet.tree -cne $expectedTree -or
+               $packet.head -isnot [string] -or $packet.head -cne $target.head -or
+               $packet.branch -isnot [string] -or $packet.branch -cne $target.branch -or
+               $packet.scope -isnot [string] -or $packet.scope -cne $scope -or
+               $packet.catalogue -isnot [pscustomobject]){
+                throw 'Observer returned a foreign or incomplete catalogue binding'
+            }
+            $page=$packet.catalogue
+            $pageKeys=@('catalogue_blob','prefix','records','next_after')
+            if(@($page.PSObject.Properties).Count -ne $pageKeys.Count -or
+               @($page.PSObject.Properties.Name | Where-Object {$_ -cnotin $pageKeys}).Count -ne 0 -or
+               $page.prefix -isnot [string] -or $page.prefix -cne $cataloguePrefix -or
+               $page.records -isnot [array] -or $page.records.Count -gt 8 -or
+               ($null -ne $page.catalogue_blob -and ($page.catalogue_blob -isnot [string] -or $page.catalogue_blob -cnotmatch '\A[a-f0-9]{40}\z')) -or
+               ($null -eq $page.catalogue_blob -and ($page.records.Count -ne 0 -or $null -ne $page.next_after)) -or
+               ($null -ne $catalogueAfter -and ($null -eq $page.catalogue_blob -or $page.records.Count -eq 0))){
+                throw 'Observer returned an invalid catalogue page'
+            }
+            $rowKeys=@('record_id','topic','kind','statement_sha256','rationale_sha256')
+            $ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $previousTopic=$null
+            $previousId=$null
+            foreach($row in $page.records){
+                if($row -isnot [pscustomobject] -or @($row.PSObject.Properties).Count -ne $rowKeys.Count -or
+                   @($row.PSObject.Properties.Name | Where-Object {$_ -cnotin $rowKeys}).Count -ne 0 -or
+                   $row.record_id -isnot [string] -or $row.record_id -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z' -or
+                   $row.topic -isnot [string] -or $row.topic -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z' -or
+                   $row.kind -isnot [string] -or $row.kind -cnotin 'decision','alternative','defect','regression','experiment','performance','constraint','contract','compatibility','milestone','research','unresolved','invalidation' -or
+                   $row.statement_sha256 -isnot [string] -or $row.statement_sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
+                   $row.rationale_sha256 -isnot [string] -or $row.rationale_sha256 -cnotmatch '\A[a-f0-9]{64}\z' -or
+                   ($cataloguePrefix -cne '-' -and !$row.topic.StartsWith($cataloguePrefix,[StringComparison]::Ordinal)) -or
+                   ($null -ne $catalogueAfter -and $row.record_id -ceq $catalogueAfter) -or !$ids.Add($row.record_id)){
+                    throw 'Observer returned an invalid catalogue record'
+                }
+                if($null -ne $previousTopic){
+                    $order=[string]::CompareOrdinal($previousTopic,$row.topic)
+                    if($order -gt 0 -or ($order -eq 0 -and [string]::CompareOrdinal($previousId,$row.record_id) -ge 0)){
+                        throw 'Observer returned an unordered catalogue page'
+                    }
+                }
+                $previousTopic=$row.topic
+                $previousId=$row.record_id
+            }
+            if($null -ne $page.next_after -and ($page.next_after -isnot [string] -or
+               $page.next_after -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z' -or $page.records.Count -ne 8 -or
+               $page.next_after -cne $previousId)){
+                throw 'Observer returned an invalid catalogue continuation'
+            }
+            $packet | Add-Member -NotePropertyName binding -NotePropertyValue @{tree=$expectedTree;head=$target.head;branch=$target.branch;historical=$target.historical}
+            $current=Resolve-DevTarget $root $request
+            if($current.private -cne $target.private -or $current.common -cne $target.common -or
+               $current.root -cne $target.root -or $current.head -cne $target.head -or
+               $current.branch -cne $target.branch -or $current.historical -ne $target.historical){
+                throw 'Worktree changed during catalogue lookup'
+            }
+            if([IO.File]::ReadAllText($launcherPin) -cne $expectedObserver -or [IO.File]::ReadAllText($targetPin) -cne $expectedObserver){
+                throw 'Installed observer changed during catalogue lookup'
+            }
+            $serialized=$packet | ConvertTo-Json -Depth 12 -Compress
+            if([Text.Encoding]::UTF8.GetByteCount($serialized) -gt 3990){throw 'Observer returned an oversized catalogue packet'}
+            return $serialized
+        }
         if($literalEvidence){
             if($target.historical){throw 'Historical HEAD evidence lookup requires a named worktree'}
             $expectedObserver=[IO.File]::ReadAllText($launcherPin)
