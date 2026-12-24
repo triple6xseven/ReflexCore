@@ -1,6 +1,5 @@
 """Portable tests of independent fixture, admission contract and pairing logic."""
 import base64
-import hashlib
 from pathlib import Path
 import runpy
 import tempfile
@@ -38,15 +37,51 @@ class Tests(unittest.TestCase):
             ws=SimpleNamespace(source=source,write=lambda p,d:p.write_bytes(d))
             cid="a"*32
             items=[dict(id=f"{i:032x}",kind="file",path=str(source/c["name"]),bytes=len(c["source"]),
-                        observed_utc_ms=1000,expires_utc_ms=86401000) for i,c in enumerate(cases,1)]
+                        observed_utc_ms=1300+i,expires_utc_ms=86401000) for i,c in enumerate(cases,1)]
             replies=[dict(status="ok",revision=0,collections=[]),
                      dict(status="ok",revision=1,collections=[dict(id=cid,name="Synthetic A/B",items=[])]),
                      dict(status="ok",revision=2,collections=[dict(id=cid,name="Synthetic A/B",items=items)])]
+            clock=iter((990,1010,1290,1400))
             shelf=SimpleNamespace(invoke=lambda *a:(replies.pop(0),{}),check_collection=lambda c,n:c["id"],
-                                  check_id=lambda x:x,batch=SimpleNamespace(windows_utc_ms=lambda:1000))
+                                  check_id=lambda x:x,batch=SimpleNamespace(windows_utc_ms=lambda:next(clock)))
             owner,state,selection=m.admission(shelf,ws,None,cases)
             self.assertEqual(state["revision"],2)
             self.assertEqual(len(selection),3)
             self.assertTrue(all(k["owner"]==owner for k,_ in selection.values()))
+            self.assertEqual({row["expires_utc_ms"] for _,row in selection.values()},{86401000})
+            # The prior fixture's exact but wrong per-item full-day
+            # assumption must now fail, as must too-early expiry or stale
+            # observation. Keep identity/source-digest and type validation.
+            case=cases[0]
+            p=source/case["name"]
+            item=items[0]
+            for bad in (dict(item,expires_utc_ms=item["observed_utc_ms"]+m.DAY_MS),
+                        dict(item,expires_utc_ms=989+m.DAY_MS),
+                        dict(item,observed_utc_ms=1289),
+                        dict(item,expires_utc_ms=float(item["expires_utc_ms"])),
+                        dict(item,bytes=item["bytes"]+1),
+                        dict(item,kind="batch_png")):
+                with self.assertRaises(RuntimeError):
+                    m.validate_admitted_item(bad,case,p,(990,1010),(1290,1400))
+            p.write_bytes(b"changed")
+            with self.assertRaises(RuntimeError):
+                m.validate_admitted_item(item,case,p,(990,1010),(1290,1400))
+    def test_inconsistent_collection_expiry_fails_even_inside_window(self):
+        cases=m.fixtures()
+        with tempfile.TemporaryDirectory() as root:
+            source=Path(root)
+            ws=SimpleNamespace(source=source,write=lambda p,d:p.write_bytes(d))
+            cid="a"*32
+            items=[dict(id=f"{i:032x}",kind="file",path=str(source/c["name"]),bytes=len(c["source"]),
+                        observed_utc_ms=1300+i,expires_utc_ms=m.DAY_MS+1000+i) for i,c in enumerate(cases,1)]
+            replies=[dict(status="ok",revision=0,collections=[]),
+                     dict(status="ok",revision=1,collections=[dict(id=cid,name="Synthetic A/B",items=[])]),
+                     dict(status="ok",revision=2,collections=[dict(id=cid,name="Synthetic A/B",items=items)])]
+            clock=iter((990,1010,1290,1400))
+            shelf=SimpleNamespace(invoke=lambda *a:(replies.pop(0),{}),check_collection=lambda c,n:c["id"],
+                                  check_id=lambda x:x,batch=SimpleNamespace(windows_utc_ms=lambda:next(clock)))
+            with self.assertRaisesRegex(RuntimeError,"collection lease"):
+                m.admission(shelf,ws,None,cases)
+
 if __name__=="__main__":
     unittest.main()

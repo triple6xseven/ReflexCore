@@ -63,3 +63,33 @@ Native A/B remains pending until the exact hosted workflow returns a passed
 report with 180 measured samples and full parity. No product performance
 claim before that. If workflow permission rejects creation/launch, do not
 attempt to circumvent it; reusable experiment scripts remain available.
+
+
+## First attempt and corrected fixture
+
+The exact hosted run 51606986154 built both binaries successfully, but failed
+before measurements at admission. Its sanitized artifact is
+https://github.com/triple6xseven/ReflexCore/actions/runs/51606986154/artifacts/17777202551.
+The fixture incorrectly expected every receipt to last 24 hours from its own
+observation. Source `inventory.rs`, `View::create` and `Collection::insert`
+establish a collection lease at creation and clamp each receipt to that
+earlier lease. The corrected harness brackets creation and add independently,
+requires the common expiry inside the creation-window plus 24 hours, checks
+observation inside the add window, validates all public item fields, and
+verifies the original file SHA. Distinct mocked creation/add times, overly
+long/early lease, stale observation, wrong type/size, and content-change cases
+now exercise the contract. The branch-only workflow runs portable tests
+before building. No runtime, codec, #406 patch, fixture bytes, timing protocol,
+mandatory CI or comparison baseline changed. First attempt remains a failed
+measurement, with zero scored samples; retry must independently pass.
+
+Before retry, a separate portable codec preflight compiled the exact locked
+zune-jpeg 0.5.15 / zune-core 0.5.4 and image-webp 0.2.5 / byteorder-lite
+0.1.0 / quick-error 2.0.1 (crate SHA256 verified against Cargo.lock), Rust
+1.100.1, with the exact JPEG/WebP decode and old/new scale helpers extracted
+from the pinned source. Both 4K fixtures decoded successfully. Each produced
+112896 identical A/B PBGRA bytes; independent reference max absolute byte
+difference JPEG 1 (limit 2), WebP 0 (exact). This is a portable correctness
+preflight, not Windows file/lease/resource-admission or performance proof.
+All four portable harness tests pass (including inconsistent common expiry
+inside the correct creation window). No other files changed.

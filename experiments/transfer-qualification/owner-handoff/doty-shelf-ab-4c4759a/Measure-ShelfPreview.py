@@ -17,6 +17,7 @@ HERE=Path(__file__).resolve().parent
 BASE="4c4759a50bac17a66f6dd79e4cfe92a64055e792"
 CANDIDATE="fe5f9925c1ceea92a78479c08ab9a09a3a1f34c3"
 FIXTURE="4c0394c6c5ddeac15e797c169478b1365d247aa01a5491ea50bad10f2965b993"
+DAY_MS=86_400_000
 
 def require(ok,message):
     if not ok:
@@ -147,13 +148,34 @@ def extended_metrics(fixture):
         return costs
     fixture.sample_worker=measure
 
+def validate_admitted_item(item,case,path,created,added):
+    require(set(item)=={"id","kind","path","bytes","observed_utc_ms","expires_utc_ms"},
+            "Unexpected admission fields")
+    require(item["kind"]=="file" and Path(item["path"])==path
+            and type(item["bytes"]) is int and item["bytes"]==len(case["source"]),
+            "Wrong admitted item identity or size")
+    observed,expires=item["observed_utc_ms"],item["expires_utc_ms"]
+    require(type(observed) is int and type(expires) is int
+            and added[0]<=observed<=added[1],"Observation outside add window")
+    # View::create sets collection.expires=creation+DAY_MS; Collection::insert
+    # uses min(receipt.expires, collection.expires). For newly added files in
+    # the same collection, creation precedes observation. The common expiry
+    # therefore belongs to the collection's earlier creation window, not add.
+    require(created[0]<=created[1]<=added[0]<=added[1],"Invalid creation/add clock order")
+    require(created[0]+DAY_MS<=expires<=created[1]+DAY_MS
+            and observed<expires<=observed+DAY_MS,"Receipt outside collection lease")
+    require(file_sha(path)==sha(case["source"]),"Admitted source digest changed")
+    return expires
+
 def admission(shelf,workspace,exe,cases):
     owner=secrets.token_hex(32)
     empty,_=shelf.invoke(workspace,exe,dict(action="list",owner=owner))
     require(empty==dict(status="ok",revision=0,collections=[]),"Unexpected initial owner state")
     for case in cases:
         workspace.write(workspace.source/case["name"],case["source"])
+    create_start=shelf.batch.windows_utc_ms()
     made,_=shelf.invoke(workspace,exe,dict(action="create",owner=owner,revision=0,name="Synthetic A/B"))
+    create_end=shelf.batch.windows_utc_ms()
     require(made["status"]=="ok" and made["revision"]==1 and len(made["collections"])==1,"Create failed")
     cid=shelf.check_collection(made["collections"][0],"Synthetic A/B")
     paths=[str(workspace.source/c["name"]) for c in cases]
@@ -166,13 +188,13 @@ def admission(shelf,workspace,exe,cases):
     bypath={Path(row["path"]):row for row in group["items"]}
     require(set(bypath)=={Path(path) for path in paths},"Wrong admitted paths")
     selections={}
+    common_expiry=None
     for case,path in zip(cases,paths):
         item=bypath[Path(path)]
-        require(set(item)=={"id","kind","path","bytes","observed_utc_ms","expires_utc_ms"}
-                and item["kind"]=="file" and item["bytes"]==len(case["source"])
-                and start<=item["observed_utc_ms"]<=end
-                and item["expires_utc_ms"]==item["observed_utc_ms"]+86_400_000
-                and file_sha(Path(path))==sha(case["source"]), "Admission receipt or source mismatch")
+        expiry=validate_admitted_item(item,case,Path(path),(create_start,create_end),(start,end))
+        if common_expiry is None:
+            common_expiry=expiry
+        require(expiry==common_expiry,"Items did not share the collection lease")
         selections[case["name"]]=(dict(owner=owner,revision=2,id=cid,item=shelf.check_id(item["id"])),item)
     return owner,state,selections
 

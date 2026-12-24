@@ -16,7 +16,13 @@ jobs:
           persist-credentials: false
       - name: Validate committed independent fixture
         shell: pwsh
-        run: python -B experiments/transfer-qualification/owner-handoff/doty-shelf-ab-4c4759a/Measure-ShelfPreview.py --fixture-only
+        run: |
+          python -B -c "import sys; assert sys.version_info >= (3,12), 'Python 3.12+ required'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B experiments/transfer-qualification/owner-handoff/doty-shelf-ab-4c4759a/Test-MeasureShelfPreview.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B experiments/transfer-qualification/owner-handoff/doty-shelf-ab-4c4759a/Measure-ShelfPreview.py --fixture-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile exact same-base A and B and run 30 paired previews per format
         shell: pwsh
         run: |
