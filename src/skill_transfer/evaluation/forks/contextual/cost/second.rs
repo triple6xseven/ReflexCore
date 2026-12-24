@@ -306,15 +306,22 @@ struct Variant {
     audit: Vec<Audit>,
 }
 fn variant(
-    cohorts: &[Cohort],
+    cohorts: &CompactJson<'_, [Cohort]>,
     parent: &CapsuleV1,
     first: &TablePolicy,
     mode: backend2::Mode,
 ) -> TransferResult<Variant> {
-    let (audit, rows) = infer(cohorts, first, mode)?;
-    let evidence = canonical_digest(
+    let (audit, rows) = infer(cohorts.value(), first, mode)?;
+    let parent_digest = parent.digest()?;
+    let evidence = canonical_tuple_digest(
         "reflexcore.transfer.second-correction-evidence.v1",
-        &(PROTOCOL, parent.digest()?, mode, cohorts, &audit),
+        &[
+            TupleField::Value(CompactJson::new(&PROTOCOL)?.part()),
+            TupleField::Value(CompactJson::new(&parent_digest)?.part()),
+            TupleField::Value(CompactJson::new(&mode)?.part()),
+            TupleField::Value(cohorts.part()),
+            TupleField::Value(CompactJson::new(&audit)?.part()),
+        ],
     )?;
     let capsule = backend2::build(parent, &evidence, mode, rows.clone())?;
     Ok(Variant {
@@ -596,13 +603,18 @@ pub(super) fn study(
         .map(|&d| prepare(d, &first, &table, previous))
         .collect::<TransferResult<Vec<_>>>()?;
     let branch_starts = acquire(&mut cohorts, &first)?;
-    let aware = variant(
-        &cohorts,
-        first_capsule,
-        &first,
-        backend2::Mode::FirstResponse,
-    )?;
-    let erased = variant(&cohorts, first_capsule, &first, backend2::Mode::Erased)?;
+    let (aware, erased) = {
+        let shared = CompactJson::new(cohorts.as_slice())?;
+        (
+            variant(
+                &shared,
+                first_capsule,
+                &first,
+                backend2::Mode::FirstResponse,
+            )?,
+            variant(&shared, first_capsule, &first, backend2::Mode::Erased)?,
+        )
+    };
     let new = load(&aware.capsule)?;
     let control = load(&erased.capsule)?;
     let mut train = if aware.rows.is_empty() && erased.rows.is_empty() {

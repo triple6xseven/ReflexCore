@@ -49,6 +49,144 @@ pub(super) fn canonical_digest_bytes(domain: &str, body: &[u8]) -> TransferResul
     Ok(format!("{:x}", hash.finalize()))
 }
 
+// Private research-only compact typed fragments. There is deliberately no
+// constructor from raw JSON bytes or external hashes. The borrowed value
+// pins the fragment to the immutable inventory used for inference.
+// The owned study has bounded case/fork/step allocations. A separate
+// generous hard ceiling prevents a fragment encoder from ever accumulating
+// an unbounded allocation; ordinary canonical_digest remains unchanged.
+pub(super) const MAX_EVIDENCE_BYTES: usize = 64 * 1024 * 1024;
+struct FragmentWriter {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+impl std::io::Write for FragmentWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.bytes
+            .len()
+            .checked_add(data.len())
+            .filter(|&n| n <= self.limit)
+            .ok_or_else(|| std::io::Error::other("transfer fragment exceeds byte bound"))?;
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+pub(super) struct CompactJson<'a, T: Serialize + ?Sized> {
+    value: &'a T,
+    bytes: Vec<u8>,
+}
+impl<'a, T: Serialize + ?Sized> CompactJson<'a, T> {
+    pub(super) fn new(value: &'a T) -> TransferResult<Self> {
+        let mut remaining = MAX_EVIDENCE_BYTES;
+        Self::new_budgeted(value, &mut remaining)
+    }
+    pub(super) fn new_budgeted(value: &'a T, remaining: &mut usize) -> TransferResult<Self> {
+        let mut writer = FragmentWriter {
+            bytes: Vec::new(),
+            limit: (*remaining).min(MAX_EVIDENCE_BYTES),
+        };
+        serde_json::to_writer(&mut writer, value).map_err(|e| e.to_string())?;
+        *remaining = remaining
+            .checked_sub(writer.bytes.len())
+            .ok_or("transfer fragment budget underflow")?;
+        Ok(Self {
+            value,
+            bytes: writer.bytes,
+        })
+    }
+    pub(super) fn value(&self) -> &'a T {
+        self.value
+    }
+    pub(super) fn part(&self) -> JsonPart<'_> {
+        JsonPart { bytes: &self.bytes }
+    }
+}
+// Only CompactJson can supply this byte slice. The digest below hashes the
+// original compact bytes, not a hash of the fragments.
+#[derive(Clone, Copy)]
+pub(super) struct JsonPart<'a> {
+    bytes: &'a [u8],
+}
+#[derive(Clone, Copy)]
+pub(super) enum TupleField<'a> {
+    Value(JsonPart<'a>),
+    Array(&'a [JsonPart<'a>]),
+}
+fn array_len(lengths: impl IntoIterator<Item = usize>) -> TransferResult<usize> {
+    let mut total = 2usize;
+    let mut first = true;
+    for len in lengths {
+        total = total
+            .checked_add(usize::from(!first))
+            .and_then(|n| n.checked_add(len))
+            .ok_or("transfer fragment length overflow")?;
+        first = false;
+    }
+    Ok(total)
+}
+fn field_len(field: TupleField<'_>) -> TransferResult<usize> {
+    match field {
+        TupleField::Value(part) => Ok(part.bytes.len()),
+        TupleField::Array(parts) => array_len(parts.iter().map(|p| p.bytes.len())),
+    }
+}
+// serde_json's compact tuples and arrays both write literal brackets and
+// comma separators. Each element was serialized by serde itself (escaping,
+// enums, nested structures and skipped fields are preserved). Stream the
+// same original tuple body after its exact length prefix, without copying
+// shared inventories into new large buffers.
+pub(super) fn canonical_tuple_digest(
+    domain: &str,
+    fields: &[TupleField<'_>],
+) -> TransferResult<String> {
+    if domain.is_empty() || domain.len() > 128 || !domain.is_ascii() {
+        return Err("invalid transfer digest domain".into());
+    }
+    if fields.is_empty() {
+        return Err("transfer evidence tuple requires at least one field".into());
+    }
+    let mut bytes = 2usize;
+    for (i, &field) in fields.iter().enumerate() {
+        let field_bytes = field_len(field)?;
+        bytes = bytes
+            .checked_add(usize::from(i != 0))
+            .and_then(|n| n.checked_add(field_bytes))
+            .ok_or("transfer fragment length overflow")?;
+    }
+    if bytes > MAX_EVIDENCE_BYTES {
+        return Err("transfer tuple evidence exceeds byte bound".into());
+    }
+    let bytes = u64::try_from(bytes).map_err(|_| "transfer fragment length overflow")?;
+    let mut hash = Sha256::new();
+    hash.update((domain.len() as u64).to_le_bytes());
+    hash.update(domain.as_bytes());
+    hash.update(bytes.to_le_bytes());
+    hash.update(b"[");
+    for (i, field) in fields.iter().enumerate() {
+        if i != 0 {
+            hash.update(b",");
+        }
+        match field {
+            TupleField::Value(part) => hash.update(part.bytes),
+            TupleField::Array(parts) => {
+                hash.update(b"[");
+                for (j, part) in parts.iter().enumerate() {
+                    if j != 0 {
+                        hash.update(b",");
+                    }
+                    hash.update(part.bytes);
+                }
+                hash.update(b"]");
+            }
+        }
+    }
+    hash.update(b"]");
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 fn valid_id(id: &str) -> bool {
     fn alphanum(byte: u8) -> bool {
         byte.is_ascii_lowercase() || byte.is_ascii_digit()
@@ -444,6 +582,109 @@ mod tests {
             terminal: Outcome::Confirmed,
             interventions: 0,
         }
+    }
+
+    #[test]
+    fn typed_fragment_digest_matches_exact_canonical_tuple_and_array() {
+        #[derive(Serialize)]
+        struct Example<'a> {
+            label: &'a str,
+            unknown: Option<u32>,
+            rows: Vec<Outcome>,
+            #[serde(skip)]
+            _scratch: usize,
+        }
+        let first = Example {
+            label: "quote\" backslash\\ newline\n\t\0 Кириллица 😀",
+            unknown: None,
+            rows: vec![Outcome::Unknown, Outcome::Mismatch],
+            _scratch: 123,
+        };
+        let second = Example {
+            label: "null",
+            unknown: Some(5),
+            rows: vec![],
+            _scratch: 456,
+        };
+        let items = [&first, &second, &first];
+        let first_json = CompactJson::new(&first).unwrap();
+        let second_json = CompactJson::new(&second).unwrap();
+        let parts = [first_json.part(), second_json.part(), first_json.part()];
+        let protocol = "protocol.v1";
+        let mode = true;
+        let none: Option<String> = None;
+        let p = CompactJson::new(&protocol).unwrap();
+        let m = CompactJson::new(&mode).unwrap();
+        let n = CompactJson::new(&none).unwrap();
+        let array = CompactJson::new(&items).unwrap();
+        let domain = "reflexcore.transfer.fragment-test.v1";
+        let fields = [
+            TupleField::Value(p.part()),
+            TupleField::Value(m.part()),
+            TupleField::Array(&parts),
+            TupleField::Value(n.part()),
+            TupleField::Array(&[]),
+        ];
+        let expected =
+            canonical_digest(domain, &(protocol, mode, items, &none, Vec::<u32>::new())).unwrap();
+        assert_eq!(canonical_tuple_digest(domain, &fields).unwrap(), expected);
+        let direct = [
+            fields[0],
+            fields[1],
+            TupleField::Value(array.part()),
+            fields[3],
+            fields[4],
+        ];
+        assert_eq!(canonical_tuple_digest(domain, &direct).unwrap(), expected);
+        let reordered = [second_json.part(), first_json.part(), first_json.part()];
+        let reordered_fields = [
+            fields[0],
+            fields[1],
+            TupleField::Array(&reordered),
+            fields[3],
+            fields[4],
+        ];
+        let reordered_hash = canonical_tuple_digest(domain, &reordered_fields).unwrap();
+        assert_eq!(
+            reordered_hash,
+            canonical_digest(
+                domain,
+                &(
+                    protocol,
+                    mode,
+                    [&second, &first, &first],
+                    &none,
+                    Vec::<u32>::new()
+                )
+            )
+            .unwrap()
+        );
+        assert_ne!(reordered_hash, expected);
+        assert_eq!(
+            canonical_tuple_digest(domain, &[TupleField::Value(p.part())]).unwrap(),
+            canonical_digest(domain, &(protocol,)).unwrap()
+        );
+        assert!(canonical_tuple_digest(domain, &[]).is_err());
+        assert!(canonical_tuple_digest("", &fields).is_err());
+        assert!(canonical_tuple_digest("не ASCII", &fields).is_err());
+        assert!(canonical_tuple_digest(&"a".repeat(129), &fields).is_err());
+        assert_ne!(canonical_tuple_digest("other", &fields).unwrap(), expected);
+        assert!(array_len([usize::MAX]).is_err());
+        use std::io::Write;
+        let mut capped = FragmentWriter {
+            bytes: Vec::new(),
+            limit: 3,
+        };
+        capped.write_all(b"123").unwrap();
+        assert!(capped.write_all(b"4").is_err());
+        assert_eq!(capped.bytes, b"123");
+        let mut remaining = 6;
+        let _first = CompactJson::new_budgeted(&"a", &mut remaining).unwrap();
+        assert_eq!(remaining, 3);
+        assert!(CompactJson::new_budgeted(&"ab", &mut remaining).is_err());
+        assert_eq!(remaining, 3);
+        let _second = CompactJson::new_budgeted(&"b", &mut remaining).unwrap();
+        assert_eq!(remaining, 0);
     }
 
     #[test]

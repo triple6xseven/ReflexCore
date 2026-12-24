@@ -242,27 +242,40 @@ struct Variant {
 }
 fn variant(
     parent: &Prepared,
-    calibration: &[multidomain::Calibration],
+    inventory: &CompactJson<'_, Vec<&Case>>,
     mode: history_backend::Mode,
 ) -> TransferResult<Variant> {
-    let inventory = parent
-        .cases
-        .iter()
-        .chain(calibration.iter().flat_map(|c| c.cases.iter()))
-        .collect::<Vec<_>>();
-    let (audits, gates, witnesses) = infer(inventory.iter().copied(), &parent.rows, mode)?;
-    let evidence = canonical_digest(
+    let (audits, gates, witnesses) = infer(inventory.value().iter().copied(), &parent.rows, mode)?;
+    let parent_digest = parent.capsule.digest()?;
+    let evidence = canonical_tuple_digest(
         "reflexcore.transfer.primary-history-evidence.v1",
-        &(
-            PROTOCOL_HISTORY,
-            parent.capsule.digest()?,
-            parent.evidence_sha256.as_str(),
-            mode,
-            &inventory,
-            &audits,
-        ),
+        &[
+            TupleField::Value(CompactJson::new(&PROTOCOL_HISTORY)?.part()),
+            TupleField::Value(CompactJson::new(&parent_digest)?.part()),
+            TupleField::Value(CompactJson::new(&parent.evidence_sha256)?.part()),
+            TupleField::Value(CompactJson::new(&mode)?.part()),
+            TupleField::Value(inventory.part()),
+            TupleField::Value(CompactJson::new(&audits)?.part()),
+        ],
     )?;
     let capsule = history_backend::build(&parent.capsule, &evidence, mode, gates.clone())?;
+    Ok(Variant {
+        mode,
+        capsule,
+        gates,
+        audits,
+        train: vec![],
+        exact_current_observation_witnesses: witnesses,
+    })
+}
+fn replay_variant(
+    parent: &Prepared,
+    calibration: &[multidomain::Calibration],
+    variant: &mut Variant,
+) -> TransferResult<()> {
+    let capsule = &variant.capsule;
+    let gates = &variant.gates;
+    let mode = variant.mode;
     let policy = load(&capsule)?;
     let mut train = vec![replay(
         Domain::Journal,
@@ -286,14 +299,8 @@ fn variant(
             &policy,
         )?);
     }
-    Ok(Variant {
-        mode,
-        capsule,
-        gates,
-        audits,
-        train,
-        exact_current_observation_witnesses: witnesses,
-    })
+    variant.train = train;
+    Ok(())
 }
 pub(super) struct PreparedHistory {
     history: Variant,
@@ -335,8 +342,20 @@ pub(super) fn prepare(
     {
         return Err("invalid primary-history TRAIN allocation".into());
     }
-    let history = variant(p, calibration, history_backend::Mode::PrimaryHistory)?;
-    let erased = variant(p, calibration, history_backend::Mode::Erased)?;
+    let (mut history, mut erased) = {
+        let cases = p
+            .cases
+            .iter()
+            .chain(calibration.iter().flat_map(|c| c.cases.iter()))
+            .collect::<Vec<_>>();
+        let inventory = CompactJson::new(&cases)?;
+        (
+            variant(p, &inventory, history_backend::Mode::PrimaryHistory)?,
+            variant(p, &inventory, history_backend::Mode::Erased)?,
+        )
+    };
+    replay_variant(p, calibration, &mut history)?;
+    replay_variant(p, calibration, &mut erased)?;
     Ok(PreparedHistory {
         history,
         erased,

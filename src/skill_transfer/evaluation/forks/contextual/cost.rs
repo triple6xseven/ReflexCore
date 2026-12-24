@@ -2,6 +2,7 @@
 //! TRAIN fork inventory. Never reward a short unresolved attempt or infer
 //! an unmeasured composed trajectory. The old capsule remains immutable.
 use super::*;
+use crate::skill_transfer::contract::{canonical_tuple_digest, CompactJson, TupleField};
 pub(in crate::skill_transfer) mod history;
 pub(in crate::skill_transfer) mod multidomain;
 mod permission;

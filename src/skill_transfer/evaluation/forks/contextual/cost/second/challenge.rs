@@ -170,31 +170,63 @@ fn collect(a: &Allocation, first: &TablePolicy, table: &TablePolicy) -> Transfer
         plans,
     })
 }
+// Stage-local exact evidence. Each cohort serializes once, and the pooled
+// array reuses the same new slices without assembling a second body. The
+// underlying immutable case inventory is also the inference input.
+struct CohortEvidence<'a> {
+    old: Vec<CompactJson<'a, Cohort>>,
+    new: Vec<CompactJson<'a, Cohort>>,
+}
+impl<'a> CohortEvidence<'a> {
+    fn new(old: &'a [Cohort], new: &'a [Cohort]) -> TransferResult<Self> {
+        let mut remaining = crate::skill_transfer::contract::MAX_EVIDENCE_BYTES;
+        let old = old
+            .iter()
+            .map(|c| CompactJson::new_budgeted(c, &mut remaining))
+            .collect::<TransferResult<_>>()?;
+        let new = new
+            .iter()
+            .map(|c| CompactJson::new_budgeted(c, &mut remaining))
+            .collect::<TransferResult<_>>()?;
+        Ok(Self { old, new })
+    }
+    fn entries(&self, pooled: bool) -> impl Iterator<Item = &CompactJson<'a, Cohort>> {
+        self.old
+            .iter()
+            .filter(move |_| pooled)
+            .chain(self.new.iter())
+    }
+}
 fn learned(
-    old: Option<&[Cohort]>,
-    new: &[Cohort],
+    inputs: &CohortEvidence<'_>,
+    pooled: bool,
     first_capsule: &CapsuleV1,
     prior_second: &CapsuleV1,
     first: &TablePolicy,
     allocations: &[Allocation],
 ) -> TransferResult<Variant> {
-    let inputs = old
-        .into_iter()
-        .flatten()
-        .chain(new.iter())
+    let (audit, rows) = infer(
+        inputs.entries(pooled).map(CompactJson::value),
+        first,
+        backend2::Mode::FirstResponse,
+    )?;
+    let first_digest = first_capsule.digest()?;
+    let prior_digest = prior_second.digest()?;
+    let parts = inputs
+        .entries(pooled)
+        .map(CompactJson::part)
         .collect::<Vec<_>>();
-    let (audit, rows) = infer(inputs.iter().copied(), first, backend2::Mode::FirstResponse)?;
-    let evidence = canonical_digest(
+    let evidence = canonical_tuple_digest(
         "reflexcore.transfer.challenge-second-evidence.v1",
-        &(
-            PROTOCOL,
-            first_capsule.digest()?,
-            prior_second.digest()?,
-            old.is_some(),
-            allocations,
-            &inputs,
-            &audit,
-        ),
+        &[
+            TupleField::Value(CompactJson::new(&PROTOCOL)?.part()),
+            TupleField::Value(CompactJson::new(&first_digest)?.part()),
+            TupleField::Value(CompactJson::new(&prior_digest)?.part()),
+            TupleField::Value(CompactJson::new(&pooled)?.part()),
+            TupleField::Value(CompactJson::new(allocations)?.part()),
+            TupleField::Array(&parts),
+            TupleField::Value(CompactJson::new(&audit)?.part()),
+        ],
     )?;
     let capsule = backend2::build(
         first_capsule,
@@ -387,22 +419,20 @@ fn safe_pooled(c: &Comparison) -> bool {
 // Prefer a qualified coarse row; otherwise use only qualified latency bins.
 const REFINE_PROTOCOL:&str="latency refinement v1; observed first-action duration bins <250,250..349,350..499,>=500ms; same complete actual TRAIN inventory; unique qualified coarse row preferred, else disjoint qualified latency bins; no missing-support default; old-only and same new-only controls; separate challenge HOLDOUT32..63 reserved, never inspect first panel for selection";
 fn refined(
-    old: Option<&[Cohort]>,
-    new: &[Cohort],
+    inputs: &CohortEvidence<'_>,
+    pooled: bool,
     first_capsule: &CapsuleV1,
     incumbent: &CapsuleV1,
     first: &TablePolicy,
     allocation: &[Allocation],
 ) -> TransferResult<Variant> {
-    let inputs = old
-        .into_iter()
-        .flatten()
-        .chain(new.iter())
-        .collect::<Vec<_>>();
-    let (mut coarse_audit, coarse_rows) =
-        infer(inputs.iter().copied(), first, backend2::Mode::FirstResponse)?;
+    let (mut coarse_audit, coarse_rows) = infer(
+        inputs.entries(pooled).map(CompactJson::value),
+        first,
+        backend2::Mode::FirstResponse,
+    )?;
     let (mut fine_audit, fine_rows) = infer(
-        inputs.iter().copied(),
+        inputs.entries(pooled).map(CompactJson::value),
         first,
         backend2::Mode::FirstResponseLatency,
     )?;
@@ -418,17 +448,23 @@ fn refined(
         a.selected &= !coarse_keys.contains(&a.row.key.coarse());
     }
     coarse_audit.extend(fine_audit);
-    let evidence = canonical_digest(
+    let first_digest = first_capsule.digest()?;
+    let incumbent_digest = incumbent.digest()?;
+    let parts = inputs
+        .entries(pooled)
+        .map(CompactJson::part)
+        .collect::<Vec<_>>();
+    let evidence = canonical_tuple_digest(
         "reflexcore.transfer.challenge-latency-refinement.v1",
-        &(
-            REFINE_PROTOCOL,
-            first_capsule.digest()?,
-            incumbent.digest()?,
-            old.is_some(),
-            allocation,
-            &inputs,
-            &coarse_audit,
-        ),
+        &[
+            TupleField::Value(CompactJson::new(&REFINE_PROTOCOL)?.part()),
+            TupleField::Value(CompactJson::new(&first_digest)?.part()),
+            TupleField::Value(CompactJson::new(&incumbent_digest)?.part()),
+            TupleField::Value(CompactJson::new(&pooled)?.part()),
+            TupleField::Value(CompactJson::new(allocation)?.part()),
+            TupleField::Array(&parts),
+            TupleField::Value(CompactJson::new(&coarse_audit)?.part()),
+        ],
     )?;
     let capsule = backend2::build(
         first_capsule,
@@ -481,22 +517,27 @@ fn refine_study(
     allocations: &[Allocation],
     measured: &[Comparison],
 ) -> TransferResult<Refinement> {
-    let new_only = refined(
-        None,
-        challenge_train,
-        first_capsule,
-        &prior.aware.capsule,
-        first,
-        allocations,
-    )?;
-    let pooled = refined(
-        Some(&prior.cohorts),
-        challenge_train,
-        first_capsule,
-        &prior.aware.capsule,
-        first,
-        allocations,
-    )?;
+    let (new_only, pooled) = {
+        let inputs = CohortEvidence::new(&prior.cohorts, challenge_train)?;
+        (
+            refined(
+                &inputs,
+                false,
+                first_capsule,
+                &prior.aware.capsule,
+                first,
+                allocations,
+            )?,
+            refined(
+                &inputs,
+                true,
+                first_capsule,
+                &prior.aware.capsule,
+                first,
+                allocations,
+            )?,
+        )
+    };
     let scratch = load(&new_only.capsule)?;
     let adapted = load(&pooled.capsule)?;
     let policies = [table, first, incumbent, &scratch, &adapted];
@@ -628,22 +669,27 @@ pub(super) fn study(
         .map(|a| collect(a, &first, &table))
         .collect::<TransferResult<Vec<_>>>()?;
     let new_fork_starts = acquire(&mut challenge_train, &first)?;
-    let new_only = learned(
-        None,
-        &challenge_train,
-        first_capsule,
-        &prior.aware.capsule,
-        &first,
-        &allocation,
-    )?;
-    let pooled = learned(
-        Some(&prior.cohorts),
-        &challenge_train,
-        first_capsule,
-        &prior.aware.capsule,
-        &first,
-        &allocation,
-    )?;
+    let (new_only, pooled) = {
+        let inputs = CohortEvidence::new(&prior.cohorts, &challenge_train)?;
+        (
+            learned(
+                &inputs,
+                false,
+                first_capsule,
+                &prior.aware.capsule,
+                &first,
+                &allocation,
+            )?,
+            learned(
+                &inputs,
+                true,
+                first_capsule,
+                &prior.aware.capsule,
+                &first,
+                &allocation,
+            )?,
+        )
+    };
     let scratch = load(&new_only.capsule)?;
     let adapted = load(&pooled.capsule)?;
     let policies = [&table, &first, &incumbent, &scratch, &adapted];

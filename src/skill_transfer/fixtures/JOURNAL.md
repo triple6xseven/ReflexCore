@@ -572,3 +572,55 @@ both new reports were respectively byte-identical. Across revisions exactly
 12 expected implementation/recipe fingerprint fields changed; every other
 serialized episode, case, policy, evidence, count and quality field matched.
 No new qualification or activation.
+
+### v17 shared evidence serialization
+
+History, permission and second-correction variants now encode their identical
+ordered immutable TRAIN inventory once within paired candidate construction.
+The inference input is the same borrowed typed value as the encoded fragment;
+mode-specific support/audits, protocol identity and parent revision remain
+separate. History freezes both artifacts before its original independent
+TRAIN replays; the serialized scratch is dropped before either replay.
+Challenge new-only and pooled variants share per-cohort fragments, with
+old cohorts preceding new ones and the same original presence flag.
+Optional refinement rebuilds its stage-local fragments only if the original
+coarse TRAIN gate fails. No serialized buffers persist across actual TRAIN
+execution. None of the actual case/branch receipts is removed or replaced.
+
+The private tuple digest hashes the original compact JSON bytes with exactly
+the existing domain and body length framing (LE64), including brackets,
+commas, nested array order and every individual typed element. Fragments can
+only be constructed by typed serde serialization, never from imported JSON
+or a supplied digest. Fragment encoders reject writes beyond 64 MiB of
+encoded data; grouped challenge inventory shares that byte budget, and the
+tuple total and integer arithmetic are checked before hashing. This is a byte
+bound on scratch content, not a claim about allocator capacity. Generic
+legacy canonical_digest is unchanged. Differential tests compare the old
+typed tuple digest and the streamed digest including escaped Unicode,
+duplicate and reordered elements, empty nested arrays, skipped fields,
+None, invalid domains, overflow and strict fragment/aggregate byte limits.
+
+On the fixed v17 successful benchmark, static count of elided full episode
+serializations is 206 (history) + 327 (permission) + 550 (second) + 542
+(challenge's two executed phase pairs) = 1,625. Both distinct evidence hashes
+still consume the actual shared bytes, not a hash-of-hashes. Candidate
+inference and actual replay remain independent, with identical frozen
+denominators and no new qualification or activation.
+
+Single-worker cloud debug executable runs interleaved old/new/new/old:
+
+| Version | Wall time (s) | Total CPU (s) | Process peak RSS (MiB) |
+|---|---:|---:|---:|
+| 01beb3d old A | 22.105 | 15.004 | 26.77 |
+| shared evidence A | 19.657 | 13.766 | 26.97 |
+| shared evidence B | 22.659 | 13.960 | 26.94 |
+| 01beb3d old B | 20.554 | 13.107 | 26.59 |
+
+Mean elapsed 21.330→21.158 s, mean CPU 14.056→13.863 s. The difference
+is small relative to observed run-to-run variance (no strong elapsed or RSS
+improvement claim); peak RSS ranged 26.59–26.97 MiB. The structural reduction
+in repeated serialization is independent of host timing. Both old and both
+new reports were respectively byte-identical. Across revisions exactly 12
+expected implementation/recipe fingerprint fields differed; full ordered
+evidence, all actual episode/policy/corpus identities, outcomes and counts
+otherwise matched. This is not a Windows or installed runtime benchmark.

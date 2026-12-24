@@ -240,11 +240,22 @@ struct Variant {
     gates: Vec<gate::Gate>,
     audits: Vec<Audit>,
 }
-fn variant(p: &Prepared, inventory: &[Inventory], mode: gate::Mode) -> TransferResult<Variant> {
-    let (audits, gates) = infer(inventory, &p.rows, mode)?;
-    let digest = canonical_digest(
+fn variant(
+    p: &Prepared,
+    inventory: &CompactJson<'_, [Inventory]>,
+    mode: gate::Mode,
+) -> TransferResult<Variant> {
+    let (audits, gates) = infer(inventory.value(), &p.rows, mode)?;
+    let parent_digest = p.capsule.digest()?;
+    let digest = canonical_tuple_digest(
         "reflexcore.transfer.positive-permission-evidence.v1",
-        &(PROTOCOL, p.capsule.digest()?, mode, inventory, &audits),
+        &[
+            TupleField::Value(CompactJson::new(&PROTOCOL)?.part()),
+            TupleField::Value(CompactJson::new(&parent_digest)?.part()),
+            TupleField::Value(CompactJson::new(&mode)?.part()),
+            TupleField::Value(inventory.part()),
+            TupleField::Value(CompactJson::new(&audits)?.part()),
+        ],
     )?;
     let capsule = gate::build(&p.capsule, &digest, mode, gates.clone())?;
     Ok(Variant {
@@ -595,8 +606,13 @@ pub(super) fn study(
     for c in calibration {
         inventory.push(collect(c.domain, &c.cases, &base, &p.rows)?);
     }
-    let positive = variant(p, &inventory, gate::Mode::PrimaryPermission)?;
-    let erased = variant(p, &inventory, gate::Mode::ErasedPermission)?;
+    let (positive, erased) = {
+        let shared = CompactJson::new(inventory.as_slice())?;
+        (
+            variant(p, &shared, gate::Mode::PrimaryPermission)?,
+            variant(p, &shared, gate::Mode::ErasedPermission)?,
+        )
+    };
     let new = load(&positive.capsule)?;
     let control = load(&erased.capsule)?;
     let policies: [&(dyn Policy + Sync); 5] = [&base, &original, &historic, &control, &new];
