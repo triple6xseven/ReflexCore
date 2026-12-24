@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Codex development plugin (source 0.5.3)** distinguishes REVIEW, accepted cancellation, terminal cancellation and retained receipt verification in exact task reads. Pending tasks with an accepted Stop no longer ask for approval. Read/cancel requests reject extra fields; no change to execution or approval authority.
+
 - **Codex development plugin (source 0.5.2)** can read the current MCP connection instance, launcher source comparison and declared local runtime stamp before an approved typed workflow. Reconnects do not renew grants or prove receipt continuity. No queue or Studio effect is performed by the read.
 
 - **Codex development plugin (source 0.5.1)** documents the existing approved background composition fixture. Saved release-check presets report bounded advisory readiness before submission, without queue changes or extra permissions.

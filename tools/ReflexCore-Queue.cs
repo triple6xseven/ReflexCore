@@ -650,6 +650,13 @@ namespace ReflexCore.Bridge
             });
         }
 
+        // Observe an accepted stop before the supervisor moves the job. A
+        // pending REVIEW with a cancel marker is no longer awaiting approval.
+        string ObservedState(string state,string path)
+        {
+            return (state=="pending" || state=="running") && Requested(path,"cancel")?"stopping":state;
+        }
+
         QueueEntry ExactTaskLocked(string id)
         {
             QueueEntry found=null;
@@ -667,10 +674,11 @@ namespace ReflexCore.Bridge
                     string kind=KindOfScript(lines[1]);
                     var receipt=lines.Length==3?ParseRetainedReceipt(lines[2],id,kind,state):null;
                     if(lines.Length==3 && receipt==null)return null;
+                    string label=ObservedState(state,path);
                     found=new QueueEntry{
                         Id=id,Task=kind,SubmissionMode=lines[0],
-                        State=state=="running" && Requested(path,"cancel")?"stopping":state,
-                        ApprovalRecorded=state=="pending" && ApprovalRecorded(path,kind),Receipt=receipt,
+                        State=label,
+                        ApprovalRecorded=label=="pending" && ApprovalRecorded(path,kind),Receipt=receipt,
                         Verification=receipt==null?"not_confirmed":receipt.verification,Reason=receipt==null?"":receipt.reason
                     };
                 }
@@ -1380,7 +1388,7 @@ namespace ReflexCore.Bridge
                         RetainedForSnapshot(file,id,label,safe,out kind,out mode,out receipt);
                         if(ambiguous.Contains(id) || activeIds.Contains(id))receipt=null;
                     }else kind=ReadKind(path,out mode);
-                    if(label=="running" && Requested(path,"cancel"))label="stopping";
+                    label=ObservedState(label,path);
                     string progress=null;
                     if(!ended && kind=="composition" && state=="running")try{
                         var status=new FileInfo(Path.ChangeExtension(path,"progress"));
@@ -1389,8 +1397,12 @@ namespace ReflexCore.Bridge
                             if(fields.Length==3 && Regex.IsMatch(fields[1],@"\A[1-6]\z") && new[]{"editor.create_document","artifact.verify_saved_text","artifact.derive_text","artifact.verify_derived"}.Contains(fields[2]))progress="Step "+fields[1]+" · "+fields[2];
                         }
                     }catch(IOException){}
+                    bool approved=label=="pending" && ApprovalRecorded(path,kind);
+                    // Snapshot is advisory and not decision-locked. Suppress a
+                    // pending approval when Stop arrived during the digest read.
+                    if(label=="pending")label=ObservedState(label,path);
                     result.Add(new QueueEntry{Id=id,Task=kind,State=label,Progress=progress,SubmissionMode=mode,
-                        ApprovalRecorded=label=="pending" && ApprovalRecorded(path,kind),Verification=receipt==null?"not_confirmed":receipt.verification,
+                        ApprovalRecorded=label=="pending" && approved,Verification=receipt==null?"not_confirmed":receipt.verification,
                         Reason=receipt==null?"":receipt.reason,Receipt=receipt});
                     if(++shown==100)break;
                 }

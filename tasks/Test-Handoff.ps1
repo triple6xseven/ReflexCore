@@ -42,6 +42,7 @@ if($Mcp){
     & (Join-Path $PSScriptRoot 'Test-McpRuntimeDiscovery.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpPresetReadiness.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpConnectionEvidence.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpTaskLifecycle.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpSubmissionReplay.ps1')
     & (Join-Path $PSScriptRoot 'Test-CombinedMcpEvidence.ps1')
 }
@@ -728,6 +729,9 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             Require (@($store.Snapshot()|Where-Object State -eq 'pending').Count -eq 100 -and
                 !($store.Snapshot()|Where-Object Id -ceq $exact)) 'Studio projection no longer exercises the 100-row boundary'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'pending_approval') 'MCP lost exact task beyond projection'
+            $lifecycle=(Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.lifecycle
+            Require ($lifecycle.workflow_kind -ceq 'handoff' -and $lifecycle.approval_state -ceq 'awaiting_operator' -and $lifecycle.cancellation_state -ceq 'not_observed' -and $lifecycle.receipt_state -ceq 'absent') 'Pending lifecycle not truthful'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact;extra='fixture'}).isError -and (Invoke-Tool 'cancel_task' @{task_id=$exact;extra='fixture'}).isError -and !(Test-Path -LiteralPath $marker)) 'Extra task arguments could change the queue'
             $lock=[Threading.Mutex]::new($false,"Local\ReflexCoreQueueDecision-$exact")
             try{
                 Require ($lock.WaitOne(1000)) 'Fixture decision lock unavailable'
@@ -739,6 +743,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             }finally{$lock.Dispose()}
             Require ($store.ApproveHandoff($exact,$store.ReviewHandoff($exact))) 'Fixture could not record approval'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'queued') 'Approval status was lost'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.lifecycle.approval_state -ceq 'recorded') 'Lifecycle lost validated approval evidence'
             [IO.File]::Copy($pendingPath,$runningPath)
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).isError -and
                 (Invoke-Tool 'cancel_task' @{task_id=$exact}).isError -and
@@ -750,10 +755,12 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
                 (Test-Path -LiteralPath $marker)) 'Exact cancellation marker was not published'
             Require (@(Get-ChildItem (Split-Path $marker -Parent) -Filter '*.cancel').Count -eq 1) 'Cancellation affected another task'
             Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.state -ceq 'stopping') 'Stop was not observed on the running task'
+            Require ((Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent.lifecycle.cancellation_state -ceq 'requested') 'Stop request reported as terminal'
             $store.Finish($runningPath,'cancelled')
             $terminal=(Invoke-Tool 'get_task_result' @{task_id=$exact}).structuredContent
             Require ($terminal.state -ceq 'cancelled' -and $terminal.receipt.task_id -ceq $exact -and
                 (Test-Path -LiteralPath $terminalPath) -and !(Test-Path -LiteralPath $marker)) 'Exact terminal receipt did not match persisted effect'
+            Require ($terminal.lifecycle.cancellation_state -ceq 'confirmed' -and $terminal.lifecycle.receipt_state -ceq 'not_verified') 'Terminal cancellation was confused with verified execution'
             Require (!(Invoke-Tool 'cancel_task' @{task_id=$exact}).structuredContent.cancellation_requested) 'Terminal task accepted another cancellation'
             $bad=$inert[99]
             $badPath=Join-Path $pendingDir "$bad.job"
