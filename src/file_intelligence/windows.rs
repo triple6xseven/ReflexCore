@@ -37,6 +37,9 @@ pub(super) fn milliseconds(ticks: i64) -> Option<i64> {
     (ticks > 0).then(|| ticks / 10_000 - FILETIME_UNIX_MS)
 }
 
+#[path = "keys.rs"]
+mod keys;
+
 pub(super) fn fold(text: &str) -> String {
     // Preserve original spellings. Use a simple, locale-independent uppercase
     // key, without folding one code point into an unrelated multi-letter name.
@@ -115,12 +118,7 @@ pub(super) fn physical_file_id(identity: FileIdentity) -> (String, String) {
 }
 
 pub(super) fn hex_id(id: [u8; 16]) -> String {
-    use std::fmt::Write;
-    let mut encoded = String::with_capacity(32);
-    for byte in id {
-        let _ = write!(encoded, "{byte:02x}");
-    }
-    encoded
+    keys::hex_id(id)
 }
 
 pub(super) fn observe_handle(name: String, handle: &File) -> io::Result<Observation> {
@@ -220,7 +218,7 @@ impl Entries {
 
     pub fn next(&mut self, path: &Path) -> io::Result<Option<Child>> {
         loop {
-            let (name, entry) = match &mut self.scan {
+            let entry = match &mut self.scan {
                 Reader::Native {
                     buffer,
                     offset,
@@ -289,16 +287,15 @@ impl Entries {
                     let flags = entry.FileAttributes;
                     let is_dir = flags & DIRECTORY_ATTRIBUTE != 0;
                     let id = entry.FileId.Identifier;
-                    let observation = Observation {
-                        name: name.clone(),
+                    Observation {
+                        name,
                         directory: is_dir,
                         size: (!is_dir && entry.EndOfFile >= 0).then_some(entry.EndOfFile),
                         attributes: flags,
                         created: milliseconds(entry.CreationTime),
                         modified: milliseconds(entry.LastWriteTime),
                         identity: (id != [0; 16]).then(|| hex_id(id)),
-                    };
-                    (name, observation)
+                    }
                 }
                 Reader::Fallback(reader) => {
                     let Some(entry) = reader.next().transpose()? else {
@@ -311,16 +308,16 @@ impl Entries {
                     let Ok(metadata) = entry.metadata() else {
                         return Ok(Some(Child::Skipped));
                     };
-                    (name.clone(), observe_metadata(name, &metadata, None))
+                    observe_metadata(name, &metadata, None)
                 }
                 Reader::End => return Ok(None),
             };
-            if name == "." || name == ".." {
+            if entry.name == "." || entry.name == ".." {
                 continue;
             }
             if entry.attributes & UNSAFE_ATTRIBUTES != 0
-                || excluded(&name)
-                || !local_files::index_name(&name)
+                || excluded(&entry.name)
+                || !local_files::index_name(&entry.name)
             {
                 return Ok(Some(Child::Skipped));
             }

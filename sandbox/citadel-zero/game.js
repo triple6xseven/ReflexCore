@@ -1,6 +1,9 @@
 (()=>{'use strict';
 const S=window.ReflexStrategy,T=S.TYPES;
 const W=1024,H=640,board=document.querySelector('#battle'),ctx=board.getContext('2d');
+// Placement uses the authoritative simulated match clock, not wall time.
+const DEPLOY_INTERVAL=1.5;
+let nextDeploymentAt=0;
 const $=id=>document.getElementById(id);
 const lanes={north:166,center:318,south:475};
 const colors={core:'#fa7378',cannon:'#e4a56b',tower:'#b5c6ff',wall:'#718e81'};
@@ -27,6 +30,8 @@ function sound(kind){
 }
 let abilityReady={sonar:0,heal:0,rage:0},stats={deployed:0,lost:0,damage:0,healed:0,shots:0,destroyed:0};
 const ABILITIES=Object.freeze({sonar:{cooldown:16},heal:{cooldown:25},rage:{cooldown:30}});
+// Match the existing JS and Rust policy's sub-frame clock tolerance.
+const abilityIsReady=key=>elapsed+0.0001>=abilityReady[key];
 function fx(x,y,kind,color='#b9fff3',intensity=1){
  effects.push({x,y,kind,color,age:0,life:kind==='explosion'?1.5:kind==='sonar'?1.4:.7,intensity});
  if(effects.length>90)effects.splice(0,effects.length-90);
@@ -39,14 +44,14 @@ function floating(x,y,text,color='#ffffff'){
 function hudAbilities(){
  for(const key of Object.keys(ABILITIES)){
   const b=$('skill-'+key);if(!b)continue;
-  const left=Math.max(0,abilityReady[key]-elapsed);
+  const left=abilityIsReady(key)?0:Math.max(0,abilityReady[key]-elapsed);
   b.disabled=!['battle','deploy'].includes(phase)||units.length===0||left>0;
   b.querySelector?.('.cooldown')?.replaceChildren?.(document.createTextNode(left>0?Math.ceil(left)+'s':'READY'));
  }
  const indicator=$('target-indicator');if(indicator){const b=buildings.find(x=>x.id===focusTargetId&&x.hp>0);indicator.textContent=b?'TARGET · '+b.type.toUpperCase()+' · '+Math.ceil(b.hp)+' HP':'TARGET · AUTO';}
 }
 function activateSkill(which){
- if(!ABILITIES[which]||!['deploy','battle'].includes(phase)||!units.some(u=>u.hp>0)||elapsed<abilityReady[which])return false;
+ if(!ABILITIES[which]||!['deploy','battle'].includes(phase)||!units.some(u=>u.hp>0)||!abilityIsReady(which))return false;
  abilityReady[which]=elapsed+ABILITIES[which].cooldown;
  if(which==='sonar'){
    sonarUntil=elapsed+2.8;
@@ -70,13 +75,14 @@ function focusAt(x,y){
  focusTargetId=candidate.id;fx(candidate.x,candidate.y,'target','#ffe88c');eventLog('FOCUS FIRE · '+candidate.type.toUpperCase(),'order');return true;
 }
 
+// Reinforced synthetic defenses. Costs and the approved army roster stay unchanged.
 function initialBuildings(){return[
  {id:'wall-n',type:'wall',x:640,y:170,r:30,max:240,hp:240,range:0,dmg:0,reload:0},
  {id:'wall-s',type:'wall',x:638,y:467,r:30,max:240,hp:240,range:0,dmg:0,reload:0},
- {id:'cannon-n',type:'cannon',x:760,y:163,r:30,max:210,hp:210,range:189,dmg:23,reload:0},
- {id:'cannon-s',type:'cannon',x:765,y:470,r:30,max:210,hp:210,range:189,dmg:23,reload:0},
- {id:'tower',type:'tower',x:892,y:260,r:30,max:160,hp:160,range:180,dmg:13,reload:0},
- {id:'core',type:'core',x:880,y:356,r:48,max:480,hp:480,range:140,dmg:11,reload:0}
+ {id:'cannon-n',type:'cannon',x:760,y:163,r:30,max:210,hp:210,range:210,dmg:57.5,reload:0},
+ {id:'cannon-s',type:'cannon',x:765,y:470,r:30,max:210,hp:210,range:210,dmg:57.5,reload:0},
+ {id:'tower',type:'tower',x:892,y:260,r:30,max:160,hp:160,range:200,dmg:32.5,reload:0},
+ {id:'core',type:'core',x:880,y:356,r:48,max:480,hp:480,range:180,dmg:27.5,reload:0}
 ];}
 // Original troop portrait SVG artwork, local-only and independent of third-party game assets.
 const portraitStyle={
@@ -114,18 +120,31 @@ function boardPoint(clientX,clientY){
  const r=$('deployment-layer').getBoundingClientRect();if(!r.width||!r.height)return null;
  return {x:(clientX-r.left)*W/r.width,y:(clientY-r.top)*H/r.height};
 }
+function deploymentReady(){return elapsed+1e-9>=nextDeploymentAt;}
+function placementMessage(fallback){return !deploymentReady()&&phase==='battle'
+ ? 'Reinforcements are recharging. Wait for the next placement.' : fallback;}
+function showDeploymentStatus(){
+ const status=$('deployment-status');if(!status)return;
+ const left=Math.max(0,nextDeploymentAt-elapsed);
+ const text=phase==='paused'?'Paused':phase==='done'?'Operation ended':
+  !deploymentReady()?'Next unit in '+Math.ceil(left)+'s':'Ready · choose a unit';
+ if(status.textContent!==text)status.textContent=text;
+}
 function deployAt(type,x,y,source='PLAYER'){
  if(!['deploy','battle'].includes(phase))return false;
  if(!T[type]||!Number.isFinite(x)||!Number.isFinite(y)||x<35||x>370||y<25||y>H-25)return false;
  if(mission==='no-giants'&&type==='giant'||spent+T[type].cost>budget)return false;
  if(planRemaining&&!(planRemaining[type]>0))return false;
+ // Every caller (mouse, browser agent and headless simulation) shares this gate.
+ if(!deploymentReady())return false;
+ nextDeploymentAt=elapsed+DEPLOY_INTERVAL;
  const t=T[type];spent+=t.cost;if(planRemaining)planRemaining[type]--;
  const u={id:++nextUnitId,type,x,y,hp:t.hp,max:t.hp,attack:.12,deployDelay:.15,selected:false,anim:'deploy',attackPose:.6,hurt:0,walk:0,heading:0};
  units.push(u);spawned=true;phase='battle';
  if($('launch'))$('launch').textContent='DEPLOYING · DRAG CARDS';
  $('ai-status').textContent='● LIVE COMBAT';
  stats.deployed++;fx(x,y,'deploy',t.color);eventLog(source+' → '+t.label+' ['+Math.round(x)+','+Math.round(y)+']','deploy');
- hit(x,y,t.color,12);drawPlan('DEPLOY');
+ hit(x,y,t.color,12);drawPlan('DEPLOY');showDeploymentStatus();
  window.dispatchEvent?.(new Event('citadel-unit-deployed'));
  return true;
 }
@@ -135,33 +154,38 @@ function beginDrag(type,e){
  if(!['planning','deploy','battle'].includes(phase))return;
  if(!selectCard(type))return;
  if(phase==='planning')startDeployment();
- pointerDrag={type,pointerId:e.pointerId};dropPreview=null;
+ pointerDrag={type,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY};dropPreview=null;
  document.body.classList.add('dragging-troop');
  const ghost=$('drag-ghost');if(ghost){ghost.src=portrait(type);ghost.hidden=false;ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px';}
  try{e.currentTarget?.setPointerCapture?.(e.pointerId);}catch{}
  e.preventDefault?.();
 }
-function pointerMove(e){if(!pointerDrag)return;const ghost=$('drag-ghost');if(ghost){ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px';}dropPreview=boardPoint(e.clientX,e.clientY);}
+function pointerMove(e){if(!pointerDrag||pointerDrag.pointerId!==e.pointerId)return;const ghost=$('drag-ghost');if(ghost){ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px';}dropPreview=boardPoint(e.clientX,e.clientY);}
+function clearDrag(){
+ pointerDrag=null;dropPreview=null;document.body?.classList.remove('dragging-troop');const ghost=$('drag-ghost');if(ghost)ghost.hidden=true;
+}
 function endDrag(e){
- if(!pointerDrag)return;
- const type=pointerDrag.type;pointerDrag=null;document.body.classList.remove('dragging-troop');const ghost=$('drag-ghost');if(ghost)ghost.hidden=true;
- const p=boardPoint(e.clientX,e.clientY);dropPreview=null;
- if(!p||!deployAt(type,p.x,p.y,'MOUSE'))message('Deploy units on the left side of the map.');
+ if(!pointerDrag||pointerDrag.pointerId!==e.pointerId)return;
+ const drag=pointerDrag;clearDrag();
+ // A plain click selects a card. It must not place a unit underneath the deck.
+ if(Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<6)return;
+ const p=boardPoint(e.clientX,e.clientY);
+ if(!p||!deployAt(drag.type,p.x,p.y,'MOUSE'))message(placementMessage('Deploy units on the left side of the map.'));
 }
 for(const b of side.children){b.addEventListener('pointerdown',e=>beginDrag(b.dataset.type,e));}
 window.addEventListener('pointermove',pointerMove);
 window.addEventListener('pointerup',endDrag);
-window.addEventListener('pointercancel',()=>{pointerDrag=null;dropPreview=null;document.body.classList.remove('dragging-troop');const g=$('drag-ghost');if(g)g.hidden=true;});
+window.addEventListener('pointercancel',clearDrag);
 zone?.addEventListener('click',e=>{
  const p=boardPoint(e.clientX,e.clientY);if(!p)return;
  if(p.x>370){if(['battle','deploy'].includes(phase))focusAt(p.x,p.y);return;}
  if(!selectedType)return;if(phase==='planning')startDeployment();
- if(!deployAt(selectedType,p.x,p.y,'CLICK'))message('Place units in the highlighted zone on the left.');
+ if(!deployAt(selectedType,p.x,p.y,'CLICK'))message(placementMessage('Place units in the highlighted zone on the left.'));
 });
 function startDeployment(){
  if(phase!=='planning')return false;phase='deploy';$('ai-status').textContent='● SELECT A CARD / DRAG TO DEPLOY';$('launch').textContent='DRAG CARDS TO DEPLOY';
  $('mission').disabled=true;$('local-plan').disabled=true;$('api-plan').disabled=true;
- eventLog('Deployment started. Drag a card to the left side of the map.');return true;
+ eventLog('Deployment started. Drag a card to the left side of the map.');showDeploymentStatus();return true;
 }
 function initTerrain(){const c=$('terrain');const gl=c.getContext('webgl2',{alpha:false,antialias:false});if(!gl){const d=c.getContext('2d');if(d){d.fillStyle='#1a3430';d.fillRect(0,0,W,H);for(let i=0;i<950;i++){d.fillStyle=i%2?'#26483a':'#18362d';d.fillRect((i*91)%W,(i*127)%H,3,3);}}return;}
 const vs=`#version 300 es\nin vec2 p;out vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
@@ -233,22 +257,13 @@ window.addEventListener('keydown',e=>{
  if(e.key.toLowerCase()==='x'){focusTargetId=null;eventLog('Targeting set to auto','order');}
  if(phase==='planning'&&!['TEXTAREA','INPUT','SELECT'].includes(document.activeElement?.tagName)&&/^[1-5]$/.test(e.key))addManual(Object.keys(T)[Number(e.key)-1]);});
 function reset(){
- buildings=initialBuildings();units=[];particles=[];sparks=[];projectiles=[];combatEvents=[];plan=null;planRemaining=null;manual=[];selectedType=null;dropPreview=null;spent=0;phase='planning';elapsed=0;spawned=false;nextUnitId=0;
+ clearDrag();
+ buildings=initialBuildings();units=[];particles=[];sparks=[];projectiles=[];combatEvents=[];plan=null;planRemaining=null;manual=[];selectedType=null;dropPreview=null;spent=0;phase='planning';elapsed=0;spawned=false;nextUnitId=0;nextDeploymentAt=0;
  $('result').hidden=true;$('launch').disabled=false;$('launch').textContent='START DEPLOYMENT →';$('mission').disabled=false;$('local-plan').disabled=false;$('api-plan').disabled=false;$('pause').textContent='Ⅱ PAUSE';$('ai-status').textContent='● AWAITING DEPLOYMENT';
  effects=[];floaters=[];focusTargetId=null;overdriveUntil=0;sonarUntil=0;battleSpeed=1;if($('speed-control'))$('speed-control').value='1';abilityReady={sonar:0,heal:0,rage:0};stats={deployed:0,lost:0,damage:0,healed:0,shots:0,destroyed:0};
  const report=$('battle-summary');if(report)report.textContent='Deploy troops to see battle statistics.';
  const feed=$('combat-feed');if(feed)feed.textContent='Awaiting deployment.';
- drawPlan('');setMission();
-}
-// The visible UI never spawns troops automatically on launch.
-// Explicitly named deterministic deployment exists for headless simulator tests only.
-function deployPlannedForHeadless(){
- if(!plan)return false;startDeployment();let i=0;
- for(const q of plan.units)for(let j=0;j<q.count;j++){
-  const x=80+(i%3)*42,y=clamp(lanes[q.lane]+(i%4-1.5)*14,35,H-35);
-  if(!deployAt(q.type,x,y,'HEADLESS'))return false;i++;
- }
- return i>0;
+ drawPlan('');setMission();showDeploymentStatus();
 }
 function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
 function hit(x,y,color,n=8){for(let i=0;i<n;i++)particles.push({x,y,vx:rnd(-55,55),vy:rnd(-55,55),life:rnd(.3,.85),max:.9,color});if(particles.length>260)particles.splice(0,particles.length-260);}
@@ -399,13 +414,13 @@ function updateReadout(){
  }
 }
 function loop(now){let dt=clamp((now-last)/1000,0,.07);last=now;
- if(now-lastReadout>180){updateReadout();hudAbilities();lastReadout=now;}fpsAvg=fpsAvg*.96+(1/Math.max(dt,.005))*.04;if(phase==='battle')update(dt*battleSpeed);draw();$('wave').textContent='01';$('corehp').textContent=Math.ceil(100*buildings.find(b=>b.type==='core').hp/480)+'%';$('timer').textContent=Math.floor(elapsed/60)+':'+String(Math.floor(elapsed%60)).padStart(2,'0');$('fps').textContent=Math.round(fpsAvg)+' FPS';requestAnimationFrame(loop);}
+ if(now-lastReadout>180){updateReadout();hudAbilities();showDeploymentStatus();lastReadout=now;}fpsAvg=fpsAvg*.96+(1/Math.max(dt,.005))*.04;if(phase==='battle')update(dt*battleSpeed);draw();$('wave').textContent='01';$('corehp').textContent=Math.ceil(100*buildings.find(b=>b.type==='core').hp/480)+'%';$('timer').textContent=Math.floor(elapsed/60)+':'+String(Math.floor(elapsed%60)).padStart(2,'0');$('fps').textContent=Math.round(fpsAvg)+' FPS';requestAnimationFrame(loop);}
 // Structured read-only observations and bounded UI actions for Reflex Agent.
 let terrainReady=false;
 let apiRequestController=null;
 window.ReflexCitadel=Object.freeze({
  enable2D:()=>{if(!terrainReady){terrainReady=true;initTerrain();}},
- snapshot:()=>({phase,mission,elapsed,spent,budget,remaining:budget-spent,selectedType,coreHp:buildings.find(b=>b.type==='core').hp,
+ snapshot:()=>({phase,mission,elapsed,spent,budget,remaining:budget-spent,selectedType,deploymentReadyAt:nextDeploymentAt,coreHp:buildings.find(b=>b.type==='core').hp,
    plan:plan?{units:plan.units.map(q=>({...q})),remaining:{...planRemaining}}:null,
    buildings:buildings.map(b=>({id:b.id,type:b.type,x:b.x,y:b.y,hp:b.hp,max:b.max,r:b.r,flash:b.flash||0,hurt:b.hurt||0,angle:b.angle||0})),
    units:units.map(u=>({id:u.id,type:u.type,x:u.x,y:u.y,hp:u.hp,max:u.max,deployDelay:u.deployDelay,anim:u.anim,attackPose:u.attackPose,heading:u.heading,walk:u.walk,hurt:u.hurt})),
@@ -421,7 +436,6 @@ window.ReflexCitadel=Object.freeze({
  launch:()=>startDeployment(),
  selectCard,
  deployAt,
- deployPlannedForHeadless,
  activateSkill,focusAt,
  stop:()=>{if(phase==='battle')$('pause').click();},
  resume:()=>{if(phase==='paused')$('pause').click();}

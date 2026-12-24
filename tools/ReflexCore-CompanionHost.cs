@@ -595,6 +595,69 @@ namespace ReflexCore.Bridge
         }
     }
 
+    // Pure geometry: retain only the last successfully published values.
+    // The renderer still gets the existing ordered array-of-eight-integers wire shape.
+    internal static class CompanionGeometry
+    {
+        internal struct Edge
+        {
+            private readonly int x,y,width,height,id,left,top,focused;
+            internal Edge(int x,int y,int width,int height,int id,int left,int top,int focused)
+            {
+                this.x=x;this.y=y;this.width=width;this.height=height;
+                this.id=id;this.left=left;this.top=top;this.focused=focused;
+            }
+            internal bool Same(Edge other)
+            {
+                return x==other.x&&y==other.y&&width==other.width&&height==other.height&&
+                    id==other.id&&left==other.left&&top==other.top&&focused==other.focused;
+            }
+            internal int[] Wire(){return new[]{x,y,width,height,id,left,top,focused};}
+        }
+
+        internal static bool PublishIfChanged(ref Edge[] previous,List<Edge> edges,Action<object> publish)
+        {
+            if(previous!=null && previous.Length==edges.Count)
+            {
+                int i=0;
+                for(;i<previous.Length;i++)if(!previous[i].Same(edges[i]))break;
+                if(i==previous.Length)return false;
+            }
+            // No alias to scan or wire arrays: update only after successful publication.
+            var candidate=edges.ToArray();
+            var wire=new List<int[]>(candidate.Length);
+            foreach(var edge in candidate)wire.Add(edge.Wire());
+            publish(new{edges=wire});
+            previous=candidate;
+            return true;
+        }
+
+        internal struct Segment
+        {
+            internal readonly int Left,Right;
+            internal Segment(int left,int right){Left=left;Right=right;}
+        }
+
+        internal static List<Segment> Exposed(int left,int right,int y,List<System.Drawing.Rectangle> covers)
+        {
+            var segments=new List<Segment>{new Segment(left,right)};
+            foreach(var other in covers)
+            {
+                // Keep the edge and a small title/seat clearance strip visible.
+                if(other.Top>y+10||other.Bottom<=y-65)continue;
+                for(int i=segments.Count-1;i>=0;i--)
+                {
+                    var range=segments[i];
+                    if(other.Right<=range.Left||other.Left>=range.Right)continue;
+                    segments.RemoveAt(i);
+                    if(other.Left-range.Left>=94)segments.Add(new Segment(range.Left,other.Left));
+                    if(range.Right-other.Right>=94)segments.Add(new Segment(other.Right,range.Right));
+                }
+            }
+            return segments;
+        }
+    }
+
     // Same visible / non-cloaked filter as the existing Rust observer. This boundary returns
     // DWM geometry and transient support IDs. It does not read caption text or emit handles.
     internal sealed class WindowSurfaces : IDisposable
@@ -647,7 +710,7 @@ namespace ReflexCore.Bridge
         private int nextId;
         private bool dirty=true;
         private int ticks;
-        private string lastGeometry;
+        private CompanionGeometry.Edge[] lastGeometry;
         private IntPtr styled;
 
         internal WindowSurfaces(int renderer,Action<object> publish,Func<bool> enabled,Action gesture=null)
@@ -677,8 +740,7 @@ namespace ReflexCore.Bridge
             try
             {
                 var edges=Scan(enabled());
-                var key=String.Join(";",edges.ConvertAll(edge=>String.Join(",",edge)));
-                if(key!=lastGeometry){publish(new{edges=edges});lastGeometry=key;}
+                CompanionGeometry.PublishIfChanged(ref lastGeometry,edges,publish);
             }
             catch(IOException){dirty=true;}
             catch(UnauthorizedAccessException){}
@@ -715,9 +777,9 @@ namespace ReflexCore.Bridge
             }
         }
 
-        private List<int[]> Scan(bool collect)
+        private List<CompanionGeometry.Edge> Scan(bool collect)
         {
-            var edges=new List<int[]>(48);
+            var edges=new List<CompanionGeometry.Edge>();
             var covers=new List<System.Drawing.Rectangle>(64);
             var present=new HashSet<IntPtr>();
             var active=GetForegroundWindow();
@@ -751,11 +813,11 @@ namespace ReflexCore.Bridge
                         if(bounds.Top<=area.Top+12||bounds.Top>=area.Bottom-25)continue;
                         int left=Math.Max(bounds.Left,area.Left),right=Math.Min(bounds.Right,area.Right);
                         if(right-left<94)continue;
-                        foreach(var segment in Exposed(left,right,bounds.Top,covers))
+                        foreach(var segment in CompanionGeometry.Exposed(left,right,bounds.Top,covers))
                         {
                             if(edges.Count==48)break;
-                            edges.Add(new[]{segment[0],bounds.Top,segment[1]-segment[0],
-                                Math.Min(bounds.Height,area.Bottom-bounds.Top),id,bounds.Left,bounds.Top,hwnd==active?1:0});
+                            edges.Add(new CompanionGeometry.Edge(segment.Left,bounds.Top,segment.Right-segment.Left,
+                                Math.Min(bounds.Height,area.Bottom-bounds.Top),id,bounds.Left,bounds.Top,hwnd==active?1:0));
                         }
                     }
                 }
@@ -767,35 +829,23 @@ namespace ReflexCore.Bridge
             return edges;
         }
 
-        internal static List<int[]> Exposed(int left,int right,int y,List<System.Drawing.Rectangle> covers)
-        {
-            var segments=new List<int[]>{new[]{left,right}};
-            foreach(var other in covers)
-            {
-                // Keep the edge and a small title/seat clearance strip visible.
-                if(other.Top>y+10||other.Bottom<=y-65)continue;
-                for(int i=segments.Count-1;i>=0;i--)
-                {
-                    var range=segments[i];
-                    if(other.Right<=range[0]||other.Left>=range[1])continue;
-                    segments.RemoveAt(i);
-                    if(other.Left-range[0]>=94)segments.Add(new[]{range[0],other.Left});
-                    if(range[1]-other.Right>=94)segments.Add(new[]{other.Right,range[1]});
-                }
-            }
-            return segments;
-        }
-
         internal static void SelfTest()
         {
             var covers=new List<System.Drawing.Rectangle>{new System.Drawing.Rectangle(320,20,200,200)};
-            var edges=Exposed(100,900,150,covers);
-            if(edges.Count!=2 || !edges.Exists(edge=>edge[0]==100&&edge[1]==320) ||
-                !edges.Exists(edge=>edge[0]==520&&edge[1]==900))
+            var edges=CompanionGeometry.Exposed(100,900,150,covers);
+            if(edges.Count!=2 || !edges.Exists(edge=>edge.Left==100&&edge.Right==320) ||
+                !edges.Exists(edge=>edge.Left==520&&edge.Right==900))
                 throw new InvalidOperationException("Companion partial occlusion failed.");
             covers.Add(new System.Drawing.Rectangle(90,140,840,180));
-            if(Exposed(100,900,150,covers).Count!=0)
+            if(CompanionGeometry.Exposed(100,900,150,covers).Count!=0)
                 throw new InvalidOperationException("Companion complete occlusion failed.");
+            CompanionGeometry.Edge[] previous=null;
+            var empty=new List<CompanionGeometry.Edge>();
+            int publications=0;
+            Action<object> publish=value=>publications++;
+            if(!CompanionGeometry.PublishIfChanged(ref previous,empty,publish) ||
+                CompanionGeometry.PublishIfChanged(ref previous,empty,publish) || publications!=1)
+                throw new InvalidOperationException("Companion geometry publication coalescing failed.");
         }
 
         public void Dispose()

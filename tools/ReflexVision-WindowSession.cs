@@ -111,6 +111,82 @@ namespace ReflexCore.Vision
         ProtocolError, Unresponsive, Stopped
     }
 
+    // All operations are called under the session gate. The single reader owns
+    // a detached write buffer until a complete packet is accepted; a borrower
+    // owns its slot until the synchronous callback returns.
+    internal sealed class VisionFrameSlots
+    {
+        private readonly byte[][] slots = new byte[3][];
+        private int latest = -1, borrowed = -1;
+        private bool retired;
+
+        internal bool HasBorrower { get { return borrowed >= 0; } }
+        internal int RetainedBytes
+        {
+            get
+            {
+                int total = 0;
+                foreach (var slot in slots) if (slot != null) total += slot.Length;
+                return total;
+            }
+        }
+
+        internal int Take(int needed, out byte[] spare)
+        {
+            if (retired) throw new InvalidOperationException("Capture slots are retired.");
+            int free = -1;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (i == latest || i == borrowed) continue;
+                if (free < 0) free = i;
+                if (slots[i] != null && slots[i].Length == needed) { free = i; break; }
+            }
+            spare = slots[free];
+            slots[free] = null;
+            if (spare != null && spare.Length != needed) spare = null;
+            return free;
+        }
+
+        internal void Publish(int writing, byte[] pixels)
+        {
+            if (retired || writing == latest || writing == borrowed || slots[writing] != null)
+                throw new InvalidOperationException("Write slot is not owned by the reader.");
+            slots[writing] = pixels;
+            latest = writing;
+            // Obsolete unborrowed geometry has no further use. An old borrowed
+            // frame remains intact until its callback finishes.
+            for (int i = 0; i < slots.Length; i++)
+                if (i != latest && i != borrowed && slots[i] != null && slots[i].Length != pixels.Length)
+                    slots[i] = null;
+        }
+
+        internal byte[] BorrowLatest()
+        {
+            if (retired || latest < 0 || borrowed >= 0) throw new InvalidOperationException("No borrowable frame.");
+            borrowed = latest;
+            return slots[borrowed];
+        }
+
+        internal void Release()
+        {
+            int slot = borrowed;
+            borrowed = -1;
+            if (slot >= 0 && (retired || (latest >= 0 && slots[slot].Length != slots[latest].Length)))
+                slots[slot] = null;
+        }
+
+        // Transient invalidation permits same-sized buffers to be reused, but
+        // never exposes the previous frame as current.
+        internal void Invalidate() { latest = -1; }
+
+        internal void Retire()
+        {
+            retired = true;
+            latest = -1;
+            for (int i = 0; i < slots.Length; i++) if (i != borrowed) slots[i] = null;
+        }
+    }
+
     // One reader and one synchronous borrower. A third slot is allocated only
     // when the reader laps the borrower. Never overwrite a buffer still in use.
     public sealed class VisionFrameSession : IDisposable
@@ -120,8 +196,7 @@ namespace ReflexCore.Vision
         private readonly Process child;
         private readonly Task receive;
         private readonly object identity = new object();
-        private readonly byte[][] slots = new byte[3][];
-        private int latest = -1, borrowed = -1;
+        private readonly VisionFrameSlots frames = new VisionFrameSlots();
         private VisionFrameInfo info;
         private long generation, lastSequence;
         private long checkedAt = Stopwatch.GetTimestamp();
@@ -288,12 +363,11 @@ namespace ReflexCore.Vision
             {
                 bool eligible = state == VisionCaptureState.Live ||
                     (preview && state == VisionCaptureState.NoNewFrame);
-                if (disposed || borrowed >= 0 || info == null || !eligible ||
+                if (disposed || frames.HasBorrower || info == null || !eligible ||
                     info.Sequence <= afterSequence || !info.IsFresh(2000))
                     return false;
                 captured = info;
-                borrowed = latest;
-                pixels = slots[borrowed];
+                pixels = frames.BorrowLatest();
             }
             try
             {
@@ -301,7 +375,7 @@ namespace ReflexCore.Vision
                 copy(captured, pixels);
                 return true;
             }
-            finally { lock (gate) borrowed = -1; }
+            finally { lock (gate) frames.Release(); }
         }
 
         // Static display can outlive the observation's freshness deadline.
@@ -374,7 +448,8 @@ namespace ReflexCore.Vision
                         if (code > (uint)VisionCaptureState.DeviceReset || nextGeneration <= 0 ||
                             nextGeneration < generation)
                             throw new InvalidDataException();
-                        int writing = 0;
+                        int writing = -1;
+                        byte[] spare = null;
                         if (code == (uint)VisionCaptureState.Live)
                         {
                             int needed = VisionFrameInfo.PixelBytes(width, height);
@@ -386,12 +461,11 @@ namespace ReflexCore.Vision
                                 if (info != null && nextGeneration == generation &&
                                     (info.Width != width || info.Height != height))
                                     throw new InvalidDataException();
-                                while (writing == latest || writing == borrowed) writing++;
+                                writing = frames.Take(needed, out spare);
                             }
-                            // Only this reader can publish. Until then a new
-                            // borrower can take only latest, never writing.
-                            var spare = slots[writing];
-                            if (spare == null || spare.Length != needed) slots[writing] = spare = new byte[needed];
+                            // Allocation and I/O stay outside the capture gate. The
+                            // detached buffer cannot be borrowed or retained by Stop.
+                            if (spare == null) spare = new byte[needed];
                             if (!TryFill(input, spare)) throw new EndOfStreamException();
                         }
                         else if (width != 0 || height != 0 || captured != 0 || sequence != lastSequence)
@@ -401,7 +475,7 @@ namespace ReflexCore.Vision
                             if (disposed) return;
                             if (code == (uint)VisionCaptureState.Live)
                             {
-                                latest = writing;
+                                frames.Publish(writing, spare);
                                 lastCapture = captured;
                                 info = new VisionFrameInfo(width, height, sequence, nextGeneration, captured, identity);
                                 if (!info.IsFresh(2000)) code = (uint)VisionCaptureState.NoNewFrame;
@@ -409,13 +483,20 @@ namespace ReflexCore.Vision
                             else if (info != null && nextGeneration == generation && code != (uint)VisionCaptureState.NoNewFrame)
                                 throw new InvalidDataException();
                             else if (nextGeneration != generation || code != (uint)VisionCaptureState.NoNewFrame)
+                            {
                                 info = null;
+                                frames.Invalidate();
+                            }
                             generation = nextGeneration;
                             lastSequence = sequence;
                             checkedAt = Stopwatch.GetTimestamp();
                             state = (VisionCaptureState)code;
                             if (state == VisionCaptureState.SourceLost || state == VisionCaptureState.Unsupported ||
-                                state == VisionCaptureState.AccessDenied) return;
+                                state == VisionCaptureState.AccessDenied)
+                            {
+                                frames.Retire();
+                                return;
+                            }
                         }
                         NotifyReader();
                     }
@@ -424,7 +505,13 @@ namespace ReflexCore.Vision
             catch (InvalidDataException) { FinishReader(true); }
             catch (IOException) { FinishReader(true); }
             catch (ObjectDisposedException) { FinishReader(false); }
-            finally { NotifyReader(); }
+            finally
+            {
+                // Even an unexpected reader or subscriber failure must not
+                // leave frame ownership or reusable buffers behind.
+                FinishReader(false);
+                NotifyReader();
+            }
         }
 
         private void NotifyReader()
@@ -438,6 +525,7 @@ namespace ReflexCore.Vision
             lock (gate)
             {
                 info = null;
+                frames.Retire();
                 if (disposed) return;
                 if (badProtocol) state = VisionCaptureState.ProtocolError;
                 else if (ExpectsPackets(state)) state = VisionCaptureState.SourceLost;
@@ -451,6 +539,7 @@ namespace ReflexCore.Vision
                 if (disposed) return;
                 disposed = true;
                 info = null;
+                frames.Retire();
                 state = VisionCaptureState.Stopped;
             }
             if (child != null)

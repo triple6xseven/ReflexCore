@@ -160,20 +160,25 @@ fn refusal(evidence: &Evidence<'_>, decision: Decision) -> (Outcome, Reason) {
     if decision.outcome == VerdictOutcome::Disagreement {
         return (Outcome::PlanningBlocked, Reason::ReconciliationConflict);
     }
+    if matches!(
+        decision.reason,
+        Explanation::IncompatibleVerifier | Explanation::EvidenceBindingMismatch
+    ) {
+        return (Outcome::PlanningBlocked, Reason::IncompatibleEvidence);
+    }
     if matches!(evidence.projected.owned_window, Fact::Ambiguous { .. })
         || matches!(evidence.projected.output_value, Fact::Ambiguous { .. })
+        // Expiry of the previous conclusive observation must not erase a
+        // newer explicit ambiguity in the actual frame.
+        || matches!(evidence.frame.facts.owned_window, Fact::Ambiguous { .. })
+        || matches!(evidence.frame.facts.output_value, Fact::Ambiguous { .. })
     {
         return (Outcome::PlanningBlocked, Reason::AmbiguousEvidence);
     }
-    match decision.reason {
-        Explanation::IncompatibleVerifier | Explanation::EvidenceBindingMismatch => {
-            (Outcome::PlanningBlocked, Reason::IncompatibleEvidence)
-        }
-        _ => (
-            Outcome::FreshObservationRequired,
-            Reason::InsufficientEvidence,
-        ),
-    }
+    (
+        Outcome::FreshObservationRequired,
+        Reason::InsufficientEvidence,
+    )
 }
 
 fn copy_route(
@@ -332,6 +337,10 @@ impl Evaluation {
         if index.session != saved.session {
             return ForeignSession;
         }
+        // A valid query in this session observes time even when its plan is
+        // already expired, superseded or retired. Never resurrect it with
+        // a later backward-time inspection.
+        index.watermark = now;
         let Some(entry) = index.entries.get(slot) else {
             return ObservationUnavailable;
         };

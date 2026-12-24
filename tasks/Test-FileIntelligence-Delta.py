@@ -419,7 +419,7 @@ def indexed_transfer(workspace, exe, png, alias):
             workspace.directories[folder] = fixture.identity(folder, True)
             for path, st in fixture.nodes(folder):
                 require(path.parent == folder and stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and
-                        re.fullmatch(r"inventory\.lock|inventory-[01]\.bin|\.pending-[012]\.bin", path.name),
+                        re.fullmatch(r"inventory(?:-observe)?\.lock|inventory-[01]\.bin|\.pending-[012]\.bin", path.name),
                         "Unexpected Shelf artifact")
                 workspace.files[path] = fixture.identity(path, False)
 

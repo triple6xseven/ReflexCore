@@ -307,6 +307,7 @@ public static class Lifecycle
 
     public static void Run(string root)
     {
+        SlotOwnership.Run();
         CheckOraclePacket();
         var modes = new[] { "borrow", "reset-eof", "geometry-eof", "geometry-stall", "heartbeat", "reset",
             "lost", "magic", "sequence", "generation", "time", "future", "size", "gap",
@@ -398,5 +399,90 @@ public static class Lifecycle
                 }
             }
         }
+    }
+}
+
+// Pure deterministic ownership witness, also called by the Windows lifecycle suite.
+public static class SlotOwnership
+{
+    static void Check(bool success, string stage)
+    {
+        if (!success) throw new InvalidOperationException(stage);
+    }
+
+    static byte[] Send(VisionFrameSlots slots, int size, byte mark, ref int allocations)
+    {
+        byte[] buffer;
+        int index = slots.Take(size, out buffer);
+        if (buffer == null) { buffer = new byte[size]; allocations++; }
+        for (int i = 0; i < size; i++) buffer[i] = mark;
+        slots.Publish(index, buffer);
+        return buffer;
+    }
+
+    public static void Run()
+    {
+        const int Large = 1280 * 2160 * 4;
+        const int Small = 320 * 240 * 4;
+        var slots = new VisionFrameSlots();
+        int allocated = 0;
+        var old = Send(slots, Large, 1, ref allocated);
+        Check(Object.ReferenceEquals(old, slots.BorrowLatest()), "old frame borrow");
+        var b = Send(slots, Small, 2, ref allocated);
+        var c = Send(slots, Small, 3, ref allocated);
+        Check(old[0] == 1 && old[old.Length-1] == 1, "borrowed pixels changed during resize");
+        Check(slots.RetainedBytes == Large + 2 * Small && slots.HasBorrower, "three-slot bound");
+        slots.Release();
+        Check(slots.RetainedBytes == 2 * Small, "retired geometry retained");
+        var next = Send(slots, Small, 4, ref allocated);
+        Check(Object.ReferenceEquals(b, next) && allocated == 3, "matching spare was not reused");
+        Check(c[0] == 3 && next[next.Length-1] == 4, "latest/spare alias");
+
+        // Ordinary invalidation drops presentation ownership without dropping
+        // the reusable pool, including when a borrow spans the invalidation.
+        slots.BorrowLatest();
+        slots.Invalidate();
+        slots.Release();
+        Send(slots, Small, 5, ref allocated);
+        Check(allocated == 3 && slots.RetainedBytes <= 2 * Small, "same-size recovery allocated");
+
+        // EOF/Stop retires every idle array, but never changes a borrowed frame.
+        var borrowed = slots.BorrowLatest();
+        slots.Retire();
+        Check(slots.RetainedBytes == Small && borrowed[0] == 5, "retire destroyed a borrower");
+        slots.Release();
+        Check(slots.RetainedBytes == 0 && !slots.HasBorrower, "retired slot retained");
+
+        // Stop while a reader is filling a detached spare. No partial frame
+        // remains in the session and no late publication can resurrect it.
+        var stopped = new VisionFrameSlots();
+        Send(stopped, Small, 6, ref allocated);
+        Send(stopped, Small, 7, ref allocated);
+        byte[] detached;
+        int writing = stopped.Take(Small, out detached);
+        Check(detached != null && stopped.RetainedBytes == Small, "write buffer was not detached");
+        stopped.Retire();
+        Check(stopped.RetainedBytes == 0, "stopped session retained idle buffer");
+        bool rejected = false;
+        try { stopped.Publish(writing, detached); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && stopped.RetainedBytes == 0, "late publish after retire");
+
+        // Both independently owned arrays can be live at Stop. Neither the
+        // active borrower nor the detached writer may return to the idle pool.
+        var concurrent = new VisionFrameSlots();
+        var pinned = Send(concurrent, Small, 8, ref allocated);
+        concurrent.BorrowLatest();
+        Send(concurrent, Small, 9, ref allocated);
+        int pending = concurrent.Take(Small, out detached);
+        if (detached == null) detached = new byte[Small];
+        detached[0] = 10;
+        concurrent.Retire();
+        Check(concurrent.RetainedBytes == Small && pinned[0] == 8, "Stop with writer and borrower");
+        rejected = false;
+        try { concurrent.Publish(pending, detached); }
+        catch (InvalidOperationException) { rejected = true; }
+        concurrent.Release();
+        Check(rejected && concurrent.RetainedBytes == 0, "Stop ownership not released");
     }
 }

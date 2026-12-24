@@ -77,18 +77,27 @@ public static class FolderInspectionResult
 
     internal static Preview ReadPreview(string output)
     {
-        var preview = new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 4 }.Deserialize<Preview>(output);
-        if (preview?.schema == "reflexcore.selection.preview.v1")
+        // Only an unsupported object with two exact parsed fields may enter the legacy
+        // fallback; typed DTO conversion alone discards unexpected properties.
+        var wire = new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 4 }
+            .DeserializeObject(output) as Dictionary<string, object>;
+        bool Has(string key) => wire != null && wire.Keys.Contains(key, StringComparer.Ordinal);
+        if (Has("schema") && Has("status") &&
+            wire["schema"] is string schema && schema == "reflexcore.selection.preview.v1" &&
+            wire["status"] is string status)
         {
-            if (preview.status == "unsupported" && preview.skill == null && preview.tool == null &&
-                preview.verifier == null && preview.version == 0) return null;
-            if (preview.status == "selection_required" && preview.version == 1 &&
-                (preview.skill, preview.tool, preview.verifier) is
+            if (status == "unsupported" && wire.Count == 2) return null;
+            if (status == "selection_required" && wire.Count == 6 &&
+                Has("skill") && Has("version") && Has("tool") && Has("verifier") &&
+                wire["skill"] is string skill && wire["version"] is int version && version == 1 &&
+                wire["tool"] is string tool && wire["verifier"] is string verifier &&
+                (skill, tool, verifier) is
                     ("folder.find_empty", "find_empty", "pinned_file_length_v1") or
                     ("folder.find_largest", "find_largest", "pinned_file_size_maximum_v1") or
                     ("folder.find_duplicate_content", "find_duplicate_content", "bounded_pinned_byte_equality_v1") or
                     ("shelf.preview_webp_png", "preview_shelf_png", "shelf_webp_png_destination_v1"))
-                return preview;
+                return new Preview { schema = schema, status = status, skill = skill, version = version,
+                    tool = tool, verifier = verifier };
         }
         throw new InvalidDataException("Unexpected skill preview.");
     }
@@ -110,15 +119,101 @@ public static class FolderInspectionResult
         return "Unable to verify this folder. Use a full local path with accessible files and no links or placeholders.";
     }
 
-    static bool ValidName(string name) =>
-        !String.IsNullOrWhiteSpace(name) && name != "." && name != ".." && name.Length <= 80 &&
-        name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Any(c => Char.IsControl(c) ||
-            Char.GetUnicodeCategory(c) == UnicodeCategory.Format);
+    static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    // Keep the native filename for identity checks; only the display form is
+    // escaped/quoted. Windows leaf names cannot contain the escape delimiters.
+    static string DisplayName(string name)
+    {
+        if (String.IsNullOrEmpty(name) || name.Length > 80 ||
+            name.EndsWith(" ", StringComparison.Ordinal) || name.EndsWith(".", StringComparison.Ordinal) ||
+            name.IndexOfAny(new[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' }) >= 0) return null;
+        try { if (StrictUtf8.GetByteCount(name) > 80) return null; }
+        catch (EncoderFallbackException) { return null; }
+        var stem = new string(name.Split('.')[0].TrimEnd().Select(c =>
+            c is >= 'a' and <= 'z' ? (char)(c - 'a' + 'A') : c).ToArray());
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" or "CLOCK$" ||
+            stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) ||
+                stem.StartsWith("LPT", StringComparison.Ordinal)) &&
+                stem[3] is >= '0' and <= '9' or '¹' or '²' or '³') return null;
+
+        var shown = new StringBuilder().Append('"');
+        for (int i = 0; i < name.Length;)
+        {
+            int codepoint = Char.ConvertToUtf32(name, i);
+            int width = codepoint > 0xffff ? 2 : 1;
+            var category = CharUnicodeInfo.GetUnicodeCategory(name, i);
+            if (category == UnicodeCategory.Control) return null;
+            if (category is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ||
+                category == UnicodeCategory.SpaceSeparator && codepoint != ' ')
+                shown.Append("<U+").Append(codepoint.ToString("X4", CultureInfo.InvariantCulture)).Append('>');
+            else shown.Append(name, i, width);
+            i += width;
+        }
+        return shown.Append('"').ToString();
+    }
+
+    // JavaScriptSerializer can repair unpaired escaped UTF-16 to U+FFFD.
+    // Refuse the malformed wire value before that lossy conversion, without
+    // rejecting a genuine replacement character or an escaped literal backslash.
+    static bool JsonCodeUnit(string output, int start, out int unit)
+    {
+        unit = 0;
+        if (start + 4 > output.Length) return false;
+        for (int i = start; i < start + 4; i++)
+        {
+            char c = output[i];
+            int digit = c is >= '0' and <= '9' ? c - '0' :
+                c is >= 'a' and <= 'f' ? c - 'a' + 10 :
+                c is >= 'A' and <= 'F' ? c - 'A' + 10 : -1;
+            if (digit < 0) return false;
+            unit = unit * 16 + digit;
+        }
+        return true;
+    }
+
+    static bool ValidJsonUnicode(string output)
+    {
+        if (output == null || output.Length > 16384) return false;
+        try { StrictUtf8.GetByteCount(output); }
+        catch (EncoderFallbackException) { return false; }
+        bool quoted = false;
+        for (int i = 0; i < output.Length; i++)
+        {
+            if (output[i] == '"') { quoted = !quoted; continue; }
+            if (!quoted)
+            {
+                if (output[i] == '\'' || output[i] == '\\') return false;
+                continue;
+            }
+            if (output[i] != '\\') continue;
+            if (++i >= output.Length) return false;
+            if (output[i] != 'u') continue;
+            if (!JsonCodeUnit(output, i + 1, out int unit)) return false;
+            i += 4;
+            if (Char.IsLowSurrogate((char)unit)) return false;
+            if (!Char.IsHighSurrogate((char)unit)) continue;
+            if (i + 6 >= output.Length || output[i + 1] != '\\' || output[i + 2] != 'u' ||
+                !JsonCodeUnit(output, i + 3, out int low) ||
+                !Char.IsLowSurrogate((char)low)) return false;
+            i += 6;
+        }
+        return !quoted;
+    }
+
+    static string RegisteredObjective(string tool) => tool switch
+    {
+        "find_empty" => "List files with zero bytes",
+        "find_duplicate_content" => "Group byte-identical nonempty files",
+        "find_largest" => "List every file tied for largest",
+        _ => null
+    };
 
     public static string Display(string output, string model) => Display(output, model, null);
 
     internal static string Display(string output, string model, Preview approved)
     {
+        if (!ValidJsonUnicode(output)) return null;
         var receipt = new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 12 }.Deserialize<Receipt>(output);
         if (receipt?.schema != "reflexcore.folder.inspection.v1" || receipt.model != model ||
             receipt.status != "completed" ||
@@ -130,7 +225,8 @@ public static class FolderInspectionResult
             receipt.decision_count is < 1 or > 5 ||
             receipt.results == null || receipt.results.Length is < 1 or > 3) return null;
         if (approved != null && (receipt.skill != approved.skill || receipt.version != approved.version ||
-            receipt.verifier != approved.verifier || receipt.results.Length != 1 || receipt.results[0]?.tool != approved.tool ||
+            receipt.verifier != approved.verifier || receipt.objective != RegisteredObjective(approved.tool) ||
+            receipt.results.Length != 1 || receipt.results[0]?.tool != approved.tool ||
             receipt.decision_count != 1 || receipt.replanned || receipt.model != null || receipt.model_requests?.Length != 0 ||
             receipt.largest_bytes.HasValue != (approved.tool == "find_largest") || receipt.largest_bytes < 0)) return null;
 
@@ -152,17 +248,25 @@ public static class FolderInspectionResult
             if (result?.tool == null || !Labels.TryGetValue(result.tool, out var label) || !seen.Add(result.tool) ||
                 result.groups == null || result.groups.Length > receipt.files_witnessed) return null;
             var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var rendered = new List<string>();
             foreach (var group in result.groups)
             {
                 if (group == null || group.Length > receipt.files_witnessed ||
-                    (result.tool == "find_duplicate_content" ? group.Length < 2 : group.Length != 1) ||
-                    group.Any(name => !ValidName(name) || !files.Add(name))) return null;
+                    (result.tool == "find_duplicate_content" ? group.Length < 2 : group.Length != 1)) return null;
+                var names = new string[group.Length];
+                for (int i = 0; i < group.Length; i++)
+                {
+                    names[i] = DisplayName(group[i]);
+                    if (names[i] == null || !files.Add(group[i])) return null;
+                }
+                rendered.Add("  " + String.Join(" · ", names));
             }
             if (files.Count > receipt.files_witnessed ||
-                (result.tool == "find_largest" && files.Count == 0)) return null;
+                (result.tool == "find_largest" && (files.Count == 0 ||
+                    approved != null && receipt.largest_bytes == 0 && files.Count != receipt.files_witnessed))) return null;
             lines.Add(label);
-            if (result.groups.Length == 0) lines.Add("  None");
-            else lines.AddRange(result.groups.Select(group => "  " + String.Join(" · ", group)));
+            if (rendered.Count == 0) lines.Add("  None");
+            else lines.AddRange(rendered);
         }
         return String.Join(Environment.NewLine, lines);
     }

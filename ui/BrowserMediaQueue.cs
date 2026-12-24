@@ -25,18 +25,6 @@ public sealed partial class StudioWindow
         internal MediaCommandException(string message) : base(message) { }
     }
 
-    internal sealed class MediaQueueJob
-    {
-        public string Id, Name, Status, Reason, Priority, Format, Channel;
-        public int Width, Height, Bytes, Position, Recent;
-        public int? Received, Expected;
-        public object Selection() => new { id = Id, name = Name, bytes = Bytes, width = Width, height = Height };
-        public int? Percent => Expected.HasValue ? Received * 100 / Expected : null;
-        public string Transfer => Received.HasValue ? Expected.HasValue
-            ? $"{Percent}% received · {Received:N0} / {Expected:N0} bytes"
-            : $"{Received:N0} bytes received" : null;
-    }
-
     internal sealed class MediaQueueState
     {
         public string Reason, Automatic, Warning;
@@ -337,6 +325,7 @@ public sealed partial class StudioWindow
         var rows = new StackPanel();
         var list = new ScrollViewer { MaxHeight = 250 };
         var groups = new List<(MediaQueueJob Job, StackPanel Body)>();
+        MediaQueueJob[] renderedJobs = null;
         var none = Detail("No matching downloads. Clear the filters to see the full queue.");
         Action refreshSubjects = null;
         QueueFilter filter = null;
@@ -360,9 +349,9 @@ public sealed partial class StudioWindow
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(list, "Recent image saves");
         var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        bool busy = false, pending = false, justQueued = false;
+        bool busy = false, pending = false, justQueued = false, closed = false;
         int sequence = 0;
-        bool Visible() => panel.IsVisible && WindowState != WindowState.Minimized;
+        bool Visible() => !closed && panel.IsVisible && WindowState != WindowState.Minimized;
         Button edit = null;
         edit = LivingButton("Edit filters", async () => await Update("auto-filters"));
         edit.Visibility = Visibility.Collapsed;
@@ -433,50 +422,59 @@ public sealed partial class StudioWindow
             else if (state.Jobs.Any(job => job.Status == "verified"))
                 hint.Text = "Add to Shelf rechecks the saved file. Choose a collection in Shelf and confirm Add here.";
             else hint.Text = "Pause waits for the current file. Stop queue cancels background jobs and turns off automatic collection.";
-            rows.Children.Clear();
-            groups.Clear();
-            foreach (var job in state.ByDownload)
+            var ordered = state.ByDownload.ToArray();
+            if (!MediaQueueSnapshot.CanReuse(command, renderedJobs, ordered))
             {
-                var body = new StackPanel();
-                groups.Add((job, body));
-                rows.Children.Add(body);
-                string size = job.Transfer != null ? $" · {job.Transfer}" : job.Bytes > 0 ? $" · {job.Bytes:N0} bytes" : "";
-                string prefix = job.Position > 0 ? $"Queued #{job.Position}" : job.Status;
-                var name = Heading($"{prefix}   ·   {job.Name}", 13);
-                name.TextWrapping = TextWrapping.Wrap;
-                name.ToolTip = "Job " + job.Id;
-                if (job.Position > 0 || job.Status == "verified" || (job.Status == "downloading" && job.Channel != "Manual"))
+                // A failed/partial rebuild must never qualify a later poll for reuse.
+                renderedJobs = null;
+                rows.Children.Clear();
+                groups.Clear();
+                foreach (var job in ordered)
                 {
-                    var row = new DockPanel();
-                    Button action;
-                    if (job.Status != "verified")
-                        action = JobButton(this, job, false, value => _ = Update("media-priority", job, value),
-                            () => _ = Update("cancel-media", job));
-                    else
+                    var body = new StackPanel();
+                    groups.Add((job, body));
+                    rows.Children.Add(body);
+                    string size = job.Transfer != null ? $" · {job.Transfer}" : job.Bytes > 0 ? $" · {job.Bytes:N0} bytes" : "";
+                    string prefix = job.Position > 0 ? $"Queued #{job.Position}" : job.Status;
+                    var name = Heading($"{prefix}   ·   {job.Name}", 13);
+                    name.TextWrapping = TextWrapping.Wrap;
+                    name.ToolTip = "Job " + job.Id;
+                    if (job.Position > 0 || job.Status == "verified" || (job.Status == "downloading" && job.Channel != "Manual"))
                     {
-                        action = LivingButton("Add to Shelf", () =>
+                        var row = new DockPanel();
+                        Button action;
+                        if (job.Status != "verified")
+                            action = JobButton(this, job, false, value => _ = Update("media-priority", job, value),
+                                () => _ = Update("cancel-media", job));
+                        else
                         {
-                            ShowShelfWidget();
-                            if (!shelfWidget.OfferDownload(job))
-                                hint.Text = "Finish or dismiss the current Shelf selection first.";
-                        });
-                        action.ToolTip = "Choose a collection and check this download again. The file stays in place.";
-                        AutomationProperties.SetName(action, "Add to Shelf: " + job.Name);
+                            action = LivingButton("Add to Shelf", () =>
+                            {
+                                if (closed) return;
+                                ShowShelfWidget();
+                                if (!shelfWidget.OfferDownload(job))
+                                    hint.Text = "Finish or dismiss the current Shelf selection first.";
+                            });
+                            action.ToolTip = "Choose a collection and check this download again. The file stays in place.";
+                            AutomationProperties.SetName(action, "Add to Shelf: " + job.Name);
+                        }
+                        action.Margin = new Thickness(8, 0, 0, 0);
+                        DockPanel.SetDock(action, Dock.Right);
+                        row.Children.Add(action);
+                        row.Children.Add(name);
+                        Space(body, row, 5);
                     }
-                    action.Margin = new Thickness(8, 0, 0, 0);
-                    DockPanel.SetDock(action, Dock.Right);
-                    row.Children.Add(action);
-                    row.Children.Add(name);
-                    Space(body, row, 5);
+                    else Space(body, name, 5);
+                    Space(body, Detail($"{job.Channel} · {job.Format} · {job.Width} × {job.Height}{size}   {job.Reason}".TrimEnd(), 12), 1);
                 }
-                else Space(body, name, 5);
-                Space(body, Detail($"{job.Channel} · {job.Format} · {job.Width} × {job.Height}{size}   {job.Reason}".TrimEnd(), 12), 1);
+                renderedJobs = ordered;
             }
             Filter();
         }
 
         async Task Update(string command, MediaQueueJob job = null, string priority = null, byte[] filters = null)
         {
+            if (closed) return;
             // A priority menu opened before a poll can supersede that read.
             if (busy && ((job == null && filters == null) || !rows.IsEnabled)) { pending = true; return; }
             int request = ++sequence;
@@ -496,7 +494,7 @@ public sealed partial class StudioWindow
                 {
                     editor.Children.Clear();
                     var draft = await RuleEdit.Load(projectRoot);
-                    if (request != sequence) return;
+                    if (closed || request != sequence) return;
                     var form = CreatePageRuleEditor(values => Update("auto-update", filters: draft.Apply(values)), draft);
                     editor.Children.Add(form.Panel);
                     form.Open(draft.Current.Width);
@@ -505,7 +503,7 @@ public sealed partial class StudioWindow
                 }
                 var state = job == null ? await MediaCommand(projectRoot, command, filters)
                     : await EditMediaJob(projectRoot, command, job, priority);
-                if (request != sequence) return;
+                if (closed || request != sequence) return;
                 ReportMedia(state);
                 if (state.Warning != null) logs.Record(OperationalEvent.MediaFailed);
                 else if (command != "media-status") logs.Record(command switch
@@ -525,9 +523,10 @@ public sealed partial class StudioWindow
             }
             catch (Exception error) when (BrowserCheckError(error))
             {
-                if (request != sequence) return;
+                if (closed || request != sequence) return;
                 logs.Record(OperationalEvent.MediaFailed);
                 if (command is "auto-filters" or "auto-update") editor.Children.Clear();
+                renderedJobs = null;
                 rows.Children.Clear();
                 groups.Clear();
                 Filter();
@@ -538,7 +537,7 @@ public sealed partial class StudioWindow
             }
             finally
             {
-                if (request == sequence)
+                if (!closed && request == sequence)
                 {
                     busy = false;
                     editor.IsEnabled = rows.IsEnabled = buttons.IsEnabled = true;
@@ -562,7 +561,7 @@ public sealed partial class StudioWindow
         refresh.Tick += (_, _) => { refresh.Stop(); Refresh(); };
         panel.IsVisibleChanged += (_, _) => Refresh();
         StateChanged += (_, _) => Refresh();
-        Closed += (_, _) => refresh.Stop();
+        Closed += (_, _) => { closed = true; refresh.Stop(); };
         return (section, Show, Refresh);
     }
 }

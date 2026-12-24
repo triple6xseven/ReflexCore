@@ -74,23 +74,93 @@ namespace ReflexCore.Bridge
             return new MemoryReading { UsedBytes = status.Total - status.Available, TotalBytes = status.Total };
         }
 
-        // Call ReadGpu and Dispose serially on a worker thread. GPU values refer to adapter 0.
+        // Call GPU reads and Dispose serially on a worker thread. NVML refers to adapter 0.
         public GpuReading ReadGpu()
         {
+            return ReadGpu(true);
+        }
+
+        private GpuReading ReadGpu(bool includeMemory)
+        {
             if (gpu == null) gpu = new NvmlReader();
-            return gpu.Read();
+            return gpu.Read(includeMemory);
         }
 
         public GpuReading[] ReadAdapters()
         {
+            return ReadAdapters(true);
+        }
+
+        // The Studio footer needs utilization only, not a second WMI query
+        // for dedicated/shared VRAM. Keep full sampling for the Tray.
+        public uint? ReadBusiestAdapterPercent()
+        {
+            return GpuSamples.Busiest(ReadAdapters(false));
+        }
+
+        private GpuReading[] ReadAdapters(bool includeMemory)
+        {
             if (adapters == null) adapters = new WindowsGpuReader();
-            var readings = adapters.Read();
-            if (readings.Length != 0) return readings;
-            var fallback = ReadGpu();
-            if (fallback == null || (!fallback.UtilizationPercent.HasValue && !fallback.TotalBytes.HasValue))
-                return readings;
-            fallback.Name = "NVIDIA";
-            return new[] {fallback};
+            return GpuSamples.WithFallback(adapters.Read(includeMemory), includeMemory, ReadGpu);
+        }
+
+        internal static class GpuSamples
+        {
+            private static readonly Regex Instance = new Regex(
+                @"(luid_0x[0-9a-f]{8}_0x[0-9a-f]{8})_phys_[0-9]+(?:_eng_[0-9]+)?",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+            internal static GpuReading[] WithFallback(GpuReading[] readings, bool includeMemory,
+                Func<bool,GpuReading> readFallback)
+            {
+                if (readings.Length != 0) return readings;
+                var fallback = readFallback(includeMemory);
+                if (fallback == null || (!fallback.UtilizationPercent.HasValue &&
+                    (!includeMemory || !fallback.TotalBytes.HasValue))) return readings;
+                fallback.Name = "NVIDIA";
+                return new[] {fallback};
+            }
+
+            internal static uint? Busiest(GpuReading[] readings)
+            {
+                uint? maximum = null;
+                foreach (var adapter in readings)
+                {
+                    if (adapter.UtilizationPercent.HasValue &&
+                        (!maximum.HasValue || adapter.UtilizationPercent.Value > maximum.Value))
+                        maximum = adapter.UtilizationPercent;
+                }
+                return maximum;
+            }
+
+            internal static void ReadWindowsCounters<T>(Dictionary<string,GpuReading> result, bool includeMemory,
+                Action<string,string,Action<T>> query, Func<T,string,object> field)
+            {
+                if (includeMemory) query("GPUAdapterMemory","Name,DedicatedUsage,SharedUsage",row =>
+                {
+                    Match match=Instance.Match((string)field(row,"Name"));
+                    GpuReading adapter;
+                    if (!match.Success || !result.TryGetValue(match.Groups[1].Value,out adapter)) return;
+                    adapter.UsedBytes=(adapter.UsedBytes??0)+Convert.ToUInt64(field(row,"DedicatedUsage"));
+                    adapter.SharedBytes=(adapter.SharedBytes??0)+Convert.ToUInt64(field(row,"SharedUsage"));
+                });
+                // The busiest physical engine represents adapter utilization. Processes on
+                // the same engine contribute to that engine's utilization, not other engines.
+                var engines=new Dictionary<string,ulong>(StringComparer.OrdinalIgnoreCase);
+                query("GPUEngine","Name,UtilizationPercentage",row =>
+                {
+                    Match match=Instance.Match((string)field(row,"Name"));
+                    if (!match.Success || !result.ContainsKey(match.Groups[1].Value)) return;
+                    ulong busy;
+                    engines.TryGetValue(match.Value,out busy);
+                    engines[match.Value]=Math.Min(100UL,busy+Convert.ToUInt64(field(row,"UtilizationPercentage")));
+                });
+                foreach (var engine in engines)
+                {
+                    var adapter=result[Instance.Match(engine.Key).Groups[1].Value];
+                    adapter.UtilizationPercent=Math.Max(adapter.UtilizationPercent??0,(uint)engine.Value);
+                }
+            }
         }
 
         private sealed class WindowsGpuReader
@@ -112,10 +182,6 @@ namespace ReflexCore.Bridge
 
             private readonly Dictionary<string,AdapterDescription> devices =
                 new Dictionary<string,AdapterDescription>(StringComparer.OrdinalIgnoreCase);
-            private static readonly Regex Instance = new Regex(
-                @"(luid_0x[0-9a-f]{8}_0x[0-9a-f]{8})_phys_[0-9]+(?:_eng_[0-9]+)?",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
             private static T Method<T>(IntPtr instance, int slot) where T : class
             {
                 IntPtr pointer = Marshal.ReadIntPtr(Marshal.ReadIntPtr(instance),slot * IntPtr.Size);
@@ -147,7 +213,7 @@ namespace ReflexCore.Bridge
                 finally { Marshal.Release(factory); }
             }
 
-            internal GpuReading[] Read()
+            internal GpuReading[] Read(bool includeMemory)
             {
                 var result = new Dictionary<string,GpuReading>(StringComparer.OrdinalIgnoreCase);
                 foreach (var device in devices)
@@ -158,30 +224,8 @@ namespace ReflexCore.Bridge
                     result.Add(device.Key,new GpuReading {Name=name,TotalBytes=info.DedicatedVideo.ToUInt64()});
                 }
                 if (result.Count==0) return new GpuReading[0];
-                Query("GPUAdapterMemory","Name,DedicatedUsage,SharedUsage",row =>
-                {
-                    Match match=Instance.Match((string)row["Name"]);
-                    GpuReading adapter;
-                    if (!match.Success || !result.TryGetValue(match.Groups[1].Value,out adapter)) return;
-                    adapter.UsedBytes=(adapter.UsedBytes??0)+Convert.ToUInt64(row["DedicatedUsage"]);
-                    adapter.SharedBytes=(adapter.SharedBytes??0)+Convert.ToUInt64(row["SharedUsage"]);
-                });
-                // The busiest physical engine represents adapter utilization. Processes on
-                // the same engine contribute to that engine's utilization, not other engines.
-                var engines=new Dictionary<string,ulong>(StringComparer.OrdinalIgnoreCase);
-                Query("GPUEngine","Name,UtilizationPercentage",row =>
-                {
-                    Match match=Instance.Match((string)row["Name"]);
-                    if (!match.Success || !result.ContainsKey(match.Groups[1].Value)) return;
-                    ulong busy;
-                    engines.TryGetValue(match.Value,out busy);
-                    engines[match.Value]=Math.Min(100UL,busy+Convert.ToUInt64(row["UtilizationPercentage"]));
-                });
-                foreach (var engine in engines)
-                {
-                    var adapter=result[Instance.Match(engine.Key).Groups[1].Value];
-                    adapter.UtilizationPercent=Math.Max(adapter.UtilizationPercent??0,(uint)engine.Value);
-                }
+                GpuSamples.ReadWindowsCounters<ManagementBaseObject>(result,includeMemory,Query,
+                    (row,column)=>row[column]);
                 var readings=new GpuReading[result.Count];
                 result.Values.CopyTo(readings,0);
                 Array.Sort(readings,(a,b)=>Nullable.Compare(b.TotalBytes,a.TotalBytes));
@@ -283,7 +327,7 @@ namespace ReflexCore.Bridge
                 return address == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer(address, typeof(T)) as T;
             }
 
-            internal GpuReading Read()
+            internal GpuReading Read(bool includeMemory)
             {
                 var reading = new GpuReading();
                 if (device == IntPtr.Zero) return reading;
@@ -291,7 +335,7 @@ namespace ReflexCore.Bridge
                 if (utilization != null && utilization(device, out busy) == 0 && busy.Gpu <= 100)
                     reading.UtilizationPercent = busy.Gpu;
                 Memory ram;
-                if (memory != null && memory(device, out ram) == 0 && ram.Total > 0 && ram.Used <= ram.Total)
+                if (includeMemory && memory != null && memory(device, out ram) == 0 && ram.Total > 0 && ram.Used <= ram.Total)
                 {
                     reading.TotalBytes = ram.Total;
                     reading.UsedBytes = ram.Used;

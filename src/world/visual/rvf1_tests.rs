@@ -273,3 +273,37 @@ fn receipt_needs_a_later_owned_native_observation_in_the_same_session() {
     };
     assert!(gate.report(&world, sample, geometry, 12).is_err());
 }
+
+#[test]
+fn native_status_needs_matching_logical_fact_not_just_the_rendered_marker() {
+    use super::super::{tests::frame, Reason, SourceProfile, ValueFinding};
+    let mut world =
+        Stream::new_profile(source(), Freshness::default(), SourceProfile::Wpf).unwrap();
+    let mut gate = Gate::for_world(&world);
+    let mut sample = read(&wire(0, 1, 1, 8, 10));
+    sample.marker = Some(StatusMark::Ready);
+    assert_eq!(
+        gate.observe(&source(), true, sample, 11),
+        FrameState::Known(sample.size)
+    );
+    let after = gate.current.unwrap().accepted_at + Duration::from_micros(1);
+    let mut native = frame(&world, after, 1);
+    native.facts.output_value = Fact::known(ValueFinding::Different);
+    native.reads.ui.as_mut().unwrap().finding = native.facts.output_value;
+    world.accept(native, after).unwrap();
+    let logical = Readback::NativeStatus(StatusMark::Ready);
+    let rendered = Readback::RenderedMarker(StatusMark::Ready);
+    assert!(gate.report(&world, sample, logical, 12).is_err());
+    assert!(gate.report(&world, sample, rendered, 12).is_ok());
+    let at = after + Duration::from_micros(1);
+    let mut unknown = frame(&world, at, 2);
+    unknown.facts.output_value = Fact::Unknown {
+        reason: Reason::ProviderTimeout,
+    };
+    unknown.reads.ui.as_mut().unwrap().finding = unknown.facts.output_value;
+    world.accept(unknown, at).unwrap();
+    assert!(gate.report(&world, sample, logical, 12).is_err());
+    let at = at + Duration::from_micros(1);
+    world.accept(frame(&world, at, 3), at).unwrap();
+    assert!(gate.report(&world, sample, logical, 12).is_ok());
+}
