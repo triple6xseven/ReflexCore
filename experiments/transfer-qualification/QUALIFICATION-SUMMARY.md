@@ -27,3 +27,9 @@ Source and report integrity digests are recorded in each study. A digest identif
 | Corrected retained folder boundary | 2 data handles → 0 under full stderr; 33–50% fewer content reads | Portable Linux extracted loop, native Windows share-lock test pending |
 
 Final corrected UIA + corrected folder + World State owner proposals also passed a full Windows-GNU target typecheck together on exact current main. This is still not native UIA/share-lock execution.
+
+| Actual two-adapter qualification | Observed result | Boundary |
+|---|---|---|
+| SQLite → owned filesystem study | 41/41 Python tests, 15/15 trainer tests, 576 cases; 114 verified per test/arm, transfer/scratch/heuristic identical choices | Real storage mechanisms, same abstract fixture task, logical counts, no extra transfer advantage |
+| Mechanism parity diagnostic | 144/144 identical cross-adapter witnesses, 126 verified/18 unavailable | Same defined units on 24 further generated cases; not physical timing |
+| Independent schema/stage readback | Two red→green counterexamples; eight exact protocol/result files unchanged on final rerun | Controlled readback only, no concurrent authority proof |
