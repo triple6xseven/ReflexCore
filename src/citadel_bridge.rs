@@ -47,7 +47,7 @@ pub(crate) struct Action {
  pub reason:&'static str,
 }
 impl Action {
- fn deploy(ty:&str,x:i32,y:i32)->Self {Self{kind:"deploy",r#type:Some(ty.into()),name:None,id:None,x:Some(x),y:Some(y),lane:Some((if y<240 {"north"} else if y>400 {"south"} else {"center"}).to_string()),reason:"Rust goal planner: live threats, cost and verified experience"}}
+ fn deploy(ty:&str,x:i32,y:i32)->Self {Self{kind:"deploy",r#type:Some(ty.into()),name:None,id:None,x:Some(x),y:Some(y),lane:Some((if y<240 {"north"} else if y>400 {"south"} else {"center"}).to_string()),reason:"Observed geometry: bounded clearance, spacing and distance"}}
  fn skill(name:&str)->Self {Self{kind:"skill",r#type:None,name:Some(name.into()),id:None,x:None,y:None,lane:None,reason:"Rust reflex: observed battle conditions and cooldown"}}
  fn focus(b:&Building)->Self {Self{kind:"focus",r#type:None,name:None,id:Some(b.id.clone()),x:Some(b.x.round() as i32),y:Some(b.y.round() as i32),lane:None,reason:"Rust goal planner: prioritize live defense"}}
 }
@@ -80,28 +80,79 @@ fn valid_world(w:&World)->R<()> {
  Ok(())
 }
 fn cost(t:&str)->u32 {match t {"giant"=>55,"archer"=>25,"sapper"=>40,"raider"=>30,"medic"=>35,_=>u32::MAX}}
-fn living<'a>(w:&'a World,kind:&str)->impl Iterator<Item=&'a Building> {let k=kind.to_string();w.buildings.iter().filter(move |b|b.hp>0.&&b.r#type==k)}
-fn deploy(w:&World,index:u32,failures:&HashMap<String,u32>)->Option<Action> {
+// Match the existing browser policy's bounded, observation-only approach
+// scoring. The region is a proposal, not a waypoint path or a permission.
+#[derive(Clone)]
+struct Target {id:String,x:f64,y:f64,ally:bool}
+fn dist2(ax:f64,ay:f64,bx:f64,by:f64)->f64{
+ let dx=ax-bx;let dy=ay-by;dx*dx+dy*dy
+}
+fn segment_dist2(b:&Building,x:f64,y:f64,t:&Target)->f64{
+ let dx=t.x-x;let dy=t.y-y;let len=dx*dx+dy*dy;
+ let v=if len==0. {0.}else{(((b.x-x)*dx+(b.y-y)*dy)/len).clamp(0.,1.)};
+ dist2(b.x,b.y,x+v*dx,y+v*dy)
+}
+fn prefer<'a,T>(first:Vec<&'a T>,fallback:&[&'a T])->Vec<&'a T>{
+ if first.is_empty(){fallback.to_vec()}else{first}
+}
+fn tier<'a>(items:&[&'a Building],kind:&str)->Vec<&'a Building>{items.iter().copied().filter(|b|b.r#type==kind).collect()}
+fn targets_for(w:&World,ty:&str,live:&[&Building],allies:&[&Unit],threats:&[&Building])->Vec<Target>{
+ if threats.is_empty(){return vec![];}
+ if ty=="medic"{
+  return prefer(allies.iter().copied().filter(|u|u.hp<u.max).collect(),allies).into_iter()
+   .map(|u|Target{id:u.id.to_string(),x:u.x,y:u.y,ally:true}).collect();
+ }
+ let fallback=if w.mission=="disable-defenses" {threats}else{live};
+ let chosen=match ty{
+  "sapper"=>prefer(tier(live,"wall"),fallback),
+  "giant"=>prefer(tier(threats,"cannon"),threats),
+  _=>prefer(tier(threats,"tower"),threats),
+ };
+ chosen.into_iter().map(|b|Target{id:b.id.clone(),x:b.x,y:b.y,ally:false}).collect()
+}
+struct Approach {y:i32,cross:usize,crowd:usize,distance:f64,target:String}
+fn compare_approach(a:&Approach,b:&Approach)->std::cmp::Ordering{
+ a.cross.cmp(&b.cross).then(a.crowd.cmp(&b.crowd))
+  .then(a.distance.total_cmp(&b.distance)).then(a.target.cmp(&b.target)).then(a.y.cmp(&b.y))
+}
+fn rank_approach(w:&World,ty:&str,index:u32,live:&[&Building],allies:&[&Unit],threats:&[&Building])->Option<(i32,i32)>{
+ let x=(100+((index*71)%170) as i32).clamp(50,315);
+ let legacy=[170,320,470].map(|y|(y+((index*37)%91) as i32-45).clamp(50,590));
+ let mut best:Option<Approach>=None;
+ for target in targets_for(w,ty,live,allies,threats){
+  let mut ys=vec![80,160,240,320,400,480,560];
+  ys.extend(legacy);ys.extend(legacy.map(|y|640-y));
+  ys.extend([-60.,0.,60.].map(|d|((target.y+d).round() as i32).clamp(50,590)));
+  ys.sort_unstable();ys.dedup();
+  for y in ys{
+   let (u,v)=(f64::from(x),f64::from(y));
+   if live.iter().any(|b|dist2(u,v,b.x,b.y)<32.*32.)||allies.iter().any(|a|dist2(u,v,a.x,a.y)<24.*24.){continue;}
+   let candidate=Approach{y,
+    cross:live.iter().filter(|b|(target.ally||b.id!=target.id)&&segment_dist2(b,u,v,&target)<48.*48.).count(),
+    crowd:allies.iter().filter(|a|dist2(u,v,a.x,a.y)<60.*60.).count(),
+    distance:dist2(u,v,target.x,target.y),target:target.id.clone()};
+   if best.as_ref().is_none_or(|b|compare_approach(&candidate,b).is_lt()){best=Some(candidate);}
+  }
+ }
+ best.map(|a|(x,a.y))
+}
+fn deploy(w:&World,index:u32,failures:&HashMap<String,u32>)->Option<Action>{
  if !matches!(w.phase.as_str(),"deploy"|"battle") {return None;}
  let remaining=&w.plan.as_ref()?.remaining;
- let walls=living(w,"wall").count();
- let threats=w.buildings.iter().filter(|b|b.hp>0.&&matches!(b.r#type.as_str(),"cannon"|"tower"|"core")).count();
- let injured=w.units.iter().any(|u|u.hp/u.max<0.62);
- let signals=crate::agent::CitadelSignals{walls,threats,allies:w.units.len(),injured,
+ let live:Vec<_>=w.buildings.iter().filter(|b|b.hp>0.).collect();
+ let allies:Vec<_>=w.units.iter().filter(|u|u.hp>0.).collect();
+ let threats:Vec<_>=live.iter().copied().filter(|b|matches!(b.r#type.as_str(),"cannon"|"tower"|"core")&&
+  (w.mission!="disable-defenses"||b.r#type!="core")).collect();
+ if threats.is_empty(){return None;}
+ let walls=live.iter().filter(|b|b.r#type=="wall").count();
+ let injured=allies.iter().any(|u|u.hp/u.max<0.62);
+ let signals=crate::agent::CitadelSignals{walls,threats:threats.len(),allies:allies.len(),injured,
   no_giants:w.mission=="no-giants",disable_defenses:w.mission=="disable-defenses"};
- let ty=TYPES.iter().filter(|&&t|remaining.get(t).copied().unwrap_or(0)>0&&cost(t)<=w.remaining)
+ let ty=TYPES.iter().filter(|&&t|!(w.mission=="no-giants"&&t=="giant")&&!(t=="medic"&&allies.is_empty())&&
+   remaining.get(t).copied().unwrap_or(0)>0&&cost(t)<=w.remaining)
   .max_by_key(|&&t| (crate::agent::citadel_skill_score(t,&signals,failures.get(t).copied().unwrap_or(0)),
    -(TYPES.iter().position(|&x|x==t).unwrap_or(0) as i32)))?;
- if w.mission=="no-giants"&&*ty=="giant" {return None;}
- let target=if *ty=="sapper" {living(w,"wall").next()}
-  else if *ty=="giant" {living(w,"cannon").next()}
-  else if *ty=="medic" {None}
-  else {living(w,"tower").next()};
- let base=target.or_else(||w.buildings.iter().find(|b|b.hp>0.&&matches!(b.r#type.as_str(),"cannon"|"tower"|"core")))
-  .map(|b|b.y).unwrap_or(320.);
- let y0=if base<240. {170} else if base>400. {470} else {320};
- let x=(100+((index*71)%170) as i32).clamp(50,315);
- let y=(y0+((index*37)%91) as i32-45).clamp(50,590);
+ let (x,y)=rank_approach(w,ty,index,&live,&allies,&threats)?;
  Some(Action::deploy(ty,x,y))
 }
 fn combat(w:&World,last_focus:f64)->Option<Action> {
@@ -188,8 +239,12 @@ impl Bridge {
   match req.op.as_str(){
    "next"=>{
     if self.pending.is_some()||w.phase=="paused"||w.elapsed+0.2<self.last_elapsed||w.stats.deployed<self.last_deployed {return Err("STATE_REWIND_OR_PENDING".into());}
-    let action=if self.deployment_index<24 {deploy(&w,self.deployment_index,&self.failed)}else{None};
-    let action=action.or_else(||combat(&w,self.last_focus));
+    // A blocked or unsupported deployment is not a request for a combat
+    // action. The existing visible caller expects one outstanding purpose.
+    let pending_deployment=w.plan.as_ref().is_some_and(|p|p.remaining.values().any(|&n|n>0));
+    let action=if pending_deployment{
+     if self.deployment_index<24{deploy(&w,self.deployment_index,&self.failed)}else{None}
+    }else{combat(&w,self.last_focus)};
     self.seq=req.seq;self.last_elapsed=w.elapsed;self.last_deployed=w.stats.deployed;
     if let Some(a)=action {self.pending=Some(Pending{before:w,action:a.clone()});Ok(json!({"schema":SCHEMA,"ok":true,"action":a,"code":"ACTION_PROPOSED"}))}
     else {Ok(json!({"schema":SCHEMA,"ok":true,"action":null,"code":"NO_VALID_ACTION"}))}
@@ -248,6 +303,51 @@ mod tests {
  #[test]fn disallow_replay_and_fake_goal(){let w=world();let mut b=Bridge::default();b.step(request("start",1,clone_world(&w))).unwrap();
   assert!(b.step(request("start",2,clone_world(&w))).is_err());assert!(!goal(&w));
   let mut g=clone_world(&w);g.phase="done".into();assert!(!goal(&g));g.core_hp=0.;assert!(goal(&g));
+ }
+ fn building(id:&str,ty:&str,x:f64,y:f64,hp:f64)->Building{Building{id:id.into(),r#type:ty.into(),x,y,hp,max:hp.max(100.)}}
+ fn ally(id:u64,x:f64,y:f64,hp:f64)->Unit{Unit{id,r#type:"archer".into(),x,y,hp,max:100.}}
+ fn pick(w:&World)->Option<(String,i32,i32,String)>{
+  deploy(w,0,&HashMap::new()).map(|a|(a.r#type.unwrap(),a.x.unwrap(),a.y.unwrap(),a.lane.unwrap()))
+ }
+ fn only(w:&mut World,ty:&str){w.plan.as_mut().unwrap().remaining=HashMap::from([(ty.into(),1)]);}
+ #[test]fn geometry_is_order_independent_and_uses_current_targets(){
+  let mut w=world();only(&mut w,"giant");
+  w.buildings=vec![building("cannon-n","cannon",760.,163.,100.),building("cannon-s","cannon",765.,470.,100.),building("core","core",880.,356.,480.)];
+  let original=pick(&w);w.buildings.reverse();assert_eq!(original,pick(&w));
+  w.buildings.iter_mut().find(|b|b.id=="cannon-n").unwrap().hp=0.;
+  assert_eq!(pick(&w).unwrap().3,"south");
+  w.buildings.retain(|b|b.id!="cannon-n");w.buildings.iter_mut().for_each(|b|b.y=640.-b.y);
+  assert_eq!(pick(&w).unwrap().3,"north");
+  w.mission="no-giants".into();assert!(pick(&w).is_none());
+ }
+ #[test]fn remaining_defense_is_not_replaced_by_core(){
+  let mut w=world();only(&mut w,"archer");w.mission="disable-defenses".into();
+  w.buildings=vec![building("core","core",600.,320.,480.),building("cannon-n","cannon",760.,163.,0.),building("cannon-s","cannon",760.,470.,100.),building("tower","tower",892.,260.,0.)];
+  let proposed=pick(&w).unwrap();assert_eq!(proposed.3,"south");
+  w.buildings.reverse();assert_eq!(Some(proposed),pick(&w));
+  w.buildings.iter_mut().find(|b|b.id=="cannon-s").unwrap().hp=0.;assert!(pick(&w).is_none());
+ }
+ #[test]fn clearance_crowd_and_current_support(){
+  let mut w=world();only(&mut w,"giant");
+  w.buildings=vec![building("cannon","cannon",760.,320.,100.),building("wall","wall",400.,320.,100.),building("core","core",880.,356.,480.)];
+  let (_,x,y,_)=pick(&w).unwrap();
+  let dx=760.-f64::from(x);let dy=320.-f64::from(y);
+  assert!((dx*(320.-f64::from(y))-dy*(400.-f64::from(x))).abs()/dx.hypot(dy)>=48.);
+  w.buildings.retain(|b|b.id!="wall");w.units=vec![ally(1,100.,320.,100.)];
+  assert!((pick(&w).unwrap().2-320).abs()>=24);
+  w.units=(0..55).map(|i|ally(i+1,100.,50.+i as f64*10.,100.)).collect();assert!(pick(&w).is_none());
+  only(&mut w,"medic");w.units=vec![ally(1,280.,170.,40.),ally(2,280.,470.,40.)];
+  let choice=pick(&w);assert!(choice.is_some());w.units.reverse();assert_eq!(choice,pick(&w));
+  w.units.clear();assert!(pick(&w).is_none());
+ }
+ #[test]fn blocked_deployment_does_not_change_action_kind(){
+  let mut w=world();only(&mut w,"giant");
+  w.units=(0..55).map(|i|ally(i+1,100.,50.+i as f64*10.,100.)).collect();
+  let mut bridge=Bridge::default();bridge.step(request("start",1,clone_world(&w))).unwrap();
+  w.phase="battle".into();w.elapsed=2.;
+  assert!(deploy(&w,0,&HashMap::new()).is_none());assert!(combat(&w,-100.).is_some());
+  let result=bridge.step(request("next",2,w)).unwrap();
+  assert_eq!(result["code"],"NO_VALID_ACTION");assert!(result["action"].is_null());assert!(bridge.pending.is_none());
  }
  #[test]fn state_validation(){let mut w=world();w.remaining=200;assert!(valid_world(&w).is_err());w.remaining=260;w.units.push(Unit{id:1,r#type:"giant".into(),x:1100.,y:150.,hp:10.,max:100.});assert!(valid_world(&w).is_err());}
 }
