@@ -22,6 +22,21 @@ static class PracticeBridgeFixture
     static CancellationTokenSource probeLifetime;
     static Task probeListener;
     static bool dropProbeReply;
+    static string observationClient, observationTicket;
+    static int observationCount;
+
+    // Inert transport peer. The exact grant/codec pair is exercised separately
+    // using synthetic frame timestamps. No capture is started by this fixture.
+    static string Observe(string line)
+    {
+        if (observationTicket == null || line != "OW1 " + observationClient + " read " + observationTicket)
+            return "unavailable";
+        ++observationCount;
+        var reply = "fresh_displayed " + observationClient + " " + observationTicket + " " +
+            Guid.NewGuid().ToString("N") + " 2 17 960 540 8 end";
+        observationTicket = null;
+        return reply;
+    }
     static int dispatched;
     static int clicks;
     static object session;
@@ -118,6 +133,12 @@ static class PracticeBridgeFixture
 
     static string Control(string name)
     {
+        if (name.StartsWith("frame-arm ", StringComparison.Ordinal))
+        {
+            observationClient = Guid.ParseExact(name.Substring(10), "N").ToString("N");
+            return observationTicket = Guid.NewGuid().ToString("N");
+        }
+        if (name == "frame-count") return observationCount.ToString();
         if (name == "clicks") return clicks.ToString();
         if (name == "desktop") { Call(session, "Close"); session = NewControl(true); return "ok"; }
         if (name == "revoke") { Call(session, "Close"); return "ok"; }
@@ -196,6 +217,10 @@ static class PracticeBridgeFixture
             var active = (Task)shareListener.Invoke(null, new object[] { generation, new Func<bool>(() => true),
                 new Func<string, string>(line => (string)Call(session, "Receive", line)), lifetime.Token });
             if (active.IsFaulted) throw active.Exception;
+            var read = Resolve("StudioWindow").GetMethod("ServeObservation", BindingFlags.Static | BindingFlags.NonPublic);
+            var view = (Task)read.Invoke(null, new object[] { generation, new Func<bool>(() => true),
+                new Func<string, string>(Observe), lifetime.Token });
+            if (view.IsFaulted) throw view.Exception;
             ensureProbeListener = () =>
             {
                 var expected = probe;

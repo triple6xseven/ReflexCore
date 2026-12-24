@@ -13,6 +13,7 @@
     <Reference Include="WindowsFormsIntegration" />
     <Compile Include="../tools/ReflexCore-WidgetPreferences.cs" Link="WidgetPreferences.cs" />
     <Compile Include="../tools/ReflexCore-ResourceCounters.cs" Link="ResourceCounters.cs" />
+    <Compile Include="../tools/ReflexCore-OracleObservationProtocol.cs" Link="OracleObservationProtocol.cs" />
     <Compile Include="../tools/ReflexVision-WindowSession.cs" Link="VisionWindowSession.cs" />
     <Compile Include="../tools/ReflexCore-PracticeTarget.cs" Link="PracticeTarget.cs" />
     <Compile Include="../tools/ReflexVision-PersonSession.cs" Link="VisionPersonSession.cs" />

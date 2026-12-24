@@ -8,6 +8,7 @@ using System.Threading;
 using ReflexCore.Studio;
 using ReflexCore.Vision;
 using Grant = ReflexCore.Studio.OracleObservationGrant;
+using Wire = ReflexCore.Bridge.OracleObservationProtocol;
 
 // Compiles the exact production core and VisionFrameInfo/Source definitions.
 // This fixture has no Windows APIs, real windows, pixels, MCP or input.
@@ -47,8 +48,10 @@ static class OracleObservationGrantFixture
         internal object Read(Grant grant, Grant.Candidate candidate, Func<Grant.Candidate, bool> verify = null)
         {
             Check(grant.TryRead(Client, grant.Ticket, candidate, verify ?? (_ => true), out var packet), "read valid local fixture");
-            Check(packet != null, "valid packet exists");
-            return packet;
+            Check(packet != null && !grant.Available, "one grant produces one private reply");
+            Check(Wire.TryDecodeReply("OW1 " + packet, new Wire.Request(Client, grant.Ticket), 0, 0, 1000, out var result),
+                "producer and consumer agree on the wire and the public projection");
+            return result;
         }
         internal void Deny(Grant grant, Grant.Candidate candidate, Func<Grant.Candidate, bool> verify = null)
         {

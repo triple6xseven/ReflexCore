@@ -21,6 +21,7 @@ class OracleObservationGrantTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         sources = [root / "ui/OracleObservationGrant.cs",
                    root / "tools/ReflexVision-WindowSession.cs",
+                   root / "tools/ReflexCore-OracleObservationProtocol.cs",
                    root / "tests/OracleObservationGrantFixture.cs"]
         with tempfile.TemporaryDirectory(prefix="reflex-oracle-grant-") as temp:
             scratch = Path(temp)

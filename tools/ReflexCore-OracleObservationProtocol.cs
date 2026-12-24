@@ -11,6 +11,7 @@ namespace ReflexCore.Bridge
     internal static class OracleObservationProtocol
     {
         internal const string Version = "OW1";
+        internal const string PipePrefix = "ReflexCore.Studio.OracleMetadata.";
         internal const string Schema = "reflexcore.oracle.observation.v1";
         internal const int RequestChars = 74;
         internal const int RequestFrameBytes = RequestChars + 1; // exactly one LF
@@ -88,7 +89,7 @@ namespace ReflexCore.Bridge
             return true;
         }
 
-        // For a complete frame read by the eventual bounded listener. Reject
+        // For a complete frame read by the bounded listener. Reject
         // non-ASCII and extra bytes before allocating the small string.
         internal static bool TryParseRequestFrame(byte[] bytes, int count, out Request request)
         {
@@ -112,7 +113,7 @@ namespace ReflexCore.Bridge
             return true;
         }
 
-        // Payload only: the future OW1 Studio listener prepends "OW1 ". A
+        // The Studio listener prepends "OW1 ". A
         // generic unavailable response contains no data, IDs or error text.
         internal static bool TryFormatReplyPayload(Request request, Observation value, out string payload)
         {

@@ -20,10 +20,8 @@ public sealed partial class StudioWindow
 
         void AddSharedButtons(WrapPanel bar)
         {
-            share = studio.LivingButton("Share buttons…", ReviewButtons);
+            share = studio.LivingButton("Share buttons…", ShareCurrent);
             share.Margin = new Thickness(0, 0, 10, 0);
-            share.ToolTip = "Choose individual Windows buttons for one local Codex client. Observation stays separate.";
-            AutomationProperties.SetHelpText(share, (string)share.ToolTip);
             bar.Children.Add(share);
         }
 

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 # Disposable native stdio launches only. No installed Codex, Studio, worker or user data.
 $ErrorActionPreference='Stop'
-$root=Join-Path ([IO.Path]::GetTempPath()) ('Reflex-reconnect-'+[guid]::NewGuid().ToString('N'))
+$root=Join-Path ([IO.Path]::GetTempPath()) ('rc-'+[IO.Path]::GetRandomFileName())
 if(Test-Path -LiteralPath $root){throw 'Use a fresh scratch directory'}
 [void][IO.Directory]::CreateDirectory($root)
 $tag=[guid]::NewGuid().ToString('N')

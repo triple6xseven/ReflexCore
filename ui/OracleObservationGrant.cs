@@ -3,20 +3,19 @@ using System.ComponentModel;
 using System.IO;
 using System.Threading;
 using ReflexCore.Vision;
+using Wire = ReflexCore.Bridge.OracleObservationProtocol;
 
 namespace ReflexCore.Studio
 {
-    // Local, one-shot structural observation. This core is not an MCP route or
-    // a source verifier: the future Studio dispatcher adapter must supply the
-    // already displayed frame and its independent live-window/current-session
-    // verification at both issue and read. No capture, pixels, OCR or input.
+    // The Studio dispatcher supplies the displayed frame and verifies its
+    // source twice. No capture, pixels, OCR or input.
     internal sealed class OracleObservationGrant
     {
-        internal const int FreshMilliseconds = 650;
+        internal const int FreshMilliseconds = Wire.FreshnessLimitMs;
         internal const int GrantMilliseconds = 30000;
         private const long TicksPerMillisecond = 10000;
-        private const int WidthLimit = 960; // OracleView.WidthLimit, not full desktop
-        private const long MaxJsonInteger = 9007199254740991L;
+        private const int WidthLimit = Wire.MaxWidth;
+        private const long MaxJsonInteger = Wire.MaxJsonInteger;
 
         internal struct Candidate
         {
@@ -87,6 +86,8 @@ namespace ReflexCore.Studio
         // ownership and the eventual pipe response stay on the dispatcher.
         internal void Revoke() { Interlocked.Exchange(ref revoked, 1); }
 
+        internal bool Available => Volatile.Read(ref revoked) == 0 && Volatile.Read(ref consumed) == 0 && Alive(clock());
+
         private bool Alive(long now)
         {
             return now >= issued && now - issued < GrantMilliseconds * TicksPerMillisecond;
@@ -139,8 +140,9 @@ namespace ReflexCore.Studio
         // A foreign connection/ticket or wrong thread must neither claim nor
         // consume the grant. An exact authorized attempt is terminal even if
         // stale/unavailable. No replay or renewal, no cached private receipt.
-        // packet is null on any refusal and never contains the grant ticket.
-        internal bool TryRead(Guid caller, Guid ticket, Candidate current, Func<Candidate, bool> verifyCurrent, out object packet)
+        // Echo the request identifiers on the private pipe only. The MCP side
+        // checks them and returns the fixed public projection.
+        internal bool TryRead(Guid caller, Guid ticket, Candidate current, Func<Candidate, bool> verifyCurrent, out string packet)
         {
             packet = null;
             if (Thread.CurrentThread.ManagedThreadId != dispatcherThread || caller != connection ||
@@ -156,18 +158,10 @@ namespace ReflexCore.Studio
             if (now < before || !Alive(now) || !Fresh(current.Frame, now, out age) || Volatile.Read(ref revoked) != 0)
                 return false;
             var frame = current.Frame;
-            var result = new
-            {
-                schema = "reflexcore.oracle.observation.v1",
-                status = "fresh_displayed",
-                observation_id = observationId.ToString("N"),
-                generation = frame.Generation, sequence = frame.Sequence,
-                width = frame.Width, height = frame.Height,
-                age_ms = age, freshness_limit_ms = FreshMilliseconds,
-                execution_authority = false
-            };
-            if (Volatile.Read(ref revoked) != 0) return false;
-            packet = result;
+            var value = new Wire.Observation(observationId, frame.Generation, frame.Sequence, frame.Width, frame.Height, age);
+            if (!Wire.TryFormatReplyPayload(new Wire.Request(caller, ticket), value, out var payload) ||
+                Volatile.Read(ref revoked) != 0) return false;
+            packet = payload;
             return true;
         }
     }

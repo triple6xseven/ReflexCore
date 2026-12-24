@@ -91,6 +91,7 @@ public sealed partial class StudioWindow
         AutomationProperties.SetHelpText(usage, detail.Text);
         footer.Children.Add(usage);
         footer.Children.Add(detail);
+        oracle?.CloseFrameSharing();
         var probe = new StudioProbePanel(this, window);
         mcpProbe = probe;
         footer.Children.Add(probe.View);

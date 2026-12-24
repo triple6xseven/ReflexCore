@@ -1,6 +1,6 @@
 ---
 name: reflex-desktop
-description: Use ReflexCore first for explicit, authorized desktop automation through the connected ReflexCore MCP, including operating a button shared by the local operator in Project Oracle. Prefer existing typed ReflexCore workflows; never silently switch to another computer controller. Not for gameplay or bypassing restrictions.
+description: Use for a user-requested Windows action through ReflexCore or a one-time check of the selected Oracle preview. Choose an authorized shared desktop button or inspect frame freshness without screenshots.
 ---
 
 # ReflexCore-first desktop routing
@@ -27,4 +27,10 @@ Confirm the requested application and single button are unambiguous and that the
 3. For an explicit cancellation of an established running action, use `press_shared_button` with the original ticket and `button=stop` once, or tell the operator to use Studio Stop. Read only the original receipt if necessary; a Stop request is not proof of terminal cancellation and cannot undo a delivered effect.
 4. Check returned ticket and button against the original. `invoked` with `detail=button_changed` or `effect_unknown` confirms only delivery at the UIA boundary, not the requested application effect. Require independent readback of that specific effect from an already authorized, appropriate verifier (e.g. the owned fixture's output) before reporting verified success. If unavailable, report the invocation and unverified outcome separately. `stopped`, `blocked`, `unconfirmed`, expired/stale/busy/conflict/forbidden/invalid/unavailable, mismatched/missing identity or an active request after the bounded read do not prove success or permit another press. Do not consume `next` within this single-action request. Close out with the observed status; no polling loops, screenshots or speculative follow-on actions.
 
-Project Oracle observation and shared-button grants are currently separate modes. This skill does not add a new observation feed or change the Windows runtime. See the source repository's `docs/REFLEX-DESKTOP.md` for qualification and the independent synthetic test procedure.
+## Check a preview only when requested
+
+1. On a matching developer connection, read `get_connection_evidence` and give the operator that connection's `connection_instance` privately. They can choose **Project Oracle → Start observation → Share frame info…**, paste the ID and choose **Allow once**. Do not start a capture or grant access for them.
+2. With the operator's 30-second ticket call `get_window_observation` once, with only `ticket`. Do not claim shared controls. A different connection needs a new grant. No retry after uncertainty.
+3. Report `fresh_displayed`, age bound, size and sequence, or say the read was unavailable. The packet contains no pixels or text. It cannot validate an action. Never forward a ticket, include it in logs or use it for input.
+
+See `docs/REFLEX-DESKTOP.md` in the source repository for qualification.

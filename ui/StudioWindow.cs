@@ -106,6 +106,7 @@ public sealed partial class StudioWindow : Window
         MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{
             EndControl();
+            oracle?.CloseFrameSharing();
             mcpProbe?.Revoke();
             gameX?.Stop();
             if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
@@ -173,7 +174,7 @@ public sealed partial class StudioWindow : Window
             mcpToggle.Put(System.IO.File.Exists(mcpEnabledPath));
             mcpProbe?.Refresh();
             ChangeActivitySharing();
-            if (!McpOn()) EndControl();
+            if (!McpOn()) { EndControl(); oracle?.CloseFrameSharing(); }
             gameX?.UpdateBridge();
             UpdateMcpLabel();
         };
