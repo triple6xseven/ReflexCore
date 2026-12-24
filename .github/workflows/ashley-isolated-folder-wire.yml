@@ -1,0 +1,62 @@
+name: Ashley isolated folder wire before and after
+on:
+  push:
+    branches:
+      - ashley/qualify-json-wire-20261224-1440
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 3
+      - name: Confirm exact source and fixture
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          git status --short
+          $base='4c4759a50bac17a66f6dd79e4cfe92a64055e792'
+          if ((git rev-parse HEAD~2) -ne $base) { throw 'Unexpected baseline ancestry' }
+          if ((git hash-object ui/LivingFolderInspection.cs) -ne '62e570345f699aa383bc6ee9c87315348243ddc4') { throw 'Unexpected candidate source' }
+          if ((git hash-object tasks/Test-AshleyFolderInspection.ps1) -ne '9d14215f968c6d5cca4fcba42f4b3e3e8f694427') { throw 'Unexpected frozen fixture' }
+      - name: Reproduce on exact baseline Studio source
+        shell: pwsh
+        run: |
+          $base='4c4759a50bac17a66f6dd79e4cfe92a64055e792'
+          git checkout $base -- ui/LivingFolderInspection.cs
+          if ($LASTEXITCODE -ne 0 -or (git hash-object ui/LivingFolderInspection.cs) -ne '89c18f9377cb676e4a8f99d815e8ae424c54e8a0') { throw 'Wrong baseline source' }
+          dotnet build ui/ReflexCore.Studio.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
+          $PSNativeCommandUseErrorActionPreference=$false
+          $lines=@(& powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyFolderInspection.ps1 -Assembly ui/bin/Release/net48/ReflexCore.Studio.dll 2>&1)
+          $exit=$LASTEXITCODE
+          $text=@($lines | ForEach-Object { "$_" })
+          $text | Write-Host
+          $failures=@($text | Where-Object { $_ -match ': FAIL$' })
+          $allowed=@(
+            'conflicting duplicate preview status: FAIL','identical duplicate preview status: FAIL',
+            'escaped duplicate preview status: FAIL','duplicated registered version: FAIL','duplicated Shelf verifier: FAIL',
+            'unquoted preview key: FAIL','conflicting duplicate receipt status: FAIL','identical duplicate receipt status: FAIL',
+            'escaped duplicate receipt status: FAIL','case alias of typed receipt member: FAIL','nested duplicate groups: FAIL',
+            'unquoted nested receipt key: FAIL','duplicate key within a model request: FAIL'
+          )
+          $summary=@($text | Where-Object { $_ -match '^Passed \d+/84; mismatches=\d+$' })
+          if ($exit -eq 0 -or $summary.Count -ne 1 -or $failures.Count -eq 0 -or
+              $summary[0] -notmatch ('mismatches='+$failures.Count+'$') -or
+              @($failures | Where-Object { $_ -notin $allowed }).Count -ne 0 -or
+              'conflicting duplicate preview status: FAIL' -notin $failures -or
+              'conflicting duplicate receipt status: FAIL' -notin $failures) { throw 'Baseline did not reproduce only the predicted malformed-wire failures' }
+      - name: Rebuild exact corrected Studio and rerun frozen fixture
+        shell: pwsh
+        run: |
+          git checkout HEAD -- ui/LivingFolderInspection.cs
+          if ($LASTEXITCODE -ne 0 -or (git hash-object ui/LivingFolderInspection.cs) -ne '62e570345f699aa383bc6ee9c87315348243ddc4') { throw 'Wrong candidate source' }
+          if ((git hash-object tasks/Test-AshleyFolderInspection.ps1) -ne '9d14215f968c6d5cca4fcba42f4b3e3e8f694427') { throw 'Fixture changed' }
+          dotnet build ui/ReflexCore.Studio.csproj -c Release --nologo -t:Rebuild
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed' }
+          & powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyFolderInspection.ps1 -Assembly ui/bin/Release/net48/ReflexCore.Studio.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate fixture failed' }
+          if (git diff --name-only HEAD) { throw 'Candidate source was modified during qualification' }
