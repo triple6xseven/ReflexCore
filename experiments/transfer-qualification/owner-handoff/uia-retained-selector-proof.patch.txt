@@ -1,0 +1,267 @@
+--- a/src/uia_actions.rs
++++ b/src/uia_actions.rs
+@@ -352,24 +352,77 @@
+     path: String,
+ }
+ 
+-fn matches(element: &IUIAutomationElement, path: &str, req: &Value) -> bool {
+-    let by_path = req["path"].as_str()
+-        .is_none_or(|wanted| wanted == path);
+-    if !by_path { return false; }
+-    let by_id = req["automation_id"].as_str().is_none_or(|wanted| {
+-        unsafe { element.CurrentAutomationId() }
+-            .is_ok_and(|actual| actual.to_string() == wanted)
+-    });
+-    if !by_id { return false; }
+-    let by_name = req["name"].as_str().is_none_or(|wanted| {
+-        unsafe { element.CurrentName() }
+-            .is_ok_and(|actual| actual.to_string().to_lowercase() == wanted.to_lowercase())
+-    });
+-    if !by_name { return false; }
+-    req["kind"].as_str().is_none_or(|wanted| {
+-        unsafe { element.CurrentLocalizedControlType() }
+-            .is_ok_and(|actual| actual.to_string().to_lowercase() == wanted.to_lowercase())
+-    })
++// A failed property read is not proof of exclusion. Another selected
++// property may still conclusively exclude this candidate.
++fn match_properties<E>(
++    path: &str, req: &Value,
++    id: impl FnOnce() -> std::result::Result<String, E>,
++    name: impl FnOnce() -> std::result::Result<String, E>,
++    kind: impl FnOnce() -> std::result::Result<String, E>,
++) -> Option<bool> {
++    if req["path"].as_str().is_some_and(|wanted| wanted != path) {
++        return Some(false);
++    }
++    let mut unknown = false;
++    if let Some(wanted) = req["automation_id"].as_str() {
++        match id() {
++            Ok(actual) if actual != wanted => return Some(false),
++            Ok(_) => (),
++            Err(_) => unknown = true,
++        }
++    }
++    if let Some(wanted) = req["name"].as_str() {
++        match name() {
++            Ok(actual) if actual.to_lowercase() != wanted.to_lowercase() => return Some(false),
++            Ok(_) => (),
++            Err(_) => unknown = true,
++        }
++    }
++    if let Some(wanted) = req["kind"].as_str() {
++        match kind() {
++            Ok(actual) if actual.to_lowercase() != wanted.to_lowercase() => return Some(false),
++            Ok(_) => (),
++            Err(_) => unknown = true,
++        }
++    }
++    (!unknown).then_some(true)
++}
++
++fn matches(element: &IUIAutomationElement, path: &str, req: &Value) -> Option<bool> {
++    match_properties(
++        path, req,
++        || unsafe { element.CurrentAutomationId() }.map(|actual| actual.to_string()),
++        || unsafe { element.CurrentName() }.map(|actual| actual.to_string()),
++        || unsafe { element.CurrentLocalizedControlType() }.map(|actual| actual.to_string()),
++    )
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum TargetState {
++    Current,
++    Cancelled,
++    Incomplete,
++}
++
++fn recheck_target(
++    cancelled: impl Fn() -> bool,
++    expired: impl Fn() -> bool,
++    probe: impl FnOnce() -> Option<bool>,
++) -> TargetState {
++    if cancelled() {
++        return TargetState::Cancelled;
++    }
++    if expired() {
++        return TargetState::Incomplete;
++    }
++    let current = probe() == Some(true);
++    if cancelled() {
++        TargetState::Cancelled
++    } else if expired() || !current {
++        TargetState::Incomplete
++    } else {
++        TargetState::Current
++    }
+ }
+ 
+ fn label(element: &IUIAutomationElement, path: &str) -> Value {
+@@ -548,7 +601,7 @@
+     let mut scanned: usize = 0;
+     let mut found: usize = 0;
+     let mut samples: Vec<Value> = Vec::new();
+-    let mut target: Option<IUIAutomationElement> = None;
++    let mut target: Option<Frame> = None;
+     while let Some(frame) = stack.pop() {
+         if interrupted || started.elapsed() >= Duration::from_millis(timeout_ms) {
+             interrupted = true; break;
+@@ -557,10 +610,19 @@
+             interrupted = true; break;
+         }
+         scanned += 1;
+-        if matches(&frame.element, &frame.path, &req) {
+-            found += 1;
+-            if samples.len() < 20 { samples.push(label(&frame.element, &frame.path)); }
+-            if found == 1 { target = Some(frame.element.clone()); }
++        match matches(&frame.element, &frame.path, &req) {
++            Some(true) => {
++                found += 1;
++                if samples.len() < 20 { samples.push(label(&frame.element, &frame.path)); }
++                if found == 1 {
++                    target = Some(Frame { element: frame.element.clone(), path: frame.path.clone() });
++                }
++            }
++            Some(false) => (),
++            None => {
++                interrupted = true;
++                break;
++            }
+         }
+         if found > 1 { break; } // never act on ambiguous selection
+         if path_only { break; } // O(depth), not O(total UIA nodes)
+@@ -596,6 +658,33 @@
+     }
+ 
+     let discovered = clock_us();
++    let expired = || started.elapsed() >= Duration::from_millis(timeout_ms)
++        || req["deadline_us"].as_u64().is_some_and(|deadline| clock_us() >= deadline);
++    let mut cancelled = crate::task_integrity::cancelled();
++    // A confirmed duplicate already refuses execution. Preserve that
++    // ambiguity instead of relabeling it as a retryable timeout.
++    if found <= 1 {
++        interrupted |= expired();
++    }
++    let mut selected_capabilities = None;
++    if !cancelled && !interrupted && found == 1 {
++        if let Some(frame) = target.as_ref() {
++            selected_capabilities = Some(capabilities(&frame.element));
++            // The retained element must still satisfy the selected properties
++            // after discovery. A diagnostic label is not an identity witness.
++            match recheck_target(
++                crate::task_integrity::cancelled,
++                expired,
++                || matches(&frame.element, &frame.path, req),
++            ) {
++                TargetState::Current => (),
++                TargetState::Cancelled => cancelled = true,
++                TargetState::Incomplete => interrupted = true,
++            }
++        } else {
++            interrupted = true;
++        }
++    }
+     let mut readback = None;
+     let mut result = json!({
+         "schema": "reflexcore.uia.action.v1",
+@@ -606,16 +695,19 @@
+         "matches": samples,
+         "status": "not_executed",
+         "verification": "not_applicable",
+-        "scan_complete": !interrupted && found <= 1,
++        "scan_complete": !cancelled && !interrupted && found <= 1,
+     });
+-    if interrupted {
++    if cancelled {
++        result["status"] = json!("cancelled");
++    } else if interrupted {
+         result["status"] = json!("scan_incomplete");
+     } else if found == 0 {
+         result["status"] = json!("not_found");
+     } else if found > 1 {
+         result["status"] = json!("ambiguous");
+-    } else if let Some(ref element) = target {
+-        result["capabilities"] = capabilities(element);
++    } else if let Some(ref frame) = target {
++        let element = &frame.element;
++        result["capabilities"] = selected_capabilities.ok_or("Missing verified target capabilities")?;
+         if req["action"].as_str() == Some("inspect") {
+             result["status"] = json!("inspected");
+         } else if matches!(req["action"].as_str(), Some("assert-value" | "assert-name")) {
+@@ -681,6 +773,77 @@
+     fn argv(v: &[&str]) -> Vec<String> { v.iter().map(|s| s.to_string()).collect() }
+ 
+     #[test]
++    fn selector_property_errors_neither_match_nor_exclude_a_candidate() {
++        let request = json!({"automation_id":"ID", "name":"Output", "kind":"Edit"});
++        let id = || Ok::<String, ()>("ID".into());
++        let name = || Ok::<String, ()>("output".into());
++        let kind = || Ok::<String, ()>("edit".into());
++        let unavailable = || Err::<String, ()>(());
++        assert_eq!(match_properties("0", &request, id, name, kind), Some(true));
++        assert_eq!(match_properties("0", &request, unavailable, name, kind), None);
++        assert_eq!(match_properties("0", &request, id, unavailable, kind), None);
++        assert_eq!(match_properties("0", &request, id, name, unavailable), None);
++    }
++
++    #[test]
++    fn selector_known_exclusions_and_missing_constraints_need_no_more_reads() {
++        let request = json!({"automation_id":"ID", "name":"Output", "kind":"Edit"});
++        let unavailable = || Err::<String, ()>(());
++        let wrong = || Ok::<String, ()>("Other".into());
++        let unread = || -> std::result::Result<String, ()> {
++            panic!("a known exclusion must stop property reads")
++        };
++        assert_eq!(match_properties("0", &request, wrong, unread, unread), Some(false));
++        // A later known mismatch can definitively exclude a candidate
++        // despite an earlier getter failure.
++        assert_eq!(match_properties("0", &request, unavailable, wrong, unread), Some(false));
++        assert_eq!(
++            match_properties("0/2", &json!({"path":"0/1", "name":"Output"}), unread, unread, unread),
++            Some(false)
++        );
++        assert_eq!(match_properties("0", &json!({}), unread, unread, unread), Some(true));
++    }
++
++    #[test]
++    fn retained_target_respects_cancellation_and_deadline_before_readback() {
++        use std::cell::Cell;
++        let cancelled = Cell::new(true);
++        let expired = Cell::new(false);
++        let unread = || -> Option<bool> { panic!("closed selection must not query the provider") };
++        assert_eq!(
++            recheck_target(|| cancelled.get(), || expired.get(), unread),
++            TargetState::Cancelled
++        );
++        cancelled.set(false);
++        expired.set(true);
++        assert_eq!(
++            recheck_target(|| cancelled.get(), || expired.get(), unread),
++            TargetState::Incomplete
++        );
++        expired.set(false);
++        assert_eq!(
++            recheck_target(|| cancelled.get(), || expired.get(), || {
++                cancelled.set(true);
++                Some(true)
++            }),
++            TargetState::Cancelled
++        );
++        cancelled.set(false);
++        assert_eq!(
++            recheck_target(|| cancelled.get(), || expired.get(), || {
++                expired.set(true);
++                Some(true)
++            }),
++            TargetState::Incomplete
++        );
++        expired.set(false);
++        for finding in [None, Some(false)] {
++            assert_eq!(recheck_target(|| false, || false, || finding), TargetState::Incomplete);
++        }
++        assert_eq!(recheck_target(|| false, || false, || Some(true)), TargetState::Current);
++    }
++
++    #[test]
+     fn assert_value_is_read_only_and_accepted() {
+         let req = parse(&argv(&["Fixture", "--name=Input", "--action=assert-value", "--value=x"])).unwrap();
+         assert!(!req.execute);

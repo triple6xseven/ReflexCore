@@ -18,3 +18,12 @@ Raw execution journals and machine paths are intentionally excluded. The frozen 
 | #326 geometry | 83/83 native Linux reader tests; 54/54 red-fragment counterexamples fixed, 168 disk checks | Draft, native Windows qualification pending |
 
 Source and report integrity digests are recorded in each study. A digest identifies bytes; it does not establish an independent external timestamp or authorization. These are engineering safety and research results, not a transfer-generalization claim.
+| Further qualification | Observed result | Boundary |
+|---|---|---|
+| Replay retention | 31/31, 1,632 fresh synthetic cases; replay vs target-only +.019081, vs frozen target −.019957 | Equal target exposure, extra replay compute, no admission |
+| Equal-compute replay control | 34/34, 1,632 further cases; replay vs equal-compute target-repeat target −.018340, source +.013741 | New seeds of the same generator, no admission |
+| Multi-step file replan | 15/15; original static 1/9, static+refresh 2/9, replan 4/9 | Outcome-verified owned file fixture, deterministic rule reuse rather than model transfer |
+| Retained selector combined | 27/27; 2 false satisfied → zero, 15 initial-fault chains stay Unknown | Native Windows qualification pending |
+| Corrected retained folder boundary | 2 data handles → 0 under full stderr; 33–50% fewer content reads | Portable Linux extracted loop, native Windows share-lock test pending |
+
+Final corrected UIA + corrected folder + World State owner proposals also passed a full Windows-GNU target typecheck together on exact current main. This is still not native UIA/share-lock execution.

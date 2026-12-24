@@ -1,0 +1,60 @@
+{
+  "base": "ef5d9a381ac25f8aaf45323cbe19de434c6c0af0",
+  "proposal_only": true,
+  "changes": [
+    "src/uia_actions.rs"
+  ],
+  "supersedes": "uia-selector-proof.patch",
+  "sha256": "ffa787a7b8a1ceb37852034294032b35b78a8de2ac82ca738ac838bb8cd03a23",
+  "authority": "Existing selected-target matcher, nonconclusive scan_incomplete/cancelled, original worker ownership/permission gates",
+  "proof": {
+    "previous_selector_initial_faults": {
+      "synthetic_cases": 15,
+      "false_truth_or_route": 0
+    },
+    "healthy_and_ambiguity": {
+      "synthetic_cases": 12,
+      "unchanged": 12
+    },
+    "retained_target_drift": {
+      "previous_false_satisfied": 2,
+      "candidate_false_satisfied": 0
+    },
+    "cancel_deadline_after_selection": {
+      "fault_cases": 4,
+      "assertions": 0
+    },
+    "inert_mutation_traps": {
+      "cases": 2,
+      "actions": 0
+    },
+    "duplicate_after_deadline": {
+      "cases": 1,
+      "identity_refusal_preserved": true
+    },
+    "rendered_marker": {
+      "controls": 3,
+      "passed": 3,
+      "wrong_paint_refused": 3
+    },
+    "portable": {
+      "passed": 27,
+      "failed": 0
+    },
+    "windows_cross_compile": {
+      "command": "cargo check --offline --locked --tests --target x86_64-pc-windows-gnu",
+      "result": "pass",
+      "raw_ambiguity_patch_also_applied": true,
+      "fresh_elapsed_s": 34.49,
+      "final_incremental_elapsed_s": 2.98,
+      "warning": "existing unused matches_site"
+    }
+  },
+  "limitations": [
+    "Synthetic provider with exact selected source functions, no live Windows input or native UIA fault injection",
+    "Does not establish atomic selector uniqueness, tree path re-resolution or immunity to changes after final check",
+    "One extra getter per requested metadata property on final unique target; no added query per unrelated scanned node in healthy path; no new model/provider/mutation authority",
+    "No changes to RenderedMarker or observation/verifier contract outside existing incomplete classification"
+  ],
+  "owner_next": "Apply exactly this combined UIA diff (not previous UIA diff twice); coordinate raw ambiguity patch independently. Run native Windows UIA worker integration and independently verified read/write/stop/qualification tests; then normal review."
+}

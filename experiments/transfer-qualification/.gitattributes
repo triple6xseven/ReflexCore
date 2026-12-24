@@ -4,3 +4,6 @@
 03-feature-v2/src/transfer_lab/study_fixture.rs whitespace=-blank-at-eof
 06-retention-study/src/transfer_lab/retention_fixture.rs whitespace=-blank-at-eof
 06-retention-study/src/transfer_lab/study_fixture.rs whitespace=-blank-at-eof
+09-replay-equal-compute/src/transfer_lab/study_fixture.rs whitespace=-blank-at-eof
+09-replay-equal-compute/src/transfer_lab/retention_fixture.rs whitespace=-blank-at-eof
+09-replay-equal-compute/src/transfer_lab/control_fixture.rs whitespace=-blank-at-eof
