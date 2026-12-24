@@ -16,7 +16,7 @@ const EPOCHS: usize = 24;
 const MODEL_SEED: u64 = 20_261_224;
 const DOMAIN_ORDER: [Domain; 3] = [Domain::ResourceBoard, Domain::QueueLab, Domain::AgentWorkflow];
 
-fn utility(metrics: [f32; 4]) -> f64 {
+pub(super) fn utility(metrics: [f32; 4]) -> f64 {
     let [progress, time, resource, stopped] = metrics.map(f64::from);
     progress - (time + resource) / 4.0 - stopped
 }
@@ -27,7 +27,7 @@ fn heuristic(c: &Candidate) -> f64 {
 fn hash(bytes: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(bytes.as_ref()))
 }
-fn weight_hash(model: &Model) -> String {
+pub(super) fn weight_hash(model: &Model) -> String {
     hash(model.weight_bytes())
 }
 
@@ -74,13 +74,13 @@ fn choose(
     best.map(|(id, _)| id).ok_or_else(|| "No legal choice".into())
 }
 
-fn observation_bytes(observation: &Observation) -> Result<Vec<u8>, String> {
+pub(super) fn observation_bytes(observation: &Observation) -> Result<Vec<u8>, String> {
     observation.validate()?;
     // This encoding binds candidate order, exact pre-action features, IDs,
     // legality and panel. It is not a portable runtime admission certificate.
     serde_json::to_vec(observation).map_err(|error| error.to_string())
 }
-fn feature_key(observation: &Observation) -> Vec<[u32; INPUTS]> {
+pub(super) fn feature_key(observation: &Observation) -> Vec<[u32; INPUTS]> {
     // IDs, candidate order and negative zero cannot hide a duplicated panel.
     let mut key: Vec<_> = observation.candidates.iter().map(|candidate| {
         candidate.features.map(|v| if v == 0.0 { 0 } else { v.to_bits() })
@@ -192,7 +192,7 @@ fn batch_report(panel: &FrozenPanel, batch: &TrainingBatch) -> Value {
         "unknown": batch.unknown, "interrupted": batch.interrupted
     })
 }
-fn fit(base: &Model, samples: &[Sample]) -> Result<(Model, Value), String> {
+pub(super) fn fit(base: &Model, samples: &[Sample]) -> Result<(Model, Value), String> {
     let mut candidate = base.clone();
     let before = weight_hash(base);
     candidate.fit(samples, EPOCHS)?;
@@ -212,13 +212,13 @@ fn evaluate(panel: &FrozenPanel, policy: &Policy) -> Result<Vec<Episode>, String
         execute_checked(case, policy.select(case.observation())?)
     }).collect()
 }
-fn witness_class(witness: Witness) -> u8 {
+pub(super) fn witness_class(witness: Witness) -> u8 {
     match witness { Witness::Verified(_) => 0, Witness::Unknown => 1, Witness::Interrupted => 2 }
 }
-fn witnessed(witness: Witness) -> Option<Outcome> {
+pub(super) fn witnessed(witness: Witness) -> Option<Outcome> {
     match witness { Witness::Verified(outcome) => Some(outcome), _ => None }
 }
-fn pairs(incumbent: &[Episode], candidate: &[Episode]) -> Result<Vec<(Option<Outcome>, Option<Outcome>)>, String> {
+pub(super) fn pairs(incumbent: &[Episode], candidate: &[Episode]) -> Result<Vec<(Option<Outcome>, Option<Outcome>)>, String> {
     if incumbent.len() != candidate.len() { return Err("Different evaluation sizes".into()); }
     incumbent.iter().zip(candidate).map(|(before, after)| {
         if observation_bytes(&before.observation)? != observation_bytes(&after.observation)? {
@@ -264,7 +264,7 @@ fn summary(panel: &FrozenPanel, episodes: &[Episode]) -> Result<Value, String> {
         "verified_stopped": stopped
     }))
 }
-fn descriptive_delta(a: &[Episode], b: &[Episode]) -> Result<Value, String> {
+pub(super) fn descriptive_delta(a: &[Episode], b: &[Episode]) -> Result<Value, String> {
     let paired = pairs(a, b)?;
     let mut verified = 0usize; let mut unavailable = 0usize;
     let mut wins = 0usize; let mut losses = 0usize; let mut ties = 0usize;

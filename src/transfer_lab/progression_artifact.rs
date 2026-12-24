@@ -7,7 +7,16 @@ use sha2::{Digest, Sha256};
 const FORMAT: &str = "reflexcore.synthetic-score-transfer.v1";
 const FEATURES: &str = "remaining/recent_progress/stall/freshness/effort/resource/readiness/uncertainty:unit-f32-v1";
 const OUTCOMES: &str = "verified-progress/time/resource/stopped:unit-f32-v1";
-const ORIGIN: &str = "owned-synthetic-resource-board";
+#[derive(Clone, Copy)]
+pub(super) enum Origin { ResourceBoard, ResourceWorkshop }
+impl Origin {
+    fn name(self) -> &'static str {
+        match self {
+            Self::ResourceBoard => "owned-synthetic-resource-board",
+            Self::ResourceWorkshop => "owned-synthetic-resource-workshop",
+        }
+    }
+}
 const MAX_BYTES: usize = 8192;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -49,12 +58,15 @@ fn digest(envelope: &Envelope) -> String {
 }
 
 pub(super) fn export(model: &Model, receipt_hash: &str) -> Result<Vec<u8>, String> {
+    export_for(model, receipt_hash, Origin::ResourceBoard)
+}
+pub(super) fn export_for(model: &Model, receipt_hash: &str, origin: Origin) -> Result<Vec<u8>, String> {
     if !canonical_digest(receipt_hash) { return Err("Malformed source receipt digest".into()); }
     let weights = model.weight_bytes();
     Model::from_weight_bytes(&weights)?;
     let mut envelope = Envelope {
         schema: FORMAT.into(), feature_contract: FEATURES.into(), outcome_contract: OUTCOMES.into(),
-        origin: ORIGIN.into(), training_receipts_sha256: receipt_hash.into(),
+        origin: origin.name().into(), training_receipts_sha256: receipt_hash.into(),
         weights_sha256: sha(&weights), weights_le: weights, envelope_sha256: String::new(),
     };
     envelope.envelope_sha256 = digest(&envelope);
@@ -64,12 +76,15 @@ pub(super) fn export(model: &Model, receipt_hash: &str) -> Result<Vec<u8>, Strin
 }
 
 pub(super) fn import(bytes: &[u8], expected_receipt: &str) -> Result<(Model, Identity), String> {
+    import_for(bytes, expected_receipt, Origin::ResourceBoard)
+}
+pub(super) fn import_for(bytes: &[u8], expected_receipt: &str, origin: Origin) -> Result<(Model, Identity), String> {
     if bytes.len() > MAX_BYTES || !canonical_digest(expected_receipt) {
         return Err("Invalid synthetic artifact size or expected receipt".into());
     }
     let envelope: Envelope = serde_json::from_slice(bytes).map_err(|_| "Invalid numeric envelope")?;
     if envelope.schema != FORMAT || envelope.feature_contract != FEATURES ||
-        envelope.outcome_contract != OUTCOMES || envelope.origin != ORIGIN ||
+        envelope.outcome_contract != OUTCOMES || envelope.origin != origin.name() ||
         envelope.training_receipts_sha256 != expected_receipt ||
         envelope.weights_le.len() != PARAMETER_COUNT * 4 ||
         envelope.weights_sha256 != sha(&envelope.weights_le) || envelope.envelope_sha256 != digest(&envelope) {
@@ -96,6 +111,10 @@ mod tests {
         for v in [0.0, 0.3, 1.0] { assert_eq!(model.predict([v; 8]), imported.predict([v; 8])); }
         assert_eq!(identity.weights_sha256, sha(&model.weight_bytes()));
         assert!(import(&bytes, &"b".repeat(64)).is_err());
+        assert!(import_for(&bytes, &receipt, Origin::ResourceWorkshop).is_err());
+        let workshop = export_for(&model, &receipt, Origin::ResourceWorkshop).unwrap();
+        assert!(import(&workshop, &receipt).is_err());
+        assert_eq!(import_for(&workshop, &receipt, Origin::ResourceWorkshop).unwrap().0.weight_bytes(), model.weight_bytes());
     }
     #[test]
     fn unknown_fields_tampering_and_bad_numeric_values_are_refused() {

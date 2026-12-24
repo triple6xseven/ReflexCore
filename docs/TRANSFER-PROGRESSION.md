@@ -254,3 +254,9 @@ Do not share or replay clicks, coordinates, screenshots, permissions, raw
 private logs, account data or application control; a transferred model cannot
 grant itself an action. This P1 does not perform that real-adapter
 work, train an external agent/model, persist weights or activate a policy.
+
+## P2 follow-up
+
+See [selective adaptation](TRANSFER-SELECTIVE.md) for a separate experiment
+that calibrates when to abstain on fresh paired synthetic evidence.
+The original P1 report and panel identities remain unchanged.

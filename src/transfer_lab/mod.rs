@@ -9,6 +9,10 @@ mod progression_artifact;
 mod progression_fixtures;
 mod progression_gate;
 mod progression_receipts;
+mod selective;
+mod selective_calibration;
+mod selective_fixtures;
+mod selective_policy;
 #[cfg(test)]
 mod qualification;
 
@@ -20,5 +24,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 pub(crate) fn run_progression() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", serde_json::to_string_pretty(&progression::run()?)?);
+    Ok(())
+}
+
+pub(crate) fn run_selective() -> Result<(), Box<dyn std::error::Error>> {
+    println!("{}", serde_json::to_string_pretty(&selective::run()?)?);
     Ok(())
 }
