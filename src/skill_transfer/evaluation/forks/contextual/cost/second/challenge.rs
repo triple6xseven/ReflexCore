@@ -2,6 +2,7 @@
 //! counterfactual acquisition, old-only vs new-only vs pooled second rules.
 //! No old evaluation data or challenge-HOLDOUT is admitted into training.
 use super::*;
+mod repair;
 const PROTOCOL:&str="challenge-transfer v1; three physical adapters, crossed independent action-latency profiles and eight distinct train/heldout templates; 16 challenge TRAIN and 32 challenge HOLDOUT ordinals per domain; full legal actual post-first second forks; pooled old v16 TRAIN+new, new-only equal new acquisition, old v16 frozen; actual controls and full replay; independently reserved ordinary-family and prior-novel retention; no retuning or admission";
 const TRAIN_END: u16 = 16;
 const HOLDOUT_END: u16 = 32;
@@ -640,6 +641,7 @@ pub(in crate::skill_transfer) struct Report {
     new_only: Variant,
     pooled: Variant,
     refinement: Option<Refinement>,
+    repair_preflight: Option<repair::Report>,
     train: Vec<Comparison>,
     challenge_holdout: Vec<Comparison>,
     old_familiar: Vec<Comparison>,
@@ -731,6 +733,19 @@ pub(super) fn study(
     } else {
         None
     };
+    let repair_preflight = refinement
+        .as_ref()
+        .map(|r| {
+            repair::study(
+                prior,
+                &challenge_train,
+                &train_runs,
+                &first,
+                &incumbent,
+                &r.pooled,
+            )
+        })
+        .transpose()?;
     for c in &mut train_runs {
         c.release_receipts();
     }
@@ -860,6 +875,7 @@ pub(super) fn study(
         new_only,
         pooled,
         refinement,
+        repair_preflight,
         train: train_runs,
         challenge_holdout,
         old_familiar,

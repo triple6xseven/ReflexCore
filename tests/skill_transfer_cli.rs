@@ -1041,6 +1041,56 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     .success());
     let challenge = &multi["challenge_transfer"];
     assert_eq!(challenge["verdict"], "train_gate_failed");
+    let preflight = &challenge["repair_preflight"];
+    assert_eq!(preflight["evaluated_cases"], 176);
+    assert_eq!(preflight["distinct_configurations"], 175);
+    assert_eq!(preflight["assignments"], 1152);
+    assert_eq!(preflight["incumbent_safe_assignments"], 32);
+    assert_eq!(preflight["strict_safe_assignments"], 0);
+    assert_eq!(preflight["qualifying_assignments"], 0);
+    assert_eq!(preflight["verdict"], "no_admissible_projected_repair");
+    assert_eq!(preflight["projected_only"], true);
+    assert_eq!(preflight["additional_starts"], 0);
+    assert_eq!(
+        preflight["best_incumbent_safe"]["score"]["strict_challenge_configs"],
+        2
+    );
+    assert_eq!(
+        preflight["best_incumbent_safe"]["score"]["changed_cases"],
+        2
+    );
+    let conflict = &preflight["minimal_pair_conflict"];
+    assert_eq!(conflict["shared_admissible_assignments"], 0);
+    assert_eq!(conflict["left"]["domain"], "source");
+    assert_eq!(conflict["left"]["case"], 48);
+    assert_eq!(conflict["left"]["admissible_assignments"], 384);
+    assert_eq!(conflict["right"]["domain"], "journal");
+    assert_eq!(conflict["right"]["case"], 7);
+    assert_eq!(conflict["right"]["admissible_assignments"], 768);
+    assert_eq!(
+        conflict["disjoint_group_options"][0]["coarse_key"]["class"],
+        42
+    );
+    assert_eq!(
+        preflight["best_incumbent_safe"]["strict_gains"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    assert!(conflict["left"]["admissible_assignments"].as_u64().unwrap() > 0);
+    assert!(
+        conflict["right"]["admissible_assignments"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert!(!conflict["disjoint_group_options"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
     assert_eq!(challenge["train_qualified"], false);
     assert_eq!(challenge["active_in_core"], false);
     assert_eq!(challenge["auto_approved"], false);

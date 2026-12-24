@@ -624,3 +624,46 @@ new reports were respectively byte-identical. Across revisions exactly 12
 expected implementation/recipe fingerprint fields differed; full ordered
 evidence, all actual episode/policy/corpus identities, outcomes and counts
 otherwise matched. This is not a Windows or installed runtime benchmark.
+
+### v18 TRAIN-only repair preflight: finite rule-family obstruction
+
+After the coarse and latency retunes failed their TRAIN gate, retain all
+already measured v16/v17 TRAIN controls and the complete actual v14
+one-second-correction fork inventories. Group the old and refined rows by
+coarse second key. Each group may be dropped, retained from v16, or replaced
+by the entire qualified refined group; identical row behavior deduplicates
+to the inherited choice. Enumerate all assignments up to 4096. Predict the
+first permitted measured second fork on the actual frozen first-policy
+trajectory, not the fork with the best future outcome. Match original
+incumbent and refined runtime choices against the measured trajectories;
+old actual incumbent corpus digest, ordinals, revision and original control
+identity must agree. Keep the original measured episode ID in a projection,
+never mint a candidate receipt. No evaluation outcome enters selection.
+
+The fixed TRAIN inventory has 176 cases, 175 distinct configurations, nine
+coarse groups, 1152 assignments (202,752 case projections). The preflight
+finds 32 assignments that preserve incumbent outcomes and costs; zero
+preserve every independently resolved table/first/incumbent terminal and
+incumbent costs simultaneously. Zero qualify. The best incumbent-relative
+assignment keeps all six old rows and adds only class189/read6 latency3.
+It projects two distinct challenge matched-cost wins (Journal8 and Target9,
+250 simulated ms each, same step/read counts), but inherits two verified
+resolution losses against table/v14 on challenge Journal7/Source7. No
+candidate is exported or promoted, no actual additional TRAIN replay, no
+holdout opened for this repair family. Existing benchmark results and
+artifact identities remain exactly unchanged.
+
+Minimal obstruction: legacy Source48 has 384 individually admissible
+assignments; challenge Journal7 has 768; intersection zero. The same coarse
+key class42/read4, baseline Wait, first Wait→Reobserve with Pending/Fresh
+response, must use incumbent option for Source48 and absent or refined
+latency option for Journal7. Both have first duration in the <250 ms bin
+(180 and 210 ms), but current observable pending ages are 710 and 810 ms.
+The already measured Reobserve branch confirms Source48 in 4 steps, 3 reads,
+890 simulated ms; it leaves Journal7 unresolved in 8 steps, 1650 ms instead
+of the v14 confirmed 7-step path. Source challenge7 at 840 ms gives the
+same adverse contrast. This proves an obstruction within the finite
+existing rule family, not that no future representation can work. A uniform
+current-observed-age feature, trained only on frozen TRAIN, is a next
+hypothesis; independent qualification on a new disjoint panel remains
+necessary. Timing is simulated, not host latency.
