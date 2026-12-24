@@ -1,0 +1,47 @@
+{
+  "acquisition.json": {
+    "bytes": 214442,
+    "file": "acquisition.json.gz.b64",
+    "sha256": "905d1889e5581b8cfbd91a7371523093cafa9580719c08a627f656f5b522fc37"
+  },
+  "calibration.json": {
+    "bytes": 321255,
+    "file": "calibration.json.gz.b64",
+    "sha256": "4e2951e2a86412cc2f1913a7fc44c7580e9a6845b8b6787b664e4fe29ade8330"
+  },
+  "cases.json": {
+    "bytes": 197858,
+    "file": "cases.json.gz.b64",
+    "sha256": "f7afcdd85efa93f7a587d9f2f2a57fa1d3f81fe262c140142aac642ae1adb24f"
+  },
+  "census.json": {
+    "bytes": 61053,
+    "file": "census.json.gz.b64",
+    "sha256": "f396b97b96f4445bf26cf7a0d8bbe4e8f8b6ee7620d7a1263e6950f933fe591a"
+  },
+  "census_predictions.json": {
+    "bytes": 182776,
+    "file": "census_predictions.json.gz.b64",
+    "sha256": "f14fd1c7a1f35af23ae6c5e5763879f0904099608c49760fe9192cbd86f77b3c"
+  },
+  "choices.json": {
+    "bytes": 265441,
+    "file": "choices.json.gz.b64",
+    "sha256": "544c698e5dbe8d365c3368cb972bae7be7577a5c29810cabe8262377c6aedf7b"
+  },
+  "evaluation.json": {
+    "bytes": 724380,
+    "file": "evaluation.json.gz.b64",
+    "sha256": "ecbb1ac491098243942f64ea5c7a8e2ac798290d4e92a43998501b7592b343a4"
+  },
+  "fit-exposure.json": {
+    "bytes": 32519,
+    "file": "fit-exposure.json.gz.b64",
+    "sha256": "2ce5c5082272916828e0a9cbd77201abe94891e77070209434650f128b826a68"
+  },
+  "models.json": {
+    "bytes": 74729,
+    "file": "models.json.gz.b64",
+    "sha256": "0437d757b29a3cef5bed838098a3a206d948bf8e954d9b14e1a3bd84f12b9c4f"
+  }
+}
