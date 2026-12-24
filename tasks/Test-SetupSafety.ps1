@@ -24,6 +24,16 @@ try{
         else {& $exe}
         if($LASTEXITCODE){throw "Installer safety fixture failed: $main"}
     }
+    # Cross-boundary witness: exact typed MCP + Setup transaction, inert platform operations.
+    $bridgeSources=@($sources)+@((Join-Path $repo 'tools/ReflexCore-Queue.cs'),
+        (Join-Path $repo 'tools/ReflexCore-Mcp.cs'),
+        (Join-Path $repo 'tools/ReflexCore-McpLab.cs'),
+        (Join-Path $PSScriptRoot 'SetupBridgeRecoveryFixture.cs'))
+    $exe=Join-Path $root 'SetupBridgeRecoveryFixture.exe'
+    & $compiler /noconfig /nologo /target:exe /warnaserror:0436 /reference:System.dll /reference:System.Core.dll /reference:System.Web.Extensions.dll "/main:SetupBridgeRecoveryFixture" "/out:$exe" $bridgeSources
+    if($LASTEXITCODE){throw 'Setup/Bridge fixture compilation failed'}
+    & $exe $root
+    if($LASTEXITCODE){throw 'Setup/Bridge recovery fixture failed'}
     # The real WMI/PowerShell witness is restricted to the disposable hosted
     # runner. Local and self-hosted runs still perform only inert fixture tests.
     if($env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_OS -ceq 'Windows' -and

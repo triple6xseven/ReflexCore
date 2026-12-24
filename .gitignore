@@ -26,6 +26,7 @@
 !/tasks/SetupProcessGuardFixture.cs
 !/tasks/SetupProcessWmiFixture.cs
 !/tasks/SetupRecoveryDataFixture.cs
+!/tasks/SetupBridgeRecoveryFixture.cs
 !/tasks/Test-GitHubAttention.mjs
 !/tasks/Test-GitHubAttentionHistory.mjs
 !/tasks/Test-GitHubAttentionNext.mjs
