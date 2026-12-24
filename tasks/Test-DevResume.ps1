@@ -9,11 +9,12 @@ function RunObserver([string[]]$Arguments){(& ./tools/Invoke-DevObserver.ps1 -Ob
 function Fire($event,$tool,$inputData){
     @{cwd=$root;session_id='original';hook_event_name=$event;tool_name=$tool;tool_input=$inputData}|ConvertTo-Json -Compress | powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Record-DevHook.ps1 -Worktree $root
 }
-function Resume([hashtable]$options=@{}) {
+function Resume([hashtable]$options=@{},[string]$tool='get_development_context') {
     $OutputEncoding=New-Object Text.UTF8Encoding($false)
-    $arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}
+    $arguments=@{}
+    if($tool -ceq 'get_development_context'){$arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}}
     foreach($key in $options.Keys){$arguments[$key]=$options[$key]}
-    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress))
+    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name=$tool;arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress))
     # Exercise the stdio child with an isolated module search path like a desktop host.
     $savedModulePath=$env:PSModulePath
     try {
@@ -195,6 +196,157 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
     'PASS: task recovery, dependency coverage, concurrent writer refusal, combined knowledge and native SessionStart.'
     [IO.File]::WriteAllText((Join-Path $root '.git/reflex-observer/active-v2'),'invalid')
     if(!(Resume).isError){throw 'Unknown observer executed'}
+    # Evidence is an exact committed UTF-8 field witness, independent of the
+    # rebuildable search index. All mutations below stay in this disposable repo.
+    [IO.File]::WriteAllText((Join-Path $root '.git/reflex-observer/active-v2'),$hash)
+    $previousEncoding=[Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+        function EvidenceHash([string]$literal){
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try{[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($literal))).Replace('-','').ToLowerInvariant()}
+            finally{$sha.Dispose()}
+        }
+        function NativeEvidence([string[]]$Arguments,[switch]$Reject){
+            $ErrorActionPreference='Continue' # Expected native failures use exit code, not stderr text.
+            $raw=& $observer @Arguments 2>$null
+            $exit=$LASTEXITCODE
+            if($Reject){
+                if($exit -eq 0 -or $raw){throw 'Rejected evidence emitted a successful witness or stdout'}
+                return
+            }
+            if($exit -ne 0 -or @($raw).Count -ne 1){throw 'Native evidence packet unavailable'}
+            $raw|ConvertFrom-Json
+        }
+        function RequireEvidenceEnvelope($packet,[string]$scope,[string]$head){
+            if($packet.schema -ne 1 -or $packet.scope -cne $scope -or $packet.head -cne $head -or
+                $packet.branch -cne $witnessBranch -or $packet.tree -cnotmatch '^[a-f0-9]{64}$' -or
+                !$packet.PSObject.Properties['evidence']){throw 'Wrong evidence envelope or worktree binding'}
+        }
+        function RequireEvidence($packet,$expected){
+            RequireEvidenceEnvelope $packet $expected.scope $expected.source_revision
+            if($null -eq $packet.evidence){throw 'Exact field witness missing'}
+            foreach($key in $expected.Keys){
+                if(!$packet.evidence.PSObject.Properties[$key] -or $packet.evidence.$key -cne $expected[$key]){
+                    throw "Evidence field $key does not match the independently expected value"
+                }
+            }
+        }
+        function RequireNoEvidence($packet,[string]$scope,[string]$head){
+            RequireEvidenceEnvelope $packet $scope $head
+            if($null -ne $packet.evidence){throw 'Absent exact ID resolved to a different evidence record'}
+        }
+        $witnessBranch=git rev-parse --abbrev-ref HEAD
+        $legacyHead=git rev-parse HEAD
+        $legacyBlob=git rev-parse 'HEAD:docs/engineering-knowledge.json'
+        $legacyLiteral=$catalog.records[0].statement
+        $legacyExpected=@{scope='universal';record_id='fixture-report-01';topic='fixture-report';field='statement';offset=0
+            text=$legacyLiteral;length=[Text.Encoding]::UTF8.GetByteCount($legacyLiteral);sha256=(EvidenceHash $legacyLiteral)
+            source_revision=$legacyHead;record_commit=$commit;source='src/main.rs';status='historical';catalogue_blob=$legacyBlob;record_blob=$legacyBlob}
+        $index=Join-Path $root '.git/reflex-knowledge-index-v1.sqlite'
+        # A corrupt private cache must neither supply nor prevent committed evidence.
+        [IO.File]::WriteAllText($index,'disposable invalid search index')
+        $indexBefore=(Get-FileHash -LiteralPath $index).Hash
+        $indexWrite=(Get-Item -LiteralPath $index).LastWriteTimeUtc
+        $legacy=NativeEvidence @('evidence','auto','universal','fixture-report-01','statement')
+        RequireEvidence $legacy $legacyExpected
+        RequireNoEvidence (NativeEvidence @('evidence','auto','universal','fixture-report','statement')) 'universal' $legacyHead
+
+        [IO.File]::WriteAllText((Join-Path $root 'docs/witness-source.txt'),'Owned fixture source')
+        git add docs/witness-source.txt
+        git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm witness-source
+        if($LASTEXITCODE){throw 'Could not commit witness source'}
+        $witnessCommit=git rev-parse HEAD
+        # Escape source characters with code points so Windows PowerShell 5.1 can
+        # load this script through any ANSI codepage. Preserve quotes, slash and spaces.
+        $literal='  UTF-8 "'+[char]0x0416+'" '+[char]0x03a9+' '+[char]::ConvertFromUtf32(0x1f642)+' \ literal  '
+        $record=@{schema=1;records=@(@{id='fixture-witness-01';component='universal';topic='fixture-witness';kind='contract'
+            statement='Exact ASCII field.';rationale=$literal;reference='docs/witness-source.txt';commit=$witnessCommit
+            dependencies=@('docs/witness-source.txt');created='2026-12-01';validated='2026-12-01'})}
+        $sibling=$record.records[0].Clone()
+        $sibling.id='fixture-witness-02';$sibling.statement='Different sibling field.'
+        $record.records+=@($sibling)
+        $shards=Join-Path $root 'docs/knowledge'
+        [void][IO.Directory]::CreateDirectory($shards)
+        $part=Join-Path $shards 'fixture-01.json'
+        [IO.File]::WriteAllText($part,($record|ConvertTo-Json -Depth 8))
+        $directory=@{schema=2;routes=@(@{component='universal';topic='fixture-witness';shard='fixture-01';keys=@('fixture-alias');record_ids=@('fixture-witness-01','fixture-witness-02')})}
+        [IO.File]::WriteAllText((Join-Path $root 'docs/engineering-knowledge.json'),($directory|ConvertTo-Json -Depth 8))
+        git add docs/engineering-knowledge.json docs/knowledge/fixture-01.json
+        git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm witness-catalogue
+        if($LASTEXITCODE){throw 'Could not commit witness directory'}
+        $witnessHead=git rev-parse HEAD
+        $rootBlob=git rev-parse 'HEAD:docs/engineering-knowledge.json'
+        $recordBlob=git rev-parse 'HEAD:docs/knowledge/fixture-01.json'
+        $expected=@{scope='universal';record_id='fixture-witness-01';topic='fixture-witness';field='rationale';offset=0
+            text=$literal;length=[Text.Encoding]::UTF8.GetByteCount($literal);sha256=(EvidenceHash $literal)
+            source_revision=$witnessHead;record_commit=$witnessCommit;source='docs/witness-source.txt';status='active';catalogue_blob=$rootBlob;record_blob=$recordBlob}
+        $call=@('evidence','auto','universal','fixture-witness-01','rationale',$expected.sha256)
+        $exact=NativeEvidence $call
+        RequireEvidence $exact $expected
+        if($exact.tree -cne $legacy.tree){throw 'Catalogue change altered the private worktree identity'}
+        $ascii=$expected.Clone();$ascii.field='statement';$ascii.text=$record.records[0].statement
+        $ascii.length=[Text.Encoding]::UTF8.GetByteCount($ascii.text);$ascii.sha256=EvidenceHash $ascii.text
+        RequireEvidence (NativeEvidence @('evidence','auto','universal','fixture-witness-01','statement')) $ascii
+        NativeEvidence @('evidence','auto','universal','fixture-witness-01','rationale',('0'*64)) -Reject
+        NativeEvidence @('evidence','auto','universal','fixture-witness-01','rationale',$expected.sha256.ToUpperInvariant()) -Reject
+        NativeEvidence @('evidence','auto','universal','fixture-witness-01','Statement') -Reject
+        foreach($missing in 'missing-id','fixture-witness','fixture-alias'){
+            RequireNoEvidence (NativeEvidence @('evidence','auto','universal',$missing,'statement')) 'universal' $witnessHead
+        }
+        RequireNoEvidence (NativeEvidence @('evidence','auto','bridge','fixture-witness-01','statement')) 'bridge' $witnessHead
+
+        $options=@{component='universal';recovery_mode='lookup';memory_evidence_id='fixture-witness-01';memory_evidence_field='rationale';memory_evidence_sha256=$expected.sha256}
+        $response=Resume $options
+        if($response.isError){throw 'MCP rejected a valid exact field witness'}
+        $mcp=$response.structuredContent.packet
+        RequireEvidence $mcp $expected
+        if($mcp.binding.tree -cne $exact.tree -or $mcp.binding.head -cne $witnessHead -or
+            $mcp.binding.branch -cne $witnessBranch -or $mcp.binding.historical -or $mcp.task -or $mcp.knowledge){throw 'MCP replaced or broadened the exact binding'}
+        $only=$options.Clone();$only.Remove('memory_evidence_sha256');$only.memory_evidence_field='statement'
+        RequireEvidence (Resume $only).structuredContent.packet $ascii
+        $foreign=$only.Clone();$foreign.component='mcp'
+        RequireNoEvidence (Resume $foreign).structuredContent.packet 'mcp' $witnessHead
+        foreach($missingId in 'fixture-witness','missing-id'){
+            $missing=$only.Clone();$missing.memory_evidence_id=$missingId
+            RequireNoEvidence (Resume $missing).structuredContent.packet 'universal' $witnessHead
+        }
+        foreach($bad in @(
+            @{memory_evidence_sha256=('0'*64)},@{memory_evidence_sha256=$expected.sha256.ToUpperInvariant()},
+            @{memory_evidence_field='topic'},@{memory_topic='fixture-witness'},
+            @{memory_query='fixture-witness-01'},@{recovery_mode='context'},@{task_id='task-b'},
+            @{known_revision=('1'*64)},@{preflight='yes'},@{branch='wrong-branch'},
+            @{session='wrong-session'},@{historical_head=$witnessHead})){
+            $invalid=$options.Clone();foreach($key in $bad.Keys){$invalid[$key]=$bad[$key]}
+            $refused=Resume $invalid
+            if(!$refused.isError -or $refused.structuredContent){throw "MCP accepted invalid evidence arguments: $($bad.Keys -join ',')"}
+        }
+        foreach($missingKey in 'memory_evidence_id','memory_evidence_field','recovery_mode'){
+            $incomplete=$options.Clone();$incomplete.Remove($missingKey)
+            $refused=Resume $incomplete
+            if(!$refused.isError -or $refused.structuredContent){throw "MCP accepted evidence without $missingKey"}
+        }
+        # The new Oracle observation route must reject literal memory arguments
+        # at the common boundary, before any Studio pipe or ticket lookup.
+        $crossed=Resume @{ticket=('a'*32);memory_evidence_id='fixture-witness-01'} 'get_window_observation'
+        if(!$crossed.isError -or $crossed.structuredContent -or
+            $crossed.content[0].text -cne 'Exact memory evidence is only available in development context.'){
+            throw 'Oracle observation accepted or misrouted memory evidence'
+        }
+        'PASS: literal evidence arguments rejected before Oracle observation routing.'
+        # Dirty source is not the committed witness. A hash pin never upgrades its status.
+        $record.records[0].rationale='Uncommitted replacement text'
+        [IO.File]::WriteAllText($part,($record|ConvertTo-Json -Depth 8))
+        $partBefore=(Get-FileHash -LiteralPath $part).Hash
+        $expected.status='stale'
+        RequireEvidence (NativeEvidence $call) $expected
+        RequireEvidence (Resume $options).structuredContent.packet $expected
+        if((Get-FileHash -LiteralPath $part).Hash -cne $partBefore -or (git rev-parse HEAD) -cne $witnessHead -or
+            (Get-FileHash -LiteralPath $index).Hash -cne $indexBefore -or (Get-Item -LiteralPath $index).LastWriteTimeUtc -ne $indexWrite){
+            throw 'Evidence lookup changed the checkout or search cache'
+        }
+        'PASS: exact committed UTF-8 evidence, scope, field digest, dirty catalogue and cache independence through native observer and MCP.'
+    } finally {[Console]::OutputEncoding=$previousEncoding}
 } finally {
     Pop-Location
     $owned=[IO.Path]::GetFullPath($root)
