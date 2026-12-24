@@ -2,6 +2,7 @@
 $ErrorActionPreference='Stop'
 $OutputEncoding=[Text.UTF8Encoding]::new($false)
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+& (Join-Path $PSScriptRoot 'Test-McpKnowledgeQuery.ps1')
 $root=Join-Path ([IO.Path]::GetTempPath()) ('reflex-resume-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 Push-Location $root
@@ -193,6 +194,22 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
         if($LASTEXITCODE){throw 'Parallel writers did not elect exactly one checkpoint version'}
     } finally { $env:LOCALAPPDATA=$previousLocal }
     'PASS: task recovery, dependency coverage, concurrent writer refusal, combined knowledge and native SessionStart.'
+    # Real existing MCP stdio -> pinned observer, not merely a validator.
+    # The complete two-term Russian query has no exact alias in this schema-2
+    # directory. Use ASCII source code points for Windows PowerShell 5.1.
+    [void][IO.Directory]::CreateDirectory((Join-Path $root 'docs/knowledge'))
+    [IO.File]::WriteAllText((Join-Path $root 'docs/knowledge/fixture-01.json'),($catalog|ConvertTo-Json -Depth 8))
+    $directory=@{schema=2;routes=@(@{component='universal';topic='fixture-report';shard='fixture-01';keys=@('queue processing','cache storage');record_ids=@('fixture-report-01')})}
+    [IO.File]::WriteAllText((Join-Path $root 'docs/engineering-knowledge.json'),($directory|ConvertTo-Json -Depth 8))
+    git add docs
+    git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'semantic directory'
+    if($LASTEXITCODE){throw 'Could not commit semantic fixture'}
+    $ru=-join (@(0x43E,0x447,0x435,0x440,0x435,0x434,0x44C,0x20,0x43A,0x44D,0x448) | ForEach-Object {[char]$_})
+    $semantic=Resume @{component='universal';recovery_mode='lookup';memory_query=$ru}
+    if($semantic.isError -or $semantic.structuredContent.packet.task -or $semantic.structuredContent.packet.knowledge.Count -ne 1 -or $semantic.structuredContent.packet.knowledge[0].id -cne 'fixture-report-01' -or $semantic.structuredContent.packet.knowledge[0].status -cne 'historical'){throw 'Cyrillic lookup lost the exact scoped record or provenance'}
+    $foreign=Resume @{component='bridge';recovery_mode='lookup';memory_query=$ru}
+    if($foreign.isError -or $foreign.structuredContent.packet.knowledge.Count){throw 'Cyrillic lookup crossed component scope'}
+    'PASS: scoped Cyrillic multi-term lookup through actual MCP stdio and pinned observer.'
     [IO.File]::WriteAllText((Join-Path $root '.git/reflex-observer/active-v2'),'invalid')
     if(!(Resume).isError){throw 'Unknown observer executed'}
 } finally {

@@ -70,6 +70,14 @@ function Get-ReflexMcpSourceState([string]$Directory,[string]$ExpectedSourceSet)
     }catch{}
     return 'stale_or_unavailable'
 }
+# Match the native knowledge-query boundary. Keep explicit code points (rather
+# than Unicode letter categories or source-file encoding assumptions on PS5.1).
+# This is one bounded text argument, not a command, expression or path selector.
+function Test-ReflexMcpKnowledgeQuery($Query) {
+    return ($Query -is [string] -and ![string]::IsNullOrWhiteSpace($Query) -and
+        $Query -cmatch '\A[A-Za-z0-9._/ \u0410-\u042F\u0430-\u044F\u0401\u0451-]{1,128}\z' -and
+        [Text.Encoding]::UTF8.GetByteCount($Query) -le 128)
+}
 if(('ReflexCore.Bridge.McpServer' -as [type]) -or ('ReflexCore.Bridge.QueueStore' -as [type])){
     throw 'MCP types are already loaded. Start a fresh launcher process.'
 }
@@ -123,7 +131,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         $observerArguments=$null
         if($request.ContainsKey('memory_query')){
             $query=$request['memory_query']
-            if($query -isnot [string] -or $query -cnotmatch '\A[A-Za-z0-9._/ -]{1,128}\z' -or $request.ContainsKey('memory_topic') -or $request.ContainsKey('memory_history') -or $request.ContainsKey('since_commit')){throw 'Invalid knowledge query'}
+            if(!(Test-ReflexMcpKnowledgeQuery $query) -or $request.ContainsKey('memory_topic') -or $request.ContainsKey('memory_history') -or $request.ContainsKey('since_commit')){throw 'Invalid knowledge query'}
             $observerArguments=@('find','auto',$scope,$query)
         }elseif($request.ContainsKey('memory_topic')){
             $topic=$request['memory_topic']

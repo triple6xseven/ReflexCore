@@ -122,7 +122,7 @@ function Get-DevAncestry([string]$Root,[string]$Branch,[string]$Head,[string]$Sh
             $groups=[ordered]@{
                 execution=@('src/flow.rs','src/agent.rs','src/agent','src/task_integrity.rs','src/skill_registry','tasks/compose-text.ps1')
                 queue=@('tools/ReflexCore-Queue.cs','tools/ReflexCore-Tray.cs','tools/ReflexCore-Supervisor.cs','tools/ReflexCore-ResourceCounters.cs','tools/ReflexCore-QueuedWorker.ps1')
-                developer_bridge=@('src/dev_context.rs','src/engineering_memory.rs','src/repository_knowledge.rs','tools/ReflexCore-DevGuard.ps1','tools/ReflexCore-Mcp.ps1','tools/ReflexCore-Mcp.cs','tools/ReflexCore-DevCi.ps1','tools/Resolve-DevCi.ps1','tools/DevContinuation.ps1','plugins/reflexcore')
+                developer_bridge=@('src/dev_context.rs','src/engineering_memory.rs','src/repository_knowledge.rs','src/repository_knowledge_query.rs','src/repository_knowledge_rank.rs','tools/ReflexCore-DevGuard.ps1','tools/ReflexCore-Mcp.ps1','tools/ReflexCore-Mcp.cs','tools/ReflexCore-DevCi.ps1','tools/Resolve-DevCi.ps1','tools/DevContinuation.ps1','plugins/reflexcore')
                 contracts=@('Cargo.toml','Cargo.lock','AGENTS.md','docs')
             }
             $result.affected_components=@(foreach($group in $groups.Keys){

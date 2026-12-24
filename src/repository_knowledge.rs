@@ -1,4 +1,8 @@
 //! Rebuildable retrieval index for checked-in engineering records.
+#[path = "repository_knowledge_query.rs"]
+mod query_terms;
+#[path = "repository_knowledge_rank.rs"]
+mod query_rank;
 use super::{ancestry, git, Result};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -189,6 +193,29 @@ enum Selection<'a> {
     Legacy(&'a str),
 }
 
+// Shared validation of a committed, blob-bounded shard. Search does not
+// need to populate SQLite for unselected records.
+fn validated_catalog(blob: &str) -> Result<Catalog> {
+    let catalog: Catalog = serde_json::from_slice(&git(&["cat-file", "blob", blob])?)?;
+    let mut ids = HashMap::new();
+    if catalog.schema != 1 || catalog.records.len() > 96 {
+        return Err("Invalid checked-in engineering catalog".into());
+    }
+    for record in &catalog.records {
+        let scope = (&record.component, &record.topic);
+        if !record.valid()
+            || record
+                .supersedes
+                .as_ref()
+                .is_some_and(|id| ids.get(id) != Some(&scope))
+            || ids.insert(&record.id, scope).is_some()
+        {
+            return Err("Invalid checked-in engineering catalog".into());
+        }
+    }
+    Ok(catalog)
+}
+
 fn read_records(
     blob: &str,
     common: &Path,
@@ -205,23 +232,7 @@ fn read_records(
         |r| r.get(0),
     )?;
     if !present {
-        let catalog: Catalog = serde_json::from_slice(&git(&["cat-file", "blob", blob])?)?;
-        let mut ids = HashMap::new();
-        if catalog.schema != 1 || catalog.records.len() > 96 {
-            return Err("Invalid checked-in engineering catalog".into());
-        }
-        for record in &catalog.records {
-            let scope = (&record.component, &record.topic);
-            if !record.valid()
-                || record
-                    .supersedes
-                    .as_ref()
-                    .is_some_and(|id| ids.get(id) != Some(&scope))
-                || ids.insert(&record.id, scope).is_some()
-            {
-                return Err("Invalid checked-in engineering catalog".into());
-            }
-        }
+        let catalog = validated_catalog(blob)?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT OR IGNORE INTO catalog VALUES(?1,unixepoch())",
@@ -333,6 +344,136 @@ fn blob_at(head: &str, file: &str) -> Result<String> {
     Ok(blob.to_owned())
 }
 
+// Reviewed bilingual lookup synonyms for existing route topics. Kept
+// separate from schema-2 keys so exact ID/topic/key and whole-token results
+// stay byte-for-byte compatible with older observers and committed catalogs.
+// A synonym never creates a route, reads a path, or changes evidence status.
+fn semantic_aliases(component: &str, topic: &str) -> &'static [&'static str] {
+    match (component, topic) {
+        ("bridge", "mcp-exact-task-identity") => &[
+            "exact task id lookup",
+            "retained queue receipt",
+            "отмена задачи по идентификатору",
+            "поиск результата задачи",
+        ],
+        ("bridge", "task-recovery") => &[
+            "interrupted task checkpoint",
+            "resume after context compaction",
+            "lost response recovery",
+            "восстановление задачи после прерывания",
+            "снимок контекста и продолжение",
+        ],
+        ("bridge", "protected-main") => &[
+            "required Windows CI",
+            "protected branch merge",
+            "защита ветки main проверки CI",
+        ],
+        ("bridge", "build-provenance") => &[
+            "build source fingerprint",
+            "release executable provenance",
+            "отпечаток исходников сборки",
+        ],
+        ("bridge", "windows-single-active-installation") => &[
+            "canonical runtime rollback",
+            "single Windows installation",
+            "единственная установка откат версии",
+        ],
+        ("bridge", "handoff-publication") => &[
+            "approval binding",
+            "verified publication receipt",
+            "staging file identity",
+            "подтверждение публикации файла",
+        ],
+        ("bridge", "studio-supervisor-identity") => &[
+            "runtime owner identity",
+            "stale process rejection",
+            "владелец сессии Studio",
+        ],
+        ("bridge", "notepad-cancel-wait") => &[
+            "foreground readiness cancellation",
+            "отмена ожидания окна",
+        ],
+        ("mcp", "revision-guard") => &[
+            "linked worktree branch validation",
+            "проверка ветки рабочей копии",
+        ],
+        ("universal", "skill-experience") => &[
+            "verified compatible experience",
+            "skill transfer compatibility",
+            "совместимость опыта навыка",
+            "проверенные результаты обучения",
+        ],
+        ("universal", "semantic-folder-discovery") => &[
+            "folder intent matching",
+            "duplicate content inspection",
+            "поиск дубликатов файлов",
+            "распознавание намерения проверки папки",
+        ],
+        ("universal", "semantic-shelf-preview") => &[
+            "selected image conversion preview",
+            "Shelf WebP PNG preview",
+            "предпросмотр выбранного изображения PNG",
+        ],
+        ("universal", "composition-timing") => &[
+            "composition latency benchmark",
+            "измерение задержки композиции",
+        ],
+        ("universal", "phase-c-queue") => &[
+            "interrupted composition queue recovery",
+            "verified output attempt binding",
+            "восстановление очереди композиции",
+        ],
+        ("universal", "controlled-admission") => &[
+            "operator approval admission",
+            "immutable skill proposal",
+            "допуск навыка подтверждение оператора",
+        ],
+        ("universal", "frozen-neural-evaluation") => &[
+            "held out verified evaluation",
+            "paired frozen benchmark",
+            "независимая проверка обучения",
+        ],
+        ("universal", "focused-transport-reliability") => &[
+            "loopback timeout cancellation",
+            "stalled generation transport",
+            "таймаут транспорта отмена",
+        ],
+        ("universal", "native-focused-transport") => &[
+            "native Ollama HTTP",
+            "нативный транспорт Ollama",
+        ],
+        ("universal", "managed-neural-execution") => &[
+            "durable generation reservation",
+            "provider disconnect unresolved generation",
+            "резервирование генерации после отключения",
+        ],
+        ("universal", "model-console-lifecycle") => &[
+            "model residency lease",
+            "cancel model loading",
+            "загрузка модели владение отмена",
+        ],
+        ("universal", "world-reconciliation") => &[
+            "fresh frame predicate verification",
+            "сверка состояния свежего кадра",
+        ],
+        ("universal", "cognitive-routing") => &[
+            "bounded reasoning route",
+            "reflex focused router",
+            "маршрутизация рассуждений",
+        ],
+        ("universal", "verified-artifact") => &[
+            "independent file readback",
+            "verified predecessor snapshot",
+            "независимая проверка артефакта",
+        ],
+        ("universal", "skill-sdk") => &[
+            "declarative skill package validation",
+            "проверка пакета навыка SDK",
+        ],
+        _ => &[],
+    }
+}
+
 impl Route {
     fn rank(&self, query: &str) -> u8 {
         if self.topic == query {
@@ -354,6 +495,57 @@ impl Route {
     }
 }
 
+// A last-resort search of the already committed engineering descriptions,
+// never arbitrary repository files. A complete matching record is required;
+// do not combine terms across unrelated records. A component with too many
+// shards cannot yield a partial search presented as complete.
+type Candidate<'a> = (std::cmp::Reverse<u8>, std::cmp::Reverse<u16>, &'a String, &'a String, Option<String>);
+fn evidence_candidates<'a>(
+    directory: &'a Directory, head: &str, component: &str, terms: &[String],
+) -> Result<Vec<Candidate<'a>>> {
+    // Reject invalid or negated terms before any shard reads.
+    if query_rank::relevance(terms, &[], &[terms.to_vec()]).is_none() {
+        return Ok(Vec::new());
+    }
+    let scoped: Vec<_> = directory.routes.iter().filter(|r| r.component == component).collect();
+    let shards: std::collections::BTreeSet<_> = scoped.iter().map(|r| &r.shard).collect();
+    if shards.len() > 4 { return Ok(Vec::new()); }
+    let mut best = std::collections::BTreeMap::<&String, Candidate<'_>>::new();
+    for shard in shards {
+        let file = format!("docs/knowledge/{shard}.json");
+        let blob = blob_at(head, &file)?;
+        let catalog = validated_catalog(&blob)?;
+        for record in &catalog.records {
+            if record.component != component { continue; }
+            // Require explicit record admission in the committed directory.
+            let Some(route) = scoped.iter().find(|r| r.shard == *shard && r.topic == record.topic
+                && r.record_ids.iter().any(|id| id == &record.id)) else { continue; };
+            let topic = query_terms::terms(&route.topic);
+            let keys = route.keys.iter().map(String::as_str)
+                .chain(semantic_aliases(&route.component, &route.topic).iter().copied())
+                .map(query_terms::terms).collect::<Vec<_>>();
+            // Keep the 29 route-key bound, then use a separate two-field
+            // record check with the same full-term coverage requirement.
+            // Combine topic/aliases into one lexical set for this record;
+            // the two prose fields retain their own coherence score.
+            let mut context = topic.clone();
+            for k in keys { context.extend(k); }
+            context.sort_unstable(); context.dedup();
+            if context.len() > 128 { continue; }
+            let prose = [query_terms::terms(&record.statement), query_terms::terms(&record.rationale)];
+            let Some(score) = query_rank::relevance(terms, &context, &prose) else { continue; };
+            // Matching a real record's prose is mandatory; otherwise the
+            // existing directory fallback ought to have matched already.
+            if !prose.iter().any(|field| field.iter().any(|word| terms.contains(word))) { continue; }
+            let candidate=(std::cmp::Reverse(0), std::cmp::Reverse(score), &route.topic, &route.shard, Some(record.id.clone()));
+            if best.get(&route.topic).is_none_or(|previous| &candidate < previous) {
+                best.insert(&route.topic, candidate);
+            }
+        }
+    }
+    Ok(best.into_values().collect())
+}
+
 pub(in super::super) fn lookup(
     common: &Path,
     head: &str,
@@ -361,11 +553,7 @@ pub(in super::super) fn lookup(
     query: &str,
     search: bool,
 ) -> Result<Vec<Value>> {
-    if !plain(query, 128)
-        || !query
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"-_./ ".contains(&c))
-    {
+    if !query_terms::valid(query) {
         return Err("Invalid knowledge query".into());
     }
     // Older worktrees may have no durable catalogue or a single schema-1 catalogue.
@@ -404,12 +592,40 @@ pub(in super::super) fn lookup(
             continue;
         }
         if route.record_ids.iter().any(|id| id == query) {
-            candidates.push((std::cmp::Reverse(4), &route.topic, &route.shard));
+            candidates.push((
+                std::cmp::Reverse(4), std::cmp::Reverse(0), &route.topic, &route.shard, None::<String>,
+            ));
             continue;
         }
         let rank = route.rank(query);
         if rank > 0 && (search || route.topic == query) {
-            candidates.push((std::cmp::Reverse(rank), &route.topic, &route.shard));
+            candidates.push((
+                std::cmp::Reverse(rank), std::cmp::Reverse(0), &route.topic, &route.shard, None::<String>,
+            ));
+        }
+    }
+    // Exact lookups never pay for fallback tokenization. The entire directory
+    // was validated above; evaluate only the already selected component.
+    if search && candidates.is_empty() {
+        let terms = query_terms::terms(query);
+        if (2..=12).contains(&terms.len()) {
+            for route in directory.routes.iter().filter(|route| route.component == component) {
+                let topic = query_terms::terms(&route.topic);
+                let keys = route.keys.iter().map(String::as_str)
+                    .chain(semantic_aliases(&route.component, &route.topic).iter().copied())
+                    .map(query_terms::terms).collect::<Vec<_>>();
+                if let Some(relevance) = query_rank::relevance(&terms, &topic, &keys) {
+                    candidates.push((
+                        std::cmp::Reverse(0), std::cmp::Reverse(relevance), &route.topic, &route.shard, None::<String>,
+                    ));
+                }
+            }
+        }
+    }
+    if search && candidates.is_empty() {
+        let terms = query_terms::terms(query);
+        if (2..=12).contains(&terms.len()) {
+            candidates = evidence_candidates(&directory, head, component, &terms)?;
         }
     }
     candidates.sort_unstable();
@@ -419,16 +635,16 @@ pub(in super::super) fn lookup(
     } else {
         2
     };
-    for (std::cmp::Reverse(rank), topic, shard) in candidates.into_iter().take(limit) {
+    for (std::cmp::Reverse(rank), _, topic, shard, matched_id) in candidates.into_iter().take(limit) {
         let file = format!("docs/knowledge/{shard}.json");
         let blob = blob_at(head, &file)?;
-        let mut records = if rank == 4 {
+        let mut records = if rank == 4 || matched_id.is_some() {
             let records = read_records(
                 &blob,
                 common,
                 head,
                 component,
-                Selection::Id { id: query, topic },
+                Selection::Id { id: matched_id.as_deref().unwrap_or(query), topic },
             )?;
             if records.len() != 1 {
                 return Err("Missing exact knowledge record".into());

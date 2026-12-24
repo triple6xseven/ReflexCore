@@ -27,6 +27,11 @@
 !/tasks/SetupProcessWmiFixture.cs
 !/tasks/SetupRecoveryDataFixture.cs
 !/tasks/SetupBridgeRecoveryFixture.cs
+!/tasks/Test-McpKnowledgeQuery.ps1
+!/tasks/KnowledgeSearchEvaluation.json
+!/tasks/KnowledgeSearchEvaluationV2.json
+!/tasks/KnowledgeSearchEvaluationV3.json
+!/tasks/Test-KnowledgeSearchEvaluation.py
 !/tasks/Test-GitHubAttention.mjs
 !/tasks/Test-GitHubAttentionHistory.mjs
 !/tasks/Test-GitHubAttentionNext.mjs
