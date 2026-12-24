@@ -1,0 +1,33 @@
+[
+  {
+    "parts": [
+      "file/proof/rows-00.jsonl",
+      "file/proof/rows-01.jsonl",
+      "file/proof/rows-02.jsonl",
+      "file/proof/rows-03.jsonl"
+    ],
+    "reconstruct": "file/proof/rows.jsonl",
+    "sha256": "45ceac0074834780526388b3177794a0d521b5f32b7820de482d0432ae781708",
+    "size": 318276
+  },
+  {
+    "parts": [
+      "file/proof/compact-witness-00.jsonl",
+      "file/proof/compact-witness-01.jsonl"
+    ],
+    "reconstruct": "file/proof/compact-witness.jsonl",
+    "sha256": "ae977dfcea2c0ea13563a0b07576f4e742cb157832446043a786062c828cb18f",
+    "size": 134087
+  },
+  {
+    "parts": [
+      "sql/data/cases-00.jsonl",
+      "sql/data/cases-01.jsonl",
+      "sql/data/cases-02.jsonl",
+      "sql/data/cases-03.jsonl"
+    ],
+    "reconstruct": "sql/data/cases.jsonl",
+    "sha256": "f119e407902d738d10d86b2cef8592e508d91a2e7cde256aa6ffd1a2842de6de",
+    "size": 326174
+  }
+]

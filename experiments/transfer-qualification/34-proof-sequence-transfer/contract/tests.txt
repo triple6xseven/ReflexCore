@@ -1,0 +1,18 @@
+
+running 14 tests
+test tests::early_nontrue_or_unknown_waits_explicit_owner_failure_closure ... ok
+test tests::exhaustive_eight_sequences_two_budgets_and_all_three_way_truths ... ok
+test tests::fallback_is_distinct_and_no_speculative_second_after_failure ... ok
+test tests::fresh_hint_cannot_change_pinned_sequence_mid_route ... ok
+test tests::independently_rejected_positive_pair_requires_exact_verifier_and_ids ... ok
+test tests::no_mixed_pair_or_cross_owner_or_borrowed_request ... ok
+test tests::no_undercharged_failures_no_partial_negative_and_no_future_clocks ... ok
+test tests::pair_lock_must_be_accounted_and_first_question_alone_never_suffices ... ok
+test tests::positive_pair_waits_independent_verifier_without_inferred_terminal_success ... ok
+test tests::released_failed_reservation_does_not_restore_charged_budget ... ok
+test tests::stale_pair_span_is_refused_before_paying_second_read ... ok
+test tests::stop_settled_unknown_and_foreign_hint_override_everything ... ok
+test tests::strict_initial_full_pair_budget_and_authority ... ok
+test tests::uncertain_pending_or_cancelled_never_continue_or_fallback ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s

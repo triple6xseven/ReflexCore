@@ -1,0 +1,286 @@
+{
+  "file": {
+    "budgets": {
+      "4": {
+        "calibration_winner": [
+          "quality_cost",
+          "cheap",
+          0.5
+        ],
+        "primary_comparisons": {
+          "cheapest": {
+            "bootstrap95": [
+              0.0,
+              0.1125
+            ],
+            "bounds": [
+              0.0421875,
+              0.0671875
+            ],
+            "changed": 20
+          },
+          "rule": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "scratch_conservative": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "shuffled_conservative": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "zero_shot": {
+            "bootstrap95": [
+              -0.115625,
+              0.140625
+            ],
+            "bounds": [
+              -0.0296875,
+              0.0703125
+            ],
+            "changed": 51
+          }
+        }
+      },
+      "7": {
+        "calibration_winner": [
+          "quality",
+          "forward",
+          0.75
+        ],
+        "primary_comparisons": {
+          "cheapest": {
+            "bootstrap95": [
+              -0.08125,
+              0.215625
+            ],
+            "bounds": [
+              0.0171875,
+              0.1171875
+            ],
+            "changed": 65
+          },
+          "rule": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "scratch_conservative": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "shuffled_conservative": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "zero_shot": {
+            "bootstrap95": [
+              -0.128125,
+              0.15
+            ],
+            "bounds": [
+              -0.0375,
+              0.0625
+            ],
+            "changed": 45
+          }
+        }
+      }
+    },
+    "choices_checked": 2080,
+    "episodes": 200,
+    "evaluation_episodes": 80,
+    "exposure": {
+      "eligible_plan_labels": 900,
+      "eligible_train_episodes": 70,
+      "weight_sum": 70.0
+    },
+    "max_weight_error": 2.0816681711721685e-16,
+    "weight_entries": 200
+  },
+  "sql": {
+    "budgets": {
+      "4": {
+        "calibration_winner": [
+          "young",
+          "reverse",
+          0.75
+        ],
+        "primary_comparisons": {
+          "cheapest": {
+            "bootstrap95": [
+              -0.146875,
+              0.153125
+            ],
+            "bounds": [
+              -0.0671875,
+              0.0578125
+            ],
+            "changed": 60
+          },
+          "rule": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "scratch_conservative": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "shuffled_conservative": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "zero_shot": {
+            "bootstrap95": [
+              -0.15625,
+              0.0734375
+            ],
+            "bounds": [
+              -0.0828125,
+              -0.0078125
+            ],
+            "changed": 51
+          }
+        }
+      },
+      "7": {
+        "calibration_winner": [
+          "small",
+          "reverse",
+          0.75
+        ],
+        "primary_comparisons": {
+          "cheapest": {
+            "bootstrap95": [
+              -0.2171875,
+              0.1265625
+            ],
+            "bounds": [
+              -0.1296875,
+              0.0203125
+            ],
+            "changed": 71
+          },
+          "rule": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "scratch_conservative": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "shuffled_conservative": {
+            "bootstrap95": [
+              0.0,
+              0.0
+            ],
+            "bounds": [
+              0.0,
+              0.0
+            ],
+            "changed": 0
+          },
+          "zero_shot": {
+            "bootstrap95": [
+              -0.1359375,
+              0.11875
+            ],
+            "bounds": [
+              -0.0453125,
+              0.0296875
+            ],
+            "changed": 49
+          }
+        }
+      }
+    },
+    "choices_checked": 2080,
+    "episodes": 200,
+    "evaluation_episodes": 80,
+    "exposure": {
+      "eligible_plan_labels": 764,
+      "eligible_train_episodes": 68,
+      "weight_sum": 68.0
+    },
+    "max_weight_error": 2.0816681711721685e-16,
+    "weight_entries": 200
+  }
+}

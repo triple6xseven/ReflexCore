@@ -1,0 +1,62 @@
+{
+  "calibration": {
+    "4": {
+      "any_completed_known": 11,
+      "both_eligible": 24,
+      "rows": 40,
+      "settled_hints": 3,
+      "unknown_rows": 1,
+      "verified_rows": 39
+    },
+    "7": {
+      "any_completed_known": 17,
+      "both_eligible": 24,
+      "rows": 40,
+      "settled_hints": 3,
+      "unknown_rows": 1,
+      "verified_rows": 39
+    }
+  },
+  "case_budget_rows": 400,
+  "completed_plan_receipts": 1290,
+  "eval": {
+    "4": {
+      "any_completed_known": 35,
+      "both_eligible": 60,
+      "rows": 80,
+      "settled_hints": 7,
+      "unknown_rows": 6,
+      "verified_rows": 74
+    },
+    "7": {
+      "any_completed_known": 42,
+      "both_eligible": 60,
+      "rows": 80,
+      "settled_hints": 7,
+      "unknown_rows": 6,
+      "verified_rows": 74
+    }
+  },
+  "plan_receipts": 3600,
+  "seed_count": 200,
+  "train": {
+    "4": {
+      "any_completed_known": 28,
+      "both_eligible": 54,
+      "rows": 80,
+      "settled_hints": 9,
+      "unknown_rows": 5,
+      "verified_rows": 75
+    },
+    "7": {
+      "any_completed_known": 40,
+      "both_eligible": 54,
+      "rows": 80,
+      "settled_hints": 9,
+      "unknown_rows": 5,
+      "verified_rows": 75
+    }
+  },
+  "unknown_plan_receipts": 216,
+  "verified_plan_receipts": 3384
+}
