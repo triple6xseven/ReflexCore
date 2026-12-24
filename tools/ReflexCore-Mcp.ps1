@@ -17,7 +17,72 @@ $runtimePath=[IO.Path]::GetFullPath($RuntimeRoot).TrimEnd([char[]]@('\','/'))
 $separateRuntime=![string]::Equals($launcherPath,$runtimePath,[StringComparison]::Ordinal)
 [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-Add-Type -Path @((Join-Path $PSScriptRoot 'ReflexCore-Queue.cs'),(Join-Path $PSScriptRoot 'ReflexCore-Mcp.cs'),(Join-Path $PSScriptRoot 'ReflexCore-McpLab.cs')) -ReferencedAssemblies 'System.Core.dll','System.Web.Extensions.dll'
+# Pin the exact three regular compilation inputs through Add-Type. FileShare.Read
+# denies writes and deletes to the open Windows files, including concurrent edits.
+# The second path-based snapshot rejects a changed/unavailable source path before
+# serving requests. This is source provenance, not installed Studio or Codex cache evidence.
+function Open-ReflexMcpSources([string]$Directory) {
+    $names=@('ReflexCore-Queue.cs','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs')
+    $paths=@()
+    $streams=@()
+    $hashes=[ordered]@{}
+    try {
+        foreach($name in $names){
+            $path=Join-Path $Directory $name
+            $attributes=[IO.File]::GetAttributes($path)
+            if($attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)){
+                throw 'MCP source must be a regular file.'
+            }
+            $stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+            $streams+=,$stream
+            $paths+=,$path
+            if($stream.Length -lt 1 -or $stream.Length -gt 2097152 -or
+               ([IO.File]::GetAttributes($path) -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint))){
+                throw 'MCP source is unavailable or exceeds the supported size.'
+            }
+        }
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try {
+            for($i=0;$i -lt $names.Count;$i++){
+                $hashes[$names[$i]]=[BitConverter]::ToString($sha.ComputeHash($streams[$i])).Replace('-','').ToLowerInvariant()
+                $streams[$i].Position=0
+            }
+            # Fixed order, filenames and lowercase hex make this set identity unambiguous.
+            $identity=($names|ForEach-Object {"${_}:$($hashes[$_])"}) -join "`n"
+            $sourceSet=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($identity))).Replace('-','').ToLowerInvariant()
+        }finally{$sha.Dispose()}
+        return @{paths=$paths;streams=$streams;hashes=$hashes;source_set=$sourceSet}
+    }catch{
+        foreach($stream in $streams){$stream.Dispose()}
+        throw
+    }
+}
+function Close-ReflexMcpSources($Snapshot) {
+    if($null -ne $Snapshot){foreach($stream in $Snapshot.streams){$stream.Dispose()}}
+}
+function Get-ReflexMcpSourceSet([string]$Directory) {
+    $snapshot=Open-ReflexMcpSources $Directory
+    try{return $snapshot.source_set}finally{Close-ReflexMcpSources $snapshot}
+}
+function Get-ReflexMcpSourceState([string]$Directory,[string]$ExpectedSourceSet) {
+    try{
+        if((Get-ReflexMcpSourceSet $Directory) -ceq $ExpectedSourceSet){return 'matching_loaded_source'}
+    }catch{}
+    return 'stale_or_unavailable'
+}
+if(('ReflexCore.Bridge.McpServer' -as [type]) -or ('ReflexCore.Bridge.QueueStore' -as [type])){
+    throw 'MCP types are already loaded. Start a fresh launcher process.'
+}
+$mcpSourceDirectory=$PSScriptRoot
+$mcpSnapshot=Open-ReflexMcpSources $mcpSourceDirectory
+try {
+    Add-Type -Path $mcpSnapshot.paths -ReferencedAssemblies 'System.Core.dll','System.Web.Extensions.dll'
+    if((Get-ReflexMcpSourceSet $mcpSourceDirectory) -cne $mcpSnapshot.source_set){
+        throw 'MCP sources changed during compilation. Start a fresh launcher process.'
+    }
+    $mcpLoadedImplementation=$mcpSnapshot.hashes['ReflexCore-Mcp.cs']
+    $mcpLoadedSourceSet=$mcpSnapshot.source_set
+}finally{Close-ReflexMcpSources $mcpSnapshot}
 if($DeveloperTools){
     . (Join-Path $PSScriptRoot 'ReflexCore-DevGuard.ps1')
     . (Join-Path $PSScriptRoot 'ReflexCore-DevCi.ps1')
@@ -116,7 +181,13 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
             $packet | Add-Member -NotePropertyName worktree_recovery_test -NotePropertyValue $evidence.worktree_recovery_test
         }
         if($request['preflight'] -ceq 'yes'){
-            $scopeInfo.preflight=Get-DevPreflight -Target $target -Launcher $root -Runtime $RuntimeRoot
+            $preflight=Get-DevPreflight -Target $target -Launcher $root -Runtime $RuntimeRoot -LoadedMcpImplementation $mcpLoadedImplementation
+            $preflight['mcp_source_set']=$mcpLoadedSourceSet
+            $preflight['mcp_source_state']=Get-ReflexMcpSourceState $mcpSourceDirectory $mcpLoadedSourceSet
+            # Preserve the sampled freshness signal if the packet budget later
+            # omits full preflight, without presenting omitted hashes as known.
+            $scopeInfo['mcp_source_state']=$preflight['mcp_source_state']
+            $scopeInfo.preflight=$preflight
         }
         $current=Resolve-DevTarget $root $request
         if($current.private -ne $target.private -or $current.head -cne $target.head -or $current.branch -cne $target.branch){throw 'Worktree changed during recovery'}

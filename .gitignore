@@ -103,6 +103,9 @@
 !/tasks/CS16PracticeResources.ps1
 !/tasks/Test-DevContinuation.ps1
 !/tasks/Test-DevGuardShallow.ps1
+!/tasks/Test-DevProvenance.ps1
+!/tasks/RuntimeBuildBindingFixture.cs
+!/tasks/Test-RuntimeBuildBinding.ps1
 !/tasks/Test-FlowAttribution.ps1
 !/tasks/Test-ReleaseInputs.ps1
 !/tasks/Test-BridgeUsage.ps1

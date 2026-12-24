@@ -439,14 +439,17 @@ namespace ReflexCore.Bridge
                 case "get_validation_evidence":
                     if(!developerTools || args.Keys.Any(k=>!new[]{"cwd","branch","historical_head"}.Contains(k)))throw new ArgumentException("Unsupported tool or arguments.");
                     Dictionary<string,object> validation;
-                    if(separateRuntime || args.Count!=0){
+                    bool scopedValidation=separateRuntime || args.Count!=0;
+                    if(scopedValidation){
                         var scoped=Object(json.DeserializeObject(readDeveloper(name,"auto","bridge",args)));
                         validation=new Dictionary<string,object>{{"build",scoped["release_build"]},{"profile","release"},
                             {"worktree_recovery_test",scoped["worktree_recovery_test"]},{"binding",scoped["binding"]}};
                     }else{
                         validation=BuildEvidence();
                     }
-                    validation["runtime_build"]=separateRuntime?RuntimeBuildStatus():validation["build"];
+                    // Scoped build evidence may belong to another approved worktree,
+                    // even when the launcher and runtime share one installation.
+                    validation["runtime_build"]=scopedValidation?RuntimeBuildStatus():validation["build"];
                     validation["runtime_composition"]=RuntimeComposition();
                     return validation;
                 case "list_skills": return ReadRegistry();

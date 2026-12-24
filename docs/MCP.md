@@ -37,6 +37,8 @@ codex mcp add reflexcore -- powershell.exe -NoProfile -ExecutionPolicy Bypass -F
 
 Queue actions use the runtime installation shared with Studio. A separate development launcher can provide read-only recovery against an approved worktree. Composition submission requires the qualified Studio, runtime and worker combination. The tray must be running to process the queue. Turning MCP off blocks subsequent tool calls, including on an existing connection. Use Studio to stop a pending or running task after switching it off.
 
+Before relying on a newer developer MCP contract, request explicit preflight and check `binding.mcp_source_state` (also in the full preflight), plus fresh `tools/list` on the exact connection. The [connected MCP source check](CODEX-INTEGRATION.md#identify-the-connected-mcp-source) distinguishes startup C# source identity from the current disk cache, loaded Codex skills and running Studio/runtime. Missing source-state fields on an older server are unknown, and an omitted detailed preflight leaves hashes and cache evidence unknown. For stale or unknown source state, ask the operator to reconnect manually, then discover the actual tools and reconcile pending receipts. Do not automatically deploy, change access settings, start another server or resend an old request.
+
 ## Use
 
 Ask Codex to check a local project's release folder through ReflexCore. The [release-check skill](../plugins/reflexcore/skills/release-check/SKILL.md) calls `list_projects`, selects an available saved preset and submits it once through `submit_saved_handoff`. The current task ID is shown in Studio as a queue-row tooltip. Selecting the pending row shows its folder and checklist name. Approve the specific check in Studio. The server exposes no approval tool.
