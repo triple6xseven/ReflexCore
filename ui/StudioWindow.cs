@@ -97,14 +97,15 @@ public sealed partial class StudioWindow : Window
             ApplyBackdrop();
         };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
-        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){oracle?.Stop();gameX?.Stop();} UpdateStatusPolling(); RefreshBackground(); };
-        IsVisibleChanged+=(_,_)=>{if(!IsVisible){oracle?.Stop();gameX?.Stop();}UpdateStatusPolling();};
+        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){EndControl();oracle?.Stop();gameX?.Stop();} UpdateStatusPolling(); RefreshBackground(); };
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible){EndControl();oracle?.Stop();gameX?.Stop();}UpdateStatusPolling();};
         SizeChanged+=(_,_)=>{
             SizeRail();
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RevealActiveNavigation));
         };
         MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{
+            EndControl();
             gameX?.Stop();
             if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
             if(!e.Cancel && fileWorkspace?.WaitForMonitoringClose()==true)e.Cancel=true;
@@ -169,6 +170,7 @@ public sealed partial class StudioWindow : Window
              catch(UnauthorizedAccessException){MessageBox.Show(this,"Could not save MCP status.","MCP settings");}
             mcpToggle.Put(System.IO.File.Exists(mcpEnabledPath));
             ChangeActivitySharing();
+            if (!McpOn()) EndControl();
             gameX?.UpdateBridge();
             UpdateMcpLabel();
         };
@@ -285,7 +287,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
             if(history.Count==64)history.RemoveAt(0);
             history.Add(index);historyIndex=history.Count-1;
         }
-        if (active!=index) alternatePage=active;
+        if (active!=index) { EndControl(); alternatePage=active; }
         active=index;title.Text=names[index];
         bool showAppearance=index==6, showWidgets=index==7, showOverview=index==OverviewPage,
             showNativeAgent=index==0 && actions!=null && !hostedAgentTest, showQueue=index==QueuePage, showSkills=index==SkillsPage;

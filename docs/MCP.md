@@ -1,5 +1,27 @@
 # Local MCP server
 
+## Control one window
+
+On current source, use the [0.5.0 plugin](../plugins/reflexcore/skills/studio-control/SKILL.md) with the matching Studio and the `-DeveloperTools` MCP launcher. Start a fresh connection after updating both. The published 0.4.2 ZIP and existing sessions can lack the new tools.
+
+1. Enable **MCP**. Logging and activity sharing are optional. Choose one mode below.
+2. **Project Oracle** · Select an application's visible main window, click **Share buttons…**, review up to eight named controls and click **Share for 15 min**. Only share buttons that are safe to press repeatedly. The connected client can read those labels. Keep either Studio or the chosen window active. Duplicate captions, hidden controls, unavailable UI Automation providers and custom canvas buttons can be absent.
+3. **Strategy Games** · With a signed private profile, select the emulator, exercise and engine. Choose **Allow Codex tests · 15 min**. Try “Reload the idle game and stop at Home.” The optional **Include battles** switch must be selected before granting access for a fight. A random match can spend in-game gold. This permission is independent of **Allow Bridge once**.
+4. **Disconnect Codex**, Esc, leaving the page, minimizing Studio or turning off MCP ends the grant. An invocation already delivered to another application cannot be undone. No access is restored on restart.
+
+The two tools use a dedicated current-user pipe to the verified running Studio process. One stdio client owns a session after the first accepted command. Other processes receive `busy`. Clients multiplexed through the same stdio process share its identity. The operator chooses the window locally. Commands carry no coordinates, arbitrary keys, scripts, screenshots, paths or window titles.
+
+| Request | Result |
+|---|---|
+| `get_control_state {}` | A short button list and a fresh ticket, or the active request. |
+| `press_control {"button":"reload_game","ticket":"<ticket>"}` | One action with a local wait of up to 15 seconds by default. A verified home screen distinguishes an actual reload from an already connected game. |
+| `get_control_state {"ticket":"<same ticket>","wait_seconds":"20"}` | Read the same request after a delay or lost reply. Waiting takes place in the local client. |
+| `press_control {"button":"stop","ticket":"<running ticket>"}` | Request cancellation of that operation. Use Studio to revoke the session. |
+
+Each ticket accepts one button. A repeat can read its receipt while it is the most recent request. A different button conflicts. Use `next` only for a new command. A missing receipt leaves the outcome unknown. Check the target before deciding whether a new action is appropriate. A desktop `invoked` result distinguishes a changed button from an unknown effect. Verify the actual task separately. Unconfirmed battles carry no final score.
+
+The [stdio fixture](../tasks/Test-PracticeBridge.ps1) measures UTF-8 bytes of compact packets. Tool schemas, MCP wrappers, images, model usage and account limits are separate costs. [Test-ControlButtons](../tasks/Test-ControlButtons.ps1) is an interactive Windows PowerShell `-MTA` check with a disposable window.
+
 ## Read current Studio activity
 
 In Windows Preview 6, enable **MCP** and turn on **Logs → Enable logging** and **Share activity with MCP**. The sharing preference is local and defaults to off. A developer client can call `get_studio_activity` with no arguments. Reconnect older clients to discover the new tool.
@@ -51,7 +73,7 @@ The client has no permission to set a window handle, supply an endpoint, run a s
 
 ## Local Codex plugin
 
-The source checkout includes the ReflexCore plugin catalog. It carries release-check, offline-lab-evidence, reflex-continue, reflex-resume, and reflex-validate. The Windows app package does not install this Codex plugin. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
+The source checkout includes the ReflexCore plugin catalog. It carries studio-control, tip-top, release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume and reflex-validate. The Windows app package does not install this Codex plugin. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
 
 ~~~powershell
 codex plugin marketplace add (Get-Location).Path

@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -66,7 +65,7 @@ internal static class GameXProfile
         catch (FileNotFoundException) { return (Program, Digest); }
     }
 
-    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages, out bool openField, out bool campaign, out bool assaultMode, out bool sectors)
+    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages, out bool openField, out bool campaign, out bool assaultMode, out bool sectors, out bool reload)
     {
         foreach (var path in new[] { Folder, Program })
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
@@ -90,22 +89,10 @@ internal static class GameXProfile
             campaign = openField && reader.ReadLine() == "# GX1 Campaign/1";
             assaultMode = campaign && reader.ReadLine() == "# GX1 Assault/1";
             sectors = assaultMode && reader.ReadLine() == "# GX1 Sectors/1";
+            reload = sectors && reader.ReadLine() == "# GX1 Reload/1";
             return file;
         }
         catch { file.Dispose(); throw; }
-    }
-
-    internal static bool Current(VisionWindowSource source)
-    {
-        if (source == null || !ObservationWindows.Measure(source.Window, source.Pid, out _)) return false;
-        try
-        {
-            using var process = Process.GetProcessById(source.Pid);
-            return process.StartTime.ToUniversalTime().ToFileTimeUtc() == source.CreationFileTime &&
-                process.MainWindowHandle == source.Window;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or
-                                       System.ComponentModel.Win32Exception) { return false; }
     }
 
     static bool Matches(VisionWindowSource source, string name, string digest)
@@ -118,9 +105,9 @@ internal static class GameXProfile
         return binary.Length < 256L * 1024 * 1024 && Hash(binary) == digest;
     }
 
-    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode, bool Sectors) Scan()
+    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode, bool Sectors, bool Reload) Scan()
     {
-        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors, out var reload);
         var choices = new List<VisionWindowSource>();
         foreach (var source in ObservationWindows.Choices())
             try
@@ -129,51 +116,16 @@ internal static class GameXProfile
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
                                        ArgumentException or IOException or UnauthorizedAccessException) { }
-        return (exercises, choices, profile, villages, openField, campaign, assaultMode, sectors);
-    }
-
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct InputStamp { public uint Size, Last; }
-
-    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref InputStamp stamp);
-
-    internal static uint InputMark()
-    {
-        var stamp = new InputStamp { Size = (uint)Marshal.SizeOf<InputStamp>() };
-        if (!GetLastInputInfo(ref stamp)) throw new InvalidOperationException();
-        return stamp.Last;
-    }
-
-    internal static async Task<bool> Focus(VisionWindowSource source, uint mark, CancellationToken cancel)
-    {
-        cancel.ThrowIfCancellationRequested();
-        if (InputMark() != mark || !ObservationWindows.Measure(source.Window, source.Pid, out _)) return false;
-        using var process = Process.GetProcessById(source.Pid);
-        if (process.StartTime.ToUniversalTime().ToFileTimeUtc() != source.CreationFileTime ||
-            process.MainWindowHandle != source.Window || InputMark() != mark) return false;
-        // A foreground request can complete asynchronously. Request it once,
-        // then observe. Never steal the window back or reset the input mark.
-        if (GetForegroundWindow() != source.Window) SetForegroundWindow(source.Window);
-        var clock = Stopwatch.StartNew();
-        while (clock.ElapsedMilliseconds < 480)
-        {
-            cancel.ThrowIfCancellationRequested();
-            if (InputMark() != mark || process.HasExited) return false;
-            if (GetForegroundWindow() == source.Window)
-                return ObservationWindows.Measure(source.Window, source.Pid, out _);
-            await Task.Delay(30, cancel);
-        }
-        return false;
+        return (exercises, choices, profile, villages, openField, campaign, assaultMode, sectors, reload);
     }
 
     internal static GameXUpdate Run(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
         uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report, int assault = 0, int engine = 0)
     {
         cancel.ThrowIfCancellationRequested();
-        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors);
+        using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors, out var reload);
+        if (action == GameXAction.Reload && (!reload || exercise != 0 || !nativeOnly))
+            throw new InvalidDataException();
         if (engine is < 0 or > 3 || engine != 0 && (!sectors || assault == 0))
             throw new InvalidDataException();
         if (assault is < 0 or > 2 || assault != 0 && (!assaultMode || action is not (GameXAction.Random or GameXAction.Here or GameXAction.Goblins)))
@@ -308,7 +260,7 @@ internal static class GameXProfile
     }
 }
 
-internal enum GameXAction { Check, Find, Open, Again, Plan, Play, Random, Here, Goblins }
+internal enum GameXAction { Check, Find, Open, Again, Plan, Play, Random, Here, Goblins, Reload }
 
 internal sealed class GameXUpdate
 {
@@ -390,6 +342,8 @@ internal sealed class GameXContract
             }
             if (kind != "phase") throw new InvalidDataException();
         }
+        if (action == GameXAction.Reload && (kind is not ("phase" or "reconnect" or "resumed" or "village" or "done" or "blocked") ||
+            kind == "village" && (phase < 4 || screen != null))) throw new InvalidDataException();
         if (reconnecting && kind is not ("resumed" or "blocked") ||
             phase is > 0 and < 4 && kind is not ("phase" or "blocked") ||
             map != null && kind is not ("row" or "blocked") ||
@@ -411,7 +365,7 @@ internal sealed class GameXContract
                 };
                 break;
             case "reconnect" when Args() && screen == null && !reconnecting && phase == 4 &&
-                    action is GameXAction.Find or GameXAction.Open or GameXAction.Play:
+                    action is GameXAction.Find or GameXAction.Open or GameXAction.Play or GameXAction.Reload:
                 reconnecting = true;
                 text = "Session idle. Reconnecting once and checking the new screen…";
                 break;
@@ -552,6 +506,7 @@ internal sealed class GameXContract
                 {
                     GameXAction.Check => screen != null && (screen != "field" || views == 1) && (screen != "result" || score != null),
                     GameXAction.Find => screen is "target" or "field",
+                    GameXAction.Reload => screen == "village",
                     GameXAction.Open => views == 1,
                     GameXAction.Again => opening && views == 1,
                     GameXAction.Plan => planned && views == 2,
@@ -560,7 +515,8 @@ internal sealed class GameXContract
                 })) throw new InvalidDataException();
                 Complete = true;
                 v = score ?? Array.Empty<int>();
-                text = "Complete";
+                text = action != GameXAction.Reload ? "Complete" : phase == 5 ?
+                    "Game reloaded. Home screen confirmed." : "Already connected. Home screen confirmed. No input sent.";
                 break;
             case "blocked" when Args(25) && (v[0] < 20 || v[0] <= 22 && screen == null && phase >= 4 ||
                     v[0] > 22 && screen == "practice" && action is GameXAction.Find or GameXAction.Open or GameXAction.Play):
@@ -584,6 +540,7 @@ internal sealed class GameXContract
                     9 => "Effect unclear. Control stopped without repeating the action.",
                     10 => "Final score unavailable. Use Scan only to read a visible result.",
                     11 => "Play again needs the result screen of this practice.",
+                    12 when action == GameXAction.Reload => "The session is online, but Home is not visible. No reload sent.",
                     12 => "Choose the current exercise or return to Practice to switch.",
                     13 => "The full starting lineup is missing. Open a fresh training field with all units available.",
                     14 => "The deployment edge is partly hidden. Zoom out until the red outline is visible.",
