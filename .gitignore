@@ -147,6 +147,8 @@
 !/tasks/Test-McpTaskLifecycle.ps1
 !/tasks/McpSubmissionLookupFixture.cs
 !/tasks/Test-McpSubmissionLookup.ps1
+!/tasks/McpReconnectRecoveryFixture.cs
+!/tasks/Test-McpReconnectRecovery.ps1
 !/tasks/Test-FileIntelligence.py
 !/tasks/Test-FileIntelligence-Live.py
 !/tasks/Test-ReflexBatch.py

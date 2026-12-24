@@ -45,6 +45,7 @@ if($Mcp){
     & (Join-Path $PSScriptRoot 'Test-McpTaskLifecycle.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpSubmissionReplay.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpSubmissionLookup.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpReconnectRecovery.ps1')
     & (Join-Path $PSScriptRoot 'Test-CombinedMcpEvidence.ps1')
 }
 $temp=[IO.Path]::GetTempPath()
