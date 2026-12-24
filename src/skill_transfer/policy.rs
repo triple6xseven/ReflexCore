@@ -459,6 +459,13 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
     if !corpus.episodes.iter().all(is_training_fixture) {
         return Err("recovery.table requires compatible owned training fixtures".into());
     }
+    fit_core(parent, corpus)
+}
+
+// Only the sealed owned admission child may call this without the legacy
+// raw import allowlist; it already checked actual fixture issuer and split.
+fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<CapsuleV1> {
+    corpus.validate()?;
     let (mut counts, mut eligible_ids) = if let Some(parent) = parent {
         if parent.backend != BACKEND {
             return Err("imitation fit cannot discard a preference overlay".into());

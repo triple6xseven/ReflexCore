@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v9");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v10");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -447,6 +447,61 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert_eq!(
         resumed_receipt["capsule_sha256"],
         r["resumed_candidate"]["capsule_sha256"]
+    );
+    let j = &report["journal_transfer"];
+    assert_eq!(j["additional_train_starts"], 16);
+    assert_eq!(j["teacher_audit"]["unique_configurations"], 15);
+    assert_eq!(j["teacher_audit"]["credited_configurations"], 10);
+    assert_eq!(j["adapted"]["cumulative_charged_starts"], 96);
+    assert_eq!(j["adapted"]["cumulative_credited_configurations"], 60);
+    assert_eq!(j["adapted"]["generation"], 5);
+    assert_eq!(j["behavior"]["changed_classes"], 4);
+    assert_eq!(j["evaluation"]["heldout_starts"], 128);
+    assert_eq!(j["evaluation"]["retention_starts"], 56);
+    assert_eq!(
+        j["evaluation"]["adapted"]["totals"]["autonomous_resolutions"],
+        16
+    );
+    assert_eq!(
+        j["evaluation"]["frozen_parent"]["totals"]["autonomous_resolutions"],
+        16
+    );
+    assert_eq!(
+        j["evaluation"]["scratch"]["totals"]["autonomous_resolutions"],
+        16
+    );
+    assert_eq!(
+        j["evaluation"]["adapted_vs_scratch"]["different_intent_same_observation"],
+        0
+    );
+    assert_eq!(j["evaluation"]["verdict"], "not_proven");
+    assert_eq!(
+        j["evaluation"]["source_retention"]["adapted_vs_parent"]["resolution_losses"],
+        0
+    );
+    assert_eq!(
+        j["evaluation"]["target_retention"]["adapted_vs_parent"]["resolution_losses"],
+        0
+    );
+    assert_eq!(
+        j["extended_recipe"]["recipe"]["stages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    assert_eq!(j["active_in_core"], false);
+    assert_eq!(j["auto_approved"], false);
+    let journal_receipt = valid(&["inspect-capsule"], Some(&j["adapted"]["capsule"]));
+    assert_eq!(
+        journal_receipt["capsule_sha256"],
+        j["adapted"]["capsule_sha256"]
+    );
+    assert!(
+        !invoke(&["fixture-corpus", "journal", "16"], None)
+            .status
+            .success(),
+        "legacy CLI remains source/target only"
     );
 }
 

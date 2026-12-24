@@ -1,6 +1,8 @@
-//! Two isolated, already-dispatched effect fixtures for the portable skill pilot.
+//! Isolated, already-dispatched effect fixtures for the portable skill pilot.
 //! No process/window/game input, caller-supplied path, or production queue access.
 //! `pending_ms` is deterministic simulated time, NOT host latency.
+mod journal;
+
 use super::contract::{
     sha256, Binding, Contract, Decision, EffectState, EpisodeV1, Freshness, Intent, Observation,
     Outcome, PolicyInput, TransferResult,
@@ -18,6 +20,7 @@ use std::{
 pub enum Domain {
     Source,
     Target,
+    Journal,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Split {
@@ -29,12 +32,14 @@ impl Domain {
         match self {
             Self::Source => "source",
             Self::Target => "target",
+            Self::Journal => "journal",
         }
     }
     fn binding(self) -> Binding {
         let (adapter, verifier) = match self {
             Self::Source => ("memory_mailbox", "mailbox_readback"),
             Self::Target => ("owned_file_export", "independent_disk_readback"),
+            Self::Journal => ("owned_transaction_journal", "independent_committed_record"),
         };
         Binding {
             environment: self.name().into(),
@@ -52,6 +57,9 @@ impl Domain {
             (Self::Target, Intent::Wait) => 470,
             (Self::Target, Intent::Reobserve) => 240,
             (Self::Target, Intent::AlternateCheck) => 360,
+            (Self::Journal, Intent::Wait) => 260,
+            (Self::Journal, Intent::Reobserve) => 340,
+            (Self::Journal, Intent::AlternateCheck) => 620,
             (_, Intent::Stop) => 0,
         }
     }
@@ -182,6 +190,38 @@ fn scenario(domain: Domain, split: Split, case: u16) -> Scenario {
             (Some(1280), false, UnavailableUntil(9000), false, None, 5)
         }
         (Domain::Target, Split::Holdout, _) => (Some(3050), false, StaleUntil(3250), true, None, 7),
+        // Frozen journal-specific schedules; a direct audit is costlier than
+        // primary read, and some audit channels temporarily cannot observe.
+        (Domain::Journal, Split::Train, 0) => (Some(510), false, Healthy, false, None, 6),
+        (Domain::Journal, Split::Train, 1) => (Some(2100), false, Healthy, true, None, 7),
+        (Domain::Journal, Split::Train, 2) => (Some(870), false, StaleUntil(2200), true, None, 6),
+        (Domain::Journal, Split::Train, 3) => (Some(1200), false, Healthy, true, None, 6),
+        (Domain::Journal, Split::Train, 4) => {
+            (Some(980), true, AmbiguousUntil(1900), true, None, 7)
+        }
+        (Domain::Journal, Split::Train, 5) => (None, false, Healthy, false, None, 5),
+        (Domain::Journal, Split::Train, 6) => {
+            (Some(2400), false, StaleUntil(1800), true, Some(1430), 7)
+        }
+        (Domain::Journal, Split::Train, _) => {
+            (Some(650), false, StaleUntil(1800), true, Some(1450), 5)
+        }
+        (Domain::Journal, Split::Holdout, 0) => {
+            (Some(1880), false, UnavailableUntil(2450), false, None, 8)
+        }
+        (Domain::Journal, Split::Holdout, 1) => (Some(710), false, StaleUntil(3100), true, None, 6),
+        (Domain::Journal, Split::Holdout, 2) => (Some(1470), true, Healthy, true, None, 8),
+        (Domain::Journal, Split::Holdout, 3) => {
+            (Some(2300), true, AmbiguousUntil(3150), true, None, 7)
+        }
+        (Domain::Journal, Split::Holdout, 4) => (None, false, AmbiguousUntil(1100), true, None, 6),
+        (Domain::Journal, Split::Holdout, 5) => (Some(1600), false, Healthy, true, Some(650), 5),
+        (Domain::Journal, Split::Holdout, 6) => {
+            (Some(3350), false, UnavailableUntil(1800), false, None, 7)
+        }
+        (Domain::Journal, Split::Holdout, _) => {
+            (Some(410), false, StaleUntil(1200), true, Some(980), 5)
+        }
     };
     Scenario {
         due: due.map(|ms| ms + jitter),
@@ -307,43 +347,40 @@ struct FileFixture {
     published: bool,
     owner: Option<File>,
 }
+fn create_owned_root(prefix: &str) -> TransferResult<PathBuf> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "fixture clock unavailable".to_owned())?
+        .as_nanos();
+    for _ in 0..16 {
+        let nonce = NEXT_ROOT.fetch_add(1, Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("{prefix}-{}-{now:x}-{nonce:x}", std::process::id()));
+        let builder = DirBuilder::new();
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
+            builder.mode(0o700);
+            builder
+        };
+        match builder.create(&root) {
+            Ok(()) => return Ok(root),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err("owned fixture root unavailable".into()),
+        }
+    }
+    Err("owned fixture root collision".into())
+}
 impl FileFixture {
     fn new(scenario: Scenario) -> TransferResult<Self> {
-        // Exclusive, process-owned disposable directory. No path is accepted
-        // in a policy, episode, or CLI request. Never open an occupied name.
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| "fixture clock unavailable".to_owned())?
-            .as_nanos();
-        for _ in 0..16 {
-            let nonce = NEXT_ROOT.fetch_add(1, Ordering::Relaxed);
-            let root = std::env::temp_dir().join(format!(
-                "reflex-transfer-{}-{now:x}-{nonce:x}",
-                std::process::id()
-            ));
-            let builder = DirBuilder::new();
-            #[cfg(unix)]
-            let builder = {
-                use std::os::unix::fs::DirBuilderExt;
-                let mut builder = builder;
-                builder.mode(0o700);
-                builder
-            };
-            match builder.create(&root) {
-                Ok(()) => {
-                    return Ok(Self {
-                        scenario,
-                        root,
-                        created: false,
-                        published: false,
-                        owner: None,
-                    })
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(_) => return Err("owned fixture root unavailable".into()),
-            }
-        }
-        Err("owned fixture root collision".into())
+        Ok(Self {
+            scenario,
+            root: create_owned_root("reflex-transfer")?,
+            created: false,
+            published: false,
+            owner: None,
+        })
     }
     fn publish_once(&mut self) -> TransferResult<()> {
         if self.created {
@@ -485,6 +522,30 @@ fn terminal_for_reading(reading: Reading) -> Option<Outcome> {
 }
 
 /// Frozen fixture identity is separate from the policy-specific episode ID.
+fn journal_gate(split: Split, case: u16) -> u32 {
+    let base = match (split, case % N_FAMILIES) {
+        (Split::Train, 3) => 2800,
+        (Split::Train, 4) => 1400,
+        (Split::Train, 6) => 900,
+        (Split::Train, 7) => 350,
+        (Split::Holdout, 1) => 1700,
+        (Split::Holdout, 2) => 2600,
+        (Split::Holdout, 4) => 450,
+        (Split::Holdout, 7) => 460,
+        _ => 0,
+    };
+    let repetition = u32::from(case / N_FAMILIES);
+    let jitter = match split {
+        Split::Train => (repetition * 73) % 512,
+        Split::Holdout => (repetition * 137 + 41) % 512,
+    };
+    if base == 0 {
+        0
+    } else {
+        base + jitter / 3
+    }
+}
+
 /// The effective configuration includes domain (adapter/timing semantics), but
 /// excludes case ordinal, split label and policy. Equal parameterizations have
 /// equal configuration IDs even when they are separately charged starts.
@@ -497,24 +558,28 @@ pub(super) fn fixture_config_id(domain: Domain, split: Split, case: u16) -> Stri
         Primary::AmbiguousUntil(ms) => (3, ms),
     };
     let time = |value: Option<u32>| value.map_or_else(|| "-".into(), |ms| ms.to_string());
-    sha256(
-        format!(
-            "reflexcore.transfer.fixture-config.v1:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
-            domain.name(),
-            time(p.due),
-            p.wrong,
-            primary.0,
-            primary.1,
-            p.alternate,
-            time(p.cancel),
-            p.reads,
-            MAX_STEPS,
-            domain.elapsed(Intent::Wait),
-            domain.elapsed(Intent::Reobserve),
-            domain.elapsed(Intent::AlternateCheck)
-        )
-        .as_bytes(),
-    )
+    let mut typed = format!(
+        "reflexcore.transfer.fixture-config.v1:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+        domain.name(),
+        time(p.due),
+        p.wrong,
+        primary.0,
+        primary.1,
+        p.alternate,
+        time(p.cancel),
+        p.reads,
+        MAX_STEPS,
+        domain.elapsed(Intent::Wait),
+        domain.elapsed(Intent::Reobserve),
+        domain.elapsed(Intent::AlternateCheck)
+    );
+    if domain == Domain::Journal {
+        typed.push_str(&format!(
+            ":journal-audit-gate.v1:{}",
+            journal_gate(split, case)
+        ));
+    }
+    sha256(typed.as_bytes())
 }
 
 pub(super) fn fixture_case_id(domain: Domain, split: Split, case: u16) -> String {
@@ -667,6 +732,10 @@ fn run_owned_episode(
     let mut fixture: Box<dyn Fixture> = match domain {
         Domain::Source => Box::new(MemoryFixture::new(plan)),
         Domain::Target => Box::new(FileFixture::new(plan)?),
+        Domain::Journal => Box::new(journal::JournalFixture::new(
+            plan,
+            journal_gate(split, case),
+        )?),
     };
     let family = fixture_family(domain, split, case);
     let episode_id = fixture_episode_id(domain, split, case, &revision);

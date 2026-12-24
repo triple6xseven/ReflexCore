@@ -3,6 +3,7 @@
 //! authority. The legacy fixture CLI remains a separate structural fitter.
 //! All attempts are retained; only one verified contribution per effective
 //! configuration is allowed along a single admitted policy lineage.
+pub(in crate::skill_transfer) mod journal_transfer;
 pub(in crate::skill_transfer) mod recipe;
 
 use super::*;
@@ -184,6 +185,7 @@ fn seal(
         domain: match domain {
             Domain::Source => "source",
             Domain::Target => "target",
+            Domain::Journal => "journal",
         },
         policy_sha256: revision.into(),
         collector,
@@ -343,7 +345,7 @@ fn fit_batch(parent: Option<&Candidate>, batch: &Batch) -> TransferResult<Candid
         .filter(|&n| n <= MAX_LINEAGE_STARTS && n == attempted.len())
         .ok_or("owned training lineage allocation exhausted or mismatched")?;
     let (capsule, generation, fitted) = if let Some(corpus) = &batch.eligible {
-        let capsule = fit(parent.map(|p| &p.capsule), corpus)?;
+        let capsule = fit_core(parent.map(|p| &p.capsule), corpus)?;
         let expected_parent = parent.map(|p| p.capsule.digest()).transpose()?;
         if capsule.parent_sha256 != expected_parent || capsule.corpus_sha256 != corpus.digest()? {
             return Err("owned candidate fitter returned mismatched provenance".into());
@@ -433,7 +435,7 @@ pub(in crate::skill_transfer) fn study(
     legacy_parent: &CapsuleV1,
     legacy_scratch: &CapsuleV1,
     legacy_adapted: &CapsuleV1,
-) -> TransferResult<(Report, recipe::Report)> {
+) -> TransferResult<(Report, recipe::Report, journal_transfer::Report)> {
     if source.audit.domain != "source"
         || target.audit.domain != "target"
         || !matches!(source.audit.collector, Collector::Teacher)
@@ -480,7 +482,9 @@ pub(in crate::skill_transfer) fn study(
     let target_only_candidate = scratch.audit()?;
     let adapted_candidate = adapted.audit()?;
     let autonomous_candidate = successor.audit()?;
-    let requalified = recipe::study(&source, &parent, &target, &adapted, &autonomous, &successor)?;
+    let (requalified, resumed) =
+        recipe::study(&source, &parent, &target, &adapted, &autonomous, &successor)?;
+    let journal = journal_transfer::study(resumed)?;
     Ok((Report{schema:"reflexcore.transfer.owned-admission-report.v1",
         scope:"actual in-process owned fixture issuer only; manifest and candidate report are exported diagnostic data, not an admission capability; one verified effective configuration per lineage; no Game X data/authority; no additional holdout evaluation",
         verdict:"owned_admission_exercised_not_transfer_proof",active_in_core:false,auto_approved:false,
@@ -488,7 +492,7 @@ pub(in crate::skill_transfer) fn study(
         source_manifest_sha256:source.manifest_sha256,target_manifest_sha256:target.manifest_sha256,autonomous_manifest_sha256:autonomous.manifest_sha256,
         source_audit:source.audit,target_audit:target.audit,autonomous_audit:autonomous.audit,
         source_candidate,target_only_candidate,adapted_candidate,autonomous_candidate,
-        admitted_parent_vs_legacy,admitted_scratch_vs_legacy,admitted_adapted_vs_legacy,autonomous_vs_admitted_parent},requalified))
+        admitted_parent_vs_legacy,admitted_scratch_vs_legacy,admitted_adapted_vs_legacy,autonomous_vs_admitted_parent},requalified,journal))
 }
 
 #[cfg(test)]

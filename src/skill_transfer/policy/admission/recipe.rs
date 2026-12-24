@@ -15,18 +15,21 @@ const MAX_STAGES: usize = 32;
 enum WireDomain {
     Source,
     Target,
+    Journal,
 }
 impl WireDomain {
     fn domain(self) -> Domain {
         match self {
             Self::Source => Domain::Source,
             Self::Target => Domain::Target,
+            Self::Journal => Domain::Journal,
         }
     }
     fn from_label(s: &str) -> TransferResult<Self> {
         match s {
             "source" => Ok(Self::Source),
             "target" => Ok(Self::Target),
+            "journal" => Ok(Self::Journal),
             _ => Err("invalid owned recipe domain".into()),
         }
     }
@@ -75,7 +78,7 @@ struct Recipe {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Export {
+pub(super) struct Export {
     recipe: Recipe,
     recipe_sha256: String,
 }
@@ -96,6 +99,7 @@ fn implementation_sha256() -> TransferResult<String> {
         "reflexcore.transfer.recipe-issuer-implementation.v1",
         &[
             sha256(include_bytes!("../../fixtures.rs")),
+            sha256(include_bytes!("../../fixtures/journal.rs")),
             sha256(include_bytes!("../../contract.rs")),
             sha256(include_bytes!("../../policy.rs")),
             sha256(include_bytes!("../admission.rs")),
@@ -297,9 +301,9 @@ pub(in crate::skill_transfer) struct Requalified {
 }
 pub(in crate::skill_transfer) struct Continuation {
     pub(in crate::skill_transfer) state: Requalified,
-    audit: BatchAudit,
-    candidate_audit: CandidateAudit,
-    behavior: BehaviorComparison,
+    pub(super) audit: BatchAudit,
+    pub(super) candidate_audit: CandidateAudit,
+    pub(super) behavior: BehaviorComparison,
 }
 impl Requalified {
     pub(in crate::skill_transfer) fn capsule(&self) -> &CapsuleV1 {
@@ -326,6 +330,27 @@ impl Requalified {
             return Err("new owned allocation exceeds resume budget".into());
         }
         let batch = collect_candidate(&self.candidate, domain, ordinals)?;
+        self.continue_batch(batch)
+    }
+    // A shared predeclared teacher batch permits a fair target-only fit and
+    // adaptation on exactly the same paid demonstrations.
+    pub(super) fn adapt_teacher_batch(
+        self,
+        batch: Batch,
+        allowed_new_starts: usize,
+    ) -> TransferResult<Continuation> {
+        if !matches!(batch.audit.collector, Collector::Teacher)
+            || batch.audit.charged_starts > allowed_new_starts
+            || self.export.recipe.stages.len() >= MAX_STAGES
+        {
+            return Err("invalid owned teacher adaptation allocation".into());
+        }
+        self.continue_batch(batch)
+    }
+    pub(super) fn export_snapshot(&self) -> Export {
+        self.export.clone()
+    }
+    fn continue_batch(self, batch: Batch) -> TransferResult<Continuation> {
         let candidate = fit_batch(Some(&self.candidate), &batch)?;
         let behavior = compare_behavior(
             &load(&self.candidate.capsule)?,
@@ -444,7 +469,7 @@ pub(super) fn study(
     adapted: &Candidate,
     autonomous: &Batch,
     successor: &Candidate,
-) -> TransferResult<Report> {
+) -> TransferResult<(Report, Requalified)> {
     let original_recipe = make_recipe(vec![
         stage(None, source, parent)?,
         stage(Some(parent), target, adapted)?,
@@ -486,14 +511,14 @@ pub(super) fn study(
         candidate_audit: resumed_candidate,
         behavior: resume_vs_requalified,
     } = restored.resume_owned(Domain::Target, &(24..32).collect::<Vec<_>>(), 8)?;
-    let resumed_recipe = resumed.export;
-    Ok(Report{schema:"reflexcore.transfer.owned-requalification-report.v1",
+    let resumed_recipe = resumed.export.clone();
+    Ok((Report{schema:"reflexcore.transfer.owned-requalification-report.v1",
         scope:"actual local owned TRAIN re-execution only; external recipe/hashes do not authenticate historic execution, or grant authority; replay physical starts are not new logical support; resumed candidate remains inactive; no additional holdout evaluation",
         verdict:"exact_owned_recipe_replayed_and_resumed_not_transfer_proof",active_in_core:false,auto_approved:false,
         issuer_implementation_changed,
         original_recipe,replayed_capsule_sha256,replayed_lineage_sha256,replayed_physical_starts,replayed_decisions,
         reconstructed_logical_starts,new_resume_starts:resume_audit.charged_starts,
-        resume_audit,resumed_recipe,resumed_candidate,resume_vs_requalified})
+        resume_audit,resumed_recipe,resumed_candidate,resume_vs_requalified},resumed))
 }
 
 #[cfg(test)]
@@ -682,5 +707,66 @@ mod tests {
             "physical_replay_starts":physical,"logical_starts_before_resume":logical,"logical_starts_after_resume":next.candidate.cumulative_charged_starts,
             "new_resume_starts":new_starts,"resumed_lineage_sha256":next.candidate.lineage_sha256})
         );
+    }
+}
+
+#[cfg(test)]
+mod journal_compat_tests {
+    use super::*;
+    #[test]
+    fn archived_v9_recipe_requalifies_after_new_adapter_and_shared_fit() {
+        // Captured from the previous actual benchmark. It has a different
+        // issuer implementation fingerprint but identical old stage claims.
+        let bytes = include_bytes!("../../../../tests/fixtures/skill-transfer-recipe-v9.json");
+        let archive: Export = serde_json::from_slice(bytes).unwrap();
+        assert_eq!(
+            archive.recipe_sha256,
+            "723f01b97fbc29c1a23bdc93af1aed46df47573bfadcbc289e046261a8b6644a"
+        );
+        let recovered = replay(
+            bytes.as_slice(),
+            "723f01b97fbc29c1a23bdc93af1aed46df47573bfadcbc289e046261a8b6644a",
+            72,
+        )
+        .unwrap();
+        assert_eq!(recovered.replayed_starts, 72);
+        assert_ne!(
+            recovered.current_implementation_sha256,
+            archive.recipe.issuer_implementation_sha256
+        );
+        assert_eq!(
+            recovered.capsule().digest().unwrap(),
+            "50a0cd2aa90349df8a64827529f58fa560c74b0ed8720ecd67771e1e770aee39"
+        );
+        assert_eq!(recovered.candidate.credited.len(), 45);
+    }
+    #[test]
+    fn joint_journal_recipe_replays_and_raw_fit_remains_closed() {
+        let source = collect_teacher(Domain::Source, &[0]).unwrap();
+        let parent = fit_batch(None, &source).unwrap();
+        let journal = collect_teacher(Domain::Journal, &[0, 4]).unwrap();
+        assert!(!journal.credited.is_empty());
+        assert!(
+            fit(None, journal.raw()).is_err(),
+            "no legacy JSON binding admission"
+        );
+        let child = fit_batch(Some(&parent), &journal).unwrap();
+        let e = make_recipe(vec![
+            stage(None, &source, &parent).unwrap(),
+            stage(Some(&parent), &journal, &child).unwrap(),
+        ])
+        .unwrap();
+        let rebuilt = replay(
+            serde_json::to_vec(&e).unwrap().as_slice(),
+            &e.recipe_sha256,
+            3,
+        )
+        .unwrap();
+        assert_eq!(rebuilt.candidate.lineage_sha256, child.lineage_sha256);
+        assert_eq!(
+            rebuilt.capsule().digest().unwrap(),
+            child.capsule.digest().unwrap()
+        );
+        assert_eq!(rebuilt.replayed_starts, 3);
     }
 }
