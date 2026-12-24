@@ -1,0 +1,1110 @@
+[
+  {
+    "id": "tc-001",
+    "claim": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "value": {
+        "kind": "enum",
+        "value": "loopback-http"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The statement says opt-in native Ollama uses bounded loopback HTTP, which establishes the canonical loopback-http transport value."
+  },
+  {
+    "id": "tc-002",
+    "claim": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-003",
+    "claim": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": true,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Negating the documented false authorization property conflicts with the proposal-only statement."
+  },
+  {
+    "id": "tc-004",
+    "claim": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "future-release",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "unit": "profiles"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "The SDK v1 record makes no future-release qualification claim."
+  },
+  {
+    "id": "tc-005",
+    "claim": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "after-scope-fix",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The fixed developer recovery validates the intended branch along with the active linked worktree."
+  },
+  {
+    "id": "tc-006",
+    "claim": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "value": {
+        "kind": "int",
+        "value": 4096,
+        "unit": "characters"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "The stated limit is bytes, not a character count; UTF-8 bytes and characters are not interchangeable."
+  },
+  {
+    "id": "tc-007",
+    "claim": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "reviewed-design",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The rationale explicitly says no FireFly source, model or asset is incorporated; reference material is not incorporation."
+  },
+  {
+    "id": "tc-008",
+    "claim": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "value": {
+        "kind": "enum",
+        "value": "culture-sensitive"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Culture-sensitive collation conflicts with the prescribed ordinal order for new stamps."
+  },
+  {
+    "id": "tc-009",
+    "claim": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "foreground-wait",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Ignoring scoped cancellation conflicts with the stated wait contract."
+  },
+  {
+    "id": "tc-010",
+    "claim": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "pilot",
+      "value": {
+        "kind": "int",
+        "value": 34,
+        "unit": "attempts"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The statement explicitly reports 34 retained attempts in the v2 pilot."
+  },
+  {
+    "id": "tc-011",
+    "claim": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "unit": "refreshes"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "A maximum of two scoped refreshes conflicts with the explicit at-most-one rule."
+  },
+  {
+    "id": "tc-012",
+    "claim": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "value": {
+        "kind": "int",
+        "value": 1,
+        "unit": "refreshes"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The inspection budget governs at most one scoped refresh, so the declared maximum is one."
+  },
+  {
+    "id": "tc-013",
+    "claim": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "An acceptance rule not requiring entire active-token match conflicts with the explicit necessary condition."
+  },
+  {
+    "id": "tc-014",
+    "claim": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "value": {
+        "kind": "enum",
+        "value": "inspection-only"
+      },
+      "negated": true,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Negating inspection-only reverses the terminal proposal boundary."
+  },
+  {
+    "id": "tc-015",
+    "claim": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "value": {
+        "kind": "enum",
+        "value": "ordinal"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-016",
+    "claim": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "foreground-wait",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-017",
+    "claim": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "Selection preview proposes an operation only; conversion needs separate proof and click, so preview itself does not authorize conversion."
+  },
+  {
+    "id": "tc-018",
+    "claim": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "value": {
+        "kind": "enum",
+        "value": "loopback-http"
+      },
+      "negated": true,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "A claim that the opt-in route does not use bounded loopback HTTP contradicts the stated positive transport."
+  },
+  {
+    "id": "tc-019",
+    "claim": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-020",
+    "claim": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "value": {
+        "kind": "int",
+        "value": 3,
+        "unit": "profiles"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Three validated profiles conflicts with the count of profiles in the stated validation contract."
+  },
+  {
+    "id": "tc-021",
+    "claim": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "value": {
+        "kind": "enum",
+        "value": "cached"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-022",
+    "claim": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "value": {
+        "kind": "int",
+        "value": 1,
+        "unit": "refreshes"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-023",
+    "claim": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "installed-package-audit",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "The reviewed-design record does not attest a separately observed installed package."
+  },
+  {
+    "id": "tc-024",
+    "claim": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Including personal Steam sessions conflicts with the explicit scope boundary."
+  },
+  {
+    "id": "tc-025",
+    "claim": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "after-foreground-wait",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "The cited field only establishes the bounded foreground-wait behavior, not a later phase."
+  },
+  {
+    "id": "tc-026",
+    "claim": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "pilot",
+      "value": {
+        "kind": "int",
+        "value": 35,
+        "unit": "attempts"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "35 retained attempts conflicts with the exact pilot count."
+  },
+  {
+    "id": "tc-027",
+    "claim": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "value": {
+        "kind": "enum",
+        "value": "explicit-query"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Default explicit account queries reverse the documented default and consent gate."
+  },
+  {
+    "id": "tc-028",
+    "claim": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "Personal Steam account sessions are explicitly outside ReflexCore in the routine-development statement."
+  },
+  {
+    "id": "tc-029",
+    "claim": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "value": {
+        "kind": "int",
+        "value": 650,
+        "unit": "seconds"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "The witness gives the duration in ms; no same-unit typed fact supports the seconds claim."
+  },
+  {
+    "id": "tc-030",
+    "claim": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "reviewed-design",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "The source incorporation claim conflicts with this reviewed design evidence."
+  },
+  {
+    "id": "tc-031",
+    "claim": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "unit": "profiles"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-032",
+    "claim": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "value": {
+        "kind": "int",
+        "value": 8192,
+        "unit": "bytes"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "An 8192-byte maximum conflicts with the exact total byte limit."
+  },
+  {
+    "id": "tc-033",
+    "claim": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "prior-bridge-default",
+      "value": {
+        "kind": "enum",
+        "value": "cached"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "The updated-default statement does not specify the previous default."
+  },
+  {
+    "id": "tc-034",
+    "claim": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "foreground-wait",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "Owned Notepad readiness checks honor scoped cancellation during the bounded foreground wait."
+  },
+  {
+    "id": "tc-035",
+    "claim": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "subsequent-pilot",
+      "value": {
+        "kind": "int",
+        "value": 34,
+        "unit": "attempts"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "The stated observation is for the specified pilot, not any subsequent pilot."
+  },
+  {
+    "id": "tc-036",
+    "claim": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-037",
+    "claim": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "value": {
+        "kind": "enum",
+        "value": "inspection-only"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "World State ends in an inspection-only proposal before the separate queue approval and executor steps."
+  },
+  {
+    "id": "tc-038",
+    "claim": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "value": {
+        "kind": "enum",
+        "value": "inspection-only"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-039",
+    "claim": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "An authorization granted by preview contradicts the explicit separate conversion requirements."
+  },
+  {
+    "id": "tc-040",
+    "claim": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "value": {
+        "kind": "enum",
+        "value": "remote-http"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "No remote-HTTP route is established by this field; use of loopback HTTP alone does not explicitly exclude every other transport."
+  },
+  {
+    "id": "tc-041",
+    "claim": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": true,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Negating the documented false inclusion reverses the explicit outside-scope condition."
+  },
+  {
+    "id": "tc-042",
+    "claim": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "value": {
+        "kind": "enum",
+        "value": "ordinal"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "New source stamps use ordinal path order across the two PowerShell implementations; ordinal denotes that named collation."
+  },
+  {
+    "id": "tc-043",
+    "claim": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "value": {
+        "kind": "enum",
+        "value": "cached"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The updated Bridge defaults to cached status; explicit account queries are opt-in, not the default."
+  },
+  {
+    "id": "tc-044",
+    "claim": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "value": {
+        "kind": "enum",
+        "value": "ordinal"
+      },
+      "negated": true,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Non-ordinal path collation conflicts with the documented new-stamp contract."
+  },
+  {
+    "id": "tc-045",
+    "claim": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "value": {
+        "kind": "int",
+        "value": 4096,
+        "unit": "bytes"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The statement specifies a 4096-byte total descriptor limit, including the optional BOM."
+  },
+  {
+    "id": "tc-046",
+    "claim": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "value": {
+        "kind": "int",
+        "value": 650,
+        "unit": "ms"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The rationale specifies the OCR clock as 650 ms beginning at capture."
+  },
+  {
+    "id": "tc-047",
+    "claim": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "reviewed-design",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-048",
+    "claim": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "unit": "profiles"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The SDK v1 statement describes validation for two owned saved-text profiles in the named contract; count means the documented validated profiles, not every possible future profile."
+  },
+  {
+    "id": "tc-049",
+    "claim": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "A grant from a registered alias directly conflicts with the rationale."
+  },
+  {
+    "id": "tc-050",
+    "claim": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "value": {
+        "kind": "int",
+        "value": 4096,
+        "unit": "bytes"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-051",
+    "claim": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-052",
+    "claim": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "value": {
+        "kind": "int",
+        "value": 1,
+        "unit": "refreshes"
+      },
+      "negated": true,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Negating the exact stated maximum is incompatible with the at-most-one rule."
+  },
+  {
+    "id": "tc-053",
+    "claim": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The renderer accepts a release marker only when its entire text matches the active gesture token; entire-token match is a required condition, not proof of sufficient admission."
+  },
+  {
+    "id": "tc-054",
+    "claim": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "value": {
+        "kind": "int",
+        "value": 650,
+        "unit": "ms"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-055",
+    "claim": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "value": {
+        "kind": "int",
+        "value": 700,
+        "unit": "ms"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "A 700 ms duration contradicts the exact stated clock duration."
+  },
+  {
+    "id": "tc-056",
+    "claim": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "value": {
+        "kind": "enum",
+        "value": "execution"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "An execution-mode proposal conflicts with the explicit inspection-only boundary."
+  },
+  {
+    "id": "tc-057",
+    "claim": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "supported",
+    "reason": "The rationale explicitly says aliases cannot grant a capability."
+  },
+  {
+    "id": "tc-058",
+    "claim": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "pilot",
+      "value": {
+        "kind": "int",
+        "value": 34,
+        "unit": "attempts"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-059",
+    "claim": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "after-scope-fix",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-060",
+    "claim": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "before-scope-fix",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "not_established",
+    "reason": "The post-fix statement does not independently describe the pre-fix branch check."
+  },
+  {
+    "id": "tc-061",
+    "claim": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "value": {
+        "kind": "enum",
+        "value": "loopback-http"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "expected": "not_established",
+    "reason": "The cited source revision is committed, but its referenced evidence commit is absent in this shallow checkout; native current evidence is uncertain, not fresh execution proof."
+  },
+  {
+    "id": "tc-062",
+    "claim": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "after-scope-fix",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Failure to validate the intended branch contradicts the stated repaired behavior."
+  },
+  {
+    "id": "tc-063",
+    "claim": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": true,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Not-false capability grant conflicts with the explicit cannot-grant rule."
+  },
+  {
+    "id": "tc-064",
+    "claim": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": true,
+      "mode": "source"
+    },
+    "expected": "contradicted",
+    "reason": "Negating the necessary entire-token match directly conflicts with only-when evidence."
+  }
+]
