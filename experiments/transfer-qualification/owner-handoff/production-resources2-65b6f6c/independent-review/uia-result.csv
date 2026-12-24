@@ -1,0 +1,14 @@
+# 90464 exact bool and ordered provider-getter comparisons, plus live value change
+nodes,scenario,old_cpu_p50_ns,new_cpu_p50_ns,old_allocations,new_allocations,old_cumulative_bytes,new_cumulative_bytes
+1,unicode_path_miss,140,461,0,2,0,45
+1,unicode_id_miss,180,461,1,2,8,45
+1,mixed_getter_error,671,621,9,8,98,90
+1,ascii_match_kelvin,360,210,6,1,28,3
+32,unicode_path_miss,361,500,0,2,0,45
+32,unicode_id_miss,1433,561,32,2,256,45
+32,mixed_getter_error,4016,2144,64,38,656,429
+32,ascii_match_kelvin,6900,411,192,1,896,3
+8192,unicode_path_miss,58838,11557,0,2,0,45
+8192,unicode_id_miss,345856,23906,8192,2,65536,45
+8192,mixed_getter_error,1013321,472805,16384,9218,167936,104469
+8192,ascii_match_kelvin,1820545,60570,49152,1,229376,3
