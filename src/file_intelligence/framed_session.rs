@@ -390,7 +390,7 @@ mod tests {
             let (requests, input) = mpsc::channel();
             let (output, frames) = mpsc::channel();
             let worker = std::thread::spawn(move || {
-                serve(
+                let result = serve(
                     ChannelInput(input, Cursor::new(Vec::new())),
                     ChannelOutput(output),
                     oversize,
@@ -406,8 +406,19 @@ mod tests {
                             Ok(json!({"rows":[1],"total":3}))
                         }
                     },
-                )
-                .unwrap()
+                );
+                // The client checks every terminal frame before closing input.
+                // EOF can race the writer's completion acknowledgement even
+                // after the final body has reached the reader. Both an idle
+                // clean close and an interrupted retirement are valid here;
+                // any other error, or missing/incorrect frame, still fails.
+                if let Err(error) = result {
+                    assert!(
+                        error.downcast_ref::<io::Error>().is_some_and(|error|
+                            error.kind() == io::ErrorKind::Interrupted),
+                        "Unexpected session result: {error}"
+                    );
+                }
             });
             for input in [b"ok".as_slice(), b"bad", b"large", b"ok"] {
                 if input == b"large" && oversize == Oversize::Retire {
@@ -436,6 +447,62 @@ mod tests {
             drop(requests);
             worker.join().unwrap();
         }
+    }
+
+    struct TerminalFlushGate {
+        frames: mpsc::Sender<Vec<u8>>,
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+
+    impl Write for TerminalFlushGate {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.frames.send(buf.to_owned()).map_err(io::Error::other)?;
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.entered.send(()).map_err(io::Error::other)?;
+            self.release.recv().map_err(io::Error::other)
+        }
+    }
+
+    #[test]
+    fn eof_after_terminal_body_can_retire_before_writer_acknowledgement() {
+        let (requests, input) = mpsc::channel();
+        let (output, frames) = mpsc::channel();
+        let (entered, flushing) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let result = serve(
+                ChannelInput(input, Cursor::new(Vec::new())),
+                TerminalFlushGate {
+                    frames: output,
+                    entered,
+                    release: blocked,
+                },
+                Oversize::Recover,
+                |_, _, _, _| Ok(json!({"total": 3})),
+            );
+            let interrupted = result.err().is_some_and(|error|
+                error.downcast_ref::<io::Error>().is_some_and(|error|
+                    error.kind() == io::ErrorKind::Interrupted));
+            done.send(interrupted).unwrap();
+        });
+        requests.send(request(b"ok")).unwrap();
+        assert_eq!(read_response(&frames), (b'F', br#"{"total":3}"#.to_vec()));
+        flushing.recv_timeout(Duration::from_secs(3)).unwrap();
+        // Full frame observed, but writer acknowledgement is deliberately
+        // held back until after the reader has seen EOF and retired.
+        drop(requests);
+        assert!(finished.recv_timeout(Duration::from_secs(3)).unwrap());
+        release.send(()).unwrap();
+        worker.join().unwrap();
+        assert!(matches!(
+            frames.recv_timeout(Duration::from_secs(3)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
     }
 
     #[test]
