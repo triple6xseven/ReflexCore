@@ -147,12 +147,33 @@ impl Arm {
         split: Split,
         revision: &str,
     ) -> TransferResult<Self> {
-        validate_panel(corpus, domain, split, revision)?;
+        let ordinals: Vec<_> = (0..corpus.episodes.len() as u16).collect();
+        Self::from_ordinals(corpus, domain, split, revision, &ordinals)
+    }
+
+    fn from_ordinals(
+        corpus: &CorpusV1,
+        domain: Domain,
+        split: Split,
+        revision: &str,
+        ordinals: &[u16],
+    ) -> TransferResult<Self> {
+        corpus.validate()?;
+        if ordinals.len() != corpus.episodes.len()
+            || ordinals.windows(2).any(|p| p[0] >= p[1])
+            || ordinals
+                .iter()
+                .zip(&corpus.episodes)
+                .any(|(&case, e)| !matches_fixture_case(e, domain, split, case, revision))
+        {
+            return Err("unmatched explicit fixture identity or order".into());
+        }
         let corpus_sha256 = corpus.digest()?;
         let policy_sha256 = revision.to_owned();
         let mut totals = Totals::default();
         let mut cases = Vec::with_capacity(corpus.episodes.len());
-        for (case, episode) in corpus.episodes.iter().enumerate() {
+        for (&ordinal, episode) in ordinals.iter().zip(&corpus.episodes) {
+            let case = usize::from(ordinal);
             if episode.policy_sha256 != policy_sha256 {
                 return Err("evaluation arm changed policy identity".into());
             }
@@ -361,6 +382,7 @@ pub struct BenchmarkReport {
     gates: Gate,
     acquired_target: acquisition::AcquisitionReport,
     forked_target: forks::ForkReport,
+    preference_target: forks::preference::Report,
 }
 
 fn validate_panel(
@@ -527,6 +549,7 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
     let adapted = fit(Some(&parent), &target_training)?;
     let prepared = acquisition::prepare(&parent, &target_training)?;
     let prepared_forks = forks::prepare(&parent)?;
+    let prepared_preference = forks::preference::prepare(&prepared_forks, &parent)?;
     let source_holdout = collect(Domain::Source, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
     let target_holdout = collect(Domain::Target, Split::Holdout, HOLDOUT, &TeacherPolicy)?;
     for (training, train_domain) in [
@@ -580,6 +603,8 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &source,
         &target,
     )?;
+    let preference_target =
+        forks::preference::study(prepared_preference, &prepared_forks, &parent)?;
     let forked_target = forks::study(
         prepared_forks,
         &parent,
@@ -589,12 +614,12 @@ pub fn benchmark() -> TransferResult<BenchmarkReport> {
         &target,
     )?;
     Ok(BenchmarkReport {
-        schema: "reflexcore.transfer.benchmark.v5",
+        schema: "reflexcore.transfer.benchmark.v6",
         scope: "synthetic owned fixtures; starts may repeat configurations and are not independent samples; no Game X observations, live inference, gameplay, or desktop authority",
         verdict: if gates.passed() { "fixture_transfer_signal" } else { "not_proven" },
         active_in_core: false,
         auto_approved: false,
-        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target,
+        source_train, target_train, capsules, behavior, source, target, gates, acquired_target, forked_target, preference_target,
     })
 }
 
@@ -772,7 +797,7 @@ mod tests {
             report.target.frozen_teacher_corpus.unique_configurations,
             43
         );
-        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v5");
+        assert_eq!(report.schema, "reflexcore.transfer.benchmark.v6");
         assert_eq!(
             report.source_train.corpus_sha256,
             "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"

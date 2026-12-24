@@ -9,6 +9,8 @@
 //! contributes at most eight pseudocounts per cell; this is a bounded, lossy
 //! prior, not full replay or a guarantee of retention. Evaluation must measure
 //! retention against the frozen parent before a candidate can be considered.
+pub(super) mod preference;
+
 use super::{
     capsule::CapsuleV1,
     contract::{
@@ -167,10 +169,11 @@ pub struct TablePolicy {
     counts: BTreeMap<u16, [u16; 4]>,
     eligible_ids: BTreeSet<String>,
     revision: String,
+    preferences: Vec<preference::Row>,
 }
 
-impl Policy for TablePolicy {
-    fn propose(&self, observation: &Observation) -> Intent {
+impl TablePolicy {
+    fn base_propose(&self, observation: &Observation) -> Intent {
         if observation.validate().is_err() || observation.remaining_reads == 0 {
             return Intent::Stop;
         }
@@ -185,7 +188,20 @@ impl Policy for TablePolicy {
         }
         learned_intent(permitted).unwrap_or_else(|| FixedPolicy.propose(observation))
     }
+}
 
+impl Policy for TablePolicy {
+    fn propose(&self, observation: &Observation) -> Intent {
+        let baseline = self.base_propose(observation);
+        self.preferences
+            .iter()
+            .find(|row| {
+                row.observation == *observation
+                    && row.baseline == baseline
+                    && observation.permits(row.alternative)
+            })
+            .map_or(baseline, |row| row.alternative)
+    }
     fn revision(&self) -> String {
         self.revision.clone()
     }
@@ -358,6 +374,9 @@ pub(super) fn compare_behavior(
     candidate: &TablePolicy,
     corpus: &CorpusV1,
 ) -> TransferResult<BehaviorComparison> {
+    if !parent.preferences.is_empty() || !candidate.preferences.is_empty() {
+        return Err("table partition is not an exact census of a preference overlay".into());
+    }
     let touched: BTreeSet<_> = corpus
         .episodes
         .iter()
@@ -422,6 +441,9 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
         return Err("recovery.table requires compatible owned training fixtures".into());
     }
     let (mut counts, mut eligible_ids) = if let Some(parent) = parent {
+        if parent.backend != BACKEND {
+            return Err("imitation fit cannot discard a preference overlay".into());
+        }
         let parent = load(parent)?;
         let counts = parent
             .counts
@@ -502,6 +524,9 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
 /// authority and does not turn an inactive candidate into a live policy.
 pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     capsule.validate()?;
+    if capsule.backend == preference::BACKEND {
+        return preference::load(capsule);
+    }
     if capsule.backend != BACKEND
         || !matches!(
             capsule.backend_version,
@@ -585,6 +610,7 @@ pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
         counts,
         eligible_ids: artifact.eligible_ids.into_iter().collect(),
         revision: capsule.digest()?,
+        preferences: Vec::new(),
     })
 }
 

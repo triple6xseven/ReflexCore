@@ -2,6 +2,8 @@
 //! Compare complete trajectories under one changed intent and the same frozen
 //! continuation. This is not a per-action reward, a live policy, or a Game X
 //! adapter. The ordinary trainer still imitates full selected verified episodes.
+pub(super) mod preference;
+
 use super::{
     acquisition::{evaluate_acquired, AcquisitionSet},
     *,

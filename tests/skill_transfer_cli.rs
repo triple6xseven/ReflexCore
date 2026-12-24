@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v5");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v6");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -307,4 +307,37 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
         fork_receipt["capsule_sha256"],
         fork["capsules"]["adapted_sha256"]
     );
+    let preference = &report["preference_target"];
+    assert_eq!(preference["charged_acquisition_starts"], 198);
+    assert_eq!(preference["additional_train_replay_starts"], 48);
+    assert_eq!(preference["prospective_evaluation_starts"], 420);
+    assert_eq!(
+        preference["source"]["ordinals"].as_array().unwrap().len(),
+        42
+    );
+    assert_eq!(
+        preference["target"]["ordinals"].as_array().unwrap().len(),
+        42
+    );
+    let corrected = &preference["corrected_capsule"];
+    let receipt = valid(&["inspect-capsule"], Some(corrected));
+    assert_eq!(receipt["backend"], "recovery.preference");
+    assert_eq!(
+        receipt["capsule_sha256"],
+        preference["corrected_capsule_sha256"]
+    );
+    assert_eq!(receipt["corpus_sha256"], fork["evidence_sha256"]);
+    assert_eq!(receipt["parent_sha256"], parent_receipt["capsule_sha256"]);
+    let trial = valid(&["run-fixture", "target", "train", "4"], Some(corrected));
+    let expected = &preference["train_candidate"]["cases"][4];
+    assert_eq!(trial["episode_id"], expected["episode_id"]);
+    assert_eq!(trial["terminal"], expected["outcome"]);
+    assert_eq!(
+        trial["decisions"].as_array().unwrap().len(),
+        expected["decisions"].as_u64().unwrap() as usize
+    );
+    assert_eq!(trial["decisions"][1]["intent"], "wait");
+    assert_eq!(trial["terminal"], "mismatch");
+    assert_eq!(preference["active_in_core"], false);
+    assert_eq!(preference["auto_approved"], false);
 }
