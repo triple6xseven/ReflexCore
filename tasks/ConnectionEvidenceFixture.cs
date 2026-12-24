@@ -101,7 +101,7 @@ public static class ConnectionEvidenceFixture
     static void Catalogue(Dictionary<string,object> result,bool developer,bool split)
     {
         var tools=((object[])result["tools"]).Select(Dict).ToArray();
-        Equal((developer?20:12)-(split?1:0),tools.Length,"tool count");
+        Equal((developer?21:13)-(split?1:0),tools.Length,"tool count");
         var row=tools.Single(x=>Object.Equals(x["name"],"get_connection_evidence"));
         Check(Object.Equals(Dict(row["annotations"])["readOnlyHint"],true),"Evidence is not advertised read-only");
         var input=Dict(row["inputSchema"]);

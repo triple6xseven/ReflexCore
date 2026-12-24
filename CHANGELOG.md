@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Codex development plugin (source 0.5.4)** can reconcile a lost submission reply with one read-only lookup of the recorded original request. A missing or staged reservation is not approval, completion, or permission to replay. Observation does not create, lock, or rename ledger records.
+
 - **Codex development plugin (source 0.5.3)** distinguishes REVIEW, accepted cancellation, terminal cancellation and retained receipt verification in exact task reads. Pending tasks with an accepted Stop no longer ask for approval. Read/cancel requests reject extra fields; no change to execution or approval authority.
 
 - **Codex development plugin (source 0.5.2)** can read the current MCP connection instance, launcher source comparison and declared local runtime stamp before an approved typed workflow. Reconnects do not renew grants or prove receipt continuity. No queue or Studio effect is performed by the read.

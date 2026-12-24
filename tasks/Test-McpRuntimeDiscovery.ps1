@@ -62,8 +62,8 @@ function Prove-Discovery([string]$RuntimeRoot,[bool]$Compatible,[string]$Project
         Require ($hello.serverInfo.name -ceq 'reflexcore') 'MCP identity missing'
         Invoke-Method 'notifications/initialized' @{} -Notification
         $catalog=(Invoke-Method 'tools/list' @{}).tools
-        Require ($catalog.Count -eq $(if($Compatible){12}else{11})) 'Wrong regular tool count'
-        foreach($name in 'list_skills','list_projects','submit_handoff_check','submit_saved_handoff','get_task_result','cancel_task','get_connection_evidence'){
+        Require ($catalog.Count -eq $(if($Compatible){13}else{12})) 'Wrong regular tool count'
+        foreach($name in 'list_skills','list_projects','submit_handoff_check','submit_saved_handoff','get_task_result','cancel_task','get_connection_evidence','get_submission_status'){
             Require ($catalog.name -ccontains $name) "Lost existing runtime tool: $name"
         }
         Require (($catalog.name -ccontains 'submit_composition') -eq $Compatible) 'MCP discovery disagrees with runtime compatibility'

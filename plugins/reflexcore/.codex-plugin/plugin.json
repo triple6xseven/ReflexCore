@@ -1,7 +1,7 @@
 {
   "name": "reflexcore",
-  "version": "0.5.3",
-  "description": "Development source (0.5.3): recover local tasks, validate builds, inspect connection and queue lifecycle evidence, and use approved typed Studio fixture workflows.",
+  "version": "0.5.4",
+  "description": "Development source (0.5.4): recover local tasks, validate builds, inspect connection and task evidence, recover existing submission identity, and use approved typed Studio fixture workflows.",
   "skills": "./skills/",
   "requires_local_executor": true,
   "interface": {
