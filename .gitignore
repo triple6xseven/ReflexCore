@@ -38,6 +38,9 @@
 !/tasks/Test-VillageObservations.ps1
 !/tasks/Test-PracticeBridge.ps1
 !/tasks/PracticeBridgeFixture.cs
+!/tasks/StudioProbeStateFixture.cs
+!/tasks/Test-StudioProbeState.ps1
+!/tasks/Test-StudioProbeContract.ps1
 !/tasks/OracleObservationFixture.cs
 !/tasks/OracleFieldSample.cs
 !/tasks/vision/

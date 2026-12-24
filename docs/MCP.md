@@ -1,5 +1,18 @@
 # Local MCP server
 
+## Studio connection test (development source)
+
+The 0.5.0 source plugin contains an opt-in [connection test skill](../plugins/reflexcore/skills/studio-control/SKILL.md). It requires a matching Studio build and a fresh `reflexcore` developer MCP process (`-DeveloperTools`). This is not a feature claim for the published 0.4.2 ZIP, an older Studio, a cached plugin or an already open Codex session.
+
+1. Open **Studio → MCP settings**, turn **MCP On** and find **Studio connection test**. A local operator selects **Allow one connection test**; the grant is valid for one test, for at most 90 seconds.
+2. In the intended connected Codex client, call `get_control_state {}` once. Use only a `ready` packet with a `probe` button and its ticket. Merely discovering the tools or seeing `ready` does not run the test.
+3. For the requested test, send `press_control {"ticket":"<ticket>","button":"probe"}` once. This can only acknowledge the connection in an in-memory Studio indicator (**Connection test acknowledged.**). It does not manipulate an application, a game, an emulator or the desktop. It is not a way to replace another computer-control tool.
+4. Check the result using `get_control_state {"ticket":"<same ticket>"}`. `done` confirms the local indicator effect, `stopped` means no probe was performed, and `unconfirmed` or an unavailable receipt leaves the result unknown. If a reply is lost, read that same ticket only; never press again to recover a missing result. Do not request a fresh ticket, poll, wait or re-arm automatically.
+
+For cancellation before invocation, send `press_control {"ticket":"<same ticket>","button":"stop"}` or choose **Stop** in Studio. Stop cannot undo an already acknowledged test. Closing the settings dialog (including Esc), minimizing, hiding or closing Studio, or switching MCP off revokes the grant. No permission persists on restart. A busy, stale, expired, invalid or unavailable state is not permission to act.
+
+Only the local operator can grant access. The first local developer MCP connection to submit the exact ticket owns its receipt; this does not authenticate a particular Codex chat. The developer-only MCP methods accept the opaque ticket and the fixed `probe`/`stop` buttons; they do not accept coordinates, keys, window names, scripts, arbitrary text, paths or visual input. A consumed grant has a bounded receipt; later discovery cannot create another command. The only effect of the connection test is the Studio-owned observation itself.
+
 ## Read current Studio activity
 
 In Windows Preview 6, enable **MCP** and turn on **Logs → Enable logging** and **Share activity with MCP**. The sharing preference is local and defaults to off. A developer client can call `get_studio_activity` with no arguments. Reconnect older clients to discover the new tool.
@@ -51,14 +64,14 @@ The client has no permission to set a window handle, supply an endpoint, run a s
 
 ## Local Codex plugin
 
-The source checkout includes the ReflexCore plugin catalog. It carries release-check, offline-lab-evidence, reflex-continue, reflex-resume, and reflex-validate. The Windows app package does not install this Codex plugin. The plugin uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings.
+The source checkout includes the ReflexCore plugin catalog with release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top and studio-control. The latter is a Studio-only 0.5.0 draft connection test, not a released desktop automation capability. The Windows app package does not install this Codex plugin. The plugin contributes skills, not its own MCP registration; it uses the existing `reflexcore` connection, so Studio and Codex share the same queue and project settings. Keep the published 0.4.2 installation unchanged until the new source combination is independently qualified.
 
 ~~~powershell
 codex plugin marketplace add (Get-Location).Path
 codex plugin add reflexcore@reflexcore-local
 ~~~
 
-Open a new Codex session after installation so the new tools and workflows can be discovered.
+Open a new Codex session after installation so the new tools and workflows can be discovered. For a qualified upgrade, use the correct local marketplace source; updating the plugin alone does not update the MCP launcher or the running Studio. Compare versions and discovery in the new session, not the old session's cached catalogue. See [developer integration and rollback](CODEX-INTEGRATION.md#studio-connection-test-source-qualification).
 
 ## Offline lab evidence
 

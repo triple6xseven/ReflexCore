@@ -113,7 +113,7 @@ namespace ReflexCore.Bridge
                     var version=StringArg(Object(Get(message,"params")),"protocolVersion");
                     initialized=true;
                     Reply(id,new {protocolVersion=version=="2024-11-05" || version=="2025-11-25"?version:"2025-06-18",
-                        capabilities=new {tools=new {}},serverInfo=new {name="reflexcore",version="0.3.0"}});
+                        capabilities=new {tools=new {}},serverInfo=new {name="reflexcore",version="0.4.0"}});
                     return;
                 }
                 if(method=="ping"){Reply(id,new {});return;}
@@ -154,6 +154,26 @@ namespace ReflexCore.Bridge
                 annotations=new {readOnlyHint=readOnly,destructiveHint=false,openWorldHint=false}};
         }
 
+        // Source-built Studio probe only. No window, application or arbitrary control target.
+        static object ProbeTool(bool press)
+        {
+            var ticketSchema=new {type="string",pattern="^[0-9a-f]{32}$"};
+            var argumentProperties=new Dictionary<string,object>{{"ticket",ticketSchema}};
+            if(press)argumentProperties.Add("button",new {type="string",@enum=new[]{"probe","stop"}});
+            var packetProperties=new Dictionary<string,object>{
+                {"state",new {type="string",@enum=new[]{"ready","done","stopped","unconfirmed","invalid","busy","stale","expired","unavailable"}}},
+                {"ticket",ticketSchema},
+                {"buttons",new {type="array",items=new {type="string",@enum=new[]{"probe"}},minItems=1,maxItems=1}},
+                {"next_action",new {type="string",@enum=new[]{"check_ticket_in_studio","open_studio_and_arm_probe"}}}};
+            return new {name=press?"press_control":"get_control_state",description=press?
+                "Use the exact locally armed Studio probe ticket once, or stop that ticket. This is a Studio-owned connection test, not application or desktop control.":
+                "Discover the locally armed Studio connection probe, or read the receipt for one exact ticket.",
+                inputSchema=new {type="object",required=press?new[]{"ticket","button"}:new string[0],additionalProperties=false,properties=argumentProperties},
+                outputSchema=new {type="object",required=new[]{"packet"},additionalProperties=false,properties=new {
+                    packet=new {type="object",required=new[]{"state"},additionalProperties=false,properties=packetProperties}}},
+                annotations=new {readOnlyHint=!press,destructiveHint=false,openWorldHint=false,idempotentHint=true}};
+        }
+
         object[] Tools()
         {
             return new[]{
@@ -174,6 +194,7 @@ namespace ReflexCore.Bridge
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
                     Tool("submit_practice","Start one Rust-only solo attempt using the 90-second permission from Studio > Strategy Games. Use the exact request_id and exercise (auto, 1 or 2) from Studio. No input instructions.",new[]{"task_id","state","next_action","receipt"},new[]{"request_id","exercise"},null,false),
                     Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),
+                    ProbeTool(false),ProbeTool(true),
                     Tool("get_usage_status","Read the local usage snapshot. Pass refresh to query the signed-in account.",new[]{"packet"},null,new[]{"refresh"}),
                     Tool("get_validation_evidence","Check the local development release against current build inputs.",new[]{"build","profile","worktree_recovery_test","runtime_build","runtime_composition"},null,new[]{"cwd","branch","historical_head"})} : new object[0]).ToArray();
         }
@@ -181,8 +202,10 @@ namespace ReflexCore.Bridge
         [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)]
         static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint pid);
 
-        string StudioExchange(string request,out string instance)
+        string StudioExchange(string request,out string instance,bool probe=false)
         {
+            if(probe ? request==null || !request.StartsWith("SC1 ",StringComparison.Ordinal) :
+                request!=null && !request.StartsWith("GXB1 ",StringComparison.Ordinal))throw new InvalidDataException();
             var marker=Path.Combine(root,"data","bridge","supervisor-Studio.txt");
             var record=new FileInfo(marker);
             if(!record.Exists || record.Length<1 || record.Length>256 ||
@@ -198,7 +221,7 @@ namespace ReflexCore.Bridge
             using(var studio=Process.GetProcessById(pid))
             using(var self=Process.GetCurrentProcess())
             using(var pipe=new System.IO.Pipes.NamedPipeClientStream(".",
-                (request==null?"ReflexCore.Studio.Activity.":"ReflexCore.Studio.Practice.")+generation.ToString("N"),
+                (request==null?"ReflexCore.Studio.Activity.":probe?"ReflexCore.Studio.Probe.":"ReflexCore.Studio.Practice.")+generation.ToString("N"),
                 request==null?System.IO.Pipes.PipeDirection.In:System.IO.Pipes.PipeDirection.InOut,
                 System.IO.Pipes.PipeOptions.Asynchronous,
                 System.Security.Principal.TokenImpersonationLevel.Identification))
@@ -329,6 +352,51 @@ namespace ReflexCore.Bridge
             }
         }
 
+        // This ID is scoped to the current stdio connection, not supplied by a caller.
+        readonly string probeOwner=Guid.NewGuid().ToString("N");
+
+        static bool ProbeId(string value)
+        {
+            Guid id;
+            return Guid.TryParseExact(value,"N",out id) && id!=Guid.Empty && value==id.ToString("N");
+        }
+
+        static object ProbeReceipt(string response,string requested,string op)
+        {
+            var p=response.Split(' ');
+            if(p.Length<2 || p[0]!="SC1")throw new InvalidDataException();
+            string state=p[1];
+            if(p.Length==2 && new[]{"invalid","busy","stale","expired"}.Contains(state))return new {state};
+            if(p.Length!=3 || !ProbeId(p[2]))throw new InvalidDataException();
+            if(state=="ready" && requested=="-" && op=="read")
+                return new {state,ticket=p[2],buttons=new[]{"probe"}};
+            if(requested!="-" && p[2]==requested && new[]{"done","stopped","unconfirmed"}.Contains(state))
+                return new {state,ticket=p[2]};
+            throw new InvalidDataException();
+        }
+
+        object Probe(Dictionary<string,object> args,bool press)
+        {
+            if(!developerTools || args.Keys.Any(k=>k!="ticket" && (!press || k!="button")))
+                throw new ArgumentException("Unsupported Studio probe fields.");
+            string ticket=press || args.ContainsKey("ticket")?StringArg(args,"ticket"):"-";
+            string op=press?StringArg(args,"button"):"read";
+            if(((press || args.ContainsKey("ticket")) && !ProbeId(ticket)) || (press && op!="probe" && op!="stop"))
+                throw new ArgumentException("Use the exact Studio probe ticket and probe or stop.");
+            try
+            {
+                string generation;
+                string response=StudioExchange("SC1 "+probeOwner+" "+op+" "+ticket,out generation,true);
+                return new {packet=ProbeReceipt(response,ticket,op)};
+            }
+            catch(Exception)
+            {
+                // No retry: a missing reply is not proof that the local probe was not consumed.
+                if(ticket!="-")return new {packet=new {state="unavailable",ticket,next_action="check_ticket_in_studio"}};
+                return new {packet=new {state="unavailable",next_action="open_studio_and_arm_probe"}};
+            }
+        }
+
         object Call(string name,Dictionary<string,object> args)
         {
             switch(name)
@@ -338,6 +406,8 @@ namespace ReflexCore.Bridge
                     var selection=StringArg(args,"exercise");
                     if(!new[]{"auto","1","2"}.Contains(selection))throw new ArgumentException("Invalid exercise.");
                     return Practice("start",StringArg(args,"request_id"),selection=="auto"?"0":selection);
+                case "get_control_state": case "press_control":
+                    return Probe(args,name=="press_control");
                 case "get_studio_activity":
                     if(!developerTools || args.Count!=0)throw new ArgumentException("Only a local activity read is supported.");
                     return StudioActivity();
