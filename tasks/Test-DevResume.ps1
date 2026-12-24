@@ -205,10 +205,33 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
     git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'semantic directory'
     if($LASTEXITCODE){throw 'Could not commit semantic fixture'}
     $ru=-join (@(0x43E,0x447,0x435,0x440,0x435,0x434,0x44C,0x20,0x43A,0x44D,0x448) | ForEach-Object {[char]$_})
+    # Run independent byte-level transport witnesses before failing on any
+    # one variant. This distinguishes catalogue/provenance, Unicode argv,
+    # MCP JSON decoding, and the original PowerShell pipeline. The emitted
+    # diagnostics contain only fixture labels and structural classifications.
+    $transportFixture=Join-Path $repo 'tasks/DevKnowledgeTransportFixture.py'
+    & python $transportFixture $observer $root $commit
+    $transportExit=$LASTEXITCODE
     $semantic=Resume @{component='universal';recovery_mode='lookup';memory_query=$ru}
-    if($semantic.isError -or $semantic.structuredContent.packet.task -or $semantic.structuredContent.packet.knowledge.Count -ne 1 -or $semantic.structuredContent.packet.knowledge[0].id -cne 'fixture-report-01' -or $semantic.structuredContent.packet.knowledge[0].status -cne 'historical'){throw 'Cyrillic lookup lost the exact scoped record or provenance'}
+    $semanticPacket=$semantic.structuredContent.packet
+    $semanticFailure=@()
+    if($semantic.isError){$semanticFailure+='tool-error'}
+    if(!$semanticPacket){$semanticFailure+='missing-packet'}
+    if($semanticPacket.task){$semanticFailure+='unexpected-task'}
+    if($semanticPacket.knowledge.Count -ne 1){$semanticFailure+='wrong-count'}
+    else{
+        if($semanticPacket.knowledge[0].id -cne 'fixture-report-01'){$semanticFailure+='wrong-record'}
+        if($semanticPacket.knowledge[0].status -cne 'historical'){$semanticFailure+='wrong-status'}
+        if($semanticPacket.knowledge[0].commit -cne $commit){$semanticFailure+='wrong-commit'}
+    }
+    if($semanticPacket.details_omitted -contains 'knowledge'){$semanticFailure+='knowledge-omitted'}
+    if($semanticFailure.Count){Write-Host ('FAIL PowerShell raw Cyrillic: '+($semanticFailure -join ','))}
+    else{Write-Host 'PASS PowerShell raw Cyrillic: exact historical fixture'}
     $foreign=Resume @{component='bridge';recovery_mode='lookup';memory_query=$ru}
-    if($foreign.isError -or $foreign.structuredContent.packet.knowledge.Count){throw 'Cyrillic lookup crossed component scope'}
+    $foreignFailure=$foreign.isError -or !$foreign.structuredContent.packet -or $foreign.structuredContent.packet.knowledge.Count -or
+        ($foreign.structuredContent.packet.details_omitted -contains 'knowledge')
+    if($foreignFailure){Write-Host 'FAIL PowerShell raw Cyrillic foreign-scope lookup'}
+    if($transportExit -or $semanticFailure.Count -or $foreignFailure){throw 'Cyrillic lookup differential failed; inspect per-transport fixture classifications'}
     'PASS: scoped Cyrillic multi-term lookup through actual MCP stdio and pinned observer.'
     [IO.File]::WriteAllText((Join-Path $root '.git/reflex-observer/active-v2'),'invalid')
     if(!(Resume).isError){throw 'Unknown observer executed'}
