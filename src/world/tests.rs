@@ -390,3 +390,131 @@ fn report_cannot_assess_a_completed_receipt_before_its_final_read() {
     assert!(stream.report(Setup::Empty, true, t).is_err());
     assert!(stream.report(Setup::Empty, true, at).is_ok());
 }
+
+#[test]
+fn direct_stream_report_cannot_revive_expired_evidence_or_accept_backwards_time() {
+    let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+    let t = stream.epoch + Duration::from_millis(1);
+    let at = t + Duration::from_millis(20);
+    stream.accept(frame(&stream, t, 1), at).unwrap();
+    // Acquisition finished earlier, but the result was not yet accepted.
+    assert!(stream.report(Setup::Empty, true, t).is_err());
+    let fresh = stream.report(Setup::Empty, true, at).unwrap();
+    assert_eq!(fresh["facts"]["output_value"]["availability"], "known");
+    let late = t + Duration::from_millis(1500);
+    let stale = stream.report(Setup::Empty, true, late).unwrap();
+    assert_eq!(stale["facts"]["output_value"]["availability"], "stale");
+    assert!(stream.report(Setup::Empty, true, at).is_err());
+    let early = t + Duration::from_millis(30);
+    assert!(stream.accept(frame(&stream, early, 2), early).is_err());
+    assert_eq!(stream.last.as_ref().unwrap().sequence, 1);
+    let next = late + Duration::from_millis(1);
+    stream.accept(frame(&stream, next, 2), next).unwrap();
+    assert_eq!(
+        stream.report(Setup::Empty, true, next).unwrap()["facts"]["output_value"]["availability"],
+        "known"
+    );
+}
+
+#[test]
+fn direct_report_refuses_contradictory_receipt_metadata_before_projection() {
+    let mut admitted = Vec::new();
+    for case in 0..10 {
+        let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+        let t = stream.epoch + Duration::from_millis(10);
+        let mut f = frame(&stream, t, 1);
+        match case {
+            0 => f.reads.verifier.version += 1,
+            1 => f.reads.ui.as_mut().unwrap().finding = Fact::known(ValueFinding::Different),
+            2 => {
+                f.facts.output_element = Fact::Unknown {
+                    reason: Reason::ProviderFailure,
+                }
+            }
+            3 => f.reads.ui = None,
+            4 => {
+                f.facts.independent_disk = Fact::known(DiskFinding::Match);
+                f.reads.disk.finding = f.facts.independent_disk;
+            }
+            5 => f.reads.witness_checks_passed = false,
+            6 => f.reads.disk.interval.start = t - Duration::from_millis(1),
+            7 => f.reads.disk.finding = Fact::known(DiskFinding::Match),
+            8 => {
+                let reason = Reason::ProviderFailure;
+                f.facts.output_element = Fact::Unknown { reason };
+                f.facts.output_value = Fact::Unknown { reason };
+                f.reads.ui = None;
+            }
+            _ => {
+                f.facts.owned_process = Fact::Unknown {
+                    reason: Reason::ProviderFailure,
+                }
+            }
+        }
+        // Keep diagnostic ingestion (reconciliation reports explicit reasons).
+        stream.accept(f, t).unwrap();
+        if stream.report(Setup::Empty, true, t).is_ok() {
+            admitted.push((case, false));
+        }
+        // Expiration must not erase a raw contradiction.
+        if stream
+            .report(Setup::Empty, true, t + Duration::from_secs(4))
+            .is_ok()
+        {
+            admitted.push((case, true));
+        }
+    }
+    assert!(
+        admitted.is_empty(),
+        "contradictory reports admitted: {admitted:?}"
+    );
+}
+
+#[test]
+fn direct_report_keeps_legitimate_failed_and_slow_independent_readbacks() {
+    let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+    let t = stream.epoch + Duration::from_millis(1);
+    let mut f = frame(&stream, t, 1);
+    let reason = Reason::WindowDestroyed;
+    f.facts.owned_window = Fact::Unavailable { reason };
+    f.facts.output_element = Fact::Unavailable { reason };
+    f.facts.output_value = Fact::Unavailable { reason };
+    f.reads.ui = None;
+    f.reads.witness_checks_passed = false;
+    f.facts.owned_artifact = Fact::known(Presence::Present);
+    f.facts.independent_disk = Fact::known(DiskFinding::Match);
+    f.reads.disk.finding = f.facts.independent_disk;
+    let at = t + Duration::from_millis(900);
+    f.reads.disk.interval.end = at;
+    f.reads.ownership_at = at;
+    stream.accept(f, at).unwrap();
+    let report = stream.report(Setup::Matching, true, at).unwrap();
+    assert_eq!(
+        report["facts"]["output_value"]["availability"],
+        "unavailable"
+    );
+    assert_eq!(report["facts"]["independent_disk"]["value"], "match");
+}
+
+#[test]
+fn report_preserves_provider_failure_and_wpf_presence_only() {
+    for profile in [SourceProfile::Winforms, SourceProfile::Wpf] {
+        let mut stream = Stream::new_profile(entity(), Freshness::default(), profile).unwrap();
+        let t = stream.epoch + Duration::from_millis(1);
+        let mut f = frame(&stream, t, 1);
+        f.facts.output_value = Fact::Unknown {
+            reason: Reason::ProviderFailure,
+        };
+        f.reads.ui.as_mut().unwrap().finding = f.facts.output_value;
+        f.facts.owned_artifact = Fact::known(Presence::Present);
+        f.facts.independent_disk = Fact::Unknown {
+            reason: Reason::NoIndependentMatch,
+        };
+        f.reads.disk.finding = f.facts.independent_disk;
+        stream.accept(f, t).unwrap();
+        let r = stream.report(Setup::Unrecognized, true, t).unwrap();
+        assert_eq!(r["facts"]["output_value"]["availability"], "unknown");
+        assert_eq!(r["facts"]["output_element"]["availability"], "known");
+        assert_eq!(r["facts"]["independent_disk"]["availability"], "unknown");
+    }
+}

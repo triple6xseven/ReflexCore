@@ -103,8 +103,24 @@ stream rejects captures older than five seconds. Facts age conservatively from
 capture start. The defaults in milliseconds are 800 for process and window,
 1600 for element presence, 1200 for compared UI value and 3000 for artifact and
 disk finding. Internal settings accept 100 to 5000 milliseconds. UTC is
-diagnostic and never controls freshness. A restart loses the stream and the
-report has no import or execution‐eligibility path.
+diagnostic and never controls freshness. Direct observation reports also
+advance a process-local assessment watermark: a previously accepted
+frame cannot be reassessed at an earlier time or resurrect an expired fact,
+and a later capture cannot be accepted at a backwards time. The raw report
+checks exact profile verifier, receipt binding, paired findings, observed
+presence and ordered read intervals before projecting TTLs. Contradictory
+raw evidence is refused even after expiration. Independent disk evidence
+can remain valid after window loss, and slow or unsuccessful UI reads
+remain diagnostic; the tighter reconciliation quality budget is separate.
+A restart loses the stream and the report has no import or
+execution‐eligibility path. An isolated exact-source negative panel rejected
+all 20 contradictory publications (ten raw counterexamples, fresh and
+expired) previously admitted. Valid failed and slow readback cases and all
+13 deterministic direct-stream tests passed; the live desktop case is
+separate. Two five-round release samples of 20,000 repeated valid report
+constructions per arm retained identical projected facts; median local
+round time varied (old 216.2/173.2 ms, candidate 185.8/154.3 ms). This is
+JSON construction in an extracted Linux harness, not a desktop speed claim.
 
 A command has one fixture generation, one latest frame in memory and two
 reported samples in at most 8192 JSON bytes. Existing fixture setup has a ten

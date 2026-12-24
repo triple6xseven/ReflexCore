@@ -298,6 +298,7 @@ struct Stream {
     id: String,
     entity: Entity,
     epoch: Instant,
+    watermark: Instant,
     last: Option<Frame>,
     freshness: Freshness,
 }
@@ -389,11 +390,13 @@ impl Stream {
         if !freshness.bounded() {
             return Err("World observation freshness is outside trusted bounds".into());
         }
+        let epoch = Instant::now();
         Ok(Self {
             profile,
             id: new_id(),
             entity,
-            epoch: Instant::now(),
+            epoch,
+            watermark: epoch,
             last: None,
             freshness,
         })
@@ -411,7 +414,8 @@ impl Stream {
 
     fn accept(&mut self, frame: Frame, now: Instant) -> Result<()> {
         let next = self.last.as_ref().map_or(1, |prior| prior.sequence + 1);
-        if frame.source != self.profile.compatibility()
+        if now < self.watermark
+            || frame.source != self.profile.compatibility()
             || frame.session != self.id
             || frame.entity != self.entity
             || frame.sequence != next
@@ -432,22 +436,71 @@ impl Stream {
             return Err("World observation is foreign, stale or out of order".into());
         }
         self.last = Some(frame);
+        self.watermark = now;
         Ok(())
     }
 
     fn report(
-        &self,
+        &mut self,
         setup: Setup,
         foreground_preserved: bool,
         now: Instant,
     ) -> Result<serde_json::Value> {
+        if now < self.watermark {
+            return Err("World report clock moved backwards".into());
+        }
+        // A report is an assessment of this stream, not a way to rewind age.
+        // Valid monotonic assessment time advances even if publication fails.
+        self.watermark = now;
         let frame = self.last.as_ref().ok_or("No fixture observation")?;
         let (scope, source, profile, disk_verifier) = self.profile.identity();
-        if frame.source != self.profile.compatibility() {
-            return Err("World report source profile differs from accepted observation".into());
+        let reads = &frame.reads;
+        let facts = frame.facts;
+        let verifier = match self.profile {
+            SourceProfile::Winforms => DISK_VERIFIER,
+            SourceProfile::Wpf => WPF_PRESENCE_ONLY,
+        };
+        // Raw publication must not mislabel diagnostic evidence as the
+        // profile's verified facts. Index reconciliation still inspects
+        // incompatible receipts and gives their explicit refusal reason.
+        let ui_known = matches!(facts.output_element, Fact::Known { .. })
+            || matches!(facts.output_value, Fact::Known { .. });
+        let owner_known = matches!(facts.owned_process, Fact::Known { .. })
+            && matches!(facts.owned_window, Fact::Known { .. });
+        if frame.source != self.profile.compatibility()
+            || frame.session != self.id
+            || frame.entity != self.entity
+            || frame.binding != self.binding(frame.sequence, frame.capture)
+            || !reads.bound_to(frame.binding)
+            || reads.verifier != verifier
+            || reads.disk.finding != facts.independent_disk
+            || reads.ui.is_some_and(|ui| ui.finding != facts.output_value)
+            || (self.profile == SourceProfile::Wpf
+                && matches!(facts.independent_disk, Fact::Known { .. }))
+            || (matches!(facts.owned_window, Fact::Known { .. }) && !owner_known)
+            || (reads.witness_checks_passed && (!owner_known || reads.ui.is_none()))
+            || (ui_known && (!owner_known || !reads.witness_checks_passed || reads.ui.is_none()))
+            || (matches!(facts.output_value, Fact::Known { .. })
+                && !matches!(facts.output_element, Fact::Known { .. }))
+            || (matches!(facts.independent_disk, Fact::Known { .. })
+                && !matches!(facts.owned_artifact, Fact::Known { .. }))
+        {
+            return Err("World report source or receipt contradicts observed facts".into());
         }
-        if !frame.reads.complete_by(now) {
-            return Err("World assessment time precedes completed observation".into());
+        // Direct diagnostics permit slow/failed reads, but never reversed
+        // or out-of-capture chronology. The tighter reconciliation window
+        // remains an independent eligibility rule.
+        let disk = reads.disk.interval;
+        if !reads.complete_by(now)
+            || !(frame.capture_start <= disk.start
+                && disk.start <= disk.end
+                && disk.end <= reads.ownership_at)
+            || reads.ui.is_some_and(|ui| {
+                let ui = ui.interval;
+                !(frame.capture_start <= ui.start && ui.start <= ui.end && ui.end <= disk.start)
+            })
+        {
+            return Err("World report read intervals are outside capture order".into());
         }
         let age = now
             .checked_duration_since(frame.capture_start)

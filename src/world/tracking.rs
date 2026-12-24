@@ -286,6 +286,7 @@ impl Index {
             entity,
             id: self.session.clone(),
             epoch: now,
+            watermark: now,
             last: None,
             freshness: self.freshness,
         };
