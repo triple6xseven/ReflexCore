@@ -7,7 +7,7 @@ use std::time::Duration;
 const APPLICATION_ID: i64 = 0x52434649;
 const SCHEMA_VERSION: i64 = 1;
 
-fn resolve_path(create: bool) -> Result<Option<PathBuf>> {
+fn resolve_parent(create: bool) -> Result<Option<local_files::Directory>> {
     let local = PathBuf::from(
         std::env::var_os("LOCALAPPDATA").ok_or("Local application data unavailable")?,
     );
@@ -40,7 +40,9 @@ fn resolve_path(create: bool) -> Result<Option<PathBuf>> {
             return Err(error.into());
         }
     }
-    Ok(Some(path))
+    // Transfer the validated, rename-protected directory into the connection
+    // admission; do not drop and reopen the same ancestry.
+    Ok(Some(parent))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,8 +64,8 @@ pub(super) struct Index {
 
 impl Index {
     pub(super) fn existing() -> Result<Option<Self>> {
-        resolve_path(false)?
-            .map(|path| open(path, Access::Read))
+        resolve_parent(false)?
+            .map(|parent| open(parent, Access::Read))
             .transpose()
     }
 
@@ -72,20 +74,25 @@ impl Index {
     }
 
     pub(super) fn for_scan() -> Result<Self> {
-        let path = resolve_path(true)?.ok_or("Local file index directory unavailable")?;
-        open(path, Access::Initialize)
+        let parent = resolve_parent(true)?.ok_or("Local file index directory unavailable")?;
+        open(parent, Access::Initialize)
     }
 
     pub(super) fn for_update() -> Result<Option<Self>> {
-        resolve_path(false)?
-            .map(|path| open(path, Access::Update))
+        resolve_parent(false)?
+            .map(|parent| open(parent, Access::Update))
             .transpose()
     }
 
     pub(super) fn into_writer(self) -> Result<Self> {
         // Delta checked the selection on this reader. Keep its file and
         // directory pinned while obtaining the new connection.
-        open(self.path, Access::Update)
+        let parent = local_files::Directory::owned_parent(
+            self.path.parent().ok_or("Missing index directory")?,
+        )?;
+        let writer = open(parent, Access::Update);
+        drop(self);
+        writer
     }
 
     pub(super) fn bytes(&self) -> u64 {
@@ -93,9 +100,8 @@ impl Index {
     }
 }
 
-fn open(path: PathBuf, access: Access) -> Result<Index> {
-    let parent =
-        local_files::Directory::owned_parent(path.parent().ok_or("Missing index directory")?)?;
+fn open(parent: local_files::Directory, access: Access) -> Result<Index> {
+    let path = parent.path.join("index.sqlite3");
     parent.check_index_path(windows::UNSAFE_ATTRIBUTES)?;
     let root = windows::canonical_scope(&parent)?;
     for name in [
@@ -166,8 +172,9 @@ fn open(path: PathBuf, access: Access) -> Result<Index> {
     db.pragma_update(None, "foreign_keys", true)?;
     db.pragma_update(None, "cache_size", -8192)?;
     db.pragma_update(None, "temp_store", 1)?;
-    let (id, version) = header(&db)?;
-    if access == Access::Initialize && (id, version) == (0, 0) {
+    // Only initialization needs the pre-transaction header; every access
+    // still validates the current header below before returning an Index.
+    if access == Access::Initialize && header(&db)? == (0, 0) {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version == 0 {

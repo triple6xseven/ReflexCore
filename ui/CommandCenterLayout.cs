@@ -131,7 +131,7 @@ public sealed partial class StudioWindow
             await Task.Run(()=>
             {
                 if(enabled[0])loads[0]=hostCounters.ReadCpuPercent();
-                if(enabled[1])loads[1]=hostCounters.ReadAdapters().Select(g=>(double?)g.UtilizationPercent).Max();
+                if(enabled[1])loads[1]=hostCounters.ReadBusiestAdapterPercent();
                 for(int i=0;i<2;i++) if(loads[i].HasValue)values[i]=$"{loads[i]:0}%";
                 if(enabled[2] && hostCounters.ReadMemory() is ResourceCounters.MemoryReading ram)
                     values[2]=$"{ram.UsedBytes/1073741824d:0.0} / {ram.TotalBytes/1073741824d:0.0} GiB";

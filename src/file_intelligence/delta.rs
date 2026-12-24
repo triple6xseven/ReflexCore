@@ -140,6 +140,31 @@ struct Checkpoint {
     observation: Observation,
 }
 
+// Only compare needs the encoded byte count, not the document itself. Keep
+// serializing after the cap so a later serialization error still precedes LIMIT.
+#[derive(Default)]
+struct DocumentBytes(usize);
+
+impl Write for DocumentBytes {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len()).min(MAX_DOCUMENT + 1);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn check_document_size<T: Serialize + ?Sized>(document: &T) -> Result<()> {
+    let mut bytes = DocumentBytes::default();
+    serde_json::to_writer(&mut bytes, document)?;
+    if bytes.0 > MAX_DOCUMENT {
+        return Err(LIMIT.into());
+    }
+    Ok(())
+}
+
 fn coverage(scope: &Scope) -> &'static str {
     if scope.coverage == "complete" && scope.skipped == 0 {
         "complete"
@@ -557,9 +582,7 @@ impl Request {
                     return Err("Refresh this scope to compare a newer observation.".into());
                 }
                 let current = Observation::collect(&tx, &scope)?;
-                if serde_json::to_vec(&current)?.len() > MAX_DOCUMENT {
-                    return Err(LIMIT.into());
-                }
+                check_document_size(&current)?;
                 let effects = self
                     .batch
                     .as_ref()
@@ -649,6 +672,89 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn counting_document_matches_encoded_limit_and_escaping() -> Result<()> {
+        for length in [MAX_DOCUMENT - 3, MAX_DOCUMENT - 2, MAX_DOCUMENT - 1] {
+            let value = "x".repeat(length);
+            let encoded = serde_json::to_vec(&value)?;
+            assert_eq!(encoded.len(), length + 2); // JSON quotes count too.
+            let result = check_document_size(&value);
+            if encoded.len() > MAX_DOCUMENT {
+                assert_eq!(result.unwrap_err().to_string(), LIMIT);
+            } else {
+                result?;
+            }
+        }
+        for value in ["\\\"\n.é🦀".repeat(10), "\\\"\n.é🦀".repeat(400_000)] {
+            let encoded = serde_json::to_vec(&value)?;
+            let mut count = DocumentBytes::default();
+            serde_json::to_writer(&mut count, &value)?;
+            assert_eq!(count.0, encoded.len().min(MAX_DOCUMENT + 1));
+            assert_eq!(check_document_size(&value).is_ok(), encoded.len() <= MAX_DOCUMENT);
+        }
+        let mut count = DocumentBytes(MAX_DOCUMENT);
+        assert_eq!(count.write(b"a")?, 1);
+        assert_eq!(count.write(b"more")?, 4);
+        assert_eq!(count.write(b"")?, 0);
+        assert_eq!(count.0, MAX_DOCUMENT + 1);
+        Ok(())
+    }
+
+    #[test]
+    fn counting_document_matches_real_observation_encoding() -> Result<()> {
+        for (files, padding) in [(1_000, 12), (10_000, 12), (20_000, 12), (20_000, 120)] {
+            let mut record = observation(&[]);
+            for i in 0..files {
+                record.files.insert(
+                    format!("directory\\каталог\\{i:08}-{}.txt", "x".repeat(padding)),
+                    Metadata {
+                        id: Some(format!("{:032x}", i + 1)),
+                        size: Some(50 + i as i64),
+                        created: Some(1_730_000_000_000),
+                        modified: Some(1_730_000_000_500),
+                        attributes: 32,
+                    },
+                );
+            }
+            record.validate()?;
+            let encoded = serde_json::to_vec(&record)?;
+            let mut count = DocumentBytes::default();
+            serde_json::to_writer(&mut count, &record)?;
+            assert_eq!(count.0, encoded.len().min(MAX_DOCUMENT + 1));
+            assert_eq!(check_document_size(&record).is_ok(), encoded.len() <= MAX_DOCUMENT);
+            if files == 20_000 && padding == 12 {
+                // Keep all individual names valid while reaching the actual JSON cap.
+                let extra = MAX_DOCUMENT - 1 - encoded.len();
+                let per_path = extra / files;
+                let remainder = extra % files;
+                record.files = record.files.into_iter().enumerate().map(|(i, (path, metadata))| {
+                    let padding = per_path + usize::from(i < remainder);
+                    (path + &"x".repeat(padding), metadata)
+                }).collect();
+                for expected in [MAX_DOCUMENT - 1, MAX_DOCUMENT, MAX_DOCUMENT + 1] {
+                    record.validate()?;
+                    assert_eq!(serde_json::to_vec(&record)?.len(), expected);
+                    assert_eq!(check_document_size(&record).is_ok(), expected <= MAX_DOCUMENT);
+                    if expected != MAX_DOCUMENT + 1 {
+                        let (path, metadata) = record.files.pop_last().unwrap();
+                        assert!(record.files.insert(path + "x", metadata).is_none());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn counting_document_preserves_late_serialization_error() {
+        // A non-string map key is rejected after the oversized first element.
+        let value = ("x".repeat(MAX_DOCUMENT), BTreeMap::from([(vec![1_u8], 0_u8)]));
+        let expected = serde_json::to_vec(&value).unwrap_err();
+        let actual = check_document_size(&value).unwrap_err();
+        assert_eq!(actual.to_string(), expected.to_string());
+        assert!(actual.downcast_ref::<serde_json::Error>().is_some());
     }
 
     #[test]

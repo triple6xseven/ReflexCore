@@ -28,6 +28,8 @@ use windows::{
     },
 };
 
+mod traverse;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Debug, Clone)]
@@ -263,18 +265,11 @@ struct ElementInfo {
     bounds: Option<[i32; 4]>,
 }
 
-struct Pending {
-    element: IUIAutomationElement,
-    parent: Option<usize>,
-    depth: usize,
-    path: String,
-}
-
 fn clip(s: String) -> String {
     s.chars().take(2048).collect()
 }
 
-fn describe(element: &IUIAutomationElement, index: usize, frame: &Pending) -> ElementInfo {
+fn describe(element: &IUIAutomationElement, position: traverse::Position, path: String) -> ElementInfo {
     // Password values are never read. Other UIA names can still be sensitive;
     // the local snapshot is not transmitted anywhere by ReflexCore.
     let password = unsafe { element.CurrentIsPassword() }.ok().map(|v| v.as_bool());
@@ -288,10 +283,10 @@ fn describe(element: &IUIAutomationElement, index: usize, frame: &Pending) -> El
         [r.left, r.top, r.right.saturating_sub(r.left), r.bottom.saturating_sub(r.top)]
     });
     ElementInfo {
-        index,
-        parent: frame.parent,
-        depth: frame.depth,
-        path: frame.path.clone(),
+        index: position.index,
+        parent: position.parent,
+        depth: position.depth,
+        path,
         process_id: unsafe { element.CurrentProcessId() }.ok(),
         control_type_id,
         control_type: unsafe { element.CurrentLocalizedControlType() }.ok()
@@ -342,65 +337,20 @@ pub fn run_worker(args: &[String]) -> Result<()> {
     let root = unsafe { automation.ElementFromHandle(HWND(hwnd as *mut c_void))? };
     let walker = walker_for(&automation, view)?;
 
-    let mut pending = vec![Pending {
-        element: root,
-        parent: None,
-        depth: 0,
-        path: "0".to_owned(),
-    }];
     let mut nodes: Vec<ElementInfo> = Vec::new();
-    let mut stop_reason: Option<&str> = None;
-
-    while let Some(frame) = pending.pop() {
-        if started.elapsed() >= Duration::from_millis(timeout_ms) {
-            stop_reason = Some("time_budget");
-            break;
-        }
-        if max_nodes > 0 && nodes.len() >= max_nodes {
-            stop_reason = Some("node_budget");
-            break;
-        }
-
-        let index = nodes.len();
-        nodes.push(describe(&frame.element, index, &frame));
-
-        if max_depth > 0 && frame.depth >= max_depth {
-            stop_reason.get_or_insert("depth_budget");
-            continue;
-        }
-
-        let mut children: Vec<(IUIAutomationElement, usize)> = Vec::new();
-        if let Ok(mut child) = unsafe { walker.GetFirstChildElement(&frame.element) } {
-            loop {
-                if started.elapsed() >= Duration::from_millis(timeout_ms) {
-                    stop_reason = Some("time_budget");
-                    break;
-                }
-                if max_nodes > 0 && nodes.len() + pending.len() + children.len() >= max_nodes {
-                    stop_reason = Some("node_budget");
-                    break;
-                }
-                let ordinal = children.len();
-                let next = unsafe { walker.GetNextSiblingElement(&child) };
-                children.push((child, ordinal));
-                match next {
-                    Ok(sibling) => child = sibling,
-                    Err(_) => break,
-                }
-            }
-        }
-        for (element, ordinal) in children.into_iter().rev() {
-            pending.push(Pending {
-                element,
-                parent: Some(index),
-                depth: frame.depth.saturating_add(1),
-                path: format!("{}/{}", frame.path, ordinal),
-            });
-        }
-        if stop_reason == Some("time_budget") || stop_reason == Some("node_budget") {
-            break;
-        }
-    }
+    let stop_reason = traverse::walk(
+        root, max_nodes, max_depth,
+        || started.elapsed() >= Duration::from_millis(timeout_ms),
+        |element| unsafe { walker.GetFirstChildElement(element) }.ok(),
+        |element| unsafe { walker.GetNextSiblingElement(element) }.ok(),
+        |element, position| {
+            let path = match position.parent {
+                Some(parent) => format!("{}/{}", nodes[parent].path, position.ordinal),
+                None => "0".to_owned(),
+            };
+            nodes.push(describe(element, position, path));
+        },
+    );
 
     let mut report = json!({
         "schema": "reflexcore.uia.v1",
