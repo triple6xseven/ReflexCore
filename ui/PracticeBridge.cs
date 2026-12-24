@@ -23,7 +23,7 @@ public sealed partial class StudioWindow
 
     internal static Task ServeControl(string generation, Func<bool> enabled,
         Func<string, string> handle, CancellationToken stop) =>
-        ServeStudioRequests("Control", generation, "SC1", 128, enabled, handle, stop);
+        ServeStudioRequests("Window", generation, "SW1", 128, enabled, handle, stop);
 
     static async Task ServeStudioRequests(string channel, string generation, string version, int limitBytes,
         Func<bool> enabled, Func<string, string> handle, CancellationToken stop)

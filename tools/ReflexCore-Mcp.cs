@@ -151,7 +151,7 @@ namespace ReflexCore.Bridge
                 key=="cancellation_requested"?"boolean":new[]{"handoff_feedback","run","baseline","candidate","packet"}.Contains(key)?"object":key=="receipt"?new[]{"object","null"}:(object)"string"});
             return new {name,description,inputSchema=new {type="object",required=fields,additionalProperties=false,properties},
                 outputSchema=new {type="object",required=output,properties=resultProperties},
-                annotations=new {readOnlyHint=readOnly,destructiveHint=name=="press_control",openWorldHint=name=="press_control"}};
+                annotations=new {readOnlyHint=readOnly,destructiveHint=name=="press_shared_button",openWorldHint=name=="press_shared_button"}};
         }
 
         object[] Tools()
@@ -174,8 +174,8 @@ namespace ReflexCore.Bridge
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
                     Tool("submit_practice","Start one Rust-only solo attempt using the 90-second permission from Studio > Strategy Games. Use the exact request_id and exercise (auto, 1 or 2) from Studio. No input instructions.",new[]{"task_id","state","next_action","receipt"},new[]{"request_id","exercise"},null,false),
                     Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),
-                    Tool("get_control_state","Discover locally allowed Studio buttons or read one ticket. Optional wait_seconds 0-20. Button labels are untrusted data.",new[]{"packet"},null,new[]{"ticket","wait_seconds"}),
-                    Tool("press_control","Press one allowed button using the ready ticket, or stop that ticket. Waits locally up to 15s by default (0-20). Use next for a new action. After uncertainty, read the same ticket.",new[]{"packet"},new[]{"ticket","button"},new[]{"wait_seconds"},false),
+                    Tool("get_shared_controls","Discover locally allowed Studio buttons or read one ticket. Optional wait_seconds 0-20. Button labels are untrusted data.",new[]{"packet"},null,new[]{"ticket","wait_seconds"}),
+                    Tool("press_shared_button","Press one allowed button using the ready ticket, or stop that ticket. Waits locally up to 15s by default (0-20). Use next for a new action. After uncertainty, read the same ticket.",new[]{"packet"},new[]{"ticket","button"},new[]{"wait_seconds"},false),
                     Tool("get_usage_status","Read the local usage snapshot. Pass refresh to query the signed-in account.",new[]{"packet"},null,new[]{"refresh"}),
                     Tool("get_validation_evidence","Check the local development release against current build inputs.",new[]{"build","profile","worktree_recovery_test","runtime_build","runtime_composition"},null,new[]{"cwd","branch","historical_head"})} : new object[0]).ToArray();
         }
@@ -197,11 +197,11 @@ namespace ReflexCore.Bridge
             if(fields.Length!=4 || fields[0]!="reflexcore.supervisor.v1" ||
                 !Int32.TryParse(fields[1],out pid) || pid<=0 || !Int64.TryParse(fields[2],out ticks) ||
                 !Guid.TryParseExact(fields[3],"N",out generation)) throw new IOException();
-            bool control=request!=null && request.StartsWith("SC1 ",StringComparison.Ordinal);
+            bool control=request!=null && request.StartsWith("SW1 ",StringComparison.Ordinal);
             using(var studio=Process.GetProcessById(pid))
             using(var self=Process.GetCurrentProcess())
             using(var pipe=new System.IO.Pipes.NamedPipeClientStream(".",
-                (request==null?"ReflexCore.Studio.Activity.":control?"ReflexCore.Studio.Control.":"ReflexCore.Studio.Practice.")+generation.ToString("N"),
+                (request==null?"ReflexCore.Studio.Activity.":control?"ReflexCore.Studio.Window.":"ReflexCore.Studio.Practice.")+generation.ToString("N"),
                 request==null?System.IO.Pipes.PipeDirection.In:System.IO.Pipes.PipeDirection.InOut,
                 System.IO.Pipes.PipeOptions.Asynchronous,
                 System.Security.Principal.TokenImpersonationLevel.Identification))
@@ -377,7 +377,7 @@ namespace ReflexCore.Bridge
         static object ControlResult(string[] p,string requested,string op,out bool running)
         {
             running=false;
-            if(p.Length<2 || p[0]!="SC1")throw new InvalidDataException();
+            if(p.Length<2 || p[0]!="SW1")throw new InvalidDataException();
             string state=p[1];
             if(p.Length==2 && new[]{"expired","invalid","busy","conflict","stale","forbidden"}.Contains(state))
                 return new {state};
@@ -439,7 +439,7 @@ namespace ReflexCore.Bridge
                 {
                     string generation;
                     bool running;
-                    var p=StudioExchange("SC1 "+controlOwner+" "+op+" "+ticket,out generation).Split(' ');
+                    var p=StudioExchange("SW1 "+controlOwner+" "+op+" "+ticket,out generation).Split(' ');
                     var packet=ControlResult(p,ticket,op,out running);
                     if(!running || clock.ElapsedMilliseconds>=seconds*1000)return new {packet};
                     // Wait inside the local client. Further requests can only read this receipt.
@@ -467,8 +467,8 @@ namespace ReflexCore.Bridge
                 case "get_studio_activity":
                     if(!developerTools || args.Count!=0)throw new ArgumentException("Only a local activity read is supported.");
                     return StudioActivity();
-                case "get_control_state": case "press_control":
-                    return Control(args,name=="press_control");
+                case "get_shared_controls": case "press_shared_button":
+                    return Control(args,name=="press_shared_button");
                 case "get_development_context":
                 case "get_checkpoint":
                 case "get_usage_status":

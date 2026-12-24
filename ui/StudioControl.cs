@@ -63,7 +63,7 @@ internal sealed class StudioControl
     {
         if (closed || Seconds == 0) return "expired";
         var p = line.Split(' ');
-        if (p.Length != 4 || p[0] != "SC1" || !Id(p[1], out var client)) return "invalid";
+        if (p.Length != 4 || p[0] != "SW1" || !Id(p[1], out var client)) return "invalid";
         if (owner != Guid.Empty && client != owner) return "busy";
         if (p[2] == "read" && p[3] == "-")
             return Running ? Receipt() : $"ready {scope} {next:N} " + string.Join(",", buttons);
