@@ -1,5 +1,6 @@
 //! Corroboration for the selected observation only. The caller must complete
 //! owned readback before publishing a historical record.
+use super::super::{SourceProfile, ValueFinding};
 use super::{
     task_integrity, Fact, Gate, Geometry, Packet, Presence, Result, StatusMark, Stream,
     MAX_AGE_100NS,
@@ -53,6 +54,20 @@ impl Gate {
             .ok_or("Missing matching native observation")?;
         if !independent.agrees(frame) {
             return Err("The independent witness does not corroborate this frame".into());
+        }
+        // Only the exact native Ready assertion is qualified by this fixture.
+        // Different is not proof of Waiting; rendered-marker evidence remains
+        // independent and may intentionally disagree with logical status.
+        if let Readback::NativeStatus(mark) = independent {
+            if world.profile != SourceProfile::Wpf
+                || mark != StatusMark::Ready
+                || native.facts.output_element != Fact::known(Presence::Present)
+                || native.facts.output_value != Fact::known(ValueFinding::Expected)
+            {
+                return Err(
+                    "The native observation does not corroborate the logical status".into(),
+                );
+            }
         }
         let deadline = frame
             .captured

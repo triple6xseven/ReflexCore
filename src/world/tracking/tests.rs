@@ -14,14 +14,16 @@ fn persistent_facts() -> Facts {
 
 fn frame(index: &Index, slot: usize, sequence: u64, now: Instant, facts: Facts) -> Frame {
     let stream = &index.entries[slot].stream;
+    let binding = (stream).binding(sequence, sequence);
     Frame {
-        source: compatibility(),
+        binding,
+        source: (stream).profile.compatibility(),
         capture: sequence,
         session: index.session.clone(),
         entity: stream.entity.clone(),
         sequence,
         capture_start: now,
-        reads: SourceReads::instant(now, sequence, facts),
+        reads: SourceReads::instant(now, binding, facts),
         capture_unix_ms: 10,
         facts,
         capture_us: 1,
@@ -325,4 +327,66 @@ fn benchmark_bounded_index() {
             })
         );
     }
+}
+
+#[test]
+fn independent_disk_blockage_survives_expiry_without_changing_ui_lifecycle() {
+    let base = Instant::now();
+    let t = |ms| base + Duration::from_millis(ms);
+    let mut index = Index::new(
+        Freshness {
+            artifact_ms: 100,
+            ..Freshness::default()
+        },
+        base,
+    )
+    .unwrap();
+    let slot = open(&mut index, None, base);
+    let healthy = persistent_facts();
+    index
+        .ingest(frame(&index, slot, 1, t(1), healthy), t(1))
+        .unwrap();
+    let unreadable = Facts {
+        owned_artifact: Fact::Unknown {
+            reason: Reason::ArtifactUnreadable,
+        },
+        independent_disk: Fact::Unknown {
+            reason: Reason::ArtifactUnreadable,
+        },
+        ..healthy
+    };
+    index
+        .ingest(frame(&index, slot, 2, t(102), unreadable), t(102))
+        .unwrap();
+    let current = index.query(slot, t(102)).unwrap();
+    assert_eq!(current.state, State::Present);
+    assert_eq!(current.latest_blockage, None);
+    assert_eq!(
+        current.latest_disk_blockage,
+        Some(Reason::ArtifactUnreadable)
+    );
+    assert_eq!(
+        current.facts.unwrap().independent_disk,
+        Fact::Stale {
+            reason: Reason::FreshnessExpired
+        }
+    );
+    let missing = Facts {
+        owned_artifact: Fact::Unavailable {
+            reason: Reason::ArtifactMissing,
+        },
+        independent_disk: Fact::Unavailable {
+            reason: Reason::ArtifactMissing,
+        },
+        ..healthy
+    };
+    index
+        .ingest(frame(&index, slot, 3, t(103), missing), t(103))
+        .unwrap();
+    let current = index.query(slot, t(103)).unwrap();
+    assert_eq!(current.latest_disk_blockage, None);
+    assert!(serde_json::to_value(current)
+        .unwrap()
+        .get("latest_disk_blockage")
+        .is_none());
 }

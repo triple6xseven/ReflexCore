@@ -185,9 +185,29 @@ struct ReadInterval {
     end: Instant,
 }
 
+// A process-local binding, not a signature or execution permission. Each
+// producer issues it before acquiring independent reads, and consumers
+// validate the original receipt rather than relabelling a reused finding.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CaptureBinding([u8; 32]);
+
+impl CaptureBinding {
+    fn issue(source: &str, session: &str, entity: &Entity, sequence: u64, capture: u64) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(b"reflexcore.world.capture_binding.v1");
+        for part in [source, session, &entity.id, &entity.generation] {
+            hash.update((part.len() as u64).to_le_bytes());
+            hash.update(part.as_bytes());
+        }
+        hash.update(sequence.to_le_bytes());
+        hash.update(capture.to_le_bytes());
+        Self(hash.finalize().into())
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Reading<T> {
-    capture: u64,
+    binding: CaptureBinding,
     interval: ReadInterval,
     finding: Fact<T>,
 }
@@ -204,10 +224,16 @@ const DISK_VERIFIER: DiskVerifier = DiskVerifier {
     version: skill_registry::admission::FIXTURE_DISK_VERIFIER_VERSION,
     adapter: "winforms",
 };
+const WPF_PRESENCE_ONLY: DiskVerifier = DiskVerifier {
+    id: "owned_artifact_presence_only",
+    version: 1,
+    adapter: "wpf",
+};
 const UI_ADAPTER: &str = "isolated_windows_uia";
 
 #[derive(Clone, Copy)]
 struct SourceReads {
+    binding: CaptureBinding,
     ui: Option<Reading<ValueFinding>>,
     disk: Reading<DiskFinding>,
     ownership_at: Instant,
@@ -215,18 +241,34 @@ struct SourceReads {
     verifier: DiskVerifier,
 }
 
+impl SourceReads {
+    fn bound_to(&self, binding: CaptureBinding) -> bool {
+        self.binding == binding
+            && self.disk.binding == binding
+            && self.ui.is_none_or(|read| read.binding == binding)
+    }
+
+    fn complete_by(&self, now: Instant) -> bool {
+        self.ownership_at <= now
+            && self.disk.interval.start <= now
+            && self.disk.interval.end <= now
+            && self.ui.is_none_or(|read| read.interval.start <= now && read.interval.end <= now)
+    }
+}
+
 #[cfg(test)]
 impl SourceReads {
-    fn instant(at: Instant, capture: u64, facts: Facts) -> Self {
+    fn instant(at: Instant, binding: CaptureBinding, facts: Facts) -> Self {
         let interval = ReadInterval { start: at, end: at };
         Self {
+            binding,
             ui: Some(Reading {
-                capture,
+                binding,
                 interval,
                 finding: facts.output_value,
             }),
             disk: Reading {
-                capture,
+                binding,
                 interval,
                 finding: facts.independent_disk,
             },
@@ -238,6 +280,7 @@ impl SourceReads {
 }
 
 struct Frame {
+    binding: CaptureBinding,
     source: &'static str,
     capture: u64,
     session: String,
@@ -251,33 +294,83 @@ struct Frame {
 }
 
 struct Stream {
+    profile: SourceProfile,
     id: String,
     entity: Entity,
     epoch: Instant,
+    watermark: Instant,
     last: Option<Frame>,
     freshness: Freshness,
 }
 
-fn compatibility() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| {
-        let mut hash = Sha256::new();
-        for part in [
-            SCHEMA.as_bytes(),
-            std::env::consts::ARCH.as_bytes(),
-            include_bytes!("world.rs").as_slice(),
-            include_bytes!("observer.rs").as_slice(),
-            include_bytes!("uia_actions.rs").as_slice(),
-            include_bytes!("uia_actions/session.rs").as_slice(),
-            include_bytes!("skill_registry/saved_text.rs").as_slice(),
-            include_bytes!("../tools/ReflexCore-Fixture.ps1").as_slice(),
-        ] {
-            let part = skill_registry::admission::normalize_lines(part);
-            hash.update((part.len() as u64).to_le_bytes());
-            hash.update(&part);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourceProfile {
+    Winforms,
+    Wpf,
+}
+
+impl SourceProfile {
+    fn identity(self) -> (&'static str, &'static str, &'static str, Option<&'static str>) {
+        match self {
+            Self::Winforms => (
+                "owned_discovery_fixture_only",
+                "owned_winforms_fixture",
+                "owned_nonactivating_winforms_v1",
+                Some(DISK_VERIFIER.id),
+            ),
+            Self::Wpf => (
+                "owned_wpf_fixture_only",
+                "owned_wpf_fixture",
+                "owned_nonactivating_wpf_v1",
+                None,
+            ),
         }
-        format!("{:x}", hash.finalize())
-    })
+    }
+
+    fn compatibility(self) -> &'static str {
+        static WINFORMS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        static WPF: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let key = match self {
+            Self::Winforms => &WINFORMS,
+            Self::Wpf => &WPF,
+        };
+        key.get_or_init(|| {
+            let mut hash = Sha256::new();
+            let common = [
+                SCHEMA.as_bytes(),
+                self.identity().2.as_bytes(),
+                std::env::consts::ARCH.as_bytes(),
+                include_bytes!("world.rs").as_slice(),
+                include_bytes!("observer.rs").as_slice(),
+                include_bytes!("flow.rs").as_slice(),
+                include_bytes!("local_files.rs").as_slice(),
+                include_bytes!("task_integrity.rs").as_slice(),
+                include_bytes!("skill_registry/admission.rs").as_slice(),
+                include_bytes!("uia_actions.rs").as_slice(),
+                include_bytes!("uia_actions/session.rs").as_slice(),
+                include_bytes!("skill_registry/saved_text.rs").as_slice(),
+            ];
+            let specific: &[&[u8]] = match self {
+                Self::Winforms => &[include_bytes!("../tools/ReflexCore-Fixture.ps1")],
+                Self::Wpf => &[
+                    include_bytes!("world/visual.rs"),
+                    include_bytes!("world/visual/wpf.rs"),
+                    include_bytes!("../tools/ReflexCore-WpfVisualFixture.ps1"),
+                ],
+            };
+            for part in common.into_iter().chain(specific.iter().copied()) {
+                let part = skill_registry::admission::normalize_lines(part);
+                hash.update((part.len() as u64).to_le_bytes());
+                hash.update(&part);
+            }
+            format!("{:x}", hash.finalize())
+        })
+    }
+}
+
+// The tracking/planning input remains the owned WinForms contract.
+fn compatibility() -> &'static str {
+    SourceProfile::Winforms.compatibility()
 }
 
 fn new_id() -> String {
@@ -290,71 +383,128 @@ fn elapsed_us(duration: Duration) -> u64 {
 
 impl Stream {
     fn new(entity: Entity, freshness: Freshness) -> Result<Self> {
+        Self::new_profile(entity, freshness, SourceProfile::Winforms)
+    }
+
+    fn new_profile(entity: Entity, freshness: Freshness, profile: SourceProfile) -> Result<Self> {
         if !freshness.bounded() {
             return Err("World observation freshness is outside trusted bounds".into());
         }
+        let epoch = Instant::now();
         Ok(Self {
+            profile,
             id: new_id(),
             entity,
-            epoch: Instant::now(),
+            epoch,
+            watermark: epoch,
             last: None,
             freshness,
         })
     }
 
+    fn binding(&self, sequence: u64, capture: u64) -> CaptureBinding {
+        CaptureBinding::issue(
+            self.profile.compatibility(),
+            &self.id,
+            &self.entity,
+            sequence,
+            capture,
+        )
+    }
+
     fn accept(&mut self, frame: Frame, now: Instant) -> Result<()> {
         let next = self.last.as_ref().map_or(1, |prior| prior.sequence + 1);
-        if frame.source != compatibility()
+        if now < self.watermark
+            || frame.source != self.profile.compatibility()
             || frame.session != self.id
             || frame.entity != self.entity
             || frame.sequence != next
             || frame.capture_start < self.epoch
             || frame.capture_start > now
-            || self
-                .last
-                .as_ref()
-                .is_some_and(|prior| frame.capture_start <= prior.capture_start)
+            || !frame.reads.complete_by(now)
+            || (self.profile == SourceProfile::Wpf
+                && (frame.reads.verifier != WPF_PRESENCE_ONLY
+                    || matches!(frame.facts.independent_disk, Fact::Known { .. })
+                    || matches!(frame.reads.disk.finding, Fact::Known { .. })))
+            || self.last.as_ref().is_some_and(|prior| {
+                frame.capture_start <= prior.capture_start || frame.capture <= prior.capture
+            })
             || now.duration_since(frame.capture_start) > Duration::from_secs(5)
+            || frame.binding != self.binding(frame.sequence, frame.capture)
+            || !frame.reads.bound_to(frame.binding)
         {
             return Err("World observation is foreign, stale or out of order".into());
         }
         self.last = Some(frame);
+        self.watermark = now;
         Ok(())
     }
 
     fn report(
-        &self,
+        &mut self,
         setup: Setup,
         foreground_preserved: bool,
         now: Instant,
     ) -> Result<serde_json::Value> {
-        self.report_owned(setup, foreground_preserved, now, false)
-    }
-
-    fn report_owned(
-        &self,
-        setup: Setup,
-        foreground_preserved: bool,
-        now: Instant,
-        wpf: bool,
-    ) -> Result<serde_json::Value> {
+        if now < self.watermark {
+            return Err("World report clock moved backwards".into());
+        }
+        // A report is an assessment of this stream, not a way to rewind age.
+        // Valid monotonic assessment time advances even if publication fails.
+        self.watermark = now;
         let frame = self.last.as_ref().ok_or("No fixture observation")?;
-        let (scope, source, profile, disk_verifier) = if wpf {
-            (
-                "owned_wpf_fixture_only",
-                "owned_wpf_fixture",
-                "owned_nonactivating_wpf_v1",
-                None,
-            )
-        } else {
-            (
-                "owned_discovery_fixture_only",
-                "owned_winforms_fixture",
-                "owned_nonactivating_winforms_v1",
-                Some(DISK_VERIFIER.id),
-            )
+        let (scope, source, profile, disk_verifier) = self.profile.identity();
+        let reads = &frame.reads;
+        let facts = frame.facts;
+        let verifier = match self.profile {
+            SourceProfile::Winforms => DISK_VERIFIER,
+            SourceProfile::Wpf => WPF_PRESENCE_ONLY,
         };
-        let age = now.saturating_duration_since(frame.capture_start);
+        // Raw publication must not mislabel diagnostic evidence as the
+        // profile's verified facts. Index reconciliation still inspects
+        // incompatible receipts and gives their explicit refusal reason.
+        let ui_known = matches!(facts.output_element, Fact::Known { .. })
+            || matches!(facts.output_value, Fact::Known { .. });
+        let owner_known = matches!(facts.owned_process, Fact::Known { .. })
+            && matches!(facts.owned_window, Fact::Known { .. });
+        if frame.source != self.profile.compatibility()
+            || frame.session != self.id
+            || frame.entity != self.entity
+            || frame.binding != self.binding(frame.sequence, frame.capture)
+            || !reads.bound_to(frame.binding)
+            || reads.verifier != verifier
+            || reads.disk.finding != facts.independent_disk
+            || reads.ui.is_some_and(|ui| ui.finding != facts.output_value)
+            || (self.profile == SourceProfile::Wpf
+                && matches!(facts.independent_disk, Fact::Known { .. }))
+            || (matches!(facts.owned_window, Fact::Known { .. }) && !owner_known)
+            || (reads.witness_checks_passed && (!owner_known || reads.ui.is_none()))
+            || (ui_known && (!owner_known || !reads.witness_checks_passed || reads.ui.is_none()))
+            || (matches!(facts.output_value, Fact::Known { .. })
+                && !matches!(facts.output_element, Fact::Known { .. }))
+            || (matches!(facts.independent_disk, Fact::Known { .. })
+                && !matches!(facts.owned_artifact, Fact::Known { .. }))
+        {
+            return Err("World report source or receipt contradicts observed facts".into());
+        }
+        // Direct diagnostics permit slow/failed reads, but never reversed
+        // or out-of-capture chronology. The tighter reconciliation window
+        // remains an independent eligibility rule.
+        let disk = reads.disk.interval;
+        if !reads.complete_by(now)
+            || !(frame.capture_start <= disk.start
+                && disk.start <= disk.end
+                && disk.end <= reads.ownership_at)
+            || reads.ui.is_some_and(|ui| {
+                let ui = ui.interval;
+                !(frame.capture_start <= ui.start && ui.start <= ui.end && ui.end <= disk.start)
+            })
+        {
+            return Err("World report read intervals are outside capture order".into());
+        }
+        let age = now
+            .checked_duration_since(frame.capture_start)
+            .ok_or("World assessment time precedes observation")?;
         Ok(serde_json::json!({
             "schema": SCHEMA,
             "observation_id": format!("{}:{}", self.id, frame.sequence),
@@ -369,7 +519,7 @@ impl Stream {
             "freshness":{"basis":"process_local_monotonic",
                 "capture_offset_us":elapsed_us(frame.capture_start.duration_since(self.epoch)),
                 "age_ms":age.as_millis(),"limits":self.freshness},
-            "compatibility":{"id":compatibility(),"profile":profile,"architecture":std::env::consts::ARCH},
+            "compatibility":{"id":frame.source,"profile":profile,"architecture":std::env::consts::ARCH},
             "provenance":{"fixture_setup":setup,"source_commit":option_env!("REFLEXCORE_SOURCE_COMMIT"),"model_calls":0},
             "facts":frame.facts.at(age,self.freshness),
             "foreground_preserved":foreground_preserved,
@@ -378,6 +528,7 @@ impl Stream {
 }
 
 struct OwnedFixture {
+    profile: SourceProfile,
     process: FixtureProcess,
     hwnd: Hwnd,
     hwnd_arg: String,
@@ -446,6 +597,7 @@ impl OwnedFixture {
             artifact,
             artifact_run,
             setup,
+            SourceProfile::Winforms,
         )?;
         fixture._exclusive_artifact = exclusive_artifact;
         Ok(fixture)
@@ -459,6 +611,7 @@ impl OwnedFixture {
         artifact: FixtureArtifact,
         artifact_run: String,
         setup: Setup,
+        profile: SourceProfile,
     ) -> Result<Self> {
         let hwnd = usize::from_str_radix(hwnd_arg.trim_start_matches("0x"), 16)? as Hwnd;
         let witness = format!("ReflexCore.World.{}", entity.generation)
@@ -478,6 +631,7 @@ impl OwnedFixture {
             return Err("Cannot establish the owned fixture generation".into());
         }
         let mut result = Self {
+            profile,
             process,
             hwnd,
             hwnd_arg,
@@ -551,7 +705,7 @@ impl OwnedFixture {
 
     fn observe(&mut self, stream: &Stream) -> Result<Frame> {
         task_integrity::check_cancel()?;
-        if self.entity != stream.entity {
+        if self.entity != stream.entity || self.profile != stream.profile {
             return Err("World fixture generation does not belong to this stream".into());
         }
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -564,6 +718,7 @@ impl OwnedFixture {
         let start = Instant::now();
         let capture_unix_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
         let sequence = stream.last.as_ref().map_or(1, |prior| prior.sequence + 1);
+        let binding = stream.binding(sequence, capture);
         let (_, mut window) = self.identity();
         let mut ui = blocked_ui(window);
         let mut ui_read = None;
@@ -618,27 +773,36 @@ impl OwnedFixture {
         let witness_checks_passed = ui_read.is_some()
             && matches!(window, Fact::Known { .. })
             && matches!(after_disk, Fact::Known { .. });
+        // The last independent ownership check can fail while reading the
+        // artifact. Do not publish the earlier UI classification as a fresh
+        // fact for a generation that is no longer witnessed.
+        let ui = finalize_ui(after_disk, ui);
         Ok(Frame {
-            source: compatibility(),
+            binding,
+            source: stream.profile.compatibility(),
             capture,
             session: stream.id.clone(),
             entity: self.entity.clone(),
             sequence,
             capture_start: start,
             reads: SourceReads {
+                binding,
                 ui: ui_read.map(|interval| Reading {
-                    capture,
+                    binding,
                     interval,
                     finding: ui.1,
                 }),
                 disk: Reading {
-                    capture,
+                    binding,
                     interval: disk,
                     finding: independent_disk,
                 },
                 ownership_at: now,
                 witness_checks_passed,
-                verifier: DISK_VERIFIER,
+                verifier: match self.profile {
+                    SourceProfile::Winforms => DISK_VERIFIER,
+                    SourceProfile::Wpf => WPF_PRESENCE_ONLY,
+                },
             },
             capture_unix_ms,
             facts: Facts {
@@ -694,6 +858,13 @@ impl OwnedFixture {
                 Fact::Unknown { reason: Reason::OwnershipLost },
             ));
         }
+        // A WPF visual fixture has no qualified saved-text verifier.
+        if self.profile == SourceProfile::Wpf {
+            return Ok((
+                Fact::known(Presence::Present),
+                Fact::Unknown { reason: Reason::NoIndependentMatch },
+            ));
+        }
         let binding = skill_registry::saved_text::bind(
             skill_registry::saved_text::ID,
             1,
@@ -732,6 +903,17 @@ fn blocked_ui(window: Fact<Presence>) -> (Fact<Presence>, Fact<ValueFinding>) {
         }
         Fact::Unknown { reason } => unknown_ui(reason),
         _ => unknown_ui(Reason::ProviderFailure),
+    }
+}
+
+fn finalize_ui(
+    final_window: Fact<Presence>,
+    observed: (Fact<Presence>, Fact<ValueFinding>),
+) -> (Fact<Presence>, Fact<ValueFinding>) {
+    if matches!(final_window, Fact::Known { .. }) {
+        observed
+    } else {
+        blocked_ui(final_window)
     }
 }
 

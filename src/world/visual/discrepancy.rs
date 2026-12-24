@@ -101,7 +101,11 @@ pub(in super::super) fn run(case: &str) -> Result<()> {
     let _lock = FlowLock::acquire()?;
     let foreground = observer::foreground_window();
     let mut fixture = open(true, foreground, None, wpf::Mode::Discrepancy)?;
-    let mut world = Stream::new(fixture.entity.clone(), Freshness::default())?;
+    let mut world = Stream::new_profile(
+        fixture.entity.clone(),
+        Freshness::default(),
+        fixture.profile,
+    )?;
     let clock = Clock::start()?;
     let window = HWND(fixture.hwnd);
     let capture = Capture::start(&fixture, true)?;
@@ -185,7 +189,7 @@ pub(in super::super) fn run(case: &str) -> Result<()> {
     }
     let evidence = gate.report(&world, frame, Readback::RenderedMarker(paint), clock.now()?)?;
     let independently_verified_us = elapsed_us(stimulus.elapsed());
-    let report = world.report_owned(fixture.setup, preserved, Instant::now(), true)?;
+    let report = world.report(fixture.setup, preserved, Instant::now())?;
     let stale_age_us = require_stale_refusal(&mut fixture, foreground, frame, &clock)?;
     let original_title = fixture.title.clone();
     drop(fixture);
