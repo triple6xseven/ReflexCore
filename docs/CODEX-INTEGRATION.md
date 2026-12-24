@@ -109,7 +109,7 @@ The installed connection measured 2623 ms and 1064 serialized packet bytes for a
 
 ## Studio connection test source qualification
 
-Source plugin 0.5.0 adds the `studio-control` skill for an inert [Studio connection test](MCP.md#studio-connection-test-development-source). The public Bridge 0.4.2 ZIP above is unchanged. This source milestone does not qualify or install a live runtime and provides no external window or emulator control.
+Source plugin 0.5.0 introduced the `studio-control` skill for an inert [Studio connection test](MCP.md#studio-connection-test-development-source). Source 0.5.1 adds a typed background fixture workflow and bounded saved-preset readiness guidance; see [MCP](MCP.md#local-codex-plugin). The public Bridge 0.4.2 ZIP above is unchanged. This source milestone does not qualify or install a live runtime and provides no external window or emulator control.
 
 Before considering installation, build a matching isolated Studio and use the exact source's MCP launcher with `-DeveloperTools`. Use the established single `reflexcore` server registration rather than adding another. Preserve `-RuntimeRoot` if used, the runtime directory, queue and approvals, project settings and developer pointers. Start a fresh client connection. Inspect tool discovery for both `get_control_state` and `press_control`, and verify that a normal non-developer launcher does not expose them. A cached skill or an on-disk manifest alone is not functional verification.
 

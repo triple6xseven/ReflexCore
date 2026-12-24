@@ -181,7 +181,7 @@ namespace ReflexCore.Bridge
             return new[]{
                 Tool("list_skills","Inspect runtime editor bindings and verification requirements. Read runtime_composition for queue compatibility.",new[]{"skills","compositions","bounded_replay_statistics","memory_state","memory_source","workflows","handoff_feedback","runtime_composition"}),
                 separateRuntime?null:Tool("submit_composition","Queue a text composition for exact Studio approval. Output names are project-relative .txt files.",new[]{"task_id","state","next_action"},new[]{"project","goal","editor","destination","suffix"},new[]{"second_destination","second_suffix","submission_id"},false),
-                Tool("list_projects","Discover configured projects and locally saved handoff presets. A preset can be run without entering paths.",new[]{"projects"}),
+                Tool("list_projects","Discover configured projects, saved handoff preset names and bounded advisory preset readiness. Read preset_readiness for the exact preset; it does not grant approval.",new[]{"projects"}),
                 Tool("submit_handoff_check","Submit a handoff check for Studio approval. All paths are relative to the selected project.",new[]{"task_id","state","next_action"},
                     new[]{"folder","checklist","report"},new[]{"project","submission_id"},false),
                 Tool("submit_saved_handoff","Request a saved check for Studio approval. Choose a project and preset returned by list_projects.",new[]{"task_id","state","next_action"},
@@ -581,11 +581,7 @@ namespace ReflexCore.Bridge
                     validation["runtime_composition"]=RuntimeComposition();
                     return validation;
                 case "list_skills": return ReadRegistry();
-                case "list_projects":
-                    var presets=Presets();
-                    return new {projects=Projects().OrderBy(item=>item.Key,StringComparer.OrdinalIgnoreCase)
-                        .Select(item=>new {project=item.Key,capability="verify_handoff",available=Directory.Exists(item.Value),
-                            presets=PresetNames(presets,item.Key)}).ToArray()};
+                case "list_projects": return ListProjects();
                 case "submit_composition":
                     if(separateRuntime)throw new ArgumentException("Text composition requires a matching Studio queue and worker installation.");
                     return SubmitMcp(name,args,"composition",reservedId=>{
@@ -761,6 +757,66 @@ namespace ReflexCore.Bridge
         {
             Dictionary<string,string> saved;
             return presets.TryGetValue(key,out saved)?saved.Keys.Where(SafeName).OrderBy(name=>name,StringComparer.OrdinalIgnoreCase).ToArray():new string[0];
+        }
+
+        // Preserve the configured-name list. Eligibility is a bounded,
+        // advisory metadata observation in this runtime, not a readback,
+        // approval or promise that the inputs will remain available.
+        const int PresetReadinessLimit=64;
+        object ListProjects()
+        {
+            var presets=Presets();
+            int remaining=PresetReadinessLimit;
+            return new {projects=Projects().OrderBy(item=>item.Key,StringComparer.OrdinalIgnoreCase)
+                .Select(item=>{
+                    var names=PresetNames(presets,item.Key);
+                    var readiness=new Dictionary<string,string>(StringComparer.Ordinal);
+                    Dictionary<string,string> saved;
+                    if(presets.TryGetValue(item.Key,out saved))foreach(string name in names)
+                    {
+                        if(remaining>0){remaining--;readiness.Add(name,PresetReadiness(item.Key,item.Value,name,saved[name]));}
+                        else readiness.Add(name,"unavailable");
+                    }
+                    return new {project=item.Key,capability="verify_handoff",available=Directory.Exists(item.Value),
+                        presets=names,preset_readiness=readiness};
+                }).ToArray()};
+        }
+
+        string PresetReadiness(string project,string projectRoot,string preset,string relativeFolder)
+        {
+            // Use the same path confinement as submission, but never open the
+            // checklist, create a report directory, reserve an ID or touch the queue.
+            if(!SafeName(project) || !SafeName(preset) || String.IsNullOrWhiteSpace(relativeFolder))return "invalid";
+            try
+            {
+                var folder=Scoped(Path.GetFullPath(projectRoot),relativeFolder,false);
+                var folderAttributes=File.GetAttributes(folder);
+                if((folderAttributes&FileAttributes.Directory)==0 || (folderAttributes&FileAttributes.ReparsePoint)!=0)return "invalid";
+                var privateDir=Scoped(Path.Combine(root,"data"),"private",false);
+                var checklist=Scoped(privateDir,Path.Combine("mcp-checklists",project+"."+preset+".json"),false);
+                if((File.GetAttributes(checklist)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0 ||
+                    new FileInfo(checklist).Length>512*1024)return "invalid";
+                // An absent reports directory is permitted: only the eventual
+                // authorized submission creates it. An existing linked or
+                // non-directory location is not a usable destination.
+                try
+                {
+                    var reports=Scoped(privateDir,"mcp-reports",false);
+                    var attributes=File.GetAttributes(reports);
+                    if((attributes&FileAttributes.Directory)==0 || (attributes&FileAttributes.ReparsePoint)!=0)return "invalid";
+                }
+                catch(FileNotFoundException) { }
+                catch(DirectoryNotFoundException) { }
+                return "available";
+            }
+            catch(FileNotFoundException) { return "missing"; }
+            catch(DirectoryNotFoundException) { return "missing"; }
+            catch(PathTooLongException) { return "invalid"; }
+            catch(ArgumentException) { return "invalid"; }
+            catch(NotSupportedException) { return "invalid"; }
+            catch(UnauthorizedAccessException) { return "unavailable"; }
+            catch(System.Security.SecurityException) { return "unavailable"; }
+            catch(IOException) { return "unavailable"; }
         }
 
         string SubmitSaved(string project,string preset,string reservedId)

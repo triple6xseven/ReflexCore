@@ -40,6 +40,7 @@ if($Mcp){
     # Pure typed receipt regression runs before any worker fixture.
     & (Join-Path $PSScriptRoot 'Test-RetainedReceipts.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpRuntimeDiscovery.ps1')
+    & (Join-Path $PSScriptRoot 'Test-McpPresetReadiness.ps1')
     & (Join-Path $PSScriptRoot 'Test-McpSubmissionReplay.ps1')
     & (Join-Path $PSScriptRoot 'Test-CombinedMcpEvidence.ps1')
 }
@@ -772,8 +773,14 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             [IO.File]::Delete($terminalPath)
             Write-Host 'MCP exact queue lookup passed 101 inert entries, contention, scope, transition and terminal readback.'
             $catalog=(Invoke-Tool 'list_skills' @{}).content[0].text|ConvertFrom-Json
-            $chain=@($catalog.compositions|Where-Object id -eq 'editor.derive_chain')
-            Require ($chain.Count -eq 1 -and $chain[0].steps.Count -eq 6 -and $chain[0].submission -ceq 'studio_approval') 'Incorrect composition discovery contract'
+            Require ($catalog.runtime_composition -ceq 'same_installation') 'Composition fixture is not from its compatible runtime'
+            $copySteps=@('editor.create_document','artifact.verify_saved_text','artifact.derive_text','artifact.verify_derived')
+            foreach($shape in @(@{goal='editor.derive_copy';steps=$copySteps;outputs=1},@{goal='editor.derive_chain';steps=($copySteps+@('artifact.derive_text','artifact.verify_derived'));outputs=2})){
+                $plan=@($catalog.compositions|Where-Object id -ceq $shape.goal)
+                Require ($plan.Count -eq 1 -and $plan[0].version -eq 1 -and (($plan[0].steps.skill -join ',') -ceq ($shape.steps -join ',')) -and
+                    @($plan[0].steps|Where-Object version -ne 1).Count -eq 0 -and $plan[0].outputs -eq $shape.outputs -and $plan[0].submission -ceq 'studio_approval' -and
+                    $plan[0].adapters -ccontains 'winforms-background') 'Incorrect background composition discovery contract'
+            }
             $saved=@($catalog.skills|Where-Object id -ceq 'artifact.verify_saved_text')
             Require ($catalog.schema -ceq 'reflexcore.skill_catalog.v1' -and $saved.Count -eq 1 -and
                 $saved[0].bindings.adapter -ccontains 'notepad' -and $saved[0].bindings.adapter -ccontains 'winforms') 'Missing saved-text skill bindings'
@@ -854,6 +861,7 @@ if($env:REFLEX_C_CRASH_TERMINAL -eq '1'){
             Copy-Item -LiteralPath $list -Destination (Join-Path $presetRoot 'reflexcore.release.json')
             $projects=Invoke-Tool 'list_projects' @{}
             Require ($projects.structuredContent.projects[0].presets[0] -eq 'release') 'Saved preset not present in structured discovery'
+            Require ($projects.structuredContent.projects[0].preset_readiness.release -ceq 'available') 'Saved preset readiness not available in structured discovery'
             $saved=Invoke-Tool 'submit_saved_handoff' @{project='reflexcore';preset='release'}
             $savedId=$saved.structuredContent.task_id
             $pending=Invoke-Tool 'get_task_result' @{task_id=$savedId}
