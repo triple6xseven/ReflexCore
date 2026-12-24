@@ -585,7 +585,10 @@ fn fit_core(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Cap
 /// authority and does not turn an inactive candidate into a live policy.
 pub fn load(capsule: &CapsuleV1) -> TransferResult<TablePolicy> {
     capsule.validate()?;
-    if capsule.backend == history_gate::BACKEND {
+    if matches!(
+        capsule.backend.as_str(),
+        history_gate::BACKEND | history_gate::PERMISSION_BACKEND
+    ) {
         return history_gate::load(capsule);
     }
     if capsule.backend == contextual::BACKEND {

@@ -6,12 +6,31 @@ use super::*;
 
 pub(super) const BACKEND: &str = "recovery.primary-history-gate";
 const SCHEMA: &str = "reflexcore.transfer.primary-history-gate.v1";
+pub(super) const PERMISSION_BACKEND: &str = "recovery.primary-history-permission";
+const PERMISSION_SCHEMA: &str = "reflexcore.transfer.primary-history-permission.v1";
 const MAX_GATES: usize = 64;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(in crate::skill_transfer) enum Mode {
     PrimaryHistory,
     Erased,
+    PrimaryPermission,
+    ErasedPermission,
+}
+impl Mode {
+    pub(in crate::skill_transfer) fn uses_history(self) -> bool {
+        matches!(self, Self::PrimaryHistory | Self::PrimaryPermission)
+    }
+    fn permission(self) -> bool {
+        matches!(self, Self::PrimaryPermission | Self::ErasedPermission)
+    }
+    fn identity(self) -> (&'static str, &'static str) {
+        if self.permission() {
+            (PERMISSION_BACKEND, PERMISSION_SCHEMA)
+        } else {
+            (BACKEND, SCHEMA)
+        }
+    }
 }
 /// Finite 4×3 primary observation classes. Only the completed prefix is read.
 pub(in crate::skill_transfer) fn primary_key(input: PolicyInput<'_>) -> u8 {
@@ -42,6 +61,51 @@ pub(in crate::skill_transfer) struct Gate {
     pub row: usize,
     pub primary: Option<u8>,
     pub support: Vec<contextual::Support>,
+    // Absent in immutable v14 veto artifacts. Positive evidence explicitly
+    // identifies its strict support in independent fixture domains; this is
+    // structural provenance, not authentication of an imported capsule.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permission_witnesses: Vec<PermissionWitness>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::skill_transfer) struct PermissionWitness {
+    pub configuration_sha256: String,
+    pub domain: String,
+}
+pub(in crate::skill_transfer) fn strict_support(
+    s: &contextual::Support,
+    q: contextual::Qualification,
+) -> bool {
+    match q {
+        contextual::Qualification::Resolution => s.resolution_gain,
+        contextual::Qualification::Efficiency => s
+            .worst_savings
+            .is_some_and(|v| v.iter().all(|&x| x >= 0) && v.iter().any(|&x| x > 0)),
+    }
+}
+pub(in crate::skill_transfer) fn qualifies_permission(g: &Gate) -> bool {
+    let Some(q) = qualifies(g) else {
+        return false;
+    };
+    let expected = g
+        .support
+        .iter()
+        .filter(|s| strict_support(s, q))
+        .map(|s| s.configuration_sha256.as_str());
+    g.permission_witnesses
+        .iter()
+        .map(|w| w.configuration_sha256.as_str())
+        .eq(expected)
+        && g.permission_witnesses
+            .iter()
+            .all(|w| matches!(w.domain.as_str(), "journal" | "source" | "target"))
+        && g.permission_witnesses
+            .iter()
+            .map(|w| w.domain.as_str())
+            .collect::<BTreeSet<_>>()
+            .len()
+            >= 2
 }
 pub(in crate::skill_transfer) fn qualifies(g: &Gate) -> Option<contextual::Qualification> {
     if g.support
@@ -59,11 +123,14 @@ pub(super) struct Gates {
 }
 impl Gates {
     pub(super) fn veto(&self, row: usize, input: PolicyInput<'_>) -> bool {
-        let key = match self.mode {
-            Mode::PrimaryHistory => Some(primary_key(input)),
-            Mode::Erased => None,
-        };
-        self.keys.contains(&(row, key))
+        let key = self.mode.uses_history().then(|| primary_key(input));
+        let matched = self.keys.contains(&(row, key));
+        // Missing permission is denial, including an empty learned set.
+        if self.mode.permission() {
+            !matched
+        } else {
+            matched
+        }
     }
 }
 #[derive(Debug, Serialize, Deserialize)]
@@ -88,8 +155,9 @@ pub(in crate::skill_transfer) fn build(
     if incumbent.backend != contextual::BACKEND || incumbent.backend_version != 1 {
         return Err("history gate requires original contextual policy".into());
     }
+    let (backend, schema) = mode.identity();
     let a = Artifact {
-        schema: SCHEMA.into(),
+        schema: schema.into(),
         mode,
         incumbent_artifact_json: String::from_utf8(incumbent.artifact.clone())
             .map_err(|_| "invalid contextual artifact UTF-8")?,
@@ -102,7 +170,7 @@ pub(in crate::skill_transfer) fn build(
         gates,
     };
     let capsule = CapsuleV1::new(
-        BACKEND,
+        backend,
         1,
         Some(incumbent.digest()?),
         evidence.into(),
@@ -113,11 +181,13 @@ pub(in crate::skill_transfer) fn build(
 }
 pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
     c.validate()?;
-    if c.backend != BACKEND || c.backend_version != 1 {
+    if !matches!(c.backend.as_str(), BACKEND | PERMISSION_BACKEND) || c.backend_version != 1 {
         return Err("unsupported primary history backend".into());
     }
     let a: Artifact = serde_json::from_slice(&c.artifact).map_err(|e| e.to_string())?;
-    if a.schema != SCHEMA
+    let (backend, schema) = a.mode.identity();
+    if c.backend != backend
+        || a.schema != schema
         || a.evidence_sha256 != c.corpus_sha256
         || a.gates.len() > MAX_GATES
         || serde_json::to_vec(&a).map_err(|e| e.to_string())? != c.artifact
@@ -141,14 +211,20 @@ pub(super) fn load(c: &CapsuleV1) -> TransferResult<TablePolicy> {
         let key = (gate.row, gate.primary);
         if gate.row >= policy.contextual.len()
             || previous.is_some_and(|p| p >= key)
-            || match a.mode {
-                Mode::PrimaryHistory => gate.primary.is_none_or(|k| k >= 12),
-                Mode::Erased => gate.primary.is_some(),
+            || if a.mode.uses_history() {
+                gate.primary
+                    .is_none_or(|k| k >= 12 || a.mode.permission() && matches!(k, 3 | 6))
+            } else {
+                gate.primary.is_some()
             }
-            || qualifies(&gate).is_none()
+            || if a.mode.permission() {
+                !qualifies_permission(&gate)
+            } else {
+                !gate.permission_witnesses.is_empty() || qualifies(&gate).is_none()
+            }
             || !keys.insert(key)
         {
-            return Err("unsupported or unordered history veto".into());
+            return Err("unsupported or unordered history gate".into());
         }
         previous = Some(key);
     }
@@ -200,6 +276,18 @@ mod tests {
         assert!(!g.veto(0, left));
         assert!(g.veto(0, right));
         assert!(!g.veto(0, left));
+        let positive = Gates {
+            mode: Mode::PrimaryPermission,
+            keys: BTreeSet::from([(0, Some(11))]),
+        };
+        assert!(positive.veto(0, left));
+        assert!(!positive.veto(0, right));
+        assert!(positive.veto(1, right));
+        assert!(Gates {
+            mode: Mode::ErasedPermission,
+            keys: BTreeSet::new()
+        }
+        .veto(0, right));
         let stale = Observation {
             freshness: Freshness::Stale,
             pending_ms: 560,
@@ -251,11 +339,26 @@ mod tests {
             row: 0,
             primary: Some(11),
             support,
+            permission_witnesses: vec![],
         };
         assert_eq!(
             qualifies(&gate),
             Some(contextual::Qualification::Resolution)
         );
+        assert!(!qualifies_permission(&gate)); // negative-veto support is not permission evidence
+        gate.permission_witnesses = gate
+            .support
+            .iter()
+            .enumerate()
+            .map(|(i, s)| PermissionWitness {
+                configuration_sha256: s.configuration_sha256.clone(),
+                domain: if i == 0 { "source" } else { "journal" }.into(),
+            })
+            .collect();
+        assert!(qualifies_permission(&gate));
+        gate.permission_witnesses[1].domain = "source".into();
+        assert!(!qualifies_permission(&gate));
+        gate.permission_witnesses[1].domain = "journal".into();
         gate.support[0].sibling_veto = true;
         assert_eq!(qualifies(&gate), None);
         gate.support[0].sibling_veto = false;

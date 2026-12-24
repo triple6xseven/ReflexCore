@@ -106,6 +106,7 @@ fn infer<'a>(
             row,
             primary,
             support: support.into_iter().map(|(id, a)| a.finish(id)).collect(),
+            permission_witnesses: vec![],
         };
         let qualification = history_backend::qualifies(&gate);
         if qualification.is_some() {
@@ -291,6 +292,11 @@ pub(super) struct PreparedHistory {
     history: Variant,
     erased: Variant,
     original_sha256: String,
+}
+impl PreparedHistory {
+    pub(super) fn capsule(&self) -> &CapsuleV1 {
+        &self.history.capsule
+    }
 }
 pub(super) fn prepare(
     parent: &CapsuleV1,

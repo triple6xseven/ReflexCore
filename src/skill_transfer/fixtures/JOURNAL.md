@@ -211,3 +211,57 @@ them. It retains Journal10/14, where the parent resolves 12/14: two inherited
 losses remain. Thus relative recovery is real on new same-family instances,
 but strict qualification against the original parent is false. No proven
 speedup, active inference, general game transfer or automatic activation.
+
+## Positive permission rather than absence of a veto (benchmark v15)
+
+The immutable v12 contextual and v14 negative-history capsules are preserved.
+The inactive `recovery.primary-history-permission` backend has a distinct
+wire identity: absence of a qualified permission, including an empty set,
+returns the frozen table action. A veto capsule cannot be reinterpreted as
+permission. The policy consumes the same bounded primary state/freshness
+and row key, not domain identity. A new permission references explicit
+strict configuration witnesses in at least two owned fixture domains;
+these are structural receipts, not an external attestation or authority.
+The erased-history control learns from the same evidence with the same
+threshold and default-deny semantics. Both make at most one deviation.
+
+New sealed TRAIN allocations are Journal 48–63 and Source/Target 80–95,
+excluding duplicate no-effect family 5 (42 unique baseline resets). Reuse
+44 original measured baselines and all applicable measured branch receipts;
+measure missing legal siblings at every incumbent-matching baseline site,
+including shadowed sites. All alternatives at these sites must be measured,
+not all possible alternative sequences. Positive support compares the
+measured retained branch against the actual frozen table baseline, not the
+old negative-veto contrast; unresolved/censored, poorer verified outcome,
+any matched cost regression or measured same-site sibling domination veto.
+Distinct configuration support includes all visits; a strict gain cannot
+launder an adverse visit. Domain is used only to count independent support,
+never to choose an action. Freeze both permissions before opening a panel.
+The exact whole TRAIN replay must match the earliest permitted measured
+fork or the unchanged baseline and preserve independently verified outcomes
+of all three existing policies. All resets, including controls, are counted.
+
+On the fixed study there are 149 new forks, 92 reused applicable forks,
+85 distinct TRAIN configs (86 cases), and 344 additional TRAIN control and
+candidate resets. Only one cross-domain history permission qualifies
+(original row 2, primary Pending/Stale; seven strict configs in Journal and
+Source); erased history learns none. The new policy preserves all parent
+TRAIN outcomes and all seven strict matched cost wins. It fixes two losses
+of the negative history in Journal TRAIN, but trades other matched cost
+wins for abstention. TRAIN is not generalization.
+
+New independent novel-family panels: Journal HOLDOUT 208–239 and
+Source/Target 224–239 excluding family5 (60 configs × five arms = 300
+resets). The policy has no loss or gain versus the table, but loses three
+Journal resolutions versus the full and v14 overlays. The latter remain
+important comparators: positive admission is **not qualified as a
+replacement**. A separate reserved familiar-family validation-only panel
+uses Journal 64–79 and Source/Target 96–111 excluding family5 (42 configs ×
+five arms = 210 resets). Despite the fixture's Train label these allocations
+are never fitting data. It preserves all parent and incumbent resolutions,
+recovers Journal71 from cancelled to independently confirmed compared with
+table and erased permission, and has no matched cost regression versus
+parent; Source/Target retain the parent 10/14 each, versus full 8/14.
+This is one real resolution gain in a familiar family, not a proof of broad
+transfer or speedup over the earlier overlay. Total additional resets 1045.
+No activation, Game X action, or new fitting authority.

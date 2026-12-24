@@ -189,7 +189,7 @@ fn legacy_v1_capsule_reloads_exactly_and_adapts_without_rewriting() {
 #[test]
 fn acquisition_report_exports_the_exact_replayable_candidate() {
     let report = valid(&["benchmark"], None);
-    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v14");
+    assert_eq!(report["schema"], "reflexcore.transfer.benchmark.v15");
     let acquired = &report["acquired_target"];
     assert_eq!(acquired["candidate_starts"], 48);
     assert_eq!(acquired["shared_teacher_starts"], 16);
@@ -698,6 +698,122 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
         history_receipt["parent_sha256"],
         old_receipt["capsule_sha256"]
     );
+    assert_eq!(
+        history_receipt["capsule_sha256"],
+        "eff55a6efed4fbb8a0f39917a9850335717294369488ac139c58f58540b0c206"
+    );
+    let permission = &multi["positive_permission"];
+    assert_eq!(permission["verdict"], "not_proven");
+    assert_eq!(permission["active_in_core"], false);
+    assert_eq!(permission["auto_approved"], false);
+    assert_eq!(permission["train_qualified"], true);
+    assert_eq!(permission["new_baseline_starts"], 42);
+    assert_eq!(permission["new_branch_starts"], 149);
+    assert_eq!(permission["reused_baseline_starts"], 44);
+    assert_eq!(permission["reused_branch_starts"], 92);
+    assert_eq!(permission["distinct_train_configurations"], 85);
+    assert_eq!(permission["train_replay_starts"], 344);
+    assert_eq!(permission["heldout_starts"], 300);
+    assert_eq!(permission["same_family_starts"], 210);
+    assert_eq!(permission["same_family_parent_safe"], true);
+    assert_eq!(permission["same_family_incumbent_safe"], true);
+    let positive = &permission["positive"];
+    let erased = &permission["erased"];
+    assert_eq!(positive["gates"].as_array().unwrap().len(), 1);
+    assert_eq!(positive["gates"][0]["row"], 2);
+    assert_eq!(positive["gates"][0]["primary"], 1);
+    assert_eq!(
+        positive["gates"][0]["permission_witnesses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
+    assert_eq!(erased["gates"].as_array().unwrap().len(), 0);
+    for (i, total) in [24, 20, 20].into_iter().enumerate() {
+        let d = &permission["train"][i];
+        assert_eq!(
+            d["panel"]["arms"][4]["totals"]["autonomous_resolutions"],
+            total
+        );
+        assert_eq!(d["vs_parent"]["resolution_losses"], 0);
+        assert_eq!(d["vs_history"]["resolution_losses"], 0);
+        assert_eq!(d["cost_vs_parent"]["pareto_regressions"], 0);
+    }
+    for (i, total) in [17, 3, 4].into_iter().enumerate() {
+        let d = &permission["heldout"][i];
+        assert_eq!(
+            d["panel"]["arms"][4]["totals"]["autonomous_resolutions"],
+            total
+        );
+        assert_eq!(d["vs_parent"]["resolution_losses"], 0);
+        assert_eq!(d["vs_parent"]["resolution_wins"], 0);
+        assert_eq!(
+            d["vs_history"]["resolution_losses"],
+            if i == 0 { 3 } else { 0 }
+        );
+    }
+    for (i, total) in [12, 10, 10].into_iter().enumerate() {
+        let d = &permission["same_family"][i];
+        assert_eq!(
+            d["panel"]["arms"][4]["totals"]["autonomous_resolutions"],
+            total
+        );
+        assert_eq!(d["vs_parent"]["resolution_losses"], 0);
+        assert_eq!(d["vs_history"]["resolution_losses"], 0);
+        assert_eq!(d["cost_vs_parent"]["pareto_regressions"], 0);
+    }
+    let reserved = &permission["same_family"][0]["panel"];
+    let at = reserved["ordinals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|v| v == 71)
+        .unwrap();
+    assert_eq!(reserved["arms"][0]["cases"][at]["outcome"], "cancelled");
+    assert_eq!(reserved["arms"][3]["cases"][at]["outcome"], "cancelled");
+    assert_eq!(reserved["arms"][4]["cases"][at]["outcome"], "confirmed");
+    let pos_receipt = valid(&["inspect-capsule"], Some(&positive["capsule"]));
+    assert_eq!(
+        pos_receipt["backend"],
+        "recovery.primary-history-permission"
+    );
+    assert_eq!(pos_receipt["parent_sha256"], old_receipt["capsule_sha256"]);
+    assert_eq!(pos_receipt["active_in_core"], false);
+    // The identical bytes relabeled with the opposite backend are forbidden.
+    let mut flipped = h["history"]["capsule"].clone();
+    flipped["backend"] = json!("recovery.primary-history-permission");
+    assert!(!invoke(&["inspect-capsule"], Some(&flipped))
+        .status
+        .success());
+    let mut flipped = positive["capsule"].clone();
+    flipped["backend"] = json!("recovery.primary-history-gate");
+    assert!(!invoke(&["inspect-capsule"], Some(&flipped))
+        .status
+        .success());
+    let old_artifact: Vec<u8> =
+        serde_json::from_value(j["contextual"]["contextual_capsule"]["artifact"].clone()).unwrap();
+    let old_artifact: Value = serde_json::from_slice(&old_artifact).unwrap();
+    let base_case = valid(
+        &["run-fixture", "source", "train", "50"],
+        Some(&old_artifact["parent"]),
+    );
+    let erased_case = valid(
+        &["run-fixture", "source", "train", "50"],
+        Some(&erased["capsule"]),
+    );
+    let positive_case = valid(
+        &["run-fixture", "source", "train", "50"],
+        Some(&positive["capsule"]),
+    );
+    assert_eq!(erased_case["decisions"], base_case["decisions"]);
+    assert_eq!(
+        positive_case["decisions"].as_array().unwrap().len() + 1,
+        base_case["decisions"].as_array().unwrap().len()
+    );
+    assert_eq!(positive_case["terminal"], base_case["terminal"]);
+    let raw_corpus = valid(&["fixture-corpus", "source", "1"], None);
+    assert!(!invoke(&["fit"],Some(&json!({"schema":"reflexcore.transfer.fit.v1","parent":positive["capsule"],"corpus":raw_corpus}))).status.success());
     let cf = &j["contextual"];
     assert_eq!(cf["baseline_starts"], 16);
     assert_eq!(cf["branch_starts"], 120);
