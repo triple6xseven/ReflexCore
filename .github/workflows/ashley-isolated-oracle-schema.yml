@@ -1,0 +1,119 @@
+name: Ashley isolated Oracle MCP schema qualification
+on:
+  push:
+    branches:
+      - ashley/qualify-oracle-schema-20261224-1529
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 3
+      - name: Confirm exact source and prepare inert MCP export
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          git merge-base --is-ancestor 7279fb3d251c72a389ce2d57b7fe0a24558c3959 HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong baseline ancestry' }
+          $mat=Join-Path $env:RUNNER_TEMP 'ashley-materialize-oracle-schema.py'
+          @'
+          import hashlib, pathlib, subprocess, sys
+          ref, name, expected = sys.argv[1:4]
+          path = pathlib.Path(name)
+          actual = subprocess.check_output(["git", "rev-parse", ref + ":" + name], text=True).strip()
+          assert actual == expected, (name, "tree blob", actual, expected)
+          data = subprocess.check_output(["git", "cat-file", "blob", actual])
+          digest = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
+          assert digest == expected, (name, "raw blob", digest, expected)
+          if "--check-only" not in sys.argv:
+              path.write_bytes(data)
+          assert path.read_bytes() == data, (name, "materialized bytes differ")
+          print(name, actual, len(data), "exact committed bytes")
+          '@ | Set-Content -LiteralPath $mat -Encoding utf8
+          python $mat HEAD tools/ReflexCore-Mcp.cs 0b57b36a7e6b22d27935f768ca818708cf5f6817
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong candidate source' }
+          python $mat HEAD tasks/Test-AshleyOracleObservationSchema.py 7c9a3bbb5f0af8ba4bf8cb34186986a29ca8891f
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong frozen corpus' }
+          $exporter=Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs'
+          @'
+          using System;
+          using System.IO;
+          using System.Linq;
+          using System.Globalization;
+          using System.Collections.Generic;
+          using System.Text;
+          using System.Web.Script.Serialization;
+          using ReflexCore.Bridge;
+          static class AshleyOracleSchemaExport {
+            static void Main(string[] args) {
+              if(args.Length!=2 || !File.Exists(Path.Combine(args[0],"fixture.owned")))throw new InvalidOperationException("Use owned scratch");
+              var json=new JavaScriptSerializer {MaxJsonLength=262144,RecursionLimit=40};
+              var lines=new[]{
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"ashley-schema-only\",\"version\":\"1\"}}}",
+                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"params\":{}}",
+                "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"
+              };
+              var previousIn=Console.In;var previousOut=Console.Out;
+              var response=new StringWriter(CultureInfo.InvariantCulture);
+              Console.SetIn(new StringReader(String.Join("\n",lines)+"\n"));Console.SetOut(response);
+              try { McpServer.Run(args[0],null,true,null,false,null,null); }
+              finally { Console.SetIn(previousIn);Console.SetOut(previousOut); }
+              var messages=response.ToString().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)
+                .Select(line=>(Dictionary<string,object>)json.DeserializeObject(line)).ToArray();
+              var init=messages.Single(m=>m.ContainsKey("id")&&Convert.ToInt32(m["id"])==1);
+              var reply=messages.Single(m=>m.ContainsKey("id")&&Convert.ToInt32(m["id"])==2);
+              if(init.ContainsKey("error")||reply.ContainsKey("error"))throw new InvalidOperationException("MCP list failed");
+              var result=(Dictionary<string,object>)reply["result"];
+              var tools=((object[])result["tools"]).Cast<Dictionary<string,object>>();
+              var tool=tools.Single(t=>(string)t["name"]=="get_window_observation");
+              string descriptor=json.Serialize(tool);
+              File.WriteAllText(args[1],descriptor,new UTF8Encoding(false));
+              Console.WriteLine("ORACLE_TOOL_JSON "+descriptor);
+            }
+          }
+          '@ | Set-Content -LiteralPath $exporter -Encoding utf8
+      - name: Compile exact baseline and export actual MCP tools list
+        shell: pwsh
+        run: |
+          $mat=Join-Path $env:RUNNER_TEMP 'ashley-materialize-oracle-schema.py'
+          python $mat 7279fb3d251c72a389ce2d57b7fe0a24558c3959 tools/ReflexCore-Mcp.cs 4aaf38bcd354556a432cebbe1530a6464906397c
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong baseline source' }
+          $csc=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $exe=Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaBaseline.exe'
+          & $csc /nologo /target:exe "/out:$exe" /codepage:65001 /reference:System.Core.dll /reference:System.Web.Extensions.dll tools/ReflexCore-Mcp.cs tools/ReflexCore-Queue.cs tools/ReflexCore-McpLab.cs tools/ReflexCore-OracleObservationProtocol.cs (Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs')
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline MCP compilation failed' }
+          $scratch=Join-Path $env:RUNNER_TEMP ('ashley-oracle-schema-base-'+[guid]::NewGuid().ToString('N'))
+          [IO.Directory]::CreateDirectory($scratch)|Out-Null
+          [IO.File]::WriteAllText((Join-Path $scratch 'fixture.owned'),'schema-export-v1')
+          & $exe $scratch (Join-Path $env:RUNNER_TEMP 'oracle-schema-baseline.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline actual tools/list export failed' }
+      - name: Compile exact candidate and export actual MCP tools list
+        shell: pwsh
+        run: |
+          $mat=Join-Path $env:RUNNER_TEMP 'ashley-materialize-oracle-schema.py'
+          python $mat HEAD tools/ReflexCore-Mcp.cs 0b57b36a7e6b22d27935f768ca818708cf5f6817
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong candidate source' }
+          python $mat HEAD tasks/Test-AshleyOracleObservationSchema.py 7c9a3bbb5f0af8ba4bf8cb34186986a29ca8891f --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen corpus changed' }
+          $csc=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $exe=Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaCandidate.exe'
+          & $csc /nologo /target:exe "/out:$exe" /codepage:65001 /reference:System.Core.dll /reference:System.Web.Extensions.dll tools/ReflexCore-Mcp.cs tools/ReflexCore-Queue.cs tools/ReflexCore-McpLab.cs tools/ReflexCore-OracleObservationProtocol.cs (Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs')
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate MCP compilation failed' }
+          $scratch=Join-Path $env:RUNNER_TEMP ('ashley-oracle-schema-candidate-'+[guid]::NewGuid().ToString('N'))
+          [IO.Directory]::CreateDirectory($scratch)|Out-Null
+          [IO.File]::WriteAllText((Join-Path $scratch 'fixture.owned'),'schema-export-v1')
+          & $exe $scratch (Join-Path $env:RUNNER_TEMP 'oracle-schema-candidate.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate actual tools/list export failed' }
+      - name: Independent standard JSON Schema validator and frozen corpus
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
+          if ($LASTEXITCODE -ne 0) { throw 'Test-only schema validator unavailable' }
+          python tasks/Test-AshleyOracleObservationSchema.py --schema (Join-Path $env:RUNNER_TEMP 'oracle-schema-baseline.json') --baseline
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline wrong mismatch set' }
+          python tasks/Test-AshleyOracleObservationSchema.py --schema (Join-Path $env:RUNNER_TEMP 'oracle-schema-candidate.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate schema qualification failed' }
