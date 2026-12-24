@@ -1,6 +1,8 @@
 //! Strictly diagnostic projection of reported events from an opt-in private
 //! Studio episode. This is intentionally NOT an EpisodeV1 reader, a verified
 //! transition source, a game action interface, or a source of training labels.
+mod causal;
+
 use super::contract::TransferResult;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -125,17 +127,45 @@ fn opaque_id(id: &str) -> bool {
         && id.bytes().any(|b| b != b'0')
 }
 
-pub fn inspect(input: impl Read) -> TransferResult<GameXInspection> {
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Inspection {
+    Legacy(GameXInspection),
+    Causal(causal::Inspection),
+}
+
+#[derive(Deserialize)]
+struct SchemaProbe {
+    schema: String,
+}
+
+/// Compatibility entry point: legacy Game X reports retain their exact
+/// shape; generic causal v2 uses a distinct schema and report. Neither
+/// admits training data or authorizes an effect.
+pub fn inspect(input: impl Read) -> TransferResult<Inspection> {
     let mut bytes = Vec::new();
     input
-        .take((MAX_BYTES + 1) as u64)
+        .take((causal::MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
-        .map_err(|_| "Game X observation read failed".to_owned())?;
+        .map_err(|_| "transfer observation read failed".to_owned())?;
+    if bytes.len() > causal::MAX_BYTES {
+        return Err("transfer observation exceeds byte limit".into());
+    }
+    let schema: SchemaProbe = serde_json::from_slice(&bytes)
+        .map_err(|_| "invalid transfer observation format".to_owned())?;
+    match schema.schema.as_str() {
+        SCHEMA => inspect_legacy(&bytes).map(Inspection::Legacy),
+        causal::SCHEMA => causal::inspect(&bytes).map(Inspection::Causal),
+        _ => Err("unknown transfer observation schema".into()),
+    }
+}
+
+fn inspect_legacy(bytes: &[u8]) -> TransferResult<GameXInspection> {
     if bytes.len() > MAX_BYTES {
         return Err("Game X observation exceeds byte limit".into());
     }
     // Never echo unexpected keys or values from a private file.
-    let report: ObservationReport = serde_json::from_slice(&bytes)
+    let report: ObservationReport = serde_json::from_slice(bytes)
         .map_err(|_| "Invalid Game X observation format".to_owned())?;
     let ReceiveTimeBasis::StudioMonotonicReceiveMs = report.receive_time_basis;
     let Attribution::Unknown = report.attribution;
@@ -208,7 +238,10 @@ mod tests {
     }
 
     fn read(value: Value) -> TransferResult<GameXInspection> {
-        inspect(serde_json::to_vec(&value).unwrap().as_slice())
+        match inspect(serde_json::to_vec(&value).unwrap().as_slice())? {
+            Inspection::Legacy(r) => Ok(r),
+            _ => Err("expected legacy report".into()),
+        }
     }
 
     #[test]

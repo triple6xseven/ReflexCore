@@ -303,6 +303,9 @@ fn prior(counts: [u16; 4], preserve_without_wait: bool) -> TransferResult<[u16; 
 /// This recovery backend only fits the two owned fixtures. Matching these descriptive identities
 /// is a compatibility check, not proof that external JSON is authentic or
 /// authorized. Holdout families never enter the learner, even if unresolved.
+// Compatibility filter for the inactive synthetic fixture CLI. These caller-
+// supplied labels are not attestation of origin; never use this predicate
+// to admit an imported causal receipt or live adapter evidence.
 fn is_training_fixture(episode: &EpisodeV1) -> bool {
     let binding = &episode.binding;
     if binding.adapter_version != 1 || binding.verifier_version != 1 {

@@ -209,7 +209,7 @@ pub struct Decision {
 }
 
 impl Decision {
-    fn validate(&self) -> TransferResult<()> {
+    pub(super) fn validate(&self) -> TransferResult<()> {
         self.observation.validate()?;
         self.next.validate()?;
         if !self.observation.permits(self.intent) {
@@ -265,7 +265,7 @@ impl Decision {
         Ok(())
     }
 
-    fn is_terminal(&self) -> bool {
+    pub(super) fn is_terminal(&self) -> bool {
         self.intent == Intent::Stop || self.finding != Outcome::Unknown
     }
 }

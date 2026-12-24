@@ -367,3 +367,64 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     assert_eq!(probe["active_in_core"], false);
     assert_eq!(probe["auto_approved"], false);
 }
+
+#[test]
+fn causal_receipts_are_linked_but_not_admitted_by_legacy_training_cli() {
+    // Synthetic wire fixture, not an authenticated observation or actual
+    // external adapter. Exercise the exact existing CLI entry point.
+    let id = |n: u128| format!("{n:032x}");
+    let scope = json!({"attempt_id":id(2),"effect_id":id(3),"generation":id(4)});
+    let verifier = json!({"id":"mailbox_readback","version":1});
+    let observation = json!({"state":"pending","freshness":"fresh","pending_ms":0,"remaining_reads":3,"alternate_available":true});
+    let initial = json!({"scope":scope,"observation_id":id(6),"channel":"primary","sample_sequence":1,"verifier":verifier,"observation":observation});
+    let receipt = json!({"scope":scope,"observation_id":id(10),"channel":"primary","sample_sequence":2,"verifier":verifier,
+        "observation":{"state":"confirmed","freshness":"fresh","pending_ms":180,"remaining_reads":2,"alternate_available":true}});
+    let event = |seq: u64, time: u64, body: Value| json!({"scope":scope,"seq":seq,"received_ms":time,"body":body});
+    let contract = valid(&["contract"], None);
+    let envelope = json!({
+        "schema":"reflexcore.transfer.causal-envelope.v2","run_id":id(1),
+        "contract":contract["contract"],
+        "binding":{"environment":"source","adapter":"memory_mailbox","adapter_version":1,
+            "verifier":"mailbox_readback","verifier_version":1},
+        "manifest":[{"attempt_id":id(2),"declared_events":4},{"attempt_id":id(11),"declared_events":2}],
+        "attempts":[{"scope":scope,"origin_dispatch_id":id(5),"policy_sha256":"a".repeat(64),"initial":initial,
+            "events":[event(1,0,json!({"kind":"submitted","decision_id":id(7),"before_observation_id":id(6),"intent":"reobserve"})),
+                event(2,0,json!({"kind":"execution","decision_id":id(7),"execution_id":id(8),"disposition":"executed","effective_intent":"reobserve"})),
+                event(3,0,json!({"kind":"read_requested","decision_id":id(7),"execution_id":id(8),"request_id":id(9),"after_sample_sequence":1})),
+                event(4,180,json!({"kind":"readback","decision_id":id(7),"execution_id":id(8),"request_id":id(9),"receipt":receipt,"finding":"confirmed"}))],
+            "terminal":{"kind":"confirmed","received_ms":180,"witness_observation_id":id(10)}}]
+    });
+    let r = valid(&["inspect-gamex"], Some(&envelope));
+    assert_eq!(r["schema"], "reflexcore.transfer.causal-inspection.v2");
+    assert_eq!(r["declared_attempts"], 2);
+    assert_eq!(r["missing_attempts"], 1);
+    assert_eq!(r["missing_events"], 2);
+    assert_eq!(r["structurally_linked_decisions"], 1);
+    assert_eq!(r["structurally_resolved_attempts"], 1);
+    assert_eq!(r["trainable_decisions"], 0);
+    assert_eq!(r["active_in_core"], false);
+    assert_eq!(r["auto_approved"], false);
+    assert!(!invoke(&["validate-corpus"], Some(&envelope))
+        .status
+        .success());
+    assert!(!invoke(
+        &["fit"],
+        Some(&json!({"schema":"reflexcore.transfer.fit.v1","parent":null,"corpus":envelope}))
+    )
+    .status
+    .success());
+    let mut stale = envelope.clone();
+    stale["attempts"][0]["events"][3]["body"]["receipt"]["sample_sequence"] = json!(1);
+    assert!(!invoke(&["inspect-gamex"], Some(&stale)).status.success());
+    let legacy = json!({"schema":"reflexcore.transfer.gamex-observation.v1","episode_id":id(1),
+        "receive_time_basis":"studio_monotonic_receive_ms","attribution":"unknown",
+        "events":(1..=4).map(|seq|json!({"seq":seq,"received_ms":seq,"kind":"phase_reported"})).collect::<Vec<_>>(),
+        "terminal":{"kind":"unknown","received_ms":4}});
+    let old = valid(&["inspect-gamex"], Some(&legacy));
+    assert_eq!(old["schema"], "reflexcore.transfer.gamex-inspection.v1");
+    assert_eq!(old["trainable_decisions"], 0);
+    assert!(
+        old.get("declared_attempts").is_none(),
+        "legacy report shape unchanged"
+    );
+}
