@@ -1,5 +1,6 @@
 // Owned child and headless verifier for the same transport used by Studio.
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -25,6 +26,14 @@ static class StudioPipeFixture
 
     static int ReadRequest(string[] args, StreamReader input)
     {
+        if (args.Length == 2 && args[0] == "shelf" && args[1] == "inspect" &&
+            File.Exists("shelf-blocked"))
+        {
+            Thread.Sleep(6500);
+            if (ReadWireLine(input, args) == null) return 2;
+            Console.Write("late");
+            return 0;
+        }
         if (args.Length == 2 && args[0] == "handoff" && args[1] == "--preview-selection")
         {
             if (File.Exists("delay-before-read")) Thread.Sleep(6500);
@@ -34,7 +43,13 @@ static class StudioPipeFixture
             return 0;
         }
         string mode = ReadWireLine(input, args);
-        if (mode == "exact") Console.Out.Write("abcd");
+        if (mode == "lease")
+        {
+            File.WriteAllText("lease-open", "waiting");
+            if (input.Read() != -1) return 2;
+            Console.Out.Write("settled");
+        }
+        else if (mode == "exact") Console.Out.Write("abcd");
         else if (mode == "large-out" || mode == "large-err" || mode == "rank")
         {
             TextWriter stream = mode == "large-out" ? Console.Out : Console.Error;
@@ -47,6 +62,27 @@ static class StudioPipeFixture
         Console.Out.Flush();
         File.WriteAllText("drained-" + mode, "finished");
         return 0;
+    }
+
+    static void CheckMediaDeadline(MethodInfo method, string root, bool cancel)
+    {
+        // A maximum-size Shelf reference exceeds the usual Windows pipe.
+        using (var stop = new CancellationTokenSource())
+        {
+            var bytes = Encoding.UTF8.GetBytes(new string('a', 8192) + "\n");
+            var timing = Stopwatch.StartNew();
+            if (cancel) stop.CancelAfter(300);
+            var reply = (Task<string>)method.Invoke(null, new object[] { root, "shelf-inspect",
+                bytes, 128, cancel ? 10000 : 450, stop.Token });
+            try
+            {
+                reply.GetAwaiter().GetResult();
+                throw new Exception("Accepted a late Shelf reply.");
+            }
+            catch (OperationCanceledException) { if (!cancel || !stop.IsCancellationRequested) throw; }
+            catch (IOException) { if (cancel) throw; }
+            if (timing.ElapsedMilliseconds >= 6000) throw new Exception("Waited for a blocked Shelf reader.");
+        }
     }
 
     static int Main(string[] args)
@@ -91,6 +127,23 @@ static class StudioPipeFixture
                 throw new Exception(mode + ": wrong protocol result.");
             Console.WriteLine("PASS " + mode);
         }
+        var blocked = Path.Combine(root, "shelf-blocked");
+        File.WriteAllText(blocked, "fixture");
+        CheckMediaDeadline(method, root, false);
+        CheckMediaDeadline(method, root, true);
+        File.Delete(blocked);
+        using (var stop = new CancellationTokenSource())
+        {
+            var receipt = (Task<string>)method.Invoke(null, new object[] { root, "save-png",
+                Encoding.UTF8.GetBytes("lease\n"), 128, 10000, stop.Token });
+            var time = Stopwatch.StartNew();
+            while (!File.Exists(Path.Combine(root, "lease-open")) && time.ElapsedMilliseconds < 5000)
+                Thread.Sleep(15);
+            if (!File.Exists(Path.Combine(root, "lease-open"))) throw new Exception("No publication lease.");
+            stop.Cancel();
+            if (receipt.GetAwaiter().GetResult() != "settled") throw new Exception("Lost publication receipt.");
+        }
+        Console.WriteLine("PASS blocked Shelf input, cancellation and pending publication receipt");
         var folder = library.GetType("ReflexCore.Studio.FolderWorker", true).GetMethod("Request");
         string json = "\"" + new string('x', 16381) + "\""; // Exactly 16 KiB with newline.
         object[] request = { root, "handoff --preview-selection", json, CancellationToken.None, null, null };

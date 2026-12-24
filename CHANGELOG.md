@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Studio now counts time spent sending a media request toward its deadline. Cancelling a blocked Shelf lookup releases the reader. A save that has already published can still return its receipt.
+
 - **Sun** stays above pinned Live strategy panels. Advanced glow adds drifting violet, pink and gold light on the observed display. The Classic preview no longer draws a second outline. Windows controls its own capture indicator.
 
 - **Strategy Games → Watch & review** separates Experimental results from live damage, stopped attempts and ability commands. Optional local saving keeps up to 24 attempts across restarts. It starts off. The selector still learns only from confirmed finals in the current session.
