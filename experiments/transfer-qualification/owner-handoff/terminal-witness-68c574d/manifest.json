@@ -1,0 +1,48 @@
+{
+  "base": "68c574d64f5add0b9310dc356f22b5ad91626eb4",
+  "patch_sha256": "bd76bae4bfa241496f50244aa695f13ef38265a43c1ce6b06aa042cbcfc0e6bf",
+  "paths": {
+    "src/flow.rs": {
+      "after_blob": "1f172e332a7bfdf3c0c6787ae8f134faa5ca9a12",
+      "after_sha256": "cd36d143f84d05ce436146a8b28eacd879729d1a7f1a9abdee223feb2a458c1d",
+      "before_blob": "d27fb680bd76564346b199409eda97de9a7ba760",
+      "before_sha256": "0e5c59927bfcf32d9f33e4f2f026a42320588e8e493517af7bffa2db9d857b32"
+    },
+    "src/skill_registry/admission.rs": {
+      "after_blob": "5b7707cd0a1f863175168b85380cceaf6bffc4d1",
+      "after_sha256": "188d1fccff67ceeb5c989dc4059cb5b2a9d4c8b230194cd788ef27067a04e896",
+      "before_blob": "a2e9f3f0435b9ab203befa05c9896b762cba7f9e",
+      "before_sha256": "e2c89478c6481ac78f5d3550a99d00eee7b6982f961f36516eb8fb29596f72cf"
+    },
+    "src/skill_registry/experience.rs": {
+      "after_blob": "3c5d7c71b9ee39570eab77a0099d30796916fec3",
+      "after_sha256": "6680db822d7762800ed39a6e39d211574618f0401b302fdf844e4879abaf787e",
+      "before_blob": "9f2ac732636c038e9b9b1c8e6a57274091d1fae8",
+      "before_sha256": "a2e452950c031ab6d83e2c5e5481ab8660fba287ac28767ebc809d641f92091e"
+    },
+    "src/skill_registry/experience/tests.rs": {
+      "after_blob": "cbbe6cb46c4382f5fc39438e66da317e440f4600",
+      "after_sha256": "77ce956509f189c364c7eca2bf6b33c46d32012e095dd061944cddce7d6efd37",
+      "before_blob": "fe99add2ac04602848506357a62e3fe1727ca754",
+      "before_sha256": "a12ec8b277147c513709ee8226a674d241494b6e50479690d8043e9da5cd3656"
+    },
+    "src/skill_registry/saved_text.rs": {
+      "after_blob": "ca5c98910cddf41d5de29d15228d2b1c9986ca5b",
+      "after_sha256": "7f8c864b3308c1e71aa3e8d2f0fe3f6980fc819d0ff0ecca4d1740ba270b7e09",
+      "before_blob": "11409e774864fed5e74e7c5f0ef24436da8da1b0",
+      "before_sha256": "5706d2ecf0a046b8c4f6c078ab0741761c55e0ebaffbb546861092dc603ba93d"
+    },
+    "src/skill_registry/sdk.rs": {
+      "after_blob": "24a1c2d9319491bee0619e932388022f4e4071d0",
+      "after_sha256": "27de45337367ce1b3516581143ce3a2011bf70d53f3f2efbd42df4ab1d340f51",
+      "before_blob": "c455a770de9505c03ca48a378fe7237c46680baf",
+      "before_sha256": "2c4fee15f6d137c906314d49bc5d7630b5219e64e27ae77b7d4ed086f769d5aa"
+    },
+    "src/skill_registry/sdk/effect.rs": {
+      "after_blob": "733178971e62adf0930ee58d71ad6a67bf5e8dc3",
+      "after_sha256": "275df1393dd4b6325355dd6d39469607652299d6a343c63c731fc183f64d3c65",
+      "before_blob": "d58e6b6dc98cc61b79b61a032b1f8fcb6567bd46",
+      "before_sha256": "e1a5827894402c2c192b47a10deebcaf4287e7e5b0ed71afcb206bf788a3d77c"
+    }
+  }
+}

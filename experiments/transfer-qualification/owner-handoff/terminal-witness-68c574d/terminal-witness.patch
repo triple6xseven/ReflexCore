@@ -1,0 +1,503 @@
+--- a/src/flow.rs
++++ b/src/flow.rs
+@@ -520,16 +520,17 @@
+ ) -> Result<(crate::skill_registry::saved_text::Evidence<'a>, crate::skill_registry::saved_text::Evidence<'a>)> {
+     let _lock = FlowLock::acquire()?;
+     let control = "ReflexCore negative control v1";
+-    Ok((discovery_trial(binding, run, matching_run, QUALIFICATION_TEXT, None)?,
+-        discovery_trial(binding, run, mismatching_run, control, Some(control))?))
++    Ok((discovery_trial(binding, run, matching_run, QUALIFICATION_TEXT, None, None)?,
++        discovery_trial(binding, run, mismatching_run, control, Some(control), None)?))
+ }
+ 
+ pub(crate) fn verify_admitted_fixture<'a>(
+     binding: &crate::skill_registry::saved_text::Binding,
+     run: &'a str,
++    witness: &mut crate::skill_registry::saved_text::TerminalWitness<'_>,
+ ) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+     let _lock = FlowLock::acquire()?;
+-    discovery_trial(binding, run, run, QUALIFICATION_TEXT, None)
++    discovery_trial(binding, run, run, QUALIFICATION_TEXT, None, Some(witness))
+ }
+ 
+ fn discovery_trial<'a>(
+@@ -538,6 +539,7 @@
+     artifact_run: &str,
+     actual: &str,
+     negative_control: Option<&str>,
++    witness: Option<&mut crate::skill_registry::saved_text::TerminalWitness<'_>>,
+ ) -> Result<crate::skill_registry::saved_text::Evidence<'a>> {
+     task_integrity::check_cancel()?;
+     let artifact = FixtureArtifact::new(artifact_run)?;
+@@ -562,7 +564,14 @@
+         }
+     }
+     crate::observer::require_owned_window(DISCOVERY_TITLE, &hwnd, pid)?;
+-    Ok(binding.qualification_readback(run, artifact_run, QUALIFICATION_TEXT, negative_control)?)
++    if let Some(witness) = witness {
++        if run != artifact_run || negative_control.is_some() {
++            return Err(Fault::PreconditionFailed.into());
++        }
++        Ok(binding.admitted_readback(run, QUALIFICATION_TEXT, witness)?)
++    } else {
++        Ok(binding.qualification_readback(run, artifact_run, QUALIFICATION_TEXT, negative_control)?)
++    }
+ }
+ 
+ enum FixtureCleanup {
+--- a/src/skill_registry/admission.rs
++++ b/src/skill_registry/admission.rs
+@@ -797,8 +797,9 @@
+     let mut experience = experience::Store::start(run, &identity, &entry.proposal_fingerprint)?;
+     let start_us = started.elapsed().as_micros();
+     let mut negative_control = None;
+-    let result =
+-        sdk::select_effect(resolved, binding, run, &mut negative_control).and_then(|evidence| {
++    let mut witness = saved_text::TerminalWitness::new(run);
++    let mut result =
++        sdk::select_effect(resolved, binding, run, &mut negative_control, &mut witness).and_then(|evidence| {
+             if !evidence.matches_qualification(run, true) {
+                 return Err(task_integrity::Fault::EffectUnknown.into());
+             }
+@@ -808,7 +809,7 @@
+             Ok(evidence)
+         });
+     let finished = Instant::now();
+-    let recorded = experience.finish(run, &result).is_ok();
++    let recorded = experience.finish(run, &mut result, &witness).is_ok();
+     let write_us = start_us + finished.elapsed().as_micros();
+     if !recorded {
+         eprintln!("Skill experience could not be finalized; the next recovery will report an unknown effect.");
+--- a/src/skill_registry/experience/tests.rs
++++ b/src/skill_registry/experience/tests.rs
+@@ -199,7 +199,7 @@
+         Fault::VerificationFailed,
+     ] {
+         let run = begin(&mut store, &identity);
+-        store.finish(&run, &failure(fault)).unwrap();
++        store.finish(&run, &mut failure(fault), &TerminalWitness::new(&run)).unwrap();
+     }
+     let interrupted = begin(&mut store, &identity);
+     let next = begin(&mut store, &identity);
+@@ -212,8 +212,8 @@
+     let report = store.inspect(&identity, true).unwrap();
+     let counts = &report["compatible"];
+     assert_eq!(counts["verified_matches"], 0);
+-    assert_eq!(counts["verified_mismatches"], 1);
+-    assert_eq!(counts["unknown_effects"], 3);
++    assert_eq!(counts["verified_mismatches"], 0);
++    assert_eq!(counts["unknown_effects"], 4);
+     assert_eq!(counts["cancelled"], 1);
+     assert_eq!(counts["interrupted"], 1);
+     assert_eq!(counts["pending"], 1);
+@@ -450,3 +450,85 @@
+     }
+     assert_eq!(after[1]["compatible"]["verified_matches"], 1);
+ }
++
++fn terminal(store: &Store, run: &str) -> Option<String> {
++    store.db.query_row("SELECT outcome FROM skill_terminal_v1 WHERE run=?1",
++        [run], |r| r.get(0)).optional().unwrap()
++}
++
++#[test]
++fn actual_owned_readback_distinguishes_mismatch_oversize_and_absence() {
++    struct Owned(PathBuf);
++    impl Drop for Owned {
++        fn drop(&mut self) {
++            let _ = fs::remove_file(self.0.join("saved.txt"));
++            let _ = fs::remove_dir(&self.0);
++        }
++    }
++    let root = Scratch::new();
++    let mut store = Store::open(&root.path(), true).unwrap().unwrap();
++    let identity = current();
++    let (_, binding) = super::super::current_binding().unwrap();
++    let large = vec![b'x'; saved_text::LIMIT + 1];
++    let invalid = vec![0xff];
++    for (bytes, outcome) in [(Some(&b"expected"[..]), "T"),
++        (Some(&b"other"[..]), "F"), (Some(large.as_slice()), "U"),
++        (Some(invalid.as_slice()), "U"), (None, "U")] {
++        let run = begin(&mut store, &identity);
++        let dir = saved_text::winforms_folder(&run).unwrap();
++        fs::create_dir(&dir).unwrap();
++        let owned = Owned(dir);
++        if let Some(bytes) = bytes { fs::write(owned.0.join("saved.txt"), bytes).unwrap(); }
++        let mut witness = TerminalWitness::new(&run);
++        let mut result = binding.admitted_readback(&run, "expected", &mut witness).map_err(Into::into);
++        assert_eq!(result.is_ok(), outcome == "T");
++        store.finish(&run, &mut result, &witness).unwrap();
++        assert_eq!(terminal(&store, &run).as_deref(), Some(outcome));
++        // A replay of the exact result cannot create a second row.
++        store.finish(&run, &mut result, &witness).unwrap();
++        assert_eq!(terminal(&store, &run).as_deref(), Some(outcome));
++        assert!(binding.admitted_readback(&run, "expected", &mut witness).is_err());
++    }
++    let report = store.inspect(&identity, true).unwrap();
++    let counts = &report["compatible"];
++    assert_eq!(counts["verified_matches"], 1);
++    assert_eq!(counts["verified_mismatches"], 1);
++    assert_eq!(counts["unknown_effects"], 3);
++}
++
++#[test]
++fn typed_terminal_is_atomic_deduplicated_and_pruned_without_fk() {
++    let root = Scratch::new();
++    let mut store = Store::open(&root.path(), true).unwrap().unwrap();
++    let identity = current();
++    let run = begin(&mut store, &identity);
++    assert!(store.finish_terminal_classified(&run, "failed", "unknown", None, Some("F")).is_err());
++    assert_eq!(terminal(&store, &run), None);
++    store.finish_terminal_classified(&run, "failed", "unknown", None, Some("U")).unwrap();
++    assert_eq!(terminal(&store, &run).as_deref(), Some("U"));
++    assert!(store.finish_classified(&run, "failed", "unknown", None).is_err());
++    assert!(store.finish_terminal_classified(&"0".repeat(56), "failed", "unknown", None, Some("U")).is_err());
++    let pending = begin(&mut store, &identity);
++    let next = begin(&mut store, &identity);
++    assert!(store.finish_terminal_classified(&pending, "failed", "unknown", None, Some("U")).is_err());
++    assert_eq!(terminal(&store, &pending), None);
++    assert_eq!(terminal(&store, &next), None);
++    store.db.execute("DELETE FROM skill_experience_v1 WHERE run=?1", [&run]).unwrap();
++    assert_eq!(terminal(&store, &run), None);
++}
++
++#[test]
++fn terminal_receipt_cannot_be_borrowed_from_control_foreign_or_cancelled() {
++    let root = Scratch::new();
++    let mut store = Store::open(&root.path(), true).unwrap().unwrap();
++    let identity = current();
++    let (_, binding) = super::super::current_binding().unwrap();
++    let run = begin(&mut store, &identity);
++    let other = crate::task_integrity::run_id();
++    let mut witness = TerminalWitness::new(&other);
++    assert!(binding.admitted_readback(&run, "expected", &mut witness).is_err());
++    store.finish(&run, &mut failure(Fault::VerificationFailed), &witness).unwrap();
++    assert_eq!(terminal(&store, &run), None);
++    assert_eq!(classify(&run, &failure(Fault::CancelledUnknown), Some(TerminalOutcome::Match)).3, None);
++    assert_eq!(classify(&run, &failure(Fault::VerificationFailed), None).1, "unknown");
++}
+--- a/src/skill_registry/experience.rs
++++ b/src/skill_registry/experience.rs
+@@ -1,6 +1,6 @@
+ //! Historical experience for one trusted registry binding. Only the live
+ //! admitted execution path creates an attempt; public receipts are read-only.
+-use super::saved_text::{self, Evidence};
++use super::saved_text::{self, Evidence, TerminalOutcome, TerminalWitness};
+ use crate::{local_files, task_integrity::Fault, Result};
+ use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+ use serde::{Deserialize, Serialize};
+@@ -27,6 +27,17 @@
+        OR (effect='verified_mismatch' AND execution='failed' AND readback_us IS NULL)
+        OR (effect='unknown' AND execution<>'completed' AND readback_us IS NULL))
+ )";
++// Additive owner witness; legacy v1 rows are not backfilled. The trigger
++// also prunes on downgrade to a writer that does not enable foreign keys.
++const TERMINAL_DDL: &str = "CREATE TABLE skill_terminal_v1 (
++    run TEXT PRIMARY KEY NOT NULL CHECK(length(run)=56)
++        REFERENCES skill_experience_v1(run) ON DELETE CASCADE,
++    outcome TEXT NOT NULL CHECK(outcome IN ('T','F','U'))
++)";
++const TERMINAL_PRUNE: &str = "CREATE TRIGGER skill_terminal_v1_prune AFTER DELETE ON skill_experience_v1
++BEGIN
++    DELETE FROM skill_terminal_v1 WHERE run=OLD.run;
++END";
+ 
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(deny_unknown_fields)]
+@@ -167,7 +178,7 @@
+     };
+     let mut hash = Sha256::new();
+     for input in [
+-        b"reflexcore.admitted-fixture.effect.v1".as_slice(),
++        b"reflexcore.admitted-fixture.effect.v2".as_slice(),
+         include_bytes!("saved_text.rs").as_slice(),
+         section("struct FlowLock", "enum PendingEffect")?.as_bytes(),
+         section("struct FixtureProcess", "fn demo(")?.as_bytes(),
+@@ -283,16 +294,23 @@
+         };
+         let mut db = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+         db.busy_timeout(Duration::from_millis(300))?;
+-        db.execute_batch("PRAGMA trusted_schema=OFF;")?;
++        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;")?;
+         if write {
+             db.execute_batch("PRAGMA synchronous=FULL;")?;
+             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+             if !Self::check_schema(&tx)? {
+                 tx.execute_batch(DDL)?;
+             }
++            if !Self::check_terminal_schema(&tx)? {
++                tx.execute_batch(TERMINAL_DDL)?;
++                tx.execute_batch(TERMINAL_PRUNE)?;
++            }
+             tx.commit()?;
+         } else if !Self::check_schema(&db)? {
+             return Ok(None);
++        } else {
++            // Legacy databases without the side table remain readable.
++            Self::check_terminal_schema(&db)?;
+         }
+         Ok(Some(Self {
+             db,
+@@ -315,6 +333,20 @@
+         }
+     }
+ 
++    fn check_terminal_schema(db: &Connection) -> Result<bool> {
++        let get = |name: &str| -> Result<Option<(String, String)>> {
++            Ok(db.query_row("SELECT type,sql FROM sqlite_schema WHERE name=?1",
++                [name], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
++        };
++        match (get("skill_terminal_v1")?, get("skill_terminal_v1_prune")?) {
++            (None, None) => Ok(false),
++            (Some((table_kind, table)), Some((trigger_kind, trigger)))
++                if table_kind == "table" && trigger_kind == "trigger"
++                    && table == TERMINAL_DDL && trigger == TERMINAL_PRUNE => Ok(true),
++            _ => Err("Incompatible terminal witness schema".into()),
++        }
++    }
++
+     // The caller holds the Phase D admission write transaction. That existing
+     // lock serializes reuse and revocation, including recovery after a crash.
+     pub(super) fn start(run: &str, identity: &Identity, proposal: &str) -> Result<Self> {
+@@ -334,6 +366,11 @@
+             .db
+             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+         Self::interrupt_pending(&tx)?;
++        // A corrupt orphan may survive an externally edited/legacy database.
++        // Never attach such a witness to a new run, even if its ID is reused.
++        let prior_witness: bool = tx.query_row(
++            "SELECT EXISTS(SELECT 1 FROM skill_terminal_v1 WHERE run=?1)", [run], |r| r.get(0))?;
++        if prior_witness { return Err("Terminal witness already exists for new run".into()); }
+         tx.execute(
+             "INSERT INTO skill_experience_v1
+              VALUES (?1,?2,?3,?4,?5,'running','unknown',NULL)",
+@@ -376,18 +413,40 @@
+         Ok(count)
+     }
+ 
+-    pub(super) fn finish(&mut self, run: &str, result: &Result<Evidence<'_>>) -> Result<()> {
+-        let (execution, effect, readback) = classify(run, result);
+-        self.finish_classified(run, execution, effect, readback)
+-    }
+-
++    pub(super) fn finish(&mut self, run: &str, result: &mut Result<Evidence<'_>>, witness: &TerminalWitness<'_>) -> Result<()> {
++        // A stop observed at this final boundary must not be reported as a
++        // successful execution or a negative training example.
++        let cancelled = crate::task_integrity::cancelled();
++        if cancelled && !result.as_ref().err().is_some_and(|e|
++            matches!(e.downcast_ref::<Fault>(), Some(Fault::Cancelled | Fault::CancelledUnknown))) {
++            *result = Err(Fault::CancelledUnknown.into());
++        }
++        let observed = if cancelled { None } else { witness.for_run(run) };
++        let (execution, effect, readback, terminal) = classify(run, result, observed);
++        self.finish_terminal_classified(run, execution, effect, readback, terminal)
++    }
++
++    #[cfg(test)]
+     fn finish_classified(
++        &mut self, run: &str, execution: &str, effect: &str, readback: Option<i64>,
++    ) -> Result<()> {
++        self.finish_terminal_classified(run, execution, effect, readback, None)
++    }
++
++    fn finish_terminal_classified(
+         &mut self,
+         run: &str,
+         execution: &str,
+         effect: &str,
+         readback: Option<i64>,
++        terminal: Option<&str>,
+     ) -> Result<()> {
++        if let Some(outcome) = terminal {
++            let valid = matches!((outcome, execution, effect),
++                ("T", "completed", "verified_match") | ("F", "failed", "verified_mismatch")
++                | ("U", "failed", "unknown"));
++            if !valid { return Err("Inconsistent terminal witness".into()); }
++        }
+         let tx = self
+             .db
+             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+@@ -409,6 +468,14 @@
+             if !prior.is_some_and(|(s, e, t)| s == execution && e == effect && t == readback) {
+                 return Err("No matching pending or terminal experience".into());
+             }
++            let saved: Option<String> = tx.query_row(
++                "SELECT outcome FROM skill_terminal_v1 WHERE run=?1", [run], |r| r.get(0)
++            ).optional()?;
++            if saved.as_deref() != terminal {
++                return Err("No matching terminal witness".into());
++            }
++        } else if let Some(outcome) = terminal {
++            tx.execute("INSERT INTO skill_terminal_v1(run,outcome) VALUES (?1,?2)", params![run,outcome])?;
+         }
+         tx.commit()?;
+         Ok(())
+@@ -467,19 +534,23 @@
+         .collect())
+ }
+ 
+-fn classify(run: &str, result: &Result<Evidence<'_>>) -> (&'static str, &'static str, Option<i64>) {
++fn classify(run: &str, result: &Result<Evidence<'_>>, observed: Option<TerminalOutcome>)
++    -> (&'static str, &'static str, Option<i64>, Option<&'static str>) {
+     match result {
+         Ok(proof) if proof.matches_qualification(run, true) => (
+-            "completed",
+-            "verified_match",
++            "completed", "verified_match",
+             Some(proof.readback_us().min(i64::MAX as u64) as i64),
++            (observed == Some(TerminalOutcome::Match)).then_some("T"),
+         ),
+         Err(error) => match error.downcast_ref::<Fault>() {
+-            Some(Fault::VerificationFailed) => ("failed", "verified_mismatch", None),
+-            Some(Fault::Cancelled | Fault::CancelledUnknown) => ("cancelled", "unknown", None),
+-            _ => ("failed", "unknown", None),
++            Some(Fault::Cancelled | Fault::CancelledUnknown) => ("cancelled", "unknown", None, None),
++            Some(Fault::VerificationFailed) if observed == Some(TerminalOutcome::Mismatch) =>
++                ("failed", "verified_mismatch", None, Some("F")),
++            Some(Fault::VerificationFailed | Fault::EffectUnknown) if observed == Some(TerminalOutcome::Unknown) =>
++                ("failed", "unknown", None, Some("U")),
++            _ => ("failed", "unknown", None, None),
+         },
+-        _ => ("failed", "unknown", None),
++        _ => ("failed", "unknown", None, None),
+     }
+ }
+ 
+--- a/src/skill_registry/saved_text.rs
++++ b/src/skill_registry/saved_text.rs
+@@ -111,6 +111,25 @@
+     Ok(())
+ }
+ 
++// Only the explicit admitted single-target path receives this private witness.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum TerminalOutcome { Match, Mismatch, Unknown }
++
++pub(crate) struct TerminalWitness<'a> {
++    run: &'a str,
++    outcome: Option<TerminalOutcome>,
++    used: bool,
++}
++
++impl<'a> TerminalWitness<'a> {
++    pub(crate) fn new(run: &'a str) -> Self {
++        Self { run, outcome: None, used: false }
++    }
++    pub(super) fn for_run(&self, run: &str) -> Option<TerminalOutcome> {
++        (self.run == run).then_some(self.outcome).flatten()
++    }
++}
++
+ #[derive(Debug, Serialize)]
+ pub(crate) struct Evidence<'a> {
+     schema: &'static str,
+@@ -227,14 +246,26 @@
+         if self.adapter != Adapter::Winforms {
+             return Err(Fault::PreconditionFailed);
+         }
+-        self.readback(run, &winforms_folder(artifact_run)?.join("saved.txt"), expected, negative_control, true)
++        self.readback(run, &winforms_folder(artifact_run)?.join("saved.txt"), expected, negative_control, true, None)
+     }
+ 
+     fn verify<'a>(&self, run: &'a str, file: &Path, expected: &str) -> Result<Evidence<'a>, Fault> {
+-        self.readback(run, file, expected, None, false)
+-    }
+-
+-    fn readback<'a>(&self, run: &'a str, file: &Path, expected: &str, negative_control: Option<&str>, qualify_fixture: bool) -> Result<Evidence<'a>, Fault> {
++        self.readback(run, file, expected, None, false, None)
++    }
++
++    /// Actual admitted single-target verification. The artifact name is
++    /// derived from the same run, never from a caller-selected control run.
++    pub(crate) fn admitted_readback<'a>(&self, run: &'a str, expected: &str,
++        witness: &mut TerminalWitness<'_>) -> Result<Evidence<'a>, Fault> {
++        if self.adapter != Adapter::Winforms || witness.run != run || witness.used {
++            return Err(Fault::PreconditionFailed);
++        }
++        let path = winforms_folder(run)?.join("saved.txt");
++        witness.used = true;
++        self.readback(run, &path, expected, None, true, Some(witness))
++    }
++
++    fn readback<'a>(&self, run: &'a str, file: &Path, expected: &str, negative_control: Option<&str>, qualify_fixture: bool, mut witness: Option<&mut TerminalWitness<'_>>) -> Result<Evidence<'a>, Fault> {
+         if expected.is_empty() || expected.len() > LIMIT {
+             return Err(Fault::PreconditionFailed);
+         }
+@@ -243,15 +274,33 @@
+         if task_integrity::cancelled() {
+             return Err(Fault::CancelledUnknown);
+         }
+-        let input =
+-            crate::local_files::open_for_readback(file).map_err(|_| Fault::EffectUnknown)?;
++        // An actual reopen can fail, which is an attempted Unknown. An
++        // identity failure is not an eligible independent witness.
++        let input = match crate::local_files::open_for_readback(file) {
++            Ok(input) => input,
++            Err(error) => {
++                if error.kind() != std::io::ErrorKind::InvalidInput && !task_integrity::cancelled() {
++                    if let Some(w) = witness.as_deref_mut() { w.outcome = Some(TerminalOutcome::Unknown); }
++                }
++                return Err(Fault::EffectUnknown);
++            }
++        };
+         if qualify_fixture { file_identity(&input)?; }
+-        input
+-            .take(LIMIT as u64 + 1)
+-            .read_to_end(&mut bytes)
+-            .map_err(|_| Fault::EffectUnknown)?;
++        if input.take(LIMIT as u64 + 1).read_to_end(&mut bytes).is_err() {
++            if let Some(w) = witness.as_deref_mut() { w.outcome = Some(TerminalOutcome::Unknown); }
++            return Err(Fault::EffectUnknown);
++        }
+         if task_integrity::cancelled() {
+             return Err(Fault::CancelledUnknown);
++        }
++        if let Some(w) = witness {
++            w.outcome = Some(if bytes.len() > LIMIT || std::str::from_utf8(&bytes).is_err() {
++                TerminalOutcome::Unknown
++            } else if matches_text(&bytes, expected, self.encoding) {
++                TerminalOutcome::Match
++            } else {
++                TerminalOutcome::Mismatch
++            });
+         }
+         let matched = negative_control.is_none();
+         if bytes.len() > LIMIT || matches_text(&bytes, expected, self.encoding) != matched
+--- a/src/skill_registry/sdk/effect.rs
++++ b/src/skill_registry/sdk/effect.rs
+@@ -32,6 +32,7 @@
+     binding: &saved_text::Binding,
+     run: &'a str,
+     negative_control: &mut Option<saved_text::Evidence<'a>>,
++    witness: &mut saved_text::TerminalWitness<'_>,
+ ) -> Result<saved_text::Evidence<'a>> {
+     if profile == Profile::VerifiedMatchWithNegativeControl {
+         let matching_id = task_integrity::run_id();
+@@ -44,5 +45,5 @@
+         *negative_control = Some(mismatching);
+         return Ok(matching);
+     }
+-    crate::flow::verify_admitted_fixture(binding, run)
++    crate::flow::verify_admitted_fixture(binding, run, witness)
+ }
+--- a/src/skill_registry/sdk.rs
++++ b/src/skill_registry/sdk.rs
+@@ -338,6 +338,7 @@
+     binding: &saved_text::Binding,
+     run: &'a str,
+     negative_control: &mut Option<saved_text::Evidence<'a>>,
++    witness: &mut saved_text::TerminalWitness<'_>,
+ ) -> Result<saved_text::Evidence<'a>> {
+     match contract {
+         Some(contract) => effect::run(
+@@ -345,8 +346,9 @@
+             binding,
+             run,
+             negative_control,
++            witness,
+         ),
+-        None => crate::flow::verify_admitted_fixture(binding, run),
++        None => crate::flow::verify_admitted_fixture(binding, run, witness),
+     }
+ }
+ 
