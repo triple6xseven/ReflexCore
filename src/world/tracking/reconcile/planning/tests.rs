@@ -23,14 +23,16 @@ pub(super) fn facts(truth: bool) -> Facts {
 }
 
 pub(super) fn frame(index: &Index, slot: usize, seq: u64, at: Instant, facts: Facts) -> Frame {
+    let binding = (&index.entries[slot].stream).binding(seq, seq);
     Frame {
-        source: compatibility(),
+        binding,
+        source: (&index.entries[slot].stream).profile.compatibility(),
         capture: seq,
         session: index.session.clone(),
         entity: index.entries[slot].stream.entity.clone(),
         sequence: seq,
         capture_start: at,
-        reads: SourceReads::instant(at, seq, facts),
+        reads: SourceReads::instant(at, binding, facts),
         capture_unix_ms: 10,
         facts,
         capture_us: 0,
@@ -435,7 +437,9 @@ fn unbound_ambiguity_cannot_override_incompatible_evidence() {
         if invalid_verifier {
             f.reads.verifier.version += 1;
         } else {
-            f.reads.disk.capture += 1;
+            // The structure is deliberately malformed inside the same
+            // capture: preserve the planner's defensive refusal path.
+            f.reads.disk.finding = Fact::known(DiskFinding::NegativeControl);
         }
         index.ingest(f, now).unwrap();
         let plan = inspect(&mut index, slot, now, Goal::DeriveCopy);

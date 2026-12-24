@@ -477,7 +477,16 @@ fn open(
     let title = format!("ReflexCore Visual {run}");
     let title = replacement_title.unwrap_or(&title);
     let (process, hwnd) = wpf::start(title, foreground, mode)?;
-    OwnedFixture::bind_window(process, hwnd, title, entity, artifact, run, Setup::Empty)
+    OwnedFixture::bind_window(
+        process,
+        hwnd,
+        title,
+        entity,
+        artifact,
+        run,
+        Setup::Empty,
+        super::SourceProfile::Wpf,
+    )
 }
 
 pub(super) fn run(use_wpf: bool) -> Result<()> {
@@ -485,7 +494,11 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
     let _lock = FlowLock::acquire()?;
     let foreground = observer::foreground_window();
     let mut fixture = open(use_wpf, foreground, None, wpf::Mode::Geometry)?;
-    let mut world = Stream::new(fixture.entity.clone(), Freshness::default())?;
+    let mut world = Stream::new_profile(
+        fixture.entity.clone(),
+        Freshness::default(),
+        fixture.profile,
+    )?;
     let clock = Clock::start()?;
     let window = HWND(fixture.hwnd);
     // The test window is already bound to this process and remains nonactivating.
@@ -558,7 +571,7 @@ pub(super) fn run(use_wpf: bool) -> Result<()> {
         Readback::ClientGeometry(independent),
         clock.now()?,
     )?;
-    let report = world.report_owned(fixture.setup, preserved, Instant::now(), use_wpf)?;
+    let report = world.report(fixture.setup, preserved, Instant::now())?;
     let original_title = fixture.title.clone();
     drop(fixture);
     retire(&capture, &mut gate, &clock, &world.entity)?;
@@ -672,7 +685,11 @@ pub(super) fn run_status() -> Result<()> {
     let _lock = FlowLock::acquire()?;
     let foreground = observer::foreground_window();
     let mut fixture = open(true, foreground, None, wpf::Mode::Status)?;
-    let mut world = Stream::new(fixture.entity.clone(), Freshness::default())?;
+    let mut world = Stream::new_profile(
+        fixture.entity.clone(),
+        Freshness::default(),
+        fixture.profile,
+    )?;
     let clock = Clock::start()?;
     let window = HWND(fixture.hwnd);
     let capture = Capture::start(&fixture, true)?;
@@ -795,7 +812,7 @@ pub(super) fn run_status() -> Result<()> {
         Readback::NativeStatus(StatusMark::Ready),
         clock.now()?,
     )?;
-    let report = world.report_owned(fixture.setup, preserved, Instant::now(), true)?;
+    let report = world.report(fixture.setup, preserved, Instant::now())?;
     drop(fixture);
     retire(&capture, &mut gate, &clock, &world.entity)?;
     println!(

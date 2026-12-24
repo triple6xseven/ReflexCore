@@ -107,11 +107,11 @@ impl Evidence<'_> {
             && !matches!(frame.facts.output_element, Fact::Known { .. }))
             || (matches!(frame.facts.independent_disk, Fact::Known { .. })
                 && !matches!(frame.facts.owned_artifact, Fact::Known { .. }))
-            || disk.capture != frame.capture
+            || !reads.bound_to(frame.binding)
             || disk.finding != frame.facts.independent_disk
-            || reads.ui.is_some_and(|ui| {
-                ui.capture != frame.capture || ui.finding != frame.facts.output_value
-            })
+            || reads
+                .ui
+                .is_some_and(|ui| ui.finding != frame.facts.output_value)
         {
             return Decision::insufficient(EvidenceBindingMismatch);
         }
@@ -173,48 +173,73 @@ impl Evidence<'_> {
         };
         Decision { outcome, reason }
     }
+}
 
-    fn verdict(&self, decision: Decision) -> Verdict<'_> {
-        let offset = |instant: Instant| elapsed_us(instant.saturating_duration_since(self.epoch));
-        let interval = |span: ReadInterval| Offsets {
-            start_us: offset(span.start),
-            end_us: offset(span.end),
-        };
-        let frame = self.frame;
-        Verdict {
-            schema: SCHEMA,
-            predicate: PREDICATE,
-            session: &frame.session,
-            entity: &frame.entity,
-            sequence: frame.sequence,
-            capture_unix_ms: frame.capture_unix_ms,
-            scope: "owned_discovery_fixture_only",
-            source_compatibility: frame.source,
-            ui_adapter: UI_ADAPTER,
-            verifier: frame.reads.verifier,
-            capture: Capture {
-                start_us: offset(frame.capture_start),
-                ui: frame.reads.ui.map(|reading| interval(reading.interval)),
-                disk: interval(frame.reads.disk.interval),
-                ownership_recheck_us: offset(frame.reads.ownership_at),
-                witness_checks_passed: frame.reads.witness_checks_passed,
-                assessed_us: offset(self.checked_at),
-                max_capture_ms: MAX_CAPTURE_MS,
-            },
-            freshness_limits: self.freshness,
-            ui: Pair {
-                observed: frame.facts.output_value,
-                at_assessment: self.projected.output_value,
-            },
-            disk: Pair {
-                observed: frame.facts.independent_disk,
-                at_assessment: self.projected.independent_disk,
-            },
-            artifact: Pair {
-                observed: frame.facts.owned_artifact,
-                at_assessment: self.projected.owned_artifact,
-            },
-            decision,
+// Only this child module can construct the assessment. Its decision is
+// computed once from the same immutable Evidence used to publish the view.
+mod assessed {
+    use super::*;
+
+    pub(super) struct Assessment<'view, 'frame> {
+        evidence: &'view Evidence<'frame>,
+        decision: Decision,
+    }
+
+    impl<'frame> Evidence<'frame> {
+        pub(super) fn assess(&self) -> Assessment<'_, 'frame> {
+            Assessment {
+                evidence: self,
+                decision: self.decision(),
+            }
+        }
+    }
+
+    impl<'view, 'frame> Assessment<'view, 'frame> {
+        pub(super) fn verdict(&self) -> Verdict<'frame> {
+            let evidence = self.evidence;
+
+            let offset =
+                |instant: Instant| elapsed_us(instant.saturating_duration_since(evidence.epoch));
+            let interval = |span: ReadInterval| Offsets {
+                start_us: offset(span.start),
+                end_us: offset(span.end),
+            };
+            let frame = evidence.frame;
+            Verdict {
+                schema: SCHEMA,
+                predicate: PREDICATE,
+                session: &frame.session,
+                entity: &frame.entity,
+                sequence: frame.sequence,
+                capture_unix_ms: frame.capture_unix_ms,
+                scope: "owned_discovery_fixture_only",
+                source_compatibility: frame.source,
+                ui_adapter: UI_ADAPTER,
+                verifier: frame.reads.verifier,
+                capture: Capture {
+                    start_us: offset(frame.capture_start),
+                    ui: frame.reads.ui.map(|reading| interval(reading.interval)),
+                    disk: interval(frame.reads.disk.interval),
+                    ownership_recheck_us: offset(frame.reads.ownership_at),
+                    witness_checks_passed: frame.reads.witness_checks_passed,
+                    assessed_us: offset(evidence.checked_at),
+                    max_capture_ms: MAX_CAPTURE_MS,
+                },
+                freshness_limits: evidence.freshness,
+                ui: Pair {
+                    observed: frame.facts.output_value,
+                    at_assessment: evidence.projected.output_value,
+                },
+                disk: Pair {
+                    observed: frame.facts.independent_disk,
+                    at_assessment: evidence.projected.independent_disk,
+                },
+                artifact: Pair {
+                    observed: frame.facts.owned_artifact,
+                    at_assessment: evidence.projected.owned_artifact,
+                },
+                decision: self.decision,
+            }
         }
     }
 }
@@ -307,7 +332,7 @@ pub(in crate::flow::world) fn run(args: &[&str]) -> Result<()> {
         let evidence = index.reconciliation(slot, start_query)?;
         let query_ns = start_query.elapsed().as_nanos();
         let start_reconciliation = Instant::now();
-        let decision = std::hint::black_box(evidence.decision());
+        let assessment = std::hint::black_box(evidence.assess());
         let reconciliation_ns = start_reconciliation.elapsed().as_nanos();
 
         if sample_index != 0 {
@@ -323,7 +348,7 @@ pub(in crate::flow::world) fn run(args: &[&str]) -> Result<()> {
                 reconciliation_ns,
                 foreground_preserved: foreground == observer::foreground_window(),
                 model_calls: 0,
-                verdict: evidence.verdict(decision),
+                verdict: assessment.verdict(),
             },
         )?;
     }

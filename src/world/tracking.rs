@@ -282,6 +282,7 @@ impl Index {
         };
         let fixture = prepare(entity.clone())?;
         let stream = Stream {
+            profile: super::SourceProfile::Winforms,
             entity,
             id: self.session.clone(),
             epoch: now,

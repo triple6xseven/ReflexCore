@@ -24,14 +24,20 @@ fn entity() -> Entity {
 
 pub(super) fn frame(stream: &Stream, when: Instant, sequence: u64) -> Frame {
     let facts = facts();
+    let binding = stream.binding(sequence, sequence);
+    let mut reads = SourceReads::instant(when, binding, facts);
+    if stream.profile == SourceProfile::Wpf {
+        reads.verifier = WPF_PRESENCE_ONLY;
+    }
     Frame {
-        source: compatibility(),
+        binding,
+        source: stream.profile.compatibility(),
         capture: sequence,
         session: stream.id.clone(),
         entity: stream.entity.clone(),
         sequence,
         capture_start: when,
-        reads: SourceReads::instant(when, sequence, facts),
+        reads,
         capture_unix_ms: 10,
         facts,
         capture_us: 1,
@@ -235,7 +241,8 @@ fn same_capture_cannot_refresh_a_later_sequence_and_report_rejects_future_time()
     let t = stream.epoch + Duration::from_millis(2);
     let mut first = frame(&stream, t, 1);
     first.capture = 50;
-    first.reads = SourceReads::instant(t, 50, first.facts);
+    first.binding = stream.binding(1, 50);
+    first.reads = SourceReads::instant(t, first.binding, first.facts);
     stream.accept(first, t).unwrap();
     assert!(stream
         .report(Setup::Empty, true, t - Duration::from_millis(1))
@@ -245,14 +252,16 @@ fn same_capture_cannot_refresh_a_later_sequence_and_report_rejects_future_time()
     for capture in [49, 50] {
         let mut f = frame(&stream, next, 2);
         f.capture = capture;
-        f.reads = SourceReads::instant(next, capture, f.facts);
+        f.binding = stream.binding(2, capture);
+        f.reads = SourceReads::instant(next, f.binding, f.facts);
         assert!(stream.accept(f, next).is_err());
         assert_eq!(stream.last.as_ref().unwrap().sequence, 1);
     }
     // A real global capture counter may have gaps from unrelated streams.
     let mut f = frame(&stream, next, 2);
     f.capture = 52;
-    f.reads = SourceReads::instant(next, 52, f.facts);
+    f.binding = stream.binding(2, 52);
+    f.reads = SourceReads::instant(next, f.binding, f.facts);
     stream.accept(f, next).unwrap();
 }
 
@@ -304,4 +313,80 @@ fn incomplete_capture_cannot_publish_facts_before_any_read_finishes() {
     let complete = frame(&stream, future, 1);
     stream.accept(complete, future).unwrap();
     assert_eq!(stream.last.as_ref().unwrap().sequence, 1);
+}
+
+#[test]
+fn profiles_are_bound_to_actual_sources_and_cannot_relabel_reports() {
+    let identity = entity();
+    let mut winforms = Stream::new(identity.clone(), Freshness::default()).unwrap();
+    let mut wpf = Stream::new_profile(identity, Freshness::default(), SourceProfile::Wpf).unwrap();
+    // Same session/entity/time/sequence, but different producer profile.
+    wpf.id = winforms.id.clone();
+    let t = winforms.epoch.max(wpf.epoch);
+    assert_ne!(
+        winforms.profile.compatibility(),
+        wpf.profile.compatibility()
+    );
+    assert!(winforms.accept(frame(&wpf, t, 1), t).is_err());
+    assert!(wpf.accept(frame(&winforms, t, 1), t).is_err());
+    let mut wrong_verifier = frame(&wpf, t, 1);
+    wrong_verifier.reads.verifier = DISK_VERIFIER;
+    assert!(wpf.accept(wrong_verifier, t).is_err());
+    let mut unsupported_disk = frame(&wpf, t, 1);
+    unsupported_disk.facts.independent_disk = Fact::known(DiskFinding::Match);
+    unsupported_disk.reads.disk.finding = unsupported_disk.facts.independent_disk;
+    assert!(wpf.accept(unsupported_disk, t).is_err());
+    winforms.accept(frame(&winforms, t, 1), t).unwrap();
+    wpf.accept(frame(&wpf, t, 1), t).unwrap();
+    let a = winforms.report(Setup::Empty, true, t).unwrap();
+    let b = wpf.report(Setup::Empty, true, t).unwrap();
+    assert_eq!(a["source"]["id"], "owned_winforms_fixture");
+    assert_eq!(b["source"]["id"], "owned_wpf_fixture");
+    assert_eq!(a["compatibility"]["id"], winforms.profile.compatibility());
+    assert_eq!(b["compatibility"]["id"], wpf.profile.compatibility());
+    assert_eq!(a["source"]["disk_verifier"], DISK_VERIFIER.id);
+    assert!(b["source"]["disk_verifier"].is_null());
+    // Tampered source cannot be published merely by choosing report metadata.
+    wpf.last.as_mut().unwrap().source = compatibility();
+    assert!(wpf.report(Setup::Empty, true, t).is_err());
+}
+
+#[test]
+fn independent_read_receipts_bind_session_generation_and_capture_even_with_same_numbers() {
+    let identity = entity();
+    let original = Stream::new(identity.clone(), Freshness::default()).unwrap();
+    let mut target = Stream::new(identity, Freshness::default()).unwrap();
+    let t = original.epoch.max(target.epoch);
+    let source = frame(&original, t, 1);
+    // Session only differs; every other observable value is identical.
+    for channel in 0..4 {
+        let mut f = frame(&target, t, 1);
+        match channel {
+            0 => f.reads.ui = source.reads.ui,
+            1 => f.reads.disk = source.reads.disk,
+            2 => f.reads = source.reads,
+            _ => f.binding = source.binding,
+        }
+        assert!(target.accept(f, t).is_err(), "channel {channel}");
+        assert!(target.last.is_none());
+    }
+    let fresh = frame(&target, t, 1);
+    target.accept(fresh, t).unwrap();
+    let next = t + Duration::from_millis(1);
+    let mut later = frame(&target, next, 2);
+    later.reads.ui = target.last.as_ref().unwrap().reads.ui;
+    assert!(target.accept(later, next).is_err());
+    assert_eq!(target.last.as_ref().unwrap().sequence, 1);
+}
+
+#[test]
+fn report_cannot_assess_a_completed_receipt_before_its_final_read() {
+    let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+    let t = stream.epoch + Duration::from_millis(1);
+    let at = t + Duration::from_millis(10);
+    let mut f = frame(&stream, t, 1);
+    f.reads.ownership_at = at;
+    stream.accept(f, at).unwrap();
+    assert!(stream.report(Setup::Empty, true, t).is_err());
+    assert!(stream.report(Setup::Empty, true, at).is_ok());
 }

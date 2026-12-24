@@ -389,5 +389,37 @@ The World State producer compatibility key now also binds the files providing
 fixture setup, local artifact identity/readback, task-integrity receipts and
 fixture admission. This is conservative file-level source binding, not a
 complete executable or platform attestation; separate WPF profile binding
-remains a distinct concern. Existing admission/experience implementation
+is described below. Existing admission/experience implementation
 files are unchanged.
+
+### Profile-bound acquisition and assessment
+
+An owned WinForms or WPF fixture establishes its typed source profile when
+bound. The stream inherits that profile; reports derive their existing scope,
+source and compatibility fields from it rather than accepting a caller's
+label. Profile fingerprints have separate domain tags and source-file
+manifests. WPF includes its actual visual fixture script and setup source;
+WinForms includes its discovery fixture script. Shared producer changes may
+invalidate both. The WPF artifact path probes presence/absence only and has
+no qualified saved-text verifier; the WinForms tracking index and planner do
+not accept WPF observations.
+
+Each acquisition issues a fixed 32-byte process-local receipt binding before
+the UI, disk and final ownership reads. It covers the actual profile
+compatibility key, session, logical entity, generation, sequence and capture
+number with length-framed identifiers. Acceptance verifies the original
+source-read envelope and separately typed UI/disk receipts before updating
+any tracking facts, even if a foreign receipt has the same numeric capture
+ID, value and time. A report cannot assess a receipt before its final recorded
+read completed. No receipt is reissued from an imported finding. This is
+internal mix-up protection, not cryptographic authentication of hostile
+producers, persisted identity or a permission grant. A serialized verdict can
+only be built from one immutable assessment of its own evidence; an earlier
+decision cannot be supplied to a current report.
+
+For visual evidence, a logical Ready claim requires the WPF source profile,
+a matching native Expected value and present element in addition to the
+selected marker.
+The current native predicate cannot positively verify Waiting from
+Different, so that logical status is not qualified. Rendered-marker evidence
+remains independent, including deliberately obscured logical states.

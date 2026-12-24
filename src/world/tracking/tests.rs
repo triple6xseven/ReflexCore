@@ -14,14 +14,16 @@ fn persistent_facts() -> Facts {
 
 fn frame(index: &Index, slot: usize, sequence: u64, now: Instant, facts: Facts) -> Frame {
     let stream = &index.entries[slot].stream;
+    let binding = (stream).binding(sequence, sequence);
     Frame {
-        source: compatibility(),
+        binding,
+        source: (stream).profile.compatibility(),
         capture: sequence,
         session: index.session.clone(),
         entity: stream.entity.clone(),
         sequence,
         capture_start: now,
-        reads: SourceReads::instant(now, sequence, facts),
+        reads: SourceReads::instant(now, binding, facts),
         capture_unix_ms: 10,
         facts,
         capture_us: 1,

@@ -1,5 +1,5 @@
 use super::*;
-use crate::flow::world::{compatibility, Presence, SourceReads};
+use crate::flow::world::{Presence, SourceReads};
 
 fn facts(ui: Fact<ValueFinding>, disk: Fact<DiskFinding>) -> Facts {
     Facts {
@@ -20,14 +20,16 @@ fn frame(
     at: Instant,
     facts: Facts,
 ) -> Frame {
+    let binding = (&index.entries[slot].stream).binding(sequence, capture);
     Frame {
-        source: compatibility(),
+        binding,
+        source: (&index.entries[slot].stream).profile.compatibility(),
         capture,
         session: index.session.clone(),
         entity: index.entries[slot].stream.entity.clone(),
         sequence,
         capture_start: at,
-        reads: SourceReads::instant(at, capture, facts),
+        reads: SourceReads::instant(at, binding, facts),
         capture_unix_ms: 1,
         facts,
         capture_us: 0,
@@ -83,9 +85,8 @@ fn compares_only_the_expected_value_predicate_and_keeps_original_findings() {
             .ingest(frame(&index, slot, seq, seq, at, facts(ui, disk)), at)
             .unwrap();
         let evidence = index.reconciliation(slot, at).unwrap();
-        let decision = evidence.decision();
-        assert_eq!(decision, Decision { outcome, reason });
-        let verdict = evidence.verdict(decision);
+        let verdict = evidence.assess().verdict();
+        assert_eq!(verdict.decision, Decision { outcome, reason });
         assert_eq!(verdict.ui.observed, ui);
         assert_eq!(verdict.disk.observed, disk);
         history.push(serde_json::to_vec(&verdict).unwrap());
@@ -157,7 +158,7 @@ fn confirmed_absence_expires_and_failed_reads_do_not_refresh_it() {
         .ingest(frame(&index, slot, 2, 2, at(102), failed), at(102))
         .unwrap();
     let evidence = index.reconciliation(slot, at(102)).unwrap();
-    let view = evidence.verdict(evidence.decision());
+    let view = evidence.assess().verdict();
     assert_eq!(view.decision.reason, Explanation::DiskExpired);
     assert_eq!(view.disk.at_assessment, stale);
     assert_eq!(view.disk.observed, failed.independent_disk);
@@ -193,11 +194,18 @@ fn rejects_mixed_reads_foreign_sessions_and_retired_generations() {
     let mut mixed = frame(&index, second, 1, 3, at, values);
     mixed.reads.disk = disk;
     mixed.reads.disk.interval = mixed.reads.ui.unwrap().interval;
-    index.ingest(mixed, at).unwrap();
-    assert_eq!(
-        decision(&mut index, second, at).reason,
-        Explanation::EvidenceBindingMismatch
-    );
+    assert!(index.ingest(mixed, at).is_err());
+    assert!(index.reconciliation(second, at).is_err());
+    // Matching numeric identifiers are not sufficient either.
+    let mut same_number = frame(&index, second, 1, 1, at, values);
+    same_number.reads.disk = disk;
+    same_number.reads.disk.interval = same_number.reads.ui.unwrap().interval;
+    assert!(index.ingest(same_number, at).is_err());
+    assert!(index.reconciliation(second, at).is_err());
+    index
+        .ingest(frame(&index, second, 1, 1, at, values), at)
+        .unwrap();
+    assert_eq!(decision(&mut index, second, at).outcome, Outcome::Agreement);
     let retired = Facts {
         owned_window: Fact::Unavailable {
             reason: Reason::WindowDestroyed,
@@ -219,10 +227,18 @@ fn rejects_mixed_reads_foreign_sessions_and_retired_generations() {
     let mut replacement = frame(&index, first, 1, 6, later, values);
     replacement.reads.disk = disk;
     replacement.reads.disk.interval = replacement.reads.ui.unwrap().interval;
-    index.ingest(replacement, later).unwrap();
+    assert!(index.ingest(replacement, later).is_err());
+    assert!(index.reconciliation(first, later).is_err());
+    let mut same_number = frame(&index, first, 1, 1, later, values);
+    same_number.reads.disk = disk;
+    same_number.reads.disk.interval = same_number.reads.ui.unwrap().interval;
+    assert!(index.ingest(same_number, later).is_err());
+    index
+        .ingest(frame(&index, first, 1, 1, later, values), later)
+        .unwrap();
     assert_eq!(
-        decision(&mut index, first, later).reason,
-        Explanation::EvidenceBindingMismatch
+        decision(&mut index, first, later).outcome,
+        Outcome::Agreement
     );
 }
 
@@ -252,7 +268,7 @@ fn rejects_lost_witness_wrong_verifier_excess_skew_and_expired_values() {
     changed.reads.witness_checks_passed = false;
     index.ingest(changed, at).unwrap();
     let evidence = index.reconciliation(slot, at).unwrap();
-    let result = evidence.verdict(evidence.decision());
+    let result = evidence.assess().verdict();
     assert_eq!(result.decision.reason, Explanation::OwnershipUnconfirmed);
     assert_eq!(result.ui.observed, EXPECTED_UI);
     assert_eq!(result.disk.observed, DISK_MATCH);
@@ -344,13 +360,13 @@ fn benchmark_reconciliation() {
         let evidence = std::hint::black_box(index.reconciliation(slot, at).unwrap());
         queries.push(start.elapsed().as_nanos());
         let start = Instant::now();
-        std::hint::black_box(evidence.decision());
+        std::hint::black_box(evidence.assess());
         decisions.push(start.elapsed().as_nanos());
     }
     queries.sort_unstable();
     decisions.sort_unstable();
     let evidence = index.reconciliation(slot, at).unwrap();
-    let bytes = serde_json::to_vec(&evidence.verdict(evidence.decision()))
+    let bytes = serde_json::to_vec(&evidence.assess().verdict())
         .unwrap()
         .len();
     println!(
@@ -358,7 +374,7 @@ fn benchmark_reconciliation() {
         serde_json::json!({
             "samples":COUNT, "query_p50_ns":queries[COUNT/2], "query_p95_ns":queries[COUNT*95/100],
             "decision_p50_ns":decisions[COUNT/2], "decision_p95_ns":decisions[COUNT*95/100],
-            "source_reads_inline_bytes":size_of::<SourceReads>(), "capture_tag_inline_bytes":size_of::<u64>(),
+            "source_reads_inline_bytes":size_of::<SourceReads>(), "capture_tag_inline_bytes":size_of::<crate::flow::world::CaptureBinding>(),
             "verdict_json_bytes":bytes, "retained_verdicts":0, "frame_inline_bytes":size_of::<Frame>(),
         })
     );
@@ -397,4 +413,31 @@ fn known_values_require_presence_of_their_actual_sources() {
             Decision::insufficient(Explanation::EvidenceBindingMismatch)
         );
     }
+}
+
+#[test]
+fn assessment_never_carries_a_previous_capture_decision_into_current_verdict() {
+    let t = Instant::now();
+    let mut index = Index::new(Freshness::default(), t).unwrap();
+    let slot = open(&mut index, None, t);
+    index
+        .ingest(
+            frame(&index, slot, 1, 1, t, facts(EXPECTED_UI, DISK_MATCH)),
+            t,
+        )
+        .unwrap();
+    let old = index.reconciliation(slot, t).unwrap().decision();
+    let later = t + Duration::from_millis(1);
+    index
+        .ingest(
+            frame(&index, slot, 2, 2, later, facts(EXPECTED_UI, DISK_NEGATIVE)),
+            later,
+        )
+        .unwrap();
+    let evidence = index.reconciliation(slot, later).unwrap();
+    let verdict = evidence.assess().verdict();
+    assert_eq!(old.outcome, Outcome::Agreement);
+    assert_eq!(verdict.decision.outcome, Outcome::Disagreement);
+    assert_eq!(verdict.disk.observed, DISK_NEGATIVE);
+    assert_eq!(verdict.sequence, 2);
 }
