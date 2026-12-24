@@ -1,0 +1,26 @@
+--- a/src/handoff/owned_agent/inspection.rs
++++ b/src/handoff/owned_agent/inspection.rs
+@@ -508,12 +508,19 @@
+             )?,
+         };
+         let result = pinned_finding(tool, &files, &pins, &cancelled)?;
+-        check_inventory(root, boundary, &files)?;
++        let result_groups = result.groups.len();
++        findings.push(result);
++        let terminal = goal.pending(&findings).is_empty();
++        // Nonterminal findings must be checked before the next model wait.
++        // For the terminal finding, the independent final inventory check
++        // below runs under these exact same pins: avoid scanning twice.
++        if !terminal {
++            check_inventory(root, boundary, &files)?;
++        }
+         trace.push(json!({"generation":generation,"files":files.len(),
+             "observations_used":verified_before,"skill":folder_skill(tool).expect("admitted tool").id,
+-            "result_groups":result.groups.len(),"outcome":"verified"}));
+-        findings.push(result);
+-        if goal.pending(&findings).is_empty() {
++            "result_groups":result_groups,"outcome":"verified"}));
++        if terminal {
+             break pins;
+         }
+         // Never carry read handles through a request to the model.

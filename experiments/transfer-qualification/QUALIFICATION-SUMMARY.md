@@ -33,3 +33,14 @@ Final corrected UIA + corrected folder + World State owner proposals also passed
 | SQLite → owned filesystem study | 41/41 Python tests, 15/15 trainer tests, 576 cases; 114 verified per test/arm, transfer/scratch/heuristic identical choices | Real storage mechanisms, same abstract fixture task, logical counts, no extra transfer advantage |
 | Mechanism parity diagnostic | 144/144 identical cross-adapter witnesses, 126 verified/18 unavailable | Same defined units on 24 further generated cases; not physical timing |
 | Independent schema/stage readback | Two red→green counterexamples; eight exact protocol/result files unchanged on final rerun | Controlled readback only, no concurrent authority proof |
+
+| Follow-up evidence | Observed result | Boundary |
+|---|---|---|
+| Post-hoc storage diagnostic | 768 alternatives, 684 verified, 640/640 selected receipts exact; stale manifest misses 76/114 | No old-holdout training or policy selection |
+| Partial observability | 24/24 real effects; indistinguishable old observations with different optimum | Independent constructed pairs, not frequency estimate |
+| Fresh revalidation panel | 192 cases ×6 arms; 168 verified/arm; stale only 12 complete, replan 29, authorized batch rewrite 142 | Real owned fixture, charged logical reads, no learned policy or rewrite permission |
+| Multistep acquisition | 47/47 and independent 2/2 root/continuity controls; no P0 sample mixing | In-process step receipts; no persistent dedupe or external authority |
+| Receipt workflow binding | 8/16→16/16 exact managed tests; real managed source sets compile | Owner handoff, Windows native validation pending |
+| Optional optimizations | 16 fewer metadata opens in terminal scan; fixture-only immutable layout cache | Exact proof unchanged, mixed or host-only timing |
+
+Latest combined owner patch apply/typecheck also passed on main `dafbe58` after #326 merged; managed receipt proposal qualified separately. The research branch contains no applied production changes.
