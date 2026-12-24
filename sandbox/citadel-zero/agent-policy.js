@@ -16,34 +16,78 @@ function missionVerified(s){
  const b=Array.isArray(s.buildings)?s.buildings:[];
  return s.mission==='disable-defenses'?b.filter(x=>['cannon','tower'].includes(x.type)).every(x=>Number(x.hp)===0):Number(s.coreHp)===0;
 }
+const pointValid=o=>o&&Number.isFinite(o.x)&&o.x>=0&&o.x<=1024&&Number.isFinite(o.y)&&o.y>=0&&o.y<=640;
+const dist2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2;
+function segmentDist2(p,a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+ const t=len===0?0:clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/len,0,1);
+ return dist2(p,{x:a.x+t*dx,y:a.y+t*dy});
+}
+function geometry(s){
+ if(!Array.isArray(s.buildings)||!Array.isArray(s.units)||s.buildings.length>40||s.units.length>100)return null;
+ if(s.buildings.some(b=>!pointValid(b)||typeof b.id!=='string'||b.id.length<1||b.id.length>40||/[^a-zA-Z0-9-]/.test(b.id)||
+  !['core','cannon','tower','wall'].includes(b.type)||!Number.isFinite(b.hp)||b.hp<0||!Number.isFinite(b.max)||b.max<1||b.max>10000||b.hp>b.max))return null;
+ if(s.units.some(u=>!pointValid(u)||!Number.isSafeInteger(u.id)||u.id<=0||!ALLOWED.includes(u.type)||
+  !Number.isFinite(u.hp)||u.hp<0||!Number.isFinite(u.max)||u.max<1||u.max>10000||u.hp>u.max))return null;
+ if(s.buildings.filter(b=>b.type==='core').length!==1)return null;
+ if(new Set(s.buildings.map(b=>b.id)).size!==s.buildings.length||new Set(s.units.map(u=>u.id)).size!==s.units.length)return null;
+ return {live:s.buildings.filter(b=>b.hp>0),allies:s.units.filter(u=>u.hp>0)};
+}
+function targetsFor(s,type,live,allies){
+ const threats=live.filter(o=>['cannon','tower','core'].includes(o.type)&&
+  (s.mission!=='disable-defenses'||o.type!=='core'));
+ if(!threats.length)return [];
+ const tier=(arr,kind)=>arr.filter(o=>o.type===kind);
+ const prefer=(first,fallback)=>first.length?first:fallback;
+ const fallback=threats;
+ if(type==='medic')return prefer(allies.filter(u=>u.hp<u.max),allies).map(u=>({...u,allyTarget:true}));
+ if(type==='sapper')return prefer(tier(live,'wall'),s.mission==='disable-defenses'?threats:live);
+ if(type==='giant')return prefer(tier(threats,'cannon'),threats);
+ return prefer(tier(threats,'tower'),fallback);
+}
+// Bounded geometric *approach* estimate, not a path or proof that an
+// observed feature is a real obstacle. Equal observations rank identically.
+function rankApproach(type,index,s,live,allies){
+ const x=clamp(Math.round(100+((index*71)%170)),50,315);
+ const legacy=Object.values(LANES).map(y=>clamp(Math.round(y+((index*37)%91)-45),50,590));
+ let best=null;
+ const cmp=(a,b)=>a<b?-1:a>b?1:0;
+ const order=(a,b)=>cmp(a.cross,b.cross)||cmp(a.crowd,b.crowd)||cmp(a.distance,b.distance)||
+  cmp(String(a.target),String(b.target))||cmp(a.y,b.y);
+ for(const target of targetsFor(s,type,live,allies)){
+  const ys=[...new Set([80,160,240,320,400,480,560,...legacy,...legacy.map(y=>640-y),
+   ...[-60,0,60].map(d=>clamp(Math.round(target.y+d),50,590))])];
+  for(const y of ys){
+   const p={x,y};
+   if(live.some(b=>dist2(p,b)<32*32)||allies.some(u=>dist2(p,u)<24*24))continue;
+   const candidate={x,y,target:target.id,
+    cross:live.filter(b=>(target.allyTarget||b.id!==target.id)&&segmentDist2(b,p,target)<48*48).length,
+    crowd:allies.filter(u=>dist2(p,u)<60*60).length,distance:dist2(p,target)};
+   if(!best||order(candidate,best)<0)best=candidate;
+  }
+ }
+ if(!best)return null;
+ return {x:best.x,y:best.y,lane:best.y<240?'north':best.y>400?'south':'center'};
+}
 function decideDeploy(s,index=0){
- if(!valid(s)||!['deploy','battle'].includes(s.phase))return null;
- if(!Number.isInteger(index)||index<0||index>48)return null;
- const rest=s.plan.remaining,live=structures(s),ally=deployed(s),threat=liveThreat(s);
- const damaged=ally.some(u=>finite(u.max,0)>0&&u.hp/u.max<0.62);
+ if(!valid(s)||!['deploy','battle'].includes(s.phase)||!['destroy-core','disable-defenses','no-giants'].includes(s.mission))return null;
+ if(!Number.isInteger(index)||index<0||index>48||!Number.isInteger(s.remaining)||s.remaining<0||s.remaining>5000)return null;
+ const current=geometry(s);if(!current)return null;
+ const {live,allies:ally}=current,rest=s.plan.remaining;
+ if(typeof rest!=='object'||Array.isArray(rest)||Object.entries(rest).some(([type,count])=>!ALLOWED.includes(type)||!Number.isInteger(count)||count<0||count>30))return null;
+ const threat=live.filter(b=>['cannon','tower','core'].includes(b.type)&&(s.mission!=='disable-defenses'||b.type!=='core'));
+ if(!threat.length)return null;
+ const damaged=ally.some(u=>u.hp/u.max<0.62);
  const walls=live.filter(b=>b.type==='wall').length;
  const score={giant:threat.length?95:40,archer:75,sapper:walls?110:28,raider:65,medic:damaged?115:30};
  if(!ally.length){score.giant+=50;score.archer+=12;}
- if(s.mission==='no-giants')score.giant=-9999;
  if(s.mission==='disable-defenses')score.archer+=30;
- const affordable=ALLOWED.filter(type=>Number.isInteger(rest[type])&&rest[type]>0&&COST[type]<=finite(s.remaining,0));
+ const affordable=ALLOWED.filter(type=>!(s.mission==='no-giants'&&type==='giant')&&
+  !(type==='medic'&&!ally.length)&&Number.isInteger(rest[type])&&rest[type]>0&&COST[type]<=s.remaining);
  if(!affordable.length)return null;
  const type=affordable.sort((a,b)=>score[b]-score[a]||ALLOWED.indexOf(a)-ALLOWED.indexOf(b))[0];
- // Distribute units toward living objectives; no right-side or illegal placements.
- let target;
- if(type==='sapper')target=live.find(b=>b.type==='wall')||live[0];
- else if(type==='giant')target=threat.find(b=>b.type==='cannon')||threat[0];
- else if(type==='medic'&&ally.length)target=ally.slice().sort((a,b)=>(a.hp/a.max)-(b.hp/b.max))[0];
- else target=threat.find(b=>b.type==='tower')||threat[0]||live[0];
- const base=target?finite(target.y,LANES.center):LANES.center;
- const lane=base<240?'north':base>400?'south':'center';
- const x=clamp(Math.round(100+((index*71)%170)),50,315);
- const y=clamp(Math.round(LANES[lane]+((index*37)%91)-45),50,590);
- return Object.freeze({kind:'deploy',type,x,y,lane,reason:
-  type==='sapper'&&walls?'Alive walls: sapper before ranged squad':
-  type==='medic'&&damaged?'Wounded allies: deploy support':
-  type==='giant'?'Alive defenses: deploy tank':
-  'Live enemy structures: deploy '+type});
+ const approach=rankApproach(type,index,s,live,ally);
+ return approach?Object.freeze({kind:'deploy',type,...approach,reason:'Observed geometry: bounded clearance, spacing and distance'}):null;
 }
 function decideCombat(s,memory={}){
  if(!s||s.phase!=='battle'||!deployed(s).length)return null;
