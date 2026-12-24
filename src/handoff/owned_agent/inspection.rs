@@ -283,13 +283,17 @@ fn registered(brief: &str, allow_shelf: bool) -> Option<&'static crate::skill_re
     Some(adapter)
 }
 
+// Serde's derived struct decoder also accepts positional arrays.
+// Preview and approved selection both require named fields in a JSON object.
+fn named_request(wire: &[u8]) -> bool {
+    let payload = wire.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(wire);
+    payload.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{')
+}
+
 // A brief proposes a contract only. Both adapters require separate, explicit
 // selections. The original inspection protocol must remain folder-only.
 pub(super) fn preview(wire: &[u8], selection: bool) -> AgentResult<()> {
-    // Serde's derived struct decoder also accepts positional arrays.
-    // Preview's wire contract requires one named field in a JSON object.
-    let payload = wire.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(wire);
-    if payload.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+    if !named_request(wire) {
         return Err("invalid preview request object".into());
     }
     let request: Preview = decode(wire)?;
@@ -309,6 +313,9 @@ pub(super) fn preview(wire: &[u8], selection: bool) -> AgentResult<()> {
 
 pub(super) fn check(wire: &[u8], cancelled: impl Fn() -> bool) -> AgentResult<()> {
     let clock = Instant::now();
+    if !named_request(wire) {
+        return Err("invalid folder inspection request object".into());
+    }
     let request: Approved = decode(wire)?;
     let skill = registered(&request.brief, false)
         .filter(|s| {
@@ -482,6 +489,28 @@ mod tests {
                 selection
             )
             .is_ok());
+        }
+    }
+
+    #[test]
+    fn folder_check_requires_named_fields_before_reaching_selected_scope() {
+        // Cancellation deliberately guarantees no fixture or path is opened.
+        let named = br#"{"brief":"List biggest files.","folder":"C:/synthetic-not-opened","skill":"folder.find_largest","version":1,"verifier":"pinned_file_size_maximum_v1"}"#;
+        let positional = br#"["List biggest files.","C:/synthetic-not-opened","folder.find_largest",1,"pinned_file_size_maximum_v1"]"#;
+        let with_bom = |wire: &[u8]| [b"\xef\xbb\xbf \t\r".as_slice(), wire].concat();
+        let named_bom = with_bom(named);
+        let positional_bom = with_bom(positional);
+        for object in [named.as_slice(), named_bom.as_slice()] {
+            assert_eq!(
+                check(object, || true).unwrap_err().to_string(),
+                "folder inspection stopped"
+            );
+        }
+        for array in [positional.as_slice(), positional_bom.as_slice()] {
+            assert_eq!(
+                check(array, || true).unwrap_err().to_string(),
+                "invalid folder inspection request object"
+            );
         }
     }
 
