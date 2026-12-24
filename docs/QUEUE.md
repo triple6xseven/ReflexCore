@@ -59,6 +59,8 @@ The tray keeps the first recovery observation alongside any matching receipt. If
 
 The [MCP exact-ID path](MCP.md#use) reads at most six candidate names in the configured runtime, with a 2 KiB bound per manifest. It uses the per-task decision lock for classification and any cancellation request. The Studio projection remains capped at 100 results per state. If a concurrent claim briefly appears under more than one candidate name, the exact read returns unavailable instead of choosing one. The terminal history and receipt schema are unchanged.
 
+For typed MCP submissions, a client can persist a canonical unique submission ID and the exact operation arguments before sending. The runtime keeps a private reservation binding that ID to a generated queue task ID and an argument fingerprint before a new REVIEW manifest can be published. An exact repeated request finds the original reservation rather than enqueuing a second job. A different request with the same ID is rejected. Requests without the optional ID retain their independent legacy submission behavior. If publication was interrupted or history is no longer available, the task remains unknown; recovery does not repeat the operation. Neither the reservation nor a pending job establishes approval or a verified effect. The reservation ledger is bounded and does not automatically expire or prune keys, even when the corresponding queue history is removed. This protection applies only to the same runtime's retained data; a replacement installation or an older MCP server is not a recovery target.
+
 ## Windows acceptance
 
 For the built-in WinForms saved-text and Notepad jobs, the tray assigns a new

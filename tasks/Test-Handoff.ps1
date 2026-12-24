@@ -36,6 +36,9 @@ if($PSBoundParameters.ContainsKey('CompareMcpReaders')){
     }
     Write-Host 'The four MCP queue reader files matched on disk. Check a fresh process separately.'
 }
+if($Mcp){
+    & (Join-Path $PSScriptRoot 'Test-McpSubmissionReplay.ps1')
+}
 $temp=[IO.Path]::GetTempPath()
 $fixture=Join-Path $temp ('ReflexHandoff-'+[guid]::NewGuid().ToString('N'))
 $folder=Join-Path $fixture 'folder'
