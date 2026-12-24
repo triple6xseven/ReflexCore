@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Studio now counts time spent sending a media request toward its deadline. Cancelling a blocked Shelf lookup releases the reader. A save that has already published can still return its receipt.
+
 - **Sun** stays above pinned Live strategy panels. Advanced glow adds drifting violet, pink and gold light on the observed display. The Classic preview no longer draws a second outline. Windows controls its own capture indicator.
 
 - **Experimental** spreads a troop stack across nearby landing points in order. A successful drop no longer skips the next point or moves the line toward a distant fallback. Heroes still follow the latest confirmed landing.
