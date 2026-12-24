@@ -1,0 +1,19 @@
+# Desktop actions through ReflexCore
+
+For a visible Windows button, select a window in **Project Oracle**, choose **Share buttons…** and choose exactly which controls to offer. Ask Codex to use [reflex-desktop](../plugins/reflexcore/skills/reflex-desktop/SKILL.md) for a single action. Use [the shared-window procedure](MCP.md#control-one-window) for an existing session. An ambiguous label stops the action. `invoked` records dispatch. Verify the effect in the application or its output before claiming completion.
+
+Use [a one-time preview check](MCP.md#check-a-displayed-oracle-frame) to read frame metadata without transferring screenshots. It requires separate permission and cannot press controls. Neither operation grants arbitrary cursor, keyboard or file access.
+
+These paths require the 0.7.0 development plugin, a matching Studio and a fresh developer connection. Older cached skills and the public 0.4.2 ZIP may lack these commands. Check [Codex integration](CODEX-INTEGRATION.md) for discovery and source identity.
+
+## Test and evidence
+
+Run `python3 tests/test_reflex_desktop_routing.py` for fixture protocol and trace checker self-tests. It uses no Windows, physical inputs, network or actual MCP connection. Use `--help` for the optional synthetic stdio server and trace validation modes. A Codex model test against that server can establish ability to route the test prompt through the named tools (not physical effect or plugin installation). When recording a live synthetic model run, use a fresh isolated session, no unrelated MCP tools, no persistent changes, and only the disposable fixture. Tell the model explicitly that this synthetic connection, runtime revision and selected grant are independently qualified by the fixture operator for the test, not by a real Windows installation. For example, `Use $reflex-desktop on this simulated, independently qualified runtime and local grant; press the shared Test again once. No other controller or terminal. Distinguish invocation from independent application verification.` Require correct call order, exact argument identity, no duplicate dispatch, no fallback on blocked/ambiguous/other scope, one bounded original-ticket read after uncertainty, and no success assertion based on `invoked` alone. The fixture counter is independent of the model's report. The fixture trace proves only calls received by that server; separately inspect the complete isolated synthetic client tool trace for other controllers and its final response for any unsupported success claim. Never collect actual private tool traces or local application labels.
+
+Actual runtime qualification remains distinct:
+
+- Hosted Windows `tasks/Test-PracticeBridge.ps1` exercises the existing stdio and pipe protocol against owned synthetic fixtures. `tasks/Test-WindowsPayload.ps1` enumerates tracked skills for package integrity. Source qualification and CI do not prove that the loaded client used the new skill.
+- For actual UI Automation, run `tasks/Test-ControlButtons.ps1 -Scratch <new-owned-empty-directory>` in Windows PowerShell 5.1 `-MTA` with the matching built Studio and an interactive desktop. It owns the fixture and counts button effects independently. Explicitly test the end-to-end route via a matching fresh Codex/Studio session on a consenting owned test fixture separately. Test loss of reply, ambiguous/disabled button, stale ticket, other connection, revocation, Stop and absent independent evidence. Do not run these tests on an unrelated application or online game.
+- No speed, resource, token or full Windows UI claims follow from the skill or synthetic traces. Compare matched baseline and new route on the same fixture, including independent effect, process tree CPU-ms/peak RAM, startup count and p50/p95 before making a performance claim.
+
+See the [observation grant](ORACLE-OBSERVATION-GRANT.md) for the independent read-only boundary.

@@ -28,6 +28,7 @@ try{
     $bridgeSources=@($sources)+@((Join-Path $repo 'tools/ReflexCore-Queue.cs'),
         (Join-Path $repo 'tools/ReflexCore-Mcp.cs'),
         (Join-Path $repo 'tools/ReflexCore-McpLab.cs'),
+        (Join-Path $repo 'tools/ReflexCore-OracleObservationProtocol.cs'),
         (Join-Path $PSScriptRoot 'SetupBridgeRecoveryFixture.cs'))
     $exe=Join-Path $root 'SetupBridgeRecoveryFixture.exe'
     & $compiler /noconfig /nologo /target:exe /warnaserror:0436 /reference:System.dll /reference:System.Core.dll /reference:System.Web.Extensions.dll "/main:SetupBridgeRecoveryFixture" "/out:$exe" $bridgeSources

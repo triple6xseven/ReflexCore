@@ -45,6 +45,7 @@ const MCP: &[&str] = &[
     "tools/ReflexCore-Mcp.cs",
     "tools/ReflexCore-Mcp.ps1",
     "tools/ReflexCore-McpLab.cs",
+    "tools/ReflexCore-OracleObservationProtocol.cs",
     "tools/ReflexCore-Queue.cs",
     "ui/McpSettings.cs",
     "docs/MCP.md",

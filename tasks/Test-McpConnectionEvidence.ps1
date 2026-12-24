@@ -34,7 +34,7 @@ try{
     $net=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
     $tools=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\tools')).ProviderPath
     $exe=Join-Path $root 'ConnectionEvidenceFixture.exe'
-    & "$net\csc.exe" /nologo /target:exe "/out:$exe" /reference:System.Web.Extensions.dll (Join-Path $tools 'ReflexCore-Queue.cs') (Join-Path $tools 'ReflexCore-Mcp.cs') (Join-Path $tools 'ReflexCore-McpLab.cs') (Join-Path $PSScriptRoot 'ConnectionEvidenceFixture.cs')
+    & "$net\csc.exe" /nologo /target:exe "/out:$exe" /reference:System.Web.Extensions.dll (Join-Path $tools 'ReflexCore-Queue.cs') (Join-Path $tools 'ReflexCore-Mcp.cs') (Join-Path $tools 'ReflexCore-McpLab.cs') (Join-Path $tools 'ReflexCore-OracleObservationProtocol.cs') (Join-Path $PSScriptRoot 'ConnectionEvidenceFixture.cs')
     if($LASTEXITCODE){throw 'Connection evidence fixture compilation failed'}
     if($linkedStampRoot){& $exe $root $tools $linkedRoot $linkedStampRoot}
     else{& $exe $root $tools $linkedRoot}

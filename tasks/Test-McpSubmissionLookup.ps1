@@ -30,7 +30,7 @@ try{
     $net=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
     $tools=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\tools')).ProviderPath
     $exe=Join-Path $root 'McpSubmissionLookupFixture.exe'
-    & "$net\csc.exe" /nologo /target:exe "/out:$exe" /reference:System.Web.Extensions.dll (Join-Path $tools 'ReflexCore-Queue.cs') (Join-Path $tools 'ReflexCore-Mcp.cs') (Join-Path $tools 'ReflexCore-McpLab.cs') (Join-Path $PSScriptRoot 'McpSubmissionLookupFixture.cs')
+    & "$net\csc.exe" /nologo /target:exe "/out:$exe" /reference:System.Web.Extensions.dll (Join-Path $tools 'ReflexCore-Queue.cs') (Join-Path $tools 'ReflexCore-Mcp.cs') (Join-Path $tools 'ReflexCore-McpLab.cs') (Join-Path $tools 'ReflexCore-OracleObservationProtocol.cs') (Join-Path $PSScriptRoot 'McpSubmissionLookupFixture.cs')
     if($LASTEXITCODE){throw 'Submission lookup fixture compilation failed'}
     & $exe $root $linkedRoot $fileLinkRoot
     if($LASTEXITCODE){throw 'Submission lookup fixture failed'}

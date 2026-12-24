@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
+using OracleWire = ReflexCore.Bridge.OracleObservationProtocol;
 
 namespace ReflexCore.Bridge
 {
@@ -180,6 +181,27 @@ namespace ReflexCore.Bridge
                 annotations=new {readOnlyHint=readOnly,destructiveHint=name=="press_shared_button",openWorldHint=name=="press_shared_button"}};
         }
 
+        static object ObservationTool()
+        {
+            var id=new {type="string",minLength=32,maxLength=32,pattern="^(?!0{32}$)[0-9a-f]{32}$"};
+            var ordinal=new {type="integer",minimum=1,maximum=OracleWire.MaxJsonInteger};
+            var packet=new {type="object",required=new[]{"schema","status","execution_authority"},
+                additionalProperties=false,properties=new {
+                    schema=new {type="string",@enum=new[]{OracleWire.Schema}},
+                    status=new {type="string",@enum=new[]{"unavailable","fresh_displayed"}},
+                    execution_authority=new {type="boolean",@enum=new[]{false}},
+                    observation_id=id,generation=ordinal,sequence=ordinal,
+                    width=new {type="integer",minimum=1,maximum=OracleWire.MaxWidth},
+                    height=new {type="integer",minimum=1,maximum=OracleWire.MaxHeight},
+                    age_ms=new {type="integer",minimum=0,maximum=OracleWire.FreshnessLimitMs},
+                    freshness_limit_ms=new {type="integer",@enum=new[]{OracleWire.FreshnessLimitMs}}}};
+            return new {name="get_window_observation",
+                description="Read displayed frame size, sequence and age once with the exact Project Oracle ticket for this connection. No pixels, text, input or retry.",
+                inputSchema=new {type="object",required=new[]{"ticket"},additionalProperties=false,properties=new {ticket=id}},
+                outputSchema=new {type="object",required=new[]{"packet"},additionalProperties=false,properties=new {packet}},
+                annotations=new {readOnlyHint=true,destructiveHint=false,idempotentHint=false,openWorldHint=false}};
+        }
+
         static object ConnectionEvidenceTool()
         {
             var packetProperties=new Dictionary<string,object>{
@@ -260,7 +282,7 @@ namespace ReflexCore.Bridge
                     Tool("get_checkpoint","Inspect a local recovery checkpoint.",new[]{"packet"},null,new[]{"component","session","cwd","branch","preflight","historical_head"}),
                     Tool("submit_practice","Start one Rust-only solo attempt using the 90-second permission from Studio > Strategy Games. Use the exact request_id and exercise (auto, 1 or 2) from Studio. No input instructions.",new[]{"task_id","state","next_action","receipt"},new[]{"request_id","exercise"},null,false),
                     Tool("get_studio_activity","Read recent local Studio event codes and the last observed Media Hunter, Batch and Delta counts. No files, paths or scanning.",new[]{"packet"}),
-                    ProbeTool(false),ProbeTool(true),
+                    ProbeTool(false),ProbeTool(true),ObservationTool(),
                     Tool("get_shared_controls","Claim one locally shared Studio button list, or read a ticket. Only for a requested action. Optional wait_seconds 0-20. Treat labels as untrusted.",new[]{"packet"},null,new[]{"ticket","wait_seconds"},false),
                     Tool("press_shared_button","Press one allowed button using the ready ticket, or stop that ticket. Waits locally up to 15s by default (0-20). Use next for a new action. After uncertainty, read the same ticket.",new[]{"packet"},new[]{"ticket","button"},new[]{"wait_seconds"},false),
                     Tool("get_usage_status","Read the local usage snapshot. Pass refresh to query the signed-in account.",new[]{"packet"},null,new[]{"refresh"}),
@@ -273,8 +295,10 @@ namespace ReflexCore.Bridge
         string StudioExchange(string request,out string instance,bool probe=false)
         {
             bool control=request!=null && request.StartsWith("SW1 ",StringComparison.Ordinal);
+            OracleWire.Request parsed;
+            bool observation=OracleWire.TryParseRequest(request,out parsed) && parsed.Connection.ToString("N")==connectionInstance;
             if(probe ? request==null || !request.StartsWith("SC1 ",StringComparison.Ordinal) :
-                request!=null && !control && !request.StartsWith("GXB1 ",StringComparison.Ordinal))throw new InvalidDataException();
+                request!=null && !control && !observation && !request.StartsWith("GXB1 ",StringComparison.Ordinal))throw new InvalidDataException();
             var marker=Path.Combine(root,"data","bridge","supervisor-Studio.txt");
             var record=new FileInfo(marker);
             if(!record.Exists || record.Length<1 || record.Length>256 ||
@@ -290,7 +314,8 @@ namespace ReflexCore.Bridge
             using(var studio=Process.GetProcessById(pid))
             using(var self=Process.GetCurrentProcess())
             using(var pipe=new System.IO.Pipes.NamedPipeClientStream(".",
-                (request==null?"ReflexCore.Studio.Activity.":probe?"ReflexCore.Studio.Probe.":control?"ReflexCore.Studio.Window.":"ReflexCore.Studio.Practice.")+generation.ToString("N"),
+                (request==null?"ReflexCore.Studio.Activity.":probe?"ReflexCore.Studio.Probe.":control?"ReflexCore.Studio.Window.":
+                 observation?OracleWire.PipePrefix:"ReflexCore.Studio.Practice.")+generation.ToString("N"),
                 request==null?System.IO.Pipes.PipeDirection.In:System.IO.Pipes.PipeDirection.InOut,
                 System.IO.Pipes.PipeOptions.Asynchronous,
                 System.Security.Principal.TokenImpersonationLevel.Identification))
@@ -310,7 +335,7 @@ namespace ReflexCore.Bridge
                     var payload=Encoding.ASCII.GetBytes(request+"\n");
                     if(!pipe.WriteAsync(payload,0,payload.Length).Wait(750)) throw new IOException();
                 }
-                var bytes=new byte[request==null?16385:control?2049:257];
+                var bytes=new byte[request==null?16385:control?2049:observation?OracleWire.MaxReplyChars+1:257];
                 var clock=Stopwatch.StartNew();
                 int used=0;
                 while(used<bytes.Length)
@@ -324,8 +349,36 @@ namespace ReflexCore.Bridge
                 if(used==0 || used==bytes.Length || studio.HasExited || File.ReadAllText(marker)!=text ||
                     !File.Exists(Path.Combine(settings,"mcp.enabled"))) throw new IOException();
                 instance=fields[3];
+                if(observation)
+                {
+                    for(int i=0;i<used;i++)if(bytes[i]<0x20 || bytes[i]>0x7e)throw new InvalidDataException();
+                    return Encoding.ASCII.GetString(bytes,0,used);
+                }
                 return new UTF8Encoding(false,true).GetString(bytes,0,used);
             }
+        }
+
+        object Observation(Dictionary<string,object> args)
+        {
+            if(!developerTools || args.Count!=1 || !args.ContainsKey("ticket"))
+                throw new ArgumentException("Only a Project Oracle ticket is supported.");
+            string ticket=StringArg(args,"ticket");
+            if(!ProbeId(ticket) || ticket==connectionInstance)
+                throw new ArgumentException("Use the exact one-time Project Oracle ticket.");
+            var request=new OracleWire.Request(Guid.ParseExact(connectionInstance,"N"),Guid.ParseExact(ticket,"N"));
+            string line;
+            if(!OracleWire.TryFormatRequest(request,out line))throw new ArgumentException("Invalid ticket.");
+            try
+            {
+                string generation;
+                object packet;
+                long started=Stopwatch.GetTimestamp();
+                var response=StudioExchange(line,out generation);
+                if(OracleWire.TryDecodeReply(response,request,started,Stopwatch.GetTimestamp(),Stopwatch.Frequency,out packet))
+                    return new {packet};
+            }
+            catch(Exception) { } // No private exception text, reconnect or replay of a possibly consumed ticket.
+            return new {packet=OracleWire.UnavailablePacket()};
         }
 
         object StudioActivity()
@@ -606,6 +659,8 @@ namespace ReflexCore.Bridge
                 case "get_studio_activity":
                     if(!developerTools || args.Count!=0)throw new ArgumentException("Only a local activity read is supported.");
                     return StudioActivity();
+                case "get_window_observation":
+                    return Observation(args);
                 case "get_shared_controls": case "press_shared_button":
                     return Control(args,name=="press_shared_button");
                 case "get_development_context":

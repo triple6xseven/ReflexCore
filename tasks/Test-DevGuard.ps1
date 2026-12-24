@@ -44,7 +44,7 @@ try{
     $scripts=Join-Path $a 'tools'
     [void][IO.Directory]::CreateDirectory($scripts)
     foreach($part in 'ReflexCore-Mcp.ps1','ReflexCore-DevGuard.ps1','ReflexCore-DevCi.ps1','Invoke-DevObserver.ps1',
-                     'ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs'){
+                     'ReflexCore-Mcp.cs','ReflexCore-Queue.cs','ReflexCore-McpLab.cs','ReflexCore-OracleObservationProtocol.cs'){
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../tools/$part") -Destination $scripts
     }
     $settings=[IO.Directory]::CreateDirectory((Join-Path $a 'data/settings')).FullName

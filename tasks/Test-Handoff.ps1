@@ -12,7 +12,7 @@ if($BackgroundCompositionOnly -and !($Mcp -and $Composition)){throw 'BackgroundC
 $root=Split-Path $PSScriptRoot -Parent
 # A separate MCP launcher compiles its own queue reader. Check those bytes
 # before exercising the reviewed sources. Never run code from the supplied directory.
-$readerFiles=@('ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-Queue.cs')
+$readerFiles=@('ReflexCore-Mcp.ps1','ReflexCore-Mcp.cs','ReflexCore-McpLab.cs','ReflexCore-OracleObservationProtocol.cs','ReflexCore-Queue.cs')
 if($PSBoundParameters.ContainsKey('CompareMcpReaders')){
     if(!$Mcp -or $CompareMcpReaders -notmatch '^[A-Za-z]:[\\/]' -or $CompareMcpReaders.Substring(2).Contains(':')){
         throw 'Use -Mcp -CompareMcpReaders with an absolute local launcher folder.'

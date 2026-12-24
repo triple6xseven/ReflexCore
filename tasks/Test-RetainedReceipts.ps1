@@ -11,7 +11,7 @@ try{
     $runtime=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
     $tools=Join-Path $PSScriptRoot '..\tools'
     $exe=Join-Path $root 'RetainedReceiptFixture.exe'
-    & "$runtime\csc.exe" /nologo /target:exe "/out:$exe" /reference:System.Web.Extensions.dll (Join-Path $tools 'ReflexCore-Queue.cs') (Join-Path $tools 'ReflexCore-Mcp.cs') (Join-Path $tools 'ReflexCore-McpLab.cs') (Join-Path $PSScriptRoot 'RetainedReceiptFixture.cs')
+    & "$runtime\csc.exe" /nologo /target:exe "/out:$exe" /reference:System.Web.Extensions.dll (Join-Path $tools 'ReflexCore-Queue.cs') (Join-Path $tools 'ReflexCore-Mcp.cs') (Join-Path $tools 'ReflexCore-McpLab.cs') (Join-Path $tools 'ReflexCore-OracleObservationProtocol.cs') (Join-Path $PSScriptRoot 'RetainedReceiptFixture.cs')
     if($LASTEXITCODE){throw 'Retained receipt fixture compilation failed'}
     & $exe $root
     if($LASTEXITCODE){throw 'Retained receipt fixture failed'}

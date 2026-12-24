@@ -1,7 +1,7 @@
 {
   "name": "reflexcore",
-  "version": "0.6.1",
-  "description": "Recover tasks, verify builds and connections, run approved Studio fixtures and operate buttons explicitly shared through Studio.",
+  "version": "0.7.0",
+  "description": "Resume work, verify a Studio connection, check the age of an approved Oracle preview and press selected shared buttons.",
   "skills": "./skills/",
   "requires_local_executor": true,
   "interface": {
