@@ -6,6 +6,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 const UNSUPPORTED: &str = "unsupported";
 const MAX_WIDTH: usize = 224;
 const MAX_HEIGHT: usize = 160;
+const MAX_PREVIEW_REPLY: usize = 160 * 1024;
+// Reserve space for the JSON envelope, both opaque IDs, numbers and newline.
+// Four base64 bytes carry three bytes of premultiplied BGRA.
+const MAX_PREVIEW_PIXELS: usize = ((MAX_PREVIEW_REPLY - 512) / 4 * 3) / 4;
 
 fn preview_error(reason: &'static str) -> &'static str {
     if reason == media::MEMORY {
@@ -133,7 +137,17 @@ fn thumbnail_size(w: usize, h: usize, bounds: (usize, usize)) -> (usize, usize) 
     } else {
         ((w * max_height + h / 2) / h, max_height)
     };
-    (tw.max(1), th.max(1))
+    let (mut tw, mut th) = (tw.max(1), th.max(1));
+    // Only the standalone Shelf preview travels in the 160 KiB envelope.
+    // Keep existing dimensions when they fit. This constraint can only
+    // bind on landscape images since MAX_HEIGHT² fits in the budget.
+    if bounds == (MAX_WIDTH, MAX_HEIGHT) {
+        while tw * th > MAX_PREVIEW_PIXELS {
+            tw -= 1;
+            th = ((h * tw + w / 2) / w).max(1);
+        }
+    }
+    (tw, th)
 }
 
 // Average whole source regions in premultiplied space. A fully transparent
@@ -422,7 +436,7 @@ pub(super) fn render(selected: Selected) -> Checked<Vec<u8>> {
     preview["revision"] = json!(selected.key.revision);
     preview["expires_utc_ms"] = json!(r.expires);
     let data = serde_json::to_vec(&preview).map_err(|_| UNAVAILABLE)?;
-    if data.len() > 160 * 1024 || Stamp::capture(&file).as_ref() != Some(&r.stamp) {
+    if data.len() > MAX_PREVIEW_REPLY || Stamp::capture(&file).as_ref() != Some(&r.stamp) {
         return Err(UNAVAILABLE);
     }
     selected.while_current(|| Ok(data)).map_err(|_| "conflict")
@@ -639,6 +653,22 @@ mod tests {
             let bad = Image { width: w, height: h, alpha: false, pixels: vec![] };
             assert_eq!(scale(&bad, (96, 64)), Err(UNSUPPORTED));
         }
+    }
+
+    #[test]
+    fn shelf_preview_fits_the_wire_without_changing_other_bounds() {
+        let bounds = (MAX_WIDTH, MAX_HEIGHT);
+        assert!(MAX_HEIGHT * MAX_HEIGHT <= MAX_PREVIEW_PIXELS);
+        for (w, h) in [(640, 480), (224, 160), (213, 160), (3000, 2000), (8192, 5851)] {
+            let (tw, th) = thumbnail_size(w, h, bounds);
+            assert!(tw * th <= MAX_PREVIEW_PIXELS);
+            assert_eq!(th, (h * tw + w / 2) / w);
+            assert!((tw + 1) * ((h * (tw + 1) + w / 2) / w) > MAX_PREVIEW_PIXELS);
+        }
+        assert_eq!(thumbnail_size(3840, 2160, bounds), (224, 126));
+        assert_eq!(thumbnail_size(480, 640, bounds), (120, 160));
+        assert_eq!(thumbnail_size(640, 480, (96, 64)), (85, 64));
+        assert_eq!(thumbnail_size(640, 480, (512, 384)), (512, 384));
     }
 
     #[test]

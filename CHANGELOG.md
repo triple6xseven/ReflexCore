@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **Shelf** fits 4:3 and 3:2 thumbnails into Studio's existing 160 KiB response limit. The scaler preserves premultiplied pixel rounding. Media Hunter keeps its own preview dimensions.
+- **Project Oracle** keeps the displayed sharing action and its Windows accessibility name in sync when observation starts or stops.
+- **Codex** can read an [exact field](docs/MCP.md#exact-literal-evidence-lookup-development-source) from a scoped, committed knowledge record and check its digest. The response preserves the source revision and evidence status.
+
 - **Codex development plugin (source 0.7.0)** adds a [one-time frame check](docs/MCP.md#check-a-displayed-oracle-frame) to a manually started Oracle preview. The response includes frame dimensions, sequence and age. It sends no image or text and grants no input. The [desktop skill](docs/REFLEX-DESKTOP.md) routes explicit button requests through the existing sharing controls.
 
 - **World State and OCR** reject invalid spatial evidence before temporal comparison and keep the final freshness check. CLIP tokenization reuses a bounded buffer for Unicode word fragments.

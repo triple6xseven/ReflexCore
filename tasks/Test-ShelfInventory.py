@@ -191,6 +191,8 @@ def check_local_previews(workspace, exe, webp, webp_key):
     jpeg = media["jpeg_sample"]()
     files = [("RGB.jpg", jpeg), ("cut.jpeg", jpeg[:72]), ("wrong.webp", jpeg),
              ("trailing.png", media["png"]((10, 20, 30)) + b"trailing"), ("sample.txt", b"no")]
+    refused = files[1:]
+    files.append(("four-three.png", media["png"]((10, 20, 30), 640, 480)))
     for name, data in files:
         workspace.write(workspace.source / name, data)
     secret = secrets.token_hex(32)
@@ -208,7 +210,13 @@ def check_local_previews(workspace, exe, webp, webp_key):
     original, webp_cost = check_image(workspace, exe, webp_key, webp, 256, 128)
     require(hashlib.sha256(original).hexdigest() == workspace.report["checks"]["png_preview"]["pixel_digest"],
             "The same image decoded differently from verified Batch PNG and WebP")
-    cases = [select(name) for name, _ in files[1:]]
+    # A 213×160 preview used to exceed the 160 KiB response limit.
+    photo, _ = invoke(workspace, exe, dict(action="thumbnail", **select("four-three.png")))
+    require(photo["status"] == "preview" and (photo["source_width"], photo["source_height"]) == (640, 480)
+            and (photo["width"], photo["height"]) == (201, 151)
+            and base64.b64decode(photo["pbgra"], validate=True) == bytes((30, 20, 10, 255)) * (201 * 151),
+            "Shelf 4:3 thumbnail exceeded its wire budget or changed pixels")
+    cases = [select(name) for name, _ in refused]
     cases += [dict(webp_key, owner=secret), dict(webp_key, revision=1), dict(webp_key, item=items["RGB.jpg"]["id"])]
     for case in cases:
         denied, _ = invoke(workspace, exe, dict(action="thumbnail", **case))
