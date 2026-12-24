@@ -667,3 +667,48 @@ existing rule family, not that no future representation can work. A uniform
 current-observed-age feature, trained only on frozen TRAIN, is a next
 hypothesis; independent qualification on a new disjoint panel remains
 necessary. Timing is simulated, not host latency.
+
+### v18 observable-current-age negative guard experiment
+
+A private fixture-only guard tests exactly one predeclared feature family:
+current observed `pending_ms / 100`, evaluated uniformly across every
+measured eligible v16 second-correction site (including shadowed visits).
+No hidden scenario, domain identity, future response, age offset or width
+search is used. It may suppress a frozen incumbent second action and choose
+the frozen v14 action; otherwise v16 is unchanged. For training, a skipped
+site compares against the *next measured incumbent hit*, or the actual v14
+baseline when none exists. All visits enter distinct-configuration support
+with sticky adverse/censored veto. Require at least two strict configs in
+two domains. The age-erased support aggregation is a structural control,
+not a new executed policy. The immutable research plan/revision binds
+v14/v16/table identity, full acquired cohorts, actual control digests,
+support and the predeclared fresh allocation. No public backend or
+executable capsule is added.
+
+Across the existing 176 TRAIN cases, 38 eligible visits yield 10 age groups.
+One group qualifies (class42/read4, Wait→Reobserve after actual
+Wait→Reobserve/Pending-Fresh, current bin 8 = 800–899 ms); age-erased
+aggregation qualifies zero. Three strict configs across all three domains:
+challenge Journal7 and Source7 restore verified confirmations, Target15
+saves one decision, two reads and 30 simulated ms on a matched confirmed
+result. Full projected TRAIN has no table/first/incumbent resolution loss,
+matched incumbent cost regression, unresolved drift or intervention.
+The separate actual candidate replay runs all 176 TRAIN cases and matches
+every measured path exactly, retaining all legacy results: 104→106
+confirmed, 131→133 independently resolved, 859→855 decisions, 624→619
+charged reads. Total simulated time rises 350 ms from the two restored
+resolutions; matched verified savings are [1 decision,2 reads,30 ms].
+
+Only after this gate passes, four frozen arms (table, v14, v16, guard)
+execute 96 novel configurations (ChallengeHoldout64..95 in all domains,
+metadata-checked disjoint from all legacy, challenge TRAIN and earlier
+reservations). All 96 actual incumbent/candidate traces coincide. **Zero
+guard activations**: this panel does not exercise the learned context, so
+the verdict remains `not_proven`, not a portability win. Restorations
+from existing controls are distinguished from novel resolutions; unmatched
+unresolved traces must also stay unchanged. No tuning on this panel,
+no candidate in Core, no admission. The historical v17 additional-starts
+counter remains 1359; the new study independently charges 176 TRAIN +384
+fresh starts = 560, combined counter 1919. A future independent coverage
+panel should predeclare a broader configuration allocation without
+selecting cases using hidden truth or prior outcome.

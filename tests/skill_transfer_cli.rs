@@ -1041,6 +1041,40 @@ fn acquisition_report_exports_the_exact_replayable_candidate() {
     .success());
     let challenge = &multi["challenge_transfer"];
     assert_eq!(challenge["verdict"], "train_gate_failed");
+    let age = &challenge["age_guard"];
+    assert_eq!(age["projected_train_qualified"], true);
+    assert_eq!(age["actual_train_qualified"], true);
+    assert_eq!(age["projection"]["cases"], 176);
+    assert_eq!(age["projection"]["challenge_strict_wins"], 3);
+    assert_eq!(age["projection"]["challenge_resolution_recoveries"], 2);
+    assert_eq!(age["projection"]["table_losses"], 0);
+    assert_eq!(age["projection"]["first_losses"], 0);
+    assert_eq!(age["projection"]["incumbent_cost_regressions"], 0);
+    assert_eq!(age["plan"]["guards"].as_array().unwrap().len(), 1);
+    assert_eq!(age["plan"]["guards"][0]["incumbent"]["class"], 42);
+    assert_eq!(age["plan"]["guards"][0]["current_age_bin"], 8);
+    assert_eq!(age["age_erased_qualified_groups"], 0);
+    assert_eq!(age["train_starts"], 176);
+    assert_eq!(age["holdout_starts"], 384);
+    assert_eq!(challenge["additional_starts_including_age"], 1919);
+    assert_eq!(
+        age["train"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["guard_veto_starts"].as_u64().unwrap())
+            .sum::<u64>(),
+        3
+    );
+    assert!(age["heldout"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|t| t["guard_veto_starts"] == 0 && t["unresolved_changes_vs_incumbent"] == 0));
+    assert_eq!(age["holdout_veto_starts"], 0);
+    assert_eq!(age["holdout_coverage"], "no_observed_guard_activation");
+    assert_eq!(age["verdict"], "not_proven");
+    assert_eq!(age["active_in_core"], false);
     let preflight = &challenge["repair_preflight"];
     assert_eq!(preflight["evaluated_cases"], 176);
     assert_eq!(preflight["distinct_configurations"], 175);

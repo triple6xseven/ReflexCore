@@ -2,6 +2,7 @@
 //! counterfactual acquisition, old-only vs new-only vs pooled second rules.
 //! No old evaluation data or challenge-HOLDOUT is admitted into training.
 use super::*;
+mod age;
 mod repair;
 const PROTOCOL:&str="challenge-transfer v1; three physical adapters, crossed independent action-latency profiles and eight distinct train/heldout templates; 16 challenge TRAIN and 32 challenge HOLDOUT ordinals per domain; full legal actual post-first second forks; pooled old v16 TRAIN+new, new-only equal new acquisition, old v16 frozen; actual controls and full replay; independently reserved ordinary-family and prior-novel retention; no retuning or admission";
 const TRAIN_END: u16 = 16;
@@ -635,6 +636,7 @@ pub(in crate::skill_transfer) struct Report {
     train_qualified: bool,
     frozen_v16_relative_cost_signal: bool,
     additional_starts: usize,
+    additional_starts_including_age: usize,
     old_only_sha256: String,
     allocation: Vec<Allocation>,
     challenge_train: Vec<Cohort>,
@@ -642,6 +644,7 @@ pub(in crate::skill_transfer) struct Report {
     pooled: Variant,
     refinement: Option<Refinement>,
     repair_preflight: Option<repair::Report>,
+    age_guard: Option<age::Report>,
     train: Vec<Comparison>,
     challenge_holdout: Vec<Comparison>,
     old_familiar: Vec<Comparison>,
@@ -746,6 +749,18 @@ pub(super) fn study(
             )
         })
         .transpose()?;
+    let age_guard = if refinement.is_some() {
+        Some(age::study(
+            prior,
+            &challenge_train,
+            &train_runs,
+            &table,
+            &first,
+            &incumbent,
+        )?)
+    } else {
+        None
+    };
     for c in &mut train_runs {
         c.release_receipts();
     }
@@ -848,6 +863,8 @@ pub(super) fn study(
         train_qualified,
         frozen_v16_relative_cost_signal,
         additional_starts,
+        additional_starts_including_age: additional_starts
+            + age_guard.as_ref().map_or(0, age::Report::actual_starts),
         old_only_sha256: prior.aware.capsule.digest()?,
         allocation,
         reused_first_starts: prior.cohorts.iter().map(|c| c.cases.len()).sum(),
@@ -876,6 +893,7 @@ pub(super) fn study(
         pooled,
         refinement,
         repair_preflight,
+        age_guard,
         train: train_runs,
         challenge_holdout,
         old_familiar,
