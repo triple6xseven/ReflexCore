@@ -33,6 +33,8 @@ static partial class OracleObservationFixture
     static extern IntPtr WindowFromPoint(System.Drawing.Point pixel);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern IntPtr GetAncestor(IntPtr window, int flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr window, int relation);
     static int exposedEdges;
     static Dictionary<IntPtr, Bounds> RimPositions()
     {
@@ -118,8 +120,64 @@ static partial class OracleObservationFixture
     {
         var surfaces = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
             .Where(s => s.RootVisual is DrawingVisual).ToArray();
-        bool Match(IntPtr hwnd) => ((GetWindowLong(hwnd, -20) & 8) != 0) == pinned;
-        return Match(source) && RimPositions().Count == 4 && surfaces.All(s => Match(s.Handle));
+        bool Pinned(IntPtr hwnd) => (GetWindowLong(hwnd, -20) & 8) != 0;
+        return Pinned(source) == pinned && RimPositions().Count == 4 && surfaces.All(s => Pinned(s.Handle));
+    }
+
+    static async Task CheckPinnedPeer()
+    {
+        var lights = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
+            .Where(s => s.RootVisual is DrawingVisual).ToArray();
+        var strips = lights.Where(s => GetWindowRect(s.Handle, out var r) &&
+            Math.Min(r.Right - r.Left, r.Bottom - r.Top) != 120).ToArray();
+        Require(strips.Length == 8, "Sun lost its display or window strips");
+        var panel = new Window { Width = 160, Height = 110, Topmost = true,
+            ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None,
+            Background = Brushes.MidnightBlue, Left = 0, Top = 0 };
+        try
+        {
+            panel.Show();
+            var handle = new System.Windows.Interop.WindowInteropHelper(panel).Handle;
+            bool AbovePanel()
+            {
+                var missing = new HashSet<IntPtr>(strips.Select(s => s.Handle));
+                var p = handle;
+                for (int i = 0; i < 128 && p != IntPtr.Zero && missing.Count > 0; i++)
+                {
+                    p = GetWindow(p, 3); // GW_HWNDPREV
+                    missing.Remove(p);
+                }
+                return missing.Count == 0;
+            }
+            await Until(AbovePanel, "Pinned status window covered Sun");
+            Require(panel.Topmost && strips.All(s => !s.IsDisposed), "The light changed its peer or recreated its strips");
+        }
+        finally { panel.Close(); }
+    }
+
+    // Sample only the preview's own transparent visual, never the desktop.
+    static async Task CheckDrift()
+    {
+        var strip = PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>()
+            .Where(s => s.RootVisual is DrawingVisual && GetWindowRect(s.Handle, out var r) &&
+                r.Right - r.Left > r.Bottom - r.Top && r.Bottom - r.Top != 38).First();
+        var light = strip.RootVisual;
+        Require(GetWindowRect(strip.Handle, out var r), "No preview bounds");
+        byte[] Sample()
+        {
+            var frame = new RenderTargetBitmap(r.Right - r.Left, r.Bottom - r.Top, 96, 96, PixelFormats.Pbgra32);
+            frame.Render(light);
+            var px = new byte[frame.PixelWidth * frame.PixelHeight * 4];
+            frame.CopyPixels(px, frame.PixelWidth * 4, 0);
+            return px;
+        }
+        var before = Sample();
+        await Task.Delay(750);
+        var after = Sample();
+        int changed = 0;
+        for (int k = 3; k < after.Length; k += 4)
+            if (before[k] != after[k]) ++changed;
+        Require(changed > 20 && strip.RootVisual == light, "Advanced Sun is static or replacing its visual");
     }
 
     sealed class Surface : Forms.Form
@@ -432,7 +490,8 @@ static partial class OracleObservationFixture
             CheckLight();
             child.StandardInput.WriteLine("unpin");
             await Until(() => Band(surface, false) && Match(33, 166, 119),
-                "Light did not follow its source back to the normal band with a fresh frame");
+                "Unpinning the source lowered the light or lost its frame");
+            await CheckPinnedPeer();
             CheckLight();
         }
         await Until(() => Named<TextBlock>("Observation resources").Text.Contains("MiB"), "Missing resource measurement");
@@ -995,18 +1054,21 @@ static partial class OracleObservationFixture
             Require(!Pref("oracle_glow_advanced"), "Could not disable the default display light");
             ambient.IsChecked = true;
             pointer.IsChecked = false;
-            await Until(() => LightCount() is 4 or 8, "Missing preview or unwanted pointer light");
+            await Until(() => LightCount() == 8, "Missing preview or unwanted pointer light");
             sawScreen = LightCount() == 8;
+            if (SystemParameters.ClientAreaAnimation) await CheckDrift();
             Require(Pref("oracle_glow_advanced") && !Pref("oracle_glow_pointer"), "Light preferences were not independent");
             await Until(() => LightCount() == 0, "Preview did not retire on its own");
             Click("Preview capture style");
-            Require(LightCount() is 4 or 8, "No manual preview");
+            Require(LightCount() == 8, "No manual preview");
             Click("Preview capture style");
             Require(LightCount() == 0, "Manual preview did not stop");
             ambient.IsChecked = false;
+            Require(LightCount() == 4, "Basic Sun retained the advanced display light");
             pointer.IsChecked = true;
         }
         captureStyle.IsChecked = false;
+        Require(LightCount() == 0, "Switching to Classic left a second border");
         Require(!ambient.IsEnabled && !pointer.IsEnabled, "Classic style left dependent controls active");
         Require(!Pref("oracle_glow"), "Classic style was not saved");
         if (lights) Require(!Pref("oracle_glow_advanced") && Pref("oracle_glow_pointer"),
@@ -1033,6 +1095,7 @@ static partial class OracleObservationFixture
             start = true, paint = true, resized = true, hidden = true, restored = true,
             sunsetGlow = lights, classic = true, pointerArt = true, topmost = lights, exposedEdges,
             idleLight = lights, movedRim = lights, staticCleared, demoExpired = lights, sawScreen,
+            abovePinnedPanel = lights, driftChecked = lights && SystemParameters.ClientAreaAnimation,
             timingChecked, priorWait, laterWait, earlyWait,
             navigation = true, headerStop = true, sourceLost = true, firstMs, recognize, firstOcrMs, trackedMs, coverage, heldPrompt, verifiedCounters, fieldReview, compared, phaseAware, forecastChecked, changeChecked, followChecked, reserveChecked, capacityChecked, trialChecked, adaptiveChecked, automaticChecked, whatIfChecked, openingChecked, continuedChecked, responseChecked, reopenedLimit, automaticMs, trialLayoutPending, trialMs, stackMs, timingMs, adaptiveMs, frozenPercent, totalMs = clock.ElapsedMilliseconds
         }));
