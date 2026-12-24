@@ -1,0 +1,472 @@
+{
+  "acquisition": {
+    "outcomes": {
+      "F": 306,
+      "T": 1337,
+      "U": 192
+    },
+    "samples": 1835,
+    "traces": 1088
+  },
+  "audit_limitations": [
+    "Rows prove consistency with supplied traces only, not physical provenance or independent verifier implementation.",
+    "No post-hoc digest proves when parameters or thresholds were frozen; check freeze chronology independently.",
+    "Check predictor feature isolation and actual optimizer inputs from source; never expose id/seed/split or unread outcome.",
+    "This establishes pair-to-triplet composition shift, not arbitrary new-domain skill transfer."
+  ],
+  "design": {
+    "counts": {
+      "file/adapt": 40,
+      "file/cal": 32,
+      "file/test": 80,
+      "file/train": 96,
+      "sql/adapt": 40,
+      "sql/cal": 32,
+      "sql/test": 80,
+      "sql/train": 96
+    },
+    "route_families": {
+      "file/adapt": {
+        "(0, 1)": 22,
+        "(0, 2)": 29,
+        "(1, 2)": 29
+      },
+      "file/cal": {
+        "(0, 1)": 20,
+        "(0, 2)": 23,
+        "(1, 2)": 21
+      },
+      "file/test": {
+        "(0, 1, 2)": 160
+      },
+      "file/train": {
+        "(0, 1)": 57,
+        "(0, 2)": 64,
+        "(1, 2)": 71
+      },
+      "sql/adapt": {
+        "(0, 1)": 28,
+        "(0, 2)": 28,
+        "(1, 2)": 24
+      },
+      "sql/cal": {
+        "(0, 1)": 23,
+        "(0, 2)": 22,
+        "(1, 2)": 19
+      },
+      "sql/test": {
+        "(0, 1, 2)": 160
+      },
+      "sql/train": {
+        "(0, 1)": 65,
+        "(0, 2)": 64,
+        "(1, 2)": 63
+      }
+    }
+  },
+  "evaluation_rows": 2240,
+  "exposure": {
+    "presentations": {
+      "file/blind_history": 4980,
+      "file/native": 4980,
+      "file/scratch": 4980,
+      "file/warm": 4980,
+      "sql/blind_history": 5740,
+      "sql/native": 5740,
+      "sql/scratch": 5740,
+      "sql/warm": 5740
+    },
+    "source_presentations": {
+      "file/blind_history": 26840,
+      "file/native": 25120,
+      "file/scratch": 0,
+      "file/warm": 26840,
+      "sql/blind_history": 25120,
+      "sql/native": 26840,
+      "sql/scratch": 0,
+      "sql/warm": 25120
+    },
+    "status": "COUNT_MATCH_FULL_BATCH_RECONSTRUCTION_NEEDED"
+  },
+  "frozen_artifact_audit": {
+    "calibration_rows": 768,
+    "choices_matched": 2240,
+    "consistency": {
+      "consistent_repeat_queries": 6111,
+      "consistent_repeated_complete_policies": 1241,
+      "unique_case_budget_plans": 1767,
+      "unique_completed_case_routes": 182,
+      "unique_observed_case_route_facts": 2049
+    },
+    "freeze_sha256": "7756f99f5c93690d0345da06fff400dfe3e4f89febcdc91f71bdbec707e4d831",
+    "frozen_file_count": 12,
+    "guard_selected_receipts_matched": 320,
+    "guards": {
+      "file": false,
+      "sql": false
+    },
+    "independent_weight_reconstruction": {
+      "file/blind_history": {
+        "exact_binary64": true,
+        "groups": 52,
+        "max_absolute_weight_difference": 0.0,
+        "parameters": 159,
+        "rows": 249
+      },
+      "file/native": {
+        "exact_binary64": true,
+        "groups": 127,
+        "max_absolute_weight_difference": 0.0,
+        "parameters": 159,
+        "rows": 249
+      },
+      "file/scratch": {
+        "exact_binary64": true,
+        "groups": 127,
+        "max_absolute_weight_difference": 0.0,
+        "parameters": 159,
+        "rows": 249
+      },
+      "file/warm": {
+        "exact_binary64": true,
+        "groups": 127,
+        "max_absolute_weight_difference": 0.0,
+        "parameters": 159,
+        "rows": 249
+      },
+      "sql/blind_history": {
+        "exact_binary64": true,
+        "groups": 51,
+        "max_absolute_weight_difference": 0.0,
+        "parameters": 159,
+        "rows": 287
+      },
+      "sql/native": {
+        "exact_binary64": true,
+        "groups": 159,
+        "max_absolute_weight_difference": 0.0,
+        "parameters": 159,
+        "rows": 287
+      },
+      "sql/scratch": {
+        "exact_binary64": true,
+        "groups": 159,
+        "max_absolute_weight_difference": 0.0,
+        "parameters": 159,
+        "rows": 287
+      },
+      "sql/warm": {
+        "exact_binary64": true,
+        "groups": 159,
+        "max_absolute_weight_difference": 0.0,
+        "parameters": 159,
+        "rows": 287
+      }
+    }
+  },
+  "paired_metrics": {
+    "baseline": "empirical",
+    "bootstrap_draws": 2000,
+    "candidate": "warm",
+    "cost_weight": 0.05,
+    "groups": {
+      "all": {
+        "any_unknown": 80,
+        "baseline_outcomes": {
+          "F": 121,
+          "T": 136,
+          "U": 63
+        },
+        "candidate_outcomes": {
+          "F": 117,
+          "T": 134,
+          "U": 69
+        },
+        "cases": 160,
+        "cost_delta": 0.109375,
+        "harms": 11,
+        "high": 0.209375,
+        "low": -0.203125,
+        "p": -0.00625,
+        "p_ci95_case_bootstrap": [
+          -0.0375,
+          0.021875
+        ],
+        "pairs": 320,
+        "ties_point_only": 300,
+        "utility": -0.01171875,
+        "utility_ci95_case_bootstrap": [
+          -0.041875,
+          0.017035156249999975
+        ],
+        "utility_high": 0.20390625,
+        "utility_low": -0.20859375,
+        "wins": 9
+      },
+      "budget/4": {
+        "any_unknown": 36,
+        "baseline_outcomes": {
+          "F": 78,
+          "T": 53,
+          "U": 29
+        },
+        "candidate_outcomes": {
+          "F": 78,
+          "T": 51,
+          "U": 31
+        },
+        "cases": 160,
+        "cost_delta": 0.1,
+        "harms": 6,
+        "high": 0.18125,
+        "low": -0.19375,
+        "p": -0.0125,
+        "p_ci95_case_bootstrap": [
+          -0.05,
+          0.025
+        ],
+        "pairs": 160,
+        "ties_point_only": 150,
+        "utility": -0.0175,
+        "utility_ci95_case_bootstrap": [
+          -0.055945312500000004,
+          0.020007812499999958
+        ],
+        "utility_high": 0.17625,
+        "utility_low": -0.19875,
+        "wins": 4
+      },
+      "budget/7": {
+        "any_unknown": 44,
+        "baseline_outcomes": {
+          "F": 43,
+          "T": 83,
+          "U": 34
+        },
+        "candidate_outcomes": {
+          "F": 39,
+          "T": 83,
+          "U": 38
+        },
+        "cases": 160,
+        "cost_delta": 0.11875,
+        "harms": 5,
+        "high": 0.2375,
+        "low": -0.2125,
+        "p": 0,
+        "p_ci95_case_bootstrap": [
+          -0.0375,
+          0.0375
+        ],
+        "pairs": 160,
+        "ties_point_only": 150,
+        "utility": -0.005937500000000001,
+        "utility_ci95_case_bootstrap": [
+          -0.043445312500000006,
+          0.030632812499999957
+        ],
+        "utility_high": 0.2315625,
+        "utility_low": -0.2184375,
+        "wins": 5
+      },
+      "file": {
+        "any_unknown": 43,
+        "baseline_outcomes": {
+          "F": 64,
+          "T": 62,
+          "U": 34
+        },
+        "candidate_outcomes": {
+          "F": 64,
+          "T": 61,
+          "U": 35
+        },
+        "cases": 80,
+        "cost_delta": 0.04375,
+        "harms": 4,
+        "high": 0.2125,
+        "low": -0.21875,
+        "p": -0.00625,
+        "p_ci95_case_bootstrap": [
+          -0.04375,
+          0.03125
+        ],
+        "pairs": 160,
+        "ties_point_only": 153,
+        "utility": -0.0084375,
+        "utility_ci95_case_bootstrap": [
+          -0.0440625,
+          0.0309375
+        ],
+        "utility_high": 0.2103125,
+        "utility_low": -0.2209375,
+        "wins": 3
+      },
+      "file/4": {
+        "any_unknown": 20,
+        "baseline_outcomes": {
+          "F": 42,
+          "T": 22,
+          "U": 16
+        },
+        "candidate_outcomes": {
+          "F": 42,
+          "T": 22,
+          "U": 16
+        },
+        "cases": 80,
+        "cost_delta": 0.1,
+        "harms": 2,
+        "high": 0.2,
+        "low": -0.2,
+        "p": 0,
+        "p_ci95_case_bootstrap": [
+          -0.05,
+          0.05
+        ],
+        "pairs": 80,
+        "ties_point_only": 76,
+        "utility": -0.005,
+        "utility_ci95_case_bootstrap": [
+          -0.049999999999999996,
+          0.04189062499999992
+        ],
+        "utility_high": 0.195,
+        "utility_low": -0.20500000000000002,
+        "wins": 2
+      },
+      "file/7": {
+        "any_unknown": 23,
+        "baseline_outcomes": {
+          "F": 22,
+          "T": 40,
+          "U": 18
+        },
+        "candidate_outcomes": {
+          "F": 22,
+          "T": 39,
+          "U": 19
+        },
+        "cases": 80,
+        "cost_delta": -0.0125,
+        "harms": 2,
+        "high": 0.225,
+        "low": -0.2375,
+        "p": -0.0125,
+        "p_ci95_case_bootstrap": [
+          -0.05,
+          0.025
+        ],
+        "pairs": 80,
+        "ties_point_only": 77,
+        "utility": -0.011875,
+        "utility_ci95_case_bootstrap": [
+          -0.055,
+          0.03
+        ],
+        "utility_high": 0.225625,
+        "utility_low": -0.236875,
+        "wins": 1
+      },
+      "sql": {
+        "any_unknown": 37,
+        "baseline_outcomes": {
+          "F": 57,
+          "T": 74,
+          "U": 29
+        },
+        "candidate_outcomes": {
+          "F": 53,
+          "T": 73,
+          "U": 34
+        },
+        "cases": 80,
+        "cost_delta": 0.175,
+        "harms": 7,
+        "high": 0.20625,
+        "low": -0.1875,
+        "p": -0.00625,
+        "p_ci95_case_bootstrap": [
+          -0.05625,
+          0.0375
+        ],
+        "pairs": 160,
+        "ties_point_only": 147,
+        "utility": -0.015000000000000001,
+        "utility_ci95_case_bootstrap": [
+          -0.0625078125,
+          0.031570312499999954
+        ],
+        "utility_high": 0.1975,
+        "utility_low": -0.19625,
+        "wins": 6
+      },
+      "sql/4": {
+        "any_unknown": 16,
+        "baseline_outcomes": {
+          "F": 36,
+          "T": 31,
+          "U": 13
+        },
+        "candidate_outcomes": {
+          "F": 36,
+          "T": 29,
+          "U": 15
+        },
+        "cases": 80,
+        "cost_delta": 0.1,
+        "harms": 4,
+        "high": 0.1625,
+        "low": -0.1875,
+        "p": -0.025,
+        "p_ci95_case_bootstrap": [
+          -0.0875,
+          0.025312499999998295
+        ],
+        "pairs": 80,
+        "ties_point_only": 74,
+        "utility": -0.03,
+        "utility_ci95_case_bootstrap": [
+          -0.08875,
+          0.02625
+        ],
+        "utility_high": 0.1575,
+        "utility_low": -0.1925,
+        "wins": 2
+      },
+      "sql/7": {
+        "any_unknown": 21,
+        "baseline_outcomes": {
+          "F": 21,
+          "T": 43,
+          "U": 16
+        },
+        "candidate_outcomes": {
+          "F": 17,
+          "T": 44,
+          "U": 19
+        },
+        "cases": 80,
+        "cost_delta": 0.25,
+        "harms": 3,
+        "high": 0.25,
+        "low": -0.1875,
+        "p": 0.0125,
+        "p_ci95_case_bootstrap": [
+          -0.05,
+          0.075
+        ],
+        "pairs": 80,
+        "ties_point_only": 73,
+        "utility": -1.734723475976807e-18,
+        "utility_ci95_case_bootstrap": [
+          -0.06375,
+          0.061890624999999914
+        ],
+        "utility_high": 0.2375,
+        "utility_low": -0.2,
+        "wins": 4
+      }
+    }
+  }
+}
