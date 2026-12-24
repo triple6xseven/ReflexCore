@@ -1,0 +1,256 @@
+{
+  "file": [
+    {
+      "exactly_one_object": false,
+      "exactly_one_path": false,
+      "full": {
+        "counted_reads": 1,
+        "matching_names": [],
+        "mode": "fixture_closed_world",
+        "physical_objects": 0,
+        "scoped_paths": [
+          "known",
+          "other"
+        ]
+      },
+      "globally_present": false,
+      "partial": {
+        "counted_reads": 1,
+        "matching_names": [],
+        "mode": "fixture_prefix_only",
+        "physical_objects": 0,
+        "scoped_paths": [
+          "known"
+        ]
+      },
+      "world": "absent"
+    },
+    {
+      "exactly_one_object": true,
+      "exactly_one_path": true,
+      "full": {
+        "counted_reads": 2,
+        "matching_names": [
+          "other/candidate_copy"
+        ],
+        "mode": "fixture_closed_world",
+        "physical_objects": 1,
+        "scoped_paths": [
+          "known",
+          "other"
+        ]
+      },
+      "globally_present": true,
+      "partial": {
+        "counted_reads": 1,
+        "matching_names": [],
+        "mode": "fixture_prefix_only",
+        "physical_objects": 0,
+        "scoped_paths": [
+          "known"
+        ]
+      },
+      "world": "hidden_only"
+    },
+    {
+      "exactly_one_object": true,
+      "exactly_one_path": true,
+      "full": {
+        "counted_reads": 2,
+        "matching_names": [
+          "known/candidate"
+        ],
+        "mode": "fixture_closed_world",
+        "physical_objects": 1,
+        "scoped_paths": [
+          "known",
+          "other"
+        ]
+      },
+      "globally_present": true,
+      "partial": {
+        "counted_reads": 2,
+        "matching_names": [
+          "known/candidate"
+        ],
+        "mode": "fixture_prefix_only",
+        "physical_objects": 1,
+        "scoped_paths": [
+          "known"
+        ]
+      },
+      "world": "unique"
+    },
+    {
+      "exactly_one_object": false,
+      "exactly_one_path": false,
+      "full": {
+        "counted_reads": 3,
+        "matching_names": [
+          "known/candidate",
+          "other/candidate_copy"
+        ],
+        "mode": "fixture_closed_world",
+        "physical_objects": 2,
+        "scoped_paths": [
+          "known",
+          "other"
+        ]
+      },
+      "globally_present": true,
+      "partial": {
+        "counted_reads": 2,
+        "matching_names": [
+          "known/candidate"
+        ],
+        "mode": "fixture_prefix_only",
+        "physical_objects": 1,
+        "scoped_paths": [
+          "known"
+        ]
+      },
+      "world": "duplicate"
+    },
+    {
+      "exactly_one_object": true,
+      "exactly_one_path": false,
+      "full": {
+        "counted_reads": 3,
+        "matching_names": [
+          "known/candidate",
+          "other/alternate_name"
+        ],
+        "mode": "fixture_closed_world",
+        "physical_objects": 1,
+        "scoped_paths": [
+          "known",
+          "other"
+        ]
+      },
+      "globally_present": true,
+      "partial": {
+        "counted_reads": 2,
+        "matching_names": [
+          "known/candidate"
+        ],
+        "mode": "fixture_prefix_only",
+        "physical_objects": 1,
+        "scoped_paths": [
+          "known"
+        ]
+      },
+      "world": "hardlink_alias"
+    }
+  ],
+  "sql": [
+    {
+      "full": {
+        "matches": [],
+        "scoped_rows": 1
+      },
+      "globally_present": false,
+      "partial": {
+        "matches": [],
+        "scoped_rows": 1
+      },
+      "unique_global_name_match": false,
+      "unique_index_columns": [
+        "scope",
+        "alias"
+      ],
+      "world": "absent"
+    },
+    {
+      "full": {
+        "matches": [
+          [
+            "other",
+            "candidate"
+          ]
+        ],
+        "scoped_rows": 2
+      },
+      "globally_present": true,
+      "partial": {
+        "matches": [],
+        "scoped_rows": 1
+      },
+      "unique_global_name_match": true,
+      "unique_index_columns": [
+        "scope",
+        "alias"
+      ],
+      "world": "hidden_only"
+    },
+    {
+      "full": {
+        "matches": [
+          [
+            "known",
+            "candidate"
+          ]
+        ],
+        "scoped_rows": 2
+      },
+      "globally_present": true,
+      "partial": {
+        "matches": [
+          [
+            "known",
+            "candidate"
+          ]
+        ],
+        "scoped_rows": 2
+      },
+      "unique_global_name_match": true,
+      "unique_index_columns": [
+        "scope",
+        "alias"
+      ],
+      "world": "unique"
+    },
+    {
+      "full": {
+        "matches": [
+          [
+            "known",
+            "candidate"
+          ],
+          [
+            "other",
+            "candidate"
+          ]
+        ],
+        "scoped_rows": 3
+      },
+      "globally_present": true,
+      "partial": {
+        "matches": [
+          [
+            "known",
+            "candidate"
+          ]
+        ],
+        "scoped_rows": 2
+      },
+      "unique_global_name_match": false,
+      "unique_index_columns": [
+        "scope",
+        "alias"
+      ],
+      "world": "duplicate"
+    }
+  ],
+  "sqlite_revision": {
+    "new_complete_positive": {
+      "present": true,
+      "rev": 4
+    },
+    "old_complete_negative": {
+      "present": false,
+      "rev": 3
+    },
+    "reuse_old_to_claim_absent_at_new_revision": false,
+    "same_revision": false
+  }
+}

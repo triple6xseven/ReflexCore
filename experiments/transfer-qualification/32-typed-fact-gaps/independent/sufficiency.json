@@ -1,0 +1,17 @@
+{
+  "bounded_domain_only": true,
+  "comparisons": 968,
+  "mismatches": [],
+  "safe_conservative_declines": {
+    "absent": 0,
+    "multiple": 10,
+    "present": 0,
+    "unique": 0
+  },
+  "unknown": {
+    "absent": 147,
+    "multiple": 176,
+    "present": 147,
+    "unique": 186
+  }
+}

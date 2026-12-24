@@ -1,0 +1,17 @@
+
+running 13 tests
+test tests::cost_ties_and_order_independent_of_input_order ... ok
+test tests::independent_facts_do_not_manufacture_coherent_dual_source_proof ... ok
+test tests::mandatory_precedence_optional_cannot_mask_blocked_dependency ... ok
+test tests::owner_stop_complete_unknown_and_cancelled_history_dominate ... ok
+test tests::presence_absence_and_count_are_not_inferred_from_partial_coverage ... ok
+test tests::refuses_unbounded_denied_or_foreign_accounting_read ... ok
+test tests::repeated_unavailable_or_consumed_question_does_not_retry_across_cutoff ... ok
+test tests::response_must_be_actual_correlated_owner_reply_and_fresh ... ok
+test tests::response_qualified_reconciliation_requires_complete_owner_witness ... ok
+test tests::scope_mismatch_duplicate_or_invalid_panel_fail ... ok
+test tests::stale_exact_clock_and_unknown_conflict_are_distinct ... ok
+test tests::unrelated_known_fact_is_not_a_completed_goal ... ok
+test tests::unresolved_typed_presence_is_exact_scope_only ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
