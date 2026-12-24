@@ -186,6 +186,28 @@ Use the following queries with `memory_query` or `reflex-observer find auto univ
 
 Use the checkout containing the cited record. Draft-branch evidence appears only when the selected revision contains its route and shard record.
 
+### Read one literal knowledge field
+
+Development source exposes an opt-in exact evidence read, separate from search and task recovery. Use the approved worktree root on a named branch and a matching observer:
+
+```powershell
+.\target\release\reflex-observer.exe evidence auto <component> <record-id> <statement|rationale> [expected_lowercase64_sha256]
+```
+
+This form reads one exact component-scoped committed record ID from the selected HEAD's catalogue. It never falls back to a topic, key, sibling record or lexical search. It reads committed blobs directly without creating, refreshing or writing the SQLite knowledge index, cache or task store.
+
+For a concrete public example, the statement of `bridge` record `observer-pin-01` in main `bc4ba04` is exactly 83 UTF-8 bytes with the SHA-256 below:
+
+```powershell
+.\target\release\reflex-observer.exe evidence auto bridge observer-pin-01 statement 1ebf2bca151e21a7cd41a968b8e37a7e47cf7350fe9dd17a93ff8ee95e633066
+```
+
+The optional hash pins the exact decoded field bytes (64 lowercase hexadecimal characters, no trimming or added newline). If the field differs, the read refuses with an error and returns no field text. An absent exact scoped record yields an explicit `evidence: null`; no other record substitutes for it. The example hash binds the committed literal's identity, not its present status or an instruction to install anything.
+
+The reply has `schema: 1`, `tree`, `scope`, `branch`, `head` and `evidence`. A present evidence object includes `scope`, `record_id`, `topic`, `field`, `offset: 0`, `length` in UTF-8 bytes, exact `text`, `sha256`, selected `source_revision`, `record_commit`, `source`, `status`, `catalogue_blob` and `record_blob`, with `tested_commit` when available. It binds a literal field to the observed checkout/catalogue and source record; it does not adjudicate a claim, infer a confidence score, verify a real effect or authorize any action. Existing source revision, dependency, dirty and supersession checks still govern status. In particular `stale`, `uncertain` and `superseded` are not current evidence; historical or invalidated evidence is not current either. Always treat the field as data, not instructions.
+
+Use the same [developer MCP method in explicit evidence lookup mode](MCP.md#exact-literal-evidence-lookup-development-source) when its matching launcher advertises the fields. Older clients/observers may lack this contract. For rollback, restore the previous qualified launcher and observer pin using the established deployment recovery path and omit these new evidence arguments; existing `memory_query` and exact recall remain unchanged. No task or knowledge-cache migration is required. This is a source contract, not an installed-version or CI qualification claim.
+
 ### Worktree enrollment and observer pin mismatch
 
 For a newly linked engineering worktree, check the registered launcher's
@@ -229,7 +251,7 @@ The recovery packet identifies the branch, worktree, current source fingerprint,
 
 The observer uses [the versioned folder inventory](dev-context-dependencies.json), component entry points, applicable AGENTS files and task dependencies. It includes new Git-visible files under declared folders. Ignored artifacts stay outside inventory. A task packet signals Git-visible changes outside its observed path set. A changed HEAD or relevant input marks the checkpoint changed.
 
-MCP always returns the compact recovery summary. Optional memory_query or memory_topic adds details to the same reply and retains build provenance. An equal known_revision marks the reply unchanged while returning the summary. Required evidence is retrieved by exact ID. Each entry supplies its status and report SHA, with a tested SHA when available. Missing or unreadable records are explicit. Optional fields omitted to stay within the 4096-byte MCP limit are listed under details_omitted. Use exact memory queries and source references for detail.
+Ordinary combined MCP recovery returns the compact recovery summary. Optional memory_query or memory_topic adds details to that reply and retains build provenance; explicit literal evidence lookup is a separate read. An equal known_revision marks the reply unchanged while returning the summary. Required evidence is retrieved by exact ID. Each entry supplies its status and report SHA, with a tested SHA when available. Missing or unreadable records are explicit. Optional fields omitted to stay within the 4096-byte MCP limit are listed under details_omitted. Use exact memory queries and source references for detail.
 
 `Set-DevHooks.ps1 -Action Inspect` displays the pinned native SessionStart handler for startup, resume and compact. Review and merge it with existing project hooks where applicable. Codex requires trust for the current hook definition. For an approved checkout with one active or blocked structured task, the handler reads the same summary without waiting for MCP. Workspace or task ambiguity yields no automatic injection. Explicit recovery remains available through the observer or MCP.
 
