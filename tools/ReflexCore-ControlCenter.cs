@@ -731,7 +731,7 @@ namespace ReflexCore.Control
         static string HandoffEvidence(ReflexCore.Bridge.QueueEntry row,bool detail)
         {
             var receipt=row.Receipt;
-            var summary=receipt?.handoff;
+            var summary=receipt==null?null:receipt.handoff;
             if(summary==null)return null;
             // QueueStore validates the retained receipt before exposing a row.
             bool completed=row.Task=="handoff" && row.State=="completed" && row.Verification=="verified" &&
