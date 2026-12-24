@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Assembly)
+param([string]$Assembly, [switch]$LifecycleOnly)
 # Owned, deterministic offline fixtures. No game, model, input, or profile data.
 # PowerShell 7 compiles the exact source in memory. Windows PowerShell 5.1
 # can use -Assembly pointing to an existing Studio assembly (no build needed).
@@ -25,6 +25,7 @@ function Final($Memory, [int]$Plan, [int]$Stars, [int]$Damage) {
 }
 function Get-MemoryHistory($Memory) { @($recent.GetValue($Memory) | ForEach-Object { $_.ToString() }) -join ';' }
 function Require([bool]$Condition, [string]$Reason) { if (!$Condition) { throw $Reason } }
+if (!$LifecycleOnly) {
 # Same reflection interface and opening sequence as Test-StrategyGames.ps1.
 $m = New-Memory
 foreach ($p in 1,2,1,2) {
@@ -182,3 +183,137 @@ Require ((@($rows | Where-Object { $_.Attempts -ne 64 -or $_.Finals -ne $(if ($_
 $rows | Format-Table -AutoSize
 Write-Output "PASS: $accepted accepted, $rejected rejected; bounded complete history; no-final read purity; confounding witness; 8 held-out comparisons."
 Write-Output 'History scores are descriptive. No live play, model inference, weight update or true tactical advantage is established.'
+
+}
+
+# Exercise actual status decoders separately from the UI's settlement rule.
+# In source mode compile the unchanged decoder declarations only, never the
+# launcher/profile section. In assembly mode reflect the same built types.
+if ($Assembly) {
+    $decoder = $type.Assembly.GetType('ReflexCore.Studio.GameXContract', $true)
+} else {
+    $source = Get-Content -Raw (Join-Path $PSScriptRoot '../ui/GameXProfile.cs')
+    $village = Get-Content -Raw (Join-Path $PSScriptRoot '../ui/VillageContract.cs')
+    $start = $source.IndexOf('internal enum GameXAction')
+    $vstart = $village.IndexOf('internal sealed class VillageContract')
+    Require ($start -ge 0 -and $vstart -ge 0) 'Decoder source boundaries changed'
+    $decoder = Add-Type -TypeDefinition (
+        "#pragma warning disable CS0649`nusing System; using System.IO; using System.Linq; using System.Globalization; namespace ReflexCore.Studio;`n" +
+        $source.Substring($start) + "`n" + $village.Substring($vstart)) -PassThru |
+        Where-Object FullName -eq 'ReflexCore.Studio.GameXContract'
+}
+$actionType = $decoder.Assembly.GetType('ReflexCore.Studio.GameXAction', $true)
+$update = $decoder.Assembly.GetType('ReflexCore.Studio.GameXUpdate', $true)
+$read = $decoder.GetMethod('Read', $flags)
+$numbers = $update.GetField('Numbers', $flags)
+$kind = $update.GetField('Kind', $flags)
+function New-Decoder([string]$Token, [string]$Route, [int]$Plan, [int]$Mode) {
+    $d = $decoder.GetConstructors($flags)[0].Invoke(@([Enum]::Parse($actionType,$Route),$Token,0))
+    $decoder.GetProperty('Assault',$flags).SetValue($d,$Plan)
+    $decoder.GetProperty('Engine',$flags).SetValue($d,$Mode)
+    $decoder.GetProperty('NativeOnly',$flags).SetValue($d,($Mode -lt 2))
+    $d
+}
+function Read-Receipt($Decoder,[string]$Token,[string]$Text) {
+    $read.Invoke($Decoder,@("GX1 $Token $Text"))
+}
+function Reject-Receipt($Decoder,[string]$Token,[string]$Text) {
+    try { Read-Receipt $Decoder $Token $Text | Out-Null }
+    catch { if ($_.Exception.GetBaseException() -is [IO.InvalidDataException]) { return }; throw }
+    throw "Decoder accepted unexpected receipt: $Text"
+}
+# The lookup/settlement below is a synthetic transcription of GameXView
+# (not execution of WPF or PracticeOwner). It deliberately keeps the
+# dispatch denominator separate from the verified-final queue.
+$scopes = @{}; $attempts = 0; $earned = 0
+# PowerShell variable names are case insensitive: use a distinct name for
+# the reflected Profile property so the function parameter cannot shadow it.
+function Scope([string]$Identity,[string]$Route,[int]$Mode) {
+    $key = "$Route/$Mode"
+    if (!$scopes.ContainsKey($key) -or $profile.GetValue($scopes[$key]) -cne $Identity) {
+        $scopes[$key] = New-Memory $Identity
+    }
+    $scopes[$key]
+}
+function Open-Stream([string]$Token,[int]$Plan) {
+    $d = New-Decoder $Token 'Here' $Plan 0
+    foreach ($line in 'phase 1','phase 2','phase 3','phase 4','onField 0',"assault $Plan 3 8 25000 1") {
+        Read-Receipt $d $Token $line | Out-Null
+    }
+    foreach ($row in 0..15) {
+        Read-Receipt $d $Token "line $row 0 0 1 $(if ($row -eq 6) { 1 } else { 0 })" | Out-Null
+    }
+    Read-Receipt $d $Token 'order 1 1 0' | Out-Null
+    Read-Receipt $d $Token 'monitor' | Out-Null
+    Read-Receipt $d $Token 'meter 10' | Out-Null
+    $d
+}
+# Negative protocol probes use throwaway decoders. Real read loops abort on
+# an invalid receipt; never continue one of these as a successful session.
+$wrong = New-Decoder 'token-a' 'Here' 1 0
+Reject-Receipt $wrong 'token-b' 'phase 1'
+$finished = Open-Stream 'terminal-probe' 1
+Read-Receipt $finished 'terminal-probe' 'villageScore 0 20' | Out-Null
+Read-Receipt $finished 'terminal-probe' 'done' | Out-Null
+Reject-Receipt $finished 'terminal-probe' 'done'
+$m = Scope 'p-a' 'Here' 0
+$expected = [Collections.Generic.Queue[string]]::new()
+$choices = [Collections.Generic.List[int]]::new()
+foreach ($i in 1..120) {
+    $p = Pick $m
+    $choices.Add($p)
+    $token = ('{0:x32}' -f $i)
+    $d = Open-Stream $token $p
+    $attempts++
+    $before = Get-MemoryHistory $m
+    $score = $null
+    if ($i % 6 -ne 2) {
+        $damage = 40 + ($i % 10)
+        $u = Read-Receipt $d $token "villageScore 0 $damage"
+        Require ($kind.GetValue($u) -eq 'villageScore') 'Final decoder kind'
+        $score = $numbers.GetValue($u)
+    }
+    # Repeated final aborts the decoder. Cancellation aborts before done.
+    if ($i % 6 -eq 3) {
+        Reject-Receipt $d $token "villageScore 0 $damage"
+        Require ((Get-MemoryHistory $m) -eq $before) 'Duplicate stream changed history'
+        continue
+    }
+    if ($i % 6 -eq 4) {
+        Require ((Get-MemoryHistory $m) -eq $before) 'Cancelled stream changed history'
+        continue
+    }
+    $end = Read-Receipt $d $token 'done'
+    Require ($kind.GetValue($end) -eq 'done' -and $decoder.GetProperty('Complete',$flags).GetValue($d)) 'Terminal receipt not complete'
+    # Failed child exit and lost owner are external gates, modeled here.
+    $failedExit = $i % 6 -eq 5
+    $staleOwner = $i % 6 -eq 0
+    if ($null -ne $score -and !$failedExit -and !$staleOwner) {
+        Final $m $p $score[0] $score[1]
+        if ($expected.Count -eq 16) { $expected.Dequeue() | Out-Null }
+        $expected.Enqueue("($p, $damage)")
+        $earned++
+        Require ((Get-MemoryHistory $m) -eq ($expected.ToArray() -join ';')) 'FIFO ordering changed'
+    } else {
+        Require ((Get-MemoryHistory $m) -eq $before) 'Unsettled stream changed reward history'
+    }
+}
+Require ($attempts -eq 120 -and $earned -eq 20 -and $expected.Count -eq 16) 'Mixed stream denominator/FIFO cap'
+# Record has NO run identity. Two identical legal finals can be two distinct
+# battles; suppressing equal triples would silently erase legitimate rewards.
+$repeat = New-Memory
+Final $repeat 1 0 10; Final $repeat 1 0 10
+Require ((Get-MemoryHistory $repeat) -eq '(1, 10);(1, 10)') 'Identical legal scores must not be deduplicated'
+$frozen = Get-MemoryHistory $m
+$otherRoute = Scope 'p-a' 'Random' 0
+$otherMode = Scope 'p-a' 'Here' 1
+Require (![object]::ReferenceEquals($m,$otherRoute) -and ![object]::ReferenceEquals($m,$otherMode) -and ![object]::ReferenceEquals($otherRoute,$otherMode)) 'Synthetic route/mode shared instance'
+Require (($summary.GetValue($otherRoute) -like '*0 final scores*') -and ($summary.GetValue($otherMode) -like '*0 final scores*')) 'Synthetic route/mode shared history'
+$otherProfile = Scope 'p-b' 'Here' 0
+Require (($profile.GetValue($otherProfile) -ceq 'p-b') -and ($summary.GetValue($otherProfile) -like '*0 final scores*') -and ![object]::ReferenceEquals($m,$otherProfile)) 'Synthetic profile replacement failed'
+Final $otherProfile 1 0 11
+$back = Scope 'p-a' 'Here' 0
+Require (($profile.GetValue($back) -ceq 'p-a') -and ($summary.GetValue($back) -like '*0 final scores*') -and ![object]::ReferenceEquals($m,$back) -and ![object]::ReferenceEquals($otherProfile,$back)) 'Synthetic profile switchback resurrected history'
+Require ((Get-MemoryHistory $m) -eq $frozen -and (Get-MemoryHistory $otherProfile) -eq '(1, 11)') 'Retired instance history was mutated'
+Write-Output ("Selected plans: " + ($choices -join ''))
+Write-Output 'PASS: actual decoder accepted 120 synthetic order notifications, rejected 20 duplicate finals; isolated stale-token and repeated-terminal probes rejected; synthetic settlement earned 20/120 and preserved exact FIFO 16; scope reset verified in caller model.'
