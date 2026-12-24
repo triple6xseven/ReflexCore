@@ -108,47 +108,36 @@ fn repeated_relations(current: &[Anchor], previous: &[Anchor], old_indices: &[Op
         })
 }
 
-fn field_groups(
+struct Candidate {
+    words: [u8; 3],
+    word_count: u8,
+    name: [u8; 40],
+    name_len: u8,
+    value: u8,
+    unit: FieldUnit,
+    eligible: bool,
+    caption_repeated: bool,
+}
+impl Candidate {
+    fn words(&self) -> &[u8] {
+        &self.words[..usize::from(self.word_count)]
+    }
+    fn name(&self) -> &[u8] {
+        &self.name[..usize::from(self.name_len)]
+    }
+}
+fn collect_candidates(
     labels: &[Label],
     current: &[Anchor],
-    previous: &[Anchor],
-    relations: Option<u64>,
-) -> Vec<FieldGroup> {
-    let edge_repeated = |i: usize| {
-        if let Some(mask) = relations {
-            return mask & (1u64 << i) != 0;
-        }
-        let a = current[i];
-        previous
-            .iter()
-            .find(|old| (old.first, old.ordinal) == (a.first, a.ordinal))
-            .is_some_and(|old| same_left_relation(a, *old, current, previous))
-    };
-    // Current OCR is capped at 48 labels. Keep candidate words/names inline;
-    // only materialize the small admitted list after ambiguity checks.
-    struct Candidate {
-        words: [u8; 3],
-        word_count: usize,
-        name: [u8; 40],
-        name_len: usize,
-        value: u8,
-        unit: FieldUnit,
-        eligible: bool,
-    }
-    impl Candidate {
-        fn words(&self) -> &[u8] {
-            &self.words[..self.word_count]
-        }
-        fn name(&self) -> &[u8] {
-            &self.name[..self.name_len]
-        }
-    }
+    qualifies: impl Fn(usize) -> bool,
+) -> Vec<Candidate> {
     let mut candidates = Vec::<Candidate>::new();
     for (i, anchor) in current.iter().enumerate() {
         if !anchor.number_like {
             continue;
         }
-        let mut eligible = anchor.seen >= 2 && edge_repeated(i);
+        let value_repeated = qualifies(i);
+        let mut caption_repeated = true;
         let mut words = [0; 3];
         let mut word_count = 0;
         let mut next = anchor.right_of;
@@ -161,7 +150,7 @@ fn field_groups(
                 word_count = 0;
                 break;
             }
-            eligible &= item.seen >= 2 && edge_repeated(ordinal as usize - 1);
+            caption_repeated &= qualifies(ordinal as usize - 1);
             words[word_count] = ordinal;
             word_count += 1;
             next = item.right_of;
@@ -200,14 +189,52 @@ fn field_groups(
         };
         candidates.push(Candidate {
             words,
-            word_count,
+            word_count: word_count as u8,
             name,
-            name_len,
+            name_len: name_len as u8,
             value: (i + 1) as u8,
             unit,
-            eligible,
+            eligible: value_repeated && caption_repeated,
+            caption_repeated,
         });
     }
+    candidates
+}
+
+fn current_candidates(
+    labels: &[Label],
+    current: &[Anchor],
+    previous: &[Anchor],
+    relations: Option<u64>,
+) -> Vec<Candidate> {
+    let edge_repeated = |i: usize| {
+        if let Some(mask) = relations {
+            return mask & (1u64 << i) != 0;
+        }
+        let a = current[i];
+        previous
+            .iter()
+            .find(|old| (old.first, old.ordinal) == (a.first, a.ordinal))
+            .is_some_and(|old| same_left_relation(a, *old, current, previous))
+    };
+    collect_candidates(labels, current, |i| {
+        current[i].seen >= 2 && edge_repeated(i)
+    })
+}
+
+fn candidate_conflict(candidates: &[Candidate], i: usize) -> bool {
+    let group = &candidates[i];
+    candidates.iter().enumerate().any(|(j, other)| {
+        i != j
+            && (group.name().eq_ignore_ascii_case(other.name())
+                || group
+                    .words()
+                    .iter()
+                    .any(|word| other.words().contains(word)))
+    })
+}
+
+fn confirmed_fields(labels: &[Label], candidates: &[Candidate]) -> Vec<FieldGroup> {
     // A changed numeric value may lose its repeated anchor while the
     // competing label relation remains present. It still vetoes a claim of
     // unique identity, but is never admitted as a confirmed field itself.
@@ -217,21 +244,12 @@ fn field_groups(
             continue;
         }
         count += 1;
-        if count > MAX_FIELDS
-            || candidates.iter().enumerate().any(|(j, other)| {
-                i != j
-                    && (group.name().eq_ignore_ascii_case(other.name())
-                        || group
-                            .words()
-                            .iter()
-                            .any(|word| other.words().contains(word)))
-            })
-        {
+        if count > MAX_FIELDS || candidate_conflict(candidates, i) {
             return Vec::new();
         }
     }
     let mut groups: Vec<_> = candidates
-        .into_iter()
+        .iter()
         .filter(|group| group.eligible)
         .map(|group| FieldGroup {
             words: group.words().to_vec(),
@@ -244,6 +262,194 @@ fn field_groups(
         (value.top, value.left)
     });
     groups
+}
+
+#[cfg(test)]
+fn field_groups(
+    labels: &[Label],
+    current: &[Anchor],
+    previous: &[Anchor],
+    relations: Option<u64>,
+) -> Vec<FieldGroup> {
+    confirmed_fields(
+        labels,
+        &current_candidates(labels, current, previous, relations),
+    )
+}
+
+// A pairwise hint for a future bounded reread: this is not a verified
+// measurement, stable control identity, goal, action, or training label.
+// Current ordinals refer to this reading; previous_value_ordinal refers only to the
+// immediately preceding accepted reading identified by Delta.previous.
+#[derive(Debug, Serialize)]
+struct PendingFieldReobservation {
+    words: Vec<u8>,
+    value: u8,
+    previous_value_ordinal: u8,
+    unit: FieldUnit,
+    reason: &'static str,
+}
+
+fn unique_numeric_overlap(labels: &[Label], anchors: &[Anchor], needle: &Label) -> Option<usize> {
+    let mut matches = labels
+        .iter()
+        .zip(anchors)
+        .enumerate()
+        .filter(|(_, (label, anchor))| anchor.number_like && overlap_matches(label, needle));
+    let (index, _) = matches.next()?;
+    matches.next().is_none().then_some(index)
+}
+
+// A missing numeric OCR token cannot make a second visible caption unique.
+// Compare complete textual chains as well as numeric-backed candidates.
+// This is a conservative veto only; never use these chains to create a hint.
+fn competing_caption(labels: &[Label], anchors: &[Anchor], candidate: &Candidate) -> bool {
+    let own_tail = candidate.words()[usize::from(candidate.word_count - 1)];
+    for (i, anchor) in anchors.iter().enumerate() {
+        if anchor.number_like || (i + 1) as u8 == own_tail {
+            continue;
+        }
+        let mut words = [0u8; 3];
+        let mut len = 0;
+        let mut next = Some((i + 1) as u8);
+        while let Some(ordinal) = next {
+            let item = &anchors[usize::from(ordinal - 1)];
+            if item.number_like {
+                break;
+            }
+            if len == words.len() {
+                len = 0;
+                break;
+            }
+            words[len] = ordinal;
+            len += 1;
+            next = item.right_of;
+        }
+        if len == 0 {
+            continue;
+        }
+        // Compare the exact joined bytes, with ASCII case as a veto only.
+        // Match the existing structural grammar, including a multiword OCR
+        // token. No extra string or candidate allocation is needed.
+        let mut offset = 0;
+        let mut matched = true;
+        for (j, ordinal) in words[..len].iter().rev().enumerate() {
+            if j != 0 {
+                if candidate.name().get(offset) != Some(&b' ') {
+                    matched = false;
+                    break;
+                }
+                offset += 1;
+            }
+            let text = labels[usize::from(*ordinal - 1)].text.as_bytes();
+            let end = offset + text.len();
+            if !candidate
+                .name()
+                .get(offset..end)
+                .is_some_and(|part| part.eq_ignore_ascii_case(text))
+            {
+                matched = false;
+                break;
+            }
+            offset = end;
+        }
+        if matched && offset == candidate.name().len() {
+            return true;
+        }
+    }
+    false
+}
+
+fn pending_fields(
+    candidates: &[Candidate],
+    labels: &[Label],
+    anchors: &[Anchor],
+    old: &Layout,
+    old_indices: &[Option<u8>],
+    confirmed_count: usize,
+) -> Vec<PendingFieldReobservation> {
+    let plausible = |candidate: &Candidate| {
+        let i = usize::from(candidate.value - 1);
+        candidate.caption_repeated
+            && anchors[i].seen == 1
+            && !anchors[i].ambiguous_left
+            && old_indices[i].is_none()
+    };
+    // Do no historical candidate extraction on stable, missing or
+    // uncorroborated captions. This list is local to this pair only.
+    if !candidates.iter().any(plausible) || confirmed_count >= MAX_FIELDS {
+        return Vec::new();
+    }
+    // A globally refused confirmed list is not evidence that the scene
+    // has spare unique fields. Preserve that fail-closed boundary.
+    if candidates.iter().filter(|c| c.eligible).count() != confirmed_count {
+        return Vec::new();
+    }
+    let previous = collect_candidates(&old.labels, &old.anchors, |_| false);
+    let used_old = old_indices
+        .iter()
+        .flatten()
+        .fold(0u64, |mask, index| mask | (1u64 << index));
+    let mut used_pending = 0u64;
+    let mut pending = Vec::new();
+    for (index, candidate) in candidates.iter().enumerate() {
+        if !plausible(candidate)
+            || candidate_conflict(candidates, index)
+            || competing_caption(labels, anchors, candidate)
+        {
+            continue;
+        }
+        let i = usize::from(candidate.value - 1);
+        // All numeric regions, including a duplicate without a valid
+        // caption or with a different unit, participate in uniqueness.
+        let Some(j) = unique_numeric_overlap(&old.labels, &old.anchors, &labels[i]) else {
+            continue;
+        };
+        if unique_numeric_overlap(labels, anchors, &old.labels[j]) != Some(i)
+            || used_old & (1u64 << j) != 0
+            || labels[i].text == old.labels[j].text
+        {
+            continue;
+        }
+        let Some((old_index, prior)) = previous
+            .iter()
+            .enumerate()
+            .find(|(_, p)| usize::from(p.value - 1) == j)
+        else {
+            continue;
+        };
+        if prior.unit != candidate.unit
+            || candidate_conflict(&previous, old_index)
+            || competing_caption(&old.labels, &old.anchors, prior)
+            || prior.word_count != candidate.word_count
+            || !candidate
+                .words()
+                .iter()
+                .zip(prior.words())
+                .all(|(word, previous_word)| {
+                    old_indices[usize::from(*word - 1)] == Some(*previous_word - 1)
+                })
+            || !same_left_relation(anchors[i], old.anchors[j], anchors, &old.anchors)
+        {
+            continue;
+        }
+        if used_pending & (1u64 << j) != 0 || pending.len() + confirmed_count >= MAX_FIELDS {
+            return Vec::new();
+        }
+        used_pending |= 1u64 << j;
+        pending.push(PendingFieldReobservation {
+            words: candidate.words().to_vec(),
+            value: candidate.value,
+            previous_value_ordinal: prior.value,
+            unit: candidate.unit,
+            reason: "numeric_reading_changed",
+        });
+    }
+    pending.sort_by_key(|item| {
+        let value = &labels[usize::from(item.value - 1)];
+        (value.top, value.left)
+    });
+    pending
 }
 
 // Local mix-up protection while the reader still owns its label Vec.
@@ -366,6 +572,8 @@ pub(super) struct Delta {
     retention: Option<RetentionSeal>,
     anchors: Vec<Anchor>,
     fields: Vec<FieldGroup>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pending_field_reobservations: Vec<PendingFieldReobservation>,
 }
 
 impl Delta {
@@ -382,6 +590,7 @@ impl Delta {
             retention: None,
             anchors: Vec::new(),
             fields: Vec::new(),
+            pending_field_reobservations: Vec::new(),
         }
     }
 
@@ -562,6 +771,7 @@ impl Layout {
             unmatched: None,
             anchors,
             fields: Vec::new(),
+            pending_field_reobservations: Vec::new(),
         };
         let Some(old) = old else {
             if cue.is_some() {
@@ -619,7 +829,18 @@ impl Layout {
             let relations = (labels.len().max(old.labels.len()) <= old_indices.len()).then(|| {
                 repeated_relations(&result.anchors, &old.anchors, &old_indices[..labels.len()])
             });
-            result.fields = field_groups(labels, &result.anchors, &old.anchors, relations);
+            let candidates = current_candidates(labels, &result.anchors, &old.anchors, relations);
+            result.fields = confirmed_fields(labels, &candidates);
+            if relations.is_some() {
+                result.pending_field_reobservations = pending_fields(
+                    &candidates,
+                    labels,
+                    &result.anchors,
+                    old,
+                    &old_indices[..labels.len()],
+                    result.fields.len(),
+                );
+            }
         }
         (result, tiles)
     }
@@ -834,6 +1055,10 @@ fn reciprocal_matches(old: &[Label], current: &[Label], mut inherit: impl FnMut(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "semantic_reobservation_study.rs"]
+mod semantic_reobservation_study;
 
 #[cfg(test)]
 mod tests {
@@ -1193,6 +1418,203 @@ mod tests {
             };
             assert_eq!(items(plain), items(cached));
         }
+    }
+
+    #[test]
+    fn changing_ocr_numbers_create_only_pairwise_reobservation_hints() {
+        let make = |n: &str| vec![word(4, 3, "Progress"), word(34, 3, n)];
+        let mut previous = start(make("69%"), false);
+        for (seq, text, reverse) in [(2, "70%", true), (3, "71%", false)] {
+            let frame = observed(seq);
+            let mut labels = make(text);
+            if reverse {
+                labels.reverse();
+            }
+            let (delta, tiles) =
+                Layout::compare(Some(&previous), frame, DARK, &labels, false, false);
+            assert_eq!(delta.previous, Some(seq - 1));
+            assert!(delta.fields.is_empty());
+            assert_eq!(delta.pending_field_reobservations.len(), 1);
+            let hint = &delta.pending_field_reobservations[0];
+            assert_eq!(hint.words, [if reverse { 2 } else { 1 }]);
+            assert_eq!(hint.value, if reverse { 1 } else { 2 });
+            assert_eq!(hint.previous_value_ordinal, if reverse { 2 } else { 1 });
+            assert_eq!(hint.reason, "numeric_reading_changed");
+            assert_eq!(hint.unit, FieldUnit::Percent);
+            assert!(!delta.repeated(usize::from(hint.value - 1)));
+            previous = Layout::retain(frame, delta, labels, false, tiles);
+        }
+        let labels = make("71%");
+        let delta = Layout::compare(Some(&previous), observed(4), DARK, &labels, false, false).0;
+        assert_eq!(delta.fields.len(), 1);
+        assert!(delta.pending_field_reobservations.is_empty());
+    }
+
+    #[test]
+    fn pending_field_does_not_survive_missing_value_or_capture_boundary() {
+        let make = |n: &str| vec![word(4, 3, "Progress"), word(34, 3, n)];
+        let before = start(make("69%"), false);
+        let frame = observed(2);
+        let labels = make("70%");
+        let (delta, tiles) = Layout::compare(Some(&before), frame, DARK, &labels, false, false);
+        assert_eq!(delta.pending_field_reobservations.len(), 1);
+        let prior = Layout::retain(frame, delta, labels, false, tiles);
+        let frame = observed(3);
+        let labels = vec![word(4, 3, "Progress")];
+        let (delta, tiles) = Layout::compare(Some(&prior), frame, DARK, &labels, false, false);
+        assert!(delta.pending_field_reobservations.is_empty());
+        let missing = Layout::retain(frame, delta, labels, false, tiles);
+        let frame = observed(4);
+        let labels = make("70%");
+        let (delta, tiles) = Layout::compare(Some(&missing), frame, DARK, &labels, false, false);
+        assert!(delta.pending_field_reobservations.is_empty() && delta.fields.is_empty());
+        let returned = Layout::retain(frame, delta, labels, false, tiles);
+        let repeated = Layout::compare(
+            Some(&returned),
+            observed(5),
+            DARK,
+            &make("70%"),
+            false,
+            false,
+        )
+        .0;
+        assert_eq!(repeated.fields.len(), 1);
+        assert!(repeated.pending_field_reobservations.is_empty());
+        for (frame, pixels, light, partial) in [
+            (observed(3), DARK, false, false), // time gap
+            (observed(2), WHITE, false, false),
+            (observed(2), DARK, true, false),
+            (observed(2), DARK, false, true),
+            (observed(1), DARK, false, false),
+        ] {
+            let delta =
+                Layout::compare(Some(&before), frame, pixels, &make("70%"), light, partial).0;
+            assert!(delta.pending_field_reobservations.is_empty());
+        }
+    }
+
+    #[test]
+    fn pending_field_rejects_competing_labels_numbers_units_and_moved_values() {
+        let simple = |n: &str| vec![word(4, 3, "Done"), word(34, 3, n)];
+        let check = |old: Vec<Label>, current: Vec<Label>| {
+            let before = start(old, false);
+            let delta = Layout::compare(Some(&before), observed(2), DARK, &current, false, false).0;
+            assert!(delta.pending_field_reobservations.is_empty());
+        };
+        check(simple("69%"), simple("70"));
+        check(simple("69%"), vec![word(4, 3, "Lives"), word(34, 3, "70%")]);
+        check(simple("69%"), vec![word(4, 3, "Done"), word(48, 3, "70%")]);
+        // Duplicate names on either side, even if the competitor's number
+        // changes or disappears.
+        let mut duplicate = simple("69%");
+        duplicate.extend([word(4, 35, "DONE"), word(34, 35, "23%")]);
+        check(duplicate, simple("70%"));
+        let mut duplicate = simple("70%");
+        duplicate.extend([word(4, 35, "DONE"), word(34, 35, "23%")]);
+        check(simple("69%"), duplicate);
+        let mut missing_number = simple("70%");
+        missing_number.push(word(4, 35, "DONE"));
+        check(simple("69%"), missing_number);
+        let mut prior_missing = simple("69%");
+        prior_missing.push(word(4, 35, "DONE"));
+        check(prior_missing, simple("70%"));
+        let old = vec![word(4, 3, "Time"), word(34, 3, "left"), word(64, 3, "7")];
+        let new = vec![
+            word(4, 3, "Time"),
+            word(34, 3, "left"),
+            word(64, 3, "8"),
+            word(4, 35, "Time left"),
+        ];
+        check(old, new);
+        // If a former value is itself still tracked elsewhere, the donor
+        // is not available as a changed-value witness for this caption.
+        let old = vec![word(4, 3, "Done"), word(34, 3, "69%")];
+        let current = vec![word(4, 3, "Done"), word(34, 3, "70%"), word(35, 3, "69%")];
+        check(old, current);
+        // Competing numeric box without a valid caption, and different unit.
+        // Overlap is high; it must still veto both directions.
+        let make = |n: &str| vec![word(5, 3, "Progress"), word(30, 3, n)];
+        let mut competing = make("69%");
+        competing.push(word(29, 3, "69"));
+        check(competing, make("70%"));
+        let mut competing = make("70%");
+        competing.push(word(29, 3, "70"));
+        check(make("69%"), competing);
+        // A tied predecessor cannot become a stable leaf caption.
+        let old = vec![
+            word(4, 4, "Time"),
+            word(4, 16, "Tries"),
+            word(34, 10, "left"),
+            word(64, 10, "7"),
+        ];
+        let current = vec![
+            word(4, 4, "Time"),
+            word(4, 16, "Tries"),
+            word(34, 10, "left"),
+            word(64, 10, "8"),
+        ];
+        check(old, current);
+        // Exact OCR spelling is diagnostic, not arithmetic: x8/X8 may
+        // merit rereading even when both parse to the same quantity.
+        let prior = start(simple("x8"), false);
+        let delta = Layout::compare(Some(&prior), observed(2), DARK, &simple("X8"), false, false).0;
+        assert_eq!(delta.pending_field_reobservations.len(), 1);
+        assert!(delta.fields.is_empty());
+    }
+
+    #[test]
+    fn pending_fields_do_not_replace_confirmed_fields_or_truncate_over_limit() {
+        let make = |count, changed| {
+            (0..count)
+                .flat_map(|i| {
+                    let y = 12 * i as u32;
+                    [
+                        word(
+                            4,
+                            y,
+                            ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta"][i],
+                        ),
+                        word(34, y, if changed { "72%" } else { "71%" }),
+                    ]
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = start(make(7, false), false);
+        let delta = Layout::compare(
+            Some(&before),
+            observed(2),
+            DARK,
+            &make(7, true),
+            false,
+            false,
+        )
+        .0;
+        assert!(delta.pending_field_reobservations.is_empty());
+        let before = start(make(6, false), false);
+        let mut labels = make(6, true);
+        labels[1].text = "71%".into();
+        let delta = Layout::compare(Some(&before), observed(2), DARK, &labels, false, false).0;
+        assert_eq!(delta.fields.len(), 1);
+        assert_eq!(delta.pending_field_reobservations.len(), 5);
+        assert!(delta
+            .pending_field_reobservations
+            .iter()
+            .all(|p| p.value != delta.fields[0].value));
+        // An unrelated changed field cannot escape a globally refused
+        // confirmed list through the diagnostic channel.
+        let make = |score| {
+            vec![
+                word(4, 3, "Done"),
+                word(34, 3, "71%"),
+                word(4, 29, "DONE"),
+                word(34, 29, "23%"),
+                word(4, 55, "Score"),
+                word(34, 55, score),
+            ]
+        };
+        let before = start(make("7"), false);
+        let delta = Layout::compare(Some(&before), observed(2), DARK, &make("8"), false, false).0;
+        assert!(delta.fields.is_empty() && delta.pending_field_reobservations.is_empty());
     }
 
     #[test]

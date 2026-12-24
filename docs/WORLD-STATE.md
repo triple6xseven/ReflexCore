@@ -473,3 +473,77 @@ existing gap path). The existing trusted reader validates acquisition and OCR
 first; this additional integration remains for its owner, not a new wire
 status. Layout's own invalid-input and retention isolation is independent
 of that integration.
+
+### Selective reobservation of semantic fields (diagnostic)
+
+A field caption can remain structurally stable while its numeric OCR token
+changes. Confirmed fields still require exactly the previous repeated-word
+and repeated-edge checks; a changed numeric token does not inherit a numeric
+track or its confirmation. In a valid Compared pair the optional
+`pending_field_reobservations` list can now suggest which current numeric
+region needs a bounded independent reread.
+
+Each entry has current one-based `words` and `value` ordinals, a unit, the
+`previous_value_ordinal` of the exact prior accepted reading identified by
+`spatial.previous`, and reason `numeric_reading_changed`. The latter means
+different exact OCR spelling, not necessarily different arithmetic magnitude
+or actual UI state. The previous region and caption need not have been a
+confirmed field. No old value text, absolute old number, persistent field ID,
+new confidence score or authority is carried. Consumers must not use a prior
+ordinal without the corresponding trusted previous receipt.
+
+The candidate requires a repeated, unambiguous exact caption chain, the same
+unit, reciprocal unique numeric box overlap at 75% IoU among **all** numeric
+regions in both readings, and no competing caption (including a duplicate visible caption with a
+missing numeric token) or shared word in either.
+A numeric track reused elsewhere is not available as a donor. A globally
+refused confirmed list or combined list over six fields withholds pending
+hints rather than truncating. Missing values, partial/prompt/geometry/gap
+boundaries, invalid retention, changed unit and ambiguous matches create
+no continuity. The list is never saved in Layout; it cannot reappear across
+an observation gap. On stable readings the old candidate list is never built.
+
+This is a diagnostic first step toward selective observation. It does not
+perform a reread, confirm a field or effect, train a policy, alter the Studio
+review/plan path, or authorize an action. Existing consumers of
+`spatial.fields` remain unchanged; empty hints are omitted from the wire.
+Observationally identical screens can still conceal different underlying
+controls. A later authorized consumer must bind actual readback to a fresh
+receipt, cap retry costs, and demonstrate paired verification gains before
+automatic use.
+
+#### Owned synthetic verification study (test-only)
+
+`visual::spatial::semantic_reobservation_study` pairs the same ten
+predeclared synthetic display cases with two independent readback methods:
+owned memory values and separately reopened small owned files with exact
+field/generation/sequence records. Neither readback reads the OCR strings.
+The old comparator checks all six registered fields. The selective study
+checks only pending candidates when the complete known caption set is
+accounted for; otherwise it falls back to all six. This adapter mapping is
+test-owned, not permission to read arbitrary application fields.
+
+Each environment executes 60 full reads versus 28 selective reads (53% fewer).
+Both find 11 of the 13 independently witnessed changes; the two losses are
+deliberate hidden-state aliases absent from OCR. No selective change exceeds
+the full comparator on its checked fields. Missing readback remains unknown.
+This **fails full-world coverage**; the selector must never label the
+unprobed remainder unchanged.
+
+A second fixed study uses the same unchanged visible layout and all six
+hidden field positions crossed with six onset phases. One extra oldest
+attempted field per cycle preserves bounded coverage of persistent hidden
+changes without importing the hidden target. Per environment: 36 cases ×
+12 cycles, 432 independent reads versus 2592 executed full-polling reads (83% fewer),
+all persistent hidden changes found within five additional simulated cycles,
+no false changes on these fixtures. Unsuccessful reads update attempt
+fairness but never confirmation time; a failed-read control preserves
+unknown/stale status and the other fields' turns.
+
+These are controlled owned fixtures and a test-only scheduler, not native
+OCR timing, global semantic identity, a proof for changes that vanish between
+probes, or a policy activated in the product. A real integration needs
+source-bound independent readback, freshness windows and a time/attempt
+budget; the profile that owns the reader must connect it and verify native
+controls. Use the paired evidence to choose a budget, not to assume a
+universal polling interval.
