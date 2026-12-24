@@ -37,10 +37,13 @@ try {
     $shared=@('README.md','CHANGELOG.md','LICENSE','SECURITY.md','Cargo.toml','Cargo.lock',
         'docs/Help.md',("docs/Caf$([char]0xE9) note.md"),'ui/Fonts/catalog.json','ui/Fonts/Licenses/example.txt',
         'browser/chrome/popup.js','browser/chrome/next-module.js','plugins/reflexcore/plugin.json',
+        'plugins/reflexcore/.codex-plugin/plugin.json','plugins/reflexcore/skills/studio-control/SKILL.md',
+        'plugins/reflexcore/skills/studio-activity/SKILL.md',
         '.agents/plugins/marketplace.json','companion3d/.gitignore','tools/helper.ps1','tasks/verify.ps1',
         'src/main.rs','examples/example.ps1','games/lab/fixture.json','assets/icon.ico','sandbox/probe.ps1','packaging/setup.cs')
     $font='ui/Fonts/example.ttf'
-    $excluded=@('tests/test.py','private/secret.txt','data/settings.json','.github/workflows/build.yml',
+    $reservation='data/private/mcp-submissions/0123456789abcdef0123456789abcdef.claim'
+    $excluded=@('tests/test.py','private/secret.txt','data/settings.json',$reservation,'.github/workflows/build.yml',
         '.agents/skills/private/README.md','experiments/engine/src/main.rs','.agents/plugins/unrelated.json')
     foreach($name in $shared+@($font)+$excluded){New-File (Join-Path $source $name) $name}
     & git -C $source add -f -- .
@@ -66,11 +69,13 @@ try {
     $evidence=@(Get-ReflexWindowsPayloadEvidence $copies)
     Copy-ReflexWindowsPayloadFiles $staged $copies
     Assert-ReflexWindowsPayloadEvidence $staged $evidence
+    if(Test-Path -LiteralPath (Join-Path $staged $reservation)){throw 'Private submission reservation shipped in payload.'}
     # Qualify the same mapping after an independent move to a directory with
     # a different root name and Windows-style managed inventory separators.
     [IO.Directory]::Move($staged,$installed)
     $record=@($expected.Keys | ForEach-Object {$_.Replace('/','\')})
     New-File (Join-Path $installed 'data/settings.json') 'existing user data'
+    New-File (Join-Path $installed $reservation) 'existing private reservation'
     Assert-ReflexWindowsPayloadEvidence $installed $evidence -ManagedFiles $record
     foreach($file in @('ui/bin/Release/net48/Fonts/example.ttf','ui/bin/Release/net48/ReflexCore.StudioHost.exe.config',
         'runtime/licenses/example-1.2.3/NOTICE-MIT','docs/Help.md','browser/chrome/next-module.js')){
@@ -86,6 +91,7 @@ try {
     }
     Assert-ReflexWindowsPayloadEvidence $installed $evidence -ManagedFiles $record
     if([IO.File]::ReadAllText((Join-Path $installed 'data/settings.json')) -cne 'existing user data'){throw 'User data changed.'}
+    if([IO.File]::ReadAllText((Join-Path $installed $reservation)) -cne 'existing private reservation'){throw 'Private submission reservation changed.'}
     $duplicate=Join-Path $owned 'registry/duplicate-1.0.0'
     New-File (Join-Path $duplicate 'LICENSE') 'license'
     $dependency=[pscustomobject]@{source='registry+fixture';name='duplicate';version='1.0.0';manifest_path=(Join-Path $duplicate 'Cargo.toml')}
