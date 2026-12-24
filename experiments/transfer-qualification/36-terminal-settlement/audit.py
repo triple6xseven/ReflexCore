@@ -181,7 +181,18 @@ def reconstruct(rows,epochs,blind=False,initial=None):
         w=[[old-.4*(grad[k][j]/len(rows)+(.005*old if j else 0.)) for j,old in enumerate(row)] for k,row in enumerate(w)]
     return w
 
-def check_models(reg,labels,models,pre=40,adapt=20):
+def replay_row(recorded, calculated, message, portable=False):
+    """Only independent floating-point replay may differ across math libraries."""
+    import math
+    require(len(recorded)==len(calculated),message)
+    error = 0.0
+    for stored, result in zip(recorded, calculated):
+        require(math.isfinite(stored) and math.isfinite(result),message)
+        error=max(error,abs(stored-result))
+    require(error <= (4*sys.float_info.epsilon if portable else 0.0),message)
+    return error
+
+def check_models(reg,labels,models,pre=40,adapt=20,*,portable=False):
     report={}; constructed={}
     for d in DOMAINS:
         get=lambda dom,sp: [(reg[cid],r,y) for (cid,r),y in labels.items() if reg[cid]["domain"]==dom and reg[cid]["split"]==sp]
@@ -192,17 +203,23 @@ def check_models(reg,labels,models,pre=40,adapt=20):
             ini=reconstruct(pre_rows,pre,blind) if pre_rows else None
             w=reconstruct(target,adapt,blind,ini)
             item=models[d][name]
-            require(item["weights"]==w and item["blind"]==blind,"weight reconstruction: "+d+"/"+name)
+            message="weight reconstruction: "+d+"/"+name
+            recorded=item["weights"]
+            require(len(recorded)==len(w) and item["blind"] is blind,message)
+            error=max(replay_row(row,calc,message,portable) for row,calc in zip(recorded,w))
             require(item["training"]=={"samples":len(target),"sample_presentations":adapt*len(target),"gradient_updates":adapt},"actual fit denominator")
             constructed[d][name]=w
-            report[d+"/"+name]={"source_rows":len(pre_rows),"target_rows":len(target),"matching_coefficients":36}
+            report[d+"/"+name]={"source_rows":len(pre_rows),"target_rows":len(target),
+                "matching_coefficients":sum(x==y for row,calc in zip(recorded,w) for x,y in zip(row,calc))}
+            if portable:
+                report[d+"/"+name]["max_abs_error"]=error
         counts=[[[0]*3 for _ in range(3)] for _ in range(3)]
         for c,r,y in native+target:
             rt=c["routes"][r]; counts[rt["coherence"]][rt["hint"]][Y.index(y)]+=1
         require(models[d]["empirical"]["counts"]==counts,"empirical cells do not match independently settled labels")
     return report,constructed
 
-def census_metrics(reg,pred,rows,weights,physical_cache):
+def census_metrics(reg,pred,rows,weights,physical_cache,*,portable=False):
     import math, random
     expected={(c["id"],r) for c in reg.values() if c["split"]=="test" for r in range(2)}
     predictions={}
@@ -215,7 +232,7 @@ def census_metrics(reg,pred,rows,weights,physical_cache):
             require(len(p)==3 and all(math.isfinite(v) and 0<=v<=1 for v in p) and abs(sum(p)-1)<1e-12,"probability vector")
             if a in ("warm","native","scratch","blind"):
                 c=reg[k[0]]; ours=softmax(weights[c["domain"]][a],phi(c,k[1],a=="blind"))
-                require(p==ours,"prediction from wrong coefficients")
+                replay_row(p,ours,"prediction from wrong coefficients",portable)
     require(set(predictions)==expected,"missing frozen census plans")
     seen=set();score_rows=defaultdict(list); terminal_counts=Counter()
     for tr in rows:
@@ -372,12 +389,12 @@ def rescore_frozen_policies(reg,models,pred,choices,guards):
                 require(chosen[cid,b,a]==best,'non-optimal/replaced frozen proposal: %s %s %s'%(cid,b,a));checked+=1
     return checked
 
-def run(folder):
+def run(folder,*,portable=False):
     import math
     reg,counts=check_cases(read(folder/'cases.json'));check_partition(reg,counts)
     require(check_frozen(folder,('choices.json','census_predictions.json','models.json','guards.json','calibration.json','acquisition.json','fit-exposure.json','cases.json','study.py','file_adapter.py','sql_adapter.py','PROTOCOL.md','pre-acquisition.json','settlement_planner.rs','settlement_planner.py','settlement_model.py','local_model.py'))=='fc4a71d5197cadc7303e9ee6a69c99a721f71d3f6989d44e12b03e86f0689181','freeze differs from witnessed pre-outcome hash')
     traces=read(folder/'acquisition.json');labs,meta=check_acquisition(reg,traces)
-    models=read(folder/'models.json');report,weights=check_models(reg,labs,models)
+    models=read(folder/'models.json');report,weights=check_models(reg,labs,models,portable=portable)
     model_exposure(reg,traces,labs,models,read(folder/'fit-exposure.json'))
     cal=read(folder/'calibration.json');cal,_=panel_check(reg,cal,cal,BUDGETS,tuple(a for a in ARMS if a!='guard'),'cal')
     selected,cache=panel_check(reg,read(folder/'choices.json'),read(folder/'evaluation.json'),BUDGETS,ARMS,'test')
@@ -385,7 +402,7 @@ def run(folder):
     check_guard_and_controls(reg,cal,selected,guards)
     p=read(folder/'census_predictions.json');validate_baseline_forecasts(reg,p,models)
     rescored=rescore_frozen_policies(reg,models,p,read(folder/'choices.json'),guards)
-    cm=census_metrics(reg,p,read(folder/'census.json'),weights,cache)
+    cm=census_metrics(reg,p,read(folder/'census.json'),weights,cache,portable=portable)
     pans=independent_panels(selected,reg,'test',ARMS);summ=read(folder/'summary.json')
     for d in DOMAINS:
         require(pans[d]==summ[d]['panels'],'summary denominators/outcomes/spent mismatch')
@@ -396,4 +413,9 @@ def run(folder):
             'reconstruction':report,'census':cm,'freeze':digest(folder/'freeze.json')}
 
 if __name__=='__main__':
-    print(json.dumps(run(Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).parent),sort_keys=True))
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder",nargs="?",type=Path,default=Path(__file__).parent)
+    parser.add_argument("--portable",action="store_true",help="Report bounded numerical differences on replay. Frozen bytes and choices must still match exactly.")
+    args=parser.parse_args()
+    print(json.dumps(run(args.folder,portable=args.portable),sort_keys=True))

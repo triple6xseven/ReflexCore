@@ -2,7 +2,7 @@
 import copy
 from pathlib import Path
 import unittest
-from audit import check_cases, check_plan, check_receipt, check_acquisition, check_partition, check_frozen, panel_check, run
+from audit import check_cases, check_plan, check_receipt, check_acquisition, check_partition, check_frozen, panel_check, replay_row, run
 
 D=Path(__file__).parent
 def case(split='train'):
@@ -75,8 +75,19 @@ class AuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):check_plan(self.c,p)
     def test_frozen_hash_map_rejects_missing_input(self):
         with self.assertRaises(ValueError):check_frozen(D,['nonexistent'])
+    def test_roundoff_requires_explicit_portable_replay(self):
+        import math
+        nearby=[math.nextafter(0.5,1.0)]
+        with self.assertRaises(ValueError):replay_row([0.5],nearby,"strict")
+        self.assertGreater(replay_row([0.5],nearby,"portable",True),0)
+
+    def test_portable_rejects_mismatch_or_missing_values(self):
+        for changed in ([0.50000000000001],[],[0.5,0.5],[float('nan')],[float('inf')]):
+            with self.assertRaises(ValueError):replay_row([0.5],changed,"portable",True)
+
     def test_real_result_mutation_controls(self):
-        r=run(D)
+        r=run(D,portable=True)
+        self.assertEqual(r['plans_rescored'],3456)
         self.assertEqual(r['test_replays'],3456)
         self.assertEqual(r['census']['routes'],384)
         self.assertEqual(r['registration'],672)
