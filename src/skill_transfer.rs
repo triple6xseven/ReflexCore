@@ -31,7 +31,7 @@ struct FitRequest {
     corpus: CorpusV1,
 }
 
-fn bounded_fit(input: impl Read) -> TransferResult<FitRequest> {
+fn fit_json(input: impl Read) -> TransferResult<CapsuleV1> {
     let mut bytes = Vec::new();
     input
         .take(FIT_BYTES as u64 + 1)
@@ -41,14 +41,14 @@ fn bounded_fit(input: impl Read) -> TransferResult<FitRequest> {
         return Err("oversized transfer fit request".into());
     }
     let request: FitRequest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    drop(bytes); // Release wire storage before canonical encoding.
     if request.schema != "reflexcore.transfer.fit.v1" {
         return Err("unsupported fit request schema".into());
     }
-    request.corpus.validate()?;
-    if let Some(parent) = &request.parent {
-        parent.validate()?;
-    }
-    Ok(request)
+    // FitInput binds validation to the immutable corpus digest; the parent
+    // is independently loaded and validated by fit_checked. Do not validate
+    // either envelope twice or expose the unvalidated decoded request.
+    policy::fit(request.parent.as_ref(), &request.corpus)
 }
 
 fn domain(value: &str) -> TransferResult<Domain> {
@@ -104,7 +104,7 @@ pub(crate) fn run(args: &[String]) -> crate::Result<()> {
             print(&CorpusV1::new(episodes)?)
         }
         ["validate-corpus"] => {
-            let corpus = CorpusV1::read_json(io::stdin().lock())?;
+            let (corpus, digest) = CorpusV1::read_json_and_digest(io::stdin().lock())?;
             let confirmed = corpus
                 .episodes
                 .iter()
@@ -121,13 +121,10 @@ pub(crate) fn run(args: &[String]) -> crate::Result<()> {
                 .filter(|e| e.interventions > 0)
                 .count();
             print(
-                &serde_json::json!({"schema":"reflexcore.transfer.corpus-report.v1","state":"validated_structure","corpus_sha256":corpus.digest()?,"episodes":corpus.episodes.len(),"confirmed":confirmed,"mismatch":mismatch,"other":corpus.episodes.len()-confirmed-mismatch,"with_interventions":interrupted,"live_evidence":false}),
+                &serde_json::json!({"schema":"reflexcore.transfer.corpus-report.v1","state":"validated_structure","corpus_sha256":digest,"episodes":corpus.episodes.len(),"confirmed":confirmed,"mismatch":mismatch,"other":corpus.episodes.len()-confirmed-mismatch,"with_interventions":interrupted,"live_evidence":false}),
             )
         }
-        ["fit"] => {
-            let request = bounded_fit(io::stdin().lock())?;
-            print(&policy::fit(request.parent.as_ref(), &request.corpus)?)
-        }
+        ["fit"] => print(&fit_json(io::stdin().lock())?),
         ["inspect-capsule"] => {
             let capsule = CapsuleV1::read_json(io::stdin().lock())?;
             let _validated_backend = policy::load(&capsule)?;

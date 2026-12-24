@@ -145,6 +145,24 @@ fn fits_then_reloads_the_same_parent_and_target_capsule() {
     assert!(!invoke(&["validate-corpus"], Some(&duplicate_corpus))
         .status
         .success());
+    // The optimized wire path must still reject all malformed input before
+    // returning an artifact. Duplicate corpus, corrupted parent and a forged
+    // episode identity that fails the structural check.
+    let mut invalid = request.clone();
+    invalid["corpus"] = duplicate_corpus;
+    for input in [invalid, {
+        let mut bad_parent = request.clone();
+        bad_parent["parent"]["artifact_sha256"] = json!("0".repeat(64));
+        bad_parent
+    }, {
+        let mut bad_identity = request.clone();
+        bad_identity["corpus"]["episodes"][0]["policy_sha256"] = json!("invalid");
+        bad_identity
+    }] {
+        let rejected = invoke(&["fit"], Some(&input));
+        assert!(!rejected.status.success());
+        assert!(rejected.stdout.is_empty());
+    }
 }
 
 #[test]

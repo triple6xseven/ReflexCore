@@ -775,3 +775,45 @@ observable signal or a genuinely legal information-gathering probe is
 needed. This is post-evaluation diagnostic evidence, not new training or
 a license to retune the guard on the evaluated cohort. No population
 generalization or activation claim.
+
+### Wire ingestion: one canonical pass (2026-12-24)
+
+The legacy inactive `validate-corpus` and `fit` wire paths did one complete
+validation/serialization pass before independently computing the exact
+validated corpus digest. `fit` also checked the supplied parent envelope
+before the backend loader checked it again. The new path returns only a
+freshly decoded validated corpus with its digest, or the result of the
+existing fitter; the decoded raw request does not escape. The 8 MiB corpus
+and 9 MiB fit-envelope limits, per-episode validation, duplicate detection,
+ordered canonical framing, backend/lineage checks and independent owned
+admission are unchanged. Release the wire buffer before canonical encoding.
+
+Reproduce on Linux with two `cargo build --locked --release --bin reflexcore`
+binaries (base `b9b4050`, candidate this change):
+
+```
+python3 -B src/skill_transfer/fixtures/measure_wire.py /path/to/old/reflexcore /path/to/new/reflexcore
+```
+
+Rust 1.101.0, same lockfile, alternating order after one warm-up, exact stdout
+bytes checked on every run. Results in the cloud on prewritten stdin files;
+median wall/child CPU milliseconds, not a population-wide performance claim:
+
+| Workload | Canonical / wire bytes | Episodes / decisions | Pairs | Wall old → new | CPU old → new |
+|---|---:|---:|---:|---:|---:|
+| Structural import | 7,044,965 / 7,044,965 | 180 / 23,040 | 18 | 108.76 → 67.62 | 108.10 → 67.23 |
+| Owned compact import | 143,145 / 143,145 | 64 / 356 | 25 | 6.42 → 4.53 | 5.79 → 4.01 |
+| Same import, whitespace padded | 143,145 / 7,044,965 | 64 / 356 | 18 | 22.55 → 19.53 | 21.25 → 18.16 |
+| Owned scratch fit | 143,145 / 143,208 | 64 / 356 | 25 | 5.50 → 5.52 | 5.09 → 4.71 |
+
+Large import report SHA-256 `f0143a6dc955de81376942290116d649da7646541650b2be62470fefe90e6ba6`;
+compact/padded report `1ade8fb0b48d44d86e599ee45984bc19255fbe48217fa84b49cafe39fb55bdbf`;
+fit capsule `f7eb51ca8affbe45f23933090d8167952339bdc5514a0599022bfac180b93261`
+are byte-identical across old/new. Additional raw scratch and adapted capsule,
+reordered-corpus and nine paired refusal controls passed (including the late
+invalid record, duplicate, corrupt parent, holdout and separate wire caps).
+Both versions passed the 100 module tests; candidate passed all four CLI
+integration tests. Only import of the large unresolved corpus was measured,
+not training on those invented labels. Whitespace-control and small-fit
+wall times vary between runs; no p95 or peak-RSS improvement is claimed.
+No policy behavior, new training claim, live adapter or activation is added.

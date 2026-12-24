@@ -76,7 +76,9 @@ impl CorpusV1 {
         canonical_digest_bytes(SCHEMA, &bytes.0)
     }
 
-    pub fn read_json(input: impl Read) -> TransferResult<Self> {
+    // Validate and compute the report identity in the same canonical pass.
+    // The returned digest belongs to this freshly decoded owned value.
+    pub(super) fn read_json_and_digest(input: impl Read) -> TransferResult<(Self, String)> {
         let mut bytes = Vec::new();
         input
             .take((MAX_JSON_BYTES + 1) as u64)
@@ -87,8 +89,9 @@ impl CorpusV1 {
         }
         let corpus: Self = serde_json::from_slice(&bytes)
             .map_err(|_| "invalid transfer corpus JSON".to_owned())?;
-        corpus.validate()?;
-        Ok(corpus)
+        drop(bytes); // Release wire storage before canonical encoding.
+        let digest = corpus.digest()?;
+        Ok((corpus, digest))
     }
 }
 
@@ -191,9 +194,11 @@ mod tests {
         // A JSON map can reorder keys. The ordered typed object, not the
         // source whitespace or key order, identifies the collection.
         let json = serde_json::to_value(&corpus).unwrap();
-        let reread =
-            CorpusV1::read_json(serde_json::to_vec_pretty(&json).unwrap().as_slice()).unwrap();
-        assert_eq!(reread.digest().unwrap(), corpus.digest().unwrap());
+        let (reread, digest) =
+            CorpusV1::read_json_and_digest(serde_json::to_vec_pretty(&json).unwrap().as_slice())
+                .unwrap();
+        assert_eq!(digest, corpus.digest().unwrap());
+        assert_eq!(reread.digest().unwrap(), digest);
         let reversed = CorpusV1::new(vec![unknown, confirmed]).unwrap();
         assert_ne!(reversed.digest().unwrap(), corpus.digest().unwrap());
     }
@@ -211,7 +216,7 @@ mod tests {
 
         let mut json = serde_json::to_value(CorpusV1::new(vec![original]).unwrap()).unwrap();
         json["activate"] = json!(true);
-        assert!(CorpusV1::read_json(json.to_string().as_bytes()).is_err());
+        assert!(CorpusV1::read_json_and_digest(json.to_string().as_bytes()).is_err());
     }
 
     #[test]
@@ -262,8 +267,8 @@ mod tests {
     #[test]
     fn rejects_empty_wrong_schema_and_oversized_input() {
         assert!(CorpusV1::new(Vec::new()).is_err());
-        assert!(CorpusV1::read_json(&b"{\"schema\":\"wrong\",\"episodes\":[]}"[..]).is_err());
-        assert!(CorpusV1::read_json(io::repeat(b' ').take((MAX_JSON_BYTES + 1) as u64)).is_err());
+        assert!(CorpusV1::read_json_and_digest(&b"{\"schema\":\"wrong\",\"episodes\":[]}"[..]).is_err());
+        assert!(CorpusV1::read_json_and_digest(io::repeat(b' ').take((MAX_JSON_BYTES + 1) as u64)).is_err());
 
         let mut size = BoundedSize(MAX_JSON_BYTES - 1);
         assert!(size.write_all(b"1").is_ok());
