@@ -239,6 +239,10 @@ namespace ReflexCore.Bridge
         {
             var id=new {type="string",minLength=32,maxLength=32,pattern="^(?!0{32}$)[0-9a-f]{32}$"};
             var ordinal=new {type="integer",minimum=1,maximum=OracleWire.MaxJsonInteger};
+            // The unavailable packet carries no current observation evidence,
+            // not a place to carry historical frame measurements. Require the
+            // entire fresh set only for a positively displayed frame.
+            var measurements=new[]{"observation_id","generation","sequence","width","height","age_ms","freshness_limit_ms"};
             var packet=new {type="object",required=new[]{"schema","status","execution_authority"},
                 additionalProperties=false,properties=new {
                     schema=new {type="string",@enum=new[]{OracleWire.Schema}},
@@ -248,7 +252,10 @@ namespace ReflexCore.Bridge
                     width=new {type="integer",minimum=1,maximum=OracleWire.MaxWidth},
                     height=new {type="integer",minimum=1,maximum=OracleWire.MaxHeight},
                     age_ms=new {type="integer",minimum=0,maximum=OracleWire.FreshnessLimitMs},
-                    freshness_limit_ms=new {type="integer",@enum=new[]{OracleWire.FreshnessLimitMs}}}};
+                    freshness_limit_ms=new {type="integer",@enum=new[]{OracleWire.FreshnessLimitMs}}},
+                oneOf=new object[]{
+                    new {properties=new {status=new {@enum=new[]{"unavailable"}}},allOf=new[]{MissingAll(measurements)}},
+                    new {properties=new {status=new {@enum=new[]{"fresh_displayed"}}},required=measurements}}};
             return new {name="get_window_observation",
                 description="Read displayed frame size, sequence and age once with the exact Project Oracle ticket for this connection. No pixels, text, input or retry.",
                 inputSchema=new {type="object",required=new[]{"ticket"},additionalProperties=false,properties=new {ticket=id}},
