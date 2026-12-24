@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Codex development plugin (source 0.5.2)** can read the current MCP connection instance, launcher source comparison and declared local runtime stamp before an approved typed workflow. Reconnects do not renew grants or prove receipt continuity. No queue or Studio effect is performed by the read.
+
 - **Codex development plugin (source 0.5.1)** documents the existing approved background composition fixture. Saved release-check presets report bounded advisory readiness before submission, without queue changes or extra permissions.
 
 - **MCP settings** can arm a one-time Studio connection test. The developer Bridge can request only the local test indicator, then read the same receipt without repeating the action. Closing or stopping the grant revokes it; no application input or expanded desktop permissions.

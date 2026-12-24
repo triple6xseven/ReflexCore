@@ -15,6 +15,10 @@ namespace ReflexCore.Bridge
         readonly Func<string> inspectBuild, inspectRuntime;
         readonly Func<string,string,string,Dictionary<string,object>,string> readDeveloper;
         readonly bool developerTools, separateRuntime;
+        // Instance-scoped correlation only. This is not a user, device or
+        // persistent queue/reservation identity.
+        readonly string connectionInstance=Guid.NewGuid().ToString("N");
+        Func<string> inspectSourceState;
         readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=262144,RecursionLimit=20};
         bool initialized, ready;
 
@@ -34,7 +38,13 @@ namespace ReflexCore.Bridge
 
         public static void Run(string project,Func<string> inspect,bool developer,Func<string,string,string,Dictionary<string,object>,string> read,bool legacyRuntime,Func<string> runtimeBuild)
         {
+            Run(project,inspect,developer,read,legacyRuntime,runtimeBuild,null);
+        }
+
+        public static void Run(string project,Func<string> inspect,bool developer,Func<string,string,string,Dictionary<string,object>,string> read,bool legacyRuntime,Func<string> runtimeBuild,Func<string> sourceState)
+        {
             var server=new McpServer(project,inspect,developer,read,legacyRuntime,runtimeBuild);
+            server.inspectSourceState=sourceState;
             var line=new StringBuilder();
             int next;
             bool firstByte=true;
@@ -125,7 +135,10 @@ namespace ReflexCore.Bridge
                     var call=Object(Get(message,"params"));
                     if(!File.Exists(Path.Combine(settings,"mcp.enabled")))
                         throw new ArgumentException("MCP is off. Enable it in ReflexCore Studio.");
-                    var result=Call(StringArg(call,"name"),Object(Get(call,"arguments")??new Dictionary<string,object>()));
+                    var name=StringArg(call,"name");
+                    var result=Call(name,Object(Get(call,"arguments")??new Dictionary<string,object>()));
+                    if(name=="get_connection_evidence" && !File.Exists(Path.Combine(settings,"mcp.enabled")))
+                        throw new ArgumentException("MCP is off. Enable it in ReflexCore Studio.");
                     Reply(id,new {structuredContent=result,content=new[]{new {type="text",text=json.Serialize(result)}}});
                 }
                 catch(ArgumentException error)
@@ -154,6 +167,23 @@ namespace ReflexCore.Bridge
             return new {name,description,inputSchema=new {type="object",required=fields,additionalProperties=false,properties},
                 outputSchema=new {type="object",required=output,properties=resultProperties},
                 annotations=new {readOnlyHint=readOnly,destructiveHint=false,openWorldHint=false}};
+        }
+
+        static object ConnectionEvidenceTool()
+        {
+            var packetProperties=new Dictionary<string,object>{
+                {"schema",new {type="string",@enum=new[]{"reflexcore.connection.evidence.v1"}}},
+                {"connection_instance",new {type="string",minLength=32,maxLength=32,pattern="^(?!0{32}$)[0-9a-f]{32}$"}},
+                {"runtime_composition",new {type="string",@enum=new[]{"same_installation","incompatible_queue"}}},
+                {"mcp_source_state",new {type="string",@enum=new[]{"matching_loaded_source","stale_or_unavailable","unknown"}}},
+                {"runtime_revision",new {type="string",pattern="^(?:[0-9a-f]{40}|unknown)$"}},
+                {"runtime_revision_state",new {type="string",@enum=new[]{"declared","unknown"}}},
+                {"developer_tools",new {type="boolean"}}};
+            return new {name="get_connection_evidence",description="Read this MCP connection's sampled source state, runtime queue compatibility and declared runtime revision. Not proof of a running Studio, loaded client plugin or reservation identity.",
+                inputSchema=new {type="object",required=new string[0],additionalProperties=false,properties=new Dictionary<string,object>()},
+                outputSchema=new {type="object",required=new[]{"packet"},additionalProperties=false,properties=new {
+                    packet=new {type="object",required=packetProperties.Keys.ToArray(),additionalProperties=false,properties=packetProperties}}},
+                annotations=new {readOnlyHint=true,destructiveHint=false,openWorldHint=false}};
         }
 
         // Source-built Studio probe only. No window, application or arbitrary control target.
@@ -188,6 +218,7 @@ namespace ReflexCore.Bridge
                     new[]{"project","preset"},new[]{"submission_id"},false),
                 Tool("get_task_result","Read a queue receipt or a locally authorized practice result by task ID.",new[]{"task_id","state","next_action","receipt"},new[]{"task_id"}),
                 Tool("cancel_task","Request cancellation. Read get_task_result for terminal confirmation.",new[]{"task_id","cancellation_requested"},new[]{"task_id"},null,false),
+                ConnectionEvidenceTool(),
                 Tool("list_lab_runs","Read recent summaries from owned offline matches.",new[]{"runs"}),
                 Tool("list_combat_runs","Discover measured offline combat trials. Results use engine evidence, with no visual detector in the loop.",new[]{"runs"}),
                 Tool("get_combat_run","Read the stage and evidence for a specific offline combat trial.",new[]{"run"},new[]{"run_id"}),
@@ -410,6 +441,9 @@ namespace ReflexCore.Bridge
                     return Practice("start",StringArg(args,"request_id"),selection=="auto"?"0":selection);
                 case "get_control_state": case "press_control":
                     return Probe(args,name=="press_control");
+                case "get_connection_evidence":
+                    if(args.Count!=0)throw new ArgumentException("Connection evidence takes no arguments.");
+                    return ConnectionEvidence();
                 case "get_studio_activity":
                     if(!developerTools || args.Count!=0)throw new ArgumentException("Only a local activity read is supported.");
                     return StudioActivity();
@@ -788,6 +822,84 @@ namespace ReflexCore.Bridge
         string RuntimeComposition()
         {
             return separateRuntime?"incompatible_queue":"same_installation";
+        }
+
+        string ConnectionSourceState()
+        {
+            try {
+                var state=inspectSourceState==null?null:inspectSourceState();
+                return state=="matching_loaded_source" || state=="stale_or_unavailable"?state:"unknown";
+            } catch { return "unknown"; }
+        }
+
+        static bool OrdinaryRevisionRoot(string path)
+        {
+            if(Path.DirectorySeparatorChar!='\\')return true;
+            // A declared package stamp is local metadata. Do not query UNC,
+            // device, drive-relative or mapped network paths for this tool.
+            if(path.Length<3 || !((path[0]>='A' && path[0]<='Z') || (path[0]>='a' && path[0]<='z')) ||
+                path[1]!=':' || path[2]!='\\')return false;
+            var kind=new DriveInfo(path.Substring(0,3)).DriveType;
+            return kind!=DriveType.Network && kind!=DriveType.Unknown && kind!=DriveType.NoRootDirectory;
+        }
+
+        static bool PlainRevisionDirectories(string path)
+        {
+            var ancestors=new Stack<DirectoryInfo>();
+            for(var directory=new DirectoryInfo(path);directory!=null;directory=directory.Parent)
+            {
+                if(ancestors.Count>=64)return false;
+                ancestors.Push(directory);
+            }
+            // Inspect ancestors before descendants so even metadata is not
+            // read through a known linked component.
+            while(ancestors.Count!=0)
+            {
+                var attributes=ancestors.Pop().Attributes;
+                if((attributes&FileAttributes.Directory)==0 ||
+                    (attributes&(FileAttributes.ReparsePoint|FileAttributes.Device|FileAttributes.Offline))!=0)return false;
+            }
+            return true;
+        }
+
+        string DeclaredRuntimeRevision()
+        {
+            try {
+                if(String.IsNullOrEmpty(root) || root.Length>2048 || !Path.IsPathRooted(root) || !OrdinaryRevisionRoot(root))return "unknown";
+                var absolute=Path.GetFullPath(root);
+                // The launcher supplies an already resolved runtime root. Do
+                // not silently resolve drive-relative paths or other aliases.
+                if(absolute.Length>2048 || !String.Equals(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar),
+                    absolute.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar),StringComparison.Ordinal) ||
+                    !PlainRevisionDirectories(absolute))return "unknown";
+                var path=Path.Combine(absolute,"SOURCE-REVISION.txt");
+                const FileAttributes denied=FileAttributes.Directory|FileAttributes.ReparsePoint|FileAttributes.Device|FileAttributes.Offline;
+                if((File.GetAttributes(path)&denied)!=0)return "unknown";
+                using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+                using(var reader=new BinaryReader(file))
+                {
+                    var size=file.Length;
+                    if(size<40 || size>42)return "unknown";
+                    // Read at most the exact marker plus one optional LF/CRLF
+                    // and a sentinel. Reject BOM, spaces, extra text/lines and
+                    // non-ASCII input without returning any unchecked bytes.
+                    var bytes=reader.ReadBytes(43);
+                    if(bytes.Length!=size || (bytes.Length==41 && bytes[40]!='\n') ||
+                        (bytes.Length==42 && (bytes[40]!='\r' || bytes[41]!='\n')))return "unknown";
+                    for(int i=0;i<40;i++)
+                        if(!(bytes[i]>='0' && bytes[i]<='9') && !(bytes[i]>='a' && bytes[i]<='f'))return "unknown";
+                    if((File.GetAttributes(path)&denied)!=0 || !PlainRevisionDirectories(absolute))return "unknown";
+                    return Encoding.ASCII.GetString(bytes,0,40);
+                }
+            } catch { return "unknown"; }
+        }
+
+        object ConnectionEvidence()
+        {
+            var revision=DeclaredRuntimeRevision();
+            return new {packet=new {schema="reflexcore.connection.evidence.v1",connection_instance=connectionInstance,
+                runtime_composition=RuntimeComposition(),mcp_source_state=ConnectionSourceState(),runtime_revision=revision,
+                runtime_revision_state=revision=="unknown"?"unknown":"declared",developer_tools=developerTools}};
         }
 
         static bool VerifiedHandoff(QueueEntry row)
