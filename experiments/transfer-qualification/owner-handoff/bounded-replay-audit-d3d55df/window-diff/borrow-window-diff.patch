@@ -1,0 +1,73 @@
+--- a/src/window_diff.rs
++++ b/src/window_diff.rs
+@@ -10,7 +10,7 @@
+ 
+ const BASELINE: &str = "data/windows_snapshot.json";
+ 
+-fn index_windows(snapshot: &Value) -> Result<BTreeMap<String, Value>> {
++fn index_windows(snapshot: &Value) -> Result<BTreeMap<&str, &Value>> {
+     let windows = snapshot
+         .get("windows")
+         .and_then(Value::as_array)
+@@ -24,7 +24,7 @@
+             .and_then(Value::as_str)
+             .ok_or("Invalid snapshot: window handle missing")?;
+ 
+-        if index.insert(hwnd.to_owned(), window.clone()).is_some() {
++        if index.insert(hwnd, window).is_some() {
+             return Err("Invalid snapshot: duplicate window handle".into());
+         }
+     }
+@@ -32,6 +32,15 @@
+     Ok(index)
+ }
+ 
++// Compare borrowed records; only rows in the public report need owned JSON.
++#[derive(serde::Serialize)]
++struct WindowChange<'a> {
++    hwnd: &'a str,
++    fields: Vec<&'static str>,
++    before: &'a Value,
++    after: &'a Value,
++}
++
+ // Pure deterministic comparison: no Windows API calls.
+ // A repeated HWND is treated as the same tracked window.
+ fn compare(previous: &Value, current: &Value) -> Result<Value> {
+@@ -44,7 +53,7 @@
+ 
+     for (hwnd, new_window) in &new_index {
+         match old_index.get(hwnd) {
+-            None => added.push(new_window.clone()),
++            None => added.push(*new_window),
+ 
+             Some(old_window) => {
+                 let fields: Vec<&str> = [
+@@ -63,12 +72,12 @@
+                 .collect();
+ 
+                 if !fields.is_empty() {
+-                    changed.push(json!({
+-                        "hwnd": hwnd,
+-                        "fields": fields,
+-                        "before": old_window,
+-                        "after": new_window
+-                    }));
++                    changed.push(WindowChange {
++                        hwnd,
++                        fields,
++                        before: old_window,
++                        after: new_window,
++                    });
+                 }
+             }
+         }
+@@ -76,7 +85,7 @@
+ 
+     for (hwnd, old_window) in &old_index {
+         if !new_index.contains_key(hwnd) {
+-            removed.push(old_window.clone());
++            removed.push(*old_window);
+         }
+     }
+ 

@@ -1,0 +1,59 @@
+{
+  "base_commit": "dafbe58089d1eeea86ad7d5248c5fb90a05ad819",
+  "production_file": "tools/ReflexCore-Tray.cs",
+  "candidate": "disposable patch; no actual repository changes",
+  "patch": "notepad-composition-stop.patch",
+  "patch_sha256": "f2f7a6a87d351482f6ed72fd1842f2848fb5ba83a6061561d313b0fb04ac2981",
+  "finding": {
+    "entry": "QueueStore.ClaimComposition (tools/ReflexCore-Queue.cs:315\u2013323) yields exact approved CompositionInput.editor, with normal Notepad Copy or Chain.",
+    "producer": "src/skill_registry/composition.rs:637\u2013655 uses tools/ReflexCore-VisionLoop.ps1 DemoNotepad, which starts Notepad at line 587.",
+    "defect": "Tray StartPending line 933 classified cancellation solely by script filename, despite actual editor resolution at line 952. This makes approved Notepad composition force-stop eligible at line 1017 after 900ms instead of cooperative 30s. Notepad can share process/tabs; taskkill /T /F is not ownership-scoped.",
+    "contract": "docs/QUEUE.md:29: Notepad is cooperative throughout."
+  },
+  "change": "Share the existing foreground Notepad classification with cancellation policy, using the claim-resolved editor before starting the process. Preserve both direct Notepad names, extension rename, WinForms/background and handoff behavior.",
+  "evidence": {
+    "method": "Extract exact Baseline/Candidate assignment and StopJob/PollStop methods; stub Process.Start to count requests without launching or killing; real exact C# QueueStore/EditorAttempt source and post-approval CompositionInput. Compile .NET Framework 4.8 references C#5, run on Mono; use an artificially expired Stop deadline with active mock process. No real wait or real taskkill.",
+    "baseline": {
+      "passed": 8,
+      "failed": 2,
+      "notepad_copy_chain": {
+        "initial_wait_ms": 900,
+        "escalation_requests": 1,
+        "force_stop_started": true
+      }
+    },
+    "candidate": {
+      "passed": 10,
+      "failed": 0,
+      "notepad_copy_chain": {
+        "initial_wait_ms": 30000,
+        "escalation_requests": 0,
+        "force_stop_started": false,
+        "stop_timed_out": true,
+        "active_lane_retained": true
+      }
+    },
+    "controls": [
+      "direct and visual Notepad remain cooperative",
+      "extension rename remains cooperative",
+      "foreground/background WinForms compositions remain bounded-owned force eligible",
+      "background Goal Agent and folder Handoff unchanged",
+      "unrecorded Stop cannot escalate"
+    ],
+    "files": [
+      "extract_stop_witness.py",
+      "StopWitnessBaseline.cs",
+      "StopWitnessCandidate.cs"
+    ],
+    "compile": "PASS exact nine-source Tray managed production assembly compiled Roslyn as C#5 using .NET Framework 4.8 refs",
+    "patch_apply_check": "PASS pristine baseline"
+  },
+  "limits": [
+    "No native Windows process tree or shared tab was killed or measured; the fixture proves policy/eligibility mismatch, not real Data loss.",
+    "Uses post-approval object returned by normal claim, not a Linux execution of Windows path/approval validation.",
+    "Preexisting startup-exception catch unconditionally kills tree after partial launch regardless of adapter. Not reproduced actual startup failure; this proposal fixes the demonstrated normal Stop path only.",
+    "Rust composition cancellation currently terminates the PowerShell worker itself, not the Notepad tree; this is not a claim that all child cleanup is cooperative.",
+    "No consent, graph, queue protocol, worker budget, or action authority changed."
+  ],
+  "integrator_action": "Apply patch to current owner branch; qualify normal approved copy/chain Notepad Stop on isolated slow synthetic worker (no live Notepad/private tabs) and existing Windows Tray queue regression. Add the policy fixtures to existing TrayHost.SelfTest or appropriate tests. Inspect separate startup-failure cleanup and child lifetime if native evidence warrants."
+}

@@ -1,0 +1,137 @@
+--- a/src/file_intelligence/framed_session.rs
++++ b/src/file_intelligence/framed_session.rs
+@@ -40,6 +40,56 @@
+     Retire,
+ }
+ 
++// Stop JSON serialization at the same limit as the wire frame. In
++// particular, an oversized optional preview must not first allocate and
++// serialize its complete (discarded) body.
++fn bounded_json(value: &impl serde::Serialize) -> Result<Option<Vec<u8>>> {
++    struct Body {
++        bytes: Vec<u8>,
++        overflow: bool,
++    }
++
++    impl Write for Body {
++        fn write(&mut self, input: &[u8]) -> io::Result<usize> {
++            if self.overflow || input.len() > RESPONSE_LIMIT - self.bytes.len() {
++                self.overflow = true;
++                return Err(io::Error::other("File search response exceeds body limit"));
++            }
++            let required = self.bytes.len() + input.len();
++            if required > self.bytes.capacity() {
++                // Geometric growth, capped at the frame limit, avoids both
++                // repeated exact reallocations and an oversized growth request.
++                let capacity = self
++                    .bytes
++                    .capacity()
++                    .saturating_mul(2)
++                    .max(required)
++                    .min(RESPONSE_LIMIT);
++                self.bytes
++                    .try_reserve_exact(capacity - self.bytes.len())
++                    .map_err(io::Error::other)?;
++            }
++            self.bytes.extend_from_slice(input);
++            Ok(input.len())
++        }
++
++        fn flush(&mut self) -> io::Result<()> {
++            Ok(())
++        }
++    }
++
++    let mut body = Body {
++        bytes: Vec::with_capacity(128),
++        overflow: false,
++    };
++    let serialized = serde_json::to_writer(&mut body, value);
++    if body.overflow {
++        return Ok(None);
++    }
++    serialized?;
++    Ok(Some(body.bytes))
++}
++
+ #[derive(Debug)]
+ struct Frame {
+     tag: u8,
+@@ -48,21 +98,19 @@
+ 
+ impl Frame {
+     fn first(page: &Json) -> Result<Option<Self>> {
+-        let body = serde_json::to_vec(page)?;
+         // Oversize is not a partial write. The explicit backend policy
+         // decides whether to suppress the preview or retire the connection.
+-        Ok((body.len() <= RESPONSE_LIMIT).then_some(Self { tag: b'P', body }))
++        Ok(bounded_json(page)?.map(|body| Self { tag: b'P', body }))
+     }
+ 
+     fn final_page(page: &impl serde::Serialize, oversize: Oversize) -> Result<Self> {
+-        let body = serde_json::to_vec(page)?;
+-        if body.len() > RESPONSE_LIMIT {
++        let Some(body) = bounded_json(page)? else {
+             return Err(match oversize {
+                 Oversize::Recover => "The file index response exceeded the size limit",
+                 Oversize::Retire => "Invalid response length",
+             }
+             .into());
+-        }
++        };
+         Ok(Self { tag: b'F', body })
+     }
+ 
+@@ -322,6 +370,52 @@
+     }
+ 
+     #[test]
++    fn oversized_body_stops_serializing_at_frame_limit() {
++        use serde::ser::{SerializeSeq, Serializer};
++        use std::cell::Cell;
++
++        struct Counted<'a> {
++            visits: &'a Cell<usize>,
++            chunk: &'a str,
++        }
++        impl serde::Serialize for Counted<'_> {
++            fn serialize<S: Serializer>(
++                &self,
++                serializer: S,
++            ) -> std::result::Result<S::Ok, S::Error> {
++                let mut sequence = serializer.serialize_seq(Some(64))?;
++                for _ in 0..64 {
++                    self.visits.set(self.visits.get() + 1);
++                    sequence.serialize_element(self.chunk)?;
++                }
++                sequence.end()
++            }
++        }
++
++        // A 16 MiB logical response is refused during serialization, not after
++        // every element was materialized into a discarded response body.
++        let chunk = "x".repeat(256 * 1024);
++        for (policy, expected) in [
++            (
++                Oversize::Recover,
++                "The file index response exceeded the size limit",
++            ),
++            (Oversize::Retire, "Invalid response length"),
++        ] {
++            let visits = Cell::new(0);
++            let page = Counted {
++                visits: &visits,
++                chunk: &chunk,
++            };
++            assert_eq!(
++                Frame::final_page(&page, policy).unwrap_err().to_string(),
++                expected
++            );
++            assert_eq!(visits.get(), RESPONSE_LIMIT / chunk.len());
++        }
++    }
++
++    #[test]
+     fn admission_refuses_pipeline_and_rejects_bad_requests_before_allocating() {
+         let gate = AtomicBool::new(true);
+         assert_eq!(

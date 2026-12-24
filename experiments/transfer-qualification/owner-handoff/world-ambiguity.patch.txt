@@ -1,0 +1,108 @@
+--- a/src/world/tracking/reconcile/planning.rs
++++ b/src/world/tracking/reconcile/planning.rs
+@@ -160,8 +160,10 @@
+     if decision.outcome == VerdictOutcome::Disagreement {
+         return (Outcome::PlanningBlocked, Reason::ReconciliationConflict);
+     }
+-    if matches!(evidence.projected.owned_window, Fact::Ambiguous { .. })
+-        || matches!(evidence.projected.output_value, Fact::Ambiguous { .. })
++    // Expiring an older confirmed fact must not erase a current identity
++    // refusal. The projected facts still describe freshness for the report.
++    if matches!(evidence.frame.facts.owned_window, Fact::Ambiguous { .. })
++        || matches!(evidence.frame.facts.output_value, Fact::Ambiguous { .. })
+     {
+         return (Outcome::PlanningBlocked, Reason::AmbiguousEvidence);
+     }
+--- a/src/world/tracking/reconcile/planning/tests.rs
++++ b/src/world/tracking/reconcile/planning/tests.rs
+@@ -213,6 +213,90 @@
+         inspect(&mut index, slot, at, Goal::DeriveCopy).reason,
+         Reason::IncompatibleEvidence
+     );
++}
++
++#[test]
++fn latest_ambiguity_blocks_even_if_last_confirmation_expired() {
++    for age_ms in [99, 101] {
++        for ambiguous_window in [false, true] {
++            let start = Instant::now();
++            let mut index = Index::new(
++                Freshness {
++                    window_ms: 100,
++                    element_ms: 100,
++                    value_ms: 100,
++                    ..Freshness::default()
++                },
++                start,
++            )
++            .unwrap();
++            let slot = open(&mut index, None, start);
++            index
++                .ingest(frame(&index, slot, 1, start, facts(true)), start)
++                .unwrap();
++            let prior = inspect(&mut index, slot, start, Goal::ConfirmExpected);
++            assert_eq!(prior.outcome, Outcome::GoalAlreadySatisfied);
++
++            let at = start + Duration::from_millis(age_ms);
++            let reason = if ambiguous_window {
++                ObservationReason::WindowCensusRefused
++            } else {
++                ObservationReason::MultipleElements
++            };
++            let current = Facts {
++                owned_window: if ambiguous_window {
++                    Fact::Ambiguous { reason }
++                } else {
++                    Fact::known(Presence::Present)
++                },
++                output_element: Fact::Ambiguous { reason },
++                output_value: Fact::Ambiguous { reason },
++                ..facts(true)
++            };
++            let mut observed = frame(&index, slot, 2, at, current);
++            if ambiguous_window {
++                observed.reads.witness_checks_passed = false;
++            }
++            index.ingest(observed, at).unwrap();
++            let assessment = inspect(&mut index, slot, at, Goal::DeriveCopy);
++            assert_eq!(assessment.outcome, Outcome::PlanningBlocked);
++            assert_eq!(assessment.reason, Reason::AmbiguousEvidence);
++            assert!(assessment.input.is_none() && assessment.route.is_none());
++        }
++    }
++}
++
++#[test]
++fn expired_confirmation_with_a_provider_timeout_requests_refresh() {
++    let start = Instant::now();
++    let mut index = Index::new(
++        Freshness {
++            value_ms: 100,
++            ..Freshness::default()
++        },
++        start,
++    )
++    .unwrap();
++    let slot = open(&mut index, None, start);
++    index
++        .ingest(frame(&index, slot, 1, start, facts(true)), start)
++        .unwrap();
++    let at = start + Duration::from_millis(101);
++    let unknown = Facts {
++        output_element: Fact::Unknown {
++            reason: ObservationReason::ProviderTimeout,
++        },
++        output_value: Fact::Unknown {
++            reason: ObservationReason::ProviderTimeout,
++        },
++        ..facts(true)
++    };
++    index.ingest(frame(&index, slot, 2, at, unknown), at).unwrap();
++    let assessment = inspect(&mut index, slot, at, Goal::DeriveCopy);
++    assert_eq!(assessment.reconciliation.reason, Explanation::UiExpired);
++    assert_eq!(assessment.outcome, Outcome::FreshObservationRequired);
++    assert_eq!(assessment.reason, Reason::InsufficientEvidence);
++    assert!(assessment.input.is_none() && assessment.route.is_none());
+ }
+ 
+ #[test]

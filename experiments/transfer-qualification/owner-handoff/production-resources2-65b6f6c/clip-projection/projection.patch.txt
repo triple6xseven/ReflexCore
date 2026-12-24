@@ -1,0 +1,99 @@
+--- a/src/vision/clip.rs
++++ b/src/vision/clip.rs
+@@ -60,6 +60,42 @@
+     scope::file_identity(file).map_err(|_| MISSING)
+ }
+ 
++/// Decode exactly the already SHA-verified, read-pinned projection. Avoid a
++/// second heap-sized byte copy: only the returned f32 payload is retained.
++fn read_projection(reader: &mut impl Read) -> Checked<Vec<f32>> {
++    const FLOATS: usize = 512 * 768;
++    let mut header = [0u8; 120];
++    reader.read_exact(&mut header).map_err(|_| MISSING)?;
++    if header[..8] != 112u64.to_le_bytes() {
++        return Err(MISSING);
++    }
++    let mut projection = Vec::with_capacity(FLOATS);
++    let mut block = [0u8; 32768];
++    let mut left = FLOATS * 4;
++    while left != 0 {
++        let count = left.min(block.len());
++        reader
++            .read_exact(&mut block[..count])
++            .map_err(|_| MISSING)?;
++        projection.extend(
++            block[..count]
++                .chunks_exact(4)
++                .map(|p| f32::from_le_bytes([p[0], p[1], p[2], p[3]])),
++        );
++        left -= count;
++    }
++    // Preserve the original read-to-EOF requirement without retaining any
++    // extra payload. A transient interrupted read is retried like read_to_end.
++    loop {
++        match reader.read(&mut [0u8; 1]) {
++            Ok(0) => break,
++            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
++            _ => return Err(MISSING),
++        }
++    }
++    Ok(projection)
++}
++
+ pub(crate) struct Package {
+     text: Option<Encoder>,
+     visual: Option<Encoder>,
+@@ -96,15 +132,7 @@
+             } else if name == "model.safetensors" {
+                 // Exactly the pinned bias-free linear.weight, [512,768] F32.
+                 // No pickle, generic checkpoint loader or executable config.
+-                let mut data = Vec::with_capacity(bytes as usize);
+-                reader.read_to_end(&mut data).map_err(|_| MISSING)?;
+-                if data.len() != 120 + 512 * 768 * 4 || data[..8] != 112u64.to_le_bytes() {
+-                    return Err(MISSING);
+-                }
+-                projection = data[120..]
+-                    .chunks_exact(4)
+-                    .map(|p| f32::from_le_bytes([p[0], p[1], p[2], p[3]]))
+-                    .collect();
++                projection = read_projection(&mut reader)?;
+             }
+             pins.push(Pin {
+                 file: reader,
+@@ -422,6 +450,36 @@
+     use super::*;
+ 
+     #[test]
++    fn pinned_projection_decoder_retains_exact_bits_and_length_bound() {
++        let mut data = vec![0u8; 120 + 512 * 768 * 4];
++        data[..8].copy_from_slice(&112u64.to_le_bytes());
++        for (i, chunk) in data[120..].chunks_exact_mut(4).enumerate() {
++            let bits = match i {
++                0 => 0x80000000,
++                1 => 0x7fc00100,
++                2 => 0x7f800000,
++                _ => (i as u32).wrapping_mul(2654435761),
++            };
++            chunk.copy_from_slice(&bits.to_le_bytes());
++        }
++        let decoded = read_projection(&mut std::io::Cursor::new(&data)).unwrap();
++        assert_eq!(decoded.len(), 512 * 768);
++        for (value, chunk) in decoded.iter().zip(data[120..].chunks_exact(4)) {
++            assert_eq!(
++                value.to_bits(),
++                u32::from_le_bytes(chunk.try_into().unwrap())
++            );
++        }
++        assert!(read_projection(&mut std::io::Cursor::new(&data[..119])).is_err());
++        assert!(read_projection(&mut std::io::Cursor::new(&data[..data.len() - 1])).is_err());
++        data.push(0);
++        assert!(read_projection(&mut std::io::Cursor::new(&data)).is_err());
++        data.pop();
++        data[0] = 0;
++        assert!(read_projection(&mut std::io::Cursor::new(&data)).is_err());
++    }
++
++    #[test]
+     fn tokenizer_rejects_unknown_words_and_truncation() {
+         let vocabulary = [
+             ("лес", 105),

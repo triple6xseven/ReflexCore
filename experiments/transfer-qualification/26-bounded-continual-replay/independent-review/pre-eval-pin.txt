@@ -1,0 +1,7 @@
+Before releasing the first run, the independent reviewer observed the canonical
+freeze digest 995a308f0410db06f78f1b87dbdf069fea7aa9d041996b34bf145a733d4f8a45
+(file SHA-256 d62dc1d9ea1986d5ad07dbc2add2a753735aa2696b63ea121dd8570051630172).
+Only manifest, split-proof, train-receipts, pair-rows, training, cal-receipts,
+cal-rows, gate and freeze artifacts existed; no final evaluation/report artifacts
+were present. This is an observed ordering of the first run, not remote
+attestation. The independent audit reconstructs weights locally; none published.

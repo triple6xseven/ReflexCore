@@ -1,0 +1,159 @@
+--- a/src/skill_registry/semantic.rs
++++ b/src/skill_registry/semantic.rs
+@@ -1,6 +1,7 @@
+ //! Discovery is descriptive only. No path, capability or command comes from the vocabulary.
+ use super::{Operation, Skill, SKILLS};
+ use serde::Serialize;
++use std::borrow::Cow;
+ 
+ pub(crate) const MAX_FILES: usize = 16;
+ pub(crate) const MAX_ENTRIES: usize = 128;
+@@ -175,7 +176,7 @@
+ }
+ 
+ impl Vocabulary {
+-    fn matches(&self, phrase: &str) -> bool {
++    fn matches(&self, phrase: &str, folder: Option<(&str, bool)>) -> bool {
+         if self.action == "preview_shelf_png" {
+             return [(PNG_EN, self.aliases_en), (PNG_RU, self.aliases_ru)]
+                 .iter()
+@@ -194,58 +195,100 @@
+         if self.questions.contains(&phrase) {
+             return true;
+         }
+-        let Some(noun) = [
+-            "find ",
+-            "show ",
+-            "list ",
+-            "найди ",
+-            "покажи ",
+-            "выведи ",
+-            "перечисли ",
+-        ]
+-        .iter()
+-        .find_map(|verb| phrase.strip_prefix(verb))
+-        .or_else(|| {
+-            if self.action == "group_equal_bytes" {
+-                phrase
+-                    .strip_prefix("group ")
+-                    .or_else(|| phrase.strip_prefix("сгруппируй "))
+-            } else {
+-                None
+-            }
+-        }) else {
++        let Some((noun, group_only)) = folder else {
+             return false;
+         };
+-        let noun = [
+-            " in this folder",
+-            " here",
+-            " в этой папке",
+-            " здесь",
+-            " тут",
+-        ]
+-        .iter()
+-        .find_map(|suffix| noun.strip_suffix(suffix))
+-        .unwrap_or(noun);
+-        let noun = noun.strip_prefix("the ").unwrap_or(noun);
++        if group_only && self.action != "group_equal_bytes" {
++            return false;
++        }
+         self.aliases_en.contains(&noun) || self.aliases_ru.contains(&noun)
+     }
+ }
+ 
++// The folder verbs and optional location suffixes are common to all folder
++// vocabularies. Group remains an explicit duplicate-only verb.
++fn folder_noun(phrase: &str) -> Option<(&str, bool)> {
++    let ordinary = [
++        "find ",
++        "show ",
++        "list ",
++        "найди ",
++        "покажи ",
++        "выведи ",
++        "перечисли ",
++    ]
++    .iter()
++    .find_map(|verb| phrase.strip_prefix(verb));
++    let (noun, group_only) = match ordinary {
++        Some(noun) => (noun, false),
++        None => (
++            phrase
++                .strip_prefix("group ")
++                .or_else(|| phrase.strip_prefix("сгруппируй "))?,
++            true,
++        ),
++    };
++    let noun = [
++        " in this folder",
++        " here",
++        " в этой папке",
++        " здесь",
++        " тут",
++    ]
++    .iter()
++    .find_map(|suffix| noun.strip_suffix(suffix))
++    .unwrap_or(noun);
++    Some((noun.strip_prefix("the ").unwrap_or(noun), group_only))
++}
++
++// Called only after the control-character guard. In accepted ASCII input,
++// spaces are the only whitespace. Keep canonical lowercase ASCII borrowed;
++// other phrases need at most one whitespace buffer, not a Vec of word slices.
++// Unicode still goes through str::to_lowercase, not per-character casing:
++// context-sensitive mappings (e.g. final sigma) must remain unchanged.
++fn normalized(brief: &str) -> Cow<'_, str> {
++    let trimmed = brief.trim();
++    let ascii = trimmed.is_ascii();
++    let compact = !trimmed.contains("  ")
++        && (ascii || !trimmed.chars().any(|c| c != ' ' && c.is_whitespace()));
++    if compact {
++        return if ascii {
++            if trimmed.bytes().any(|b| b.is_ascii_uppercase()) {
++                Cow::Owned(trimmed.to_ascii_lowercase())
++            } else {
++                Cow::Borrowed(trimmed)
++            }
++        } else {
++            Cow::Owned(trimmed.to_lowercase())
++        };
++    }
++    let mut text = String::with_capacity(trimmed.len());
++    for word in trimmed.split_whitespace() {
++        if !text.is_empty() {
++            text.push(' ');
++        }
++        text.push_str(word);
++    }
++    if ascii {
++        text.make_ascii_lowercase();
++        Cow::Owned(text)
++    } else {
++        Cow::Owned(text.to_lowercase())
++    }
++}
++
+ /// A whole-utterance match proposes one registered skill. Do not recover by dropping
+ /// extra clauses, paths, quoted operands, negations or exclusions.
+ pub(crate) fn resolve(brief: &str) -> Option<&'static Skill> {
+     if brief.len() > 768 || brief.chars().any(|c| c.is_control()) {
+         return None;
+     }
+-    let text = brief
+-        .split_whitespace()
+-        .collect::<Vec<_>>()
+-        .join(" ")
+-        .to_lowercase();
++    let text = normalized(brief);
+     let phrase = text.strip_suffix(['.', '!', '?']).unwrap_or(&text);
+-    let mut matched = SKILLS
+-        .iter()
+-        .filter(|skill| vocabulary(skill.operation).is_some_and(|words| words.matches(phrase)));
++    let folder = folder_noun(phrase);
++    let mut matched = SKILLS.iter().filter(|skill| {
++        vocabulary(skill.operation).is_some_and(|words| words.matches(phrase, folder))
++    });
+     let skill = matched.next()?;
+     matched.next().is_none().then_some(skill)
+ }

@@ -1,0 +1,9 @@
+   Compiling recovery-digest-qualification v0.1.0 (<portable harness>)
+    Finished `release` profile [optimized] target(s) in 0.43s
+     Running unittests src/main.rs (<host target>/release/build/recovery-digest-qualification/08028a20fe68fadb/out/recovery_digest_qualification-08028a20fe68fadb)
+
+running 2 tests
+test candidate::snapshot_digest_tests::empty_and_missing_arrivals_match_previous ... ok
+test candidate::snapshot_digest_tests::cursor_digest_is_byte_compatible_and_read_only ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

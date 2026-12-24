@@ -1,0 +1,3 @@
+# Additional diagnostic, fixed before execution
+
+The primary panel deliberately targets remote ancestors and demonstrates why terminal/direct proof alone is insufficient; every changed ancestor is outside f's direct parents. This does not measure representative drift frequency. Supplementary diagnostic: all three graphs x three drift placements (first immediate parent of f changed bytes, same-byte replacement, f bytes changed) x four frozen strategies; explicitly separate from primary results. Same cap, scope, verification, no learned model, no fault injection. No strategy changes. Direct proof should detect these local cases; full closure should not require unnecessary writes. Compare and retain all failures; do not aggregate into primary cohort.

@@ -1,0 +1,44 @@
+--- a/tools/ReflexCore-Tray.cs
++++ b/tools/ReflexCore-Tray.cs
+@@ -891,6 +891,15 @@
+             return jobs;
+         }
+ 
++        // The script wrapper is not the editor ownership boundary. A claimed
++        // composition can use the same shared Notepad process as a direct job.
++        internal static bool UsesNotepad(string script,EditorAttempt attempt)
++        {
++            return script=="notepad-save.ps1" || script=="notepad-visual.ps1" ||
++                (script=="compose-text.ps1" && attempt!=null && attempt.Composition!=null &&
++                attempt.Composition.editor=="notepad");
++        }
++
+         private void StartPending(bool manualRun)
+         {
+             if (active != null) return;
+@@ -930,7 +939,6 @@
+                     cancelled = false;
+                     forceStopStarted = false;
+                     stopTimedOut = false;
+-                    cooperativeOnly=name=="notepad-save.ps1" || name=="notepad-visual.ps1" || name=="rename-extensions.ps1";
+                     ProcessStartInfo psi = new ProcessStartInfo();
+                     psi.FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
+                         @"WindowsPowerShell\v1.0\powershell.exe");
+@@ -950,6 +958,8 @@
+                     }
+                     psi.WorkingDirectory = root;
+                     activeEditor=name=="compose-text.ps1"?queue.ClaimComposition(moved):EditorAttempt.ForScript(name);
++                    bool notepad=UsesNotepad(name,activeEditor);
++                    cooperativeOnly=notepad || name=="rename-extensions.ps1";
+                     psi.EnvironmentVariables.Remove("REFLEXCORE_EDITOR_RUN");
+                     if(activeEditor!=null)psi.EnvironmentVariables["REFLEXCORE_EDITOR_RUN"]=activeEditor.RunId;
+                     psi.UseShellExecute = false;
+@@ -964,7 +974,7 @@
+                     if (!active.Start()) throw new Exception("Task process could not start");
+                     // Windows can transfer the caller's foreground permission to this worker only.
+                     // The editor still has to observe its exact document in the foreground.
+-                    if(name=="notepad-save.ps1" || name=="notepad-visual.ps1" || (activeEditor!=null && activeEditor.Composition!=null && activeEditor.Composition.editor=="notepad"))AllowSetForegroundWindow(active.Id);
++                    if(notepad)AllowSetForegroundWindow(active.Id);
+                     active.BeginOutputReadLine();
+                     active.BeginErrorReadLine();
+                     SetState("running", -1, "Agent started (Ctrl+Alt+P stops)");

@@ -1,0 +1,268 @@
+{
+  "bench": {
+    "1048576": {
+      "envelope_bytes": 1048608,
+      "full_after": {
+        "n": 30,
+        "p50_us": 1362.4095,
+        "p95_us": 2598.878
+      },
+      "full_before": {
+        "n": 30,
+        "p50_us": 1653.793,
+        "p95_us": 3903.486
+      },
+      "payload_bytes": 1048576,
+      "read_after": {
+        "n": 30,
+        "p50_us": 566.146,
+        "p95_us": 1202.997
+      },
+      "read_before": {
+        "n": 30,
+        "p50_us": 839.438,
+        "p95_us": 968.509
+      },
+      "resources_after": {
+        "allocation": {
+          "calls": 0,
+          "peak_extra_live_bytes": 0,
+          "requested_bytes": 0
+        },
+        "proc_io": {
+          "rchar": 1048726,
+          "read_syscalls": 38,
+          "wchar": 1048608,
+          "write_syscalls": 2
+        }
+      },
+      "resources_before": {
+        "allocation": {
+          "calls": 19,
+          "peak_extra_live_bytes": 3145760,
+          "requested_bytes": 5242912
+        },
+        "proc_io": {
+          "rchar": 1048726,
+          "read_syscalls": 22,
+          "wchar": 1048608,
+          "write_syscalls": 1
+        }
+      },
+      "same_sha256": "4535aacf2cc9295654bdeac5e41ad3b2fa766ff48ff79f344b3daf2e0541d28d"
+    },
+    "262144": {
+      "envelope_bytes": 262176,
+      "full_after": {
+        "n": 40,
+        "p50_us": 652.3545,
+        "p95_us": 1420.776
+      },
+      "full_before": {
+        "n": 40,
+        "p50_us": 667.457,
+        "p95_us": 936.262
+      },
+      "payload_bytes": 262144,
+      "read_after": {
+        "n": 40,
+        "p50_us": 138.8165,
+        "p95_us": 254.818
+      },
+      "read_before": {
+        "n": 40,
+        "p50_us": 146.8735,
+        "p95_us": 191.544
+      },
+      "resources_after": {
+        "allocation": {
+          "calls": 0,
+          "peak_extra_live_bytes": 0,
+          "requested_bytes": 0
+        },
+        "proc_io": {
+          "rchar": 262292,
+          "read_syscalls": 14,
+          "wchar": 262176,
+          "write_syscalls": 2
+        }
+      },
+      "resources_before": {
+        "allocation": {
+          "calls": 17,
+          "peak_extra_live_bytes": 786464,
+          "requested_bytes": 1310752
+        },
+        "proc_io": {
+          "rchar": 262292,
+          "read_syscalls": 20,
+          "wchar": 262176,
+          "write_syscalls": 1
+        }
+      },
+      "same_sha256": "dab44d677303d99e815b58d2f26d77324afba2f0478401054f669b74f9dc7f96"
+    },
+    "4096": {
+      "envelope_bytes": 4128,
+      "full_after": {
+        "n": 60,
+        "p50_us": 375.3125,
+        "p95_us": 588.894
+      },
+      "full_before": {
+        "n": 60,
+        "p50_us": 353.045,
+        "p95_us": 574.849
+      },
+      "payload_bytes": 4096,
+      "read_after": {
+        "n": 60,
+        "p50_us": 3.2045,
+        "p95_us": 3.425
+      },
+      "read_before": {
+        "n": 60,
+        "p50_us": 5.063,
+        "p95_us": 5.758
+      },
+      "resources_after": {
+        "allocation": {
+          "calls": 0,
+          "peak_extra_live_bytes": 0,
+          "requested_bytes": 0
+        },
+        "proc_io": {
+          "rchar": 4240,
+          "read_syscalls": 7,
+          "wchar": 4128,
+          "write_syscalls": 2
+        }
+      },
+      "resources_before": {
+        "allocation": {
+          "calls": 11,
+          "peak_extra_live_bytes": 12320,
+          "requested_bytes": 20512
+        },
+        "proc_io": {
+          "rchar": 4240,
+          "read_syscalls": 14,
+          "wchar": 4128,
+          "write_syscalls": 1
+        }
+      },
+      "same_sha256": "2e1b558cec4f7e2037aa141e38b2028994aef8bc489cdf132f661debdcb1ec4d"
+    },
+    "4194272": {
+      "envelope_bytes": 4194304,
+      "full_after": {
+        "n": 20,
+        "p50_us": 5369.7375,
+        "p95_us": 10224.544
+      },
+      "full_before": {
+        "n": 20,
+        "p50_us": 6587.1445,
+        "p95_us": 14778.252
+      },
+      "payload_bytes": 4194272,
+      "read_after": {
+        "n": 20,
+        "p50_us": 2701.7205,
+        "p95_us": 5893.609
+      },
+      "read_before": {
+        "n": 20,
+        "p50_us": 4621.458,
+        "p95_us": 12305.036
+      },
+      "resources_after": {
+        "allocation": {
+          "calls": 0,
+          "peak_extra_live_bytes": 0,
+          "requested_bytes": 0
+        },
+        "proc_io": {
+          "rchar": 4194425,
+          "read_syscalls": 134,
+          "wchar": 4194304,
+          "write_syscalls": 2
+        }
+      },
+      "resources_before": {
+        "allocation": {
+          "calls": 21,
+          "peak_extra_live_bytes": 12582912,
+          "requested_bytes": 20971520
+        },
+        "proc_io": {
+          "rchar": 4194425,
+          "read_syscalls": 23,
+          "wchar": 4194304,
+          "write_syscalls": 1
+        }
+      },
+      "same_sha256": "c363dbec749844bed586be1da74802f393a94ce984c4b3b3fa5a8bc77ef484b2"
+    },
+    "64": {
+      "envelope_bytes": 96,
+      "full_after": {
+        "n": 80,
+        "p50_us": 370.3405,
+        "p95_us": 956.801
+      },
+      "full_before": {
+        "n": 80,
+        "p50_us": 371.6275,
+        "p95_us": 955.53
+      },
+      "payload_bytes": 64,
+      "read_after": {
+        "n": 80,
+        "p50_us": 0.741,
+        "p95_us": 1.141
+      },
+      "read_before": {
+        "n": 80,
+        "p50_us": 1.0865,
+        "p95_us": 1.783
+      },
+      "resources_after": {
+        "allocation": {
+          "calls": 0,
+          "peak_extra_live_bytes": 0,
+          "requested_bytes": 0
+        },
+        "proc_io": {
+          "rchar": 204,
+          "read_syscalls": 7,
+          "wchar": 96,
+          "write_syscalls": 2
+        }
+      },
+      "resources_before": {
+        "allocation": {
+          "calls": 5,
+          "peak_extra_live_bytes": 224,
+          "requested_bytes": 352
+        },
+        "proc_io": {
+          "rchar": 204,
+          "read_syscalls": 8,
+          "wchar": 96,
+          "write_syscalls": 1
+        }
+      },
+      "same_sha256": "464348a14410fdc8185fd45365cd85d9f1f12f7c639dab40332c4b45767a86ff"
+    }
+  },
+  "corruption": {
+    "corrupt_paired_files": 281,
+    "valid_edge": 1
+  },
+  "deadlines": {
+    "both_failure_paths_no_publication": 2,
+    "both_valid_publish": 1,
+    "paired_deadline_cases": 3
+  }
+}

@@ -1,0 +1,7 @@
+{"native_windows_io":false,"parity_cases":2048,"stationary_fixture":true}
+{"after_counts":[2,2,2],"before_counts":[4,2,2],"dynamic_witness_fixture":"alternating two generated objects","identities_preserved":true}
+{"after_counts":[2,1,1],"after_ms":0.007031,"before_counts":[2,1,1],"before_ms":0.00687,"case":"one","hints":1,"pairs":9}
+{"after_counts":[2,2048,2048],"after_ms":4.1827369999999995,"before_counts":[4096,2048,2048],"before_ms":14.810881,"case":"2048_same","hints":2048,"pairs":9}
+{"pre_cancel_new_counts":[0,0,0],"pre_cancel_new_result":"{\"error\":\"File monitoring cancelled\"}","pre_cancel_old_counts":[4096,2048,2048]}
+{"after_counts":[11,1302,1302],"after_ms":2.335251,"before_counts":[3910,1302,1302],"before_ms":12.186981,"case":"mixed_repeats","hints":2048,"pairs":9}
+{"after_counts":[2049,2048,2048],"after_ms":11.074517,"before_counts":[4096,2048,2048],"before_ms":15.1667,"case":"all_distinct","hints":2048,"pairs":9}

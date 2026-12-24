@@ -1,0 +1,73 @@
+{
+  "studies_26_fit": {
+    "current": 1575,
+    "model_sha256": {
+      "reset_replay": "f5ef6feb8bade2a7207d6942bf5ca04818c391ec61a164cc9c86d5692c554e2e",
+      "scratch_replay": "58b50c91f08e43e620945f85799fa53e079fdc40741c518b14697d76aed6188a",
+      "warm_current": "2e1e4e3c47c8a1df3540743b5b882d95e1a0806f7478c2bb15691362d5afd4f8",
+      "warm_replay": "14217eaf6f58732030995f5f5d40cc57ee504330a45d99363ced4d5b549950fd"
+    },
+    "replay": 512,
+    "schedule_sha256": "c9f95ac251aec91b25ad645c32c4f1e723834acc4a0bbb406571092f32e9afd1",
+    "steps_each": 31500
+  },
+  "synthetic_controls": [
+    {
+      "current": 1,
+      "replay": 2,
+      "steps_each": 20
+    },
+    {
+      "current": 2,
+      "replay": 3,
+      "steps_each": 40
+    },
+    {
+      "current": 3,
+      "replay": 4,
+      "steps_each": 60
+    },
+    {
+      "current": 4,
+      "replay": 5,
+      "steps_each": 80
+    },
+    {
+      "current": 5,
+      "replay": 6,
+      "steps_each": 100
+    },
+    {
+      "current": 6,
+      "replay": 7,
+      "steps_each": 120
+    },
+    {
+      "current": 7,
+      "replay": 8,
+      "steps_each": 140
+    }
+  ],
+  "timing_kernel_cpu_ms": {
+    "after": {
+      "median": 225.601464,
+      "samples": [
+        227.576699,
+        225.601464,
+        230.4823,
+        208.532294,
+        202.206337
+      ]
+    },
+    "before": {
+      "median": 538.574418,
+      "samples": [
+        634.027912,
+        525.181981,
+        651.466674,
+        538.574418,
+        509.353168
+      ]
+    }
+  }
+}

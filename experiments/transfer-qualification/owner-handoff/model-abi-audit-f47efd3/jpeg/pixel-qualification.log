@@ -1,0 +1,42 @@
+base o1-be.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+base o1-le.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+base o2-be.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 190 oracle_mean_abs 51.76
+base o2-le.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 190 oracle_mean_abs 51.76
+base o3-be.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 188 oracle_mean_abs 80.781
+base o3-le.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 188 oracle_mean_abs 80.781
+base o4-be.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 185 oracle_mean_abs 53.135
+base o4-le.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 185 oracle_mean_abs 53.135
+base o5-be.jpg (8, 12) expected Err("INVALID"), unconstrained Ok((12, 8, 288)) oracle_max_abs 180 oracle_mean_abs 58.149
+base o5-le.jpg (8, 12) expected Err("INVALID"), unconstrained Ok((12, 8, 288)) oracle_max_abs 180 oracle_mean_abs 58.149
+base o6-be.jpg (8, 12) expected Err("INVALID"), unconstrained Ok((12, 8, 288)) oracle_max_abs 182 oracle_mean_abs 59.337
+base o6-le.jpg (8, 12) expected Err("INVALID"), unconstrained Ok((12, 8, 288)) oracle_max_abs 182 oracle_mean_abs 59.337
+base o7-be.jpg (8, 12) expected Err("INVALID"), unconstrained Ok((12, 8, 288)) oracle_max_abs 183 oracle_mean_abs 61.99
+base o7-le.jpg (8, 12) expected Err("INVALID"), unconstrained Ok((12, 8, 288)) oracle_max_abs 183 oracle_mean_abs 61.99
+base o8-be.jpg (8, 12) expected Err("INVALID"), unconstrained Ok((12, 8, 288)) oracle_max_abs 184 oracle_mean_abs 60.385
+base o8-le.jpg (8, 12) expected Err("INVALID"), unconstrained Ok((12, 8, 288)) oracle_max_abs 184 oracle_mean_abs 60.385
+base accepted 8 of 16
+candidate o1-be.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o1-le.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o2-be.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o2-le.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o3-be.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o3-le.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o4-be.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o4-le.jpg (12, 8) expected Ok((12, 8, 288)), unconstrained Ok((12, 8, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o5-be.jpg (8, 12) expected Ok((8, 12, 288)), unconstrained Ok((8, 12, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o5-le.jpg (8, 12) expected Ok((8, 12, 288)), unconstrained Ok((8, 12, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o6-be.jpg (8, 12) expected Ok((8, 12, 288)), unconstrained Ok((8, 12, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o6-le.jpg (8, 12) expected Ok((8, 12, 288)), unconstrained Ok((8, 12, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o7-be.jpg (8, 12) expected Ok((8, 12, 288)), unconstrained Ok((8, 12, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o7-le.jpg (8, 12) expected Ok((8, 12, 288)), unconstrained Ok((8, 12, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o8-be.jpg (8, 12) expected Ok((8, 12, 288)), unconstrained Ok((8, 12, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate o8-le.jpg (8, 12) expected Ok((8, 12, 288)), unconstrained Ok((8, 12, 288)) oracle_max_abs 2 oracle_mean_abs 0.017
+candidate accepted 16 of 16
+1 both endians exact permutation
+2 both endians exact permutation
+3 both endians exact permutation
+4 both endians exact permutation
+5 both endians exact permutation
+6 both endians exact permutation
+7 both endians exact permutation
+8 both endians exact permutation

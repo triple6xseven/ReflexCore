@@ -1,0 +1,136 @@
+{
+  "dot_scratch_bytes_design": {
+    "new_13": 104,
+    "new_22": 176,
+    "new_8": 64,
+    "old": 176
+  },
+  "five_channel_stress": {
+    "bit_mismatches": 0,
+    "cases": 256,
+    "channels": 5,
+    "feature_scalars": 33792,
+    "orders": 1536,
+    "picks_mismatches": 0,
+    "scalar_scores": 9216,
+    "thread_cpu": {
+      "after": {
+        "mean_ns": 16621.692016601562,
+        "p50_ns": 15331.9208984375,
+        "p95_ns": 24162.8466796875,
+        "samples": 8
+      },
+      "before": {
+        "mean_ns": 15996.292541503906,
+        "p50_ns": 15780.1826171875,
+        "p95_ns": 18918.779296875,
+        "samples": 8
+      },
+      "decisions_per_block": 2048
+    },
+    "wall": {
+      "after": {
+        "mean_ns": 10938.359985351562,
+        "p50_ns": 9752.0,
+        "p95_ns": 16572.25,
+        "samples": 6144
+      },
+      "alloc_counting_disabled": true,
+      "before": {
+        "mean_ns": 10955.240478515625,
+        "p50_ns": 9646.75,
+        "p95_ns": 17463.5,
+        "samples": 6144
+      },
+      "repeats_per_block": 4,
+      "rounds": 24
+    }
+  },
+  "five_channels": {
+    "bit_mismatches": 0,
+    "cases": 512,
+    "channels": 5,
+    "feature_scalars": 67584,
+    "orders": 3072,
+    "picks_mismatches": 0,
+    "scalar_scores": 18432,
+    "thread_cpu": {
+      "after": {
+        "mean_ns": 18980.321746826172,
+        "p50_ns": 18157.9306640625,
+        "p95_ns": 22505.858642578125,
+        "samples": 8
+      },
+      "before": {
+        "mean_ns": 18623.114471435547,
+        "p50_ns": 18174.534912109375,
+        "p95_ns": 20710.83740234375,
+        "samples": 8
+      },
+      "decisions_per_block": 4096
+    },
+    "wall": {
+      "after": {
+        "mean_ns": 11340.093017578125,
+        "p50_ns": 10345.5,
+        "p95_ns": 15150.0,
+        "samples": 12288
+      },
+      "alloc_counting_disabled": true,
+      "before": {
+        "mean_ns": 11483.245137532553,
+        "p50_ns": 10267.75,
+        "p95_ns": 15408.0,
+        "samples": 12288
+      },
+      "repeats_per_block": 4,
+      "rounds": 24
+    }
+  },
+  "local_channels_sha256": "19d0b0af90b449e889d0f03918ab4310df33f66985f2e0c705c3100cb08ce8f6",
+  "panel_sha256": "73a9f2de1d1cedc7fa7e0472f5ff28951b89a68e0f92f0c13ae0f200c00181cc",
+  "python_multi_bit_mismatches": 0,
+  "python_multi_scores": 15360,
+  "scope": "hot validated six-order case with picks; same typed model lifetime; all N candidate channels share base in both arms; no I/O",
+  "two_channels": {
+    "bit_mismatches": 0,
+    "cases": 512,
+    "channels": 2,
+    "feature_scalars": 67584,
+    "orders": 3072,
+    "picks_mismatches": 0,
+    "scalar_scores": 9216,
+    "thread_cpu": {
+      "after": {
+        "mean_ns": 12792.15673828125,
+        "p50_ns": 12704.4814453125,
+        "p95_ns": 14685.871826171875,
+        "samples": 8
+      },
+      "before": {
+        "mean_ns": 12385.538696289062,
+        "p50_ns": 12380.74658203125,
+        "p95_ns": 13024.734375,
+        "samples": 8
+      },
+      "decisions_per_block": 4096
+    },
+    "wall": {
+      "after": {
+        "mean_ns": 7725.5762125651045,
+        "p50_ns": 7295.75,
+        "p95_ns": 9153.5,
+        "samples": 12288
+      },
+      "alloc_counting_disabled": true,
+      "before": {
+        "mean_ns": 7740.624348958333,
+        "p50_ns": 7230.75,
+        "p95_ns": 9491.5,
+        "samples": 12288
+      },
+      "repeats_per_block": 4,
+      "rounds": 24
+    }
+  }
+}

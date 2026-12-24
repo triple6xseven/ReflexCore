@@ -1,0 +1,23 @@
+{
+  "prior-simple": {
+    "filled_bytes": 4096,
+    "child_wait": "anon_pipe_write",
+    "owned_file_handles_while_stderr_blocked": [],
+    "finished_after_drain": true
+  },
+  "superseded-combined": {
+    "filled_bytes": 4096,
+    "child_wait": "anon_pipe_write",
+    "owned_file_handles_while_stderr_blocked": [
+      "a.txt",
+      "b.txt"
+    ],
+    "finished_after_drain": true
+  },
+  "corrected": {
+    "filled_bytes": 4096,
+    "child_wait": "anon_pipe_write",
+    "owned_file_handles_while_stderr_blocked": [],
+    "finished_after_drain": true
+  }
+}

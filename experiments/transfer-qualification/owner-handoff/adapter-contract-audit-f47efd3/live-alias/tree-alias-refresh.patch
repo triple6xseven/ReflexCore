@@ -1,0 +1,171 @@
+--- a/src/file_intelligence/live/reconcile.rs
++++ b/src/file_intelligence/live/reconcile.rs
+@@ -105,7 +105,7 @@
+         return Err("Snapshot or monitoring authority changed during reconciliation".into());
+     }
+     let root = live_scope(&scope)?;
+-    let (rebuild, refresh) = expand_events(&tx, &scope, &root.path, changes, parents)?;
++    let (rebuild, mut refresh) = expand_events(&tx, &scope, &root.path, changes, parents)?;
+     let mut walk: Vec<_> = parents.iter().collect();
+     walk.sort_by_key(|path| path.components().count());
+     let mut reconciled = BTreeSet::new();
+@@ -128,7 +128,14 @@
+             return Err("Affected directory has no indexed parent witness".into());
+         };
+         update_directory(
+-            &tx, &mut work, &root.path, relative, &current, &rebuild, cancel,
++            &tx,
++            &mut work,
++            &root.path,
++            relative,
++            &current,
++            &rebuild,
++            &mut refresh,
++            cancel,
+         )?;
+         reconciled.insert(relative.as_path());
+     }
+@@ -320,9 +327,59 @@
+     Ok(result)
+ }
+ 
+-fn remove_tree(db: &Connection, work: &mut ScanWork<'_, '_>, relative: &Path) -> Result<()> {
++// Directory notifications identify the subtree, not every contained file.
++// Capture known aliases before deleting old rows and after inserting new
++// rows. Only IDs shared within this scope need extra handle revalidation.
++fn remember_tree_aliases(
++    db: &Connection,
++    scope: i64,
++    relative: &Path,
++    refresh: &mut BTreeSet<String>,
++    cancel: &AtomicBool,
++) -> Result<()> {
++    check_cancel(cancel)?;
++    let relative = relative_name(relative)?;
++    let first = format!("{relative}\\");
++    let last = format!("{relative}]");
++    let mut statement = db.prepare(
++        "SELECT file_id FROM entry WHERE scope=? AND file_id IS NOT NULL AND NOT is_directory
++         AND file_id IN (
++             SELECT e.file_id FROM entry e JOIN directory d ON d.id=e.parent AND d.scope=e.scope
++             WHERE e.scope=? AND e.file_id IS NOT NULL AND NOT e.is_directory
++               AND (d.relative=? OR (d.relative>=? AND d.relative<?))
++         ) GROUP BY file_id HAVING count(*)>1 LIMIT ?",
++    )?;
++    let rows = statement.query_map(
++        params![
++            scope,
++            scope,
++            relative,
++            first,
++            last,
++            (MAX_BATCH_EVENTS + 1) as i64
++        ],
++        |row| row.get::<_, String>(0),
++    )?;
++    for identity in rows {
++        check_cancel(cancel)?;
++        refresh.insert(identity?);
++        if refresh.len() > MAX_BATCH_EVENTS {
++            return Err("Too many affected file identities to revalidate safely".into());
++        }
++    }
++    Ok(())
++}
++
++fn remove_tree(
++    db: &Connection,
++    work: &mut ScanWork<'_, '_>,
++    relative: &Path,
++    refresh: &mut BTreeSet<String>,
++    cancel: &AtomicBool,
++) -> Result<()> {
+     let root = find_directory(db, work.sink.scope, relative)?
+         .ok_or("Removed directory was not indexed")?;
++    remember_tree_aliases(db, work.sink.scope, relative, refresh, cancel)?;
+     let relative = relative_name(relative)?;
+     // A binary range over the separator-delimited prefix selects descendants
+     // without matching adjacent directory names or SQL wildcard characters.
+@@ -342,11 +399,14 @@
+ }
+ 
+ fn insert_child(
++    db: &Connection,
+     work: &mut ScanWork<'_, '_>,
+     parent: i64,
+     root: &Path,
+     relative: &Path,
+     item: windows::Observation,
++    refresh: &mut BTreeSet<String>,
++    cancel: &AtomicBool,
+ ) -> Result<Totals> {
+     if work.files + work.dirs >= MAX_ENTRIES {
+         return Err("The indexed scope reached its entry limit".into());
+@@ -369,7 +429,9 @@
+                 return Err("A directory was replaced during reconciliation".into());
+             }
+         }
+-        work.scan_directory(&mut path, &mut child, handle, depth)?
++        let totals = work.scan_directory(&mut path, &mut child, handle, depth)?;
++        remember_tree_aliases(db, work.sink.scope, relative, refresh, cancel)?;
++        totals
+     } else {
+         work.files += 1;
+         if item.size.is_none() {
+@@ -415,6 +477,7 @@
+     relative: &Path,
+     current: &DirectoryRow,
+     rebuild: &BTreeSet<PathBuf>,
++    refresh: &mut BTreeSet<String>,
+     cancel: &AtomicBool,
+ ) -> Result<()> {
+     // Retain every ancestor pin while applying observations, including
+@@ -476,15 +539,32 @@
+             }
+             old => {
+                 if let Some((id, record)) = old {
+-                    remove_child(db, work, &child_path, id, record.directory)?;
++                    remove_child(db, work, &child_path, id, record.directory, refresh, cancel)?;
+                 }
+-                totals.add(insert_child(work, current.id, root, &child_path, observed)?)?;
++                totals.add(insert_child(
++                    db,
++                    work,
++                    current.id,
++                    root,
++                    &child_path,
++                    observed,
++                    refresh,
++                    cancel,
++                )?)?;
+             }
+         }
+     }
+     for (name, (id, old)) in prior {
+         check_cancel(cancel)?;
+-        remove_child(db, work, &relative.join(name), id, old.directory)?;
++        remove_child(
++            db,
++            work,
++            &relative.join(name),
++            id,
++            old.directory,
++            refresh,
++            cancel,
++        )?;
+     }
+     let files_delta = totals.files - current.files;
+     let logical_delta = totals.logical - current.logical;
+@@ -526,9 +606,11 @@
+     path: &Path,
+     id: i64,
+     directory: bool,
++    refresh: &mut BTreeSet<String>,
++    cancel: &AtomicBool,
+ ) -> Result<()> {
+     if directory {
+-        remove_tree(db, work, path)?;
++        remove_tree(db, work, path, refresh, cancel)?;
+     } else {
+         work.files -= 1;
+     }

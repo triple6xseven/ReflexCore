@@ -1,0 +1,7 @@
+[package]
+name = "batch-transparency-qualification"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+image-webp = "=0.2.5"
+png = "=0.18.1"

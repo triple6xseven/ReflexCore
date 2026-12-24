@@ -1,0 +1,314 @@
+{
+  "cancellation_deadline_cases": 4,
+  "corrupt_rejections": 3,
+  "opens": {
+    "paired_open_bytes": 298022302,
+    "paired_open_reads": 2
+  },
+  "parity_queries": 327,
+  "rows": 1000000,
+  "snapshot_bytes": 149011151,
+  "workloads": {
+    "combined_path_extension": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 269023.0,
+          "p95": 269023.0
+        },
+        "allocations": {
+          "p50": 2657.0,
+          "p95": 2657.0
+        },
+        "first_ms": {
+          "p50": 0.283211,
+          "p95": 0.940207
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 24.249928,
+          "p95": 32.534228999999996
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 269023.0,
+          "p95": 269023.0
+        },
+        "allocations": {
+          "p50": 2657.0,
+          "p95": 2657.0
+        },
+        "first_ms": {
+          "p50": 0.427976,
+          "p95": 0.725037
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 43.705631000000004,
+          "p95": 62.308035
+        }
+      },
+      "rounds": 21
+    },
+    "deep_path": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 8876975.0,
+          "p95": 8876975.0
+        },
+        "allocations": {
+          "p50": 5174.0,
+          "p95": 5174.0
+        },
+        "first_ms": {
+          "p50": 184.60074400000002,
+          "p95": 320.03119200000003
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 184.694624,
+          "p95": 320.067927
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 8876975.0,
+          "p95": 8876975.0
+        },
+        "allocations": {
+          "p50": 5174.0,
+          "p95": 5174.0
+        },
+        "first_ms": {
+          "p50": 629.84393,
+          "p95": 771.465474
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 629.887234,
+          "p95": 771.5240709999999
+        }
+      },
+      "rounds": 21
+    },
+    "deep_size_control": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 8877524.0,
+          "p95": 8877524.0
+        },
+        "allocations": {
+          "p50": 5156.0,
+          "p95": 5156.0
+        },
+        "first_ms": {
+          "p50": 49.038215,
+          "p95": 73.256356
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 49.110343,
+          "p95": 73.33255
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 8877524.0,
+          "p95": 8877524.0
+        },
+        "allocations": {
+          "p50": 5156.0,
+          "p95": 5156.0
+        },
+        "first_ms": {
+          "p50": 49.82114,
+          "p95": 72.67484300000001
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 49.894779,
+          "p95": 72.773018
+        }
+      },
+      "rounds": 21
+    },
+    "exact_control": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 13315.0,
+          "p95": 13315.0
+        },
+        "allocations": {
+          "p50": 142.0,
+          "p95": 142.0
+        },
+        "first_ms": {
+          "p50": 0.003766,
+          "p95": 0.004797
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 0.004767,
+          "p95": 0.005949
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 13315.0,
+          "p95": 13315.0
+        },
+        "allocations": {
+          "p50": 142.0,
+          "p95": 142.0
+        },
+        "first_ms": {
+          "p50": 0.004477,
+          "p95": 0.004807
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 0.005497999999999999,
+          "p95": 0.0058379999999999994
+        }
+      },
+      "rounds": 21
+    },
+    "extension_only": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 257287.0,
+          "p95": 257287.0
+        },
+        "allocations": {
+          "p50": 2681.0,
+          "p95": 2681.0
+        },
+        "first_ms": {
+          "p50": 0.15801500000000002,
+          "p95": 0.183122
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 3.250471,
+          "p95": 5.886137
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 257287.0,
+          "p95": 257287.0
+        },
+        "allocations": {
+          "p50": 2681.0,
+          "p95": 2681.0
+        },
+        "first_ms": {
+          "p50": 0.133308,
+          "p95": 0.200348
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 6.942137,
+          "p95": 12.660065
+        }
+      },
+      "rounds": 21
+    },
+    "substring_missing": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 3159.0,
+          "p95": 3159.0
+        },
+        "allocations": {
+          "p50": 34.0,
+          "p95": 34.0
+        },
+        "first_ms": {
+          "p50": 5.939927,
+          "p95": 12.330753999999999
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 5.943282,
+          "p95": 12.334128999999999
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 3159.0,
+          "p95": 3159.0
+        },
+        "allocations": {
+          "p50": 34.0,
+          "p95": 34.0
+        },
+        "first_ms": {
+          "p50": 21.775701,
+          "p95": 36.189521
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 21.779597000000003,
+          "p95": 36.192976
+        }
+      },
+      "rounds": 21
+    },
+    "unicode_substring": {
+      "after": {
+        "allocated_bytes": {
+          "p50": 260589.0,
+          "p95": 260589.0
+        },
+        "allocations": {
+          "p50": 2687.0,
+          "p95": 2687.0
+        },
+        "first_ms": {
+          "p50": 0.157985,
+          "p95": 0.193858
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 7.9239749999999995,
+          "p95": 15.822424000000002
+        }
+      },
+      "before": {
+        "allocated_bytes": {
+          "p50": 260589.0,
+          "p95": 260589.0
+        },
+        "allocations": {
+          "p50": 2687.0,
+          "p95": 2687.0
+        },
+        "first_ms": {
+          "p50": 0.18445399999999998,
+          "p95": 0.30284
+        },
+        "snapshot_read_bytes": 0,
+        "snapshot_read_calls": 0,
+        "total_ms": {
+          "p50": 26.968127000000003,
+          "p95": 43.982262
+        }
+      },
+      "rounds": 21
+    }
+  }
+}

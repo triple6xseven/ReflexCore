@@ -1,0 +1,6 @@
+# Two owner patches for resource efficiency
+
+Base 86a7f616e5687d5d364f6625624a842770183b58. Both final patches apply to a clean archive and jointly pass Windows x64 GNU target cargo check --offline --locked --tests (19.30s warm). No native Windows execution, merge, or install. Integrator owns applying/qualifying. Final patch SHA checks: Handoff a623ca8cfbf8ec53f3a866611a2539ee9e99a44ef551d5d23aa386c2e236e215; PNG 1d19ce0a3f09e9b5e58c92aa76cd51084f4f51bd616cf5eee93622ec6faefcfa.
+
+- Handoff independent report readback: 4MiB extra live requested heap 8MiB→0, 38→0 allocator calls, fixed 64KiB stack. CPU two readbacks 362→295µs repeat; exact file identity and bounded EOF verification. 438 controls and source verification. Tiny reports CPU neutral and stack tradeoff.
+- PNG thumbnails: row-streamed exact premultiplied averaging for noninterlaced large frames, retain full frame for small/Adam7. 4K RGBA peak requested heap 66.40→33.36 MB; 4K RGB 50.05→25.21 MB; grayscale 33.18→8.71 MB and p50 20.73→9.26ms repeat. All pixels equal. Strict CRC/bounds/payload digest/stamp checks preserved; reject CRC-correct late APNG marker previously accepted. RGBA p95 fluctuated (first run worse, repeat improved), no guaranteed speedup. Host portable physical generated-PNG comparison, not live Windows Studio.

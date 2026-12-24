@@ -1,0 +1,16 @@
+{
+  "cases": 512,
+  "explicit_stream_buffer_bytes": 32768,
+  "file_bytes": 8388608,
+  "heap": {
+    "after_alloc_or_realloc_calls": 3653,
+    "after_peak_live_delta_bytes": 827260,
+    "after_retained_typed_bytes": 794396,
+    "before_alloc_or_realloc_calls": 3668,
+    "before_peak_live_delta_bytes": 17581404,
+    "before_retained_typed_bytes": 794396,
+    "excludes_kernel_cache_and_stack": true
+  },
+  "same_typed_fields_and_scores": true,
+  "sha256": "e41b50be9b76371af7f703eebb6018d7388440487d771a40cd4ea79333cf4af8"
+}

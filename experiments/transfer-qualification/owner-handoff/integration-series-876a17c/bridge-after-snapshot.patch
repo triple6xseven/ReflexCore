@@ -1,0 +1,194 @@
+--- a/src/dev_context.rs
++++ b/src/dev_context.rs
+@@ -156,23 +156,26 @@
+     Ok(names)
+ }
+ 
+-fn revision(
+-    root: &Path,
+-    files: &[&str],
+-    scope: &str,
+-    extra: &[String],
+-) -> Result<(String, Inputs)> {
+-    let mut inputs = Inputs::new();
++// Only deduplicate exact parent spellings during inventory construction.
++// Do not cache filesystem existence, metadata, or instructions: revision
++// still witnesses every unique path on every observation.
++fn observation_names<'a>(
++    paths: impl IntoIterator<Item = &'a str>,
++) -> std::collections::BTreeSet<String> {
+     let mut names = std::collections::BTreeSet::new();
+-    let dynamic = scope_paths(scope)?;
+-    for name in COMMON
+-        .iter()
+-        .chain(files)
+-        .copied()
+-        .chain(dynamic.iter().chain(extra).map(String::as_str))
+-    {
+-        names.insert(name.to_string());
++    let mut parents = std::collections::HashSet::new();
++    for name in paths {
++        names.insert(name.to_owned());
+         for parent in Path::new(name).ancestors().skip(1) {
++            let spelling = parent.as_os_str();
++            if parents.contains(spelling) {
++                continue;
++            }
++            // Bound the memo even when every input has a different parent.
++            // Each uncached parent still produces the same names below.
++            if parents.len() < 64 {
++                parents.insert(spelling);
++            }
+             for instruction in ["AGENTS.md", "AGENTS.override.md"] {
+                 names.insert(
+                     parent
+@@ -183,6 +186,21 @@
+             }
+         }
+     }
++    names
++}
++
++fn revision(
++    root: &Path,
++    files: &[&str],
++    scope: &str,
++    extra: &[String],
++) -> Result<(String, Inputs)> {
++    let mut inputs = Inputs::new();
++    let dynamic = scope_paths(scope)?;
++    let names = observation_names(
++        COMMON.iter().chain(files).copied()
++            .chain(dynamic.iter().chain(extra).map(String::as_str)),
++    );
+     let mut h = Sha256::new();
+     let mut total = 0;
+     field(&mut h, b"reflex.dev.context.v1");
+@@ -191,6 +209,7 @@
+     let mut index_args = vec!["ls-files", "--stage", "-z", "--"];
+     index_args.extend(names.iter().map(String::as_str));
+     field(&mut h, &git(&index_args)?);
++    let mut bytes = Vec::new();
+     for file in &names {
+         field(&mut h, file.as_bytes());
+ 
+@@ -216,7 +235,7 @@
+         if !path.is_file() {
+             return Err("Unsupported context input".into());
+         }
+-        let mut bytes = Vec::new();
++        bytes.clear();
+         fs::File::open(path)?
+             .take(2_097_153)
+             .read_to_end(&mut bytes)?;
+@@ -230,6 +249,11 @@
+         field(&mut h, b"file");
+         inputs.insert(file.clone(), format!("{:x}", Sha256::digest(&bytes)));
+         field(&mut h, &bytes);
++        // Keep only small reusable storage for the next file; no observed
++        // bytes or capacity are carried into another revision.
++        if bytes.capacity() > 65_536 {
++            bytes = Vec::new();
++        }
+     }
+     Ok((format!("{:x}", h.finalize()), inputs))
+ }
+@@ -937,6 +961,22 @@
+     Some((revision, index.parse().ok()?))
+ }
+ 
++// Only the compact JSON byte budget matters here. Count without allocating a
++// second packet, and stop serialization as soon as the limit is exceeded.
++fn packet_exceeds(packet: &serde_json::Value, limit: usize) -> bool {
++    struct Budget(usize);
++    impl std::io::Write for Budget {
++        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
++            self.0 = self.0.checked_sub(bytes.len())
++                .ok_or(std::io::ErrorKind::WriteZero)?;
++            Ok(bytes.len())
++        }
++        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
++    }
++    // Serializing an already parsed Value has no application-level errors.
++    serde_json::to_writer(Budget(limit), packet).is_err()
++}
++
+ fn compact_packet(packet: &mut serde_json::Value, limit: usize) {
+     let mut omitted = Vec::new();
+     for field in [
+@@ -950,7 +990,7 @@
+         if field == "declared" && !packet["task"].is_object() {
+             continue;
+         }
+-        if packet.to_string().len() <= limit - 160 {
++        if !packet_exceeds(packet, limit - 160) {
+             break;
+         }
+         if packet.as_object_mut().unwrap().remove(field).is_some() {
+@@ -963,7 +1003,7 @@
+         ("tested_commit", "required_evidence.tested_commit"),
+         ("commit", "required_evidence.commit"),
+     ] {
+-        if packet.to_string().len() <= limit - 220 {
++        if !packet_exceeds(packet, limit - 220) {
+             break;
+         }
+         if let Some(included) = packet
+@@ -976,7 +1016,7 @@
+             omitted.push(label);
+         }
+     }
+-    if packet.to_string().len() > limit - 220 && packet["task"].is_object() {
++    if packet_exceeds(packet, limit - 220) && packet["task"].is_object() {
+         // Keep task and operation identities in the summary. Exact descriptions remain in the private checkpoint.
+         if let Some(pending) = packet["task"]["unresolved"].as_array_mut() {
+             for operation in pending {
+@@ -996,7 +1036,7 @@
+     if !omitted.is_empty() {
+         packet["details_omitted"] = json!(omitted);
+     }
+-    if packet.to_string().len() > limit {
++    if packet_exceeds(packet, limit) {
+         let task = &packet["task"];
+         *packet = json!({
+             "v":3,"tree":packet["tree"],"scope":packet["scope"],"branch":packet["branch"],"head":packet["head"],
+@@ -1010,7 +1050,7 @@
+             "declared":packet["declared"],"pending_ci":packet["pending_ci"],"task_cursor":packet["task_cursor"],"evidence_cursor":packet["evidence_cursor"],
+             "details_omitted":["optional_context","task_detail","required_evidence_detail"]
+         });
+-        if packet.to_string().len() > limit && packet["task"].is_object() {
++        if packet_exceeds(packet, limit) && packet["task"].is_object() {
+             packet["task"]
+                 .as_object_mut()
+                 .unwrap()
+@@ -1065,3 +1105,30 @@
+         assert!(snapshot_digest(&json!([])).is_err());
+     }
+ }
++
++
++#[cfg(test)]
++mod revision_inventory_tests {
++    use super::*;
++
++    #[test]
++    fn exact_parent_spellings_and_overflow_match_previous_inventory() {
++        let mut input: Vec<_> = (0..384)
++            .map(|i| format!("src/owned{}/nested{}/file{i}.rs", i % 8, i % 4))
++            .collect();
++        input.extend((0..128).map(|i| format!("unique{i}/fixture.rs")));
++        input.extend(["a//b/./file", "a/b/file", "a/../b/file", "a\\b/file",
++            "C:\\fixture\\file", "", "🧪/fixture"].map(str::to_owned));
++        let mut expected = std::collections::BTreeSet::new();
++        for name in &input {
++            expected.insert(name.clone());
++            for parent in Path::new(name).ancestors().skip(1) {
++                for instruction in ["AGENTS.md", "AGENTS.override.md"] {
++                    expected.insert(parent.join(instruction).to_string_lossy()
++                        .replace(std::path::MAIN_SEPARATOR, "/"));
++                }
++            }
++        }
++        assert_eq!(observation_names(input.iter().map(String::as_str)), expected);
++    }
++}

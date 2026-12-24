@@ -1,0 +1,6 @@
+# 220 exact consumed report controls
+# 59 exact Flow loops: identical receipt/fault/dispatch arguments/counters/fixture readback after timing normalization
+attempts,old_p50_ns,new_p50_ns,old_p95_ns,new_p95_ns,old_cpu_p50_ns,new_cpu_p50_ns,old_cpu_p95_ns,new_cpu_p95_ns,old_allocations,new_allocations,old_cumulative_bytes,new_cumulative_bytes,old_peak_additional_live_heap,new_peak_additional_live_heap
+1,1282,281,1663,360,1402,401,2144,541,29,1,3107,192,2915,0
+32,43465,11006,59618,22573,43775,11166,61812,23004,900,4,96160,2880,2915,0
+256,423920,101300,512773,148791,424573,104786,513886,149873,7175,7,770624,24384,2915,0

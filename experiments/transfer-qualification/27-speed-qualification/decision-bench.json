@@ -1,0 +1,40 @@
+{
+  "baseline": {
+    "cpu": {
+      "max_ns": 1466033.46875,
+      "min_ns": 706374.7578125,
+      "p50_ns": 764324.8671875,
+      "p95_ns": 1277514.40625
+    },
+    "wall": {
+      "max_ns": 1540440.7578125,
+      "min_ns": 706850.0625,
+      "p50_ns": 765034.9609375,
+      "p95_ns": 1278609.15625
+    }
+  },
+  "baseline_candidate_scores": 768,
+  "cases": 128,
+  "exact_choices": 128,
+  "prepared": {
+    "cpu": {
+      "max_ns": 86898.59375,
+      "min_ns": 45216.734375,
+      "p50_ns": 50827.6875,
+      "p95_ns": 86227.515625
+    },
+    "wall": {
+      "max_ns": 86914.3203125,
+      "min_ns": 45223.7734375,
+      "p50_ns": 50955.1796875,
+      "p95_ns": 86238.703125
+    }
+  },
+  "prepared_candidate_scores": 0,
+  "rounds": 31,
+  "scope": "decision-only: marginal + learned six-order scorer + gate; ready observations; no probes, file I/O, model loading or execution; research fallback remains unmodified",
+  "thresholds": {
+    "file": null,
+    "sqlite": null
+  }
+}
