@@ -234,6 +234,45 @@ fn visible_hint(root: &Path, private_dir: &Path, event: &Change) -> bool {
     })
 }
 
+// The initial DDL can scan a large saved index before any watcher is
+// armed. Keep all three additions in one interruptible write transaction;
+// a cancellation must not leave a partly prepared monitoring schema.
+fn prepare_monitor_indexes(
+    db: &mut Connection,
+    cancel: &AtomicBool,
+    stop: impl FnMut() -> bool + Send + 'static,
+) -> Result<bool> {
+    if cancel.load(Ordering::Acquire) {
+        return Ok(false);
+    }
+    let outcome = store::interruptible(db, stop, |db| {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS file_monitor_parent ON entry(scope,parent,name);
+             CREATE INDEX IF NOT EXISTS file_monitor_identity ON entry(scope,file_id) WHERE file_id IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS file_monitor_directory ON directory(scope,relative)",
+        )?;
+        if cancel.load(Ordering::Acquire) {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    });
+    match outcome {
+        Err(error)
+            if cancel.load(Ordering::Acquire)
+                && matches!(
+                    error.downcast_ref::<rusqlite::Error>(),
+                    Some(rusqlite::Error::SqliteFailure(code, _))
+                        if code.code == rusqlite::ErrorCode::OperationInterrupted
+                ) =>
+        {
+            Ok(false)
+        }
+        other => other,
+    }
+}
+
 pub(super) fn watch(
     db: &mut Connection,
     id: i64,
@@ -250,11 +289,10 @@ pub(super) fn watch(
     }
     // Prepared on the original connection before a notification arrives.
     store::enable_writer(db)?;
-    db.execute_batch(
-        "CREATE INDEX IF NOT EXISTS file_monitor_parent ON entry(scope,parent,name);
-         CREATE INDEX IF NOT EXISTS file_monitor_identity ON entry(scope,file_id) WHERE file_id IS NOT NULL;
-         CREATE INDEX IF NOT EXISTS file_monitor_directory ON directory(scope,relative)",
-    )?;
+    let stopped = Arc::clone(cancel);
+    if !prepare_monitor_indexes(db, cancel, move || stopped.load(Ordering::Acquire))? {
+        return Ok(json!({"scope":id,"stopped":true}));
+    }
 
     let mut activity = Activity::default();
     let mut stream = None;
@@ -515,4 +553,171 @@ fn gap(scope: &Scope, activity: &mut Activity, started: Instant) -> Result<bool>
         Some("Notifications were incomplete. The saved snapshot will be reconciled."),
     );
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    struct Fixture(PathBuf);
+
+    impl Fixture {
+        fn create() -> Result<Self> {
+            let path = std::env::temp_dir().join(format!(
+                "reflex-monitor-index-{}",
+                crate::task_integrity::run_id()
+            ));
+            std::fs::create_dir(&path)?;
+            Ok(Self(path))
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn indexes(db: &Connection) -> Result<Vec<String>> {
+        let mut query = db.prepare(
+            "SELECT name FROM sqlite_schema WHERE type='index' ORDER BY name",
+        )?;
+        let rows = query.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    fn entries(db: &Connection) -> Result<Vec<(i64, i64, String, String)>> {
+        let mut query =
+            db.prepare("SELECT scope,parent,name,file_id FROM entry ORDER BY name")?;
+        let rows = query.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    #[test]
+    fn cancelled_monitor_index_preparation_rolls_back_and_retries() -> Result<()> {
+        let fixture = Fixture::create()?;
+        let path = fixture.0.join("index.sqlite3");
+        let mut db = Connection::open(&path)?;
+        store::enable_writer(&db)?;
+        db.execute_batch(
+            "CREATE TABLE entry(scope INTEGER,parent INTEGER,name TEXT,file_id TEXT);
+             CREATE TABLE directory(scope INTEGER,relative TEXT);
+             CREATE INDEX entry_name ON entry(scope,name);
+             CREATE INDEX file_monitor_directory ON directory(scope,relative);
+             INSERT INTO directory VALUES(1,'');
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4096)
+             INSERT INTO entry SELECT 1,1,printf('file%04d',i),printf('id%04d',i) FROM n;",
+        )?;
+        let reader = Connection::open(&path)?;
+        let before = entries(&reader)?;
+        let before_indexes = indexes(&reader)?;
+        assert_eq!(before.len(), 4096);
+
+        // Measure the first statement on the same fixture, then roll it back.
+        // Interrupt *after* that much SQL work, in the second CREATE INDEX.
+        let first = Arc::new(AtomicUsize::new(0));
+        let seen = first.clone();
+        store::interruptible(
+            &mut db,
+            move || {
+                seen.fetch_add(1, Ordering::Relaxed);
+                false
+            },
+            |db| {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                tx.execute_batch(
+                    "CREATE INDEX file_monitor_parent ON entry(scope,parent,name)",
+                )?;
+                tx.rollback()?;
+                Ok(())
+            },
+        )?;
+        let threshold = first.load(Ordering::Relaxed) + 5;
+        assert!(threshold > 5);
+        assert_eq!(indexes(&db)?, before_indexes);
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stopped = cancel.clone();
+        let checks = Arc::new(AtomicUsize::new(0));
+        let checked = checks.clone();
+        let witness = Arc::new(AtomicBool::new(false));
+        let witnessed = witness.clone();
+        let expected_indexes = before_indexes.clone();
+        // This is a separate connection, observing the last committed
+        // schema while the writer is inside its transaction.
+        let concurrent_reader = Connection::open(&path)?;
+        let completed = prepare_monitor_indexes(&mut db, &cancel, move || {
+            if checked.fetch_add(1, Ordering::Relaxed) + 1 >= threshold {
+                let old_schema = indexes(&concurrent_reader).is_ok_and(|v| v == expected_indexes);
+                let old_rows = concurrent_reader
+                    .query_row("SELECT count(*) FROM entry", [], |row| row.get::<_, i64>(0))
+                    .is_ok_and(|v| v == 4096);
+                witnessed.store(old_schema && old_rows, Ordering::Release);
+                stopped.store(true, Ordering::Release);
+                return true;
+            }
+            false
+        })?;
+        assert!(!completed);
+        assert!(checks.load(Ordering::Relaxed) >= threshold);
+        assert!(witness.load(Ordering::Acquire));
+        assert!(db.is_autocommit());
+        assert_eq!(indexes(&db)?, before_indexes);
+        assert_eq!(indexes(&reader)?, before_indexes);
+        assert_eq!(entries(&reader)?, before);
+
+        // A cancelled callback that remains installed would interrupt this
+        // independent read. Verify removal before retrying with a new flag.
+        assert_eq!(entries(&db)?, before);
+        cancel.store(false, Ordering::Release);
+        let stopped = cancel.clone();
+        assert!(prepare_monitor_indexes(&mut db, &cancel, move || {
+            stopped.load(Ordering::Acquire)
+        })?);
+        assert_eq!(
+            indexes(&reader)?,
+            vec![
+                "entry_name",
+                "file_monitor_directory",
+                "file_monitor_identity",
+                "file_monitor_parent",
+            ]
+        );
+        assert_eq!(entries(&reader)?, before);
+        assert!(db.is_autocommit());
+        let stopped = cancel.clone();
+        assert!(prepare_monitor_indexes(&mut db, &cancel, move || {
+            stopped.load(Ordering::Acquire)
+        })?);
+        assert_eq!(entries(&reader)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn monitor_schema_error_is_not_cancellation_and_does_not_publish_partial_ddl() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        // The last index cannot be created. The first two logically
+        // succeeded but must not be published.
+        db.execute_batch(
+            "CREATE TABLE entry(scope INTEGER,parent INTEGER,name TEXT,file_id TEXT);
+             INSERT INTO entry VALUES(1,1,'file','identity');",
+        )?;
+        let cancel = AtomicBool::new(false);
+        let result = prepare_monitor_indexes(&mut db, &cancel, || false);
+        assert!(matches!(
+            result.err().and_then(|error| error.downcast::<rusqlite::Error>().ok()).as_deref(),
+            Some(rusqlite::Error::SqliteFailure(code, _))
+                if code.code != rusqlite::ErrorCode::OperationInterrupted
+        ));
+        assert!(db.is_autocommit());
+        assert!(indexes(&db)?.is_empty());
+        assert_eq!(entries(&db)?.len(), 1);
+        cancel.store(true, Ordering::Release);
+        assert!(!prepare_monitor_indexes(&mut db, &cancel, || false)?);
+        assert!(indexes(&db)?.is_empty());
+        Ok(())
+    }
 }

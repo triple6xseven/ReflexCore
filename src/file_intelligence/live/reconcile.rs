@@ -35,10 +35,12 @@ fn expand_events(
     root: &Path,
     changes: &[Change],
     parents: &mut BTreeSet<PathBuf>,
+    cancel: &AtomicBool,
 ) -> Result<(BTreeSet<PathBuf>, BTreeSet<String>)> {
     let mut rebuild = BTreeSet::new();
     let mut refresh = BTreeSet::new();
     for change in changes {
+        check_cancel(cancel)?;
         let Some((parent, name)) = change.path.parent().zip(change.path.file_name()) else {
             continue;
         };
@@ -83,6 +85,7 @@ fn expand_events(
             return Err("The notification batch exceeds the affected-directory limit".into());
         }
     }
+    check_cancel(cancel)?;
     Ok((rebuild, refresh))
 }
 
@@ -95,6 +98,7 @@ pub(super) fn apply(
     cancel: &AtomicBool,
 ) -> Result<Scope> {
     let entered = Instant::now();
+    check_cancel(cancel)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let scope = load_scope(&tx, expected.id)?;
     if scope.generation != expected.generation
@@ -104,8 +108,9 @@ pub(super) fn apply(
     {
         return Err("Snapshot or monitoring authority changed during reconciliation".into());
     }
+    check_cancel(cancel)?;
     let root = live_scope(&scope)?;
-    let (rebuild, refresh) = expand_events(&tx, &scope, &root.path, changes, parents)?;
+    let (rebuild, refresh) = expand_events(&tx, &scope, &root.path, changes, parents, cancel)?;
     let mut walk: Vec<_> = parents.iter().collect();
     walk.sort_by_key(|path| path.components().count());
     let mut reconciled = BTreeSet::new();
@@ -284,7 +289,9 @@ fn prior_children(
     db: &Connection,
     scope: i64,
     parent: i64,
+    cancel: &AtomicBool,
 ) -> Result<BTreeMap<String, (i64, windows::Observation)>> {
+    check_cancel(cancel)?;
     let mut stmt = db.prepare(
         "SELECT id,name,is_directory,size,created,modified,attributes,file_id
          FROM entry WHERE scope=? AND parent=? LIMIT ?",
@@ -309,6 +316,7 @@ fn prior_children(
     let mut result = BTreeMap::new();
     for row in rows {
         let (id, item) = row?;
+        check_cancel(cancel)?;
         if result.len() >= MAX_DIRECT_ENTRIES
             || result.insert(item.name.clone(), (id, item)).is_some()
         {
@@ -317,6 +325,7 @@ fn prior_children(
             );
         }
     }
+    check_cancel(cancel)?;
     Ok(result)
 }
 
@@ -441,7 +450,7 @@ fn update_directory(
         }
     }
     let observations = observe_parent(&pinned, cancel)?;
-    let mut prior = prior_children(db, work.sink.scope, current.id)?;
+    let mut prior = prior_children(db, work.sink.scope, current.id, cancel)?;
     let mut totals = Totals::default();
     for observed in observations {
         check_cancel(cancel)?;
@@ -537,4 +546,133 @@ fn remove_child(
         params![id, work.sink.scope],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    fn fixture() -> Result<Connection> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            "CREATE TABLE directory(id INTEGER PRIMARY KEY, scope INTEGER, relative TEXT, files INTEGER, logical INTEGER);
+             CREATE TABLE entry(id INTEGER PRIMARY KEY, scope INTEGER, parent INTEGER, name TEXT, is_directory INTEGER,
+                size INTEGER, created INTEGER, modified INTEGER, attributes INTEGER, file_id TEXT);
+             CREATE INDEX entry_parent ON entry(scope,parent,name);
+             INSERT INTO directory VALUES(1,1,'',4096,4096);
+             INSERT INTO entry VALUES(1,1,1,'child',1,NULL,0,0,16,'dir');
+             WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i+1 FROM n WHERE i<=4096)
+             INSERT INTO entry SELECT i,1,1,printf('file%04d',i),0,1,0,0,0,NULL FROM n;",
+        )?;
+        Ok(db)
+    }
+
+    // Mark cancellation deterministically during actual SQLite VM work,
+    // without interrupting SQL itself (the reconciliation normally has no hook).
+    fn mark_cancel(
+        db: &mut Connection,
+        cancel: &Arc<AtomicBool>,
+        interval: i32,
+    ) -> Result<Arc<AtomicUsize>> {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let stop = cancel.clone();
+        db.progress_handler(
+            interval,
+            Some(move || {
+                count.fetch_add(1, Ordering::Relaxed);
+                stop.store(true, Ordering::Release);
+                false
+            }),
+        )?;
+        Ok(calls)
+    }
+
+    #[test]
+    fn notification_expansion_observes_stop_during_query_work() -> Result<()> {
+        let mut db = fixture()?;
+        let scope = Scope {
+            id: 1,
+            root: String::new(),
+            generation: 1,
+            files: 4096,
+            dirs: 2,
+            skipped: 0,
+            coverage: "complete".into(),
+            scanned_utc_ms: 0,
+            elapsed_ms: 0,
+            logical_bytes: 4096,
+            monitoring: Preference::Enabled,
+            previous_logical: None,
+            root_volume: None,
+            root_file: None,
+        };
+        let changes: Vec<_> = (0..MAX_BATCH_EVENTS)
+            .map(|_| Change {
+                action: 4,
+                path: "child".into(),
+            })
+            .collect();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let calls = mark_cancel(&mut db, &cancel, 5)?;
+        let result = expand_events(
+            &db,
+            &scope,
+            Path::new(""),
+            &changes,
+            &mut BTreeSet::new(),
+            &cancel,
+        );
+        db.progress_handler(0, None::<fn() -> bool>)?;
+        assert!(cancel.load(Ordering::Acquire));
+        let sampled = calls.load(Ordering::Relaxed);
+        eprintln!("SQLite progress callbacks: {sampled}");
+        assert_eq!(
+            result.err().map(|e| e.to_string()).as_deref(),
+            Some("File monitoring cancelled"),
+            "progress calls {sampled}"
+        );
+        assert!(sampled <= 20, "continued SQL work after Stop: {sampled}");
+        assert!(db.is_autocommit());
+        cancel.store(false, Ordering::Release);
+        let (rebuild, refresh) = expand_events(
+            &db,
+            &scope,
+            Path::new(""),
+            &changes,
+            &mut BTreeSet::new(),
+            &cancel,
+        )?;
+        assert_eq!(rebuild, BTreeSet::from([PathBuf::from("child")]));
+        assert!(refresh.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn prior_children_observes_stop_during_row_materialization() -> Result<()> {
+        let mut db = fixture()?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let calls = mark_cancel(&mut db, &cancel, 1_000)?;
+        let tx = db.transaction()?;
+        let result = prior_children(&tx, 1, 1, &cancel);
+        drop(tx);
+        db.progress_handler(0, None::<fn() -> bool>)?;
+        assert!(cancel.load(Ordering::Acquire));
+        let sampled = calls.load(Ordering::Relaxed);
+        eprintln!("SQLite progress callbacks: {sampled}");
+        assert_eq!(
+            result.err().map(|e| e.to_string()).as_deref(),
+            Some("File monitoring cancelled"),
+            "progress calls {sampled}"
+        );
+        assert!(sampled <= 2, "continued SQL work after Stop: {sampled}");
+        assert!(db.is_autocommit());
+        cancel.store(false, Ordering::Release);
+        let children = prior_children(&db, 1, 1, &cancel)?;
+        assert_eq!(children.len(), 4097);
+        assert!(children["child"].1.directory);
+        assert_eq!(children["file4097"].1.size, Some(1));
+        Ok(())
+    }
 }

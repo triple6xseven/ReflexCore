@@ -44,6 +44,26 @@ fn selected_scope(
     Ok(scope)
 }
 
+// Discard a stale successful read, or translate an actual SQLite interrupt.
+// A late Stop/deadline is not evidence that an unrelated SQL/read error was
+// caused by cancellation; keep its original diagnostic.
+fn finish_search<T>(result: Result<T>, cancel: &AtomicBool, deadline: Instant) -> Result<T> {
+    match &result {
+        Ok(_) => check_preview(cancel, deadline)?,
+        Err(error)
+            if matches!(
+                error.downcast_ref::<rusqlite::Error>(),
+                Some(rusqlite::Error::SqliteFailure(code, _))
+                    if code.code == rusqlite::ErrorCode::OperationInterrupted
+            ) =>
+        {
+            check_preview(cancel, deadline)?
+        }
+        Err(_) => {}
+    }
+    result
+}
+
 fn search_scope(
     db: &mut Connection,
     query: Search,
@@ -57,8 +77,7 @@ fn search_scope(
         move || stopped.load(Ordering::Acquire) || Instant::now() >= deadline,
         &mut |_| Ok(()),
     );
-    check_preview(cancel, deadline)?;
-    result
+    finish_search(result, cancel, deadline)
 }
 
 fn find(db: &mut Connection, request: AgentSearch) -> Result<Json> {
@@ -238,8 +257,7 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
             Ok(ranked)
         },
     );
-    check_preview(&cancel, deadline)?;
-    let (total, rank) = ranked?;
+    let (total, rank) = finish_search(ranked, &cancel, deadline)?;
     let (state, file) = match rank {
         LogRank::None => ("none", None),
         LogRank::Unconfirmed => ("unconfirmed", None),
@@ -301,4 +319,88 @@ pub(super) fn run(operation: &str, input: &[u8]) -> Result<()> {
     };
     println!("{output}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unrelated_sql_failure_survives_late_stop_and_timeout() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        for stop in [true, false] {
+            let cancel = AtomicBool::new(false);
+            let result = store::interruptible(&mut db, || false, |db| {
+                Ok(db.query_row("SELECT n FROM absent_table", [], |row| row.get::<_, i64>(0))?)
+            });
+            let expected = result.as_ref().unwrap_err().to_string();
+            cancel.store(stop, Ordering::Release);
+            let deadline = if stop {
+                Instant::now() + Duration::from_secs(60)
+            } else {
+                Instant::now()
+            };
+            let error = finish_search(result, &cancel, deadline).unwrap_err();
+            assert!(error.is::<rusqlite::Error>(), "{error}");
+            assert_eq!(error.to_string(), expected);
+            assert!(db.is_autocommit());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn successful_read_rejected_after_stop_or_timeout_and_active_read_allowed() -> Result<()> {
+        let cancel = AtomicBool::new(true);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let error = finish_search(Ok(7), &cancel, deadline).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::Interrupted
+        );
+        cancel.store(false, Ordering::Release);
+        let error = finish_search(Ok(7), &cancel, Instant::now()).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert_eq!(finish_search(Ok(7), &cancel, deadline)?, 7);
+        Ok(())
+    }
+
+    #[test]
+    fn real_sql_interrupt_is_classified_only_with_stop_or_timeout() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        for state in 0..3 {
+            let cancel = AtomicBool::new(state == 1);
+            let deadline = if state == 2 {
+                Instant::now()
+            } else {
+                Instant::now() + Duration::from_secs(60)
+            };
+            let result = store::interruptible(&mut db, || true, |db| {
+                Ok(db.query_row(
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4096) SELECT sum(i) FROM n",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )?)
+            });
+            let error = finish_search(result, &cancel, deadline).unwrap_err();
+            match state {
+                1 => assert_eq!(
+                    error.downcast_ref::<io::Error>().unwrap().kind(),
+                    io::ErrorKind::Interrupted
+                ),
+                2 => assert_eq!(
+                    error.downcast_ref::<io::Error>().unwrap().kind(),
+                    io::ErrorKind::TimedOut
+                ),
+                _ => assert!(matches!(error.downcast_ref::<rusqlite::Error>(),
+                    Some(rusqlite::Error::SqliteFailure(code, _))
+                    if code.code == rusqlite::ErrorCode::OperationInterrupted)),
+            }
+            assert!(db.is_autocommit());
+            assert_eq!(db.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))?, 1);
+        }
+        Ok(())
+    }
 }

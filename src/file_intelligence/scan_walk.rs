@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub(super) const MAX_ENTRIES: i64 = 1_000_000;
+// Bound traversal inputs independently of the number of retained entries.
+// Excluded/unreadable records must not hold the snapshot writer indefinitely.
+const MAX_OBSERVATIONS: usize = 1_000_000;
 pub(super) const MAX_DEPTH: usize = 96;
 
 /// Receive the traversal's directory keys, row observations and subtree totals
@@ -40,7 +43,21 @@ pub(super) fn run<S: Sink>(
     cancel: &AtomicBool,
     sink: &mut S,
 ) -> Result<ScanSummary> {
+    run_with_budget(root, handle, excluded_store, cancel, sink, MAX_OBSERVATIONS)
+}
+
+pub(super) fn run_with_budget<S: Sink>(
+    root: &mut PathBuf,
+    handle: File,
+    excluded_store: &Path,
+    cancel: &AtomicBool,
+    sink: &mut S,
+    limit: usize,
+) -> Result<ScanSummary> {
     let mut work = ScanWork::new(sink, excluded_store, cancel);
+    // Only the full-snapshot entry point sets this budget. Targeted
+    // reconciliation retains its existing independent limits.
+    work.remaining_observations = Some(limit);
     work.report();
     let totals = work.scan_directory(root, &mut String::new(), handle, 0)?;
     work.check()?;
@@ -84,6 +101,8 @@ pub(super) struct ScanWork<'a, S: Sink> {
     pub dirs: i64,
     pub files: i64,
     pub skipped: i64,
+    remaining_observations: Option<usize>,
+    observation_truncated: bool,
     started: Instant,
     progress: Instant,
     cancel: &'a AtomicBool,
@@ -98,6 +117,8 @@ impl<'a, S: Sink> ScanWork<'a, S> {
             dirs: 0,
             files: 0,
             skipped: 0,
+            remaining_observations: None,
+            observation_truncated: false,
             started,
             progress: started,
             cancel,
@@ -150,6 +171,9 @@ impl<'a, S: Sink> ScanWork<'a, S> {
         let mut totals = Totals::default();
         loop {
             self.check()?;
+            if self.observation_truncated {
+                break;
+            }
             let observed = match reader.next(path) {
                 Ok(Some(observed)) => observed,
                 Ok(None) => break,
@@ -158,6 +182,17 @@ impl<'a, S: Sink> ScanWork<'a, S> {
                     break;
                 }
             };
+            if let Some(remaining) = self.remaining_observations.as_mut() {
+                if *remaining == 0 {
+                    // We saw a real extra record, not EOF. Count it once
+                    // and unwind the entire recursion without taking more
+                    // observations from any ancestor.
+                    self.observation_truncated = true;
+                    self.skipped += 1;
+                    break;
+                }
+                *remaining -= 1;
+            }
             if self.dirs + self.files >= MAX_ENTRIES {
                 self.skipped += 1;
                 break;
@@ -217,3 +252,7 @@ impl<'a, S: Sink> ScanWork<'a, S> {
         Ok(totals)
     }
 }
+
+#[cfg(test)]
+#[path = "scan_walk/budget_tests.rs"]
+mod budget_tests;
