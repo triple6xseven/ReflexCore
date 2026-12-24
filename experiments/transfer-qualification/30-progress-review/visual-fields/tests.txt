@@ -1,0 +1,29 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling serde_core v1.0.230
+   Compiling serde v1.0.230
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.230
+   Compiling portable-progress-contract-fixture v0.1.0 (<isolated visual fixture>)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.01s
+     Running unittests src/lib.rs (<host target>/debug/build/portable-progress-contract-fixture/713b8ac36e4d015f/out/portable_progress_contract_fixture-713b8ac36e4d015f)
+
+running 9 tests
+test flow::world::spatial::tests::a_repeated_word_cannot_own_two_different_fields ... ok
+test flow::world::spatial::tests::ambiguous_correspondence_does_not_duplicate_a_track_or_carry_hidden_text ... ok
+test flow::world::spatial::tests::readback_links_only_unique_nearby_words_and_keeps_counters_tentative ... ok
+test flow::world::spatial::tests::fields_require_repeated_edges_and_sorted_non_overlapping_labels ... ok
+test flow::world::spatial::tests::ambiguous_and_excess_field_lists_are_withheld_without_truncation ... ok
+test flow::world::spatial::tests::transition_partial_readback_resize_and_capture_gaps_reset_correspondence ... ok
+test flow::world::spatial::tests::list_motion_requires_two_unique_rows_in_the_same_fresh_view ... ok
+test flow::world::spatial::review_only_counterexample::a_changed_visible_count_is_withheld_then_reappears_not_retroactively ... ok
+test flow::world::spatial::tests::nearby_interruption_words_quarantine_both_sides_of_an_observation ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests portable_progress_contract_fixture
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

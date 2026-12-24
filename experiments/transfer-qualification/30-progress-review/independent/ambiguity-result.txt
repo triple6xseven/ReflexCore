@@ -1,0 +1,13 @@
+{
+  "schema": "generated-progress-ambiguity/v1",
+  "families": 10,
+  "worlds": 20,
+  "unique_predecision_views": 6,
+  "forced_binary_correct_upper_bound": 10,
+  "forced_binary_total": 20,
+  "claims": [
+    "information boundary on constructed balanced twins only",
+    "not a prevalence estimate, model or live UI/game result"
+  ],
+  "fixture_sha256": "6f6e89ec591fe37aab8615cbbed1fab55f954c9f12963b80e335802c0979b949"
+}
