@@ -1,0 +1,1 @@
+Initial compile failed E0277 at test-only assert_eq! comparing &Value with Value. Added reference to json! expression; no fixture/model/evaluation changes; no new outcome ran before repair.

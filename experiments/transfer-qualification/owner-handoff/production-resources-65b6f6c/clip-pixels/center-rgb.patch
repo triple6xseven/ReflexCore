@@ -1,0 +1,122 @@
+--- a/src/vision/clip/pixels.rs
++++ b/src/vision/clip/pixels.rs
+@@ -22,29 +22,100 @@
+         }
+         let size = w.min(h);
+         let (x0, y0) = ((w - size) / 2, (h - size) / 2);
+-        let span = |i: usize, base: usize| {
+-            let start = base + i * size / SIDE;
+-            start..(base + (i + 1) * size / SIDE).max(start + 1)
+-        };
+         let mut result = vec![0.; 3 * SIDE * SIDE];
+-        for y in 0..SIDE {
+-            for x in 0..SIDE {
+-                let mut sum = [0u64; 3];
+-                let mut count = 0u64;
+-                for sy in span(y, y0) {
+-                    for sx in span(x, x0) {
+-                        let at = (sy * w + sx) * stride;
+-                        let p = &bytes[at..at + stride];
+-                        let a = if alpha { u64::from(p[3]) } else { 255 };
+-                        for c in 0..3 {
+-                            sum[c] += u64::from(p[c]) * a + 255 * (255 - a);
++        if size <= SIDE / 2 {
++            // Every source region is one pixel. Repeat its already-normalized
++            // value instead of recomputing it for each upscaled output cell.
++            let mut last_sy = usize::MAX;
++            for y in 0..SIDE {
++                let sy = y0 + y * size / SIDE;
++                if sy == last_sy {
++                    for c in 0..3 {
++                        let from = c * SIDE * SIDE + (y - 1) * SIDE;
++                        result.copy_within(from..from + SIDE, from + SIDE);
++                    }
++                    continue;
++                }
++                last_sy = sy;
++                let mut x = 0;
++                while x < SIDE {
++                    let sx = x * size / SIDE;
++                    let end = ((sx + 1) * SIDE).div_ceil(size).min(SIDE);
++                    let at = (sy * w + x0 + sx) * stride;
++                    let p = &bytes[at..at + stride];
++                    let a = if alpha { u64::from(p[3]) } else { 255 };
++                    for c in 0..3 {
++                        let sum = u64::from(p[c]) * a + 255 * (255 - a);
++                        let f = sum as f32 / (255u64 * 255) as f32;
++                        let start = c * SIDE * SIDE + y * SIDE;
++                        result[start + x..start + end].fill((f - MEAN[c]) / STD[c]);
++                    }
++                    x = end;
++                }
++            }
++        } else if size <= SIDE {
++            let span = |i: usize, base: usize| {
++                let start = base + i * size / SIDE;
++                start..(base + (i + 1) * size / SIDE).max(start + 1)
++            };
++            for y in 0..SIDE {
++                for x in 0..SIDE {
++                    let mut sum = [0u64; 3];
++                    let mut count = 0u64;
++                    for sy in span(y, y0) {
++                        for sx in span(x, x0) {
++                            let at = (sy * w + sx) * stride;
++                            let p = &bytes[at..at + stride];
++                            let a = if alpha { u64::from(p[3]) } else { 255 };
++                            for c in 0..3 {
++                                sum[c] += u64::from(p[c]) * a + 255 * (255 - a);
++                            }
++                            count += 1;
+                         }
+-                        count += 1;
++                    }
++                    for c in 0..3 {
++                        let f = sum[c] as f32 / (count * 255 * 255) as f32;
++                        result[c * SIDE * SIDE + y * SIDE + x] = (f - MEAN[c]) / STD[c];
+                     }
+                 }
+-                for c in 0..3 {
+-                    let f = sum[c] as f32 / (count * 255 * 255) as f32;
+-                    result[c * SIDE * SIDE + y * SIDE + x] = (f - MEAN[c]) / STD[c];
++            }
++        } else {
++            // The x spans do not depend on the target row. Pixel counts are
++            // their exact integer area; no need to increment per source pixel.
++            let xs: [(usize, usize); SIDE] = std::array::from_fn(|i|
++                (x0 + i * size / SIDE, x0 + (i + 1) * size / SIDE));
++            for y in 0..SIDE {
++                let top = y0 + y * size / SIDE;
++                let bottom = y0 + (y + 1) * size / SIDE;
++                for (x, &(left, right)) in xs.iter().enumerate() {
++                    let mut sum = [0u64; 3];
++                    if alpha {
++                        for sy in top..bottom {
++                            let row = &bytes[(sy * w + left) * 4..(sy * w + right) * 4];
++                            for p in row.chunks_exact(4) {
++                                let a = u64::from(p[3]);
++                                let white = 255 * (255 - a);
++                                sum[0] += u64::from(p[0]) * a + white;
++                                sum[1] += u64::from(p[1]) * a + white;
++                                sum[2] += u64::from(p[2]) * a + white;
++                            }
++                        }
++                    } else {
++                        for sy in top..bottom {
++                            let row = &bytes[(sy * w + left) * 3..(sy * w + right) * 3];
++                            for p in row.chunks_exact(3) {
++                                sum[0] += u64::from(p[0]);
++                                sum[1] += u64::from(p[1]);
++                                sum[2] += u64::from(p[2]);
++                            }
++                        }
++                        sum = sum.map(|v| v * 255);
++                    }
++                    let count = ((right - left) * (bottom - top)) as u64;
++                    for c in 0..3 {
++                        let f = sum[c] as f32 / (count * 255 * 255) as f32;
++                        result[c * SIDE * SIDE + y * SIDE + x] = (f - MEAN[c]) / STD[c];
++                    }
+                 }
+             }
+         }

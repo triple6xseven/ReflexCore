@@ -1,0 +1,188 @@
+{
+  "bench": {
+    "dense_metadata": {
+      "alloc_after": {
+        "calls": 10,
+        "peak_extra_live_bytes": 9459,
+        "requested_bytes": 10583
+      },
+      "alloc_before": {
+        "calls": 22,
+        "peak_extra_live_bytes": 132339,
+        "requested_bytes": 264503
+      },
+      "bytes": 65590,
+      "decode_after": {
+        "n": 20,
+        "p50_us": 242.44,
+        "p95_us": 326.055
+      },
+      "decode_before": {
+        "n": 20,
+        "p50_us": 166.207,
+        "p95_us": 178.555
+      },
+      "height": 1,
+      "sha256": "83cd3048bbb6a18852069952518e97f81213f764f762b93f95c217a07d07f5e2",
+      "verified_after": {
+        "n": 20,
+        "p50_us": 275.6095,
+        "p95_us": 359.154
+      },
+      "verified_before": {
+        "n": 20,
+        "p50_us": 199.141,
+        "p95_us": 218.595
+      },
+      "width": 1
+    },
+    "high": {
+      "alloc_after": {
+        "calls": 24,
+        "peak_extra_live_bytes": 6462208,
+        "requested_bytes": 6466656
+      },
+      "alloc_before": {
+        "calls": 41,
+        "peak_extra_live_bytes": 10648320,
+        "requested_bytes": 14847040
+      },
+      "bytes": 2764894,
+      "decode_after": {
+        "n": 20,
+        "p50_us": 9443.54,
+        "p95_us": 10561.515
+      },
+      "decode_before": {
+        "n": 20,
+        "p50_us": 9209.452,
+        "p95_us": 10259.527
+      },
+      "height": 720,
+      "sha256": "2cec0d96113a7131252c55d4b8cff940d6e9773cf7c9f2465ec9cbf5d75d6c43",
+      "verified_after": {
+        "n": 20,
+        "p50_us": 10957.695,
+        "p95_us": 12110.176
+      },
+      "verified_before": {
+        "n": 20,
+        "p50_us": 10703.6975,
+        "p95_us": 11827.147
+      },
+      "width": 1280
+    },
+    "large_metadata": {
+      "alloc_after": {
+        "calls": 10,
+        "peak_extra_live_bytes": 9459,
+        "requested_bytes": 10583
+      },
+      "alloc_before": {
+        "calls": 28,
+        "peak_extra_live_bytes": 8389875,
+        "requested_bytes": 16779575
+      },
+      "bytes": 7340096,
+      "decode_after": {
+        "n": 40,
+        "p50_us": 5.799,
+        "p95_us": 13.8
+      },
+      "decode_before": {
+        "n": 40,
+        "p50_us": 240.367,
+        "p95_us": 504.74
+      },
+      "height": 1,
+      "sha256": "0dff9fd541f4a06b4de45644198b27dbc1d34c6394a03ce6673c3588e1445647",
+      "verified_after": {
+        "n": 40,
+        "p50_us": 3770.143,
+        "p95_us": 4160.012
+      },
+      "verified_before": {
+        "n": 40,
+        "p50_us": 3960.8715,
+        "p95_us": 4455.802
+      },
+      "width": 1
+    },
+    "normal": {
+      "alloc_after": {
+        "calls": 24,
+        "peak_extra_live_bytes": 1623792,
+        "requested_bytes": 1628240
+      },
+      "alloc_before": {
+        "calls": 39,
+        "peak_extra_live_bytes": 2664176,
+        "requested_bytes": 3717168
+      },
+      "bytes": 691294,
+      "decode_after": {
+        "n": 40,
+        "p50_us": 2289.202,
+        "p95_us": 2530.641
+      },
+      "decode_before": {
+        "n": 40,
+        "p50_us": 2251.686,
+        "p95_us": 2419.236
+      },
+      "height": 360,
+      "sha256": "444ee0e85dbd2e4736181691f8a7576467423bd879d111a75d74d1a411cf767e",
+      "verified_after": {
+        "n": 40,
+        "p50_us": 2655.9275,
+        "p95_us": 2882.053
+      },
+      "verified_before": {
+        "n": 40,
+        "p50_us": 2635.2015,
+        "p95_us": 2842.705
+      },
+      "width": 640
+    },
+    "small": {
+      "alloc_after": {
+        "calls": 10,
+        "peak_extra_live_bytes": 9459,
+        "requested_bytes": 10583
+      },
+      "alloc_before": {
+        "calls": 12,
+        "peak_extra_live_bytes": 1395,
+        "requested_bytes": 2615
+      },
+      "bytes": 36,
+      "decode_after": {
+        "n": 80,
+        "p50_us": 1.542,
+        "p95_us": 1.943
+      },
+      "decode_before": {
+        "n": 80,
+        "p50_us": 1.182,
+        "p95_us": 1.512
+      },
+      "height": 1,
+      "sha256": "4cd7e657a550118ee7e2d54bb17116518a5de8d5afd1cf740cb03be75c9aa111",
+      "verified_after": {
+        "n": 80,
+        "p50_us": 3.535,
+        "p95_us": 4.607
+      },
+      "verified_before": {
+        "n": 80,
+        "p50_us": 3.185,
+        "p95_us": 3.515
+      },
+      "width": 1
+    }
+  },
+  "malformed_fixtures": 12,
+  "mutation_accepted_both": 51,
+  "mutation_cases": 288,
+  "pre_cancel": 2
+}

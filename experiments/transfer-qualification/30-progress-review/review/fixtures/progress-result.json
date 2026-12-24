@@ -1,0 +1,16 @@
+{
+  "execution": false,
+  "mode": "shadow_only",
+  "review": {
+    "initial_completed": 4,
+    "kind": "shadow_only",
+    "last_sequence": 2,
+    "latest_completed": 5,
+    "membership_tracked": false,
+    "observation": "advancing",
+    "observations": 3,
+    "observed_elapsed_ms": 0,
+    "total": 10
+  },
+  "training": false
+}

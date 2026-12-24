@@ -1,0 +1,118 @@
+{
+  "adapter_api_calls": {
+    "after": {
+      "close": 65892,
+      "fstat": 70207,
+      "ftruncate": 3115,
+      "open": 48728,
+      "openat2": 17164,
+      "read": 52826,
+      "read_bytes": 1690432,
+      "scandir": 17164,
+      "stat": 78256,
+      "write": 22315,
+      "write_bytes": 1428160
+    },
+    "before": {
+      "close": 100220,
+      "fstat": 70207,
+      "ftruncate": 3115,
+      "open": 100220,
+      "read": 52826,
+      "read_bytes": 1690432,
+      "scandir": 17164,
+      "stat": 78256,
+      "write": 22315,
+      "write_bytes": 1428160
+    }
+  },
+  "all_session_receipts_audits_equal": true,
+  "cases": 192,
+  "control_trials": 48,
+  "counts": {
+    "after": {
+      "effect_reads": 3043,
+      "logical_probes": 8606,
+      "status_Blocked": 72,
+      "status_Revoked": 78,
+      "status_Unknown": 72,
+      "status_Verified": 978,
+      "statuses": 1200,
+      "writes": 3115
+    },
+    "before": {
+      "effect_reads": 3043,
+      "logical_probes": 8606,
+      "status_Blocked": 72,
+      "status_Revoked": 78,
+      "status_Unknown": 72,
+      "status_Verified": 978,
+      "statuses": 1200,
+      "writes": 3115
+    }
+  },
+  "independent_verifier": {
+    "after": {
+      "bytes": 2740224,
+      "calls": 3504,
+      "pairs": 21408
+    },
+    "before": {
+      "bytes": 2740224,
+      "calls": 3504,
+      "pairs": 21408
+    }
+  },
+  "input_manifest_sha": "179bb5730be79f63aa05b70e62390d7e50113343bedd763a237d92fa716a184d",
+  "instrumented_runs": 2400,
+  "latency": {
+    "after": {
+      "probe": {
+        "mean_us": 24.00141428448794,
+        "p50_us": 17.306,
+        "p95_us": 44.366,
+        "samples": 11649
+      },
+      "repair": {
+        "mean_us": 25.214715569823433,
+        "p50_us": 20.29,
+        "p95_us": 47.761,
+        "samples": 3115
+      },
+      "session": {
+        "mean_us": 859.2348391666666,
+        "p50_us": 771.035,
+        "p95_us": 1426.66,
+        "samples": 1200
+      }
+    },
+    "before": {
+      "probe": {
+        "mean_us": 22.653537814404668,
+        "p50_us": 17.376,
+        "p95_us": 42.503,
+        "samples": 11649
+      },
+      "repair": {
+        "mean_us": 25.8104709470305,
+        "p50_us": 20.11,
+        "p95_us": 48.492,
+        "samples": 3115
+      },
+      "session": {
+        "mean_us": 834.8426666666667,
+        "p50_us": 760.14,
+        "p95_us": 1345.029,
+        "samples": 1200
+      }
+    }
+  },
+  "matched_pairs_per_phase": 1200,
+  "note": "Adapter API invocations including direct openat2, not strace kernel counts; fixture setup/cleanup and independent verification in session timing; no fsync introduced.",
+  "order_trials": 1152,
+  "physical_session_runs": 4800,
+  "qualification": "RESEARCH_ONLY_LINUX_X86_64",
+  "receipt_and_audit_sha": "5a45d1a913bd956790b1c52c6c54603035e4a48e48b98a7581b9813451c1a3ae",
+  "temporary_parent_depth": 2,
+  "timing_runs": 2400
+}

@@ -1,0 +1,86 @@
+{
+  "all_exact": true,
+  "arms": {
+    "native": {
+      "file": {
+        "decision_wall": {
+          "n": 320,
+          "p50_us": 61.842,
+          "p95_us": 109.443
+        },
+        "orchestrator_cpu_excludes_worker": {
+          "n": 320,
+          "p50_us": 1285.8375,
+          "p95_us": 1753.324
+        },
+        "whole_wall": {
+          "n": 320,
+          "p50_us": 1353.707,
+          "p95_us": 1905.262
+        }
+      },
+      "sqlite": {
+        "decision_wall": {
+          "n": 320,
+          "p50_us": 82.5675,
+          "p95_us": 152.427
+        },
+        "orchestrator_cpu_excludes_worker": {
+          "n": 320,
+          "p50_us": 2291.718,
+          "p95_us": 3331.057
+        },
+        "whole_wall": {
+          "n": 320,
+          "p50_us": 5678.912,
+          "p95_us": 9800.745
+        }
+      }
+    },
+    "python": {
+      "file": {
+        "decision_wall": {
+          "n": 320,
+          "p50_us": 71.8615,
+          "p95_us": 152.887
+        },
+        "orchestrator_cpu_excludes_worker": {
+          "n": 320,
+          "p50_us": 1326.2125,
+          "p95_us": 1839.773
+        },
+        "whole_wall": {
+          "n": 320,
+          "p50_us": 1359.0795,
+          "p95_us": 1902.117
+        }
+      },
+      "sqlite": {
+        "decision_wall": {
+          "n": 320,
+          "p50_us": 86.4135,
+          "p95_us": 174.279
+        },
+        "orchestrator_cpu_excludes_worker": {
+          "n": 320,
+          "p50_us": 2312.361,
+          "p95_us": 3371.919
+        },
+        "whole_wall": {
+          "n": 320,
+          "p50_us": 5680.2835,
+          "p95_us": 10628.226
+        }
+      }
+    }
+  },
+  "cases": 128,
+  "matched_physical_pairs": 640,
+  "planner_worker_rss_kib": {
+    "VmHWM": 1080,
+    "VmRSS": 1080
+  },
+  "qualification": "REVIEW_ONLY",
+  "rounds": 5,
+  "scope": "existing Study28 owned fixture adapters, disabled learned gate only, native exact marginal across fixed pipe; wall includes worker computation, actual physical file and SQL I/O; Python orchestrator remains; worker RSS is incremental not total; no Windows task claim"
+}

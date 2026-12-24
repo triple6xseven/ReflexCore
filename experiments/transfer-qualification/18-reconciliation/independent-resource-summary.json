@@ -1,0 +1,274 @@
+{
+  "fixture": "resource_receipt_witness.py",
+  "sha256": "972049c0c0fa48e5a21de1fac13b53b4bedab4c3cb132e2812927903b8da7a2f",
+  "run": "python3 resource_receipt_witness.py",
+  "log": "witness.log",
+  "test_result": {
+    "passed": 8,
+    "failed": 0,
+    "reported_cases": 10
+  },
+  "actual_evidence": [
+    {
+      "case": "atomic_rollback",
+      "exit_code": 73,
+      "fault": "after-reserve",
+      "result": {
+        "artifact_owner_matches": false,
+        "artifact_row_present": false,
+        "matching_bytes": false,
+        "receipt_owner_matches": false,
+        "receipt_status": "NoCommittedEffect",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      }
+    },
+    {
+      "case": "atomic_rollback",
+      "exit_code": 73,
+      "fault": "after-artifact",
+      "result": {
+        "artifact_owner_matches": false,
+        "artifact_row_present": false,
+        "matching_bytes": false,
+        "receipt_owner_matches": false,
+        "receipt_status": "NoCommittedEffect",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      }
+    },
+    {
+      "case": "atomic_rollback",
+      "exit_code": 73,
+      "fault": "before-commit",
+      "result": {
+        "artifact_owner_matches": false,
+        "artifact_row_present": false,
+        "matching_bytes": false,
+        "receipt_owner_matches": false,
+        "receipt_status": "NoCommittedEffect",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      }
+    },
+    {
+      "case": "atomic_commit",
+      "exit_code": 73,
+      "result": {
+        "artifact_owner_matches": true,
+        "artifact_row_present": true,
+        "matching_bytes": true,
+        "receipt_owner_matches": true,
+        "receipt_status": "Verified",
+        "replay_authorized": false,
+        "reservation": "Settled",
+        "synchronous": 2,
+        "wal": "wal"
+      }
+    },
+    {
+      "after": {
+        "artifact_owner_matches": true,
+        "artifact_row_present": true,
+        "matching_bytes": true,
+        "receipt_owner_matches": true,
+        "receipt_status": "Verified",
+        "replay_authorized": false,
+        "reservation": "Settled",
+        "synchronous": 2,
+        "wal": "wal"
+      },
+      "case": "atomic_reader_snapshot",
+      "during": {
+        "artifact_owner_matches": false,
+        "artifact_row_present": false,
+        "matching_bytes": false,
+        "receipt_owner_matches": false,
+        "receipt_status": "NoCommittedEffect",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      }
+    },
+    {
+      "after": {
+        "artifact_owner_matches": false,
+        "artifact_row_present": true,
+        "matching_bytes": true,
+        "receipt_owner_matches": true,
+        "receipt_status": "Inconsistent",
+        "replay_authorized": false,
+        "reservation": "Settled",
+        "synchronous": 2,
+        "wal": "wal"
+      },
+      "before": {
+        "artifact_owner_matches": true,
+        "artifact_row_present": true,
+        "matching_bytes": true,
+        "receipt_owner_matches": true,
+        "receipt_status": "Verified",
+        "replay_authorized": false,
+        "reservation": "Settled",
+        "synchronous": 2,
+        "wal": "wal"
+      },
+      "case": "atomic_same_bytes_wrong_owner"
+    },
+    {
+      "after": {
+        "matching_bytes": true,
+        "naive_hash_only": "Verified",
+        "observed_identity": {
+          "dev": 39,
+          "ino": 462030,
+          "sha": "17eef858126d5ec9d1710f86c0a5aa48b7fcd0d8d4d025d5573ad586abbb29c6"
+        },
+        "receipt_identity": null,
+        "receipt_status": "Unknown",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      },
+      "before": {
+        "matching_bytes": false,
+        "naive_hash_only": "NoMatchingBytes",
+        "observed_identity": null,
+        "receipt_identity": null,
+        "receipt_status": "Unknown",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      },
+      "case": "dual_foreign_matching_bytes",
+      "exit_code": 73,
+      "oracle": "reserved executor exited before any file effect; independent producer then published same bytes"
+    },
+    {
+      "case": "dual_pending_same_bytes",
+      "exit_code": 73,
+      "ledger_unchanged": true,
+      "oracle": "first file was published by reserved executor; current identical bytes are a different physical object",
+      "original": {
+        "matching_bytes": true,
+        "naive_hash_only": "Verified",
+        "observed_identity": {
+          "dev": 39,
+          "ino": 462046,
+          "sha": "17eef858126d5ec9d1710f86c0a5aa48b7fcd0d8d4d025d5573ad586abbb29c6"
+        },
+        "receipt_identity": null,
+        "receipt_status": "Unknown",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      },
+      "original_inode_retained": true,
+      "substituted": {
+        "matching_bytes": true,
+        "naive_hash_only": "Verified",
+        "observed_identity": {
+          "dev": 39,
+          "ino": 462049,
+          "sha": "17eef858126d5ec9d1710f86c0a5aa48b7fcd0d8d4d025d5573ad586abbb29c6"
+        },
+        "receipt_identity": null,
+        "receipt_status": "Unknown",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      }
+    },
+    {
+      "after": {
+        "matching_bytes": true,
+        "naive_hash_only": "Verified",
+        "observed_identity": {
+          "dev": 39,
+          "ino": 462072,
+          "sha": "17eef858126d5ec9d1710f86c0a5aa48b7fcd0d8d4d025d5573ad586abbb29c6"
+        },
+        "receipt_identity": [
+          39,
+          462071
+        ],
+        "receipt_status": "Stale",
+        "replay_authorized": false,
+        "reservation": "Settled",
+        "synchronous": 2,
+        "wal": "wal"
+      },
+      "before": {
+        "matching_bytes": true,
+        "naive_hash_only": "Verified",
+        "observed_identity": {
+          "dev": 39,
+          "ino": 462071,
+          "sha": "17eef858126d5ec9d1710f86c0a5aa48b7fcd0d8d4d025d5573ad586abbb29c6"
+        },
+        "receipt_identity": [
+          39,
+          462071
+        ],
+        "receipt_status": "Verified",
+        "replay_authorized": false,
+        "reservation": "Settled",
+        "synchronous": 2,
+        "wal": "wal"
+      },
+      "case": "dual_settled_identity_negative",
+      "exit_code": 73
+    },
+    {
+      "case": "dual_receipt_transaction_does_not_atomize_file",
+      "exit_code": 73,
+      "result": {
+        "matching_bytes": true,
+        "naive_hash_only": "Verified",
+        "observed_identity": {
+          "dev": 39,
+          "ino": 462088,
+          "sha": "17eef858126d5ec9d1710f86c0a5aa48b7fcd0d8d4d025d5573ad586abbb29c6"
+        },
+        "receipt_identity": null,
+        "receipt_status": "Unknown",
+        "replay_authorized": false,
+        "reservation": "Reserved",
+        "synchronous": 2,
+        "wal": "wal"
+      }
+    }
+  ],
+  "code_paths": {
+    "dual_executor": 91,
+    "single_resource_executor": 109,
+    "dual_observer": 145,
+    "single_resource_observer": 163,
+    "same_bytes_replacement": 185,
+    "tests": "209\u2013315"
+  },
+  "interpretation": [
+    "An existing matching file and Reserved row are insufficient to establish attempt-specific physical effect ownership. A post-crash observed inode without a prior identity witness does not bind that object to the reservation.",
+    "The independently produced match after an actual pre-effect child self-exit is a direct false positive for hash-only verification.",
+    "The file+DB receipt are separate durability resources: a crash before DB receipt COMMIT can leave fsynced file present and no committed receipt.",
+    "Once a valid dual settled receipt records physical identity, subsequent same-byte replacement is detected as Stale.",
+    "For a genuinely single-resource effect (artifact BLOB row and receipt in one SQLite transaction), pre-commit child exit rolls back both rows, after-commit exit retains both; separate WAL reader sees a consistent committed snapshot.",
+    "An unchanged data hash does not excuse a mismatching attempt-owner field even in single-resource storage. No result grants replay authority."
+  ],
+  "limits": [
+    "Only owned generated temp fixtures, process self-exit (not forced kill), WAL/FULL SQLite and Linux local device/inode/fsync. No production edits or Git.",
+    "Not abrupt power loss, native Windows file handle/share-deny behavior, protection against a malicious full-database rewrite, or proof of arbitrary actor identity. The single-resource claim requires that the effect itself is entirely transactional inside the same database.",
+    "No performance claim, no actual model or user files. Prepared object-identity witnesses can strengthen separate-resource reconciliation; this fixture intentionally tests absence of such a witness and does not invalidate correctly scoped prepared-receipt designs."
+  ]
+}

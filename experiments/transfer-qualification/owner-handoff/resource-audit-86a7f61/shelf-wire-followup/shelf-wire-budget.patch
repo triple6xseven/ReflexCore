@@ -1,0 +1,46 @@
+--- a/src/batch/shelf/inventory/thumbnail.rs
++++ b/src/batch/shelf/inventory/thumbnail.rs
+@@ -6,6 +6,12 @@
+ const UNSUPPORTED: &str = "unsupported";
+ const MAX_WIDTH: usize = 224;
+ const MAX_HEIGHT: usize = 160;
++const MAX_PREVIEW_REPLY: usize = 160 * 1024;
++// Shelf IDs are 32 lowercase hex characters, revision/expiry are u64, and
++// source/output dimensions are bounded. Reserve more than their worst-case
++// serialized JSON envelope (including the closing newline).
++const PREVIEW_ENVELOPE_RESERVE: usize = 512;
++const MAX_PREVIEW_PIXELS: usize = ((MAX_PREVIEW_REPLY - PREVIEW_ENVELOPE_RESERVE) / 4 * 3) / 4;
+ 
+ fn preview_error(reason: &'static str) -> &'static str {
+     if reason == media::MEMORY {
+@@ -189,7 +195,20 @@
+     } else {
+         ((w * max_height + h / 2) / h, max_height)
+     };
+-    (tw.max(1), th.max(1))
++    let (mut tw, mut th) = (tw.max(1), th.max(1));
++    // The pixel budget is a wire constraint, not a reason to reject a valid
++    // image after decoding. Keep the existing dimensions whenever they fit.
++    // Recompute the shorter axis with the original nearest-integer rounding.
++    while tw * th > MAX_PREVIEW_PIXELS {
++        if w >= h {
++            tw -= 1;
++            th = ((h * tw + w / 2) / w).max(1);
++        } else {
++            th -= 1;
++            tw = ((w * th + h / 2) / h).max(1);
++        }
++    }
++    (tw, th)
+ }
+ 
+ // Average whole source regions in premultiplied space. A fully transparent
+@@ -400,7 +419,7 @@
+     preview["revision"] = json!(selected.key.revision);
+     preview["expires_utc_ms"] = json!(r.expires);
+     let data = serde_json::to_vec(&preview).map_err(|_| UNAVAILABLE)?;
+-    if data.len() > 160 * 1024 || Stamp::capture(&file).as_ref() != Some(&r.stamp) {
++    if data.len() > MAX_PREVIEW_REPLY || Stamp::capture(&file).as_ref() != Some(&r.stamp) {
+         return Err(UNAVAILABLE);
+     }
+     selected.while_current(|| Ok(data)).map_err(|_| "conflict")

@@ -1,0 +1,13 @@
+
+running 9 tests
+test different_generation_blocks_complete_negative ... ok
+test coherence_reply_requires_both_reconciled_proof_and_owner_witness ... ok
+test exact_scope_and_unit_matter ... ok
+test ordinal_without_clock_advance_cannot_create_retry ... ok
+test direct_and_complete_singular_evidence_never_prove_coherence ... ok
+test exact_answer_witness_grid ... ok
+test duplicate_at_same_decision_refused ... ok
+test response_cross_scope_wrong_ticket_and_budget ... ok
+test positive_and_negative_fact_at_previous_cutoff_not_reused_without_binding ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

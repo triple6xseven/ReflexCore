@@ -1,0 +1,30 @@
+{
+  "base": "f47efd375dbeb8a7f0d00d98043e0bd40dc2b3de",
+  "previous_qualification": "REVIEW_ONLY",
+  "models": {
+    "adapt": {
+      "artifact_sha": "74a0bc7db94786a0ebc824663942093085934ee6d14b62f4b67e3a6dd942f652",
+      "rows": 480,
+      "case_count": 80,
+      "reference_score_max_error": 3.3306690738754696e-16,
+      "explicit_reorder_score_mismatches": 0,
+      "reference_choice_mismatches": 0,
+      "reordered_choice_mismatches": 0,
+      "naive_reversed_choice_differences": 65,
+      "source_naive_differences": 28,
+      "target_naive_differences": 37
+    },
+    "frozen": {
+      "artifact_sha": "521b14d91daedbb564e6caec4132049875c880401ced13f715853f7f00b9d490",
+      "rows": 480,
+      "case_count": 80,
+      "reference_score_max_error": 4.440892098500626e-16,
+      "explicit_reorder_score_mismatches": 0,
+      "reference_choice_mismatches": 0,
+      "reordered_choice_mismatches": 0,
+      "naive_reversed_choice_differences": 34,
+      "source_naive_differences": 11,
+      "target_naive_differences": 23
+    }
+  }
+}

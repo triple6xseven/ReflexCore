@@ -1,0 +1,16 @@
+prog-0-gray-0-orientation-None (27, 19) max_oracle_delta 2 mean 0.426
+prog-0-gray-0-orientation-1 (27, 19) max_oracle_delta 2 mean 0.426
+prog-0-gray-0-orientation-6 (19, 27) max_oracle_delta 2 mean 0.426
+prog-0-gray-0-orientation-8 (19, 27) max_oracle_delta 2 mean 0.426
+prog-0-gray-1-orientation-None (27, 19) max_oracle_delta 1 mean 0.016
+prog-0-gray-1-orientation-1 (27, 19) max_oracle_delta 1 mean 0.016
+prog-0-gray-1-orientation-6 (19, 27) max_oracle_delta 1 mean 0.016
+prog-0-gray-1-orientation-8 (19, 27) max_oracle_delta 1 mean 0.016
+prog-1-gray-0-orientation-None (27, 19) max_oracle_delta 2 mean 0.426
+prog-1-gray-0-orientation-1 (27, 19) max_oracle_delta 2 mean 0.426
+prog-1-gray-0-orientation-6 (19, 27) max_oracle_delta 2 mean 0.426
+prog-1-gray-0-orientation-8 (19, 27) max_oracle_delta 2 mean 0.426
+prog-1-gray-1-orientation-None (27, 19) max_oracle_delta 1 mean 0.016
+prog-1-gray-1-orientation-1 (27, 19) max_oracle_delta 1 mean 0.016
+prog-1-gray-1-orientation-6 (19, 27) max_oracle_delta 1 mean 0.016
+prog-1-gray-1-orientation-8 (19, 27) max_oracle_delta 1 mean 0.016

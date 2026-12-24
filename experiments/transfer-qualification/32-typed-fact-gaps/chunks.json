@@ -1,0 +1,31 @@
+[
+  {
+    "parts": [
+      "sql/data/cases-00.jsonl",
+      "sql/data/cases-01.jsonl"
+    ],
+    "reconstruct": "sql/data/cases.jsonl",
+    "sha256": "8897c09ed11118af566fcb8b155c005ae3a5a1fe6791ed68ffaf9c6299a0a02f",
+    "size": 126367
+  },
+  {
+    "parts": [
+      "file/proof/rows-00.jsonl",
+      "file/proof/rows-01.jsonl",
+      "file/proof/rows-02.jsonl",
+      "file/proof/rows-03.jsonl"
+    ],
+    "reconstruct": "file/proof/rows.jsonl",
+    "sha256": "72979d0d7426aa7a659932a50c143ecca865aa747d7b1ab54ae34d08402bac9a",
+    "size": 309136
+  },
+  {
+    "parts": [
+      "file/fair/rows-00.jsonl",
+      "file/fair/rows-01.jsonl"
+    ],
+    "reconstruct": "file/fair/rows.jsonl",
+    "sha256": "4855b4538ba8ad6e404f9fe9ea84cebd102c2c75640b188277f02df24cfa75ba",
+    "size": 149160
+  }
+]

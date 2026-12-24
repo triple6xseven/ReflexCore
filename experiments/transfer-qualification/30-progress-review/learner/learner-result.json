@@ -1,0 +1,175 @@
+{
+  "counts": {
+    "db/eval": {
+      "Known": 544,
+      "Stop": 23,
+      "Unknown": 73
+    },
+    "db/train": {
+      "Known": 41,
+      "Stop": 2,
+      "Unknown": 5
+    },
+    "queue/eval": {
+      "Known": 544,
+      "Stop": 23,
+      "Unknown": 73
+    },
+    "queue/train": {
+      "Known": 436,
+      "Stop": 18,
+      "Unknown": 58
+    }
+  },
+  "equal_exposure_updates": [
+    2000,
+    192
+  ],
+  "heldout_distinct_feature_vectors": 94,
+  "heldout_feature_vectors_with_conflicting_futures": 46,
+  "heldout_seen_feature_vectors": 495,
+  "predeclared_gate": false,
+  "results": {
+    "db": {
+      "age2": {
+        "brier": null,
+        "cost": 540,
+        "fn": 75,
+        "fp": 155,
+        "tn": 218,
+        "tp": 96
+      },
+      "cadence": {
+        "brier": null,
+        "cost": 201,
+        "fn": 159,
+        "fp": 14,
+        "tn": 359,
+        "tp": 12
+      },
+      "equal_source_shuffled": {
+        "brier": 0.20805,
+        "cost": 171,
+        "fn": 171,
+        "fp": 0,
+        "tn": 373,
+        "tp": 0
+      },
+      "never": {
+        "brier": null,
+        "cost": 171,
+        "fn": 171,
+        "fp": 0,
+        "tn": 373,
+        "tp": 0
+      },
+      "source": {
+        "brier": 0.209988,
+        "cost": 171,
+        "fn": 171,
+        "fp": 0,
+        "tn": 373,
+        "tp": 0
+      },
+      "target_equal_compute": {
+        "brier": 0.21213,
+        "cost": 171,
+        "fn": 171,
+        "fp": 0,
+        "tn": 373,
+        "tp": 0
+      },
+      "target_only": {
+        "brier": 0.209366,
+        "cost": 171,
+        "fn": 171,
+        "fp": 0,
+        "tn": 373,
+        "tp": 0
+      },
+      "transferred": {
+        "brier": 0.208802,
+        "cost": 171,
+        "fn": 171,
+        "fp": 0,
+        "tn": 373,
+        "tp": 0
+      }
+    },
+    "queue": {
+      "age2": {
+        "brier": null,
+        "cost": 406,
+        "fn": 49,
+        "fp": 119,
+        "tn": 297,
+        "tp": 79
+      },
+      "cadence": {
+        "brier": null,
+        "cost": 150,
+        "fn": 120,
+        "fp": 10,
+        "tn": 406,
+        "tp": 8
+      },
+      "equal_source_shuffled": {
+        "brier": 0.165807,
+        "cost": 128,
+        "fn": 128,
+        "fp": 0,
+        "tn": 416,
+        "tp": 0
+      },
+      "never": {
+        "brier": null,
+        "cost": 128,
+        "fn": 128,
+        "fp": 0,
+        "tn": 416,
+        "tp": 0
+      },
+      "source": {
+        "brier": 0.160617,
+        "cost": 128,
+        "fn": 128,
+        "fp": 0,
+        "tn": 416,
+        "tp": 0
+      },
+      "target_equal_compute": {
+        "brier": 0.166757,
+        "cost": 128,
+        "fn": 128,
+        "fp": 0,
+        "tn": 416,
+        "tp": 0
+      },
+      "target_only": {
+        "brier": 0.171635,
+        "cost": 128,
+        "fn": 128,
+        "fp": 0,
+        "tn": 416,
+        "tp": 0
+      },
+      "transferred": {
+        "brier": 0.162843,
+        "cost": 128,
+        "fn": 128,
+        "fp": 0,
+        "tn": 416,
+        "tp": 0
+      }
+    }
+  },
+  "transferred_weights": [
+    -1.05075267,
+    0.105825746,
+    0.035351971,
+    -0.315533186,
+    0.038084354,
+    1.318184842,
+    -0.205547599
+  ]
+}

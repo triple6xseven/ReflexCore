@@ -1,0 +1,39 @@
+{
+  "combined": {
+    "cases": 512,
+    "distinct_expected_bytes": 6016,
+    "distinct_legacy_and_new": 752,
+    "ids_sha": "344e46cceeeda127b33e1f783a6e363515db636cafd2d6a384e25979934550e7"
+  },
+  "legacy": {
+    "cases": 240,
+    "orbits": 240,
+    "rational_orbits": 240
+  },
+  "panels": {
+    "file_cal": {
+      "accepted": 128,
+      "ids_sha": "756b50701b211d1ed6f7a6a219a890998bd7d3307d1f44952abad96bb2caeeab",
+      "last_id": 30128,
+      "rejected": 1
+    },
+    "file_eval": {
+      "accepted": 128,
+      "ids_sha": "f3567eb8e321a773cbaa675a32428899f5dc77470e6dcd52ea3f5b69e32b3f29",
+      "last_id": 31127,
+      "rejected": 0
+    },
+    "sqlite_cal": {
+      "accepted": 128,
+      "ids_sha": "1892d076aa1efdadf6301ab845c6fd5c0ec90cae36a07e1eae0444b3cb5b6b78",
+      "last_id": 32127,
+      "rejected": 0
+    },
+    "sqlite_eval": {
+      "accepted": 128,
+      "ids_sha": "49011e669970b100404ef7decae1be8b312a36cd8e46550892001811d8d1b913",
+      "last_id": 33127,
+      "rejected": 0
+    }
+  }
+}

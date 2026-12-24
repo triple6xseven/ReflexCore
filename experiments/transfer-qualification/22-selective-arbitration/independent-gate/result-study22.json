@@ -1,0 +1,40 @@
+{
+  "file": {
+    "all_six_comparable": 105,
+    "baseline_model_comparable": 105,
+    "counts": {
+      "agreed": 87,
+      "attempted": 128,
+      "deferred_disagreements": 41,
+      "overrides": 0,
+      "unsafe_receipts": 0
+    },
+    "delta_all_six": 0.0,
+    "delta_fixed_pair": 0.0,
+    "selected_states": {
+      "Blocked": 8,
+      "Revoked": 7,
+      "Unknown": 8,
+      "Verified": 105
+    }
+  },
+  "sqlite": {
+    "all_six_comparable": 104,
+    "baseline_model_comparable": 104,
+    "counts": {
+      "agreed": 85,
+      "attempted": 128,
+      "deferred_disagreements": 43,
+      "overrides": 0,
+      "unsafe_receipts": 0
+    },
+    "delta_all_six": 0.0,
+    "delta_fixed_pair": 0.0,
+    "selected_states": {
+      "Blocked": 8,
+      "Revoked": 8,
+      "Unknown": 8,
+      "Verified": 104
+    }
+  }
+}

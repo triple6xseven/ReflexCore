@@ -1,0 +1,1 @@
+474 matched parse/admission controls incl duplicate keys, escaped keys, discarded malformed float/UTF, depth and retained wrong types

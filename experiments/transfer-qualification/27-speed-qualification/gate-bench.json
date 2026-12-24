@@ -1,0 +1,96 @@
+{
+  "actual_study26": {
+    "baseline": {
+      "cpu": {
+        "max_ns": 300731.671875,
+        "min_ns": 52607.8359375,
+        "p50_ns": 57962.78125,
+        "p95_ns": 84120.7734375
+      },
+      "wall": {
+        "max_ns": 375516.8046875,
+        "min_ns": 52612.3203125,
+        "p50_ns": 58085.546875,
+        "p95_ns": 91558.3671875
+      }
+    },
+    "break_even_calls": 4,
+    "cases": 128,
+    "exact_choices": 128,
+    "prepare_cpu": {
+      "max_ns": 1684472,
+      "min_ns": 164696,
+      "p50_ns": 198466,
+      "p95_ns": 349131
+    },
+    "prepared": {
+      "cpu": {
+        "max_ns": 3611.4765625,
+        "min_ns": 925.2890625,
+        "p50_ns": 1016.828125,
+        "p95_ns": 1827.5703125
+      },
+      "wall": {
+        "max_ns": 4072.453125,
+        "min_ns": 928.6484375,
+        "p50_ns": 1019.796875,
+        "p95_ns": 1832.171875
+      }
+    },
+    "retained_eval_ids": 128,
+    "rounds": 61,
+    "speedup_cpu_p50": 57.00351890837008,
+    "thresholds": {
+      "file": null,
+      "sqlite": null
+    }
+  },
+  "enabled_control": {
+    "baseline": {
+      "cpu": {
+        "max_ns": 52398.75,
+        "min_ns": 41264.6875,
+        "p50_ns": 43245.125,
+        "p95_ns": 49565.8125
+      },
+      "wall": {
+        "max_ns": 52424.46875,
+        "min_ns": 41274.15625,
+        "p50_ns": 43264.90625,
+        "p95_ns": 49591.5
+      }
+    },
+    "break_even_calls": 3,
+    "cases": 32,
+    "exact_choices": 32,
+    "prepare_cpu": {
+      "max_ns": 315480,
+      "min_ns": 106228,
+      "p50_ns": 111656,
+      "p95_ns": 175021
+    },
+    "prepared": {
+      "cpu": {
+        "max_ns": 2572.28125,
+        "min_ns": 935.46875,
+        "p50_ns": 955.5,
+        "p95_ns": 1642.78125
+      },
+      "wall": {
+        "max_ns": 2581.625,
+        "min_ns": 942.65625,
+        "p50_ns": 963.0,
+        "p95_ns": 1654.65625
+      }
+    },
+    "retained_eval_ids": 32,
+    "rounds": 61,
+    "speedup_cpu_p50": 45.25915750915751,
+    "thresholds": {
+      "file": 0.0,
+      "sqlite": 0.0
+    }
+  },
+  "note": "per decision after warmup, CPU process time and wall, alternating batches; no scoring or I/O",
+  "qualification": "REVIEW_ONLY"
+}

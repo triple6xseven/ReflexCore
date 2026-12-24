@@ -1,0 +1,5 @@
+pub struct Inputs(Observation,Observation,Option<Effects>);
+pub fn inputs(a:Json,b:Json,refs:&[(String,u128,i64)])->Inputs{
+    Inputs(serde_json::from_value(a).unwrap(),serde_json::from_value(b).unwrap(),if refs.is_empty(){None}else{Some(Effects{binding:"owned-fixture".into(), files:refs.iter().map(|(path,id,size)|(path.clone(),batch::shelf::SavedOutput{file:(1,id.to_be_bytes()),bytes:*size as u64,created:116444736000500000,modified:116444736001000000})).collect()})})
+}
+pub fn run(i:&Inputs)->Json{compare(&i.0,&i.1,i.2.as_ref()).unwrap()}

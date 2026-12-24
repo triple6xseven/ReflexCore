@@ -1,0 +1,20 @@
+{
+  "cases": 512,
+  "explicit_stream_buffer_bytes": 32768,
+  "file_bytes": 933838,
+  "latency": {
+    "after": {
+      "p50_ms": 11.087266,
+      "p95_ms": 20.165788,
+      "samples": 15
+    },
+    "alloc_counting_disabled": true,
+    "before": {
+      "p50_ms": 4.327491,
+      "p95_ms": 7.02525,
+      "samples": 15
+    }
+  },
+  "same_typed_fields_and_scores": true,
+  "sha256": "73a9f2de1d1cedc7fa7e0472f5ff28951b89a68e0f92f0c13ae0f200c00181cc"
+}

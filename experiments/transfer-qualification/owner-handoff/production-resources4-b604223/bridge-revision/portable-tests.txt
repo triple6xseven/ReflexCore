@@ -1,0 +1,8 @@
+   Compiling revision-inventory-qualification v0.1.0 (<portable harness>)
+    Finished `release` profile [optimized] target(s) in 0.36s
+     Running unittests src/main.rs (<host target>/release/build/revision-inventory-qualification/adb2302515df34f8/out/revision_inventory_qualification-adb2302515df34f8)
+
+running 1 test
+test candidate::revision_inventory_tests::exact_parent_spellings_and_overflow_match_previous_inventory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

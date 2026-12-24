@@ -1,0 +1,70 @@
+--- a/src/dev_context.rs
++++ b/src/dev_context.rs
+@@ -903,6 +903,22 @@
+     Some((revision, index.parse().ok()?))
+ }
+ 
++// Only the compact JSON byte budget matters here. Count without allocating a
++// second packet, and stop serialization as soon as the limit is exceeded.
++fn packet_exceeds(packet: &serde_json::Value, limit: usize) -> bool {
++    struct Budget(usize);
++    impl std::io::Write for Budget {
++        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
++            self.0 = self.0.checked_sub(bytes.len())
++                .ok_or(std::io::ErrorKind::WriteZero)?;
++            Ok(bytes.len())
++        }
++        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
++    }
++    // Serializing an already parsed Value has no application-level errors.
++    serde_json::to_writer(Budget(limit), packet).is_err()
++}
++
+ fn compact_packet(packet: &mut serde_json::Value, limit: usize) {
+     let mut omitted = Vec::new();
+     for field in [
+@@ -916,7 +932,7 @@
+         if field == "declared" && !packet["task"].is_object() {
+             continue;
+         }
+-        if packet.to_string().len() <= limit - 160 {
++        if !packet_exceeds(packet, limit - 160) {
+             break;
+         }
+         if packet.as_object_mut().unwrap().remove(field).is_some() {
+@@ -929,7 +945,7 @@
+         ("tested_commit", "required_evidence.tested_commit"),
+         ("commit", "required_evidence.commit"),
+     ] {
+-        if packet.to_string().len() <= limit - 220 {
++        if !packet_exceeds(packet, limit - 220) {
+             break;
+         }
+         if let Some(included) = packet
+@@ -942,7 +958,7 @@
+             omitted.push(label);
+         }
+     }
+-    if packet.to_string().len() > limit - 220 && packet["task"].is_object() {
++    if packet_exceeds(packet, limit - 220) && packet["task"].is_object() {
+         // Keep task and operation identities in the summary. Exact descriptions remain in the private checkpoint.
+         if let Some(pending) = packet["task"]["unresolved"].as_array_mut() {
+             for operation in pending {
+@@ -962,7 +978,7 @@
+     if !omitted.is_empty() {
+         packet["details_omitted"] = json!(omitted);
+     }
+-    if packet.to_string().len() > limit {
++    if packet_exceeds(packet, limit) {
+         let task = &packet["task"];
+         *packet = json!({
+             "v":3,"tree":packet["tree"],"scope":packet["scope"],"branch":packet["branch"],"head":packet["head"],
+@@ -976,7 +992,7 @@
+             "declared":packet["declared"],"pending_ci":packet["pending_ci"],"task_cursor":packet["task_cursor"],"evidence_cursor":packet["evidence_cursor"],
+             "details_omitted":["optional_context","task_detail","required_evidence_detail"]
+         });
+-        if packet.to_string().len() > limit && packet["task"].is_object() {
++        if packet_exceeds(packet, limit) && packet["task"].is_object() {
+             packet["task"]
+                 .as_object_mut()
+                 .unwrap()

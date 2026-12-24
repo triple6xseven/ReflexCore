@@ -1,0 +1,138 @@
+--- a/src/batch/shelf/inventory/store.rs
++++ b/src/batch/shelf/inventory/store.rs
+@@ -270,6 +270,44 @@
+     Ok(Some((state, file)))
+ }
+ 
++// The complete encrypted generation is still read back byte-for-byte before
++// its delete disposition changes. Keep the payload in its original buffer;
++// neither concatenate a second envelope nor allocate a third readback copy.
++fn verify_envelope(
++    source: &mut impl Read,
++    checksum: &[u8; 32],
++    payload: &[u8],
++) -> Checked<()> {
++    let mut buffer = [0; 32 * 1024];
++    for expected in [checksum.as_slice(), payload] {
++        for part in expected.chunks(buffer.len()) {
++            let actual = &mut buffer[..part.len()];
++            private(source.read_exact(actual))?;
++            if actual != part {
++                return Err(UNAVAILABLE);
++            }
++        }
++    }
++    // read_to_end retried Interrupted as well; do not make a short
++    // transient system interruption change the acceptance contract.
++    loop {
++        match source.read(&mut [0]) {
++            Ok(0) => return Ok(()),
++            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
++            _ => return Err(UNAVAILABLE),
++        }
++    }
++}
++
++fn write_envelope(file: &mut File, payload: &[u8]) -> Checked<()> {
++    let checksum: [u8; 32] = Sha256::digest(payload).into();
++    private(file.write_all(&checksum))?;
++    private(file.write_all(payload))?;
++    private(file.sync_all())?;
++    private(file.rewind())?;
++    verify_envelope(file, &checksum, payload)
++}
++
+ pub(super) struct Journal {
+     dir: local::Directory,
+     _lock: File,
+@@ -346,18 +384,9 @@
+         disposition(&stage.file, true)?;
+         let payload = local_dpapi::protect(&raw, true, Some(extra.as_bytes()), SIZE - 32)
+             .ok_or(UNAVAILABLE)?;
+-        let mut bytes = Sha256::digest(&payload).to_vec();
+-        bytes.extend_from_slice(&payload);
+-        private(stage.file.write_all(&bytes))?;
+-        private(stage.file.sync_all())?;
+-        private(stage.file.rewind())?;
+-        let mut check = Vec::new();
+-        private(
+-            Read::by_ref(&mut stage.file)
+-                .take(bytes.len() as u64 + 1)
+-                .read_to_end(&mut check),
+-        )?;
+-        if bytes != check || !(time..deadline).contains(&now().ok_or(UNAVAILABLE)?) {
++        drop(raw);
++        write_envelope(&mut stage.file, &payload)?;
++        if !(time..deadline).contains(&now().ok_or(UNAVAILABLE)?) {
+             return Err(UNAVAILABLE);
+         }
+         disposition(&stage.file, false)?;
+@@ -372,6 +401,68 @@
+ }
+ 
+ #[cfg(test)]
++#[test]
++fn streamed_envelope_checks_checksum_payload_and_exact_end() {
++    use std::io::Cursor;
++    let payload = vec![0x6a; 2 * 32768 + 7];
++    let checksum: [u8; 32] = Sha256::digest(&payload).into();
++    let mut bytes = checksum.to_vec();
++    bytes.extend_from_slice(&payload);
++    assert!(verify_envelope(&mut Cursor::new(&bytes), &checksum, &payload).is_ok());
++    for at in [0, 31, 32, 32 + 32768 - 1, 32 + 32768, bytes.len() - 1] {
++        let mut bad = bytes.clone();
++        bad[at] ^= 1;
++        assert_eq!(
++            verify_envelope(&mut Cursor::new(bad), &checksum, &payload),
++            Err(UNAVAILABLE)
++        );
++    }
++    for end in [0, 31, 32, 32 + 32768, bytes.len() - 1] {
++        assert_eq!(
++            verify_envelope(&mut Cursor::new(&bytes[..end]), &checksum, &payload),
++            Err(UNAVAILABLE)
++        );
++    }
++    bytes.push(0);
++    assert_eq!(
++        verify_envelope(&mut Cursor::new(bytes), &checksum, &payload),
++        Err(UNAVAILABLE)
++    );
++}
++
++#[cfg(test)]
++#[test]
++fn streamed_envelope_retries_fragmented_reads_and_eof_interrupt() {
++    use std::io::Cursor;
++    struct Fragmented<'a> {
++        cursor: Cursor<&'a [u8]>,
++        first: bool,
++        end: bool,
++    }
++    impl Read for Fragmented<'_> {
++        fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
++            if self.first {
++                self.first = false;
++                return Err(io::Error::from(io::ErrorKind::Interrupted));
++            }
++            if self.cursor.position() == self.cursor.get_ref().len() as u64 && self.end {
++                self.end = false;
++                return Err(io::Error::from(io::ErrorKind::Interrupted));
++            }
++            let n = 3.min(data.len());
++            self.cursor.read(&mut data[..n])
++        }
++    }
++    let payload = vec![0x21; 32769];
++    let checksum: [u8; 32] = Sha256::digest(&payload).into();
++    let mut bytes = checksum.to_vec();
++    bytes.extend_from_slice(&payload);
++    let mut reader = Fragmented { cursor: Cursor::new(&bytes), first: true, end: true };
++    assert_eq!(verify_envelope(&mut reader, &checksum, &payload), Ok(()));
++    assert!(!reader.first && !reader.end);
++}
++
++#[cfg(test)]
+ #[test]
+ fn restart_selects_only_complete_publications() {
+     struct Scratch(PathBuf);

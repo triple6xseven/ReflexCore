@@ -1,0 +1,7 @@
+   Compiling serde_core v1.0.230
+   Compiling serde v1.0.230
+    Checking memchr v2.8.4
+   Compiling serde_derive v1.0.230
+    Checking serde_json v1.0.154
+    Checking portable-progress-review v0.1.0 (<isolated source checkout>)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.17s

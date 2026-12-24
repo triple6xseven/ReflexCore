@@ -1,0 +1,10 @@
+--- a/src/skill_registry/composition.rs
++++ b/src/skill_registry/composition.rs
+@@ -445,6 +445,7 @@
+     receipt.elapsed_us = at.elapsed().as_micros().min(u128::from(u64::MAX)) as u64;
+     result?;
+     binding.verify_winforms(run, expected)?;
++    plan.boundary(Boundary::Terminal, plan.graph().len() - 1)?;
+     receipt.verified = true;
+     receipt.completed_steps = plan.graph().len() as u8;
+     Ok(())

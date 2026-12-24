@@ -1,0 +1,16 @@
+--- a/src/batch/shelf/inventory/store.rs
++++ b/src/batch/shelf/inventory/store.rs
+@@ -271,9 +271,11 @@
+ }
+ 
+ pub(super) struct Journal {
+-    dir: local::Directory,
+-    _lock: File,
++    // Fields drop in declaration order. Close the generation before unlocking:
++    // the next opener needs DELETE access, which the retained head denies.
+     head: Option<File>,
++    _lock: File,
++    dir: local::Directory,
+ }
+ 
+ impl Journal {

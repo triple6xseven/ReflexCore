@@ -1,0 +1,74 @@
+{
+  "base": "dafbe58089d1eeea86ad7d5248c5fb90a05ad819",
+  "scope": [
+    "src/skill_registry/sdk.rs",
+    "src/skill_registry/sdk/effect.rs"
+  ],
+  "actual_source_behavior": "No bad dispatch in current unmodified version. Verified source-compatibility defect: retained SDK approval remains current after behavior-changing SDK dispatch source update because outer native key and SDK-specific effect key omit sdk.rs.",
+  "portable_tests": {
+    "result": "Baseline unmodified 6/6 groups; candidate final 7/7 groups.",
+    "groups": [
+      "Both exact profiles reject incorrect ports and execute exactly declared synthetic trial count.",
+      "20 mutations cross adapter/version/contract/backend/verifier/capabilities/ports/restrictions/identity refused.",
+      "Dependency change alters ancestor digest; missing, version mismatch, cycle and duplicate skill refused.",
+      "Revoked wins over current/incompatible, stale/incompatible remain non-admitted.",
+      "Wrong synthetic negative witness refused.",
+      "Binding identity printed for source mutation comparison."
+    ],
+    "limits": "Exact extracted SDK functions and untouched effect.rs; native data/producer, store and outer compatible runtime are isolated test doubles. No live input."
+  },
+  "conditional_source_binding_gap": {
+    "location": "sdk.rs:203\u2013209,332\u2013350",
+    "mutation": "In scratch extraction only, switch dispatch from resolved declared Profile to VerifiedMatch; restore after run.",
+    "result": "2/6 behavior tests fail (two-trial count and corrupted negative witness refusal) while SDK effect, runtime and resolved digest remain equal with fixed outer key.",
+    "qualification": "Owner independently confirmed exact outer compatible_runtime source input list excludes sdk.rs and effect.rs; native base key is unaffected by pure SDK dispatch update. SDK runtime key separately hashed effect.rs only.",
+    "owner_idea": "Patch included; see repair and migration requirements.",
+    "patch": "sdk-dispatch-compatibility.patch",
+    "patch_sha256": "1b3c773dbbdbff9fd329061e7b04c6c7c07444e6857690b1861ec031913419a7",
+    "production_files": [
+      "src/skill_registry/sdk.rs"
+    ],
+    "repair": "Length-frame normalized sdk.rs and sdk/effect.rs source bytes, SHA-256. No ABI/wire changes or authority expansion. Old SDK approvals must requalify; built-in approval key unaffected. Conservative staleness for unrelated SDK source changes is accepted tradeoff."
+  },
+  "non_findings": [
+    "No proof of bad matching witness returned by native verifier; caller may recheck matching.",
+    "No proof caller reuses nonempty negative-control accumulator across calls.",
+    "Dependencies are digest-pinned; no inference of dependency approval/revocation requirements beyond these files."
+  ],
+  "production_changes": false,
+  "compatibility_tests": {
+    "legacy_mutation": {
+      "state": "Admitted",
+      "same_runtime": true,
+      "same_digest": true,
+      "is_current": true,
+      "result": "red (expected failure, exit 101)"
+    },
+    "candidate_mutation": {
+      "state": "Incompatible",
+      "same_runtime": false,
+      "same_digest": false,
+      "is_current": false,
+      "result": "green"
+    },
+    "candidate_crlf": {
+      "state": "Admitted",
+      "same_runtime": true,
+      "same_digest": true,
+      "is_current": true,
+      "result": "green"
+    },
+    "old_record_candidate": {
+      "state": "Incompatible",
+      "same_runtime": false,
+      "same_digest": false,
+      "is_current": false,
+      "result": "green; requalification required"
+    },
+    "candidate_unmodified": "candidate-final.log, 7/7 passed",
+    "exact_production_key_arithmetic": "exact-production-source-keys.json, candidate key differs from mutation and remains identical under CRLF for both complete exact files",
+    "apply_check": "PASS on pristine actual source",
+    "limits": "Portable harness and exact hash arithmetic only; no native store/Windows process/test execution. Mutated source never published or used for actual effects. Unmodified production behavior is not wrong, the stale-approval boundary across a future source update is the issue."
+  },
+  "integrator_action": "Apply only SDK source-key patch, add compatibility fixture to owner tests, qualify Windows runtime, requalify existing SDK package records as required before enabling them again. Do not silently restore legacy compatibility or affect built-in admission state."
+}
