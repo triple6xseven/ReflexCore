@@ -1,0 +1,42 @@
+{
+  "purpose": "Read-only scope and replay evidence; does not authorize applying a patch to a different commit",
+  "old_base": "7279fb3d251c72a389ce2d57b7fe0a24558c3959",
+  "new_base": "19b58d11fc9af0db6e2caa791a28786d5d174c85",
+  "archive_head": "5930100abbe77557d5f43f70e0c64ebd9849ee05",
+  "archive_dir": "experiments/transfer-qualification/owner-handoff/terminal-witness-68c574d/handoff-v2-7279fb3",
+  "changed_directories_or_paths": [
+    "docs/CODEX-INTEGRATION.md",
+    "docs/MCP.md",
+    "src/dev_context.rs",
+    "src/repository_knowledge.rs",
+    "tasks/Test-DevGuardShallow.ps1",
+    "tasks/Test-DevResume.ps1",
+    "tools/ReflexCore-DevGuard.ps1",
+    "tools/ReflexCore-Mcp.cs",
+    "tools/ReflexCore-Mcp.ps1"
+  ],
+  "main_ahead": 10,
+  "main_behind": 0,
+  "identical_reviewed_old_and_new_git_blobs": {
+    "src/neural_runtime/ollama/managed.rs": "6e703b0db19203b06e5aeaf795f8c284dceb7105",
+    "src/skill_registry/semantic.rs": "31df5212d1305aef4d2470bb22ea99a3e169f4fa",
+    "Cargo.toml": "c6fa58fcbeb7ab4510de29be172ecc8f66ae2f91",
+    "ui/LivingFolderInspection.cs": "89c18f9377cb676e4a8f99d815e8ae424c54e8a0",
+    "src/local_files.rs": "80d58593af35b5c2922c5b8188b8ab0d4c79e0fd",
+    "src/skill_registry.rs": "01313cd4c9024b2a3e7a2e2c425f79ae4e278add",
+    "src/handoff.rs": "15a2f65c142f23b7c70dcbcc74e7bb223e7c3834",
+    "src/main.rs": "b6298b0daa67aa09e1bc20f9fb7411646c368c94",
+    "src/handoff/owned_agent.rs": "45271988fdcc69751167ee2eaf45f66af6f6bdd0",
+    "src/handoff/owned_agent/inspection.rs": "4037c42de4746a7d24bde9e2c46d62c3b567212d",
+    "src/neural_runtime/ollama.rs": "ae7d52e816ef848b4475c3e593d2d8c5736b24f5",
+    "src/task_integrity.rs": "ed65051fdf6e6f424797729f120f5ad782a7c33c",
+    "Cargo.lock": "d2a586832c5d7016a5f4d83c9349d5977888f39b",
+    "src/skill_registry/composition.rs": "b1136f74c22cc01078bf90dc1dd6e4b0744ad3ec"
+  },
+  "patch_sha256": "b077ee5cb06da977559ffcbdb7c0f161dbec54460a6b28963895aefee00787dd",
+  "replayed_after_git_blobs": {
+    "src/handoff/owned_agent/inspection.rs": "aa1723bf663581ada837829d233e1cb81398a8f0",
+    "ui/LivingFolderInspection.cs": "0b24100b512e9767c27f22773155d3d7a1dc14c0"
+  },
+  "scope_limit": "Only these paths were compared by separate blob fetch. The nine-path tree delta is stronger on nonchanges than a guessed closure, but integration consumers outside scope may still have changed. Patching reconstructed file snapshots is not building or running a full genuine checkout."
+}

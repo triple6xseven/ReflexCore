@@ -1,0 +1,7 @@
+changed|old_current=false|duplicate content changed before returning folder inspection|extra_bytes=2|extra_reads=4
+appeared|old_current=false|duplicate content changed before returning folder inspection|extra_bytes=2|extra_reads=4
+membership|old_current=false|duplicate content changed before returning folder inspection|extra_bytes=3|extra_reads=6
+unchanged|old_current=true|ok|extra_bytes=2|extra_reads=4
+last|old_current=true|ok|extra_bytes=0|extra_reads=0
+cheap|old_current=true|ok|extra_bytes=0|extra_reads=0
+cancel|old_current=true|folder inspection stopped|extra_bytes=0|extra_reads=0
