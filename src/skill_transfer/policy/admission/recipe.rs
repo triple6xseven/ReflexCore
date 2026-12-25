@@ -124,7 +124,7 @@ fn stage(
     }
     expected_credited.extend(batch.credited.iter().cloned());
     expected_attempted.extend(batch.attempted.iter().cloned());
-    let parent_digest = parent.map(|p| p.capsule.digest()).transpose()?;
+    let parent_digest = parent.map(Candidate::revision);
     if candidate.last_batch_manifest != batch.manifest_sha256
         || candidate.credited != expected_credited
         || candidate.attempted != expected_attempted
@@ -133,11 +133,11 @@ fn stage(
             != parent.map_or(0, |p| p.generation) + usize::from(candidate.fitted)
         || candidate.fitted != batch.eligible.is_some()
         || (candidate.fitted
-            && (candidate.capsule.parent_sha256 != parent_digest
-                || Some(candidate.capsule.corpus_sha256.as_str())
+            && (candidate.capsule().parent_sha256.as_deref() != parent_digest
+                || Some(candidate.capsule().corpus_sha256.as_str())
                     != batch.audit.fit_corpus_sha256.as_deref()))
         || (!candidate.fitted
-            && parent_digest.as_deref() != Some(candidate.capsule.digest()?.as_str()))
+            && parent_digest != Some(candidate.revision()))
     {
         return Err("candidate does not belong to exported owned recipe stage".into());
     }
@@ -158,13 +158,13 @@ fn stage(
             })
             .collect(),
         collector_policy_sha256: batch.audit.policy_sha256.clone(),
-        parent_capsule_sha256: parent.map(|p| p.capsule.digest()).transpose()?,
+        parent_capsule_sha256: parent_digest.map(str::to_owned),
         parent_lineage_sha256: parent.map(|p| p.lineage_sha256.clone()),
         batch_manifest_sha256: batch.manifest_sha256.clone(),
         full_corpus_sha256: batch.audit.full_corpus_sha256.clone(),
         fit_corpus_sha256: batch.audit.fit_corpus_sha256.clone(),
         credited_configurations: batch.credited.iter().cloned().collect(),
-        expected_capsule_sha256: candidate.capsule.digest()?,
+        expected_capsule_sha256: candidate.revision().to_owned(),
         expected_lineage_sha256: candidate.lineage_sha256.clone(),
         cumulative_credited_configurations: candidate.credited.len(),
         cumulative_charged_starts: candidate.cumulative_charged_starts,
@@ -304,7 +304,7 @@ pub(in crate::skill_transfer) struct Continuation {
 }
 impl Requalified {
     pub(in crate::skill_transfer) fn capsule(&self) -> &CapsuleV1 {
-        &self.candidate.capsule
+        self.candidate.capsule()
     }
     pub(in crate::skill_transfer) fn recipe_json(&self) -> TransferResult<Vec<u8>> {
         let bytes = serde_json::to_vec(&self.export).map_err(|e| e.to_string())?;
@@ -372,8 +372,8 @@ impl Requalified {
     fn continue_batch(self, batch: Batch) -> TransferResult<Continuation> {
         let candidate = fit_batch(Some(&self.candidate), &batch)?;
         let behavior = compare_behavior(
-            &load(&self.candidate.capsule)?,
-            &load(&candidate.capsule)?,
+            self.candidate.policy(),
+            candidate.policy(),
             batch.raw(),
         )?;
         let candidate_audit = candidate.audit()?;
@@ -500,7 +500,7 @@ pub(super) fn study(
     let restored = replay(input.as_slice(), &original_recipe.recipe_sha256, 72)?;
     let replayed_capsule_sha256 = restored.capsule().digest()?;
     let replayed_lineage_sha256 = restored.candidate.lineage_sha256.clone();
-    if replayed_capsule_sha256 != successor.capsule.digest()?
+    if replayed_capsule_sha256 != successor.capsule().digest()?
         || replayed_lineage_sha256 != successor.lineage_sha256
         || restored.candidate.credited != successor.credited
         || restored.candidate.attempted != successor.attempted
@@ -554,7 +554,7 @@ mod tests {
         let p = fit_batch(None, &a).unwrap();
         let b = collect_teacher(Domain::Source, &[5, 13]).unwrap();
         let q = fit_batch(Some(&p), &b).unwrap();
-        assert_eq!(p.capsule.digest().unwrap(), q.capsule.digest().unwrap());
+        assert_eq!(p.capsule().digest().unwrap(), q.capsule().digest().unwrap());
         assert_ne!(p.lineage_sha256, q.lineage_sha256);
         let c = collect_candidate(&q, Domain::Target, &[0, 4]).unwrap();
         let r = fit_batch(Some(&q), &c).unwrap();
@@ -784,7 +784,7 @@ mod journal_compat_tests {
         assert_eq!(rebuilt.candidate.lineage_sha256, child.lineage_sha256);
         assert_eq!(
             rebuilt.capsule().digest().unwrap(),
-            child.capsule.digest().unwrap()
+            child.capsule().digest().unwrap()
         );
         assert_eq!(rebuilt.replayed_starts, 3);
     }

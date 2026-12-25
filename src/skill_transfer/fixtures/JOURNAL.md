@@ -942,3 +942,49 @@ policy capsule, evidence/corpus/lineage identity, physical start and
 qualification result is unchanged. No peak-RSS or installed Windows claim.
 Linux: 106 module tests passed, one opt-in timing test separately passed,
 4/4 CLI tests passed.
+
+### Retain a validated table with its admitted capsule (2026-12-25)
+
+The previous sealed-corpus refit still decoded the immutable parent table
+twice and the newly fitted table twice during one adapted admission:
+the fitter loaded the parent and checked the new table for untouched-class
+retention, then the admission ledger reloaded both to check support.
+Collection, behavior comparison and recipe export also decoded or hashed
+the same capsule repeatedly. The owned in-process candidate now retains
+an immutable fitted capsule/table pair, including the revision computed
+by the actual loader. A newly fitted child is loaded once; its checked
+table is reused for ledger validation and ordinary subsequent collection.
+A no-final batch shares the exact same pair, but its charged attempts
+and lineage are still updated separately. Identical capsule bytes do
+not grant another lineage's collection rights.
+
+The raw import still loads and validates the caller's capsule, rejects
+preference overlays for imitation fit, and validates all corpus inputs.
+No mutable cache, caller-selected digest, deserializer for the admitted
+pair, serialized admission authority, new runtime activation or changes
+to the independent verifier are introduced. Recipe replay still resets
+and reissues every requested allocation and checks exact actual manifests.
+Tests compare six scratch/adapted fits across Source, Target and Journal
+with the raw fitter, exact capsule bytes, separately loaded table counts,
+eligible IDs, digest and unchanged partition behavior. The no-final test
+checks shared table identity, new ledger/lineage and refusal of a batch
+issued by the previous lineage even with the identical policy. The v9
+table and v12 contextual archived recipes requalify as before.
+
+Locked native Linux release comparison against d3d55b8:
+`python3 -B src/skill_transfer/fixtures/measure_admission.py OLD NEW --pairs 21`.
+Single-worker, one warm-up pair and 21 alternating measured pairs. Median
+whole-study wall **457.264 → 440.062 ms** (3.76% less), child CPU
+**454.148 → 437.164 ms** (3.74% less). Within each arm every report byte
+is identical (old SHA-256 7bbb18b2587fcda47f97a70cce7e4591651f0c840a8514716859fc0937a75cfa,
+new c212fb7286e1d50f850eb69a5eef862b6c655314ee7c2e3dd41f8653652521d3).
+Between arms only the twelve expected implementation and recipe fingerprint
+fields differ; policy/evidence identities, verification outcomes, decisions,
+physical-start counts and all qualification results are unchanged. This
+is a separate paired measurement on the current host, not a comparison
+of absolute times to the previous measurement. Retaining a parsed table
+adds bounded in-process state alongside the capsule, and avoids repeated
+validation work and the no-fit deep copy; peak RSS and Windows timing
+were not measured. No policy-quality or real-world transfer gain claimed.
+Native Linux 106 module tests passed (one opt-in older timing test ignored),
+4/4 CLI tests passed.

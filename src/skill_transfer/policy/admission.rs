@@ -11,6 +11,7 @@ use crate::skill_transfer::fixtures::{
     fixture_case_id, fixture_config_id, fixture_ids, issue_candidate_receipt,
     issue_teacher_receipt, Domain, OwnedReceipt, OwnedWitness, Split, TeacherPolicy,
 };
+use std::sync::Arc;
 
 const MAX_BATCH: usize = 256;
 const MAX_LINEAGE_STARTS: usize = 512;
@@ -241,7 +242,7 @@ pub(in crate::skill_transfer) fn collect_teacher(
 /// Repeated fitting remains bound to actual, non-reimportable candidate
 /// ancestry. A serialized CapsuleV1 is intentionally NOT an admitted parent.
 struct Candidate {
-    capsule: CapsuleV1,
+    table: Arc<FittedTable>,
     credited: BTreeSet<String>,
     attempted: BTreeSet<String>,
     fitted: bool,
@@ -263,10 +264,19 @@ struct CandidateAudit {
     generation: usize,
 }
 impl Candidate {
+    fn capsule(&self) -> &CapsuleV1 {
+        &self.table.capsule
+    }
+    fn policy(&self) -> &TablePolicy {
+        &self.table.policy
+    }
+    fn revision(&self) -> &str {
+        &self.policy().revision
+    }
     fn audit(&self) -> TransferResult<CandidateAudit> {
         Ok(CandidateAudit {
-            capsule: self.capsule.clone(),
-            capsule_sha256: self.capsule.digest()?,
+            capsule: self.capsule().clone(),
+            capsule_sha256: self.revision().to_owned(),
             batch_manifest_sha256: self.last_batch_manifest.clone(),
             lineage_sha256: self.lineage_sha256.clone(),
             cumulative_credited_configurations: self.credited.len(),
@@ -292,8 +302,8 @@ fn collect_candidate(
     }) {
         return Err("candidate collection would reuse a credited configuration".into());
     }
-    let policy = load(&parent.capsule)?;
-    let revision = policy.revision();
+    let policy = parent.policy();
+    let revision = parent.revision();
     if parent
         .cumulative_charged_starts
         .checked_add(ordinals.len())
@@ -304,21 +314,21 @@ fn collect_candidate(
     for &i in ordinals {
         if parent
             .attempted
-            .contains(&attempt_key(domain, i, &revision)?)
+            .contains(&attempt_key(domain, i, revision)?)
         {
             return Err("candidate collection would repeat an owned attempt".into());
         }
     }
     let receipts = ordinals
         .iter()
-        .map(|&i| issue_candidate_receipt(domain, i, &policy))
+        .map(|&i| issue_candidate_receipt(domain, i, policy))
         .collect::<TransferResult<_>>()?;
     seal(
         domain,
         ordinals,
-        &policy.revision(),
+        revision,
         Collector::Admitted {
-            capsule_sha256: parent.capsule.digest()?,
+            capsule_sha256: revision.to_owned(),
             lineage_sha256: parent.lineage_sha256.clone(),
         },
         receipts,
@@ -332,7 +342,7 @@ fn fit_batch(parent: Option<&Candidate>, batch: &Batch) -> TransferResult<Candid
     {
         let p =
             parent.ok_or("autonomous evidence requires its exact admitted collector lineage")?;
-        if *capsule_sha256 != p.capsule.digest()? || *lineage_sha256 != p.lineage_sha256 {
+        if capsule_sha256 != p.revision() || *lineage_sha256 != p.lineage_sha256 {
             return Err("autonomous batch belongs to another admitted collector lineage".into());
         }
     }
@@ -355,17 +365,18 @@ fn fit_batch(parent: Option<&Candidate>, batch: &Batch) -> TransferResult<Candid
     {
         return Err("owned batch fit corpus does not match sealed evidence".into());
     }
-    let (capsule, generation, fitted) = if let Some(corpus) = &batch.eligible {
-        let capsule = fit_core(parent.map(|p| &p.capsule), corpus)?;
-        let expected_parent = parent.map(|p| p.capsule.digest()).transpose()?;
-        if capsule.parent_sha256 != expected_parent || capsule.corpus_sha256 != corpus.digest() {
+    let (table, generation, fitted) = if let Some(corpus) = &batch.eligible {
+        let table = fit_core(parent.map(|p| p.table.as_ref()), corpus)?;
+        let expected_parent = parent.map(Candidate::revision);
+        if table.capsule.parent_sha256.as_deref() != expected_parent
+            || table.capsule.corpus_sha256 != corpus.digest()
+        {
             return Err("owned candidate fitter returned mismatched provenance".into());
         }
         // Verify materialized support as well as digest. Each credited
         // representative is one eligible episode, regardless of trace length.
-        let loaded = load(&capsule)?;
         let mut expected = if let Some(p) = parent {
-            load(&p.capsule)?.eligible_ids
+            p.policy().eligible_ids.clone()
         } else {
             BTreeSet::new()
         };
@@ -376,17 +387,17 @@ fn fit_batch(parent: Option<&Candidate>, batch: &Batch) -> TransferResult<Candid
                 .iter()
                 .map(|e| sha256(e.episode_id.as_bytes())),
         );
-        if loaded.eligible_ids != expected || expected.len() != credited.len() {
+        if table.policy.eligible_ids != expected || expected.len() != credited.len() {
             return Err("owned candidate support does not match admission ledger".into());
         }
-        (capsule, parent.map_or(1, |p| p.generation + 1), true)
+        (Arc::new(table), parent.map_or(1, |p| p.generation + 1), true)
     } else {
         // A complete no-final batch advances the in-process accounting
         // ledger, not the policy weights or capsule identity. A first batch
         // with no witnesses still cannot claim to have produced a candidate.
         let p =
             parent.ok_or("no independently resolved owned configuration for first candidate")?;
-        (p.capsule.clone(), p.generation, false)
+        (Arc::clone(&p.table), p.generation, false)
     };
     let lineage_sha256 = canonical_digest(
         "reflexcore.transfer.owned-admission-lineage.v1",
@@ -398,11 +409,11 @@ fn fit_batch(parent: Option<&Candidate>, batch: &Batch) -> TransferResult<Candid
             charged,
             generation,
             fitted,
-            capsule.digest()?,
+            &table.policy.revision,
         ),
     )?;
     Ok(Candidate {
-        capsule,
+        table,
         credited,
         attempted,
         fitted,
@@ -467,15 +478,15 @@ pub(in crate::skill_transfer) fn study(
     let scratch = fit_batch(None, &target)?;
     let adapted = fit_batch(Some(&parent), &target)?;
     let admitted_parent_vs_legacy =
-        compare_behavior(&load(legacy_parent)?, &load(&parent.capsule)?, source.raw())?;
+        compare_behavior(&load(legacy_parent)?, parent.policy(), source.raw())?;
     let admitted_scratch_vs_legacy = compare_behavior(
         &load(legacy_scratch)?,
-        &load(&scratch.capsule)?,
+        scratch.policy(),
         target.raw(),
     )?;
     let admitted_adapted_vs_legacy = compare_behavior(
         &load(legacy_adapted)?,
-        &load(&adapted.capsule)?,
+        adapted.policy(),
         target.raw(),
     )?;
     // Different artifact/corpus digests are expected: the new fit corpus
@@ -486,8 +497,8 @@ pub(in crate::skill_transfer) fn study(
     let autonomous = collect_candidate(&adapted, Domain::Target, &next)?;
     let successor = fit_batch(Some(&adapted), &autonomous)?;
     let autonomous_vs_admitted_parent = compare_behavior(
-        &load(&adapted.capsule)?,
-        &load(&successor.capsule)?,
+        adapted.policy(),
+        successor.policy(),
         autonomous.raw(),
     )?;
     let source_candidate = parent.audit()?;
@@ -523,17 +534,26 @@ mod tests {
             let sealed = batch.eligible.as_ref().unwrap();
             assert_eq!(sealed.digest(), sealed.corpus().digest().unwrap());
             for prior in [None, Some(&parent)] {
-                let capsule = fit_batch(prior, &batch).unwrap().capsule;
+                let fitted = fit_batch(prior, &batch).unwrap();
                 // The old path revalidated and rehashed the exact corpus on
                 // every fit; reference the unmodified public validation path.
                 let full = fit_checked(
-                    prior.map(|p| &p.capsule),
+                    prior.map(Candidate::capsule),
                     FitInput::new(sealed.corpus()).unwrap(),
                 )
                 .unwrap();
                 assert_eq!(
-                    serde_json::to_vec(&capsule).unwrap(),
+                    serde_json::to_vec(fitted.capsule()).unwrap(),
                     serde_json::to_vec(&full).unwrap()
+                );
+                let reloaded = load(&full).unwrap();
+                assert_eq!(fitted.revision(), full.digest().unwrap());
+                assert_eq!(fitted.policy().counts, reloaded.counts);
+                assert_eq!(fitted.policy().eligible_ids, reloaded.eligible_ids);
+                assert_eq!(
+                    compare_behavior(fitted.policy(), &reloaded, sealed.corpus())
+                        .unwrap().changed_classes,
+                    0
                 );
             }
             if domain == Domain::Journal {
@@ -563,20 +583,25 @@ mod tests {
         let parent_batch =
             collect_teacher(Domain::Target, &(0..16).collect::<Vec<_>>()).unwrap();
         let parent = fit_batch(None, &parent_batch).unwrap();
-        for (name, prior) in [("scratch", None), ("adapted", Some(&parent.capsule))] {
+        for (name, prior) in [("scratch", None), ("adapted", Some(&parent))] {
             let repetitions = 100;
             let mut old_times = Vec::new();
             let mut new_times = Vec::new();
             let old = || {
                 // Previous fit path, including the repeated post-fit corpus
                 // digest comparison in the old caller.
-                let fitted =
-                    fit_checked(prior, FitInput::new(corpus.corpus()).unwrap()).unwrap();
+                let fitted = fit_checked(
+                    prior.map(Candidate::capsule),
+                    FitInput::new(corpus.corpus()).unwrap(),
+                )
+                .unwrap();
                 assert_eq!(fitted.corpus_sha256, corpus.corpus().digest().unwrap());
                 fitted
             };
             let new = || {
-                let fitted = fit_core(prior, corpus).unwrap();
+                let fitted = fit_core(prior.map(|p| p.table.as_ref()), corpus)
+                    .unwrap()
+                    .capsule;
                 assert_eq!(fitted.corpus_sha256, corpus.digest());
                 fitted
             };
@@ -618,8 +643,8 @@ mod tests {
     fn actual_policy_salted_repeat_cannot_multiply_verified_configuration_support() {
         let batch = collect_teacher(Domain::Target, &[0]).unwrap();
         let parent = fit_batch(None, &batch).unwrap();
-        let revision = parent.capsule.digest().unwrap();
-        let policy = load(&parent.capsule).unwrap();
+        let revision = parent.capsule().digest().unwrap();
+        let policy = load(parent.capsule()).unwrap();
         assert!(
             collect_candidate(&parent, Domain::Target, &[0]).is_err(),
             "reject before spending new reset"
@@ -645,7 +670,7 @@ mod tests {
         assert_eq!(batch.credited, replay.credited);
         assert_eq!(replay.audit.eligible_starts, 1);
         assert!(
-            fit(Some(&parent.capsule), replay.raw()).is_ok(),
+            fit(Some(parent.capsule()), replay.raw()).is_ok(),
             "legacy descriptive compatibility deliberately remains separate"
         );
         assert!(fit_batch(Some(&parent), &replay).is_err());
@@ -669,9 +694,18 @@ mod tests {
         assert!(fit_batch(None, &unresolved).is_err());
         let next = fit_batch(Some(&parent), &unresolved).unwrap();
         assert_eq!(
-            next.capsule.digest().unwrap(),
-            parent.capsule.digest().unwrap()
+            next.capsule().digest().unwrap(),
+            parent.capsule().digest().unwrap()
         );
+        assert!(Arc::ptr_eq(&next.table, &parent.table));
+        assert_eq!(next.revision(), next.capsule().digest().unwrap());
+        // Equal capsule bytes/table identity still do not grant the old
+        // collector lineage after accounting a new no-final batch.
+        let from_parent = collect_candidate(&parent, Domain::Target, &[0]).unwrap();
+        assert!(fit_batch(Some(&next), &from_parent)
+            .err()
+            .unwrap()
+            .contains("another admitted collector lineage"));
         assert_ne!(next.lineage_sha256, parent.lineage_sha256);
         assert_eq!(next.generation, parent.generation);
         assert!(!next.fitted);

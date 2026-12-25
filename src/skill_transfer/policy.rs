@@ -538,14 +538,26 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
 
 // Only the sealed owned admission child may call this without the legacy
 // raw import allowlist; it already checked actual fixture issuer and split.
-fn fit_core(parent: Option<&CapsuleV1>, corpus: &SealedCorpus) -> TransferResult<CapsuleV1> {
-    fit_checked(
-        parent,
+// Own the exact freshly fitted capsule together with its validated table.
+// Unlike serialized capsules, this pair can only originate in the fitter;
+// requalification still executes every stage before reconstructing it.
+struct FittedTable {
+    capsule: CapsuleV1,
+    policy: TablePolicy,
+}
+fn fit_core(parent: Option<&FittedTable>, corpus: &SealedCorpus) -> TransferResult<FittedTable> {
+    let (capsule, validated) = fit_with_parent(
+        parent.map(|p| &p.policy),
         FitInput {
             corpus: corpus.corpus(),
             digest: corpus.digest().to_owned(),
         },
-    )
+    )?;
+    let policy = match validated {
+        Some(policy) => policy,
+        None => load(&capsule)?,
+    };
+    Ok(FittedTable { capsule, policy })
 }
 
 // A digest belongs to the exact immutable input, not a separately supplied
@@ -563,7 +575,6 @@ impl<'a> FitInput<'a> {
     }
 }
 fn fit_checked(parent: Option<&CapsuleV1>, checked: FitInput<'_>) -> TransferResult<CapsuleV1> {
-    let corpus = checked.corpus;
     let parent_policy = parent
         .map(|p| {
             if p.backend != BACKEND {
@@ -572,7 +583,15 @@ fn fit_checked(parent: Option<&CapsuleV1>, checked: FitInput<'_>) -> TransferRes
             load(p)
         })
         .transpose()?;
-    let (mut counts, mut eligible_ids) = if let Some(parent) = &parent_policy {
+    fit_with_parent(parent_policy.as_ref(), checked).map(|(capsule, _)| capsule)
+}
+
+fn fit_with_parent(
+    parent_policy: Option<&TablePolicy>,
+    checked: FitInput<'_>,
+) -> TransferResult<(CapsuleV1, Option<TablePolicy>)> {
+    let corpus = checked.corpus;
+    let (mut counts, mut eligible_ids) = if let Some(parent) = parent_policy {
         let counts = parent
             .counts
             .iter()
@@ -624,10 +643,10 @@ fn fit_checked(parent: Option<&CapsuleV1>, checked: FitInput<'_>) -> TransferRes
             .collect(),
     };
     let bytes = serde_json::to_vec(&artifact).map_err(|error| error.to_string())?;
-    let parent_sha256 = parent_policy.as_ref().map(|p| p.revision.clone());
+    let parent_sha256 = parent_policy.map(|p| p.revision.clone());
     let candidate = CapsuleV1::new(
         BACKEND,
-        if parent.is_some() {
+        if parent_policy.is_some() {
             ADAPTED_BACKEND_VERSION
         } else {
             BASE_BACKEND_VERSION
@@ -638,13 +657,17 @@ fn fit_checked(parent: Option<&CapsuleV1>, checked: FitInput<'_>) -> TransferRes
     )?;
     // Enforce the structural retention claim on every new adaptation, not
     // just in one benchmark. New verified evidence can change touched rows.
-    if let Some(parent) = &parent_policy {
-        let comparison = compare_behavior(parent, &load(&candidate)?, corpus)?;
+    let validated = if let Some(parent) = parent_policy {
+        let policy = load(&candidate)?;
+        let comparison = compare_behavior(parent, &policy, corpus)?;
         if comparison.changed_untouched_classes != 0 {
             return Err("adaptation changed an observation class without new evidence".into());
         }
-    }
-    Ok(candidate)
+        Some(policy)
+    } else {
+        None
+    };
+    Ok((candidate, validated))
 }
 
 /// Reject invalid envelopes, wrong backend versions and noncanonical or

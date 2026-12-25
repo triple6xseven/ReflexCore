@@ -54,7 +54,7 @@ pub(super) fn study(parent: Requalified) -> TransferResult<Report> {
     let continuation = parent.adapt_teacher_batch(batch, 16)?;
     let evaluation = crate::skill_transfer::evaluation::journal::study(
         &parent_capsule,
-        &scratch.capsule,
+        scratch.capsule(),
         continuation.state.capsule(),
         &continuation.behavior,
         &actual_train_configs,
