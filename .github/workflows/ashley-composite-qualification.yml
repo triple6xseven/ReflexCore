@@ -1,0 +1,176 @@
+name: Ashley composite qualification (validation only)
+on:
+  push:
+    branches:
+      - ashley/qualify-composite-20261225-0053
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the exact composed tree and materialize committed source
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          $base='19b58d11fc9af0db6e2caa791a28786d5d174c85'
+          if ((git rev-parse HEAD^) -cne $base) { throw 'Wrong candidate parent' }
+          $paths=@('src/world/tracking/reconcile/planning/tests.rs','tasks/Test-AshleyControlCenterFolderVerdict.ps1','tasks/Test-AshleyFolderInspection.ps1','tasks/Test-AshleyOracleFieldReview.ps1','tasks/Test-AshleyOracleObservationSchema.py','tools/ReflexCore-ControlCenter.cs','tools/ReflexCore-Mcp.cs','ui/LivingFolderInspection.cs','ui/OracleFieldReview.cs','ui/OracleFocus.cs','ui/OracleText.cs','.github/workflows/ashley-composite-qualification.yml')
+          $actual=@(git diff --name-only $base HEAD)
+          if (Compare-Object ($paths | Sort-Object) ($actual | Sort-Object)) { throw 'Unexpected composed paths' }
+          $mat=Join-Path $env:RUNNER_TEMP 'ashley-materialize-composite.py'
+          @'
+          import hashlib, pathlib, subprocess, sys
+          ref, name, expected = sys.argv[1:4]
+          path = pathlib.Path(name)
+          actual = subprocess.check_output(["git", "rev-parse", ref + ":" + name], text=True).strip()
+          assert actual == expected, (name, "tree blob", actual, expected)
+          data = subprocess.check_output(["git", "cat-file", "blob", actual])
+          digest = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
+          assert digest == expected, (name, "raw blob", digest, expected)
+          if "--check-only" not in sys.argv:
+              path.write_bytes(data)
+          assert path.read_bytes() == data, (name, "materialized bytes differ")
+          print(name, actual, len(data), "exact committed bytes")
+          '@ | Set-Content -LiteralPath $mat -Encoding utf8
+          python $mat HEAD 'src/world/tracking/reconcile/planning/tests.rs' '61c5be8a3c99c54d1d10060874dbbe1166247f34'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'tasks/Test-AshleyControlCenterFolderVerdict.ps1' '5537e0f0467831568c2e36f48412e484ccf7417b'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'tasks/Test-AshleyFolderInspection.ps1' '9d14215f968c6d5cca4fcba42f4b3e3e8f694427'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'tasks/Test-AshleyOracleFieldReview.ps1' 'd28d5d1e09d41bee7379ced039907997c3089baa'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'tasks/Test-AshleyOracleObservationSchema.py' '7c9a3bbb5f0af8ba4bf8cb34186986a29ca8891f'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'tools/ReflexCore-ControlCenter.cs' 'a5f4e9430aa8cea06d817484859b8279c072f845'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'tools/ReflexCore-Mcp.cs' '298b13b037da9b738141b13fd14f7b980ad9f937'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'ui/LivingFolderInspection.cs' '62e570345f699aa383bc6ee9c87315348243ddc4'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'ui/OracleFieldReview.cs' '8a15b3ec65c1e48c4a8cf55efd59ab89a2e23246'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'ui/OracleFocus.cs' '914532ebff5d023a5c1af314cdebd8c7f66cc6d3'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          python $mat HEAD 'ui/OracleText.cs' 'a6682502a1978549dce881148502ddda4f9f743c'
+          if ($LASTEXITCODE -ne 0) { throw 'Wrong committed fixture or source' }
+          $exporter=Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs'
+          @'
+          using System;
+          using System.IO;
+          using System.Linq;
+          using System.Globalization;
+          using System.Collections.Generic;
+          using System.Text;
+          using System.Web.Script.Serialization;
+          using ReflexCore.Bridge;
+          static class AshleyOracleSchemaExport {
+            static void Main(string[] args) {
+              if(args.Length!=2 || !File.Exists(Path.Combine(args[0],"fixture.owned")))throw new InvalidOperationException("Use owned scratch");
+              var json=new JavaScriptSerializer {MaxJsonLength=262144,RecursionLimit=40};
+              var lines=new[]{
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"ashley-schema-only\",\"version\":\"1\"}}}",
+                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"params\":{}}",
+                "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}"
+              };
+              var previousIn=Console.In;var previousOut=Console.Out;
+              var response=new StringWriter(CultureInfo.InvariantCulture);
+              Console.SetIn(new StringReader(String.Join("\n",lines)+"\n"));Console.SetOut(response);
+              try { McpServer.Run(args[0],null,true,null,false,null,null); }
+              finally { Console.SetIn(previousIn);Console.SetOut(previousOut); }
+              var messages=response.ToString().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)
+                .Select(line=>(Dictionary<string,object>)json.DeserializeObject(line)).ToArray();
+              var init=messages.Single(m=>m.ContainsKey("id")&&Convert.ToInt32(m["id"])==1);
+              var reply=messages.Single(m=>m.ContainsKey("id")&&Convert.ToInt32(m["id"])==2);
+              if(init.ContainsKey("error")||reply.ContainsKey("error"))throw new InvalidOperationException("MCP list failed");
+              var result=(Dictionary<string,object>)reply["result"];
+              var tools=((object[])result["tools"]).Cast<Dictionary<string,object>>();
+              var tool=tools.Single(t=>(string)t["name"]=="get_window_observation");
+              string descriptor=json.Serialize(tool);
+              File.WriteAllText(args[1],descriptor,new UTF8Encoding(false));
+              Console.WriteLine("ORACLE_TOOL_JSON "+descriptor);
+            }
+          }
+          '@ | Set-Content -LiteralPath $exporter -Encoding utf8
+      - name: Build one StudioHost and run three compiled Ashley fixtures
+        shell: powershell
+        run: |
+          dotnet build tools/ReflexCore.StudioHost.csproj -c Release --nologo -t:Rebuild
+          if ($LASTEXITCODE -ne 0) { throw 'StudioHost build failed' }
+          $dir=Join-Path (Get-Location).Path 'tools\bin\Release\net48'
+          $studio=Join-Path $dir 'ReflexCore.Studio.dll'
+          $hostExe=Join-Path $dir 'ReflexCore.StudioHost.exe'
+          $hash=(Get-FileHash -LiteralPath $studio).Hash
+          powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyFolderInspection.ps1 -Assembly $studio
+          if ($LASTEXITCODE -ne 0) { throw 'Folder receipt qualification failed' }
+          powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyOracleFieldReview.ps1 -Assembly $studio
+          if ($LASTEXITCODE -ne 0) { throw 'Oracle review qualification failed' }
+          powershell.exe -NoProfile -NonInteractive -File tasks/Test-AshleyControlCenterFolderVerdict.ps1 -HostAssembly $hostExe
+          if ($LASTEXITCODE -ne 0) { throw 'Handoff verdict qualification failed' }
+          if ((Get-FileHash -LiteralPath $studio).Hash -cne $hash) { throw 'Studio changed during qualification' }
+          Write-Host "COMPOSITE_STUDIO_SHA256 $hash"
+      - name: Legacy PowerShell and retained MCP receipt controls
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -NonInteractive -File tasks/Test-RetainedReceipts.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Retained receipt controls failed' }
+          powershell.exe -NoProfile -NonInteractive -File tools/ReflexCore-ControlCenter.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy ControlCenter failed' }
+      - name: Compile composed MCP and export actual tools list
+        shell: pwsh
+        run: |
+          $csc=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $exe=Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaCandidate.exe'
+          & $csc /nologo /target:exe "/out:$exe" /codepage:65001 /reference:System.Core.dll /reference:System.Web.Extensions.dll (Join-Path (Get-Location).Path 'tools\ReflexCore-Mcp.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-Queue.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-McpLab.cs') (Join-Path (Get-Location).Path 'tools\ReflexCore-OracleObservationProtocol.cs') (Join-Path $env:RUNNER_TEMP 'AshleyOracleSchemaExport.cs')
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate MCP compilation failed' }
+          $scratch=Join-Path $env:RUNNER_TEMP ('ashley-oracle-schema-candidate-'+[guid]::NewGuid().ToString('N'))
+          [IO.Directory]::CreateDirectory($scratch)|Out-Null
+          [IO.File]::WriteAllText((Join-Path $scratch 'fixture.owned'),'schema-export-v1')
+          & $exe $scratch (Join-Path $env:RUNNER_TEMP 'oracle-schema-candidate.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate actual tools/list export failed' }
+      - name: Validate composed exported Oracle schema
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --quiet jsonschema==4.26.0
+          if ($LASTEXITCODE -ne 0) { throw 'Test-only schema validator unavailable' }
+          python tasks/Test-AshleyOracleObservationSchema.py --schema (Join-Path $env:RUNNER_TEMP 'oracle-schema-candidate.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate schema qualification failed' }
+      - name: Qualify merged developer recovery using composed MCP
+        shell: powershell
+        run: |
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { throw 'Observer build failed' }
+          powershell.exe -NoProfile -NonInteractive -File tasks/Test-DevResume.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Developer recovery qualification failed' }
+      - name: Confirm exact source remained unchanged
+        shell: pwsh
+        run: |
+          $mat=Join-Path $env:RUNNER_TEMP 'ashley-materialize-composite.py'
+          python $mat HEAD 'src/world/tracking/reconcile/planning/tests.rs' '61c5be8a3c99c54d1d10060874dbbe1166247f34' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'tasks/Test-AshleyControlCenterFolderVerdict.ps1' '5537e0f0467831568c2e36f48412e484ccf7417b' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'tasks/Test-AshleyFolderInspection.ps1' '9d14215f968c6d5cca4fcba42f4b3e3e8f694427' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'tasks/Test-AshleyOracleFieldReview.ps1' 'd28d5d1e09d41bee7379ced039907997c3089baa' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'tasks/Test-AshleyOracleObservationSchema.py' '7c9a3bbb5f0af8ba4bf8cb34186986a29ca8891f' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'tools/ReflexCore-ControlCenter.cs' 'a5f4e9430aa8cea06d817484859b8279c072f845' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'tools/ReflexCore-Mcp.cs' '298b13b037da9b738141b13fd14f7b980ad9f937' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'ui/LivingFolderInspection.cs' '62e570345f699aa383bc6ee9c87315348243ddc4' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'ui/OracleFieldReview.cs' '8a15b3ec65c1e48c4a8cf55efd59ab89a2e23246' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'ui/OracleFocus.cs' '914532ebff5d023a5c1af314cdebd8c7f66cc6d3' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }
+          python $mat HEAD 'ui/OracleText.cs' 'a6682502a1978549dce881148502ddda4f9f743c' --check-only
+          if ($LASTEXITCODE -ne 0) { throw 'Source changed during qualification' }

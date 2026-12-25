@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Assembly)
+param([Parameter(Mandatory)][string]$Assembly,[switch]$BaselinePresentation)
 # Pure semantic review of exact compiled Studio assembly. No worker, model,
 # WGC, screen, user data or input. One fresh PowerShell process per revision.
 $ErrorActionPreference = 'Stop'
@@ -127,7 +127,102 @@ public static class AshleyOracleFieldQualification
         Check(name+" replay refused",selected==-1 && (string)args[1]=="Unverified response. No field selected.",true);
     }
 
-    public static int Run(string assemblyPath)
+    static void SetEvidence(object reader,object frame,byte[] pixels)
+    {
+        readerType.GetProperty("Evidence",Instance).GetSetMethod(true).Invoke(reader,new[]{frame});
+        readerType.GetField("evidencePixels",Instance).SetValue(reader,pixels);
+    }
+
+    static object FrameFor(long sequence,long generation,object capture,long age100ns)
+    {
+        long captured=(long)now.Invoke(null,null)-age100ns;
+        if(captured<=0)throw new InvalidOperationException("Monotonic clock unavailable");
+        return frameConstructor.Invoke(new object[]{128,96,sequence,generation,captured,capture});
+    }
+
+    static void PresentationCases(object reader,bool baseline)
+    {
+        var original=new byte[128*96*4];
+        var changed=(byte[])original.Clone();
+        // One changed byte well outside the old caption/value rectangles.
+        // This could contain a competing candidate; no OCR truth is invented.
+        changed[(80*128+100)*4]=1;
+        var caption=Make("Word","left",4,"top",4,"right",20,"bottom",12,"text","Time");
+        var number=Make("Word","left",24,"top",4,"right",32,"bottom",12,"text","19");
+        var unchanged=readerType.GetMethod("Unchanged",Instance);
+        var submitted=Frame(5);
+        var items=Collect(One("Time","19","number"));
+        var reviewed=Review(reader,submitted,items);
+        request.Invoke(reviewed,new[]{submitted});
+        var support=Frame(8);var changedFrame=Frame(9);
+        SetEvidence(reader,support,original);
+        Check("old caption unchanged despite outside-region change",
+            (bool)unchanged.Invoke(reader,new object[]{caption,changedFrame,changed}),true);
+        Check("old value unchanged despite outside-region change",
+            (bool)unchanged.Invoke(reader,new object[]{number,changedFrame,changed}),true);
+        Check("old reviewed field list still agrees on post-submit OCR",
+            (bool)same.Invoke(reviewed,new object[]{Source,reader,support,0,items})&&
+            (long)reviewType.GetProperty("Submitted",Instance).GetValue(reviewed,null)==5L,true);
+        // The baseline proves the old inputs actually pass the existing
+        // component checks. It does not construct an OracleView or claim
+        // to exercise a WPF highlight, provider or display.
+        var type=reviewType.GetNestedType("PresentationGate",BindingFlags.NonPublic);
+        if(baseline)
+        {
+            Check("baseline has no full-presentation witness",type==null,true);
+            return;
+        }
+        if(type==null)throw new InvalidOperationException("Missing full-presentation witness");
+        var gate=Activator.CreateInstance(type,true);
+        var observe=type.GetMethod("Observe",Instance);
+        var current=type.GetMethod("Current",Instance);
+        var reset=type.GetMethod("Reset",Instance);
+        Func<object,object,byte[],bool> seen=(e,d,p)=>(bool)observe.Invoke(gate,new object[]{reader,e,d,p});
+        Func<object,object,bool> live=(e,d)=>(bool)current.Invoke(gate,new object[]{reader,e,d});
+
+        support=Frame(20);SetEvidence(reader,support,original);
+        Check("exact same accepted frame",live(support,support),true);
+        var identical=Frame(21);
+        Check("byte-identical newer displayed frame",seen(support,identical,original),true);
+        Check("checked displayed identity can be used",live(support,identical),true);
+        var different=Frame(22);
+        Check("unchecked newer display is not current",live(support,different),false);
+        Check("outside-region change withholds semantic presentation",seen(support,different,changed),false);
+        Check("changed frame cannot publish old highlight",live(support,different),false);
+        var restored=Frame(23);
+        Check("restored bytes cannot revive pre-change OCR",seen(support,restored,original),false);
+        Check("backward display cannot revive old proof",live(support,support),false);
+        var fresh=Frame(24);SetEvidence(reader,fresh,original);
+        Check("fresh accepted OCR at later sequence resumes",seen(fresh,fresh,original),true);
+        var next=Frame(25);
+        Check("stable later frame resumes without extra OCR",seen(fresh,next,original),true);
+        var unobserved=Frame(26);
+        Check("missing borrowed pixels withheld",seen(fresh,unobserved,null),false);
+        Check("new display cannot reuse proof for different display",live(fresh,next),false);
+        Check("new capture with equal value refused",seen(fresh,FrameFor(27,1,new object(),0),original),false);
+        Check("new generation with equal value refused",seen(fresh,FrameFor(27,2,Capture,0),original),false);
+        var foreign=FormatterServices.GetUninitializedObject(readerType);
+        SetEvidence(foreign,fresh,original);
+        Check("other reader cannot reuse review witness",
+            (bool)current.Invoke(gate,new object[]{foreign,fresh,fresh}),false);
+        var stale=FrameFor(28,1,Capture,10000000);
+        SetEvidence(reader,stale,original);
+        Check("expired exact frame refused",live(stale,stale),false);
+        var currentFrame=Frame(29);SetEvidence(reader,currentFrame,original);
+        reset.Invoke(gate,null);
+        Check("new review resets only local presentation witness",live(currentFrame,currentFrame),true);
+        var start=Frame(30);
+        Check("review begins while displayed frame is unclassified",seen(currentFrame,start,null),false);
+        var later=Frame(31);
+        Check("identical restoration cannot revive pre-review OCR",seen(currentFrame,later,original),false);
+        var afterReview=Frame(32);SetEvidence(reader,afterReview,original);
+        Check("accepted OCR after review-start boundary resumes",seen(afterReview,afterReview,original),true);
+        var duplicated=Collect(Reading(new[]{"Time","Time"},new[]{"19","19"},new[]{"number","number"}));
+        Check("new competing caption withdraws frozen review",
+            (bool)same.Invoke(reviewed,new object[]{Source,reader,afterReview,0,duplicated}),false);
+    }
+
+    public static int Run(string assemblyPath,bool baselinePresentation)
     {
         Assembly studio=Assembly.LoadFrom(assemblyPath);
         readerType=studio.GetType("ReflexCore.Studio.WindowTextReader",true);
@@ -184,11 +279,13 @@ public static class AshleyOracleFieldQualification
         AssertReply(reader,reviewedItems,"proposal wrong binding","proposed","1",complete,-1,unverified,true);
         AssertReply(reader,reviewedItems,"proposal outside reviewed list","proposed","2",complete,-1,unverified);
 
+        PresentationCases(reader,baselinePresentation);
+
         Console.WriteLine("Passed {0}/{1}; mismatches={2}",checks-failures,checks,failures);
         return failures;
     }
 }
 '@ -ReferencedAssemblies 'System.dll','System.Core.dll','System.Security.dll'
-$count = [AshleyOracleFieldQualification]::Run($dll)
+$count = [AshleyOracleFieldQualification]::Run($dll,$BaselinePresentation.IsPresent)
 if ((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -cne $hash) { throw 'Assembly changed during qualification.' }
 if ($count -ne 0) { throw "$count semantic field contract mismatches." }
