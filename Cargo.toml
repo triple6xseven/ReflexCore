@@ -13,6 +13,11 @@ name = "reflex-strategy-field"
 path = "games/strategy/lab/field.rs"
 test = false
 
+[[bin]]
+name = "reflex-strategy-contour"
+path = "games/strategy/lab/contour.rs.in"
+test = false
+
 [features]
 composition-benchmark = []
 

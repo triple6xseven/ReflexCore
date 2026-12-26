@@ -226,7 +226,6 @@ public sealed partial class StudioWindow : Window
 
         foreach (int index in new[]{ OverviewPage,0,FileIntelligencePage,QueuePage,SkillsPage,1,OraclePage,GameXPage,3,4,5,2,LogsPage,7,6 }) {
             if(index==FileIntelligencePage && actions?.FileIndex==null)continue;
-            if(index==GameXPage && !gameXInstalled)continue;
             string group = index==1 ? "RUNTIME" : index==2 ? "ENGINEERING" : index==7 ? "CUSTOMIZATION" : null;
             if(group!=null){
                 var label=Label(group,10,"Sub"); label.Margin=new Thickness(12,10,0,7);
@@ -285,7 +284,7 @@ StudioText.SetBaseSize(title,26);title.FontWeight=FontWeights.SemiBold;title.Ver
     }
     void SwitchPage(int index,bool remember)
     {
-        if(index<0||index>=names.Length||index==GameXPage&&!gameXInstalled)return;
+        if(index<0||index>=names.Length)return;
         if(remember && active!=index){
             history.RemoveRange(historyIndex+1,history.Count-historyIndex-1);
             if(history.Count==64)history.RemoveAt(0);

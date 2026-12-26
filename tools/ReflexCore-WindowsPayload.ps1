@@ -40,7 +40,8 @@ function Get-ReflexWindowsPayloadCopies([string]$Repository,[object[]]$Dependenc
         }
     }
     foreach($relative in 'target/release/reflexcore.exe','target/release/reflex-vision-capture.exe',
-        'target/release/reflex-strategy-field.exe','target/release/reflex-observer.exe','ui/bin/Release/net48/ReflexCore.Studio.dll'){
+        'target/release/reflex-strategy-field.exe','target/release/reflex-strategy-contour.exe',
+        'target/release/reflex-observer.exe','ui/bin/Release/net48/ReflexCore.Studio.dll'){
         Register-Copy (Join-Path $root $relative) $relative
     }
     foreach($name in 'ReflexCore.StudioHost.exe','ReflexCore.StudioHost.exe.config'){

@@ -95,6 +95,31 @@ internal static class GameXProfile
         catch { file.Dispose(); throw; }
     }
 
+    internal sealed class RuntimeMismatch : IOException { }
+
+    // Only diagnose literal pins on the already verified file. The signed
+    // worker remains authoritative and verifies its inputs again on use.
+    internal static void CheckRuntime(Stream file, string root)
+    {
+        file.Position = 0;
+        using var reader = new StreamReader(file, Encoding.ASCII, false, 4096, true);
+        string script = reader.ReadToEnd();
+        foreach (var name in new[] { "reflexcore.exe", "reflex-vision-capture.exe" })
+        {
+            string marker = "Pin \"$Studio\\target\\release\\" + name + "\" '";
+            int index = script.IndexOf(marker, StringComparison.Ordinal);
+            if (index < 0) continue; // Older profiles may not declare both pins.
+            index += marker.Length;
+            if (index + 64 >= script.Length || script[index + 64] != '\'') continue;
+            string expected = script.Substring(index, 64);
+            if (!Regex.IsMatch(expected, @"\A[A-F0-9]{64}\z")) continue;
+            string path = Path.Combine(root, "target", "release", name);
+            if (!File.Exists(path)) throw new RuntimeMismatch();
+            using var binary = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (binary.Length > 256L * 1024 * 1024 || Hash(binary) != expected) throw new RuntimeMismatch();
+        }
+    }
+
     static bool Matches(VisionWindowSource source, string name, string digest)
     {
         using var process = Process.GetProcessById(source.Pid);
@@ -105,9 +130,10 @@ internal static class GameXProfile
         return binary.Length < 256L * 1024 * 1024 && Hash(binary) == digest;
     }
 
-    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode, bool Sectors, bool Reload) Scan()
+    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode, bool Sectors, bool Reload) Scan(string root)
     {
         using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors, out var reload);
+        CheckRuntime(file, root);
         var choices = new List<VisionWindowSource>();
         foreach (var source in ObservationWindows.Choices())
             try

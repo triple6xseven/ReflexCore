@@ -328,8 +328,7 @@ public sealed partial class StudioWindow
         search.SetResourceReference(StyleProperty,"LivingInput");
         AutomationProperties.SetName(search,"Search commands");
         var results = new ListBox { DisplayMemberPath = "Name" };
-        var commands = entries.Where(item => (item.Name != "File Intelligence" || actions?.FileIndex != null) &&
-                (item.Name != StrategyGamesTitle || gameXInstalled))
+        var commands = entries.Where(item => item.Name != "File Intelligence" || actions?.FileIndex != null)
             .Select(item => new { item.Name, item.Invoke }).ToArray();
         bool Match(string name) => name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0 ||
             name == StrategyGamesTitle && IsStrategyGamesRequest(search.Text);

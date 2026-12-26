@@ -87,7 +87,9 @@ function Read-ManagedInstallation([string]$Version) {
         # selected set of binaries, extension and plugin paths.
         Assert-ReflexWindowsPayloadEvidence $root $payloadEvidence -ManagedFiles $current.Files
         foreach($file in 'target/release/reflex-observer.exe','target/release/reflex-strategy-field.exe',
-            'games/strategy/lab/controller.ps1.in','games/strategy/lab/field.rs',
+            'target/release/reflex-strategy-contour.exe','games/strategy/lab/controller.ps1.in',
+            'games/strategy/lab/field.rs','games/strategy/lab/contour.rs.in',
+            'games/strategy/lab/reference/Experience.txt','games/strategy/lab/reference/Hint.txt',
             'plugins/reflexcore/.codex-plugin/plugin.json','.agents/plugins/marketplace.json'){
             if(!(Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)){throw "Setup omitted $file"}
         }
@@ -112,6 +114,9 @@ function Remove-Candidate([bool]$Keep) {
 
 Install-Candidate $setup
 $fresh=Read-ManagedInstallation $candidateVersion
+# Use a child process so no loaded DLL blocks repair or removal.
+& powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File "$root\tasks\Test-StrategySnapshot.ps1" -Root $root
+if($LASTEXITCODE){throw 'Fresh installed reader or observer failed.'}
 & python -B "$root\tasks\Test-FolderDiscovery.py" "$root\target\release\reflexcore.exe"
 if($LASTEXITCODE){throw 'Fresh installed folder workflow failed.'}
 Remove-Candidate $false

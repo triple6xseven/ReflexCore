@@ -1,5 +1,8 @@
 ## Unreleased
 
+- **Strategy Games** includes an offline field lab, a generated chart, local PNG and JPEG checks, both Rust readers and portable numeric practice references. Live profiles remain separate. Studio can now distinguish mismatched runtime pins from a changed army.
+- **Experimental** measures the current hand independently of preset size. Different formations get per-card attempts outside the boundary with separate dispatch and observation counts. Offline checks cover partial hands, a changed roster and an empty screen. Live matches on the updated controller remain unverified.
+- **Windows Setup** includes the observer binary for development and checks the field reader and observer from the fresh installation.
 - **Shelf** fits 4:3 and 3:2 thumbnails into Studio's existing 160 KiB response limit. The scaler preserves premultiplied pixel rounding. Media Hunter keeps its own preview dimensions.
 - **Project Oracle** keeps the displayed sharing action and its Windows accessibility name in sync when observation starts or stops.
 - **Codex** can read an [exact field](docs/MCP.md#exact-literal-evidence-lookup-development-source) from a scoped, committed knowledge record and check its digest. The response preserves the source revision and evidence status.

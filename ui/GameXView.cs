@@ -27,6 +27,11 @@ public sealed partial class StudioWindow
 
     void ShowGameX(bool show)
     {
+        if (!gameXInstalled)
+        {
+            ShowFieldLab(show);
+            return;
+        }
         if (show) gameX ??= new GameXView(this);
         if (gameX == null) return;
         if (!show) gameX.Leave();
@@ -57,6 +62,7 @@ public sealed partial class StudioWindow
         };
         readonly Dictionary<(GameXAction Action, int Engine), AssaultMemory> assaults = new();
         readonly Expander training = new() { Header = "Practice" };
+        readonly Expander lab = new() { Header = "Offline field lab" };
         readonly Expander analysis = new() { Header = "Watch & review" };
         readonly List<Button> actions = new();
         readonly TextBlock target = Heading("Looking for the practice window…", 19);
@@ -286,6 +292,8 @@ public sealed partial class StudioWindow
             Grid.SetColumn(right, 1);
             cards.Children.Add(right);
             Space(content, cards, 10);
+            lab.Content = studio.FieldLabCard();
+            Space(content, lab, 10);
 
             villageLog.Margin = new Thickness(12, 9, 12, 0);
             villageLog.Visibility = Visibility.Collapsed;
@@ -346,7 +354,7 @@ public sealed partial class StudioWindow
         {
             bool free = !scanning && activeRun == null && !owner.Armed && studio.control == null;
             if (!free && !ReferenceEquals(scroll.Content, content)) CloseStudy(false);
-            study.IsEnabled = free;
+            study.IsEnabled = lab.IsEnabled = free;
             free &= ReferenceEquals(scroll.Content, content);
             UpdateGrant(free);
             tryAdjustment.IsEnabled = review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
@@ -604,7 +612,7 @@ public sealed partial class StudioWindow
             Buttons();
             try
             {
-                var found = await Task.Run(GameXProfile.Scan);
+                var found = await Task.Run(() => GameXProfile.Scan(studio.projectRoot));
                 target.Text = found.Villages ? "Village battle" : "Solo training";
                 here.Visibility = found.OpenField ? Visibility.Visible : Visibility.Collapsed;
                 goblins.Visibility = found.Campaign ? Visibility.Visible : Visibility.Collapsed;
@@ -627,8 +635,12 @@ public sealed partial class StudioWindow
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or
                                        System.ComponentModel.Win32Exception or ArgumentException or System.Security.SecurityException)
             {
-                target.Text = "Private practice unavailable";
-                state.Text = "The private profile is missing or changed. Restore the matching profile before trying again.";
+                bool stale = ex is GameXProfile.RuntimeMismatch;
+                target.Text = stale ? "Controller update needed" : "Private practice unavailable";
+                state.Text = stale
+                    ? "The signed controller expects a different runtime. Install the matching signed profile to resume live control. The offline lab is ready below."
+                    : "The private profile is missing or changed. Restore the matching profile before trying again.";
+                if (stale) lab.IsExpanded = true;
             }
             finally { scanning = false; Buttons(); }
         }
@@ -964,7 +976,7 @@ public sealed partial class StudioWindow
                         final = "Authorized window changed. Refresh windows and allow a new request.";
                         return;
                     }
-                    var found = await Task.Run(GameXProfile.Scan, run.Token);
+                    var found = await Task.Run(() => GameXProfile.Scan(studio.projectRoot), run.Token);
                     run.Token.ThrowIfCancellationRequested();
                     bool choose = windows.Items.Count <= 1 && found.Windows.Count == 1;
                     scanning = true;

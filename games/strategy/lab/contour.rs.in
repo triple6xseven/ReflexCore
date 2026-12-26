@@ -212,8 +212,9 @@ fn residual(a:&[i16;256],b:&[i16;256])->usize{
     let mut distance=0;
     for i in 0..256{distance+=a[i].abs_diff(b[i]).min(if i%4==0{14}else{9})as usize;}
     distance
-}const ANCHORS:[[i16;256];6]=@@gradients@@;
-const STOCK:[[u64;15];7]=@@quantities@@;
+}
+const ANCHORS:[[i16;256];6]=include!("reference/landmarks.in");
+const STOCK:[[u64;15];7]=include!("reference/counters.in");
 
 // Estimate the camera from the actual support lines, then search locally.
 // Registration is a search hint. Only a measured visual match is returned.
