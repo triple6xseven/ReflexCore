@@ -34,6 +34,9 @@ internal static class ObservationWindows
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int key, out int value, int bytes);
 
+    internal static bool Minimized(IntPtr window, int pid) =>
+        IsIconic(window) && GetWindowThreadProcessId(window, out uint owner) != 0 && owner == pid;
+
     internal static bool Measure(IntPtr window, int pid, out Size size)
     {
         size = default;

@@ -822,21 +822,12 @@ public class ReadOnlyCapture {
  private static bool stableScene(object s){return Get(s,"cue")==null && (string)Get(s,"boundary")=="compared";}
  private static object Get(object o,string name) {return o.GetType().GetProperty(name, BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public).GetValue(o,null);}
  public byte[] snapshot;
- // WGC never upscales. Keep all timestamps and full-frame OCR at
- // native resolution. Only use normalized coordinates inside this adapter.
- int inputW,inputH;
- public int SourceWidth { get { return inputW; } }
- public int SourceHeight { get { return inputH; } }
- int[] sourceX,sourceY;
- static int[] Nearest(int source,int size) {
-    var map=new int[size];
-    for(int i=0;i<size;i++)map[i]=(2*i+1)*source/(2*size);
-    return map;
- }
- public static bool Supports(int w,int h){
-    // Match the physical client tolerance even at the 960px capture cap.
-    return w>=640 && w<=960 && h>=358 && h<=542 && Math.Abs(9*w-16*h)<=32;
- }
+ // Resolve the measured content once per frame. The same rectangle is
+ // used for native OCR, the normalized sensor and client coordinates.
+ public ReflexCore.Studio.StrategyViewport View {get; private set;}
+ public int SourceWidth { get { return View==null?0:View.Width; } }
+ public int SourceHeight { get { return View==null?0:View.Height; } }
+ byte[] textPixels;
  static int ConvertEdge(object n,int span,int target) {
     int pos=Convert.ToInt32(n);
     if(pos<0||pos>span)throw new InvalidOperationException("Bad source box");
@@ -846,27 +837,16 @@ public class ReadOnlyCapture {
     return new object[]{ConvertEdge(Get(word,"left"),f.Width,960),ConvertEdge(Get(word,"top"),f.Height,540),
                         ConvertEdge(Get(word,"right"),f.Width,960),ConvertEdge(Get(word,"bottom"),f.Height,540)};
  }
- void CheckSource(VisionFrameInfo f){
-    if(!Supports(f.Width,f.Height))throw new InvalidOperationException("Unsupported practice aspect");
-    if(inputW==0){
-       inputW=f.Width;inputH=f.Height;width=960;height=540;
-       if(inputW!=960||inputH!=540){sourceX=Nearest(inputW,960);sourceY=Nearest(inputH,540);}
-    }
-    if(f.Width!=inputW||f.Height!=inputH)throw new InvalidOperationException("Resized mid-observation");
+ bool CheckSource(VisionFrameInfo f,byte[] pixels){
+    var area=ReflexCore.Studio.StrategyViewport.Resolve(pixels,f.Width,f.Height,View);
+    if(area==null)return false;
+    if(View!=null && View!=area)throw new InvalidOperationException("Resized mid-observation");
+    View=area;width=960;height=540;
+    return true;
  }
- void CopyFrame(VisionFrameInfo f,byte[] pixels){
-    CheckSource(f);
-    if(pixels==null||pixels.Length<inputW*inputH*4)throw new InvalidOperationException("Partial source");
+ void CopyFrame(byte[] pixels){
     if(snapshot==null)snapshot=new byte[960*540*4];
-    if(sourceX==null){Buffer.BlockCopy(pixels,0,snapshot,0,snapshot.Length);return;}
-    int i=0;
-    for(int y=0;y<540;y++){
-       int offset=sourceY[y]*inputW;
-       for(int x=0;x<960;x++){
-          int j=(offset+sourceX[x])*4;
-          snapshot[i++]=pixels[j];snapshot[i++]=pixels[j+1];snapshot[i++]=pixels[j+2];snapshot[i++]=pixels[j+3];
-       }
-    }
+    View.Normalize(pixels,snapshot);
  }
 
  public long captureTick;
@@ -877,9 +857,9 @@ public class ReadOnlyCapture {
   while(watch.ElapsedMilliseconds<maxWait){
    bool fresh=false;
    session.WithLatest(0, delegate(VisionFrameInfo f,byte[] pixels){
-    if(f.Generation!=expectedGeneration||f.Sequence<=old||f.Width!=inputW||f.Height!=inputH||f.AgeMilliseconds>180)return;
+    if(f.Generation!=expectedGeneration||f.Sequence<=old||f.AgeMilliseconds>180||!CheckSource(f,pixels))return;
     seq=f.Sequence;captureTick=Stopwatch.GetTimestamp()-(long)(f.AgeMilliseconds*Stopwatch.Frequency/1000);
-    CopyFrame(f,pixels);
+    CopyFrame(pixels);
     fresh=true;
    });
    if(fresh)return true;
@@ -1094,8 +1074,11 @@ public class ReadOnlyCapture {
     if (session.State>VisionCaptureState.Starting || (session.State>=VisionCaptureState.SourceLost && session.State<=VisionCaptureState.AccessDenied))break;
     session.WithLatest(0,delegate(VisionFrameInfo f,byte[] pixels){
       if(f.Sequence<seq||f.Generation<generation||f.AgeMilliseconds>650)return;
-      if(f.Sequence>seq)ageMs.Add(f.AgeMilliseconds);generation=f.Generation;seq=f.Sequence;CheckSource(f);
-      update.Invoke(reader,update.GetParameters().Length==2?new object[]{f,pixels}:new object[]{f,pixels,false});
+      if(!CheckSource(f,pixels))return;
+      if(f.Sequence>seq)ageMs.Add(f.AgeMilliseconds);generation=f.Generation;seq=f.Sequence;
+      var textFrame=View.CropForText(f,pixels,ref textPixels);
+      var textImage=View.Padded?textPixels:pixels;
+      update.Invoke(reader,update.GetParameters().Length==2?new object[]{textFrame,textImage}:new object[]{textFrame,textImage,false});
       var next=(System.Threading.Tasks.Task)active.GetValue(reader);
       if(next != null && !Object.ReferenceEquals(next,signaled)){
         signaled=next;
@@ -1115,10 +1098,10 @@ public class ReadOnlyCapture {
         var hint=anchors.GetValue(i);
         string t=((string)Get(word,"text")).Trim().ToLowerInvariant().Trim('.','?',',',':','!');
         if(Array.IndexOf(lexicon,t)<0 && !Regex.IsMatch(t,@"^(?:x[0-9]{1,2}|(?:[0-9]{1,2}|100)%|[0-9]{1,2}:[0-9]{2})$"))continue;
-        bool stable=(bool)type.GetMethod("Unchanged",flags).Invoke(reader,new object[]{word,f,pixels});
-        hits.Add(new {word=t,cell=Get(hint,"cell"),seen=Get(hint,"seen"),stable=stable,box=Bounds(word,f)});
+        bool stable=(bool)type.GetMethod("Unchanged",flags).Invoke(reader,new object[]{word,textFrame,textImage});
+        hits.Add(new {word=t,cell=Get(hint,"cell"),seen=Get(hint,"seen"),stable=stable,box=Bounds(word,textFrame)});
       }
-      CopyFrame(f,pixels);probes.Add(new {frame=evidence.Sequence,age=evidence.AgeMilliseconds,cue=Get(layout,"cue"),boundary=Get(layout,"boundary"),prepared=Get(r,"prepare_us"),ocr=Get(r,"recognize_us"),layout=Get(r,"reconcile_us"),labels=labels.Length,known=hits.ToArray()});
+      CopyFrame(pixels);probes.Add(new {frame=evidence.Sequence,age=evidence.AgeMilliseconds,cue=Get(layout,"cue"),boundary=Get(layout,"boundary"),prepared=Get(r,"prepare_us"),ocr=Get(r,"recognize_us"),layout=Get(r,"reconcile_us"),labels=labels.Length,known=hits.ToArray()});
     });
     proc.Refresh(); if(proc.HasExited) break;
     peak=proc.PeakWorkingSet64;ws=proc.WorkingSet64;privateCommit=proc.PrivateMemorySize64;cpuMs=proc.TotalProcessorTime.TotalMilliseconds;
@@ -1158,6 +1141,8 @@ namespace ReflexCore.SharedControl {
   const uint PlaceOnly=4|16|512; // no z-order / activation / owner change
   static Native.RECT beforeFit,placed;
   static bool fitted;
+  static ReflexCore.Studio.StrategyViewport viewport;
+  public static void SetViewport(ReflexCore.Studio.StrategyViewport current){viewport=current;}
   static bool SameTarget() {
      using(var p=Process.GetProcessById(owner))
        return p.StartTime.ToUniversalTime().ToFileTimeUtc()==created && p.MainWindowHandle==target && !IsIconic(target) && !IsZoomed(target);
@@ -1167,7 +1152,7 @@ namespace ReflexCore.SharedControl {
   public static bool Fit(string geometry,uint mark) {
     Native.RECT r;
     if(!Available(mark,geometry)||!Native.GetClientRect(target,out r))throw new Exception("View unavailable");
-    if(r.right>=640 || Math.Abs(r.right*9-r.bottom*16)>32)return false;
+    if(r.right>=480 || Math.Abs(r.right*9-r.bottom*16)>32)return false;
     if(!SameTarget() || !GetWindowRect(target,out beforeFit))return false;
     var area=System.Windows.Forms.Screen.FromHandle(target).WorkingArea;
     int width=beforeFit.right-beforeFit.left-r.right+970;
@@ -1265,8 +1250,8 @@ namespace ReflexCore.SharedControl {
     if(Native.GetForegroundWindow()!=target)return "foreground";
     if(w<80||h<80||w>4096||h>4096||x<3||y<3||x>=w-3||y>=h-3)return "outside";
     Native.RECT r;
-    if(!Native.GetClientRect(target,out r)||r.right<=0||r.bottom<=0||Math.Abs(r.right*(double)h-r.bottom*(double)w)>w*2.0)return "aspect";
-    pt.x=(int)((x+0.5)*r.right/w);pt.y=(int)((y+0.5)*r.bottom/h);
+    if(viewport==null||w!=960||h!=540||!Native.GetClientRect(target,out r)||
+       !viewport.TryClientPoint(r.right,r.bottom,x,y,out pt.x,out pt.y))return "aspect";
     if(!Native.ClientToScreen(target,ref pt))return "mapping";
     if(GetAncestor(WindowFromPoint(pt),2)!=target)return "covered";
     using(var p=Process.GetProcessById(owner))if(p.HasExited||p.StartTime.ToUniversalTime().ToFileTimeUtc()!=created)return "identity";
@@ -1425,7 +1410,7 @@ namespace ReflexCore.SharedControl {
 }
 
 '@
-Add-Type -TypeDefinition ($native+"`n"+$tapSrc) -ReferencedAssemblies System.Web.Extensions,System.Net.Http,System.Core,System,System.Windows.Forms,System.Drawing
+Add-Type -TypeDefinition ($native+"`n"+$tapSrc) -ReferencedAssemblies $dll,System.Web.Extensions,System.Net.Http,System.Core,System,System.Windows.Forms,System.Drawing
 [void][ReflexCore.SharedControl.OraclePointer]::Init($Studio,$stop,$pausePath)
 
 [ReflexCore.SharedControl.OraclePointer]::SetGrant($cancel,$inputGranted)
@@ -1479,7 +1464,7 @@ public static class RegionReader {
     }
  }
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
-   if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||gridW<640||gridW>960||gridH<358||gridH>540||
+   if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||gridW<480||gridW>960||gridH<270||gridH>540||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
    int w=width*scale;
    byte[] o=new byte[w*height*scale];
@@ -1670,6 +1655,13 @@ function Match-Anchor($set,[string]$name,$center,[int]$radius=9){
  $hits=@($set|Where-Object {$_.label -ceq $name -and [Math]::Abs($_.x+($_.width/2)-$center[0]) -le $radius -and [Math]::Abs($_.y+($_.height/2)-$center[1]) -le $radius})
  if($hits.Count -eq 1){return $hits[0]}
 }
+function Start-FieldCapture([int]$count){
+ [ReflexCore.SharedControl.OraclePointer]::SetViewport($null)
+ $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,$count,$false)
+ if($report.View -and $report.probes.Count -eq $count){
+    [ReflexCore.SharedControl.OraclePointer]::SetViewport($report.View)
+ }
+}
 function New-Observation{
  Check-Stop
  $fresh=$report.Next($report.generation,800)
@@ -1683,7 +1675,7 @@ function New-Observation{
     if(!$phase.settling){throw 'Capture stalled'}
     Check-Stop
     Confirm-Private
-    $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,2,$false)
+    Start-FieldCapture 2
     if($report.probes.Count -ne 2 -or $report.probes[-1].cue -or !$report.Next($report.generation,850)){throw 'No fresh menu frames'}
     $phase.recovered++
  }
@@ -1712,7 +1704,7 @@ function Reset-ResultCapture([bool]$restore){
  Check-Stop
  $phase.state=4
  $script:report=New-Object ReadOnlyCapture
- $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,2,$false)
+ Start-FieldCapture 2
  Check-Stop
  if($report.width -ne 960 -or $report.height -ne 540 -or $report.probes.Count -ne 2 -or $report.probes[-1].cue){throw 'Fresh result view unavailable'}
  $phase.state=$previous
@@ -1748,7 +1740,7 @@ function Resolve-HomeBar([byte[]]$px){
     return [pscustomobject]@{label='battle';x=20;y=508;width=66;height=21}
  }
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
- $native=$w -ge 640 -and $w -lt 960 -and $h -ge 358 -and $h -le 540
+ $native=$w -ge 480 -and $w -lt 960 -and $h -ge 270 -and $h -le 540
  $a=$null;$b=$null
  # Keep a good reading of either button across thresholds on this
  # same frame only. Neither label grants an action by itself.
@@ -2119,7 +2111,7 @@ function Read-Scene {
  }
 }
 function Read-Indicators {
- $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,5,$false)
+ Start-FieldCapture 5
  if($report.probes.Count -ne 5){throw 'Fresh observation unavailable'}
  $a=$report.probes[4]
  $b=$report.probes[3]
@@ -5556,7 +5548,7 @@ function Fit-Training {
 Fit-Training
 $phase.state=4
 Emit 'phase 3'
-$report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,2,$false)
+Start-FieldCapture 2
 Check-Stop
 if($report.width -ne 960 -or $report.height -ne 540){throw 'Restore original geometry'}
 Emit 'phase 4'
@@ -5566,7 +5558,7 @@ if(!$phase.peer){
  Fit-Training
  Emit 'resumed'
  $phase.state=21
- $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,2,$false)
+ Start-FieldCapture 2
  Check-Stop
  if(!$phase.peer -or $report.probes.Count -ne 2){throw 'No renewed observation'}
 }
@@ -5574,7 +5566,7 @@ $phase.state=3
 if($report.probes.Count -ne 2 -or $report.probes[-1].cue){
  if(!$phase.resumed){throw 'Unrecognized scene'}
  if($cancel.WaitOne(900)){Check-Stop}
- $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,2,$false)
+ Start-FieldCapture 2
  if($report.probes.Count -ne 2 -or $report.probes[-1].cue){throw 'Unrecognized scene'}
 }
 if($action -ceq 'Reload'){

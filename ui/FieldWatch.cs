@@ -30,9 +30,16 @@ public sealed partial class StudioWindow
         VisionFrameInfo displayed;
         ObservationWindows.Size client;
         long layout;
-        internal string SizeLabel => $"{client} → 960 × 540";
-        internal string Waiting => client.Width != 0 && !StrategySnapshot.Fits(client.Width, client.Height)
-            ? $"Paused at {client} · Resize to 16∶9, at least 480 × 270. Watching resumes automatically."
+        StrategyViewport viewport;
+        bool unreadable, minimized;
+        internal string SizeLabel => viewport?.Padded == true
+            ? $"{client} · field {viewport.Width} × {viewport.Height} → 960 × 540"
+            : $"{client} → 960 × 540";
+        internal string Waiting => minimized
+            ? "Paused · Restore the selected window to resume watching."
+            : client.Width != 0 && !StrategyViewport.CanContain(client.Width, client.Height)
+            ? $"Paused at {client} · Show a landscape window at least 480 × 270. Watching resumes automatically."
+            : unreadable ? $"Paused at {client} · Waiting for a 16∶9 field or matching black bars on both sides."
             : "Watching locally · Waiting for a fresh frame…";
 
         internal FieldWatch(StudioWindow studio, VisionWindowSource window, bool wide,
@@ -54,6 +61,17 @@ public sealed partial class StudioWindow
             catch { preview?.Dispose(); reader.Dispose(); throw; }
         }
 
+        void ResetView(ObservationWindows.Size size, bool paused)
+        {
+            layout++;
+            client = size;
+            minimized = paused;
+            viewport = null;
+            unreadable = false;
+            displayed = null;
+            report(null);
+        }
+
         void Tick()
         {
             if (stopped) return;
@@ -68,19 +86,23 @@ public sealed partial class StudioWindow
                 var window = preview.Source;
                 if (!ObservationWindows.Measure(window.Window, window.Pid, out var size))
                 {
-                    end("Restore the selected window and choose Watch window again.");
+                    if (ObservationWindows.Minimized(window.Window, window.Pid))
+                    {
+                        if (!minimized)
+                        {
+                            preview.Clear();
+                            ResetView(default, true);
+                        }
+                        return;
+                    }
+                    end("Selected window unavailable. Choose Watch window again.");
                     return;
                 }
-                if (size.Width != client.Width || size.Height != client.Height || size.Dpi != client.Dpi)
-                {
-                    client = size;
-                    layout++;
-                    displayed = null;
-                    report(null);
-                }
+                if (minimized || size.Width != client.Width || size.Height != client.Height || size.Dpi != client.Dpi)
+                    ResetView(size, false);
                 // During a drag, clear the old map and wait for a valid
                 // client crop. No manual restart or window adjustment.
-                if (!StrategySnapshot.Fits(size.Width, size.Height))
+                if (!StrategyViewport.CanContain(size.Width, size.Height))
                 {
                     preview.Clear();
                     return;
@@ -106,14 +128,37 @@ public sealed partial class StudioWindow
             long capturedLayout = layout;
             try
             {
+                var area = StrategyViewport.Resolve(pixels, frame.Width, frame.Height, viewport);
+                if (area == null)
+                {
+                    if (!unreadable)
+                    {
+                        unreadable = true;
+                        viewport = null;
+                        displayed = null;
+                        report(null);
+                    }
+                    return;
+                }
+                unreadable = false;
+                if (viewport != null && viewport != area)
+                {
+                    displayed = null;
+                    report(null);
+                }
+                viewport = area;
                 // Capture buffers are borrowed only during this callback.
                 int length = frame.Width * frame.Height * 4;
                 if (source?.Length != length) source = new byte[length];
                 Buffer.BlockCopy(pixels, 0, source, 0, length);
                 var scan = await Task.Run(() =>
                 {
-                    var bytes = frame.Width == 960 && frame.Height == 540 ? source :
-                        StrategySnapshot.Normalize(source, frame.Width, frame.Height, normalized ??= new byte[960 * 540 * 4]);
+                    var bytes = source;
+                    if (area.Padded || frame.Width != 960 || frame.Height != 540)
+                    {
+                        bytes = normalized ??= new byte[960 * 540 * 4];
+                        area.Normalize(source, bytes);
+                    }
                     double ms = frame.AgeMilliseconds;
                     return ms > 500 ? null : reader.Read(bytes, wide, frame.Captured100ns, (int)(ms * 1000));
                 });
