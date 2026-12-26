@@ -237,16 +237,15 @@ def write_new(path: Path, value):
     """Publish a complete file atomically, never replacing an old result."""
     need(path.name not in ("", ".", "..") and path.parent.is_dir(), "invalid output destination")
     stage = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    with stage.open("x", encoding="utf-8") as stream:
-        try:
+    # Claim the file before cleanup is armed. Windows needs it closed even
+    # when serialization fails, otherwise unlink masks the original error.
+    stream = stage.open("x", encoding="utf-8")
+    try:
+        with stream:
             json.dump(value, stream, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        except BaseException:
-            stage.unlink()
-            raise
-    try:
         # Same-directory hardlink publishes all bytes in one operation
         # and refuses if a prior result already exists.
         os.link(stage, path, follow_symlinks=False)
