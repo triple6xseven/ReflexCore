@@ -915,6 +915,50 @@ impl Survey {
     }
 }
 
+// On a UTF-8 console, .NET Framework can flush a preamble to redirected
+// stdin before the caller obtains StandardInput.BaseStream. It belongs to
+// the pipe, never to an individual frame. No valid step starts with 0xef.
+fn read_header(input: &mut impl Read, first: bool) -> io::Result<Option<[u8; 28]>> {
+    let mut h = [0; 28];
+    if input.read(&mut h[..1])? == 0 {
+        return Ok(None);
+    }
+    if h[0] == 0xef {
+        let mut tail = [0; 2];
+        input.read_exact(&mut tail)?;
+        if !first || tail != [0xbb, 0xbf] {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        input.read_exact(&mut h[..1])?;
+        if h[0] == 0xef {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+    }
+    input.read_exact(&mut h[1..])?;
+    Ok(Some(h))
+}
+
+#[test]
+fn field_accepts_only_one_initial_transport_preamble() {
+    let bom = &[0xef, 0xbb, 0xbf][..];
+    let mut h = [0; 28];
+    h[0] = 24;
+    h[4] = 1;
+    h[27] = 7;
+    for prefix in [&[][..], bom] {
+        let bytes = [prefix, &h, &h].concat();
+        let mut pipe = bytes.as_slice();
+        assert_eq!(read_header(&mut pipe, true).unwrap(), Some(h));
+        assert_eq!(read_header(&mut pipe, false).unwrap(), Some(h));
+        assert_eq!(read_header(&mut pipe, false).unwrap(), None);
+    }
+    for prefix in [bom, &[0xef], &[0xef, 0xbb], &[0xef, 0xbb, 0xba]] {
+        assert!(read_header(&mut &*prefix, true).is_err());
+    }
+    assert!(read_header(&mut [bom, bom, &h].concat().as_slice(), true).is_err());
+    assert!(read_header(&mut [bom, &h].concat().as_slice(), false).is_err());
+}
+
 fn main() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut out = io::stdout().lock();
@@ -923,12 +967,10 @@ fn main() -> io::Result<()> {
         ..Survey::default()
     };
     let mut frame = vec![0u8; BYTES];
-    for _ in 0..1800 {
-        let mut h = [0; 28];
-        if input.read(&mut h[..1])? == 0 {
+    for index in 0..1800 {
+        let Some(h) = read_header(&mut input, index == 0)? else {
             return Ok(());
-        }
-        input.read_exact(&mut h[1..])?;
+        };
         let word = |i: usize| u32::from_le_bytes(h[i..i + 4].try_into().unwrap());
         let source = Source {
             w: W,
