@@ -30,7 +30,16 @@ impl Stroke {
         let mut run = 0;
         for y in 471..533 {
             stroke.rows <<= 1;
-            if super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100 {
+            // Filtering can spread one gutter over two columns. A faint step
+            // still needs the original contrast on the same scanline.
+            let a = pixel(px, x, y);
+            let b = pixel(px, x + 1, y);
+            let sharp = super::difference(a, b);
+            if sharp > 100
+                || (sharp > 60
+                    && (super::difference(pixel(px, x - 1, y), b) > 100
+                        || (x < 958 && super::difference(a, pixel(px, x + 2, y)) > 100)))
+            {
                 stroke.rows |= 1;
                 run += 1;
                 stroke.longest = stroke.longest.max(run);
@@ -286,6 +295,27 @@ fn scaled_dashes_are_not_unit_cards_and_unequal_menu_columns_are_not_a_pair() {
         line(&mut px, x, 1);
     }
     assert!(visible_cards(&px).is_empty());
+}
+
+#[test]
+fn a_soft_gutter_needs_full_contrast_across_its_shoulders() {
+    for ridge in [25, 48] {
+        let mut frame = vec![0; super::BYTES];
+        for x in [220, 264, 308] {
+            for y in 477..533 {
+                let start = 4 * (y * 960 + x);
+                for (i, value) in [25, ridge, 25].into_iter().enumerate() {
+                    frame[start + 4 * i..start + 4 * i + 3].fill(value);
+                }
+            }
+        }
+        let hand = visible_cards(&frame);
+        if ridge == 25 {
+            assert!(hand.is_empty());
+        } else {
+            assert_eq!(hand, [[243, 41], [287, 41]]);
+        }
+    }
 }
 
 #[test]

@@ -610,6 +610,27 @@ foreach ($amount in 1,2) {
     for ($y=484; $y -le 490; $y++) { [Array]::Clear($px,4*(960*$y+232),20) }
     if ([PracticeHud]::CardStock($px,226,534,40) -ne -1) { throw 'Count without multiplier' }
 }
+# A downsampled one is sometimes a single four-column block. Read a
+# pair only when there is an actual gap. Keep a thin six-row one.
+foreach ($label in @(
+    @{ink=@(127,127,127,127);want=-1}
+    @{ink=@(3,127,127,0,3,127,127);want=11}
+    @{ink=@(63,63);want=1}
+)) {
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 232 484 @(108,56,56,108,76)
+    Draw-Ink 238 484 $label.ink
+    if ([PracticeHud]::CardStock($px,226,534,40) -ne $label.want) { throw 'Merged stock digits' }
+}
+[Array]::Clear($px,0,$px.Length)
+Draw-Ink 232 484 @(108,56,56,108,76)
+Draw-Ink 238 484 @(1,241,249,63,31,3)
+if ([PracticeHud]::CardStock($px,226,534,40) -ne 7) { throw 'Clear seven' }
+foreach ($x in 242,243) {
+    $pos=4*(960*491+$x)
+    $px[$pos]=$px[$pos+1]=$px[$pos+2]=120
+}
+if ([PracticeHud]::CardStock($px,226,534,40) -ne -1) { throw 'Faded foot read as seven' }
 # A rounded corner and a bright side rail beside x2 must never read as 21.
 [Array]::Clear($px,0,$px.Length)
 Draw-Ink 162 480 ([int[]](@(1)*34))
@@ -673,6 +694,22 @@ foreach ($value in 0,7,19,50,78,99) {
     [Buffer]::BlockCopy($px,454*960*4,$px,475*960*4,960*4)
     if([PracticeHud]::BarDivider($px) -ne -1){throw 'Ambiguous bar'}
 }
+
+# Filtering can spread the edge over two adjacent rows or leave weaker
+# segments across all six blocks. A missing side is not a full divider.
+[Array]::Clear($px,0,$px.Length)
+for ($x=0; $x -lt 960; $x+=4) {
+    $px[4*(960*454+$x)+1]=200
+    $px[4*(960*455+$x)+1]=96
+}
+if ([PracticeHud]::BarDivider($px) -ne 456) { throw 'Double-height divider' }
+[Array]::Clear($px,0,$px.Length)
+for ($x=0; $x -lt 960; $x+=4) {
+    $px[4*(960*455+$x)+1]=if($x%160 -lt 80){96}else{44}
+}
+if ([PracticeHud]::BarDivider($px) -ne 456) { throw 'Faint scaled divider' }
+[Array]::Clear($px,4*960*455,4*160)
+if ([PracticeHud]::BarDivider($px) -ne -1) { throw 'Missing outer segment' }
 
 # Read each unchanged frame once. Changed geometry or phase cannot
 # inherit a previous positive result and a missing field never becomes valid.
