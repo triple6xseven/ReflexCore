@@ -53,6 +53,8 @@ In Studio, enable **MCP** and turn on **Logs → Enable logging** and **Share ac
 
 The tool returns a fresh time-stamped packet from the verified running Studio process. It contains at most 32 recent event codes since opt-in, the last accepted Delta counts and the last observed Media Hunter queue counts and Batch totals. Batch distinguishes preview from conversion. A passed preview means ready, while a passed conversion means verified. Observation times can be older than the packet. A missing observation means unknown. A closed Studio, disabled sharing or an unverifiable connection returns unavailable. Turning sharing off clears this session's shared observations.
 
+In source after Build 34, [ReflexReplay](REFLEXREPLAY.md) uses the same event stream. `ReplayRecording` and `ReplaySaved` describe capture. `ReplayPlaying` and `ReplayDispatched` describe delivery. `ReplayStopped` means the operation ended early. Only `ReplayWorked` and `ReplayMissed` represent user feedback. A rating can arrive later. Never attribute it to the latest run solely by order. The packet excludes preset identifiers, positions, individual gestures and window details.
+
 This local read does not start Studio, subscribe to events, run a comparison or start a download. File paths, URLs, names, browser contents, pairing codes and free-form log messages are excluded. Review individual changes in Studio.
 
 The [Windows preview](WINDOWS-DOWNLOADS.md) includes the local MCP server. The [Codex plugin and worktree recovery](CODEX-INTEGRATION.md) are available separately.

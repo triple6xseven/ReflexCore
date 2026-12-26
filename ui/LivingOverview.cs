@@ -182,6 +182,13 @@ public sealed partial class StudioWindow
             Example("Try: Find largest files", "Find largest files");
             Example("Try: Preview WebP → PNG", "Preview this Shelf WebP as PNG");
         }
+        if (actions != null)
+        {
+            var replayButton = LivingButton("ReflexReplay", ShowReplay);
+            replayButton.ToolTip = "Record mouse actions in one window and repeat them with a shortcut.";
+            replayButton.Margin = new Thickness(8, 0, 0, 3);
+            samples.Children.Add(replayButton);
+        }
         Space(content, samples, 10);
         if(!compact)
         {

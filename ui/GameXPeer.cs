@@ -20,6 +20,63 @@ namespace ReflexCore.Studio
             public string RemoteAddress { get; internal set; }
         }
 
+        // Read a fresh process table at each checkpoint. Restrict results to the
+        // selected emulator family, without a WMI query or a cache of stale PIDs.
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct Entry
+        {
+            public uint Size, Usage;
+            public int Pid;
+            public UIntPtr Heap;
+            public uint Module, Threads;
+            public int Parent, Priority;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll", SetLastError = true, ExactSpelling = true)]
+        static extern bool Process32FirstW(Microsoft.Win32.SafeHandles.SafeFileHandle snapshot, ref Entry entry);
+        [DllImport("kernel32.dll", SetLastError = true, ExactSpelling = true)]
+        static extern bool Process32NextW(Microsoft.Win32.SafeHandles.SafeFileHandle snapshot, ref Entry entry);
+
+        public sealed class EmulatorGroup
+        {
+            public int Parent { get; internal set; }
+            public int[] Owners { get; internal set; }
+        }
+
+        public static EmulatorGroup Family(int selected)
+        {
+            if (selected <= 0) throw new ArgumentOutOfRangeException("selected");
+            var family = new System.Collections.Generic.Dictionary<int, int>();
+            using (var snapshot = CreateToolhelp32Snapshot(2 /* TH32CS_SNAPPROCESS */, 0))
+            {
+                var row = new Entry { Size = (uint)Marshal.SizeOf(typeof(Entry)) };
+                if (snapshot.IsInvalid || !Process32FirstW(snapshot, ref row))
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                do
+                {
+                    if (String.Equals(row.Name, "crosvm.exe", StringComparison.OrdinalIgnoreCase))
+                        family.Add(row.Pid, row.Parent);
+                } while (Process32NextW(snapshot, ref row));
+                int error = Marshal.GetLastWin32Error();
+                if (error != 18 /* ERROR_NO_MORE_FILES */) throw new System.ComponentModel.Win32Exception(error);
+            }
+            return SelectFamily(family, selected);
+        }
+
+        internal static EmulatorGroup SelectFamily(System.Collections.Generic.Dictionary<int, int> family, int selected)
+        {
+            int parent;
+            if (!family.TryGetValue(selected, out parent) || parent <= 0 || parent == selected || !family.ContainsKey(parent))
+                throw new InvalidDataException("No developer VM");
+            var owners = new System.Collections.Generic.List<int>();
+            foreach (var member in family) if (member.Value == parent) owners.Add(member.Key);
+            return new EmulatorGroup { Parent = parent, Owners = owners.ToArray() };
+        }
+
         public static Connection Match(int[] owners, int port)
         {
             if (owners == null || owners.Length < 1 || port < 1 || port > 65535)

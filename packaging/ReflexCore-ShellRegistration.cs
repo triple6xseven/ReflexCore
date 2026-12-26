@@ -67,6 +67,7 @@ internal static class ShellRegistration
             link.IconLocation = Launcher(root) + ",0";
             link.Save();
         });
+        ReflexCore.Studio.StudioTaskbar.RegisterShortcut(file);
     }
 
     internal static void Validate(string root, InstallRecord record)

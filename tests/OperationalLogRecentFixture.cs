@@ -107,6 +107,25 @@ public static class OperationalLogRecentFixture
         Recent(gap, 128);
         Check(gap.SnapshotRecentAfter(128).Single().Id == 130);
 
+        var replay = new OperationalLog();
+        replay.Record(OperationalEvent.ReplayRecording);
+        Check(replay.Version == 0);
+        replay.Enabled = true;
+        replay.Record(OperationalEvent.ReplayRecording);
+        replay.Record(OperationalEvent.ReplaySaved);
+        var watermark = replay.Version;
+        var stream = new[] {
+            OperationalEvent.ReplayPlaying, OperationalEvent.ReplayStopped,
+            OperationalEvent.ReplayPlaying, OperationalEvent.ReplayDispatched, OperationalEvent.ReplayMissed,
+            OperationalEvent.ReplayPlaying, OperationalEvent.ReplayDispatched, OperationalEvent.ReplayWorked
+        };
+        foreach (var e in stream) replay.Record(e);
+        var seen = replay.SnapshotRecentAfter(watermark);
+        Check(seen.All(e => e.Component == "ReflexReplay") && seen.Select(e => e.Event).SequenceEqual(stream));
+        Check(seen.Where(e => e.Event == OperationalEvent.ReplayDispatched)
+            .All(e => e.Line.Contains("outcome is unknown")));
+        Check(replay.SnapshotRecentAfter(replay.Version).Length == 0);
+
         // Artificial counter boundary: the ordinary monotone fast path
         // must not hide a matching positive ID once the counter wraps.
         var wrap = new OperationalLog { Enabled = true };

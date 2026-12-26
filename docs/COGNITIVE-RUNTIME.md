@@ -2,6 +2,12 @@
 
 The motion policy and the [isolated counter study](BENCHMARKS.md#can-an-isolated-reader-recover-missed-counters) share the fixed-size calculation in `src/neural_runtime/dense.rs`. Each caller owns its dimensions and parameters. The motion checkpoint layout is unchanged. The counter model runs only inside an explicitly selected test on generated glyphs. It cannot consume a live frame, publish weights or select a game action.
 
+## Demonstrations in Studio
+
+[ReflexReplay](REFLEXREPLAY.md) captures an explicitly started mouse demonstration for one window. An in-memory window binding expires with Studio. The [encrypted local library](../ui/ReplayLibrary.cs) stores pixel positions and source size. The transport maps pixel centres at dispatch, verifies the foreground window, input surface and current client geometry, and stops on takeover.
+
+A completed send opens one opportunity to rate that take and speed. The adaptive selector compares the smoothed success fraction (worked + 2) / (ratings + 3) for three speeds. It defaults to normal on a tie and needs two positive ratings before considering fast playback. Only aggregate counts reach [Skill Flow](../ui/LivingSkills.cs). Goal Agent verification, queued actions and trained checkpoints remain separate.
+
 ## Desktop agent qualification
 
 The delivered Studio Agent accepts natural-language text and previews supported

@@ -41,6 +41,8 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 
 [Beta 1 · Build 34][release] packages [`1e3bdd3`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
 
+**In development after Build 34** · [ReflexReplay](docs/REFLEXREPLAY.md) records mouse gestures in one window, previews the path and repeats it on a shortcut. [Windows check timings](docs/BENCHMARKS.md#windows-process-and-server-checks) cover two changes to the game adapters.
+
 ### New in Build 34
 
 - **[Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window)** watches a window you select. Follow changing numbers with **Small counters** and inspect repeated readings in **World State**. Basic observation works without a model.

@@ -108,7 +108,7 @@ function Get-LobbySteamRegistrationHint([string]$ClientPath){
     }
 }
 
-function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
+function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId,[switch]$OwnerMatch){
     $steamFailure=if($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Unable to initialize Steam\b'){
         'steam'
     }elseif($Recent -match '(?im)^\s*(?:FATAL ERROR(?: \(shutting down\))?:\s*)?Failed to initialize authentication interface\b'){
@@ -119,6 +119,9 @@ function Get-LobbyStartupEvidence([string]$Recent,[string]$SessionId){
     }elseif($Recent -match 'FATAL ERROR|!m_bMounted|Assertion failed'){
         'HLDS reported a fatal engine error. Review the server log or repair CS 1.6 Integration before retrying.'
     }
+    # Owner bots use a different roster and round protocol. Only engine
+    # failures are common to both paths.
+    if($OwnerMatch){return [pscustomobject]@{failure=$failure;steamFailure=[bool]$steamFailure}}
     $marker="REFLEX_LOBBY_CONFIG_$SessionId"
     $configured=$Recent.Contains($marker)
     $afterConfig=if($configured){$Recent.Substring($Recent.LastIndexOf($marker,[StringComparison]::Ordinal))}
@@ -394,9 +397,14 @@ function Start-Lobby {
         $startup=[Diagnostics.Stopwatch]::StartNew()
         $endpointSeen=$false
         $readySince=$null
+        $lastLog=$null
         while($startup.Elapsed.TotalSeconds -lt 40){
             if($ServiceRoot -and (Test-InlineLobbyCancelled)){throw 'Lobby startup cancelled.'}
-            $evidence=Get-LobbyStartupEvidence (Read-LobbyStartupLog $logPath $offset) $learningSession
+            $recent=Read-LobbyStartupLog $logPath $offset
+            if($null -eq $lastLog -or ![string]::Equals($lastLog,$recent,[StringComparison]::Ordinal)){
+                $evidence=Get-LobbyStartupEvidence $recent $learningSession
+                $lastLog=$recent
+            }
             Assert-LobbyServerHealthy $proc $evidence -Starting -ClientPath $settings.client_exe
             if($IsolateServer){
                 $endpointSeen=Test-Cs16SandboxEndpoint $proc $port $bind

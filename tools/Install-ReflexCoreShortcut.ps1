@@ -26,4 +26,7 @@ $link.WorkingDirectory = $root
 $link.IconLocation = $launcher + ',0'
 $link.WindowStyle = 1
 $link.Save()
+[Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) | Out-Null
+if (!('ReflexCore.Studio.StudioTaskbar' -as [type])) { Add-Type -Path (Join-Path $root 'ui/StudioTaskbar.cs') }
+[ReflexCore.Studio.StudioTaskbar]::RegisterShortcut($path)
 Write-Output 'ReflexCore desktop shortcut installed.'

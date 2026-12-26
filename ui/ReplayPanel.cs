@@ -1,0 +1,458 @@
+using ReflexCore.Vision;
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace ReflexCore.Studio;
+
+public sealed partial class StudioWindow
+{
+    sealed partial class ReplayDesk
+    {
+        Window panel, toast;
+        TextBlock message, notice, facts, hint, feedback, keyStatus;
+        ComboBox slot, windows, speed;
+        TextBox name;
+        Button record, play, stop, undo, worked, missed;
+        ReplayTrace trace;
+        FrameworkElement setup, keysPanel;
+        bool updating;
+        readonly DispatcherTimer hide = new() { Interval = TimeSpan.FromSeconds(4) };
+        internal bool Active => Busy;
+
+        void HideNotice()
+        {
+            hide.Stop();
+            toast?.Close();
+            toast = null;
+        }
+
+        string Binding(int key) => registered[key] ? "Ctrl+Shift+F" + library.Keys[key] : "";
+        string Footer => !Busy ? "" : Listening && registered[Record]
+            ? "\n" + Binding(Record) + " to save  ·  Esc to discard"
+            : Listening ? "\nReturn to Studio to save  ·  Esc to discard" : "\nEsc to stop";
+
+        void Progress(string line, int now)
+        {
+            lastProgress = now;
+            status = line;
+            if (message != null) message.Text = line;
+            if (toast != null) notice.Text = $"ReflexReplay  ·  {Name}\n{line}{Footer}";
+        }
+
+        void Say(string line)
+        {
+            if (disposed) return;
+            status = line;
+            Refresh();
+            hide.Stop();
+            if (toast == null)
+            {
+                notice = Detail("", 13);
+                toast = studio.CreateNotice(notice);
+                toast.Closed += (_, _) => { hide.Stop(); toast = null; };
+                hide.Tick -= Timeout;
+                hide.Tick += Timeout;
+            }
+            notice.Text = $"ReflexReplay  ·  {Name}\n{line}{Footer}";
+            if (!toast.IsVisible) toast.Show();
+            if (!Busy) hide.Start();
+        }
+
+        void Timeout(object sender, EventArgs e) => HideNotice();
+
+        static ComboBox Picker(string label, params string[] options)
+        {
+            var box = new ComboBox { MinHeight = 32, VerticalContentAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(box, label);
+            foreach (var value in options) box.Items.Add(value);
+            return box;
+        }
+
+        Button Button(string label, Action invoke, bool primary = false)
+        {
+            var b = studio.LivingButton(label, invoke, primary);
+            b.Margin = new Thickness(0, 0, 8, 3);
+            return b;
+        }
+
+        static DockPanel Row(UIElement fill, params UIElement[] end)
+        {
+            var row = new DockPanel();
+            foreach (var item in end.Reverse()) { DockPanel.SetDock(item, Dock.Right); row.Children.Add(item); }
+            row.Children.Add(fill);
+            return row;
+        }
+
+        int RequestedPace(ReplayTake recording) =>
+            library.Selected.Speed == 0 ? recording.SuggestedPace() : library.Selected.Speed - 1;
+
+        void SetSpeed()
+        {
+            if (updating || speed.SelectedIndex < 0 || Busy) return;
+            PausePreview();
+            var preset = library.Selected;
+            int prior = preset.Speed;
+            if (speed.SelectedIndex == prior) return;
+            if (!Commit(() => preset.Speed = speed.SelectedIndex, () => preset.Speed = prior))
+                speed.SelectedIndex = prior;
+            Refresh();
+        }
+
+        // Rehearsal has no target, Windows input registration or control lease.
+        readonly DispatcherTimer preview = new() { Interval = TimeSpan.FromMilliseconds(33) };
+        readonly System.Diagnostics.Stopwatch previewTime = new();
+        Slider scrub;
+        FrameworkElement rehearsal;
+        Button previewButton;
+        TextBlock position;
+        int offset;
+
+        FrameworkElement PreviewControls()
+        {
+            scrub = new Slider { Minimum = 0, SmallChange = 1, LargeChange = 1, TickFrequency = 1,
+                IsSnapToTickEnabled = true, IsMoveToPointEnabled = true, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(scrub, "Preview step without moving the mouse");
+            scrub.ValueChanged += (_, _) => RenderStep();
+            scrub.PreviewMouseDown += (_, _) => PausePreview();
+            scrub.PreviewKeyDown += (_, _) => PausePreview();
+            previewButton = Button("Preview", () =>
+            {
+                if (preview.IsEnabled) { PausePreview(); return; }
+                var saved = library.Selected.Take;
+                if (saved == null || Busy) return;
+                if (scrub.Value >= scrub.Maximum) scrub.Value = 0;
+                offset = saved.Steps[(int)scrub.Value].Ms;
+                previewButton.Content = "Pause";
+                previewTime.Restart();
+                preview.Start();
+            });
+            preview.Tick -= Advance;
+            preview.Tick += Advance;
+            position = Detail("", 12);
+            position.Width = 182;
+            position.VerticalAlignment = VerticalAlignment.Center;
+            var row = Row(scrub, position);
+            DockPanel.SetDock(previewButton, Dock.Left);
+            row.Children.Insert(0, previewButton);
+            return row;
+        }
+
+        void Advance(object sender, EventArgs args)
+        {
+            var saved = library.Selected.Take;
+            if (Busy || saved == null || panel == null) { PausePreview(); return; }
+            long ms = offset + previewTime.ElapsedMilliseconds * ReplayTake.Rate(RequestedPace(saved)) / 100;
+            int i = (int)scrub.Value;
+            while (i + 1 < saved.Steps.Count && saved.Steps[i + 1].Ms <= ms) i++;
+            scrub.Value = i;
+            if (i == saved.Steps.Count - 1) PausePreview();
+        }
+
+        void RenderStep()
+        {
+            var saved = trace.Take;
+            if (saved == null) return;
+            int i = Math.Min((int)scrub.Value, saved.Steps.Count - 1);
+            var step = saved.Steps[i];
+            position.Text = $"  {i + 1}/{saved.Steps.Count}  ·  {step.Ms / 1000.0:0.00}s  ·  {step.Op}";
+            trace.Selected = i;
+            trace.InvalidateVisual();
+        }
+
+        void PausePreview()
+        {
+            preview.Stop();
+            previewTime.Stop();
+            if (previewButton != null) previewButton.Content = "Preview";
+        }
+
+        // Used by Studio's existing -UiSmoke path. No HWND hooks, settings
+        // directory, external windows or input dispatch are needed.
+        ReplayDesk(StudioWindow shell)
+        {
+            studio = shell;
+            library = new ReplayLibrary();
+            blocked = true;
+        }
+
+        internal static void VerifyPanel(StudioWindow shell)
+        {
+            var desk = new ReplayDesk(shell);
+            var sample = desk.library.Selected.Take = new ReplayTake { Width = 960, Height = 540 };
+            sample.Steps.Add(new ReplayStep { X = 100, Y = 200, Op = ReplayOp.Press });
+            sample.Steps.Add(new ReplayStep { X = 200, Y = 200, Op = ReplayOp.Release, Ms = 100 });
+            try
+            {
+                desk.Show();
+                desk.panel.UpdateLayout();
+                desk.scrub.Value = 1;
+                if (desk.trace.Selected != 1 || desk.record.IsEnabled || desk.play.IsEnabled ||
+                    desk.slot.Items.Count != ReplayLibrary.Count || desk.windows.Items.Count != 0)
+                    throw new InvalidOperationException("Replay preview did not open in isolation.");
+            }
+            finally { desk.panel?.Close(); }
+        }
+
+        internal void Show()
+        {
+            if (disposed) return;
+            if (panel != null)
+            {
+                if (panel.WindowState == WindowState.Minimized) panel.WindowState = WindowState.Normal;
+                panel.Activate();
+                return;
+            }
+            var root = new StackPanel { Margin = new Thickness(18, 14, 18, 18) };
+            panel = new Window
+            {
+                Owner = studio, Title = "ReflexReplay", Icon = studio.Icon,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Width = 654, Height = Math.Min(724, SystemParameters.WorkArea.Height - 24),
+                MinWidth = 540, MinHeight = 380, ShowInTaskbar = false,
+                Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+            };
+            panel.Resources.MergedDictionaries.Add(studio.Resources);
+            panel.SetResourceReference(BackgroundProperty, "LivingPanel");
+            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; Stop(); };
+            panel.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { PausePreview(); Stop(); } };
+            root.Children.Add(Heading("ReflexReplay", 22));
+            Space(root, Detail("Record one window. Replay once. Move the mouse or press Esc to stop playback."), 4);
+
+            var settings = new StackPanel();
+            setup = settings;
+            slot = Picker("Preset");
+            slot.Width = 174;
+            slot.Margin = new Thickness(0, 0, 8, 0);
+            slot.SelectionChanged += (_, _) => { if (!updating) Select(slot.SelectedIndex); };
+            name = new TextBox { MaxLength = 32, MinHeight = 32, Margin = new Thickness(0, 0, 8, 0) };
+            name.SetResourceReference(StyleProperty, "LivingInput");
+            AutomationProperties.SetName(name, "Preset name");
+            var rename = Button("Rename", Rename);
+            var firstRow = Row(name, rename);
+            DockPanel.SetDock(slot, Dock.Left);
+            firstRow.Children.Insert(0, slot);
+            settings.Children.Add(firstRow);
+            windows = Picker("Target window");
+            windows.Margin = new Thickness(0, 0, 8, 0);
+            windows.SelectionChanged += (_, _) =>
+            {
+                if (updating || Busy) return;
+                bindings[library.Active] = windows.SelectedItem as VisionWindowSource;
+                Refresh();
+            };
+            Space(settings, Row(windows, Button("Refresh", RefreshWindows)), 10);
+            Space(root, settings, 16);
+
+            var controls = new WrapPanel();
+            record = Button("Record", () =>
+            {
+                if (Listening) SaveRecording();
+                else Begin(Record, bindings[library.Active]);
+            });
+            play = Button("Play once", () => Begin(Play, bindings[library.Active]), true);
+            stop = Button("Stop", Stop);
+            undo = Button("Undo replace", Undo);
+            speed = Picker("Playback speed", "Adaptive", "75%", "100%", "125%");
+            speed.SelectedIndex = library.Selected.Speed;
+            speed.SelectionChanged += (_, _) => SetSpeed();
+            speed.Width = 118;
+            foreach (var item in new UIElement[] { record, play, stop, undo, speed }) controls.Children.Add(item);
+            Space(root, controls, 12);
+            message = Detail("", 13);
+            message.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
+            Space(root, message, 8);
+            Space(root, Detail("Switch to your target within 10 seconds. Left clicks, drags and vertical scroll only. Returning to Studio saves complete gestures. No typing or screenshots.", 12), 5);
+
+            var card = new StackPanel { Margin = new Thickness(14) };
+            facts = Heading("", 15);
+            facts.TextWrapping = TextWrapping.Wrap;
+            card.Children.Add(facts);
+            trace = new ReplayTrace { Height = 108, IsHitTestVisible = false };
+            Space(card, trace, 8);
+            rehearsal = PreviewControls();
+            Space(card, rehearsal, 6);
+            hint = Detail("", 12);
+            Space(card, hint, 5);
+            feedback = Detail("", 12);
+            feedback.VerticalAlignment = VerticalAlignment.Center;
+            worked = Button("Worked", () => Rate(true));
+            missed = Button("Missed", () => Rate(false));
+            Space(card, Row(feedback, worked, missed), 8);
+            Space(root, studio.LivingCard(card), 14);
+            keysPanel = ShortcutPanel();
+            Space(root, keysPanel, 12);
+            ShowSlot();
+            if (!blocked) RefreshWindows();
+            panel.Show();
+        }
+
+        FrameworkElement ShortcutPanel()
+        {
+            var content = new StackPanel { Margin = new Thickness(14, 10, 14, 12) };
+            var toggle = new Sw(registered.Any(x => x));
+            AutomationProperties.SetName(toggle, "Global replay shortcuts");
+            keyStatus = Detail("");
+            var combos = new ComboBox[registered.Length];
+            var names = new[] { "Record / save", "Play / stop", "Next preset", "Select 1", "Select 2", "Select 3", "Select 4", "Select 5" };
+            var boxes = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            for (int i = 0; i < combos.Length; i++)
+            {
+                var cell = new StackPanel { Width = 122, Margin = new Thickness(0, 0, 10, 8) };
+                cell.Children.Add(Detail(names[i], 12));
+                var box = combos[i] = Picker(names[i]);
+                box.Items.Add("Off");
+                for (int k = 1; k <= 11; k++) box.Items.Add("F" + k);
+                box.SelectedIndex = library.Keys[i];
+                Space(cell, box, 4);
+                boxes.Children.Add(cell);
+            }
+            var apply = Button("Apply", () =>
+            {
+                Configure(toggle.On, combos.Select(c => c.SelectedIndex).ToArray());
+                toggle.Put(registered.Any(x => x));
+            });
+            toggle.VerticalAlignment = VerticalAlignment.Center;
+            toggle.Margin = new Thickness(10, 0, 12, 0);
+            content.Children.Add(Row(Heading("Global shortcuts", 16), toggle, apply));
+            Space(content, keyStatus, 5);
+            var expander = new Expander
+            {
+                Header = "Customize Ctrl + Shift + F key", Content = boxes
+            };
+            expander.SetResourceReference(ForegroundProperty, "Text");
+            Space(content, expander, 6);
+            Space(content, Detail("Record starts in the focused app. Play needs the selected window. Shortcuts stay active while Studio runs.", 12), 7);
+            return studio.LivingCard(content);
+        }
+
+        void RefreshWindows()
+        {
+            if (Busy || panel == null) return;
+            updating = true;
+            try
+            {
+                var current = bindings[library.Active];
+                var list = ObservationWindows.Choices();
+                var match = list.FirstOrDefault(c => c.SameWindow(current));
+                windows.ItemsSource = list;
+                windows.SelectedItem = bindings[library.Active] = match;
+                if (list.Count == 0 && !blocked) status = "No visible app windows. Open one and refresh.";
+            }
+            finally { updating = false; }
+            Refresh();
+        }
+
+        void ShowSlot()
+        {
+            if (panel == null) return;
+            updating = true;
+            try
+            {
+                slot.ItemsSource = library.Slots.Select((s, i) => $"{i + 1}  ·  {s.Name}").ToArray();
+                slot.SelectedIndex = library.Active;
+                PausePreview();
+                name.Text = library.Selected.Name;
+                speed.SelectedIndex = library.Selected.Speed;
+                var bound = bindings[library.Active];
+                if (bound != null && !windows.Items.Cast<VisionWindowSource>().Any(w => w.SameWindow(bound)))
+                    windows.ItemsSource = ObservationWindows.Choices();
+                windows.SelectedItem = windows.Items.Cast<VisionWindowSource>().FirstOrDefault(w => w.SameWindow(bound));
+                trace.Take = library.Selected.Take;
+                scrub.Maximum = (trace.Take?.Steps.Count ?? 1) - 1;
+                scrub.Value = 0;
+                RenderStep();
+            }
+            finally { updating = false; }
+            Refresh();
+        }
+
+        void Refresh()
+        {
+            if (panel == null) return;
+            message.Text = status;
+            bool available = !Busy && !blocked;
+            keysPanel.IsEnabled = setup.IsEnabled = speed.IsEnabled = available;
+            var saved = library.Selected.Take;
+            var selected = bindings[library.Active] != null;
+            play.IsEnabled = available && selected && saved != null;
+            record.Content = Listening ? "Save" : saved != null ? "Re-record" : "Record";
+            record.IsEnabled = Listening || available && selected;
+            stop.IsEnabled = Busy;
+            undo.IsEnabled = available && library.Selected.Previous != null;
+            facts.Text = saved == null ? "No recording yet" :
+                $"{saved.GestureText}  ·  {saved.Duration / 1000.0:0.0}s  ·  {saved.Width} × {saved.Height}";
+            trace.Visibility = rehearsal.Visibility = saved == null ? Visibility.Collapsed : Visibility.Visible;
+            rehearsal.IsEnabled = available;
+            hint.Text = saved == null ? "Choose a preset name and a window to get started." :
+                "Preview sends no input. Dots show clicks, lines show drags, bars show scrolling.";
+            bool ask = available && pending != null && pending == saved;
+            worked.Visibility = missed.Visibility = ask ? Visibility.Visible : Visibility.Collapsed;
+            feedback.Text = ask ? "How did that run go?" :
+                saved == null ? "Saved on this PC for this Windows user." :
+                $"{saved.Worked.Sum()} worked  ·  {saved.Missed.Sum()} missed  ·  Adaptive speed {ReplayTake.Rate(saved.SuggestedPace())}%";
+            keyStatus.Text = registered.Any(x => x)
+                ? string.Join("    ", Enumerable.Range(0, 3).Where(i => registered[i])
+                    .Select(i => new[] { "Record ", "Play ", "Next " }[i] + Binding(i)))
+                : "Off  ·  Turn on and apply to use shortcuts from another app.";
+            if (keyStatus.Text.Length == 0) keyStatus.Text = "Direct preset shortcuts active.";
+        }
+
+        void Rename()
+        {
+            string value = name.Text.Trim();
+            var s = library.Selected;
+            var old = s.Name;
+            if (value.Length == 0 || value.Any(char.IsControl)) { Say("Enter a name of 1–32 characters."); return; }
+            if (!Commit(() => s.Name = value, () => s.Name = old)) return;
+            ShowSlot();
+            Say("Preset renamed.");
+        }
+
+        void Undo()
+        {
+            var s = library.Selected;
+            if (Busy || s.Previous == null) return;
+            void Swap() => (s.Take, s.Previous) = (s.Previous, s.Take);
+            if (!Commit(Swap, Swap)) return;
+            bindings[library.Active] = null;
+            pending = null;
+            ShowSlot();
+            Say("Previous take restored. Choose its window.");
+        }
+    }
+
+    // Only the recorded positions are drawn. No background image or app content.
+    sealed class ReplayTrace : FrameworkElement
+    {
+        internal ReplayTake Take;
+        internal int Selected;
+        protected override void OnRender(DrawingContext dc)
+        {
+            if (Take == null || ActualHeight < 16 || ActualWidth < 16) return;
+            var accent = (Brush)FindResource("Accent2");
+            var border = new Pen((Brush)FindResource("LivingLine"), 1);
+            var line = new Pen(accent, 1.6);
+            double scale = Math.Min((ActualWidth - 10) / Take.Width, (ActualHeight - 10) / Take.Height);
+            double width = Take.Width * scale, height = Take.Height * scale;
+            double x = (ActualWidth - width) / 2, y = (ActualHeight - height) / 2;
+            dc.DrawRoundedRectangle(null, border, new Rect(x, y, width, height), 4, 4);
+            var last = new Point();
+            foreach (var s in Take.Steps)
+            {
+                var p = new Point(x + s.X * scale, y + s.Y * scale);
+                if (s.Op == ReplayOp.Press) dc.DrawEllipse(accent, null, p, 3, 3);
+                else if (s.Op == ReplayOp.Wheel) dc.DrawLine(line, p, new Point(p.X, p.Y - 5 * Math.Sign(s.Wheel)));
+                else dc.DrawLine(line, last, p);
+                last = p;
+            }
+            var step = Take.Steps[Selected];
+            var focus = new Point(x + step.X * scale, y + step.Y * scale);
+            dc.DrawEllipse(null, new Pen((Brush)FindResource("Text"), 2), focus, 5, 5);
+        }
+    }
+}

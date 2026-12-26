@@ -93,7 +93,11 @@ public sealed partial class StudioWindow : Window
         SelectPage(openOverview ? OverviewPage : Math.Max(0,pages.SelectedIndex));
         pulse.Tick+=(_,_)=>{stage.Text=readStage(); RefreshLiving(); RefreshResourceBar(); if(active==7)RefreshWidgetStatus(); if(active==LogsPage)RefreshLogs();};
         SourceInitialized+=(_,_)=>{
-            StudioTaskbar.Register(new System.Windows.Interop.WindowInteropHelper(this).Handle,projectRoot);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            StudioTaskbar.Register(hwnd,projectRoot);
+            if (actions != null && !hostedAgentTest && !string.IsNullOrEmpty(projectRoot))
+                replay = new ReplayDesk(this, hwnd, System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReflexCore", "replay"));
             ApplyBackdrop();
         };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
@@ -106,13 +110,14 @@ public sealed partial class StudioWindow : Window
         MouseDown+=NavigationMouseDown;
         Closing+=(_,e)=>{
             EndControl();
+            replay?.Stop();
             oracle?.CloseFrameSharing();
             mcpProbe?.Revoke();
             gameX?.Stop();
             if(changedWidgetKeys.Count>0 && !ApplyWidgetChanges())e.Cancel=true;
             if(!e.Cancel && fileWorkspace?.WaitForMonitoringClose()==true)e.Cancel=true;
         };
-        Closed+=(_,_)=>{mcpProbe?.Revoke();oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
+        Closed+=(_,_)=>{replay?.Dispose();mcpProbe?.Revoke();oracle?.Stop();hostedWheel.Dispose();widgetSave.Stop();pulse.Stop();rain.SetRunning(false);native.Child=null;native.Dispose();};
     }
     void UpdateStatusPolling() => pulse.IsEnabled=IsVisible && WindowState!=WindowState.Minimized;
     static Color Col(string hex)=>(Color)ColorConverter.ConvertFromString(hex);
@@ -243,6 +248,7 @@ public sealed partial class StudioWindow : Window
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
         var stopper = LivingButton("■  Stop task", () =>
         {
+            replay?.Stop();
             stopFieldWatch?.Invoke();
             gameX?.Stop();
             oracle?.Stop();

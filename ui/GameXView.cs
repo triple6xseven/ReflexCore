@@ -66,6 +66,7 @@ public sealed partial class StudioWindow
         readonly Expander analysis = new() { Header = "Watch & review" };
         readonly List<Button> actions = new();
         readonly TextBlock target = Heading("Looking for the practice window…", 19);
+        readonly TextBlock inputHint = Detail("", 12);
         readonly TextBlock state = Detail("", 14);
         readonly TextBlock screen = Heading("No reading", 17);
         readonly TextBlock steps = Detail("");
@@ -109,6 +110,7 @@ public sealed partial class StudioWindow
         readonly Queue<string> messages = new();
         readonly PracticeOwner owner = new(Path.GetDirectoryName(PracticeRecord.Location));
         CancellationTokenSource activeRun => owner.Active?.Stop;
+        internal bool HasControl => activeRun != null || owner.Armed;
         string profile;
         bool scanning;
         bool pendingObservation;
@@ -248,7 +250,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
             state.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             top.Children.Add(state);
-            top.Children.Add(Detail("Uses card shortcuts and clicks hero portraits. Move the mouse or press Esc to take over.", 12));
+            top.Children.Add(inputHint);
             var header = studio.LivingCard(top);
             DockPanel.SetDock(header, Dock.Top);
             Panel.Children.Add(header);
@@ -604,13 +606,27 @@ public sealed partial class StudioWindow
             }
         }
 
+        void ControllerDisplay(bool available)
+        {
+            refresh.Content = available ? "Refresh windows" : "Recheck controller";
+            refresh.ToolTip = available ? "List compatible game windows." : "Check the installed signed profile again on this PC.";
+            windows.Visibility = training.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+            inputHint.Text = available
+                ? "Uses card shortcuts and clicks hero portraits. Move the mouse or press Esc to take over."
+                : "Field lab is available below. Choose Watch window to test recognition without game input.";
+            if (available) return;
+            analysis.IsExpanded = false;
+            lab.IsExpanded = true;
+            scroll.ScrollToTop();
+        }
+
         async void Refresh() => await RefreshProfile();
 
         async Task RefreshProfile()
         {
             if (scanning || activeRun != null || owner.Armed) return;
             profile = null;
-            random.Visibility = here.Visibility = goblins.Visibility = Visibility.Collapsed;
+            reload.Visibility = random.Visibility = here.Visibility = goblins.Visibility = Visibility.Collapsed;
             scanning = true;
             int choice = exercise.SelectedIndex;
             windows.ItemsSource = exercise.ItemsSource = null;
@@ -621,6 +637,7 @@ public sealed partial class StudioWindow
             try
             {
                 var found = await Task.Run(() => GameXProfile.Scan(studio.projectRoot));
+                ControllerDisplay(true);
                 target.Text = found.Villages ? "Village battle" : "Solo training";
                 here.Visibility = found.OpenField ? Visibility.Visible : Visibility.Collapsed;
                 goblins.Visibility = found.Campaign ? Visibility.Visible : Visibility.Collapsed;
@@ -643,13 +660,10 @@ public sealed partial class StudioWindow
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or
                                        System.ComponentModel.Win32Exception or ArgumentException or System.Security.SecurityException)
             {
-                bool stale = ex is GameXProfile.RuntimeMismatch;
-                target.Text = stale ? "Controller update needed" : "Private practice unavailable";
-                state.Text = stale
-                    ? "This build needs a matching signed controller. Window size hasn't been checked yet. Use Watch window below to check the game view."
-                    : "Check the private profile for live control. Field lab can still watch a window.";
-                lab.IsExpanded = true;
-                scroll.ScrollToTop();
+                var mismatch = ex as GameXProfile.RuntimeMismatch;
+                target.Text = mismatch?.Title ?? "Private practice unavailable";
+                state.Text = mismatch?.Message ?? "The installed controller could not be verified.";
+                ControllerDisplay(false);
             }
             finally { scanning = false; Buttons(); }
         }

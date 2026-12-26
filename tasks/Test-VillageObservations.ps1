@@ -679,6 +679,31 @@ foreach ($value in 0,7,19,50,78,99) {
     if([PracticeHud]::BarDivider($px) -ne -1){throw 'Ambiguous bar'}
 }
 
+# Read each unchanged frame once. Changed geometry or phase cannot
+# inherit a previous positive result and a missing field never becomes valid.
+& {
+    . ([scriptblock]::Create((Section 'function Test-AssaultHud' 'function Receive-AssaultFrame')))
+    $battle=@{generation=2;bar=455;sent=0}
+    $report=[pscustomobject]@{generation=2;seq=7;checks=0;ok=$true}
+    $report | Add-Member ScriptMethod Red { $this.checks++; if($this.ok){400}else{0} }
+    if(!(Test-AssaultHud 455) -or !(Test-AssaultHud) -or $report.checks -ne 2){throw 'Duplicate field check'}
+    $report.ok=$false
+    $report.seq++
+    if(Test-AssaultHud){throw 'Missing field reused'}
+    $report.ok=$true
+    if(!(Test-AssaultHud 455)){throw 'Fresh field lost'}
+    $battle.sent++
+    if(Test-AssaultHud 465){throw 'Earlier phase reused'}
+    $battle.sent=0
+    $battle.bar=465
+    if(Test-AssaultHud 455){throw 'Earlier bar reused'}
+    $battle.bar=455
+    $report.generation++
+    if(Test-AssaultHud){throw 'Different stream'}
+    $battle.generation++
+    if(Test-AssaultHud 465){throw 'Previous frame in another stream'}
+}
+
 # A tiny green total can be unreadable by the OS text reader. Check
 # centered digits and the percent sign independently of the live meter.
 function Draw-Total([int]$value, [int]$offset=0, [int]$suffix=10, [int]$green=205) {

@@ -1,5 +1,8 @@
 ## Unreleased
 
+- **[ReflexReplay](docs/REFLEXREPLAY.md)** adds five local mouse presets, per-preset speed, shortcut selection, a scrubber and feedback in Skill Flow. Recording starts on request. The active preset appears in a Studio notice.
+- Windows shortcuts and Studio now share the same taskbar identity and stable icon. A missing runtime and an outdated controller have separate recovery messages.
+- The [Game X process lookup and CS startup parser](docs/BENCHMARKS.md#windows-process-and-server-checks) do less repeated work. Window ownership, fresh input checks, port ownership and Stop still apply.
 - **Field lab** now shows the game area and the analysis size. Stretching a window clears the old map. Once the client returns to 16:9 the map resumes automatically. Paired home controls replace false card readings with a waiting message.
 - The private controller source supports compact captures from 640 × 360 and recognizes a single stocked campaign card with two empty neighbours. Live input still requires a matching signed controller.
 - **Connect Codex** checks the local ReflexCore marketplace directly. A disabled registration stays disabled.

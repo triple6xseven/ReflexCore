@@ -10,6 +10,22 @@ if(Test-Path -LiteralPath $root){throw 'Use a new fixture directory.'}
 $asm=[Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($Assembly))
 $instance=[Reflection.BindingFlags]'Instance,NonPublic,Public'
 $static=[Reflection.BindingFlags]'Static,NonPublic,Public'
+# No process enumeration or sockets. Verify the same group membership
+# rules that the local controller uses at every fresh peer check.
+& {
+    $peer=$asm.GetType('ReflexCore.Studio.GameXPeer',$true)
+    $select=$peer.GetMethod('SelectFamily',$static)
+    $members=[Collections.Generic.Dictionary[int,int]]::new()
+    $members.Add(20,1); $members.Add(21,20); $members.Add(22,20); $members.Add(23,22)
+    $group=$select.Invoke($null,@($members,21))
+    if($group.Parent -ne 20 -or (($group.Owners|Sort-Object) -join ',') -cne '21,22'){throw 'Sibling check failed'}
+    foreach($test in 20,31){
+        $rejected=$false
+        try { $null=$select.Invoke($null,@($members,$test)) }
+        catch { $rejected=$_.Exception.GetBaseException() -is [IO.InvalidDataException] }
+        if(!$rejected){throw 'Accepted an incomplete VM family'}
+    }
+}
 $contract=$asm.GetType('ReflexCore.Studio.GameXContract',$true)
 $action=$asm.GetType('ReflexCore.Studio.GameXAction',$true)
 $event=$asm.GetType('ReflexCore.Studio.GameXUpdate',$true)
@@ -613,6 +629,17 @@ function Read-Outline($Request){
 }
 $hostPath=$env:PSModulePath
 $gameProfile=$asm.GetType('ReflexCore.Studio.GameXProfile',$true)
+$problem=$asm.GetType('ReflexCore.Studio.GameXProfile+RuntimeMismatch',$true)
+$ctor=$problem.GetConstructors($instance)[0]
+foreach($missing in @($true,$false)){
+    $diagnosis=$ctor.Invoke(@([IO.Stream]::Null,'reflexcore.exe',$missing))
+    $label=$problem.GetField('Title',$instance).GetValue($diagnosis)
+    if($diagnosis.Message -notlike '*reflexcore.exe*' -or
+       ($missing -and $label -cne 'Studio repair needed') -or
+       (!$missing -and $label -cne 'Controller update needed')){
+        throw 'Controller mismatch should be distinguished from an incomplete Studio installation.'
+    }
+}
 $worker=$gameProfile.GetMethod('WorkerStart',$static).Invoke($null,@($root,$null))
 if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or
