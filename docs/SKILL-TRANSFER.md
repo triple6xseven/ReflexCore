@@ -1,0 +1,76 @@
+# Skill transfer v1: resolving a pending effect
+
+**Status: isolated research fixture, not a released autonomous executor.** This experiment extends the approach in the [Universal Skill Runtime](UNIVERSAL-SKILL-RUNTIME.md) and [local learning lab](LOCAL-SKILL-LEARNING.md) to a skill with the same observation and outcome semantics in independently implemented environments. It does not replace the Goal/Flow planner, Windows adapters, Game X controller, Skill SDK admission, or neural campaign evaluator. An existing approved skill and a trained research capsule remain different objects.
+
+## What the skill transfers
+
+`effect.resolve_pending@1` addresses a general problem: an effect has been requested, but the result is not yet known. For example, a delayed update in a simulation and a delayed file publication in an owned fixture can have the same logical state even when their observations differ. A policy chooses from four typed intents: **wait**, **reobserve**, **alternate check**, or **stop**. The state contains freshness, current effect state, elapsed pending time, remaining read budget and alternative availability. The policy cannot see the fixture's hidden truth, environment identity, game coordinates, account state or arbitrary commands. It cannot dispatch or repeat a mutation.
+
+An adapter owns its state, selected effect identity, independent verifier and bounded execution. The observation contract refuses invalid intents. Only the adapter's fresh, scoped readback can establish a confirmed effect or a mismatch. A stale, missing or timed-out observation is not a mismatch. A verified mismatch resolves the uncertainty, not the user's original objective. Interventions are recorded separately. Each episode has an explicit terminal outcome: confirmed, mismatch, unknown, cancelled or unavailable. A verified result following intervention must not be counted as autonomous resolution.
+
+The first source and target adapters are independently implemented synthetic fixtures. The target uses an owned temporary artifact and independent readback. Their defined scenario families and training/holdout splits are fixed for the benchmark; neither is a live game adapter. No external program, user file or selected desktop window is controlled by this CLI.
+
+The [machine-readable wire schema](skill-transfer.schema.json) is a structural interchange guide for consumers outside Rust. The native validator remains authoritative for byte caps, sequential causality, intent eligibility, binding and training split, digests and lineage. A structurally valid JSON object is not proof of authenticity or permission.
+
+## Offline fitting and capsules
+
+The candidate is a bounded empirical imitation table, not a large neural model. It learns preferred observed intents by small fixed feature bins from selected demonstrations in validated training episodes with a confirming or mismatching terminal witness and no interventions. It does not infer a reward for each prior action or invent alternatives that were not observed. An independently witnessed mismatch is a demonstration of resolving uncertainty, not a successful original effect. Unknown, interrupted and intervened terminal episodes remain in the corpus but do not teach in v1. The fitting entry point refuses holdout and other incompatible adapter identities before learning. Unseen or weakly supported feature contexts use the deterministic reference policy. Policy results are proposals; eligibility remains with the adapter.
+
+Training from scratch starts with an empty table. Adapting from a capsule carries at most eight prior votes per feature context and incorporates the new corpus. This approximates a source prior; it is not replay of the original source observations or a guarantee against forgetting. An immutable capsule binds the versioned semantic contract, backend and version, artifact digest and bytes, training corpus digest and optional parent capsule digest. The lineage also binds bounded eligible episode identities; repeating an eligible identity in its descendant is rejected, and an exhausted lineage requires a new curated experiment. Two separate consumers can load the same compatible artifact without importing the game adapter, window identity or state. Digests bind typed content; they are not signatures or authorization. Import from another instance must use a supported backend and exact compatible skill/observation/intent/outcome contract. Candidate replacement, live activation and runtime write permissions are absent from this API.
+
+## Reproduction
+
+Build the existing executable from the exact source revision with `cargo build --release --locked`. The fixture-only `learning transfer` commands compile on Linux and Windows; the existing desktop, Game X and other Windows operations remain Windows-specific. The dedicated [portability workflow](../.github/workflows/skill-transfer-portability.yml) runs the native test process and the cross-process capsule CLI on Linux. The same CLI integration test pins semantic contract, parent and adapted capsule digests measured by the locked Linux build, so Windows must produce identical data identities before claiming format portability. No model payloads are added to Git. In PowerShell, redirect using `Set-Content -Encoding utf8` (PowerShell 7), or use binary-preserving shell redirection. The following example uses a shell with UTF-8 byte-preserving pipes and assumes `reflexcore` names the freshly built executable (`target/release/reflexcore.exe` on Windows). All result files below belong in an isolated private testing directory, **not** the repository. The CLI writes JSON to stdout; the operator chooses whether to retain a result.
+
+```sh
+reflexcore learning transfer contract
+reflexcore learning transfer benchmark > benchmark.json
+reflexcore learning transfer fixture-corpus source 48 > source.json
+reflexcore learning transfer fixture-corpus target 16 > target.json
+reflexcore learning transfer validate-corpus < source.json
+```
+
+The source fit request contains `schema: "reflexcore.transfer.fit.v1"`, `parent: null`, and `corpus`, the actual decoded object in `source.json` (not a filename). The adaptation request contains the complete returned source capsule under `parent` and the target corpus object. For example, with Python available:
+
+```sh
+python -c 'import json; print(json.dumps({"schema":"reflexcore.transfer.fit.v1","parent":None,"corpus":json.load(open("source.json",encoding="utf-8"))}))' | reflexcore learning transfer fit > parent.json
+python -c 'import json; print(json.dumps({"schema":"reflexcore.transfer.fit.v1","parent":json.load(open("parent.json",encoding="utf-8")),"corpus":json.load(open("target.json",encoding="utf-8"))}))' | reflexcore learning transfer fit > adapted.json
+reflexcore learning transfer inspect-capsule < adapted.json
+reflexcore learning transfer run-fixture target holdout 0 < adapted.json
+```
+
+`fixture-corpus source|target COUNT` accepts 1 through 64 episodes from the training split and uses the frozen fixture teacher. `run-fixture source|target train|holdout CASE` evaluates a supplied compatible capsule on the named fixture, not an installed game. The JSON input and record limits, contract validation and artifact digest checks apply to every fit and load. A structurally valid episode is not proof of authenticity: imported records are research inputs, never permissions. The private adapter and independently acquired evidence would need their own provenance qualification before any future live training admission.
+
+## Frozen benchmark
+
+`benchmark` uses 48 source training episodes and 16 target training episodes, with 48 separate held-out starts in each environment. These are sample counts, not counts of eligible demonstrations. Before fitting it records a disjoint teacher-policy holdout corpus for each environment. The two target candidates see the same target corpus: one fitted from scratch, the other from the source capsule. The frozen parent, fixed policy, target-only policy, adapted policy and fixture teacher each run every held-out start. There is no selection of only successful starts and no retry of a bad result. The report binds source/target corpus and evaluated artifact identities, records every start's terminal outcome, interventions and decision count, and pairs candidates by the frozen deterministic case order. It reports confirmed effect counts separately from autonomous resolutions (confirmed or independently witnessed mismatch, without intervention).
+
+The conservative, predeclared fixture gate requires a changed artifact, no individual autonomous resolution lost against the frozen source policy on source holdout, positive paired resolution gain over both target-only and frozen-parent policies on target holdout, no aggregate paired resolution regression versus the fixed policy on target holdout, and no interventions in the adapted arms. Decision-count differences among cases resolved autonomously by both policies are supplemental; fewer commands alone do not prove better outcomes. A matching negative witness is not a failure of uncertainty resolution. The result is `fixture_transfer_signal` only if all gates pass, otherwise `not_proven`; the report always says `auto_approved: false` and `active_in_core: false`. Neither result establishes generalization to real environments, causal benefit of every demonstration, a confidence interval over a population of games, or production performance. Do not select or retune evaluation cases to turn a failed gate into a pass.
+
+The built-in fixtures permit controlled reproduction. The next research rung is a second authorized boundary with genuinely independent observation/action instrumentation, separate training/evaluation sessions, matched target sample budgets and identical safety checks. Retention and performance remain measured against an immutable source candidate, not an initial random model. Capture source-derived prior ablations only where the training signal can legitimately be varied; do not generate fictitious outcome labels for unchosen actions. A backend with a different feature or action schema requires an explicit reviewed translation and fresh qualification.
+
+## Initial measured result (synthetic, native Linux CLI)
+
+The [retained score summary](benchmarks/skill-transfer-fixtures-v1.json) binds the module tree, entry point, lockfile, corpus and capsule identities and full benchmark-report digest. The native locked build passed 68 tests (36 isolated transfer module tests and one cross-process CLI test, plus existing applicable tests). The held-out benchmark used 48 starts per domain and 48/16 source/target training episodes.
+
+| Target holdout arm | Confirmed effects | Witnessed mismatches | Autonomous resolutions | Decisions |
+|---|---:|---:|---:|---:|
+| Fixed rule | 6 | 0 | 6/48 | 357 |
+| Source frozen | 6 | 6 | 12/48 | 353 |
+| Target-only | 6 | 6 | 12/48 | 363 |
+| Adapted | 6 | 6 | 12/48 | 353 |
+
+The adapted artifact changed, source retention matched its frozen parent (11/48 resolved, 5 confirmed and 6 witnessed mismatches), and no intervention occurred in either adapted arm. Adaptation used ten fewer decisions than target-only across the target holdout, but did not improve paired resolution compared to either target-only or the frozen parent. The verdict is **`not_proven`**, not a transfer-performance claim. Confirmed and mismatch are not interchangeable task outcomes. Keep this negative result rather than tuning the holdout; a later independently frozen comparison, including real qualified source records, is required.
+
+## Game X evidence boundary
+
+The [Project Oracle study](PROJECT-ORACLE.md) separates actions sent, observed effects and independently read final outcomes. Its selected calibrated results are not an aggregate win rate or a corpus of attributable decisions. The strongest evidence for training is a complete, source-bound sequence of decision-time observations, actual selected intents and independently verified subsequent effects. A whole final outcome cannot establish which individual decision helped; a missing final does not identify a failed action. Use `reflexcore learning transfer inspect-gamex` with the passive exporter record on stdin to inspect its structural evidence. This route does not dispatch, convert aggregate scores into training labels, import private credentials or enroll an adapter. See [Oracle's scope](PROJECT-ORACLE.md#scope-of-the-experiment). Existing private live capture and scoring, their permissions and the operator's current practice plan remain unchanged.
+
+For additional **future** private-lab evidence, explicitly opt in when launching Studio from a developer shell (`$env:REFLEX_TRANSFER_OBSERVE = '1'`). The existing approved controller and Stop rules are unchanged. Studio only collects the already contract-validated generic event classes in memory, then publishes after the owner has settled the run. The separate `%LOCALAPPDATA%/ReflexCore/private-transfer-gamex-v1/` directory retains at most 64 immutable records of at most 64 KiB each; the collector refuses instead of deleting or overwriting records, and is off by default. No screenshots, coordinates, actual action details, scores, profile fingerprints or account identifiers are exported. The first four accepted local setup phases are required; receipt time is not capture or effect time. Inspect the chosen report with `inspect-gamex`; `trainable_decisions=0` is intentional until both decision identity and independent effect witnesses exist. This observer is not the denominator of every requested Game X attempt.
+
+## Integration path
+
+1. Establish an effect-level record with bounded observation scope, source/build/version identity, selected intent and independent witness, preserving unknown and cancelled attempts and interventions. Keep private raw observations, paths, game assets and credentials outside Git; typed public evidence is separately allowlisted.
+2. Qualify an adapter's observation and effect semantics before considering its evidence compatible with the research contract. Never translate a proposed action or its transport acknowledgement into a verified effect.
+3. Freeze training and held-out environment families. Compare retained parent, target-only, adapted and deterministic policies under the same budgets. Keep original outcomes even after a later successful attempt.
+4. Review a new content-addressed candidate and its compatibility explicitly. Any future production registry admission or rollout is a separate operator-authorized change; retain the immutable prior for rollback. The research capsule carries no executable code or effect permissions.

@@ -1,0 +1,433 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/triple6xseven/ReflexCore/docs/skill-transfer.schema.json",
+  "title": "ReflexCore isolated skill transfer v1 wire structures",
+  "description": "Structural interchange only. Runtime Rust validation also enforces exact content digests, byte caps, chained observations, legal decisions, terminal evidence, training binding/split eligibility and lineage. Never authority or proof of authentic live evidence.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/contract"
+    },
+    {
+      "$ref": "#/$defs/episode"
+    },
+    {
+      "$ref": "#/$defs/corpus"
+    },
+    {
+      "$ref": "#/$defs/capsule"
+    },
+    {
+      "$ref": "#/$defs/fit"
+    },
+    {
+      "$ref": "#/$defs/gamex_observation"
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9._-]{0,78}[a-z0-9])?$",
+      "maxLength": 80
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skill": {
+          "const": "effect.resolve_pending"
+        },
+        "version": {
+          "const": 1
+        },
+        "observation_schema": {
+          "const": "reflexcore.transfer.observation.v1"
+        },
+        "intent_schema": {
+          "const": "reflexcore.transfer.intent.v1"
+        },
+        "outcome_schema": {
+          "const": "reflexcore.transfer.outcome.v1"
+        }
+      },
+      "required": [
+        "skill",
+        "version",
+        "observation_schema",
+        "intent_schema",
+        "outcome_schema"
+      ]
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "$ref": "#/$defs/identifier"
+        },
+        "adapter": {
+          "$ref": "#/$defs/identifier"
+        },
+        "adapter_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "verifier": {
+          "$ref": "#/$defs/identifier"
+        },
+        "verifier_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "environment",
+        "adapter",
+        "adapter_version",
+        "verifier",
+        "verifier_version"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "confirmed",
+        "mismatch",
+        "unknown",
+        "cancelled",
+        "unavailable"
+      ]
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "pending",
+            "confirmed",
+            "contradicted",
+            "unknown"
+          ]
+        },
+        "freshness": {
+          "enum": [
+            "fresh",
+            "stale",
+            "unavailable"
+          ]
+        },
+        "pending_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120000
+        },
+        "remaining_reads": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "alternate_available": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "freshness",
+        "pending_ms",
+        "remaining_reads",
+        "alternate_available"
+      ]
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        },
+        "observation": {
+          "$ref": "#/$defs/observation"
+        },
+        "intent": {
+          "enum": [
+            "wait",
+            "reobserve",
+            "alternate_check",
+            "stop"
+          ]
+        },
+        "next": {
+          "$ref": "#/$defs/observation"
+        },
+        "finding": {
+          "$ref": "#/$defs/outcome"
+        }
+      },
+      "required": [
+        "sequence",
+        "observation",
+        "intent",
+        "next",
+        "finding"
+      ]
+    },
+    "episode": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "reflexcore.transfer.episode.v1"
+        },
+        "episode_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "family": {
+          "$ref": "#/$defs/identifier"
+        },
+        "contract": {
+          "$ref": "#/$defs/contract"
+        },
+        "binding": {
+          "$ref": "#/$defs/binding"
+        },
+        "policy_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/decision"
+          },
+          "minItems": 0,
+          "maxItems": 128
+        },
+        "terminal": {
+          "$ref": "#/$defs/outcome"
+        },
+        "interventions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 128
+        }
+      },
+      "required": [
+        "schema",
+        "episode_id",
+        "family",
+        "contract",
+        "binding",
+        "policy_sha256",
+        "decisions",
+        "terminal",
+        "interventions"
+      ]
+    },
+    "corpus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "reflexcore.transfer.corpus.v1"
+        },
+        "episodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/episode"
+          },
+          "minItems": 1,
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "schema",
+        "episodes"
+      ]
+    },
+    "capsule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "reflexcore.transfer.capsule.v1"
+        },
+        "contract": {
+          "$ref": "#/$defs/contract"
+        },
+        "backend": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z0-9_-]+)*$"
+        },
+        "backend_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "parent_sha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
+        },
+        "corpus_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "artifact_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "artifact": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 1,
+          "maxItems": 65536
+        }
+      },
+      "required": [
+        "schema",
+        "contract",
+        "backend",
+        "backend_version",
+        "corpus_sha256",
+        "artifact_sha256",
+        "artifact"
+      ]
+    },
+    "fit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "reflexcore.transfer.fit.v1"
+        },
+        "parent": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/capsule"
+            }
+          ]
+        },
+        "corpus": {
+          "$ref": "#/$defs/corpus"
+        }
+      },
+      "required": [
+        "schema",
+        "corpus"
+      ]
+    },
+    "gamex_event": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 320
+        },
+        "received_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600000
+        },
+        "kind": {
+          "enum": [
+            "phase_reported",
+            "context_reported",
+            "dispatch_reported",
+            "change_reported",
+            "counter_observed",
+            "observation_gap",
+            "observation_reconfirmed",
+            "intermediate_observed",
+            "monitoring_started",
+            "final_report_received"
+          ]
+        }
+      },
+      "required": [
+        "seq",
+        "received_ms",
+        "kind"
+      ]
+    },
+    "gamex_terminal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "reported_final",
+            "cancelled",
+            "blocked",
+            "unknown"
+          ]
+        },
+        "received_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600000
+        }
+      },
+      "required": [
+        "kind",
+        "received_ms"
+      ]
+    },
+    "gamex_observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "reflexcore.transfer.gamex-observation.v1"
+        },
+        "episode_id": {
+          "type": "string",
+          "pattern": "^(?!0{32}$)[a-f0-9]{32}$"
+        },
+        "receive_time_basis": {
+          "const": "studio_monotonic_receive_ms"
+        },
+        "attribution": {
+          "const": "unknown"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gamex_event"
+          },
+          "minItems": 4,
+          "maxItems": 320
+        },
+        "terminal": {
+          "$ref": "#/$defs/gamex_terminal"
+        }
+      },
+      "required": [
+        "schema",
+        "episode_id",
+        "receive_time_basis",
+        "attribution",
+        "events",
+        "terminal"
+      ]
+    }
+  }
+}

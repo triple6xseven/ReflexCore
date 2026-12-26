@@ -814,6 +814,8 @@ public sealed partial class StudioWindow
             var requested = DateTime.UtcNow;
             var experiment = rapid ? new AssaultResult(id, requested, operation.Profile, ReadStudioRevision() ?? "local", action, mode, assault) : null;
             var record = village ? new VillageRecord(id, requested, operation.Profile) : null;
+            var transfer = GameXTransferCapture.TryBegin(action);
+            bool transferBlocked = false;
             var clock = operation.Clock;
             Buttons();
             long lastEvent = -1, lastScan = -1, searchStarted = -1;
@@ -873,6 +875,7 @@ public sealed partial class StudioWindow
                 if (update.Kind == "phase" && update.Numbers[0] == 4)
                     glow ??= studio.CaptureLight(source);
                 lastEvent = clock.ElapsedMilliseconds;
+                transfer?.Observe(update, lastEvent);
                 if (village && update.Kind == "search") searchStarted = lastEvent;
                 if (searchStarted >= 0 && update.Kind is "survey" or "scanInfo" or "approach" or "blocked" or "done")
                     searchStarted = -1;
@@ -1013,6 +1016,7 @@ public sealed partial class StudioWindow
                 if (result.Kind == "blocked")
                 {
                     issue = result.Numbers[0];
+                    transferBlocked = true;
                     final = action == GameXAction.Check || village ? $"GX-{issue:00} · {result.Text}" : result.Text;
                     recoverScan = bridge == null && result.ReaderUnavailable;
                 }
@@ -1090,9 +1094,16 @@ public sealed partial class StudioWindow
                     if (fullMap || lastScreen != "field") summary.Text = string.IsNullOrEmpty(summary.Text) ? final :
                         summary.Text + Environment.NewLine + final;
                 }
+                var transferTerminal = run.IsCancellationRequested ? GameXTransferCapture.Terminal.Cancelled :
+                    transferBlocked ? GameXTransferCapture.Terminal.Blocked :
+                    settledScore && issue == 0 && terminal == OperationalEvent.GameXFinished
+                        ? GameXTransferCapture.Terminal.ReportedFinal : GameXTransferCapture.Terminal.Unknown;
+                long transferReceivedMs = clock.ElapsedMilliseconds;
+                bool ownerSettled = false;
                 try
                 {
                     owner.Settle(operation, issue);
+                    ownerSettled = true;
                     if (rapid)
                     {
                         bool confirmed = terminal == OperationalEvent.GameXFinished && settledScore &&
@@ -1134,6 +1145,14 @@ public sealed partial class StudioWindow
                 if (bridge != null)
                     CompleteControl(bridge, id, action, run.IsCancellationRequested, issue, settledScore ? scored : null, reading);
                 Buttons();
+                // A passive optional report cannot grant authority or change
+                // the settled result. The private controller and owner are gone.
+                if (ownerSettled && transfer != null)
+                {
+                    bool stopped = run.IsCancellationRequested;
+                    transfer.TryPublish(stopped ? GameXTransferCapture.Terminal.Cancelled : transferTerminal,
+                        stopped ? clock.ElapsedMilliseconds : transferReceivedMs);
+                }
             }
             // Settle and release the private reader first. Never carry input
             // authority, a Bridge request or a result into the read-only scan.

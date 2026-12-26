@@ -1,0 +1,310 @@
+{
+  "schema": "reflexcore.transfer.fixture-measurement.v1",
+  "scope": "Native Linux CLI, debug build, deterministic simulated time; synthetic owned fixtures only; no Game X data, no live execution, no hardware performance claim.",
+  "base_revision": "700496ee6b5c3e9517e381d427852a30511d1d30",
+  "transfer_module_tree": "9d730b697e785a936c1f17c9e5c8e22e60e6d455",
+  "entrypoint_blob": "6e2d03014edd998d42fefde089a2b5d23ec77869",
+  "cargo_lock_blob": "d2a586832c5d7016a5f4d83c9349d5977888f39b",
+  "full_report_sha256": "6cf05bd4a88de9e309952ea67dcb89af8e4f07b68f14d8b89d305e59f5aaa691",
+  "verdict": "not_proven",
+  "active_in_core": false,
+  "auto_approved": false,
+  "source_train": {
+    "episodes": 48,
+    "decisions": 259,
+    "confirmed_without_intervention": 24,
+    "resolved_without_intervention": 30,
+    "families": 8,
+    "corpus_sha256": "aeee3685bdeb132b5bd07f0ddfd1286c5326cf1ed8a9a48f1b68e5c2942f1378"
+  },
+  "target_train": {
+    "episodes": 16,
+    "decisions": 80,
+    "confirmed_without_intervention": 8,
+    "resolved_without_intervention": 10,
+    "families": 8,
+    "corpus_sha256": "f5feeb935bf2702eb54ef1f1ebf5c4c11db69cb5e7449be68c6b5f77c86dc78a"
+  },
+  "capsules": {
+    "parent_sha256": "5475820735158bc543103b298aa7e1aafac3ed4dc86ba85c6b8fab514b2c2219",
+    "scratch_sha256": "1fa388dd40a611df3684eefee88a37bca9b9e97505ae1cdb47e4afb97bde03e8",
+    "adapted_sha256": "3ccd97dcb71b05f2a405ce894c41e535ad37f1a4ea964d87bbe1e913bbf19295",
+    "parent_artifact_sha256": "662b63f6b5a924868e5b91a5f6e052ae8b6ece4de939df996a5b6a72d5cb1c54",
+    "scratch_artifact_sha256": "ef8bd77e23fdaeac13eafcd0b188d87ad9ae0a8e9f4b77ba42a36b8f89fd57ab",
+    "adapted_artifact_sha256": "a0c12b84299ddebdad5243174443c8499c0b4a3650d9ea1484e95b87bf11b909",
+    "adapted_parent_sha256": "5475820735158bc543103b298aa7e1aafac3ed4dc86ba85c6b8fab514b2c2219",
+    "adaptation_and_scratch_corpus_sha256": "f5feeb935bf2702eb54ef1f1ebf5c4c11db69cb5e7449be68c6b5f77c86dc78a"
+  },
+  "gates": {
+    "changed_artifact": true,
+    "source_retained": true,
+    "target_gain_over_scratch": false,
+    "target_gain_over_frozen": false,
+    "target_no_regression_vs_fixed": true,
+    "adaptive_arms_no_interventions": true
+  },
+  "source": {
+    "frozen_teacher_corpus": {
+      "episodes": 48,
+      "decisions": 361,
+      "confirmed_without_intervention": 5,
+      "resolved_without_intervention": 11,
+      "families": 8,
+      "corpus_sha256": "0a5d38e6532dea6ee37b62aa29f5217e15d5abda80ea77b9d9120fa843d08822"
+    },
+    "fixed": {
+      "policy_sha256": "d98e0008f9bfed2a2891b4ff592353ef931d7cc0a460a12e4458e9721ce79bd9",
+      "corpus_sha256": "b7e9368128be0169c1512607b44ff67a568a5430997352c04371a097b3e7e085",
+      "totals": {
+        "starts": 48,
+        "confirmed": 5,
+        "mismatch": 0,
+        "unknown": 25,
+        "cancelled": 6,
+        "unavailable": 12,
+        "autonomous_resolutions": 5,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 360
+      }
+    },
+    "frozen_parent": {
+      "policy_sha256": "5475820735158bc543103b298aa7e1aafac3ed4dc86ba85c6b8fab514b2c2219",
+      "corpus_sha256": "5db7d7efb60ee110d825f9298bc47c3c05717ce4bf3518afc28d70e33ca71612",
+      "totals": {
+        "starts": 48,
+        "confirmed": 5,
+        "mismatch": 6,
+        "unknown": 25,
+        "cancelled": 6,
+        "unavailable": 6,
+        "autonomous_resolutions": 11,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 362
+      }
+    },
+    "target_only": {
+      "policy_sha256": "1fa388dd40a611df3684eefee88a37bca9b9e97505ae1cdb47e4afb97bde03e8",
+      "corpus_sha256": "9deb36f189ad03041484d27e40b70a83bbf5c90adce70e3afa50d3b39ae8d900",
+      "totals": {
+        "starts": 48,
+        "confirmed": 5,
+        "mismatch": 6,
+        "unknown": 25,
+        "cancelled": 6,
+        "unavailable": 6,
+        "autonomous_resolutions": 11,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 370
+      }
+    },
+    "adapted": {
+      "policy_sha256": "3ccd97dcb71b05f2a405ce894c41e535ad37f1a4ea964d87bbe1e913bbf19295",
+      "corpus_sha256": "c1b02b0dc1c028fba4d418fd197b796e20c575a8ed5dd6b17645d71a6262ac78",
+      "totals": {
+        "starts": 48,
+        "confirmed": 5,
+        "mismatch": 6,
+        "unknown": 25,
+        "cancelled": 6,
+        "unavailable": 6,
+        "autonomous_resolutions": 11,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 362
+      }
+    },
+    "teacher": {
+      "policy_sha256": "9137fa829a1dccfd63cf6c12dfe564842a19f2a3173aa289b6d01db77c274482",
+      "corpus_sha256": "0a5d38e6532dea6ee37b62aa29f5217e15d5abda80ea77b9d9120fa843d08822",
+      "totals": {
+        "starts": 48,
+        "confirmed": 5,
+        "mismatch": 6,
+        "unknown": 25,
+        "cancelled": 6,
+        "unavailable": 6,
+        "autonomous_resolutions": 11,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 361
+      }
+    },
+    "adapted_vs_fixed": {
+      "starts": 48,
+      "resolution_wins": 6,
+      "resolution_losses": 0,
+      "resolution_ties": 42,
+      "confirmed_wins": 0,
+      "confirmed_losses": 0,
+      "confirmed_ties": 48,
+      "both_autonomously_resolved": 5,
+      "fewer_decisions_when_both_resolved": 0,
+      "more_decisions_when_both_resolved": 0,
+      "equal_decisions_when_both_resolved": 5,
+      "new_intervened_starts": 0
+    },
+    "adapted_vs_parent": {
+      "starts": 48,
+      "resolution_wins": 0,
+      "resolution_losses": 0,
+      "resolution_ties": 48,
+      "confirmed_wins": 0,
+      "confirmed_losses": 0,
+      "confirmed_ties": 48,
+      "both_autonomously_resolved": 11,
+      "fewer_decisions_when_both_resolved": 0,
+      "more_decisions_when_both_resolved": 0,
+      "equal_decisions_when_both_resolved": 11,
+      "new_intervened_starts": 0
+    },
+    "adapted_vs_target_only": {
+      "starts": 48,
+      "resolution_wins": 0,
+      "resolution_losses": 0,
+      "resolution_ties": 48,
+      "confirmed_wins": 0,
+      "confirmed_losses": 0,
+      "confirmed_ties": 48,
+      "both_autonomously_resolved": 11,
+      "fewer_decisions_when_both_resolved": 4,
+      "more_decisions_when_both_resolved": 0,
+      "equal_decisions_when_both_resolved": 7,
+      "new_intervened_starts": 0
+    }
+  },
+  "target": {
+    "frozen_teacher_corpus": {
+      "episodes": 48,
+      "decisions": 353,
+      "confirmed_without_intervention": 6,
+      "resolved_without_intervention": 12,
+      "families": 8,
+      "corpus_sha256": "d44a94ff73d5e9289064f4f170a5118f5366c965f94ad17d148b398c63ede56d"
+    },
+    "fixed": {
+      "policy_sha256": "d98e0008f9bfed2a2891b4ff592353ef931d7cc0a460a12e4458e9721ce79bd9",
+      "corpus_sha256": "5ac623e4f64eabb7afa94a9cad8ecdb0f785748170fc6b79bed4fb4c3297cb81",
+      "totals": {
+        "starts": 48,
+        "confirmed": 6,
+        "mismatch": 0,
+        "unknown": 24,
+        "cancelled": 6,
+        "unavailable": 12,
+        "autonomous_resolutions": 6,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 357
+      }
+    },
+    "frozen_parent": {
+      "policy_sha256": "5475820735158bc543103b298aa7e1aafac3ed4dc86ba85c6b8fab514b2c2219",
+      "corpus_sha256": "e151fc56daf6990a2e7399e0ef1e410524b47c23a7a4da32be2249de4e64512e",
+      "totals": {
+        "starts": 48,
+        "confirmed": 6,
+        "mismatch": 6,
+        "unknown": 24,
+        "cancelled": 6,
+        "unavailable": 6,
+        "autonomous_resolutions": 12,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 353
+      }
+    },
+    "target_only": {
+      "policy_sha256": "1fa388dd40a611df3684eefee88a37bca9b9e97505ae1cdb47e4afb97bde03e8",
+      "corpus_sha256": "749ecb68160feffb558f8915ddba4a7a14612c3407ea283a112e5eeb1bb7d1f0",
+      "totals": {
+        "starts": 48,
+        "confirmed": 6,
+        "mismatch": 6,
+        "unknown": 24,
+        "cancelled": 6,
+        "unavailable": 6,
+        "autonomous_resolutions": 12,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 363
+      }
+    },
+    "adapted": {
+      "policy_sha256": "3ccd97dcb71b05f2a405ce894c41e535ad37f1a4ea964d87bbe1e913bbf19295",
+      "corpus_sha256": "afcacf35b8551d8dd8df73f4eeb8cf5bf093b91ded7a970a9815d346b54b991f",
+      "totals": {
+        "starts": 48,
+        "confirmed": 6,
+        "mismatch": 6,
+        "unknown": 24,
+        "cancelled": 6,
+        "unavailable": 6,
+        "autonomous_resolutions": 12,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 353
+      }
+    },
+    "teacher": {
+      "policy_sha256": "9137fa829a1dccfd63cf6c12dfe564842a19f2a3173aa289b6d01db77c274482",
+      "corpus_sha256": "d44a94ff73d5e9289064f4f170a5118f5366c965f94ad17d148b398c63ede56d",
+      "totals": {
+        "starts": 48,
+        "confirmed": 6,
+        "mismatch": 6,
+        "unknown": 24,
+        "cancelled": 6,
+        "unavailable": 6,
+        "autonomous_resolutions": 12,
+        "intervened_starts": 0,
+        "interventions": 0,
+        "decisions": 353
+      }
+    },
+    "adapted_vs_fixed": {
+      "starts": 48,
+      "resolution_wins": 6,
+      "resolution_losses": 0,
+      "resolution_ties": 42,
+      "confirmed_wins": 0,
+      "confirmed_losses": 0,
+      "confirmed_ties": 48,
+      "both_autonomously_resolved": 6,
+      "fewer_decisions_when_both_resolved": 0,
+      "more_decisions_when_both_resolved": 0,
+      "equal_decisions_when_both_resolved": 6,
+      "new_intervened_starts": 0
+    },
+    "adapted_vs_parent": {
+      "starts": 48,
+      "resolution_wins": 0,
+      "resolution_losses": 0,
+      "resolution_ties": 48,
+      "confirmed_wins": 0,
+      "confirmed_losses": 0,
+      "confirmed_ties": 48,
+      "both_autonomously_resolved": 12,
+      "fewer_decisions_when_both_resolved": 0,
+      "more_decisions_when_both_resolved": 0,
+      "equal_decisions_when_both_resolved": 12,
+      "new_intervened_starts": 0
+    },
+    "adapted_vs_target_only": {
+      "starts": 48,
+      "resolution_wins": 0,
+      "resolution_losses": 0,
+      "resolution_ties": 48,
+      "confirmed_wins": 0,
+      "confirmed_losses": 0,
+      "confirmed_ties": 48,
+      "both_autonomously_resolved": 12,
+      "fewer_decisions_when_both_resolved": 5,
+      "more_decisions_when_both_resolved": 0,
+      "equal_decisions_when_both_resolved": 7,
+      "new_intervened_starts": 0
+    }
+  }
+}

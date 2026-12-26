@@ -7,6 +7,10 @@ retention decision and qualifies a small multi-output outcome predictor on
 frozen synthetic source and target fixtures. Its in-memory run does not read or
 write the existing motion experience or candidate checkpoint store.
 
+The [Skill Transfer pilot](SKILL-TRANSFER.md) tests how a skill should respond
+while the outcome of an earlier action is still unknown. It keeps its own
+fixtures and leaves motion checkpoints and runtime behavior unchanged.
+
 ## Skill contracts
 
 Every lab entry has a stable ID and version, category, precondition and result states, capability requirements, typed inputs, expected effect and verifier. The executable registry composes `motion.probe` with `motion.calibrated`, or uses `motion.fixed` when probing is unavailable. An environment without observation and a bounded actuator gets no path. A failed sample falls back to bounded fixed pulses. The simulator checks the resulting position before advancing the plan.
