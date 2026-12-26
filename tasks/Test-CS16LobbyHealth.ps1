@@ -34,6 +34,7 @@ function Get-NetUDPEndpoint([int]$LocalPort, $ErrorAction) {
 }
 function Write-InlineLobbyState($State,$Detail) {
     $script:states += $State
+    if ($State -eq 'stopped') { $script:stopDetail = $Detail }
     if ($State -eq 'failed') { $script:failureText = $Detail }
     if ($State -eq 'running' -and ($probes -gt 0 -or $testClock.Elapsed.TotalSeconds -ge 7)) { [IO.File]::WriteAllText((Join-Path $inlineSession 'stop.signal'),'stop') }
 }
@@ -43,8 +44,11 @@ function Stop-LobbyServer($Engine) {
     $Engine.Kill()
     if (!$Engine.WaitForExit(3000)) { throw 'Fixture process did not terminate.' }
 }
-function Close-Cs16SandboxServer {}
-function Remove-Cs16OwnerMatch {}
+function Close-Cs16SandboxServer { $script:closed = $true }
+function Remove-Cs16OwnerMatch($Session) {
+    if (!$guard.HasExited -or !$closed -or $Session -ine $ServiceRoot) { throw 'Cleanup ran before release or for another session.' }
+    $script:retired++
+}
 function Read-InlineActor {}
 function Update-InlineLobbyJoin {}
 # Consecutive absence requires positive observations. A failed read breaks the sequence.
@@ -67,6 +71,7 @@ function Test-MissingEndpointSequence {
 if (!$ExpectOldFailure) { Test-MissingEndpointSequence }
 try {
     foreach ($OwnerMatchT in 1,0) {
+        $script:closed=$false; $script:retired=0; $script:stopDetail=''
         $ServiceRoot = Join-Path $parent ([guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($ServiceRoot)
         $portFile = Join-Path $ServiceRoot 'port'
@@ -93,6 +98,10 @@ try {
                 if ($explicitStop -or $states[-1] -cne 'failed' -or $failureText -notlike '*Windows could not verify*') { throw "Baseline did not reproduce: $states $failureText probes=$probes" }
             } elseif (!$explicitStop -or ($states -join ',') -cne 'starting,unresponsive,running,stopped') { throw "Unexpected lifecycle: $states $failureText" }
             if (Get-Process -Id $childId -ErrorAction SilentlyContinue) { throw 'Fixture child is still running.' }
+            if (!$ExpectOldFailure -and ($retired -ne $OwnerMatchT -or
+                ($OwnerMatchT -and $stopDetail -notlike '*removed and checked*'))) {
+                throw 'Private copy retirement or its confirmation was missing, repeated or applied to ordinary practice.'
+            }
             "OwnerMatch=$OwnerMatchT states=$($states -join ',') explicitStop=$explicitStop probes=$probes"
         } finally {
             # Invoke-InlineLobby disposes its handle. Only the test-created child can survive a preflight failure.

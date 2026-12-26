@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Private CS 1.6 matches](docs/CS16-OWNER-SERVER.md#managed-private-match-backend)** now remove the temporary server copy after confirmed shutdown and check that it is gone. Match logs, session settings and the installed server stay separate. A failed cleanup is visible in Studio.
+
 - **[ReflexReplay](docs/REFLEXREPLAY.md)** adds five local mouse presets, per-preset speed, shortcut selection, a scrubber and feedback in Skill Flow. Recording starts on request. The active preset appears in a Studio notice.
 - Windows shortcuts and Studio now share the same taskbar identity and stable icon. A missing runtime and an outdated controller have separate recovery messages.
 - The [Game X process lookup and CS startup parser](docs/BENCHMARKS.md#windows-process-and-server-checks) do less repeated work. Window ownership, fresh input checks, port ownership and Stop still apply.

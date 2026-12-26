@@ -66,9 +66,13 @@ for this revision.
 
 ## Managed private match backend
 
-The Studio lobby worker prepares a separate private match from the current integration's sealed inventory and the pinned owner package. On repeat starts it verifies the complete prepared file inventory and the owner installation receipt before reusing the files. A separate session owns the round commands and logs. After confirmed Stop those files move to the session record and the sealed server files stay prepared. A changed package, foreign files, or unresolved prior session blocks reuse. The ordinary practice server and the configured client remain outside this profile.
+The Studio lobby worker prepares a temporary server for a private Reflex match from the installed integration and pinned owner package. Ordinary practice runs directly from the installed server. Starting a match never installs another copy of the game client.
 
-New seals identify every asset in the verified integration ownership receipt. A Studio update can refresh the selected integration manifest and still reuse the profile if every other receipt entry, the selected map, the match recipe, the owner package and the prepared loader bytes verify. Older seals still require their original receipt and recipe.
+On **Stop** or a normal Studio shutdown the worker waits for the owned server process, UDP endpoint and any isolated session to close. It moves the match logs and command files to the session record, checks the complete temporary inventory against the receipt pinned at startup and removes only those files. Studio reports success after verifying that the temporary server directory, seal and session lease are gone. The next match prepares fresh files, which takes extra startup time.
+
+A foreign lease, changed file, unexpected file, link or unconfirmed shutdown blocks removal. Check the reported error before retrying. A forced worker exit or power loss can leave a profile for inspection. This cleanup leaves the installed **CS16 Practice** integration, its rollback, the original game and learning data in place.
+
+An existing profile from an earlier build can be used once if every asset, recipe, package and map passes verification and no other session owns it. A changed Studio manifest alone is acceptable for version 2 seals when the remaining inventory matches. Version 1 seals also require their original installation receipt.
 
 The Studio Play candidate offers a teammate lobby and private Reflex-only 1v1 and 2v2 matches. A private match uses the configured local endpoint, normally `127.0.0.1:27164`, and keeps a slot for a human spectator. Before admitting the roster, the worker verifies that only the owned HLDS process listens on that port and that every listener uses `127.0.0.1`. After Studio confirms the roster, use **Join Reflex match** or **Watch match**, then paste the copied command into the console of an open CS client and select a team or **Spectate**. **Copy join command** stays available during startup. **Stop local server** confirms that the owned server process and port have stopped. Live client admission and viewing need independent qualification.
 

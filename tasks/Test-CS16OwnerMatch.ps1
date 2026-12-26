@@ -192,6 +192,19 @@ try{
        (Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $recipe $changedDigest)){
         throw 'Metadata-only reselection must preserve reuse while package, recipe and asset-reader changes must reject it.'
     }
+    $pin=[pscustomobject]@{script_sha256=$digest;asset_recipe_sha256=$recipe;previous_recipe_sha256=$priorManifest}
+    $approved=@(Get-Cs16OwnerMatchRecipes $digest $pin)
+    $unreviewed=@(Get-Cs16OwnerMatchRecipes $changedDigest $pin)
+    foreach($known in $recipe,$priorManifest){
+        $seal.recipe=$known
+        if($approved[0] -cne $recipe -or !(Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $approved $reader) -or
+           (Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $unreviewed $reader)){
+            throw 'Only the reviewed script may reuse the two equivalent asset recipes.'
+        }
+    }
+    $seal.recipe=$changedDigest
+    if(Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $approved $reader){throw 'Unlisted asset recipe admitted.'}
+    $seal.recipe=$recipe
     Assert-CopyRefusal { Read-Cs16OwnerMatchOwnership $receiptPath $priorReceiptSha $currentManifest } 'Integration file changed'
     Assert-CopyRefusal { Read-Cs16OwnerMatchOwnership $receiptPath $currentReceiptSha $priorManifest } 'does not identify the selected integration manifest'
     $metadataUpdate['integration.json']=@($currentManifest)
@@ -252,6 +265,72 @@ try{
     [IO.File]::WriteAllText($file,'Changed after measuring the source file.')
     Assert-CopyRefusal { [ReflexCore.CS16.OwnerMatchAssets]::Copy($sourceFixture,$targetFixture,$paths,$digests,$continue) } 'Integration file changed'
     'PASS: staged bytes, sealed warm reuse, unexpected and changed files, links, cancellation and ownership checks.'
+
+    $localBefore=$env:LOCALAPPDATA
+    $hashBefore=$script:ownerMatchSealHash
+    $testRoot=Join-Path $fixture 'ReflexCore'
+    try{
+        $env:LOCALAPPDATA=$fixture
+        $lobby=Join-Path $testRoot 'runtime/cs16-lobby'
+        $session=Join-Path $lobby $id
+        $matchRoot=Join-Path $lobby 'owner-match-profile-v1'
+        $copy=Join-Path $matchRoot 'server'
+        $lease=Join-Path $matchRoot 'session.txt'
+        $sealPath=Join-Path $matchRoot 'sealed.json'
+        $model=Join-Path $copy 'cstrike/models/test.mdl'
+        [void][IO.Directory]::CreateDirectory($session)
+        [void][IO.Directory]::CreateDirectory((Split-Path $model -Parent))
+        Write-Cs16OwnerMatchFile $lease $id
+        Write-Cs16OwnerMatchFile (Join-Path $copy 'hlds.exe') 'test marker'
+        Write-Cs16OwnerMatchFile $model 'model'
+        $seal | Add-Member -NotePropertyName files -NotePropertyValue ([ReflexCore.CS16.OwnerMatchAssets]::Inventory($copy,$continue))
+        $sealText=$seal|ConvertTo-Json -Depth 4 -Compress
+        Write-Cs16OwnerMatchFile $sealPath $sealText
+        $script:ownerMatchSealHash=(Get-FileHash -LiteralPath $sealPath).Hash
+        [IO.File]::Delete($lease)
+        Assert-CopyRefusal {Remove-Cs16OwnerMatch $session} 'lease disappeared'
+        Write-Cs16OwnerMatchFile $lease $id
+        $held=[IO.File]::Open($model,'Open','Read','None')
+        try{
+            $refused=$false
+            try{Remove-Cs16OwnerMatch $session}catch{$refused=$true}
+            if(!$refused -or ![IO.File]::Exists($lease)){throw 'A locked model did not prevent retirement.'}
+        }finally{$held.Dispose()}
+        $unknown=Join-Path $copy 'extra.dat'
+        foreach($change in $model,$unknown,$lease,$sealPath){
+            $original=if([IO.File]::Exists($change)){[IO.File]::ReadAllText($change)}
+            $replacement=if($change -eq $sealPath){$sealText+' '}else{$other}
+            [IO.File]::WriteAllText($change,$replacement)
+            $before=[ReflexCore.CS16.OwnerMatchAssets]::Inventory($matchRoot,$continue)
+            $refused=$false
+            try{Remove-Cs16OwnerMatch $session}catch{$refused=$true}
+            if(!$refused){throw "Match cleanup accepted a changed $(Split-Path $change -Leaf)."}
+            [ReflexCore.CS16.OwnerMatchAssets]::Verify($matchRoot,$before,$continue)
+            if($change -eq $unknown){[IO.File]::Delete($change)}else{[IO.File]::WriteAllText($change,$original)}
+        }
+        $records='qconsole.log','cstrike/rc_owner_match.cfg','cstrike/rc_owner_match_roster.cfg',
+                 'cstrike/rc_owner_match_status.cfg','cstrike/logs/test.log','cstrike/addons/amxmodx/logs/test.log'
+        foreach($relative in $records){
+            $record=Join-Path $copy $relative
+            [void][IO.Directory]::CreateDirectory((Split-Path $record -Parent))
+            Write-Cs16OwnerMatchFile $record $relative
+        }
+        Remove-Cs16OwnerMatch $session
+        foreach($path in $copy,$sealPath,$lease){
+            if(Test-Path -LiteralPath $path){throw 'The verified match copy or its ownership records survived cleanup.'}
+        }
+        Remove-Cs16OwnerMatch $session
+        foreach($relative in $records){
+            if([IO.File]::ReadAllText((Join-Path $session "owner-match-log/$relative")) -cne $relative){
+                throw 'Match cleanup did not preserve the session records.'
+            }
+        }
+        'PASS: refused altered match assets, inventory, lease and seal. Verified retirement preserves logs and supports repeated Stop.'
+    }finally{
+        $env:LOCALAPPDATA=$localBefore
+        $script:ownerMatchSealHash=$hashBefore
+        if([IO.Directory]::Exists($testRoot)){[IO.Directory]::Delete($testRoot,$true)}
+    }
 }finally{
     if([IO.Directory]::Exists($link)){[IO.Directory]::Delete($link,$false)}
     foreach($path in $file,$resultFile,$receiptPath,$generatedPath){if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}
