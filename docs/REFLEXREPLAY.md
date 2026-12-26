@@ -4,6 +4,8 @@
 
 ## Make your first recording
 
+For a safe first target, open the [offline exercise](diagrams/reflex-replay.html). On GitHub choose **Download raw file**, save the HTML file and open it locally in a separate browser window. Try **Clicks** first. After recording the three clicks, save in Studio and use **Reset** on the page. A successful replay shows **Matched** and the elapsed time. The page checks the result independently and has no access to the Studio library.
+
 1. Pick a numbered preset and give it a name. Choose the app window from the list. Use a disposable document or a local test page for your first run.
 2. Select **Record** and switch to that window within ten seconds. Wait for the notice with your preset name and **Recording**. Click, drag with the left button or scroll vertically. A complete take can last up to two minutes or 1,600 pointer events.
 3. Return to Studio to save the complete gestures. Press **Esc** while recording to discard the take. **Undo replace** exchanges the latest two recordings in that slot.

@@ -202,6 +202,8 @@ jobs:
           ./tasks/Test-StudioWorkerPipes.ps1
           ./tasks/Test-StudioFileOperations.ps1
           ./tasks/Test-WidgetWriters.ps1
+          ./tasks/Test-ReflexReplay.ps1
+          ./tasks/Test-StudioTaskbar.ps1
           ./tasks/Test-StrategyGames.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-" + [guid]::NewGuid().ToString('N')))
           ./tasks/Test-PracticeBridge.ps1 -Scratch (Join-Path $env:RUNNER_TEMP ("practice-bridge-" + [guid]::NewGuid().ToString('N')))
           python -B tasks/Test-ShelfInterruption.py .
