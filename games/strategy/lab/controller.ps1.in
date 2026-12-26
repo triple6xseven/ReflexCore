@@ -56,21 +56,18 @@ function Check-Stop {
 function Check-Peer([switch]$DetectIdle) {
  $was=$phase.state;$phase.state=2
  Check-Stop
- $procs=@(Get-CimInstance -ClassName Win32_Process -Filter "Name='crosvm.exe'" -Property ParentProcessId,ProcessId)
- $hostProcess=@($procs|Where-Object ProcessId -eq $identity.pid)
- if($hostProcess.Count -ne 1 -or $hostProcess[0].ParentProcessId -notin $procs.ProcessId){throw 'No developer VM'}
- if($phase.idleParent -and $phase.idleParent -ne $hostProcess[0].ParentProcessId){throw 'Developer VM changed'}
- $same=@($procs|Where-Object ParentProcessId -eq $hostProcess[0].ParentProcessId)
- $ip=[ReflexCore.Studio.GameXPeer]::Match([int[]]$same.ProcessId,@@peerPort@@)
+ $family=[ReflexCore.Studio.GameXPeer]::Family($identity.pid)
+ if($phase.idleParent -and $phase.idleParent -ne $family.Parent){throw 'Developer VM changed'}
+ $ip=[ReflexCore.Studio.GameXPeer]::Match($family.Owners,@@peerPort@@)
  if($DetectIdle -and !$phase.peer -and !$ip){
-  $phase.idleParent=$hostProcess[0].ParentProcessId
+  $phase.idleParent=$family.Parent
   $phase.state=$was
   return
  }
  if(!$ip -or $ip.RemoteAddress -cne '@@peerAddress@@'){throw 'No qualified private endpoint'}
  $sibling=Get-Process -Id $ip.OwningProcess
  if($sibling.Path -cne $src.Path){throw 'Different emulator'}
- $key=('{0}:{1}:{2}:{3}:{4}' -f $sibling.Id,$sibling.StartTime.ToUniversalTime().Ticks,$ip.LocalPort,$ip.CreationTime.ToUniversalTime().Ticks,$hostProcess[0].ParentProcessId)
+ $key=('{0}:{1}:{2}:{3}:{4}' -f $sibling.Id,$sibling.StartTime.ToUniversalTime().Ticks,$ip.LocalPort,$ip.CreationTime.ToUniversalTime().Ticks,$family.Parent)
  if(!$phase.peer){
    if($ip.RemoteAddress -notin @([Net.Dns]::GetHostAddresses('@@peerName@@')|ForEach-Object IPAddressToString)){throw 'Check the private server'}
    $phase.peer=$key
@@ -1692,7 +1689,6 @@ function New-Observation{
  }
  Check-Stop
  if($report.width -ne 960 -or $report.height -ne 540){throw 'Restore the training window size'}
- Check-Stop
 }
 # A resize starts a new stream. No frame or glyph from the old stream
 # may confirm a result, a navigation action or a subsequent board.
@@ -4958,14 +4954,22 @@ function Open-NewField {
 # Experimental has one command list per invocation. Missing numbers and a
 # changing scene are expected. Losing ownership of the field is different:
 # never apply a queued landing to a menu, result or replacement window.
-function Test-AssaultHud {
- if($report.generation -ne $battle.generation -or $report.Red(7,362,113,92) -lt 370){return $false}
+function Test-AssaultHud([int]$divider=-2) {
+ if($report.generation -ne $battle.generation){return $false}
  $bar=[int]$battle.bar
- $divider=[PracticeHud]::BarDivider($report.snapshot,$battle.sent -gt 0)
+ $deployed=$battle.sent -gt 0
+ # Receiving and dispatching consume the same immutable sample. A new
+ # sequence, stream, divider position or deployment phase needs a new check.
+ $prior=$battle.hudSample
+ if($prior -and $prior.frame -eq $report.seq -and $prior.stream -eq $report.generation -and
+    $prior.bar -eq $bar -and $prior.deployed -eq $deployed){return $true}
+ if($report.Red(7,362,113,92) -lt 370 -or $report.Red(10,($bar-47),96,38) -lt 370){return $false}
+ if($divider -eq -2){$divider=[PracticeHud]::BarDivider($report.snapshot,$deployed)}
  if($divider -gt 0 -and [math]::Abs($divider-$bar) -gt 3){return $false}
- if($report.Red(10,($bar-47),96,38) -lt 370){return $false}
- return $divider -gt 0 -or $report.Bright(820,($bar-55),133,35,190) -ge 140 -or
-       $report.Bright(352,3,259,92,181) -ge 95
+ if($divider -le 0 -and $report.Bright(820,($bar-55),133,35,190) -lt 140 -and
+    $report.Bright(352,3,259,92,181) -lt 95){return $false}
+ $battle.hudSample=@{frame=$report.seq;stream=$report.generation;bar=$bar;deployed=$deployed}
+ return $true
 }
 function Receive-AssaultFrame([int]$delay) {
  Check-Stop
@@ -5001,7 +5005,7 @@ function Open-Assault {
     $bar=[PracticeHud]::BarDivider($report.snapshot)
     if($bar -lt 416){continue}
     $battle.bar=$bar
-    if(!(Test-AssaultHud) -or (Read-IdleDialog)){continue}
+    if(!(Test-AssaultHud $bar) -or (Read-IdleDialog)){continue}
     $battle.hudY=$bar-478
     $battle.openMeter=$action -ne 'Random' -and $report.Bright(820,($bar-55),133,35,190) -ge 140
     if(!$battle.clock){$battle.clock=[Diagnostics.Stopwatch]::StartNew()}
