@@ -1,0 +1,995 @@
+{
+  "actual_reads": 12,
+  "actual_unique_reads": 12,
+  "by_language": {
+    "en": {
+      "correct_null": 8,
+      "exact": 12
+    },
+    "ru": {
+      "correct_null": 8,
+      "exact": 12
+    }
+  },
+  "counts": {
+    "correct_null": 16,
+    "exact": 24
+  },
+  "driver_sha": "b9341e44c9ad7f617abe3d7edca9ec591fa966d6706ff944cf417ddeedcac9db",
+  "engine_sha": "1416074d0599f2b7e187bae8f40a2dc4cfd6f62c9da50ee24c6c7c0f6e03d1ad",
+  "gates": {
+    "null_each_language": true,
+    "recall_each_language": true,
+    "zero_wrong_selection": true
+  },
+  "no_execution_authority": true,
+  "pass": true,
+  "reader_sha": "81c35fadbefd16492385434f58523b04529b7cbc5bc6440e5212ea8a6fc7d123",
+  "rows": [
+    {
+      "category": "exact",
+      "id": "fq-001",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-002",
+      "interactions": 0,
+      "language": "ru",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-003",
+      "interactions": 0,
+      "language": "en",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-004",
+      "interactions": 0,
+      "language": "ru",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-005",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "Selection preview proposes an operation only. One WebP transferred from Shelf and explicit Batch options bind the source and destination. Conversion requires a separate click and fresh proof.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 191,
+          "offset": 0,
+          "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+          "record_commit": "35bee2e8fc0e23b6f0f0f183cbf41bc30bac95e5",
+          "record_id": "semantic-shelf-preview-01",
+          "scope": "universal",
+          "sha256": "a179309784d43ad9dbce2fe4995e1895f50b7e7cc13f96cd5cfeff80b5064f92",
+          "source": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "semantic-shelf-preview"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-006",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "Routine CS development uses owned isolated fixtures with technical verification and server authorization. Personal Steam account sessions and purchase verification are outside ReflexCore.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 187,
+          "offset": 0,
+          "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+          "record_commit": "1d217f2445494d8af9c1a6864e8811043b2420d9",
+          "record_id": "cs16-account-protection-01",
+          "scope": "bridge",
+          "sha256": "39500b3a461b3195522320f532ae4c1bf910e66c84ca6ae04c1bad6b41a97651",
+          "source": "docs/CS16-INTEGRATION-DEPENDENCIES.md",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "cs16-account-protection"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-007",
+      "interactions": 4,
+      "language": "en",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-008",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "The updated Bridge defaults to cached status. A Studio opt-in gates explicit account queries and token totals for the current thread and turn. Use allowance receive time separately from the terminal task receipt.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 212,
+          "offset": 0,
+          "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+          "record_commit": "7b77719dbd7b44288a9a72883d4502cbfafd7f71",
+          "record_id": "bridge-usage-consent-01",
+          "scope": "bridge",
+          "sha256": "189166c08663767e52634b92642a74a5052c0152a58b1e01f4a7e6f43d2ec12a",
+          "source": "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "bridge-usage-attribution"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "enum",
+          "value": "cached"
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-009",
+      "interactions": 1,
+      "language": "en",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-010",
+      "interactions": 1,
+      "language": "en",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-011",
+      "interactions": 4,
+      "language": "ru",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-012",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-013",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-014",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "The v2 pilot retained 34 attempts across 24 seeded GoldSrc starts and corroborated one useful engagement.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 105,
+          "offset": 0,
+          "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+          "record_commit": "047e55f62622993c20cf9a6779019f2c28eae98a",
+          "record_id": "cs16-approach-acquisition-02",
+          "scope": "bridge",
+          "sha256": "93daa9f48861440c74f339840eeec9145abb4dce148092d47198492275153389",
+          "source": "docs/CS16-LEARNING.md",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "cs16-approach-acquisition"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 34
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-015",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "FireFly is AGPL reference material. ReflexVision keeps its native WGC path with generation-checked results. No FireFly source, model or asset is incorporated.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "rationale",
+          "length": 158,
+          "offset": 0,
+          "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+          "record_commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+          "record_id": "game-ai-vision-sources-01",
+          "scope": "bridge",
+          "sha256": "c379b70caa6211b57a1e25405a6b500700bf37a8cee9f42c8cc08057c6ba8a76",
+          "source": "docs/GAME-AI-REFERENCES.md",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "game-ai-vision-sources"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-016",
+      "interactions": 4,
+      "language": "en",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-017",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-018",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "New source stamps use ordinal path order across Windows PowerShell and PowerShell 7.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 84,
+          "offset": 0,
+          "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+          "record_commit": "29548e9bcc186f72f8f9e1fe6b5da4f2be4e4da4",
+          "record_id": "provenance-collation-01",
+          "scope": "bridge",
+          "sha256": "1901fa9514d04ba3d7bad8328fa53cb98501b69d9c44a85b5908b3b08f66d5f5",
+          "source": "tools/Measure-DevBuild.ps1",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "build-provenance"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "enum",
+          "value": "ordinal"
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-019",
+      "interactions": 1,
+      "language": "en",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-020",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "The tray tracks the initiating mouse button. The renderer accepts a release marker only when its entire text matches the active gesture token.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 142,
+          "offset": 0,
+          "record_blob": "c0fc956e1944f9d2a042c308d3c9bfb9e1e9bd03",
+          "record_commit": "7206fba483b73f7006e726a5bd3e5fc5ddf006fc",
+          "record_id": "companion-gesture-02",
+          "scope": "bridge",
+          "sha256": "b8c49c2aa78180878b4f070ecbf0b90f0d9ee9b24d893a7929a48e417665d31d",
+          "source": "companion3d/companion.gd",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "companion-gesture"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-021",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-022",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-023",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "Aliases cannot grant a capability. A changed inventory invalidates the outcome. Every tied maximum is retained and equal lengths alone cannot establish duplicate content.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "rationale",
+          "length": 170,
+          "offset": 0,
+          "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+          "record_commit": "f9f1a6b2597a16cdbcccb1dd731f6f2951fc9881",
+          "record_id": "semantic-folder-discovery-01",
+          "scope": "universal",
+          "sha256": "6be6bc2a48408c43e0bd7cd7442b23a80ff0fd0a424691531c07f1741d95cdb9",
+          "source": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "semantic-folder-discovery"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-024",
+      "interactions": 2,
+      "language": "ru",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-025",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "An OCR label can be wrong even if its geometry is correct. The 650 ms clock starts at capture and does not restart when text arrives. Keep readback separate from control, authority and verified facts.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "rationale",
+          "length": 200,
+          "offset": 0,
+          "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+          "record_commit": "7836255c5c490755e239cdddaed85bd6f9508eeb",
+          "record_id": "oracle-local-ocr-01",
+          "scope": "universal",
+          "sha256": "0d681bca11d8cd926ac3b2456eff34fd9c8ee7c82ff6ad0ef383f7259d167470",
+          "source": "docs/REFLEXVISION.md",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "vision-frame-lifecycle"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 650
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-026",
+      "interactions": 0,
+      "language": "en",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-027",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-028",
+      "interactions": 1,
+      "language": "ru",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-029",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-030",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-031",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "SDK v1 validates bounded local declarative packages for two owned saved-text profiles. Each exact resolved package needs runtime-owned qualification, terminal operator approval and a separately authorized run.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 209,
+          "offset": 0,
+          "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+          "record_commit": "fffcb15f16336d9c868d11b6614f1fba041c1d52",
+          "record_id": "phase-f-declarative-sdk-01",
+          "scope": "universal",
+          "sha256": "3f1efac1ffdb8f0ffcad481946699cf0665f16311401ba2208c8415f9758cb69",
+          "source": "docs/SKILL-SDK.md",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "skill-sdk"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 2
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-032",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-033",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "Read-only discovery accepts UTF-8 with one optional byte-order mark within the 4096-byte total descriptor limit.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 112,
+          "offset": 0,
+          "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+          "record_commit": "f55f0f2214ab8ce36f962fd8ec97626c45aedd7c",
+          "record_id": "discovery-utf8-01",
+          "scope": "universal",
+          "sha256": "ab069eb447d46d75788fad7150e6b409ef9014b5ee6b0c5637e8c1c784f8077e",
+          "source": "src/skill_registry/discovery.rs",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "discovery-encoding"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 4096
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-034",
+      "interactions": 3,
+      "language": "en",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-035",
+      "interactions": 5,
+      "language": "ru",
+      "result": {
+        "basis": "record_assertion",
+        "closed": true,
+        "execution_authority": false,
+        "interpretation": "reviewed_record_value",
+        "literal": "Owned Notepad readiness checks honor scoped cancellation during the bounded foreground wait.",
+        "mode": "source",
+        "outcome": "found",
+        "provenance": {
+          "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+          "field": "statement",
+          "length": 92,
+          "offset": 0,
+          "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+          "record_commit": "6d3b4889468a55103c5daa5f8d66b2360a55b6ef",
+          "record_id": "notepad-cancel-wait-01",
+          "scope": "bridge",
+          "sha256": "aee65bab432f85d1bf0d99f7fc7f2e1324d271cac316e0c453412a0502256690",
+          "source": "tools/ReflexCore-VisionHost.cs",
+          "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+          "status": "uncertain",
+          "topic": "notepad-cancel-wait"
+        },
+        "reason": "reviewed_literal",
+        "status": "uncertain",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "selected": {
+        "mode": "source",
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-036",
+      "interactions": 2,
+      "language": "ru",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-037",
+      "interactions": 2,
+      "language": "ru",
+      "result": null,
+      "selected": null
+    },
+    {
+      "category": "exact",
+      "id": "fq-038",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state"
+      }
+    },
+    {
+      "category": "exact",
+      "id": "fq-039",
+      "interactions": 5,
+      "language": "en",
+      "result": {
+        "basis": null,
+        "closed": null,
+        "execution_authority": false,
+        "interpretation": null,
+        "literal": null,
+        "mode": "current_evidence",
+        "outcome": "not_established",
+        "provenance": null,
+        "reason": "current_phase_required",
+        "status": null,
+        "value": null
+      },
+      "selected": {
+        "mode": "current_evidence",
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock"
+      }
+    },
+    {
+      "category": "correct_null",
+      "id": "fq-040",
+      "interactions": 1,
+      "language": "ru",
+      "result": null,
+      "selected": null
+    }
+  ],
+  "schema": "reflexcore.find-blind.shadow.v1",
+  "simulated_driver_only": true,
+  "source_cache_unchanged": true,
+  "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+  "task_sha": "0dab5a5562ee664cf9fd13327a1567930b161e7f331b68fb2c39a716505be78b"
+}
