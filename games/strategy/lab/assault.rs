@@ -22,13 +22,14 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
     let mut rails = Vec::<(usize, usize)>::new();
     let mut run = None;
     let mut end = 0;
+    let strength = |x: usize| {
+        (471..533)
+            .filter(|&y| super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100)
+            .take(40)
+            .count()
+    };
     for x in 4..960 {
-        let edge = x < 959
-            && (471..533)
-                .filter(|&y| super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100)
-                .take(40)
-                .count()
-                == 40;
+        let edge = x < 959 && strength(x) == 40;
         if let Some(start) = run {
             if x == 959 || x - end >= 6 {
                 if end - start <= 15 {
@@ -47,20 +48,126 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
             end = x;
         }
     }
-    let mut cells: Vec<_> = rails
-        .windows(2)
-        .filter_map(|pair| {
-            let (left, right) = (pair[0].1, pair[1].0);
-            let width = right - left;
-            let x = (left + right + 1) / 2;
-            ((26..=86).contains(&width) && (20..=940).contains(&x)).then_some([x, width])
-        })
-        .collect();
+    let mut cells = Vec::new();
+    let mut push = |left: usize, right: usize| {
+        let width = right - left;
+        let x = (left + right + 1) / 2;
+        if (26..=86).contains(&width) && (20..=940).contains(&x) {
+            cells.push([x, width]);
+        }
+    };
+    let center = |i: usize| (rails[i].0 + rails[i].1 + 1) / 2;
+    let pitch = |i| center(i + 1) - center(i);
+    // A clipped divider still has two vertical sides on the same scanlines.
+    // Never invent a rail from pitch alone or extend the search past the HUD.
+    let partial = |mid: usize| {
+        if !(9..=953).contains(&mid) {
+            return None;
+        }
+        let mut edges = (mid - 5..=mid + 5).filter(|&x| (32..40).contains(&strength(x)));
+        let (a, b) = (edges.next()?, edges.next_back()?);
+        let matches = (471..533)
+            .filter(|&y| {
+                [a, b]
+                    .iter()
+                    .all(|&x| super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100)
+            })
+            .take(32)
+            .count();
+        (matches == 32).then_some((a, b))
+    };
+    if rails.len() >= 4 {
+        if (28..=88).contains(&pitch(0)) && pitch(0).abs_diff(pitch(1)) <= 3 {
+            if let Some((_, right)) = partial(center(0).saturating_sub(pitch(0))) {
+                push(right, rails[0].0);
+            }
+        }
+    }
+    for (i, pair) in rails.windows(2).enumerate() {
+        let (left, right) = (pair[0].1, pair[1].0);
+        // Two dense cards can fit inside the maximum width of one. If two
+        // nearby gaps agree on half this pitch, a center click would land
+        // on the missing gutter. Require both sides of a partial divider.
+        let step = pitch(i).div_ceil(2);
+        let doubled = (28..=88).contains(&step)
+            && (i.saturating_sub(2)..(i + 3).min(rails.len() - 1))
+                .filter(|&j| j != i && pitch(j).abs_diff(step) <= 3)
+                .count()
+                >= 2;
+        if !doubled {
+            push(left, right);
+            continue;
+        }
+        if let Some((a, b)) = partial(center(i) + step) {
+            push(left, a);
+            push(b, right);
+        }
+    }
+    if rails.len() >= 4 {
+        let last = rails.len() - 1;
+        if (28..=88).contains(&pitch(last - 1)) && pitch(last - 1).abs_diff(pitch(last - 2)) <= 3 {
+            if let Some((left, _)) = partial(center(last) + pitch(last - 1)) {
+                push(rails[last].1, left);
+            }
+        }
+    }
     // Two unrelated vertical strokes (e.g. the side menu) are ambiguous.
-    if cells.len() < 2 {
+    if !(2..=26).contains(&cells.len()) {
         cells.clear();
     }
     cells
+}
+
+#[test]
+fn dense_hand_never_uses_an_obscured_gutter_as_a_card_center() {
+    for (n, pitch) in [(4, 60), (21, 42), (26, 34)] {
+        let base = (960 - n * pitch) / 2;
+        for missing in [0, 1, n / 2, n - 1, n] {
+            for height in [0, 20, 35, 54] {
+                let mut frame = vec![0; super::BYTES];
+                for i in 0..=n {
+                    let x = base + i * pitch;
+                    let h = if i == missing { height } else { 54 };
+                    for y in 533 - h..533 {
+                        frame[4 * (y * 960 + x)..4 * (y * 960 + x + 2)].fill(236);
+                    }
+                }
+                let hand = visible_cards(&frame);
+                let lost = if missing == 0 || missing == n { 1 } else { 2 };
+                assert_eq!(hand.len(), if height < 32 { n - lost } else { n });
+                for [x, width] in hand {
+                    assert!(width.abs_diff(pitch) <= 3);
+                    assert!(((x - base) % pitch).abs_diff(pitch / 2) <= 1);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn staggered_strokes_and_a_single_edge_cannot_restore_a_divider() {
+    // At 42 px pitch a merged pair still fits under the single-card limit.
+    // Neighbouring full-height dividers bracket the missing one at x=484.
+    for staggered in [false, true] {
+        let mut frame = vec![0; super::BYTES];
+        for x in [400, 442, 526, 568, 610] {
+            for y in 477..533 {
+                frame[4 * (y * 960 + x)..4 * (y * 960 + x + 2)].fill(236);
+            }
+        }
+        // One bright transition near the projected center, with either
+        // no partner or one on a different set of rows.
+        for y in 480..525 {
+            let left = if y < 515 { 70 } else { 0 };
+            let right = if staggered && y >= 490 { 70 } else { 0 };
+            let at = 4 * (y * 960 + 484);
+            frame[at..at + 8].fill(left);
+            frame[at + 8..at + 4 * 42].fill(left + right);
+        }
+        let hand = visible_cards(&frame);
+        assert_eq!(hand.len(), 3);
+        assert!(hand.iter().all(|[x, _]| x.abs_diff(484) > 30));
+    }
 }
 
 #[test]
