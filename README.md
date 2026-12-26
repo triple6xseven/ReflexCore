@@ -2,25 +2,26 @@
 
 **[Download ReflexCore for Windows][setup]** · [Add-ons](#add-ons) · [Quick start](#your-first-task) · [Release notes][release] · [SHA-256][hashes]
 
-**Windows 11 x64 · 0.7.1 Beta 1**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
+**Windows 11 x64 · 0.7.1 Beta 1 · Build 34**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
 
 Find files, automatically collect images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
 
-[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Beta](CHANGELOG.md#071-beta-1)
+[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Build 34](CHANGELOG.md#071-beta-1-build-34)
 
 ## Add-ons
 
 | I want to… | Download | Get started |
 |---|---|---|
 | Auto-collect images with **Media Hunter** | [Included in Windows Setup][setup] | [Connect Chrome](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Start auto collection](docs/CHROME-LOCAL-PAGE.md#start-auto-collection) |
-| Resume work in **Codex** | [Studio connection guide](docs/CODEX-INTEGRATION.md#connect-from-studio) · [Earlier ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
-| Try the **CS 1.6** sandbox | [Practice add-on EXE][addon] | [Use the matching Preview 4 build][cs16] |
+| Resume work in **Codex** | [Connect from Studio](docs/CODEX-INTEGRATION.md#connect-from-studio) · [Manual skills ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
+| Try the **CS 1.6** sandbox | [Build 34 add-on EXE][addon] | [Start a private server][cs16] |
+| Inspect a **Game X** field | [Included in Windows Setup][setup] | [Try the sample, then watch a window](docs/PROJECT-ORACLE.md#strategy-games) |
 
 **Media Hunter is an automatic image collector for Chrome.** Set your filters, approve a folder and choose **Watch this page**. As you scroll, it finds matching images, queues downloads and verifies the files without asking about each one. Try the **4K UHD wallpaper** preset or set your own dimensions, shape and file size. [Set up the included extension](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
 
 ## Your first task
 
-1. Run **ReflexCore-Setup-win-x64.exe** and open **ReflexCore Studio**. To update a managed Preview 6 installation, close Studio, the tray, widgets and running jobs first. Choose the same installation folder.
+1. Run **ReflexCore-Setup-win-x64.exe** and open **ReflexCore Studio**. To update a managed installation, close Studio, the tray, widgets and running jobs first. Choose the same installation folder.
 2. Go to **Agent → Try: Find largest files**. Choose **Browse…** and select a local folder with 1–16 files directly inside it.
 3. Choose **Check folder**. Studio lists every file tied for largest, with its size. This read-only check runs without an index, a model or Chrome. [See the supported requests and limits](docs/HANDOFF-FOLDER.md#check-one-folder-without-a-model).
 
@@ -38,13 +39,15 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 - **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-[Beta 1][release] packages [`c58e56b`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
+[Beta 1 · Build 34][release] packages [`1e3bdd3`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
 
-### New in Beta 1
+### New in Build 34
 
 - **[Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window)** watches a window you select. Follow changing numbers with **Small counters** and inspect repeated readings in **World State**. Basic observation works without a model.
 - **[Shelf and Batch](docs/STUDIO.md#convert-webp-images)** let you preview a WebP conversion in Agent before saving a PNG. **Connect Chrome** is now on Overview.
 - **[Strategy Games](docs/PROJECT-ORACLE.md#strategy-games)** can read a field from a sample, screenshot or selected window. Pin the map with **Pop out** to see card slots, proposed entries, options compared and time per scan. Game X control requires a separately enrolled private simulator.
+- **[Connect Codex](docs/CODEX-INTEGRATION.md#connect-from-studio)** installs the local skills and registers the matching MCP server. Choose **Set up a development workspace** to get the release source and a native observer.
+- **[CS 1.6 & Control][cs16]** links to the matching add-on even if the practice folder was emptied. The server reports when Sandboxie needs your attention.
 
 ## File Intelligence
 
@@ -75,13 +78,17 @@ Automated quality assurance is ReflexCore's first commercialization priority. Th
 
 ## Strategy research on a laptop
 
-**[Run a field check on your own PC](docs/BENCHMARKS.md#field-lab-on-windows)**. On one generated field, the Rust reader scored 183 wide openings in 21.35 ms and 99 focused openings in 21.32 ms at the median. Each figure covers 30 warm reads. An opening describes a placement choice. The test makes no prediction about winning.
+**[Try the field lab](docs/PROJECT-ORACLE.md#try-the-field-reader)**. Open the sample, then switch from **Wide line** to **Focused push**. On this generated field the [Build 34 reader](docs/BENCHMARKS.md#build-34-installer-measurement) ranked **183 openings in 22.02 ms** and **99 in 22.06 ms** respectively. Times are medians of 30 warm reads per mode. Each opening is a placement option.
 
-In a private **Game X** practice study, ReflexCore compared **721 to 1,175 ways to group entry points in under 120 ms per scan** across three selected runs. In one installed Studio run, Rust chose a single group, observed all **26 deployment changes** and read a **100% three-star final**. The complete attempt took 207.594 seconds.
+![Wide line compares 183 openings and selects seven positions. Focused push compares 99 and selects three positions plus an alternate.](docs/diagrams/field-lab-openings.svg)
+
+[Explore the recorded decisions offline](docs/diagrams/field-lab.html). Choose **Download raw file** on GitHub and open the HTML file locally. Click a starting point or step through the 282 ranked options across both modes. The page uses a generated field and requires no installation.
+
+In a private **Game X** practice study, ReflexCore compared **721 to 1,175 ways to group entry points in under 120 ms per scan** across three selected runs. In one run, Rust compared **981 entry combinations in 16.724 ms** and selected a group. Studio observed **26 deployment changes** and read a **100% three-star final**. The complete attempt took 207.594 seconds.
 
 [See the decision and the three measurements](docs/PROJECT-ORACLE.md#from-one-scan-to-a-verified-result) · [Inspect failures and timing boundaries](docs/BENCHMARKS.md#private-solo-study)
 
-These measurements compare local geometry on two exercises. The Windows package includes the observer. Repeating the private exercises requires separate lab enrollment.
+The practice study counted groups of positions on two exercises. The public field lab counts ordered pairs and isolated positions on a single scan. Neither number measures the probability of winning. [What requires a private profile?](docs/PROJECT-ORACLE.md#what-is-a-controller-profile)
 
 ## Counter-Strike as an experimental environment
 
@@ -91,9 +98,9 @@ The CS 1.6 sandbox lets us test observation, decisions and verification in a pri
 
 ## Developer integration
 
-**On current source** · [Share buttons with Codex](docs/MCP.md#control-one-window). Choose a Windows app and the buttons Codex may press, or run one Studio test with the private lab adapter. The local client can wait for an outcome without sending screen frames.
+[Share buttons with Codex](docs/MCP.md#control-one-window). Choose a Windows app and the buttons Codex may press, or run one Studio test with the private lab adapter. The local client can wait for an outcome without sending screen frames.
 
-The [MCP guide](docs/MCP.md) documents scoped requests and receipt lookup. Beta 1 includes the Codex plugin files. Setup leaves enrollment to the developer. [Intelligence Bridge 0.4.2][developer] remains a [separate developer download][developer-zip]. Its [Tip-Top workflow](docs/TIP-TOP.md) recovers an enrolled development task, evidence and a verified next prompt.
+Studio includes [Intelligence Bridge 0.7.0][developer]. Use **MCP settings → Connect Codex…** to enable it. The [separate ZIP][developer-zip] contains the same skills for manual installation. [Tip-Top](docs/TIP-TOP.md) restores a task from verified local evidence. The [MCP guide](docs/MCP.md) explains what Codex can request and how to check the outcome.
 
 ## Project Genesis
 
@@ -107,14 +114,14 @@ Beta 1 is intended for supervised use with supported workflows. General unattend
 
 ReflexCore source is [MIT-licensed](LICENSE). See separate [asset attribution](docs/COMPANION-ASSET-LICENSE.md) and [game dependency notices](docs/CS16-INTEGRATION-DEPENDENCIES.md) for third-party components.
 
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe
-[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe
+[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-CS16-Integration-Setup-win-x64.exe
 [cs16]: docs/CS16-QUICK-START.md
 [portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt
-[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a
-[developer]: https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2
-[developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt
+[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f
+[developer]: docs/CODEX-INTEGRATION.md
+[developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/Reflex-Intelligence-Bridge-0.7.0.zip
 [wiki]: https://github.com/triple6xseven/ReflexCore/wiki
 [sponsor]: https://github.com/sponsors/triple6xseven

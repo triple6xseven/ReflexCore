@@ -1,24 +1,24 @@
 # Getting started on Windows
 
-**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt) · [Add-ons](#add-ons) · [Installation](#download-and-open)
+**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) · [Add-ons](#add-ons) · [Installation](#download-and-open)
 
-Windows 11 x64 · Beta 1 · Unsigned prerelease. Compare the checksum before running Setup. Basic tasks work offline without Chrome or a model.
+Windows 11 x64 · Beta 1 · Build 34 · Unsigned prerelease. Compare the checksum before running Setup. Basic tasks work offline without Chrome or a model.
 
 ## Add-ons
 
 | Add-on | Download | First step |
 |---|---|---|
-| Media Hunter for Chrome · automatic image collection | [Included in Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) | [Connect Chrome](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Set filters and start a watch](CHROME-LOCAL-PAGE.md#start-auto-collection). Already have Beta 1 or Preview 6? Skip the download. |
-| Intelligence Bridge for Codex | [Bridge 0.4.2 ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip) · [Checksum](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) | [Set up the developer plugin](TIP-TOP.md). Requires a development checkout. |
-| CS 1.6 practice | [Windows add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt) | [Follow the Preview 4 guide](CS16-QUICK-START.md). Requires the game. |
+| Media Hunter for Chrome · automatic image collection | [Included in Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe) | [Connect Chrome](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Set filters and start a watch](CHROME-LOCAL-PAGE.md#start-auto-collection). Already have Beta 1 or Preview 6? Skip the download. |
+| Intelligence Bridge for Codex | [Manual skills ZIP 0.7.0](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/Reflex-Intelligence-Bridge-0.7.0.zip) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) | [Connect from Studio](CODEX-INTEGRATION.md#connect-from-studio) for the plugin, MCP server and optional source checkout. Skip the ZIP when using Studio. |
+| CS 1.6 practice | [Windows add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-CS16-Integration-Setup-win-x64.exe) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) | [Follow the Build 34 guide](CS16-QUICK-START.md). Requires the game. |
 
 ## Check a newer build
 
-In the Studio folder, `VERSION.txt` identifies the package and `SOURCE-REVISION.txt` identifies the source commit. The following controls are in the current source. Earlier installers may lack them.
+Check `VERSION.txt` for `0.7.1-beta.1-windows.34` and `SOURCE-REVISION.txt` for [1e3bdd3](https://github.com/triple6xseven/ReflexCore/tree/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f). Build 34 includes all three entry points below.
 
 | Goal | Start in Studio | What you need |
 |---|---|---|
-| Inspect a Game X field | **Strategy Games → Try sample** or **Watch window…** | The sample runs locally. Window observation needs a visible 16:9 window you own. Sending input requires a separately enrolled, compatible private controller. [Measurements](BENCHMARKS.md#field-lab-on-windows) |
+| Inspect a Game X field | **Strategy Games → Try sample** or **Watch window…** | The sample runs locally. Window observation needs a visible 16:9 window you own. Sending input requires a [matching private profile](PROJECT-ORACLE.md#what-is-a-controller-profile). [Measurements](BENCHMARKS.md#field-lab-on-windows) |
 | Restore a CS 1.6 practice server | **CS 1.6 & Control → Integration & Setup → Download matching add-on** | Your own game and an add-on for this exact Studio build. [Setup](CS16-QUICK-START.md) |
 | Continue development on a new PC | **MCP settings → Connect Codex… → Set up a development workspace** | Codex, Git and an internet connection to fetch the source at the installed revision. [Codex setup](CODEX-INTEGRATION.md) |
 
@@ -26,9 +26,9 @@ In the Studio folder, `VERSION.txt` identifies the package and `SOURCE-REVISION.
 
 Use a writable folder and an interactive desktop. Studio requires .NET Framework 4.8 or a newer compatible Framework, included with Windows 11.
 
-1. Download [Windows Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) and [SHA256SUMS.txt](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt) from the [release page](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1). Compare the hash of the EXE with that file. GitHub's automatic source archives contain build inputs.
+1. Download [Windows Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe) and [SHA256SUMS.txt](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) from the [release page](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34). Compare the hash of the EXE with that file. GitHub's automatic source archives contain build inputs.
 2. Run **ReflexCore-Setup-win-x64.exe**. For a first installation, accept `%LOCALAPPDATA%\Programs\ReflexCore` or choose a writable location with **Browse**. To update a managed installation, close Studio, the tray, widgets and any jobs, then select its existing directory. Desktop and Start menu shortcuts are selected by default. **Start with Windows** is off.
-3. Open Studio. Check the title bar for **0.7.1 Beta 1**. The installation folder contains `VERSION.txt` with package version `0.7.1-beta.1-windows.1`. Try a [folder check](#first-tasks-in-beta-1) or choose **Overview → Quick tasks → Run Agent Demo**. For the demo, read the outcome in **Queue & History**.
+3. Open Studio. Check the title bar for **0.7.1 Beta 1**. The installation folder contains `VERSION.txt` with package version `0.7.1-beta.1-windows.34`. Try a [folder check](#first-tasks-in-beta-1) or choose **Overview → Quick tasks → Run Agent Demo**. For the demo, read the outcome in **Queue & History**.
 4. Use **Cancel Selected** for a pending task. Use **Stop task** or **Ctrl+Alt+P** to request a stop. Check the queue afterward for the recorded outcome.
 
 To verify the download, open PowerShell in its folder and compare the output with the published SHA-256.
@@ -37,7 +37,7 @@ To verify the download, open PowerShell in its folder and compare the output wit
 Get-FileHash -Algorithm SHA256 .\ReflexCore-Setup-win-x64.exe
 ```
 
-**Beta 1 Setup SHA-256** `12418796b364c1d40b31c6632b55c6f1432894a5f6efdffed2ad03c850865fc9`
+**Build 34 Setup SHA-256** `affcc83b2e9214981a91184ee03674f8e7b9619edd588de903604742853965c4`
 
 If the digest differs, stop and download a fresh copy from the release page. This is an unsigned prerelease. Windows may show a reputation warning. Keep Windows security protections enabled.
 
@@ -69,7 +69,7 @@ Neither the browser extension nor the developer plugin activates during Setup. O
 - Use the bundled Windows x64 runtime for the Agent demo, queue approvals, file checks and supported deterministic desktop workflows. Setup and the portable archive include the app runtime. Use an interactive desktop for foreground tasks.
 - Add a compatible Windows x86 CS 1.6 client and the matching add-on for the practice match. Automatic SteamCMD setup needs network access and at least 1,350 MiB of free staging space. Reusing the pinned server folder needs at least 1,050 MiB. [CS 1.6 setup and repair](CS16-QUICK-START.md)
 - Install Ollama separately for optional local model features. In **Models**, refresh the local inventory first. The pinned development experiments use installed Ollama GGUF entries. The small `qwen3-vl:2b-instruct` model has been exercised in developer workloads. Memory availability, context and image dimensions affect whether a model run can start. [Model controls](MODEL-CONSOLE-062.md) [Development measurements](BENCHMARKS.md)
-- Development and operator-managed local builds carry their own `SOURCE-REVISION.txt`. Beta 1 is the Setup download. Preview 4 remains available for the historical portable package and CS 1.6 add-on.
+- Development builds carry their own `SOURCE-REVISION.txt`. The current Setup and CS 1.6 add-on share the exact Build 34 revision. Preview 4 remains available for its historical portable package.
 
 ## Troubleshooting and removal
 
@@ -79,9 +79,21 @@ To remove a managed installation, exit Studio and the tray and open **Settings �
 
 ## Release qualification
 
-For future builds, see [external input checks and outstanding attribution](COMPANION-ASSET-LICENSE.md#windows-package-inputs). These checks apply to source builds.
+See the [external input checks and attribution notes](COMPANION-ASSET-LICENSE.md#windows-package-inputs) for source builds.
 
 ### Windows Beta 1
+
+#### Build 34
+
+[Build 34](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34) packages [1e3bdd3](https://github.com/triple6xseven/ReflexCore/tree/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f) as **0.7.1-beta.1-windows.34**. The Setup executable is **287,613,440 bytes** and extracts **1,368 files**. The [Windows runtime](https://github.com/triple6xseven/ReflexCore/actions/runs/51934745061) and [Setup qualification](https://github.com/triple6xseven/ReflexCore/actions/runs/51936964236) cover the release commit, including fresh install, upgrade from Build 1, rollback and removal.
+
+On Windows, a separate extraction verified the tracked files, dependencies and generated binary inventory. A fresh Codex profile connected to the packaged server and checked out the release source. The offline Strategy Games sample ran in both planning modes. [Reproduce the field measurement](BENCHMARKS.md#field-lab-on-windows). The matching [CS 1.6 add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-CS16-Integration-Setup-win-x64.exe) is **209,408 bytes**. [Check its component inventory](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/CS16-INTEGRATION-INVENTORY.json).
+
+On one Windows PC, we restored an empty practice directory from the matching add-on. Studio started the isolated loopback server and released its port on stop. A separate local client test confirmed admission, team assignment, teammate commands and a rifle purchase. [CS 1.6 test scope](CS16-QUICK-START.md#what-the-build-34-check-covered)
+
+Setup includes numeric field references, native analyzers and a read-only window viewer. Private simulator enrollment, personal settings, third-party game clients and local model weights stay separate. The bundled README points to the preceding downloads. Use the links above for this release.
+
+#### Build 1
 
 [Setup](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1) packages [c58e56b](https://github.com/triple6xseven/ReflexCore/tree/c58e56b178b1a07188a918e66ddeb31df4278c7a) as **0.7.1-beta.1-windows.1**. The [Windows runtime](https://github.com/triple6xseven/ReflexCore/actions/runs/50214216235) and [Setup workflow](https://github.com/triple6xseven/ReflexCore/actions/runs/50216391951) passed on this revision. The hosted runner checked fresh installation, upgrade from Preview 6, cancellation, rollback, repair by reinstall and removal. Independent inspection checked the embedded revision, package version, eight external inputs and public download hashes.
 
