@@ -12,6 +12,16 @@ Windows 11 x64 · Beta 1 · Unsigned prerelease. Compare the checksum before run
 | Intelligence Bridge for Codex | [Bridge 0.4.2 ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip) · [Checksum](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) | [Set up the developer plugin](TIP-TOP.md). Requires a development checkout. |
 | CS 1.6 practice | [Windows add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-CS16-Integration-Setup-win-x64.exe) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt) | [Follow the Preview 4 guide](CS16-QUICK-START.md). Requires the game. |
 
+## Check a newer build
+
+In the Studio folder, `VERSION.txt` identifies the package and `SOURCE-REVISION.txt` identifies the source commit. The following controls are in the current source. Earlier installers may lack them.
+
+| Goal | Start in Studio | What you need |
+|---|---|---|
+| Inspect a Game X field | **Strategy Games → Try sample** or **Watch window…** | The sample runs locally. Window observation needs a visible 16:9 window you own. Sending input requires a separately enrolled, compatible private controller. [Measurements](BENCHMARKS.md#field-lab-on-windows) |
+| Restore a CS 1.6 practice server | **CS 1.6 & Control → Integration & Setup → Download matching add-on** | Your own game and an add-on for this exact Studio build. [Setup](CS16-QUICK-START.md) |
+| Continue development on a new PC | **MCP settings → Connect Codex… → Set up a development workspace** | Codex, Git and an internet connection to fetch the source at the installed revision. [Codex setup](CODEX-INTEGRATION.md) |
+
 ## Download and open
 
 Use a writable folder and an interactive desktop. Studio requires .NET Framework 4.8 or a newer compatible Framework, included with Windows 11.

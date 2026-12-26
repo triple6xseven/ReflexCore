@@ -2,6 +2,8 @@
 
 **[Download CS 1.6 Add-on][addon]** · [Matching Preview 4 Setup][studio] · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
+**Already using a newer Studio build?** Open **CS 1.6 & Control → Integration & Setup → Download matching add-on**. Use the add-on built for the exact Studio package in `VERSION.txt`. If a practice folder was emptied, run the matching installer again and check the integration status before starting the server. Keep your own game files.
+
 This optional sandbox runs a private practice match with a Reflex teammate. The published add-on targets **Preview 4** and requires your own compatible game. Keep an existing working installation. There is no need to downgrade Studio for Media Hunter.
 
 1. For a new Preview 4 setup, check both downloads against the checksums above, then install **ReflexCore for Windows**.
