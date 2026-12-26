@@ -1,8 +1,11 @@
 # Windows PowerShell, desktop .NET. No live window, input device or user preset is used.
 [CmdletBinding()]
-param([string]$Assembly = (Join-Path $PSScriptRoot '..\ui\bin\Release\net48\ReflexCore.Studio.dll'))
+param([string]$Assembly)
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Use Windows PowerShell.' }
+if (!$PSBoundParameters.ContainsKey('Assembly')) {
+    $Assembly = Join-Path $PSScriptRoot '..\ui\bin\Release\net48\ReflexCore.Studio.dll'
+}
 $studio = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $Assembly).ProviderPath)
 $flags = [Reflection.BindingFlags]'Static,Instance,Public,NonPublic'
 function New-ReplayObject([string]$Name, [object[]]$Values = @()) {
