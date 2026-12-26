@@ -291,9 +291,9 @@ public sealed partial class StudioWindow
             right.Margin = new Thickness(5, 0, 0, 0);
             Grid.SetColumn(right, 1);
             cards.Children.Add(right);
-            Space(content, cards, 10);
             lab.Content = studio.FieldLabCard(Buttons);
             Space(content, lab, 10);
+            Space(content, cards, 10);
 
             villageLog.Margin = new Thickness(12, 9, 12, 0);
             villageLog.Visibility = Visibility.Collapsed;
@@ -444,14 +444,15 @@ public sealed partial class StudioWindow
         }
 
         int[] lastMetrics;
-        bool measuredOpening;
+        bool measuredOpening, showFieldNotes;
 
-        void DrawField(int[][] rows = null, bool partial = false, int[] metrics = null, bool opening = false)
+        void DrawField(int[][] rows = null, bool partial = false, int[] metrics = null, bool opening = false, bool notes = false)
         {
             map.Show(rows);
             lastMetrics = metrics;
             measuredOpening = opening;
-            if (display?.Reviewing == false) display.ShowField(rows, metrics, opening);
+            showFieldNotes = notes;
+            if (display?.Reviewing == false) display.ShowField(rows, metrics, opening, notes);
             diagram.Visibility = legend.Visibility = rows == null ? Visibility.Collapsed : Visibility.Visible;
             legend.Text = partial ? "Partial view · Visible red boundary only" :
                 "Red · boundary     ◇ target     • entry     ◉ selected";
@@ -646,8 +647,9 @@ public sealed partial class StudioWindow
                 target.Text = stale ? "Controller update needed" : "Private practice unavailable";
                 state.Text = stale
                     ? "The signed controller expects a different runtime. Install the matching signed profile to resume live control. You can still watch a window in Field lab below."
-                    : "The private profile is missing or changed. Restore the matching profile before trying again.";
-                if (stale) lab.IsExpanded = true;
+                    : "Check the private profile for live control. Field lab can still watch a window.";
+                lab.IsExpanded = true;
+                scroll.ScrollToTop();
             }
             finally { scanning = false; Buttons(); }
         }
@@ -728,7 +730,7 @@ public sealed partial class StudioWindow
             }
             if (update.Kind == "board")
             {
-                DrawField(update.Map, metrics: v);
+                DrawField(update.Map, metrics: v, notes: true);
                 steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} combinations  ·  {v[3] / 1000.0:0.0} ms in Rust\n" +
                     (!update.Map.Any(row => row[4] != 0) ? "3 route options, one per group count." : "Selected entries are circled.");
                 if (v[4] == 1) steps.Text += " Matched the earlier practice notes.";
@@ -1178,6 +1180,8 @@ public sealed partial class StudioWindow
         FieldStudy.Adjustment split;
         internal int[][] Rows => rows;
         internal bool Edge = true, Targets = true, Entries = true;
+        internal int[][] Shortlist;
+        internal int Span;
         internal IReadOnlyList<VillageContract.Area> Zones = Array.Empty<VillageContract.Area>();
         internal void ShowPlan(FieldStudy.Adjustment value)
         {
@@ -1230,6 +1234,31 @@ public sealed partial class StudioWindow
                     else dc.DrawEllipse(active, null, center, 2.4, 2.4);
                 }
                 else if ((!Edge || !Has(1)) && (!Targets || !Has(2))) dc.DrawEllipse(faint, null, center, .45, .45);
+            }
+            // The ring marks the proposed start. Distinguish the rest of the
+            // measured shortlist from the full set of possible cells. Links
+            // outside the opening ellipse are recovery options, not a lane.
+            if (Entries && Shortlist?.Length > 1)
+            {
+                var outline = new Pen(active, 1.4);
+                var leader = new Pen(active, 1.1) { DashStyle = DashStyles.Dash };
+                var origin = Shortlist[0];
+                var previous = Position(origin);
+                Point Position(int[] p) => new((p[0] - 100) * .44, (p[1] - 40) * .44);
+                for (int i = 1; i < Shortlist.Length; i++)
+                {
+                    int[] p = Shortlist[i];
+                    int dx = p[0] - origin[0], dy = p[1] - origin[1];
+                    Point next = Position(p);
+                    bool nearby = dx * dx + 2 * dy * dy <= Span * Span;
+                    if (nearby)
+                    {
+                        dc.DrawLine(leader, previous, next);
+                        previous = next;
+                    }
+                    dc.DrawRoundedRectangle(inset, nearby ? outline : leader,
+                        new Rect(next.X - 3.2, next.Y - 3.2, 6.4, 6.4), 1.3, 1.3);
+                }
             }
             // Draw the selected entry last so a dense edge cannot cover it.
             foreach (var center in choices)

@@ -98,7 +98,11 @@ internal static class StrategySnapshot
             for (int x = 0; x < Width; x++)
             {
                 int sx = (2 * x + 1) * w / (2 * Width);
-                Buffer.BlockCopy(src, 4 * (sy * w + sx), pixels, 4 * (y * Width + x), 4);
+                int from = 4 * (sy * w + sx), to = 4 * (y * Width + x);
+                pixels[to] = src[from];
+                pixels[to + 1] = src[from + 1];
+                pixels[to + 2] = src[from + 2];
+                pixels[to + 3] = src[from + 3];
             }
         }
         return pixels;

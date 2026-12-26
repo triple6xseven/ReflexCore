@@ -22,7 +22,7 @@ public sealed partial class StudioWindow
             Rows = 1;
             Columns = 4;
             Visibility = Visibility.Collapsed;
-            ToolTip = "The Rust time includes field detection and ranking. Targets are occupied map cells. Openings are candidate placements, not battle outcomes.";
+            ToolTip = "The Rust time includes field detection and ranking. Targets are occupied map cells. Openings count scored landing options. Entries include fallback points. A dash means the controller supplied no count.";
             string[] labels = { "OPENINGS", "RUST · ms", "ENTRIES", "TARGETS" };
             for (int i = 0; i < labels.Length; i++)
             {
@@ -30,7 +30,7 @@ public sealed partial class StudioWindow
                 var caption = Label(labels[i], 10, "Sub");
                 if (i == 0) candidates = caption;
                 caption.HorizontalAlignment = HorizontalAlignment.Center;
-                var number = values[i] = Label("—", 18, i < 2 ? "Accent2" : "Text");
+                var number = values[i] = Label("—", 18, "Text");
                 number.FontWeight = FontWeights.SemiBold;
                 cell.Children.Add(new Viewbox { Child = number, Stretch = Stretch.Uniform,
                     StretchDirection = StretchDirection.DownOnly, Height = 24 });
@@ -48,7 +48,7 @@ public sealed partial class StudioWindow
             foreach (var row in map)
                 for (int mask = row[2]; mask != 0; mask &= mask - 1) targets++;
             candidates.Text = opening ? "OPENINGS" : "ROUTES";
-            values[0].Text = plans > 0 ? plans.ToString("N0", CultureInfo.CurrentCulture) : "—";
+            values[0].Text = plans > 0 || entries == 0 ? plans.ToString("N0", CultureInfo.CurrentCulture) : "—";
             values[1].Text = (us / 1000.0).ToString(us < 1000 ? "0.00" : "0.0", CultureInfo.CurrentCulture);
             values[2].Text = entries.ToString(CultureInfo.CurrentCulture);
             values[3].Text = targets.ToString(CultureInfo.CurrentCulture);

@@ -328,6 +328,16 @@ $px = New-Object byte[] (960*540*4)
         if($events[0] -cne "assault $mode 2 4 824 1 7" -or $state.left -ne 0 -or $state.attempts -ne 4 -or
            $events -cnotcontains 'order 19 3 2' -or $events -cnotcontains 'order 17 1 1' -or
            $events -cnotcontains 'pocket 1 0 0'){throw "Unfamiliar hand did not clear its remainder: $events"}
+        # Later noise must not turn a single unidentified portrait into
+        # a stack, even if a number appears after the first selection.
+        $calls.Clear();$events.Clear()
+        $state=@{left=3;attempts=0}
+        function Quantity([int]$x) { if($x -eq 169 -and $state.attempts){return 3};return -1 }
+        $battle=@{experimental=$mode;engine=0;stock=17;sent=0;zoom=0}
+        Send-Assault
+        if($state.attempts -ne 1 -or @($events | Where-Object {$_ -like 'order 17 *'}).Count){
+            throw 'Retried a card without an initial stack count'
+        }
     }
     $liveHand=@()
     # A resumed field with exactly two leftover troops. The retry uses

@@ -52,7 +52,7 @@ public sealed partial class StudioWindow
             }
             display = new LiveWindow(this);
             display.Closed += (_, _) => display = null;
-            display.ShowField(map.Rows, lastMetrics, measuredOpening);
+            display.ShowField(map.Rows, lastMetrics, measuredOpening, showFieldNotes);
             display.Map.Zones = map.Zones;
             display.ShowCosts(costs, selected);
             display.Present(presentation);
@@ -68,13 +68,13 @@ public sealed partial class StudioWindow
             internal readonly PracticeMap Map = new() { Width = 330, Height = 176 };
             readonly FieldMetrics metrics = new();
             readonly TextBlock reading;
-            internal void ShowField(int[][] rows, int[] numbers, bool opening)
+            internal void ShowField(int[][] rows, int[] numbers, bool opening, bool notes)
             {
                 Map.Show(rows);
                 bool usable = rows != null && numbers?.Length >= 4;
                 if (usable) metrics.Show(rows, numbers[2], numbers[3], numbers[1], opening);
                 else metrics.Visibility = Visibility.Collapsed;
-                reading.Visibility = usable ? Visibility.Collapsed : Visibility.Visible;
+                reading.Visibility = usable && !notes ? Visibility.Collapsed : Visibility.Visible;
             }
 
             readonly TextBlock[] route = new TextBlock[3];

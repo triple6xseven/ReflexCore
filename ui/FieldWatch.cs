@@ -25,8 +25,7 @@ public sealed partial class StudioWindow
         readonly DispatcherTimer heartbeat;
         readonly DateTime started = DateTime.UtcNow;
         readonly bool wide;
-        readonly byte[] normalized = new byte[960 * 540 * 4];
-        byte[] source;
+        byte[] source, normalized;
         bool busy, stopped;
         VisionFrameInfo displayed;
 
@@ -41,7 +40,7 @@ public sealed partial class StudioWindow
             try
             {
                 preview = new VisionPreview(studio.projectRoot, window, 3, 960, 500,
-                    studio.Dispatcher, Tick, Read, studio.CaptureLight);
+                    studio.Dispatcher, Tick, Read, studio.CaptureLight, renderImage: false);
                 heartbeat = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
                 heartbeat.Tick += (_, _) => Tick();
                 heartbeat.Start();
@@ -93,7 +92,8 @@ public sealed partial class StudioWindow
                 Buffer.BlockCopy(pixels, 0, source, 0, length);
                 var scan = await Task.Run(() =>
                 {
-                    var bytes = StrategySnapshot.Normalize(source, frame.Width, frame.Height, normalized);
+                    var bytes = frame.Width == 960 && frame.Height == 540 ? source :
+                        StrategySnapshot.Normalize(source, frame.Width, frame.Height, normalized ??= new byte[960 * 540 * 4]);
                     double ms = frame.AgeMilliseconds;
                     return ms > 500 ? null : reader.Read(bytes, wide, frame.Captured100ns, (int)(ms * 1000));
                 });
