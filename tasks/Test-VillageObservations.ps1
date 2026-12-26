@@ -164,7 +164,7 @@ $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
 $gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
 $cardScan = Section 'public static ushort CardScan(' '  // Select one unspent card.'
 $words = Section 'public static int[] Shape(' 'public static int[] Match('
-Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray $cardScan } public class CaptionCheck { $words }"
+Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $cardScan } public class RegionReader { $gray } public class CaptionCheck { $words }"
 & {
     # Full-frame geometry, native text and client mapping now run against the
     # shared Studio transform in Test-StrategyViewport.ps1.
@@ -461,8 +461,10 @@ $px = New-Object byte[] (960*540*4)
             if ($y -eq 428) { Word attack 824 457 }
             return
         }
-        if ($gw -ne 640 -or $gh -ne 360 -or $scale -ne 4) { throw 'Wrong caption grid' }
+        if ($gw -ne 640 -or $gh -ne 360 -or $scale -notin 3,4) { throw 'Wrong caption grid' }
         if ($y -eq 302) {
+            if ($brightOnly -and $cut -lt 200) { return }
+            if ($conflict) { Word ranked 90 332 }
             Word battle 122 332
             if (!$missing) { Word find 86 366 }
             if ($w -eq 430) { Word ranked 307 332; Word battle 392 332 }
@@ -471,15 +473,18 @@ $px = New-Object byte[] (960*540*4)
         if ($y -eq 48 -and $cut -eq $tabCut) { Word saved 452 78; Word recipes 502 78 }
         if ($y -eq 428 -and !$missing) { Word attack 824 457 }
     }
-    $missing=$false; $conflict=$false; $muted=6000; $tabCut=0
+    $missing=$false; $conflict=$false; $muted=6000; $tabCut=0; $brightOnly=$false
     if (!(Read-OrdinaryBattle) -or !(Read-ArmyPanel $px -AnyArmy)) { throw 'Compact panel missed' }
+    $brightOnly=$true
+    if ((Read-OrdinaryBattle) -or !(Read-OrdinaryBattle $true)) { throw 'Pale panel retry' }
+    $brightOnly=$false
     if (Read-ArmyPanel $px) { throw 'Missing adjacent tab accepted' }
     $tabCut=135
     if (!(Read-ArmyPanel $px)) { throw 'Faint adjacent tab missed' }
     $missing=$true
     if ((Read-OrdinaryBattle) -or (Read-ArmyPanel $px -AnyArmy)) { throw 'Mixed passes' }
     $missing=$false; $conflict=$true
-    if (Read-OrdinaryBattle) { throw 'Ranked label ignored on retry' }
+    if ((Read-OrdinaryBattle) -or (Read-OrdinaryBattle $true)) { throw 'Ranked label ignored on retry' }
     $conflict=$false; $muted=0
     if (Read-OrdinaryBattle) { throw 'Unconfirmed tournament state' }
 }
@@ -606,9 +611,16 @@ $px = New-Object byte[] (960*540*4)
             [Array]::Copy($original,[int](4*$i),$px,(960*$y+$x)*4,4)
         }
     }
-    $expected=[ReadOnlyCapture]::Gray($original,377,396,32,16,4,198,960,540)
-    $actual=[ReadOnlyCapture]::Gray($px,377,396,32,16,4,198,882,496)
+    $expected=[RegionReader]::Gray($original,377,396,32,16,4,198,960,540)
+    $actual=[RegionReader]::Gray($px,377,396,32,16,4,198,882,496)
     if (![Linq.Enumerable]::SequenceEqual($expected,$actual)) { throw 'Repeated rows in original grid' }
+    foreach ($width in 480,481) {
+        $corner=[RegionReader]::Gray($px,($width-8),261,8,8,4,198,$width,269)
+        if ($corner.Length -ne 1024) { throw 'Truncated native text grid' }
+    }
+    foreach ($size in @(@(479,269),@(480,268),@(482,269),@(640,269))) {
+        if ([RegionReader]::ValidTextGrid($size[0],$size[1])) { throw 'Invalid native text grid' }
+    }
     [Array]::Clear($px,0,$px.Length)
 }
 function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
@@ -772,7 +784,8 @@ if ([PracticeHud]::BarDivider($px) -ne 456) { throw 'Double-height divider' }
 [Array]::Copy($px,452*3840,$px,453*3840,3840)
 [Array]::Copy($px,455*3840,$px,454*3840,3840)
 foreach ($heroes in $false,$true) {
-    if ([PracticeHud]::BarDivider($px,$heroes,270) -ne 456 -or
+    if ([PracticeHud]::BarDivider($px,$heroes,269) -ne 456 -or
+        [PracticeHud]::BarDivider($px,$heroes,270) -ne 456 -or
         [PracticeHud]::BarDivider($px,$heroes,540) -ne -1) { throw 'Projected bar ambiguity' }
 }
 $px[454*3840+9]=1

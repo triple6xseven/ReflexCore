@@ -320,7 +320,7 @@ public sealed class PracticeHud {
           if(y>first+1){
              // Centre sampling can repeat a source row between the two
              // steps of one gradient. Never merge separate native edges.
-             if(y!=first+2 || sourceHeight<270 || sourceHeight>=540 ||
+             if(y!=first+2 || sourceHeight<269 || sourceHeight>=540 ||
                 SourceRow(first,sourceHeight)!=SourceRow(y-1,sourceHeight) ||
                 SourceRow(y,sourceHeight)!=SourceRow(first,sourceHeight)+1)return -1;
              for(int p=3840*first;p<3840*(first+1);p++)if(px[p]!=px[p+3840])return -1;
@@ -1541,7 +1541,7 @@ public static class RegionReader {
     }
  }
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
-   if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||gridW<480||gridW>960||gridH<270||gridH>540||
+   if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||!ValidTextGrid(gridW,gridH)||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
    int w=width*scale;
    byte[] o=new byte[w*height*scale];
@@ -1565,6 +1565,10 @@ public static class RegionReader {
         left=o[k];prev[i]=o[k];o[k]=(byte)((m+left)/2);}
    }
    return o;
+ }
+ public static bool ValidTextGrid(int w,int h) {
+    // Match StrategyViewport's one-row rounding allowance only at native aspect.
+    return w>=480 && w<=960 && h>=269 && h<=540 && (h!=269 || Math.Abs(9*w-16*h)<=32);
  }
  public static int[] Shape(byte[] px,int left,int top,int width,int height) {
     if(px==null||px.Length!=4*960*540||left<0||top<0||width<8||height<6||left+width>960||top+height>540)throw new ArgumentException();
@@ -1810,7 +1814,7 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  }elseif($cta[4] -lt 2300){return $false}
  if(Test-ArmyText $px $Editor $AnyArmy 3 960 540){return $true}
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
- if($w -lt 480 -or $w -gt 960 -or $h -lt 270 -or $h -gt 540){return $false}
+ if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
  return Test-ArmyText $px $Editor $AnyArmy 4 $w $h
 }
 function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h){
@@ -1845,7 +1849,7 @@ function Resolve-HomeBar([byte[]]$px){
     return [pscustomobject]@{label='battle';x=20;y=508;width=66;height=21}
  }
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
- $native=$w -ge 480 -and $w -lt 960 -and $h -ge 270 -and $h -le 540
+ $native=$w -lt 960 -and [RegionReader]::ValidTextGrid($w,$h)
  $a=$null;$b=$null
  # Keep a good reading of either button across thresholds on this
  # same frame only. Neither label grants an action by itself.
@@ -3004,18 +3008,28 @@ function Confirm-VillageInput([string]$status) {
  $out.input=$true
  Check-Stop
 }
-function Read-OrdinaryBattle {
+function Read-OrdinaryBattle([bool]$bright=$false) {
  $px=$report.snapshot
  $button=[RegionReader]::Colors($px,35,351,170,54)
  if($button[0] -lt 4200 -or $button[2] -lt 300){return $false}
- $result=Test-OrdinaryText $px 3 960 540 202 215
- if($null -ne $result){return $result}
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
- if($w -lt 480 -or $w -gt 960 -or $h -lt 270 -or $h -gt 540){return $false}
+ # On alternate fresh frames, separate bright text from pale backgrounds.
+ # Keep the same four-pass limit and never carry a word into another frame.
+ if(!$bright){
+   $result=Test-OrdinaryText $px 3 960 540 202 215
+   if($null -ne $result){return $result}
+ }
+ if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
+ if($bright){
+   $result=Test-OrdinaryText $px 3 $w $h 215 215
+   if($null -ne $result){return $result}
+ }
  # A downsampled white caption can lose its thinnest strokes. Keep
  # the left crop independent and finish before the frame expires.
- foreach($cut in 182,170,140){
-   $result=Test-OrdinaryText $px 4 $w $h $cut 0
+ $cuts=if($bright){200,210,220}else{182,170,140}
+ foreach($cut in $cuts){
+   $leftCut=if($bright -and $cut -eq 210){220}else{0}
+   $result=Test-OrdinaryText $px 4 $w $h $cut $leftCut
    if($null -ne $result){return $result}
  }
  return $false
@@ -3193,11 +3207,12 @@ function Enter-PrivateArmy {
      if($cancel.WaitOne(480)){Check-Stop}
      continue
     }
-    if(Read-OrdinaryBattle){
+    $bright=($misses % 2) -eq 1
+    if(Read-OrdinaryBattle $bright){
      Check-Peer
      Confirm-Private
      New-Observation
-     if(!(Read-OrdinaryBattle)){throw 'Menu changed'}
+     if(!(Read-OrdinaryBattle $bright)){throw 'Menu changed'}
      Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$false))
      $matchSent=$true;$misses=0
      Emit 'navigation 2'

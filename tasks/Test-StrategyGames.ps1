@@ -856,6 +856,7 @@ try{
             catch {
                 $diagnosis=$_.Exception.GetBaseException()
                 if(!$Title -or $diagnosis.GetType() -ne $problem){throw}
+                if($diagnosis.Message.Contains($root)){throw 'Runtime diagnosis disclosed a local path.'}
                 if($problem.GetField('Title',$instance).GetValue($diagnosis) -cne $Title -or
                    $diagnosis.Message -cnotlike $Message){
                     throw "Unexpected runtime diagnosis: $($diagnosis.Message)"
@@ -879,6 +880,10 @@ try{
             Assert-RuntimeCheck $one 'Controller update needed' '*does not match reflexcore.exe.*'
             Assert-RuntimeCheck $both 'Studio repair needed' '*missing reflex-vision-capture.exe.*does not match reflexcore.exe.*'
             [IO.File]::WriteAllText($capture,'x')
+            $locked=[IO.File]::Open($capture,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+            try {
+                Assert-RuntimeCheck $both 'Controller update needed' '*does not match reflexcore.exe.*Could not read reflex-vision-capture.exe.*file lock*recheck.*'
+            } finally { $locked.Dispose() }
             Assert-RuntimeCheck $both 'Controller update needed' '*does not match reflexcore.exe and reflex-vision-capture.exe.*'
             [IO.File]::Delete($core)
             Assert-RuntimeCheck $both 'Studio repair needed' '*missing reflexcore.exe.*does not match reflex-vision-capture.exe.*'

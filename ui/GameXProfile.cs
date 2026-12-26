@@ -98,22 +98,25 @@ internal static class GameXProfile
     internal sealed class RuntimeMismatch : IOException
     {
         internal readonly string Title;
-        internal RuntimeMismatch(Stream file, string missing, string mismatched)
-            : base(Describe(file, missing, mismatched))
+        internal RuntimeMismatch(Stream file, string missing, string mismatched, string unreadable)
+            : base(Describe(file, missing, mismatched, unreadable))
         {
-            Title = missing.Length > 0 ? "Studio repair needed" : "Controller update needed";
+            Title = missing.Length > 0 ? "Studio repair needed" :
+                mismatched.Length > 0 ? "Controller update needed" : "Runtime check incomplete";
         }
 
-        static string Describe(Stream file, string missing, string mismatched)
+        static string Describe(Stream file, string missing, string mismatched, string unreadable)
         {
             string repair = missing.Length > 0 ? $"Studio is missing {missing}. " : "";
-            if (mismatched.Length == 0) return repair + "Repair Studio, then recheck.";
+            string access = unreadable.Length > 0 ? $"Could not read {unreadable}. Check for a file lock or denied access. " : "";
+            if (mismatched.Length == 0)
+                return repair + access + (missing.Length > 0 ? "Repair Studio, then recheck." : "Recheck when access is restored.");
             string version = file is FileStream signed
                 ? Regex.Match(Path.GetFileName(signed.Name), @"^Control-03-([0-9]{4})\.ps1$").Groups[1].Value
                 : "";
             string label = version.Length == 4 ? $"Controller {version}" : "The controller";
             string fix = missing.Length > 0 ? "Repair Studio and install" : "Install";
-            return $"{repair}{label} does not match {mismatched}. {fix} the signed controller update for this build, then recheck.";
+            return $"{repair}{label} does not match {mismatched}. {access}{fix} the signed controller update for this build, then recheck.";
         }
     }
 
@@ -126,6 +129,7 @@ internal static class GameXProfile
         string script = reader.ReadToEnd();
         var missing = new List<string>();
         var mismatched = new List<string>();
+        var unreadable = new List<string>();
         foreach (var name in new[] { "reflexcore.exe", "reflex-vision-capture.exe" })
         {
             string marker = "Pin \"$Studio\\target\\release\\" + name + "\" '";
@@ -136,12 +140,20 @@ internal static class GameXProfile
             string expected = script.Substring(index, 64);
             if (!Regex.IsMatch(expected, @"\A[A-F0-9]{64}\z")) continue;
             string path = Path.Combine(root, "target", "release", name);
-            if (!File.Exists(path)) { missing.Add(name); continue; }
-            using var binary = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (binary.Length > 256L * 1024 * 1024 || Hash(binary) != expected) mismatched.Add(name);
+            try
+            {
+                using var binary = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (binary.Length > 256L * 1024 * 1024 || Hash(binary) != expected) mismatched.Add(name);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { missing.Add(name); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                unreadable.Add(name);
+            }
         }
-        if (missing.Count + mismatched.Count > 0)
-            throw new RuntimeMismatch(file, string.Join(" and ", missing), string.Join(" and ", mismatched));
+        if (missing.Count + mismatched.Count + unreadable.Count > 0)
+            throw new RuntimeMismatch(file, string.Join(" and ", missing), string.Join(" and ", mismatched),
+                string.Join(" and ", unreadable));
     }
 
     static bool Matches(VisionWindowSource source, string name, string digest)
