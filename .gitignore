@@ -145,6 +145,10 @@
 !/tasks/Test-TextComposition.ps1
 !/tasks/QueueProjectionFixture.cs
 !/tasks/QueueDecisionFixture.cs
+!/tasks/OwnedRequestPipe/
+/tasks/OwnedRequestPipe/*
+!/tasks/OwnedRequestPipe/OwnedRequestPipe.csproj
+!/tasks/OwnedRequestPipe/Program.cs
 !/tasks/Test-Queue.ps1
 !/tasks/Test-SupervisorIdentity.ps1
 !/tasks/verify-handoff.ps1
