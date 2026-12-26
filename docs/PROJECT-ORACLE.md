@@ -74,6 +74,19 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ## Strategy Games
 
+### Try the field reader
+
+1. Open **Strategy Games**. If the private controls are present, expand **Field lab**. Choose **Try sample** for a generated field or **Open screenshot** for a local 16:9 image.
+2. To inspect your own private simulation, keep the full field and card bar visible. Choose **Wide line** or **Focused push**, select **Watch window…**, pick the intended 16:9 window and select **Watch window…** again. The window list shows process, size and PID. No installation of a game or remote connection is part of this step.
+3. Use **Pop out** to pin the numeric map. Toggle the boundary, targets and entries independently. The ring marks the proposed start, squares trace the shortlist and the strip shows detected card positions. A projected edge is a hypothesis. A diamond marks a possible target cell. It does not identify a building type.
+4. Choose **Stop** in the floating view or **Stop watching** in Studio. Esc in either view, changing pages, minimizing Studio and global stop also end capture. Closing only the floating map returns to the main view.
+
+The [reader](../ui/FieldWatch.cs) requests up to three frames per second, keeps one read in flight and shares the numeric reply with both views. The count resets with each frame. The viewer drops an expired result, stores no screenshots, issues no commands and writes no score history. [Measurements and limitations](BENCHMARKS.md#field-lab-on-windows).
+
+### Run a private attempt
+
+**Watch window** works independently of the signed control profile. The following actions require a separately enrolled private lab with the matching controller, capture binary and runtime. A missing or mismatched profile leaves the read-only lab available. Installing Studio alone does not enroll a game.
+
 **Random village** requests one ordinary match in the private simulator. Studio times the search separately. With the updated private profile it can keep waiting while the loading screen remains visible. If the search times out and an untouched field opens later, use **Fight here** to check that field without starting another search. Move the pointer or press Esc to take over.
 
 Before sending troops, **Random village** compares up to six recent scans. **Live view** shows how many agree on the approach. For the matched 17-unit air line, agreement includes both ends of the line. The review takes at least 6.4 seconds from the first usable plan and allows up to 9.6 seconds for a narrow edge or uncertain lineup. Other groups get 2.4 to 4.6 seconds. All extra waiting ends at 19 seconds on the field. A new scan must confirm the approach. On a timed field **Fight here** skips the extra wait. On an untimed field it can widen the view and compare fresh approaches for at least 2.7 seconds when the scan budget permits.

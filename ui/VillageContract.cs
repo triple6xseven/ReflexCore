@@ -252,11 +252,12 @@ internal sealed class VillageContract
             case "scanInfo" when searching && !ready && Args(90, 440, 260, 255, 100, 1000000):
                 scannedRoutes = v[5];
                 return Event($"Field  ·  {v[1]} boundary rows  ·  {v[0]} px card spacing  ·  {v[5]:N0} candidates");
-            case "assault" when Assault is 1 or 2 && searching && !ready && Args(2, 64, 60, 500000, 2) &&
+            case "assault" when Assault is 1 or 2 && searching && !ready &&
+                (Args(2, 64, 60, 500000, 2) || Args(2, 7, 60, 500000, 1, 64 * 63) && v[5] > 0) &&
                 v[0] == Assault && v[1] > 0 && v[2] > 0 && v[3] > 0:
                 groups = 1;
                 edgeSource = v[4];
-                header = new[] { groups, v[1], 0, v[3], 0, v[2] };
+                header = new[] { groups, v[1], v.Length == 6 ? v[5] : 0, v[3], 0, v[2] };
                 diagram = new int[16][];
                 return null;
             case "approach" when searching && !ready && Args(3, 64, 1000000, 500000, 59, 60) &&
@@ -296,7 +297,9 @@ internal sealed class VillageContract
             case "recovery" when Assault != 0 && ready && issued > 0 && !switched && !targeting && Args(16, 1):
                 switched = true;
                 return Event($"Alternate probes {v[0]} · " + (v[1] == 1 ? "Stack drop observed" : "Trying alternate sides"));
-            case "pocket" when Assault != 0 && ready && !watching && !targeting && !inventoried && Args(60, 60, 9):
+            case "pocket" when Assault != 0 && ready && !watching && !targeting && !inventoried &&
+                (visibleCount == 0 ? Args(60, 60, 9) :
+                    issued > 0 && Args(visibleCount * 60, visibleCount * 60, visibleCount)):
                 inventoried = true;
                 return Event($"Army check · {v[0]} before retry · {v[1]} left" +
                     (v[2] > 0 ? $" · {v[2]} unreadable" : ""));
@@ -318,13 +321,14 @@ internal sealed class VillageContract
                 checkedHand = true;
                 return Event(Hand(v[0], v[1], v[2], v[3]) + $"\n{issued} commands sent · {confirmed} immediate changes");
             case "order" when Assault != 0 && ready && !watching && !checkedHand && Args(Orders.Length + visibleCount - 1, 60, 60) &&
-                (visibleCount == 0 || v[0] >= Orders.Length) &&
+                (visibleCount == 0 || !inventoried && (slots & (1L << 17)) == 0 &&
+                    (v[0] >= Orders.Length || v[0] == 17 && issued > 0)) &&
                 v[0] > 0 && (slots & (1L << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1] &&
                 (v[0] != 17 || !inventoried && !targeting) && (v[0] != 18 || targeting && v[1] == 1):
                 slots |= 1L << v[0];
                 issued += v[1];
                 confirmed += v[2];
-                string order = visibleCount == 0 ? Orders[v[0]] : $"Card {v[0] - Orders.Length + 1}/{visibleCount}";
+                string order = v[0] < Orders.Length ? Orders[v[0]] : $"Card {v[0] - Orders.Length + 1}/{visibleCount}";
                 return Event($"{order} · {v[1]} sent · {v[2]} observed  |  Total {issued} sent · {confirmed} observed");
             case "siege" when request != null && ready && !watching && airLine && spent == stock && !siege && Args(2):
                 siege = true;

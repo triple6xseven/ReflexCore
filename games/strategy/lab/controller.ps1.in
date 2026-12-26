@@ -4995,6 +4995,8 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
  $unit=$role -eq 1 -or $role -in 7,8,9 -or $role -ge 19
  $spell=$role -ge 10 -and $role -le 15
  if($role -ge 19){
+    if($retry -and ($signal -ne 1 -or $before -lt 1 -or $before -gt $count)){return}
+    if(!$retry){$battle.visibleLimit=if($before -in 1..60){$before}else{0}}
     if(($signal -eq 2 -and $battle.start[$slot] -eq 2) -or
        ($signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1)){return}
     # Reserve one choice and one landing per later slot. An uncertain
@@ -5330,12 +5332,21 @@ function Get-VisibleHand($view) {
 }
 function Send-VisibleHand {
  $cards=$battle.opening.cards
+ $queue=@()
  for($i=0;$i -lt $cards.Count -and !$battle.ended;$i++){
     $left=[ReflexCore.SharedControl.OraclePointer]::TapsLeft()
     if($left -lt 2){break}
     $later=$cards.Count-$i-1
     $cap=[math]::Min(60,[math]::Max(1,[int]($left-1-2*$later)))
+    $prior=$battle.sent
     Send-AssaultGroup (19+$i) $i $cap
+    if($battle.sent -gt $prior){$queue+=,@((19+$i),$i,$battle.visibleLimit)}
+ }
+ # Only a twice-observed positive counter may enter the second pass.
+ # Unlabelled heroes with an active bar and unreadable cards never do.
+ if($queue.Count -and $env:REFLEX_GAME_X_OPENINGS -ceq '1'){
+    $battle.spellBudget=0
+    Send-AssaultPocket $queue
  }
 }
 function Send-Assault {
@@ -5391,10 +5402,16 @@ function Send-Assault {
  $battle.wing=!$flex -and $wide -and !$compact -and $view.known -and $view.cards[14][0] -in 898..922 -and [PracticeHud]::RightSpell($report.snapshot) -gt 0
  $battle.spellBudget=if($compact){17}else{21+2*[int]$battle.wing}
  if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
- $battle.probe=if($known -or $view.measured){0}else{Get-Random -Maximum $view.row.Count}
+ # A measured or projected line already has a ranked origin. A retry
+ # rotates to another entry only after a missed landing.
+ $battle.probe=0
  $firstProbe=$battle.probe
  if($flex){$count=$hand.Count}
- Emit ('assault '+$route+' '+$view.row.Count+' '+$count+' '+$view.us+' '+$view.edge)
+ $plan='assault '+$route+' '+$view.row.Count+' '+$count+' '+$view.us+' '+$view.edge
+ if($env:REFLEX_GAME_X_OPENINGS -ceq '1' -and $view.routes -ge 1 -and $view.routes -le 4032){
+    $plan+=' '+[int]$view.routes
+ }
+ Emit $plan
  foreach($line in $view.map){Emit ('line '+($line -join ' '))}
  $phase.state=32
  if($flex){

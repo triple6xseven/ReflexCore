@@ -188,6 +188,7 @@ internal static class GameXProfile
         // Older profiles retain the original one-way GX1 contract.
         start.EnvironmentVariables["REFLEX_GAME_X_RESULTS"] = "2";
         start.EnvironmentVariables["REFLEX_GAME_X_FIELD"] = "1";
+        start.EnvironmentVariables["REFLEX_GAME_X_OPENINGS"] = "1";
         // A Studio launched from pwsh can otherwise pass PowerShell Core
         // module paths to Windows PowerShell, breaking its built-in cmdlets.
         // Let this child rebuild its defaults. Leave the host untouched.

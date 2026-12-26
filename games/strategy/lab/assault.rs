@@ -358,7 +358,7 @@ fn entry_points(px: &[u8], sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> 
     (if points.is_empty() { 2 } else { 1 }, points)
 }
 
-fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Point>) {
+fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Point>, usize) {
     let mut unique = Vec::with_capacity(points.len());
     for &p in points {
         if !unique.contains(&p) {
@@ -367,7 +367,7 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
     }
     let points = unique.as_slice();
     if points.is_empty() {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), 0);
     }
     // Match Get-AssaultEntry's fixed-origin ellipse. A texture hint cannot
     // displace a usable line with one isolated point. Rank by realizable
@@ -385,11 +385,34 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
         let travel = nearby.iter().take(4).map(|d| d.min(&60000)).sum::<i32>();
         coverage * if wide { 4200 } else { 1200 } - travel
     };
-    let center = *points
-        .iter()
-        .max_by_key(|&&p| (coverage(p), quality(p)))
-        .unwrap();
+    // Compare ordered openings, not whole simulated battles. Every origin
+    // can lead to each distinct reachable second landing. A lone origin
+    // has just one option. Cache the expensive texture score per position.
+    let scores: Vec<_> = points.iter().copied().map(quality).collect();
+    let mut best = None;
+    let mut compared = 0;
+    for (i, &origin) in points.iter().enumerate() {
+        let width = coverage(origin);
+        for (j, &next) in points.iter().enumerate() {
+            if (i == j) != (width == 1) || !eligible(origin, next) {
+                continue;
+            }
+            // Width always wins over a nearby texture peak. Fan out on a
+            // wide line, keep a focused pair close to the same front.
+            let gap = distance(origin, next);
+            let spacing = if wide { gap } else { -gap };
+            let score = (width, 3 * scores[i] + scores[j] + spacing);
+            compared += 1;
+            if best.is_none_or(|(previous, _, _)| score >= previous) {
+                best = Some((score, origin, next));
+            }
+        }
+    }
+    let (_, center, second) = best.unwrap();
     let mut row = vec![center];
+    if center != second {
+        row.push(second);
+    }
     while row.len() < cap {
         let next = points
             .iter()
@@ -428,7 +451,7 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
             i32::from(p[1]) + (240 - i32::from(p[1])) * depth / 100,
         ));
     }
-    (row, aims)
+    (row, aims, compared)
 }
 
 // A fixed-size set of color samples, retained only for this field. Do not
@@ -498,11 +521,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     let (mut kind, points) = entry_points(px, &sites, &perimeter);
     let measured = kind == 0;
     let peaks = targets(px, &perimeter);
-    let (mut row, aim) = if points.is_empty() {
-        (Vec::new(), Vec::new())
-    } else {
-        route(&points, &peaks, variant == 1)
-    };
+    let (mut row, aim, routes) = route(&points, &peaks, variant == 1);
     // A single measured point can sit on an unplayable strip of scenery.
     // Keep it first. Offer a few alternatives only along supported sides.
     if measured && row.len() < 3 {
@@ -545,7 +564,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     let us = start.elapsed().as_micros().max(1);
     let seq = source.seq;
     let result = format!(
-        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"visible":{visible:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"us":{us},"map":{map:?}}}"#
+        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"visible":{visible:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"routes":{routes},"us":{us},"map":{map:?}}}"#
     );
     (
         result,
@@ -595,7 +614,7 @@ fn retry_points_stay_beyond_a_supported_rim_and_avoid_textured_buildings() {
     assert_eq!(kind, 1);
     assert!(all.len() >= 4);
     for wide in [true, false] {
-        let (row, _) = route(&all, &[], wide);
+        let (row, _, _) = route(&all, &[], wide);
         assert!(row.iter().all(|p| all.contains(p)));
         for [x, y] in row {
             let q = rim.iter().find(|r| r[0] == y).unwrap();
@@ -668,7 +687,7 @@ fn a_centered_five_spell_strip_moves_every_role_together() {
 fn a_new_dense_target_group_changes_the_entry() {
     let points = [[200, 230], [760, 220], [265, 140], [700, 130]];
     for x in [210, 750] {
-        let (row, _) = route(&points, &[[x, 224], [x, 186]], true);
+        let (row, _, _) = route(&points, &[[x, 224], [x, 186]], true);
         assert_eq!(row[0][0] < 480, x < 480);
     }
 }
@@ -676,6 +695,20 @@ fn a_new_dense_target_group_changes_the_entry() {
 #[cfg(test)]
 mod opening_geometry {
     use super::*;
+
+    #[test]
+    fn counts_only_distinct_reachable_openings_and_changes_the_first_pair() {
+        let points = [[210, 230], [250, 230], [300, 230], [250, 230], [680, 180]];
+        let (fan, _, n) = route(&points, &[], true);
+        let (push, _, m) = route(&points, &[], false);
+        // Three connected origins with two choices each, one isolated point.
+        assert_eq!((n, m), (7, 7));
+        assert_eq!(distance(fan[0], fan[1]), 90 * 90);
+        assert_eq!(distance(push[0], push[1]), 40 * 40);
+        let sites = [[220, 100], [385, 100], [550, 100]];
+        assert_eq!(route(&sites, &[], true).2, 4);
+        assert_eq!(route(&sites, &[], false).2, 3);
+    }
 
     fn reachable(row: &[Point], origin: Point, limit: i32) -> usize {
         row.iter()
@@ -693,7 +726,7 @@ mod opening_geometry {
             let points = [[240, 230], [545, 230], [590, 230], [635, 230]].map(transform);
             let peaks = [[245, 230]].map(transform);
             for (wide, limit) in [(true, 175), (false, 94)] {
-                let (row, _) = route(&points, &peaks, wide);
+                let (row, _, _) = route(&points, &peaks, wide);
                 assert!(row.iter().all(|p| points.contains(p)));
                 assert_eq!(
                     reachable(&row, row[0], limit),
@@ -728,7 +761,7 @@ mod opening_geometry {
                     .max()
                     .unwrap()
                     .min(cap);
-                let (row, _) = route(sites, &[], wide);
+                let (row, _, _) = route(sites, &[], wide);
                 assert!(row.len() <= 7 && row.iter().all(|p| sites.contains(p)));
                 assert!(row.iter().enumerate().all(|(i, p)| !row[..i].contains(p)));
                 assert_eq!(
@@ -738,12 +771,13 @@ mod opening_geometry {
                 );
             }
         }
-        assert_eq!(route(&[], &[], true), (vec![], vec![]));
-        let (dedup, _) = route(&[[300, 80], [300, 80], [340, 80]], &[], true);
+        assert_eq!(route(&[], &[], true), (vec![], vec![], 0));
+        let (dedup, _, n) = route(&[[300, 80], [300, 80], [340, 80]], &[], true);
+        assert_eq!(n, 2);
         assert_eq!(dedup.len(), 2);
         let isolated = [[200, 80], [480, 80], [760, 80]];
         for wide in [false, true] {
-            let (row, _) = route(&isolated, &[], wide);
+            let (row, _, _) = route(&isolated, &[], wide);
             assert_eq!(reachable(&row, row[0], if wide { 175 } else { 94 }), 1);
             assert!(row.len() >= 2); // a separate observed retry is still useful
         }

@@ -1,5 +1,24 @@
 # Windows acceptance measurements
 
+## Field lab on Windows
+
+On 26 December 2026, a Ryzen 5 4600H laptop with 7.4 GiB usable RAM ran the [Rust field reader](../games/strategy/lab/assault.rs) on the generated 960 × 540 BGRA scene supplied by [Studio](../ui/StrategySnapshot.cs). It contains a textured outline and four generated card slots. Both modes saw all four slots on all 60 measured reads. A blank frame cleared the prior plan. No model or game service ran as part of this measurement.
+
+| Mode | Scored openings per read | Shortlisted points | Native p50 / p95 | Local round trip p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Wide line | 183 | 7 | 21.345 / 22.217 ms | 22.802 / 24.288 ms |
+| Focused push | 99 | 4 | 21.317 / 23.068 ms | 22.865 / 24.603 ms |
+
+One warm worker alternated the modes. Each row excludes five warmups and uses 30 reads with nearest-rank percentiles. Native time covers edge detection, potential targets, opening selection, card geometry and map construction. Local round trip includes the managed call, pipe transfer, native work and validated reply. Both exclude starting the worker, window capture, rendering, input and any battle. The two rows measure different search spaces on one scene. They do not establish a win rate or a general latency bound.
+
+An opening is an ordered pair of distinct points inside the controller's reach ellipse. A point with no eligible neighbor contributes one option. Duplicate coordinates are removed. A shortlisted recovery point may sit outside the primary line. The older practice study below counted groupings under a different planner. Adding those counts or summing successive frames would inflate the amount of distinct work.
+
+To reproduce, use a Windows installation containing the field lab and the [matching source check](../tasks/Test-StrategySnapshot.ps1). From the repository run `powershell.exe -STA -NoProfile -File tasks/Test-StrategySnapshot.ps1 -Root "<runtime folder>" -Measure`. The test uses the installed DLL, native reader and reference data. The [measured implementation](https://github.com/triple6xseven/ReflexCore/tree/b4fa425ba18888874e64351bde4f25c58c012522) includes the fixture and the test. The local reader SHA-256 was `DD3341D6E651C36156A90A6A6084EFE4659EA6C534796AE6847C82D726A7EC52`.
+
+**Windows display check.** A separate process rendered the generated scene. Windows Graphics Capture delivered it to Studio and a pinned map. Both views agreed on 183 openings, seven entries and 17 possible target cells. A blank frame cleared the readings. Restoring the scene restored the proposal. Stop and leaving the page ended the watcher. This check covered a generated window only.
+
+**Resize cost.** Thirty paired calls after five warmups alternated the old and new nearest-neighbor routines on identical seeded BGRA arrays. At 882 × 496, the median fell from 4.7005 to 1.7471 ms and p95 from 5.0093 to 1.9049 ms. Output SHA-256 matched at 480 × 270, 882 × 496, 960 × 540, 1280 × 720 and 4096 × 2304. At native size the copy path was essentially unchanged (p95 0.1135 to 0.1151 ms). Resize time is separate from the table. The test omits capture and GPU load.
+
 ## Can one request update two Codex countdowns?
 
 On Windows, the [isolated check](../tasks/Test-CodexLimitNote.ps1) passed a five-hour and a weekly window through the same parser and saved both in one temporary note. The reader also accepted a weekly-only reply. Mixed accounts, an account transition during reading, a repeated duration, a cancelled write and an expired reset left no partial new pair.

@@ -243,6 +243,7 @@ public sealed partial class StudioWindow : Window
         var head=new DockPanel{Margin=new Thickness(17,10,16,9)};
         var stopper = LivingButton("■  Stop task", () =>
         {
+            stopFieldWatch?.Invoke();
             gameX?.Stop();
             oracle?.Stop();
             limitRequest?.Cancel();
