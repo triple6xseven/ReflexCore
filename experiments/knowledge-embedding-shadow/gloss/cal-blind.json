@@ -1,0 +1,82 @@
+[
+  {
+    "id": "gloss-cal-positive-01",
+    "scope": "bridge",
+    "query": "Как перенести оверлей и сохранить единственный скрытый запуск трея"
+  },
+  {
+    "id": "gloss-cal-positive-02",
+    "scope": "universal",
+    "query": "Когда подтверждённый ответ модели освобождает бронь даже при отмене"
+  },
+  {
+    "id": "gloss-cal-positive-03",
+    "scope": "bridge",
+    "query": "Как не смешать страницы доказательств задачи с другим снимком checkout"
+  },
+  {
+    "id": "gloss-cal-positive-04",
+    "scope": "bridge",
+    "query": "Почему совпавший текст UIA не подтверждает свежую картинку окна"
+  },
+  {
+    "id": "gloss-cal-positive-05",
+    "scope": "bridge",
+    "query": "Как опубликовать отчёт не потеряв объект файла и не затерев чужой"
+  },
+  {
+    "id": "gloss-cal-positive-06",
+    "scope": "bridge",
+    "query": "Почему отпускание другой кнопки мыши не закрывает текущий drag"
+  },
+  {
+    "id": "gloss-cal-positive-07",
+    "scope": "bridge",
+    "query": "Нужен ли личный Steam аккаунт для проверки ботов на своём сервере"
+  },
+  {
+    "id": "gloss-cal-positive-08",
+    "scope": "universal",
+    "query": "Почему совпавшего окна мало для проверки владельца и свежести факта"
+  },
+  {
+    "id": "gloss-cal-positive-09",
+    "scope": "universal",
+    "query": "Чем проверенный loopback SmolLM2 отличается от допуска модели 4B"
+  },
+  {
+    "id": "gloss-cal-positive-10",
+    "scope": "universal",
+    "query": "Нужно ли отдельное согласие оператора для запуска готового пакета SDK"
+  },
+  {
+    "id": "gloss-cal-negative-01",
+    "scope": "bridge",
+    "query": "Почему после reconnect Redis меняется идентификатор лидера кластера"
+  },
+  {
+    "id": "gloss-cal-negative-02",
+    "scope": "universal",
+    "query": "Как остановить сборку Docker образа после разрыва VPN"
+  },
+  {
+    "id": "gloss-cal-negative-03",
+    "scope": "mcp",
+    "query": "Как вывести календарь отчётности в ICS без отправки приглашений"
+  },
+  {
+    "id": "gloss-cal-negative-04",
+    "scope": "universal",
+    "query": "Как убрать фон речи при записи через шумоподавление микрофона"
+  },
+  {
+    "id": "gloss-cal-negative-05",
+    "scope": "bridge",
+    "query": "Где проверяют потерю пакетов при передаче MIDI по Bluetooth"
+  },
+  {
+    "id": "gloss-cal-negative-06",
+    "scope": "universal",
+    "query": "Где хранится таблица курсов валют для импорта в бухгалтерию"
+  }
+]

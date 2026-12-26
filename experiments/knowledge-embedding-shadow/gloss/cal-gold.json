@@ -1,0 +1,173 @@
+[
+  {
+    "id": "gloss-cal-positive-01",
+    "scope": "bridge",
+    "query": "Как перенести оверлей и сохранить единственный скрытый запуск трея",
+    "expected_record_ids": [
+      "overlay-port-01",
+      "overlay-port-02"
+    ],
+    "expected_topic": "overlay-startup",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-02",
+    "scope": "universal",
+    "query": "Когда подтверждённый ответ модели освобождает бронь даже при отмене",
+    "expected_record_ids": [
+      "console-end-witness-01",
+      "focused-terminal-02"
+    ],
+    "expected_topic": "focused-terminal-and-usefulness-evidence",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-03",
+    "scope": "bridge",
+    "query": "Как не смешать страницы доказательств задачи с другим снимком checkout",
+    "expected_record_ids": [
+      "recovery-snapshot-pages-01",
+      "continuation-readiness-01"
+    ],
+    "expected_topic": "task-recovery",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-04",
+    "scope": "bridge",
+    "query": "Почему совпавший текст UIA не подтверждает свежую картинку окна",
+    "expected_record_ids": [
+      "reflexvision-rendered-discrepancy-01",
+      "reflexvision-frame-evidence-01",
+      "reflexvision-dev-preview-readback-01"
+    ],
+    "expected_topic": "reflexvision-window-capture",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-05",
+    "scope": "bridge",
+    "query": "Как опубликовать отчёт не потеряв объект файла и не затерев чужой",
+    "expected_record_ids": [
+      "handoff-long-report-01",
+      "handoff-publication-identity-01"
+    ],
+    "expected_topic": "handoff-publication",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-06",
+    "scope": "bridge",
+    "query": "Почему отпускание другой кнопки мыши не закрывает текущий drag",
+    "expected_record_ids": [
+      "companion-gesture-01",
+      "companion-gesture-02"
+    ],
+    "expected_topic": "companion-gesture",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-07",
+    "scope": "bridge",
+    "query": "Нужен ли личный Steam аккаунт для проверки ботов на своём сервере",
+    "expected_record_ids": [
+      "cs16-account-protection-01"
+    ],
+    "expected_topic": "cs16-account-protection",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-08",
+    "scope": "universal",
+    "query": "Почему совпавшего окна мало для проверки владельца и свежести факта",
+    "expected_record_ids": [
+      "world-observation-foundation-01"
+    ],
+    "expected_topic": "world-observation",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-09",
+    "scope": "universal",
+    "query": "Чем проверенный loopback SmolLM2 отличается от допуска модели 4B",
+    "expected_record_ids": [
+      "native-focused-transport-01"
+    ],
+    "expected_topic": "native-focused-transport",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-positive-10",
+    "scope": "universal",
+    "query": "Нужно ли отдельное согласие оператора для запуска готового пакета SDK",
+    "expected_record_ids": [
+      "phase-f-declarative-sdk-01"
+    ],
+    "expected_topic": "skill-sdk",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "gloss-cal-negative-01",
+    "scope": "bridge",
+    "query": "Почему после reconnect Redis меняется идентификатор лидера кластера",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "gloss-cal-negative-02",
+    "scope": "universal",
+    "query": "Как остановить сборку Docker образа после разрыва VPN",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "gloss-cal-negative-03",
+    "scope": "mcp",
+    "query": "Как вывести календарь отчётности в ICS без отправки приглашений",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "gloss-cal-negative-04",
+    "scope": "universal",
+    "query": "Как убрать фон речи при записи через шумоподавление микрофона",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "gloss-cal-negative-05",
+    "scope": "bridge",
+    "query": "Где проверяют потерю пакетов при передаче MIDI по Bluetooth",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "gloss-cal-negative-06",
+    "scope": "universal",
+    "query": "Где хранится таблица курсов валют для импорта в бухгалтерию",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  }
+]

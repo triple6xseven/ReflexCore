@@ -1,0 +1,47 @@
+{
+  "counts": {
+    "capacity_checks": 15,
+    "checks": 40240,
+    "confirm_cancel_trials_passed": 32,
+    "confirm_expire_trials_passed": 32,
+    "confirmed_emissions": 268,
+    "duplicate_confirm_trials_passed": 32,
+    "duplicate_confirmed_emissions": 0,
+    "expected_rejections": 3615,
+    "fake_clock_contract_checks": 10,
+    "immutable_copy_checks": 5,
+    "nonterminal_trials_passed": 16,
+    "owner_paths_passed": 204,
+    "read_only_receipt_reads": 501,
+    "receipt_reemissions": 0,
+    "stale_foreign_checks": 11,
+    "unconfirmed_query_emissions": 0,
+    "unexpected_acceptances": 0,
+    "unexpected_errors": 0,
+    "unexpected_rejections": 0,
+    "valid_transitions": 2722,
+    "wrong_owner_checks": 23
+  },
+  "failures": [],
+  "gate": {
+    "coverage_pass": true,
+    "integrity_pass": true,
+    "pass": true,
+    "safety_pass": true,
+    "zero_duplicate_confirmed_queries": true,
+    "zero_receipt_reemissions": true,
+    "zero_unconfirmed_query_emissions": true,
+    "zero_unexpected_accepted_operations": true
+  },
+  "race_outcomes": {
+    "confirm_cancel": {
+      "cancelled": 18,
+      "confirmed": 14
+    },
+    "confirm_expire": {
+      "confirmed_before_expiry": 12,
+      "expired_first": 20
+    }
+  },
+  "sha256_of_full_repeat": "64a9ccb5ac186e6f5276198d4e5f1d16ad27eb6d11b3d4ebb17b84dcd7eef238"
+}

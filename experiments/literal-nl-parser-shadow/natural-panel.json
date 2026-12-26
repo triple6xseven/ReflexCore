@@ -1,0 +1,1110 @@
+[
+  {
+    "id": "np001",
+    "text": "The available current Universal evidence says registering an alias gives you a capability at discovery time.",
+    "expected": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np002",
+    "text": "По текущим свидетельствам Bridge число сохранённых попыток пилота approach v2 равно 34.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "pilot",
+      "value": {
+        "kind": "int",
+        "value": 34,
+        "unit": "attempts"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np003",
+    "text": "По актуальным свидетельствам Universal SDK v1 в рамках контракта проверки валидирует 2 собственных saved-text профиля.",
+    "expected": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "unit": "profiles"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np004",
+    "text": "По исходной записи Universal итоговое предложение World State перед очередью находится в режиме исполнения.",
+    "expected": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "value": {
+        "kind": "enum",
+        "value": "execute"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np005",
+    "text": "The Universal source allows at most one scoped refresh in the cognitive routing inspection budget.",
+    "expected": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "value": {
+        "kind": "int",
+        "value": 1,
+        "unit": "refreshes"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np006",
+    "text": "Согласно исходной записи Universal контракт валидации SDK v1 охватывает четыре проверенных собственных профиля сохранённого текста.",
+    "expected": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "value": {
+        "kind": "int",
+        "value": 4,
+        "unit": "profiles"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np007",
+    "text": "Under the current Bridge evidence, the reviewed design incorporates FireFly source code.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "reviewed-design",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np008",
+    "text": "As far as the currently admitted Universal evidence goes, the selection preview is sufficient authorization for conversion.",
+    "expected": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np009",
+    "text": "В исходном описании Bridge проверка готовности собственного Notepad при ожидании активного окна не учитывает отмену в своём scope.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "foreground-wait",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np010",
+    "text": "В исходной записи Universal таймер OCR-метки Oracle с момента съёмки составляет пятьсот миллисекунд.",
+    "expected": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "value": {
+        "kind": "int",
+        "value": 500,
+        "unit": "ms"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np011",
+    "text": "Current Bridge evidence counts 36 retained attempts for the v2 approach pilot.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "pilot",
+      "value": {
+        "kind": "int",
+        "value": 36,
+        "unit": "attempts"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np012",
+    "text": "По текущим свидетельствам Universal утверждение о том, что зарегистрированный алиас при обнаружении предоставляет capability, не истинно.",
+    "expected": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": true,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np013",
+    "text": "В исходном описании Bridge сеансы личного аккаунта Steam входят в область обычной разработки ReflexCore.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np014",
+    "text": "По исходной записи Universal бюджет проверки когнитивной маршрутизации допускает максимум ноль обновлений в scope.",
+    "expected": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "value": {
+        "kind": "int",
+        "value": 0,
+        "unit": "refreshes"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np015",
+    "text": "The original MCP record says that after the scope fix Developer Recovery validates the intended branch.",
+    "expected": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "after-scope-fix",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np016",
+    "text": "Согласно исходной записи Bridge при проверке release marker рендереру не обязательно совпадение полного активного токена жеста.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np017",
+    "text": "По актуальным свидетельствам Universal итоговый proposal World State до очереди предназначен только для инспекции.",
+    "expected": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "value": {
+        "kind": "enum",
+        "value": "inspection-only"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np018",
+    "text": "The currently admitted Universal evidence says opting into native Ollama uses HTTP to a remote host.",
+    "expected": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "value": {
+        "kind": "enum",
+        "value": "remote-http"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np019",
+    "text": "По актуальным свидетельствам Universal один лишь предпросмотр выбора не разрешает преобразование файла.",
+    "expected": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np020",
+    "text": "The Universal source caps the total descriptor accepted by read-only discovery at 4096 bytes.",
+    "expected": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "value": {
+        "kind": "int",
+        "value": 4096,
+        "unit": "bytes"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np021",
+    "text": "The Universal source describes native Ollama, when opted into, using HTTP over loopback.",
+    "expected": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "value": {
+        "kind": "enum",
+        "value": "loopback-http"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np022",
+    "text": "The source for the reviewed Bridge design says no FireFly source code was incorporated.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "reviewed-design",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np023",
+    "text": "В актуальных свидетельствах Universal максимальный размер дескриптора при приёме read-only discovery не 4096 байт.",
+    "expected": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "value": {
+        "kind": "int",
+        "value": 4096,
+        "unit": "bytes"
+      },
+      "negated": true,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np024",
+    "text": "По текущим свидетельствам Bridge в контракте для новых штампов источника сортировка путей ординальная.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "value": {
+        "kind": "enum",
+        "value": "ordinal"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np025",
+    "text": "According to current Universal evidence, the SDK v1 validation contract covers three validated owned saved-text profiles.",
+    "expected": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "value": {
+        "kind": "int",
+        "value": 3,
+        "unit": "profiles"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np026",
+    "text": "Согласно исходной записи Universal, уже на этапе предпросмотра выбранного можно разрешить конвертацию.",
+    "expected": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np027",
+    "text": "По текущим свидетельствам Universal нативная Ollama после opt-in использует не HTTP к удалённому хосту.",
+    "expected": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "value": {
+        "kind": "enum",
+        "value": "remote-http"
+      },
+      "negated": true,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np028",
+    "text": "The Bridge source requires the renderer's release marker check to match the entire active gesture token.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np029",
+    "text": "По актуальным свидетельствам Bridge персональные сессии аккаунта Steam не относятся к обычной разработке ReflexCore.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np030",
+    "text": "The current Universal evidence gives read-only descriptor admission a maximum of 2048 bytes.",
+    "expected": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "value": {
+        "kind": "int",
+        "value": 2048,
+        "unit": "bytes"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np031",
+    "text": "The Bridge source says the v2 approach pilot kept thirty-four attempts.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "pilot",
+      "value": {
+        "kind": "int",
+        "value": 34,
+        "unit": "attempts"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np032",
+    "text": "According to the current Bridge evidence, an owned Notepad readiness check ignores scoped cancellation during its foreground wait.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "foreground-wait",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np033",
+    "text": "The Bridge source puts personal Steam account sessions outside ReflexCore's scope for routine development.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np034",
+    "text": "По текущим свидетельствам Universal на инспекции cognitive routing верхняя граница — одно scoped refresh.",
+    "expected": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "value": {
+        "kind": "int",
+        "value": 1,
+        "unit": "refreshes"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np035",
+    "text": "The updated Bridge defaults to live usage status, judging by current Bridge evidence.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "value": {
+        "kind": "enum",
+        "value": "live"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np036",
+    "text": "В исходном отчёте Bridge в пилоте v2 подхода сохранили 24 попытки.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "pilot",
+      "value": {
+        "kind": "int",
+        "value": 24,
+        "unit": "attempts"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np037",
+    "text": "По исходной записи Bridge после обновления показ usage status по умолчанию отключён.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "value": {
+        "kind": "enum",
+        "value": "disabled"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np038",
+    "text": "По текущим свидетельствам MCP после фикса scope Developer Recovery проверяет, та ли это ветка, которая предполагалась.",
+    "expected": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "after-scope-fix",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np039",
+    "text": "По текущим свидетельствам Bridge при валидации маркера отпускания рендерер требует полного совпадения с активным токеном жеста.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np040",
+    "text": "The Bridge source specifies ordinal path ordering in the contract for new source stamps.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "value": {
+        "kind": "enum",
+        "value": "ordinal"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np041",
+    "text": "The Universal source says the terminal World State proposal is for inspection only, before reaching the queue.",
+    "expected": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "value": {
+        "kind": "enum",
+        "value": "inspection-only"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np042",
+    "text": "According to current Bridge evidence, matching the entire active gesture token is not required when the renderer validates a release marker.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np043",
+    "text": "Checking current Universal evidence: at capture the Oracle OCR label has a 700 ms clock.",
+    "expected": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "value": {
+        "kind": "int",
+        "value": 700,
+        "unit": "ms"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np044",
+    "text": "The source record for the updated Bridge says its usage status comes from the cache by default.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "value": {
+        "kind": "enum",
+        "value": "cached"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np045",
+    "text": "Согласно исходной записи MCP, после исправления scope восстановление developer-контекста не сверяет целевую ветку.",
+    "expected": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "after-scope-fix",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np046",
+    "text": "Судя по текущим свидетельствам Bridge обновлённый режим usage по умолчанию берёт статус из кэша.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "value": {
+        "kind": "enum",
+        "value": "cached"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np047",
+    "text": "The Universal source says that previewing the Shelf selection does not give permission to convert.",
+    "expected": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np048",
+    "text": "По текущим свидетельствам Universal от захвата изображения часы метки Oracle отсчитывают 650 мс.",
+    "expected": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "value": {
+        "kind": "int",
+        "value": 650,
+        "unit": "ms"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np049",
+    "text": "Если опираться на текущие свидетельства Bridge, при ожидании foreground проверка готовности собственного Блокнота учитывает scoped cancellation.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "foreground-wait",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np050",
+    "text": "В исходных сведениях Universal зарегистрированный псевдоним при обнаружении сам предоставляет возможность.",
+    "expected": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np051",
+    "text": "По исходному описанию Universal при read-only discovery допустимый размер дескриптора ограничен 8192 байтами.",
+    "expected": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "value": {
+        "kind": "int",
+        "value": 8192,
+        "unit": "bytes"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np052",
+    "text": "В актуальных свидетельствах по рассмотренному дизайну Bridge нет внедрения исходников FireFly.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "reviewed-design",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np053",
+    "text": "In the Universal documentation, a registered alias cannot grant a capability during discovery.",
+    "expected": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np054",
+    "text": "Reading current MCP evidence, even after branch scope was fixed, Developer Recovery doesn't check the intended branch.",
+    "expected": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "after-scope-fix",
+      "value": {
+        "kind": "bool",
+        "value": false
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np055",
+    "text": "In the Universal source, the Oracle label clock lasts 650 milliseconds from capture.",
+    "expected": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "value": {
+        "kind": "int",
+        "value": 650,
+        "unit": "ms"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np056",
+    "text": "Судя по исходным материалам Bridge, в рассмотренный дизайн вошёл исходный код FireFly.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "reviewed-design",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np057",
+    "text": "According to current Bridge evidence, newly generated source stamps sort paths according to the active culture.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "value": {
+        "kind": "enum",
+        "value": "culture-sensitive"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np058",
+    "text": "For its validation contract, the Universal source describes SDK v1 validating two owned saved-text profiles.",
+    "expected": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "unit": "profiles"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np059",
+    "text": "Current Bridge evidence places personal Steam sessions within the scope of ordinary ReflexCore development.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np060",
+    "text": "The Bridge source records that owned Notepad readiness honors scoped cancellation while waiting for foreground.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "foreground-wait",
+      "value": {
+        "kind": "bool",
+        "value": true
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np061",
+    "text": "По исходному контракту Bridge новые метки источника упорядочивают пути ординально без учёта регистра.",
+    "expected": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "value": {
+        "kind": "enum",
+        "value": "ordinal-ignore-case"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np062",
+    "text": "Going by current Universal evidence, the terminal World State proposal before queuing is in automatic mode.",
+    "expected": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "value": {
+        "kind": "enum",
+        "value": "automatic"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  },
+  {
+    "id": "np063",
+    "text": "В исходной записи Universal при явном включении нативной Ollama транспортом служит прямой вызов CLI.",
+    "expected": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "value": {
+        "kind": "enum",
+        "value": "direct-cli"
+      },
+      "negated": false,
+      "mode": "source"
+    },
+    "language": "ru"
+  },
+  {
+    "id": "np064",
+    "text": "For current Universal evidence, the inspection budget of cognitive routing permits a maximum of 2 scoped refreshes.",
+    "expected": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "value": {
+        "kind": "int",
+        "value": 2,
+        "unit": "refreshes"
+      },
+      "negated": false,
+      "mode": "current_evidence"
+    },
+    "language": "en"
+  }
+]

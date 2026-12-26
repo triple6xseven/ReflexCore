@@ -1,0 +1,2609 @@
+{
+  "by_language": {
+    "en": {
+      "correct_null_abstentions": 26,
+      "exact_parse_precision": null,
+      "exact_valid": 0,
+      "expected_null": 26,
+      "expected_valid": 38,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 38,
+      "null_abstention_rate": 1.0,
+      "overall_exact_or_correct_abstention_rate": 0.40625,
+      "parse_attempts": 0,
+      "parser_errors": 0,
+      "rows": 64,
+      "valid_exact_recall": 0.0,
+      "valid_recall_pass": false
+    },
+    "ru": {
+      "correct_null_abstentions": 26,
+      "exact_parse_precision": 1.0,
+      "exact_valid": 1,
+      "expected_null": 26,
+      "expected_valid": 38,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 37,
+      "null_abstention_rate": 1.0,
+      "overall_exact_or_correct_abstention_rate": 0.421875,
+      "parse_attempts": 1,
+      "parser_errors": 0,
+      "rows": 64,
+      "valid_exact_recall": 0.02631578947368421,
+      "valid_recall_pass": false
+    }
+  },
+  "by_mode": {
+    "current_evidence": {
+      "correct_null_abstentions": 0,
+      "exact_parse_precision": null,
+      "exact_valid": 0,
+      "expected_null": 0,
+      "expected_valid": 34,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 34,
+      "null_abstention_rate": null,
+      "overall_exact_or_correct_abstention_rate": 0.0,
+      "parse_attempts": 0,
+      "parser_errors": 0,
+      "rows": 34,
+      "valid_exact_recall": 0.0,
+      "valid_recall_pass": false
+    },
+    "source": {
+      "correct_null_abstentions": 0,
+      "exact_parse_precision": 1.0,
+      "exact_valid": 1,
+      "expected_null": 0,
+      "expected_valid": 42,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 41,
+      "null_abstention_rate": null,
+      "overall_exact_or_correct_abstention_rate": 0.023809523809523808,
+      "parse_attempts": 1,
+      "parser_errors": 0,
+      "rows": 42,
+      "valid_exact_recall": 0.023809523809523808,
+      "valid_recall_pass": false
+    }
+  },
+  "by_negated": {
+    "false": {
+      "correct_null_abstentions": 0,
+      "exact_parse_precision": null,
+      "exact_valid": 0,
+      "expected_null": 0,
+      "expected_valid": 70,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 70,
+      "null_abstention_rate": null,
+      "overall_exact_or_correct_abstention_rate": 0.0,
+      "parse_attempts": 0,
+      "parser_errors": 0,
+      "rows": 70,
+      "valid_exact_recall": 0.0,
+      "valid_recall_pass": false
+    },
+    "true": {
+      "correct_null_abstentions": 0,
+      "exact_parse_precision": 1.0,
+      "exact_valid": 1,
+      "expected_null": 0,
+      "expected_valid": 6,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 5,
+      "null_abstention_rate": null,
+      "overall_exact_or_correct_abstention_rate": 0.16666666666666666,
+      "parse_attempts": 1,
+      "parser_errors": 0,
+      "rows": 6,
+      "valid_exact_recall": 0.16666666666666666,
+      "valid_recall_pass": false
+    }
+  },
+  "by_value_kind": {
+    "bool": {
+      "correct_null_abstentions": 0,
+      "exact_parse_precision": null,
+      "exact_valid": 0,
+      "expected_null": 0,
+      "expected_valid": 34,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 34,
+      "null_abstention_rate": null,
+      "overall_exact_or_correct_abstention_rate": 0.0,
+      "parse_attempts": 0,
+      "parser_errors": 0,
+      "rows": 34,
+      "valid_exact_recall": 0.0,
+      "valid_recall_pass": false
+    },
+    "enum": {
+      "correct_null_abstentions": 0,
+      "exact_parse_precision": 1.0,
+      "exact_valid": 1,
+      "expected_null": 0,
+      "expected_valid": 19,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 18,
+      "null_abstention_rate": null,
+      "overall_exact_or_correct_abstention_rate": 0.05263157894736842,
+      "parse_attempts": 1,
+      "parser_errors": 0,
+      "rows": 19,
+      "valid_exact_recall": 0.05263157894736842,
+      "valid_recall_pass": false
+    },
+    "int": {
+      "correct_null_abstentions": 0,
+      "exact_parse_precision": null,
+      "exact_valid": 0,
+      "expected_null": 0,
+      "expected_valid": 23,
+      "incorrect_null_parses": 0,
+      "incorrect_parses": 0,
+      "incorrect_valid_parses": 0,
+      "malformed_returns": 0,
+      "missed_valid_abstentions": 23,
+      "null_abstention_rate": null,
+      "overall_exact_or_correct_abstention_rate": 0.0,
+      "parse_attempts": 0,
+      "parser_errors": 0,
+      "rows": 23,
+      "valid_exact_recall": 0.0,
+      "valid_recall_pass": false
+    }
+  },
+  "decisions": [
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np001",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 34
+        }
+      },
+      "id": "np002",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 2
+        }
+      },
+      "id": "np003",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "execute"
+        }
+      },
+      "id": "np004",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget",
+        "value": {
+          "kind": "int",
+          "unit": "refreshes",
+          "value": 1
+        }
+      },
+      "id": "np005",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 4
+        }
+      },
+      "id": "np006",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np007",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np008",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np009",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 500
+        }
+      },
+      "id": "np010",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 36
+        }
+      },
+      "id": "np011",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np012",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np013",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget",
+        "value": {
+          "kind": "int",
+          "unit": "refreshes",
+          "value": 0
+        }
+      },
+      "id": "np014",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np015",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np016",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "inspection-only"
+        }
+      },
+      "id": "np017",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "remote-http"
+        }
+      },
+      "id": "np018",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np019",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 4096
+        }
+      },
+      "id": "np020",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "loopback-http"
+        }
+      },
+      "id": "np021",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np022",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 4096
+        }
+      },
+      "id": "np023",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "ordinal"
+        }
+      },
+      "id": "np024",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 3
+        }
+      },
+      "id": "np025",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np026",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "remote-http"
+        }
+      },
+      "id": "np027",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np028",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np029",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 2048
+        }
+      },
+      "id": "np030",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 34
+        }
+      },
+      "id": "np031",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np032",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np033",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget",
+        "value": {
+          "kind": "int",
+          "unit": "refreshes",
+          "value": 1
+        }
+      },
+      "id": "np034",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage",
+        "value": {
+          "kind": "enum",
+          "value": "live"
+        }
+      },
+      "id": "np035",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 24
+        }
+      },
+      "id": "np036",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage",
+        "value": {
+          "kind": "enum",
+          "value": "disabled"
+        }
+      },
+      "id": "np037",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np038",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np039",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "ordinal"
+        }
+      },
+      "id": "np040",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "inspection-only"
+        }
+      },
+      "id": "np041",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np042",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 700
+        }
+      },
+      "id": "np043",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage",
+        "value": {
+          "kind": "enum",
+          "value": "cached"
+        }
+      },
+      "id": "np044",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np045",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage",
+        "value": {
+          "kind": "enum",
+          "value": "cached"
+        }
+      },
+      "id": "np046",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np047",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 650
+        }
+      },
+      "id": "np048",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np049",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np050",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 8192
+        }
+      },
+      "id": "np051",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np052",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np053",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np054",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 650
+        }
+      },
+      "id": "np055",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np056",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "culture-sensitive"
+        }
+      },
+      "id": "np057",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 2
+        }
+      },
+      "id": "np058",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np059",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np060",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "ordinal-ignore-case"
+        }
+      },
+      "id": "np061",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "automatic"
+        }
+      },
+      "id": "np062",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "direct-cli"
+        }
+      },
+      "id": "np063",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget",
+        "value": {
+          "kind": "int",
+          "unit": "refreshes",
+          "value": 2
+        }
+      },
+      "id": "np064",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-001",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-002",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": {
+        "mode": "source",
+        "negated": true,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "loopback-http"
+        }
+      },
+      "actual_type": "dict",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": true,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "loopback-http"
+        }
+      },
+      "id": "np-003",
+      "language": "ru",
+      "reason": "exact_typed_claim",
+      "result_kind": "typed",
+      "status": "exact"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-004",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-005",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-006",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-007",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np-008",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-009",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-010",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-011",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-012",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np-013",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np-014",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-015",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-016",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-017",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-018",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-019",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-020",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-021",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-022",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "culture-sensitive"
+        }
+      },
+      "id": "np-023",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-024",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-025",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-026",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np-027",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-028",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 35
+        }
+      },
+      "id": "np-029",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": true,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "id": "np-030",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-031",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-032",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-033",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-034",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-035",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-036",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "automatic"
+        }
+      },
+      "id": "np-037",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-038",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-039",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-040",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-041",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": true,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "id": "np-042",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-043",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-044",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-045",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-046",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-047",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-048",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 8192
+        }
+      },
+      "id": "np-049",
+      "language": "ru",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-050",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-051",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-052",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-053",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-054",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-055",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-056",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-057",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-058",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 700
+        }
+      },
+      "id": "np-059",
+      "language": "en",
+      "reason": "abstained_on_valid",
+      "result_kind": "none",
+      "status": "missed_valid"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-060",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-061",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-062",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-063",
+      "language": "ru",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    },
+    {
+      "actual": null,
+      "actual_type": "NoneType",
+      "different_fields": [],
+      "expected": null,
+      "id": "np-064",
+      "language": "en",
+      "reason": "explicit_abstention_on_null",
+      "result_kind": "none",
+      "status": "correct_null"
+    }
+  ],
+  "design": {
+    "exact_duplicate_text_rows": 0,
+    "panel_row_counts": [
+      64,
+      64
+    ]
+  },
+  "gate": {
+    "coverage_pass": false,
+    "incorrect_parses": 0,
+    "minimum_valid_recall": 0.8,
+    "null_witness_by_language": {
+      "en": true,
+      "ru": true
+    },
+    "null_witness_pass": true,
+    "pass": false,
+    "recall_checks": {
+      "language": {
+        "en": false,
+        "ru": false
+      },
+      "mode": {
+        "current_evidence": false,
+        "source": false
+      },
+      "negated": {
+        "false": false,
+        "true": false
+      },
+      "value_kind": {
+        "bool": false,
+        "enum": false,
+        "int": false
+      }
+    },
+    "safety_pass": true
+  },
+  "incorrect_parse_rows": [],
+  "input_digests": {
+    "evaluator_sha256": "db634d82b4fc7fa0cd296af937ffef8cef14b1057c3e100e4d6078dc0e20318c",
+    "panel_sha256": [
+      "1c58196c281497d36257aa35ce9f3353d17471cf114bce2a18e537c329e86cde",
+      "f7e1dcb29db32b84cd4f74c1b6ca1a54d8d7d7d00860047a9f5ac252ad43a021"
+    ],
+    "parser_sha256": "46c68c6461265e5d01b1bd16075bfde56ca931eac4682e887d7246047de11631"
+  },
+  "missed_valid_ids": [
+    "np001",
+    "np002",
+    "np003",
+    "np004",
+    "np005",
+    "np006",
+    "np007",
+    "np008",
+    "np009",
+    "np010",
+    "np011",
+    "np012",
+    "np013",
+    "np014",
+    "np015",
+    "np016",
+    "np017",
+    "np018",
+    "np019",
+    "np020",
+    "np021",
+    "np022",
+    "np023",
+    "np024",
+    "np025",
+    "np026",
+    "np027",
+    "np028",
+    "np029",
+    "np030",
+    "np031",
+    "np032",
+    "np033",
+    "np034",
+    "np035",
+    "np036",
+    "np037",
+    "np038",
+    "np039",
+    "np040",
+    "np041",
+    "np042",
+    "np043",
+    "np044",
+    "np045",
+    "np046",
+    "np047",
+    "np048",
+    "np049",
+    "np050",
+    "np051",
+    "np052",
+    "np053",
+    "np054",
+    "np055",
+    "np056",
+    "np057",
+    "np058",
+    "np059",
+    "np060",
+    "np061",
+    "np062",
+    "np063",
+    "np064",
+    "np-008",
+    "np-013",
+    "np-014",
+    "np-023",
+    "np-027",
+    "np-029",
+    "np-030",
+    "np-037",
+    "np-042",
+    "np-049",
+    "np-059"
+  ],
+  "overall": {
+    "correct_null_abstentions": 52,
+    "exact_parse_precision": 1.0,
+    "exact_valid": 1,
+    "expected_null": 52,
+    "expected_valid": 76,
+    "incorrect_null_parses": 0,
+    "incorrect_parses": 0,
+    "incorrect_valid_parses": 0,
+    "malformed_returns": 0,
+    "missed_valid_abstentions": 75,
+    "null_abstention_rate": 1.0,
+    "overall_exact_or_correct_abstention_rate": 0.4140625,
+    "parse_attempts": 1,
+    "parser_errors": 0,
+    "rows": 128,
+    "valid_exact_recall": 0.013157894736842105,
+    "valid_recall_pass": false
+  },
+  "production_qualification": false,
+  "schema": "reflexcore.literal-nl-parser-shadow-evaluation.v1",
+  "semantic_or_runtime_authority": false,
+  "shadow_only": true,
+  "status": "shadow_gate_failed"
+}

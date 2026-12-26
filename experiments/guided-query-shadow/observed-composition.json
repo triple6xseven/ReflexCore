@@ -1,0 +1,1775 @@
+{
+  "accepted_on_latest_replay": 0,
+  "cancel_no_query": 64,
+  "confirmed_evaluator_calls": 64,
+  "counts": {
+    "current_evidence:not_established": 32,
+    "source:contradicted": 16,
+    "source:supported": 16
+  },
+  "direct_equal": 64,
+  "live_effect_or_authority": false,
+  "native_status_counts": {
+    "uncertain": 16
+  },
+  "pins": {
+    "descriptors": "34d18837dd646fded234d3c87e19ab99888e28e370087c4fe9663762efc879a5",
+    "engine": "7ffe17ca20d3d373fd88ed870a7837e2a97b44ad08ff22fb0dc1f53acc50a1cb",
+    "facts": "ada09bbb9726027d50306f89fc7bc82f13c950754628caf6d779b6bf3fb81007",
+    "session": "79ebd6062a54196b6dcbf95934faf62cf9392224fb43f4ee852342181b96a8f6"
+  },
+  "preconfirm_transitions_with_no_query": 488,
+  "results": [
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 191,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "35bee2e8fc0e23b6f0f0f183cbf41bc30bac95e5",
+            "record_id": "semantic-shelf-preview-01",
+            "scope": "universal",
+            "sha256": "a179309784d43ad9dbce2fe4995e1895f50b7e7cc13f96cd5cfeff80b5064f92",
+            "source": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "semantic-shelf-preview"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 191,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "35bee2e8fc0e23b6f0f0f183cbf41bc30bac95e5",
+            "record_id": "semantic-shelf-preview-01",
+            "scope": "universal",
+            "sha256": "a179309784d43ad9dbce2fe4995e1895f50b7e7cc13f96cd5cfeff80b5064f92",
+            "source": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "semantic-shelf-preview"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "rationale",
+            "length": 170,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "f9f1a6b2597a16cdbcccb1dd731f6f2951fc9881",
+            "record_id": "semantic-folder-discovery-01",
+            "scope": "universal",
+            "sha256": "6be6bc2a48408c43e0bd7cd7442b23a80ff0fd0a424691531c07f1741d95cdb9",
+            "source": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "semantic-folder-discovery"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "rationale",
+            "length": 170,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "f9f1a6b2597a16cdbcccb1dd731f6f2951fc9881",
+            "record_id": "semantic-folder-discovery-01",
+            "scope": "universal",
+            "sha256": "6be6bc2a48408c43e0bd7cd7442b23a80ff0fd0a424691531c07f1741d95cdb9",
+            "source": "docs/UNIVERSAL-SKILL-RUNTIME.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "semantic-folder-discovery"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "rationale",
+            "length": 158,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+            "record_id": "game-ai-vision-sources-01",
+            "scope": "bridge",
+            "sha256": "c379b70caa6211b57a1e25405a6b500700bf37a8cee9f42c8cc08057c6ba8a76",
+            "source": "docs/GAME-AI-REFERENCES.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "game-ai-vision-sources"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "rationale",
+            "length": 158,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "1939221715ff3d1bbdf5a460636b7eb46ed7832b",
+            "record_id": "game-ai-vision-sources-01",
+            "scope": "bridge",
+            "sha256": "c379b70caa6211b57a1e25405a6b500700bf37a8cee9f42c8cc08057c6ba8a76",
+            "source": "docs/GAME-AI-REFERENCES.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "game-ai-vision-sources"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 92,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "6d3b4889468a55103c5daa5f8d66b2360a55b6ef",
+            "record_id": "notepad-cancel-wait-01",
+            "scope": "bridge",
+            "sha256": "aee65bab432f85d1bf0d99f7fc7f2e1324d271cac316e0c453412a0502256690",
+            "source": "tools/ReflexCore-VisionHost.cs",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "notepad-cancel-wait"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 92,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "6d3b4889468a55103c5daa5f8d66b2360a55b6ef",
+            "record_id": "notepad-cancel-wait-01",
+            "scope": "bridge",
+            "sha256": "aee65bab432f85d1bf0d99f7fc7f2e1324d271cac316e0c453412a0502256690",
+            "source": "tools/ReflexCore-VisionHost.cs",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "notepad-cancel-wait"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 88,
+            "offset": 0,
+            "record_blob": "8cc075502615c0615a4f8cf5aaa214da5b979119",
+            "record_commit": "e88b2f3c787f29149bd660a8754aaadbbcada2d7",
+            "record_id": "scope-fix-01",
+            "scope": "mcp",
+            "sha256": "8b41dc701f7f848bc1e338a90db458156970ad5fd094148bd77abe52087519d4",
+            "source": "docs/CODEX-INTEGRATION.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "revision-guard"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 88,
+            "offset": 0,
+            "record_blob": "8cc075502615c0615a4f8cf5aaa214da5b979119",
+            "record_commit": "e88b2f3c787f29149bd660a8754aaadbbcada2d7",
+            "record_id": "scope-fix-01",
+            "scope": "mcp",
+            "sha256": "8b41dc701f7f848bc1e338a90db458156970ad5fd094148bd77abe52087519d4",
+            "source": "docs/CODEX-INTEGRATION.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "revision-guard"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 187,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "1d217f2445494d8af9c1a6864e8811043b2420d9",
+            "record_id": "cs16-account-protection-01",
+            "scope": "bridge",
+            "sha256": "39500b3a461b3195522320f532ae4c1bf910e66c84ca6ae04c1bad6b41a97651",
+            "source": "docs/CS16-INTEGRATION-DEPENDENCIES.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "cs16-account-protection"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 187,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "1d217f2445494d8af9c1a6864e8811043b2420d9",
+            "record_id": "cs16-account-protection-01",
+            "scope": "bridge",
+            "sha256": "39500b3a461b3195522320f532ae4c1bf910e66c84ca6ae04c1bad6b41a97651",
+            "source": "docs/CS16-INTEGRATION-DEPENDENCIES.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "cs16-account-protection"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions",
+        "value": {
+          "kind": "bool",
+          "value": false
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 650
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "rationale",
+            "length": 200,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "7836255c5c490755e239cdddaed85bd6f9508eeb",
+            "record_id": "oracle-local-ocr-01",
+            "scope": "universal",
+            "sha256": "0d681bca11d8cd926ac3b2456eff34fd9c8ee7c82ff6ad0ef383f7259d167470",
+            "source": "docs/REFLEXVISION.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "vision-frame-lifecycle"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 650
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "rationale",
+            "length": 200,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "7836255c5c490755e239cdddaed85bd6f9508eeb",
+            "record_id": "oracle-local-ocr-01",
+            "scope": "universal",
+            "sha256": "0d681bca11d8cd926ac3b2456eff34fd9c8ee7c82ff6ad0ef383f7259d167470",
+            "source": "docs/REFLEXVISION.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "vision-frame-lifecycle"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 650
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 650
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 4096
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 112,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "f55f0f2214ab8ce36f962fd8ec97626c45aedd7c",
+            "record_id": "discovery-utf8-01",
+            "scope": "universal",
+            "sha256": "ab069eb447d46d75788fad7150e6b409ef9014b5ee6b0c5637e8c1c784f8077e",
+            "source": "src/skill_registry/discovery.rs",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "discovery-encoding"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 4096
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 112,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "f55f0f2214ab8ce36f962fd8ec97626c45aedd7c",
+            "record_id": "discovery-utf8-01",
+            "scope": "universal",
+            "sha256": "ab069eb447d46d75788fad7150e6b409ef9014b5ee6b0c5637e8c1c784f8077e",
+            "source": "src/skill_registry/discovery.rs",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "discovery-encoding"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 4096
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor",
+        "value": {
+          "kind": "int",
+          "unit": "bytes",
+          "value": 4096
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 34
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 105,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "047e55f62622993c20cf9a6779019f2c28eae98a",
+            "record_id": "cs16-approach-acquisition-02",
+            "scope": "bridge",
+            "sha256": "93daa9f48861440c74f339840eeec9145abb4dce148092d47198492275153389",
+            "source": "docs/CS16-LEARNING.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "cs16-approach-acquisition"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 34
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 105,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "047e55f62622993c20cf9a6779019f2c28eae98a",
+            "record_id": "cs16-approach-acquisition-02",
+            "scope": "bridge",
+            "sha256": "93daa9f48861440c74f339840eeec9145abb4dce148092d47198492275153389",
+            "source": "docs/CS16-LEARNING.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "cs16-approach-acquisition"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 34
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot",
+        "value": {
+          "kind": "int",
+          "unit": "attempts",
+          "value": 34
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 2
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 209,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "fffcb15f16336d9c868d11b6614f1fba041c1d52",
+            "record_id": "phase-f-declarative-sdk-01",
+            "scope": "universal",
+            "sha256": "3f1efac1ffdb8f0ffcad481946699cf0665f16311401ba2208c8415f9758cb69",
+            "source": "docs/SKILL-SDK.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "skill-sdk"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 2
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 209,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "fffcb15f16336d9c868d11b6614f1fba041c1d52",
+            "record_id": "phase-f-declarative-sdk-01",
+            "scope": "universal",
+            "sha256": "3f1efac1ffdb8f0ffcad481946699cf0665f16311401ba2208c8415f9758cb69",
+            "source": "docs/SKILL-SDK.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "skill-sdk"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 2
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1",
+        "value": {
+          "kind": "int",
+          "unit": "profiles",
+          "value": 2
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget",
+        "value": {
+          "kind": "int",
+          "unit": "refreshes",
+          "value": 1
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 196,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "1927849bbbcbcd8783389b7078b9228ab90d8284",
+            "record_id": "cognitive-routing-01",
+            "scope": "universal",
+            "sha256": "ef3c78929b0bfa8497ea8a56b95241540652906f9b20323d845f3de5fc846bb4",
+            "source": "docs/COGNITIVE-ROUTER.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "cognitive-routing"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget",
+        "value": {
+          "kind": "int",
+          "unit": "refreshes",
+          "value": 1
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 196,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "1927849bbbcbcd8783389b7078b9228ab90d8284",
+            "record_id": "cognitive-routing-01",
+            "scope": "universal",
+            "sha256": "ef3c78929b0bfa8497ea8a56b95241540652906f9b20323d845f3de5fc846bb4",
+            "source": "docs/COGNITIVE-ROUTER.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "cognitive-routing"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget",
+        "value": {
+          "kind": "int",
+          "unit": "refreshes",
+          "value": 1
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget",
+        "value": {
+          "kind": "int",
+          "unit": "refreshes",
+          "value": 1
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "ordinal"
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 84,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "29548e9bcc186f72f8f9e1fe6b5da4f2be4e4da4",
+            "record_id": "provenance-collation-01",
+            "scope": "bridge",
+            "sha256": "1901fa9514d04ba3d7bad8328fa53cb98501b69d9c44a85b5908b3b08f66d5f5",
+            "source": "tools/Measure-DevBuild.ps1",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "build-provenance"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "ordinal"
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 84,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "29548e9bcc186f72f8f9e1fe6b5da4f2be4e4da4",
+            "record_id": "provenance-collation-01",
+            "scope": "bridge",
+            "sha256": "1901fa9514d04ba3d7bad8328fa53cb98501b69d9c44a85b5908b3b08f66d5f5",
+            "source": "tools/Measure-DevBuild.ps1",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "build-provenance"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "ordinal"
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps",
+        "value": {
+          "kind": "enum",
+          "value": "ordinal"
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage",
+        "value": {
+          "kind": "enum",
+          "value": "cached"
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 212,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "7b77719dbd7b44288a9a72883d4502cbfafd7f71",
+            "record_id": "bridge-usage-consent-01",
+            "scope": "bridge",
+            "sha256": "189166c08663767e52634b92642a74a5052c0152a58b1e01f4a7e6f43d2ec12a",
+            "source": "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "bridge-usage-attribution"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage",
+        "value": {
+          "kind": "enum",
+          "value": "cached"
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 212,
+            "offset": 0,
+            "record_blob": "426587b1f9968adda64efdcafe4b0e2d33282bf6",
+            "record_commit": "7b77719dbd7b44288a9a72883d4502cbfafd7f71",
+            "record_id": "bridge-usage-consent-01",
+            "scope": "bridge",
+            "sha256": "189166c08663767e52634b92642a74a5052c0152a58b1e01f4a7e6f43d2ec12a",
+            "source": "docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "bridge-usage-attribution"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage",
+        "value": {
+          "kind": "enum",
+          "value": "cached"
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage",
+        "value": {
+          "kind": "enum",
+          "value": "cached"
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "loopback-http"
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 90,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "f2f0a70c4d23bf4b27a83f0e07da3bc97b59c0b8",
+            "record_id": "native-focused-transport-01",
+            "scope": "universal",
+            "sha256": "a10116597a2b698fa83b7380d4ce0b270db15790e9b97b19b7ad1661611fca71",
+            "source": "docs/BENCHMARKS.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "native-focused-transport"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "loopback-http"
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 90,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "f2f0a70c4d23bf4b27a83f0e07da3bc97b59c0b8",
+            "record_id": "native-focused-transport-01",
+            "scope": "universal",
+            "sha256": "a10116597a2b698fa83b7380d4ce0b270db15790e9b97b19b7ad1661611fca71",
+            "source": "docs/BENCHMARKS.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "native-focused-transport"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "loopback-http"
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama",
+        "value": {
+          "kind": "enum",
+          "value": "loopback-http"
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "inspection-only"
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 179,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "fb07c9dbc201fb74310ec53f452563adf4543632",
+            "record_id": "world-state-qualification-01",
+            "scope": "universal",
+            "sha256": "5871155d5747ce9021c3e060ee93550148999ca0a9d937b906abb196d50e1fc4",
+            "source": "docs/WORLD-STATE-QUALIFICATION.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "world-qualification"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "inspection-only"
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 179,
+            "offset": 0,
+            "record_blob": "b1ba920113b6a8f610001e4825133e05c41d9f56",
+            "record_commit": "fb07c9dbc201fb74310ec53f452563adf4543632",
+            "record_id": "world-state-qualification-01",
+            "scope": "universal",
+            "sha256": "5871155d5747ce9021c3e060ee93550148999ca0a9d937b906abb196d50e1fc4",
+            "source": "docs/WORLD-STATE-QUALIFICATION.md",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "world-qualification"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "inspection-only"
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state",
+        "value": {
+          "kind": "enum",
+          "value": "inspection-only"
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": false,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "supported",
+        "reason": "value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 142,
+            "offset": 0,
+            "record_blob": "c0fc956e1944f9d2a042c308d3c9bfb9e1e9bd03",
+            "record_commit": "7206fba483b73f7006e726a5bd3e5fc5ddf006fc",
+            "record_id": "companion-gesture-02",
+            "scope": "bridge",
+            "sha256": "b8c49c2aa78180878b4f070ecbf0b90f0d9ee9b24d893a7929a48e417665d31d",
+            "source": "companion3d/companion.gd",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "companion-gesture"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "source",
+        "negated": true,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "contradicted",
+        "reason": "negated_value_equal",
+        "source_refs": [
+          {
+            "catalogue_blob": "644baa7fc8e962a842e41938d2c84149c3488fbf",
+            "field": "statement",
+            "length": 142,
+            "offset": 0,
+            "record_blob": "c0fc956e1944f9d2a042c308d3c9bfb9e1e9bd03",
+            "record_commit": "7206fba483b73f7006e726a5bd3e5fc5ddf006fc",
+            "record_id": "companion-gesture-02",
+            "scope": "bridge",
+            "sha256": "b8c49c2aa78180878b4f070ecbf0b90f0d9ee9b24d893a7929a48e417665d31d",
+            "source": "companion3d/companion.gd",
+            "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534",
+            "status": "uncertain",
+            "topic": "companion-gesture"
+          }
+        ]
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": false,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    },
+    {
+      "claim": {
+        "mode": "current_evidence",
+        "negated": true,
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker",
+        "value": {
+          "kind": "bool",
+          "value": true
+        }
+      },
+      "result": {
+        "outcome": "not_established",
+        "reason": "current_phase_required",
+        "source_refs": []
+      }
+    }
+  ],
+  "rows": 64,
+  "schema": "reflexcore.guided-composition.shadow.v1",
+  "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534"
+}

@@ -1,0 +1,454 @@
+[
+  {
+    "id": "h-en-01",
+    "scope": "universal",
+    "query": "Can a file conversion run from the selection preview alone",
+    "expected_record_ids": [
+      "semantic-shelf-preview-01"
+    ],
+    "expected_topic": "semantic-shelf-preview",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-02",
+    "scope": "universal",
+    "query": "When should a proposed number highlight disappear after the input source changes",
+    "expected_record_ids": [
+      "oracle-focus-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-03",
+    "scope": "universal",
+    "query": "Why is a stable number in a popup not trusted as a current reading",
+    "expected_record_ids": [
+      "oracle-counters-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-04",
+    "scope": "universal",
+    "query": "How do recognized words stay aligned when the captured window geometry changes",
+    "expected_record_ids": [
+      "oracle-layout-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-05",
+    "scope": "universal",
+    "query": "Does recognition restart the expiry timer or is age measured from the image",
+    "expected_record_ids": [
+      "oracle-local-ocr-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-06",
+    "scope": "universal",
+    "query": "Avoid deadlock when sending capture results to the interface and restarting a detector",
+    "expected_record_ids": [
+      "vision-frame-lifecycle-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-07",
+    "scope": "universal",
+    "query": "How do we distinguish a promising design from a demonstrated engineering improvement",
+    "expected_record_ids": [
+      "engineering-hypotheses-01"
+    ],
+    "expected_topic": "engineering-evidence",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-08",
+    "scope": "bridge",
+    "query": "Which installation should own the startup entry desktop shortcut and local connection",
+    "expected_record_ids": [
+      "windows-single-active-installation-01"
+    ],
+    "expected_topic": "windows-single-active-installation",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-09",
+    "scope": "bridge",
+    "query": "Why can the remaining account quota not be charged to one assistant reply",
+    "expected_record_ids": [
+      "bridge-usage-attribution-audit-01"
+    ],
+    "expected_topic": "bridge-usage-attribution",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-10",
+    "scope": "mcp",
+    "query": "How do remembered tasks stay bound to the correct linked branch",
+    "expected_record_ids": [
+      "scope-fix-01"
+    ],
+    "expected_topic": "revision-guard",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-11",
+    "scope": "universal",
+    "query": "Compare file only workflow timings while excluding editor and queue overhead",
+    "expected_record_ids": [
+      "composition-files-01"
+    ],
+    "expected_topic": "composition-timing",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-en-12",
+    "scope": "bridge",
+    "query": "Why do build identity checks fail across PowerShell versions due to filename sorting",
+    "expected_record_ids": [
+      "provenance-collation-01"
+    ],
+    "expected_topic": "build-provenance",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "h-ru-01",
+    "scope": "universal",
+    "query": "Как не перепутать сеансы окна при изменении размеров Oracle",
+    "expected_record_ids": [
+      "oracle-selected-observation-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-02",
+    "scope": "universal",
+    "query": "Принятие нового кадра после неверной метки времени",
+    "expected_record_ids": [
+      "vision-repaint-watermark-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-03",
+    "scope": "universal",
+    "query": "Сравнить скорость второго роста шкалы с прежним ожиданием",
+    "expected_record_ids": [
+      "scout-meter-timing-01"
+    ],
+    "expected_topic": "scout-meter-timing",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-04",
+    "scope": "bridge",
+    "query": "Когда ставить исправления после CI и отдельно запрашивать релиз",
+    "expected_record_ids": [
+      "windows-single-active-installation-02"
+    ],
+    "expected_topic": "windows-single-active-installation",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-05",
+    "scope": "bridge",
+    "query": "Отзыв согласия на публикацию статистики аккаунта",
+    "expected_record_ids": [
+      "bridge-usage-consent-01"
+    ],
+    "expected_topic": "bridge-usage-attribution",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-06",
+    "scope": "bridge",
+    "query": "Восстановление задач при сбое основного приложения",
+    "expected_record_ids": [
+      "build-from-target-01"
+    ],
+    "expected_topic": "observer-alternatives",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-07",
+    "scope": "universal",
+    "query": "Проверка результатов редактора после сбоев на разных этапах",
+    "expected_record_ids": [
+      "phase-c-close"
+    ],
+    "expected_topic": "phase-c-qualification",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-08",
+    "scope": "universal",
+    "query": "Может ли старое подтверждение заменить чтение текущего файла",
+    "expected_record_ids": [
+      "verified-copy-contract-01"
+    ],
+    "expected_topic": "verified-artifact",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-09",
+    "scope": "universal",
+    "query": "Запись уже сделана подтверждение потеряно нужен ли повтор",
+    "expected_record_ids": [
+      "verified-copy-contract-02"
+    ],
+    "expected_topic": "verified-artifact",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-10",
+    "scope": "universal",
+    "query": "Отказ Windows активировать редактор для задания",
+    "expected_record_ids": [
+      "notepad-grant-01"
+    ],
+    "expected_topic": "notepad-foreground",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-11",
+    "scope": "bridge",
+    "query": "Отмена пока редактор ждёт переднего плана",
+    "expected_record_ids": [
+      "notepad-cancel-wait-01"
+    ],
+    "expected_topic": "notepad-cancel-wait",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-12",
+    "scope": "universal",
+    "query": "Пропажа источника и новая сущность получают ли старые отметки",
+    "expected_record_ids": [
+      "world-entity-tracking-01"
+    ],
+    "expected_topic": "world-entity-tracking",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-13",
+    "scope": "universal",
+    "query": "На чём основан срок годности предложенного плана копирования",
+    "expected_record_ids": [
+      "world-state-aware-planning-01"
+    ],
+    "expected_topic": "world-planning",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-14",
+    "scope": "universal",
+    "query": "Сколько раз маршрутизатор может обновить данные и проверить план",
+    "expected_record_ids": [
+      "cognitive-routing-01"
+    ],
+    "expected_topic": "cognitive-routing",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-15",
+    "scope": "universal",
+    "query": "Какие обращения отсеивались ещё до вывода модели Qwen",
+    "expected_record_ids": [
+      "focused-reasoning-gate-01"
+    ],
+    "expected_topic": "focused-reasoning",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-ru-16",
+    "scope": "universal",
+    "query": "Сохраняется ли резерв генерации если соединение разорвано",
+    "expected_record_ids": [
+      "managed-neural-execution-01"
+    ],
+    "expected_topic": "managed-neural-execution",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "h-neg-01",
+    "scope": "mcp",
+    "query": "expiry clock after OCR text arrives",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "h-neg-02",
+    "scope": "universal",
+    "query": "configure tray autostart registry entry",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "h-neg-03",
+    "scope": "bridge",
+    "query": "Ollama heavy inference reservation after network loss",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "h-neg-04",
+    "scope": "universal",
+    "query": "capture device microphone sample rate resampling",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "h-neg-05",
+    "scope": "bridge",
+    "query": "OAuth refresh token storage encryption",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "h-neg-06",
+    "scope": "universal",
+    "query": "PostgreSQL vacuum dead tuples tuning",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "h-neg-07",
+    "scope": "universal",
+    "query": "Notepad spelling dictionary plugin",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "h-neg-08",
+    "scope": "mcp",
+    "query": "browser cookie SameSite secure flag policy",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "h-neg-09",
+    "scope": "mcp",
+    "query": "Сохранение результата текстовой композиции после прерывания",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "h-neg-10",
+    "scope": "bridge",
+    "query": "Подпись пакета Android для Google Play",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "h-neg-11",
+    "scope": "universal",
+    "query": "Почему WiFi роутер сбрасывает пароль",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "h-neg-12",
+    "scope": "bridge",
+    "query": "Восстановить удалённые фотографии с карты памяти",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "h-neg-13",
+    "scope": "universal",
+    "query": "Лимит денежного перевода по карте",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "h-neg-14",
+    "scope": "mcp",
+    "query": "Сжатие видео H265 аппаратный кодировщик",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "h-neg-15",
+    "scope": "universal",
+    "query": "Установка драйвера принтера для двусторонней печати",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "h-neg-16",
+    "scope": "bridge",
+    "query": "Синхронизация часового пояса в почтовом календаре",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  }
+]
