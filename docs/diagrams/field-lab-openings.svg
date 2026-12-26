@@ -1,0 +1,222 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="446" viewBox="0 0 1100 446" role="img" aria-labelledby="title description">
+<title id="title">Two opening plans on the same generated field</title>
+<desc id="description">A wide line ranks 182 ordered pairs and one isolated start. A focused push ranks 98 ordered pairs and the same isolated start. Both choose the same first two positions. Outlined squares mark the remaining shortlist. The dashed square is an alternate outside the main group.</desc>
+<defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><circle cx="12.5" cy="12.5" r="1.5" fill="#3c526b"/></pattern></defs>
+<style>text{font-family:Segoe UI,Arial,sans-serif}.hd{font-weight:600;font-size:26px;fill:#edf3fb}.rb{font-weight:600;font-size:22px}.md{font-size:19px;fill:#bfccdb}.ed{stroke:#f0808c;stroke-width:7;stroke-linecap:round}.tg{stroke:#ffcf80;stroke-width:3;fill:#0c1421}</style>
+<rect width="1100" height="446" fill="#152233" rx="22"/>
+<g transform="translate(34 0)">
+<text x="0" y="46" class="hd">Wide line</text>
+<text x="498" y="46" fill="#8ce9d9" class="rb" text-anchor="end">183 openings</text>
+<text x="0" y="76" class="md">7 positions on the line</text>
+<svg x="0" y="100" width="498" height="266" viewBox="0 0 750 400" overflow="hidden"><rect width="750" height="400" fill="#0c1421" rx="18"/><rect width="750" height="400" fill="url(#grid)" rx="18"/>
+<ellipse cx="467" cy="56" rx="175" ry="123.74" fill="#8ce9d9" fill-opacity=".08" stroke="#8ce9d9" stroke-opacity=".6" stroke-dasharray="6 6" stroke-width="2.2"/>
+<path d="M355.5 37.5h14" class="ed"/>
+<path d="M380.5 37.5h14" class="ed"/>
+<path d="M405.5 37.5h14" class="ed"/>
+<path d="M305.5 62.5h14" class="ed"/>
+<path d="M330.5 62.5h14" class="ed"/>
+<path d="M337.5 54.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M355.5 62.5h14" class="ed"/>
+<path d="M405.5 62.5h14" class="ed"/>
+<path d="M412.5 54.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M430.5 62.5h14" class="ed"/>
+<path d="M280.5 87.5h14" class="ed"/>
+<path d="M305.5 87.5h14" class="ed"/>
+<path d="M430.5 87.5h14" class="ed"/>
+<path d="M455.5 87.5h14" class="ed"/>
+<path d="M480.5 87.5h14" class="ed"/>
+<path d="M255.5 112.5h14" class="ed"/>
+<path d="M280.5 112.5h14" class="ed"/>
+<path d="M480.5 112.5h14" class="ed"/>
+<path d="M505.5 112.5h14" class="ed"/>
+<path d="M205.5 137.5h14" class="ed"/>
+<path d="M230.5 137.5h14" class="ed"/>
+<path d="M237.5 129.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M255.5 137.5h14" class="ed"/>
+<path d="M287.5 129.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M505.5 137.5h14" class="ed"/>
+<path d="M530.5 137.5h14" class="ed"/>
+<path d="M180.5 162.5h14" class="ed"/>
+<path d="M205.5 162.5h14" class="ed"/>
+<path d="M237.5 154.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M262.5 154.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M530.5 162.5h14" class="ed"/>
+<path d="M555.5 162.5h14" class="ed"/>
+<path d="M580.5 162.5h14" class="ed"/>
+<path d="M155.5 187.5h14" class="ed"/>
+<path d="M180.5 187.5h14" class="ed"/>
+<path d="M187.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M212.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M237.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M262.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M287.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M580.5 187.5h14" class="ed"/>
+<path d="M155.5 212.5h14" class="ed"/>
+<path d="M180.5 212.5h14" class="ed"/>
+<path d="M212.5 204.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M237.5 204.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M287.5 204.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M555.5 212.5h14" class="ed"/>
+<path d="M580.5 212.5h14" class="ed"/>
+<path d="M180.5 237.5h14" class="ed"/>
+<path d="M205.5 237.5h14" class="ed"/>
+<path d="M230.5 237.5h14" class="ed"/>
+<path d="M237.5 229.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M262.5 229.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M287.5 229.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M530.5 237.5h14" class="ed"/>
+<path d="M555.5 237.5h14" class="ed"/>
+<path d="M230.5 262.5h14" class="ed"/>
+<path d="M255.5 262.5h14" class="ed"/>
+<path d="M480.5 262.5h14" class="ed"/>
+<path d="M505.5 262.5h14" class="ed"/>
+<path d="M530.5 262.5h14" class="ed"/>
+<path d="M255.5 287.5h14" class="ed"/>
+<path d="M280.5 287.5h14" class="ed"/>
+<path d="M455.5 287.5h14" class="ed"/>
+<path d="M480.5 287.5h14" class="ed"/>
+<path d="M280.5 312.5h14" class="ed"/>
+<path d="M305.5 312.5h14" class="ed"/>
+<path d="M330.5 312.5h14" class="ed"/>
+<path d="M430.5 312.5h14" class="ed"/>
+<path d="M455.5 312.5h14" class="ed"/>
+<path d="M330.5 337.5h14" class="ed"/>
+<path d="M355.5 337.5h14" class="ed"/>
+<path d="M380.5 337.5h14" class="ed"/>
+<path d="M405.5 337.5h14" class="ed"/>
+<path d="M430.5 337.5h14" class="ed"/>
+<path d="M355.5 362.5h14" class="ed"/>
+<path d="M380.5 362.5h14" class="ed"/>
+<circle cx="634" cy="199" r="5" fill="#6d8ca6"/>
+<circle cx="620" cy="180" r="5" fill="#6d8ca6"/>
+<circle cx="614" cy="215" r="5" fill="#6d8ca6"/>
+<circle cx="600" cy="165" r="5" fill="#6d8ca6"/>
+<circle cx="594" cy="230" r="5" fill="#6d8ca6"/>
+<circle cx="574" cy="245" r="5" fill="#6d8ca6"/>
+<circle cx="554" cy="269" r="5" fill="#6d8ca6"/>
+<circle cx="534" cy="284" r="5" fill="#6d8ca6"/>
+<circle cx="514" cy="299" r="5" fill="#6d8ca6"/>
+<circle cx="494" cy="314" r="5" fill="#6d8ca6"/>
+<circle cx="474" cy="329" r="5" fill="#6d8ca6"/>
+<circle cx="454" cy="344" r="5" fill="#6d8ca6"/>
+<circle cx="120" cy="199" r="5" fill="#6d8ca6"/>
+<rect x="480" y="64" width="14" height="14" rx="2" fill="#0c1421" stroke="#8ce9d9" stroke-width="3"/>
+<rect x="573" y="143" width="14" height="14" rx="2" fill="#0c1421" stroke="#8ce9d9" stroke-width="3"/>
+<rect x="540" y="109" width="14" height="14" rx="2" fill="#0c1421" stroke="#8ce9d9" stroke-width="3"/>
+<rect x="500" y="79" width="14" height="14" rx="2" fill="#0c1421" stroke="#8ce9d9" stroke-width="3"/>
+<rect x="520" y="94" width="14" height="14" rx="2" fill="#0c1421" stroke="#8ce9d9" stroke-width="3"/>
+<rect x="553" y="128" width="14" height="14" rx="2" fill="#0c1421" stroke="#8ce9d9" stroke-width="3"/>
+<circle cx="467" cy="56" r="11" fill="#0c1421" stroke="#8ce9d9" stroke-width="4"/>
+</svg>
+</g>
+<g transform="translate(568 0)">
+<text x="0" y="46" class="hd">Focused push</text>
+<text x="498" y="46" fill="#a9c5ff" class="rb" text-anchor="end">99 openings</text>
+<text x="0" y="76" class="md">3 positions on the line + 1 alternate</text>
+<svg x="0" y="100" width="498" height="266" viewBox="0 0 750 400" overflow="hidden"><rect width="750" height="400" fill="#0c1421" rx="18"/><rect width="750" height="400" fill="url(#grid)" rx="18"/>
+<ellipse cx="467" cy="56" rx="94" ry="66.47" fill="#a9c5ff" fill-opacity=".08" stroke="#a9c5ff" stroke-opacity=".6" stroke-dasharray="6 6" stroke-width="2.2"/>
+<path d="M355.5 37.5h14" class="ed"/>
+<path d="M380.5 37.5h14" class="ed"/>
+<path d="M405.5 37.5h14" class="ed"/>
+<path d="M305.5 62.5h14" class="ed"/>
+<path d="M330.5 62.5h14" class="ed"/>
+<path d="M337.5 54.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M355.5 62.5h14" class="ed"/>
+<path d="M405.5 62.5h14" class="ed"/>
+<path d="M412.5 54.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M430.5 62.5h14" class="ed"/>
+<path d="M280.5 87.5h14" class="ed"/>
+<path d="M305.5 87.5h14" class="ed"/>
+<path d="M430.5 87.5h14" class="ed"/>
+<path d="M455.5 87.5h14" class="ed"/>
+<path d="M480.5 87.5h14" class="ed"/>
+<path d="M255.5 112.5h14" class="ed"/>
+<path d="M280.5 112.5h14" class="ed"/>
+<path d="M480.5 112.5h14" class="ed"/>
+<path d="M505.5 112.5h14" class="ed"/>
+<path d="M205.5 137.5h14" class="ed"/>
+<path d="M230.5 137.5h14" class="ed"/>
+<path d="M237.5 129.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M255.5 137.5h14" class="ed"/>
+<path d="M287.5 129.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M505.5 137.5h14" class="ed"/>
+<path d="M530.5 137.5h14" class="ed"/>
+<path d="M180.5 162.5h14" class="ed"/>
+<path d="M205.5 162.5h14" class="ed"/>
+<path d="M237.5 154.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M262.5 154.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M530.5 162.5h14" class="ed"/>
+<path d="M555.5 162.5h14" class="ed"/>
+<path d="M580.5 162.5h14" class="ed"/>
+<path d="M155.5 187.5h14" class="ed"/>
+<path d="M180.5 187.5h14" class="ed"/>
+<path d="M187.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M212.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M237.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M262.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M287.5 179.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M580.5 187.5h14" class="ed"/>
+<path d="M155.5 212.5h14" class="ed"/>
+<path d="M180.5 212.5h14" class="ed"/>
+<path d="M212.5 204.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M237.5 204.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M287.5 204.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M555.5 212.5h14" class="ed"/>
+<path d="M580.5 212.5h14" class="ed"/>
+<path d="M180.5 237.5h14" class="ed"/>
+<path d="M205.5 237.5h14" class="ed"/>
+<path d="M230.5 237.5h14" class="ed"/>
+<path d="M237.5 229.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M262.5 229.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M287.5 229.5l8 8-8 8-8-8Z" class="tg"/>
+<path d="M530.5 237.5h14" class="ed"/>
+<path d="M555.5 237.5h14" class="ed"/>
+<path d="M230.5 262.5h14" class="ed"/>
+<path d="M255.5 262.5h14" class="ed"/>
+<path d="M480.5 262.5h14" class="ed"/>
+<path d="M505.5 262.5h14" class="ed"/>
+<path d="M530.5 262.5h14" class="ed"/>
+<path d="M255.5 287.5h14" class="ed"/>
+<path d="M280.5 287.5h14" class="ed"/>
+<path d="M455.5 287.5h14" class="ed"/>
+<path d="M480.5 287.5h14" class="ed"/>
+<path d="M280.5 312.5h14" class="ed"/>
+<path d="M305.5 312.5h14" class="ed"/>
+<path d="M330.5 312.5h14" class="ed"/>
+<path d="M430.5 312.5h14" class="ed"/>
+<path d="M455.5 312.5h14" class="ed"/>
+<path d="M330.5 337.5h14" class="ed"/>
+<path d="M355.5 337.5h14" class="ed"/>
+<path d="M380.5 337.5h14" class="ed"/>
+<path d="M405.5 337.5h14" class="ed"/>
+<path d="M430.5 337.5h14" class="ed"/>
+<path d="M355.5 362.5h14" class="ed"/>
+<path d="M380.5 362.5h14" class="ed"/>
+<circle cx="634" cy="199" r="5" fill="#6d8ca6"/>
+<circle cx="620" cy="180" r="5" fill="#6d8ca6"/>
+<circle cx="614" cy="215" r="5" fill="#6d8ca6"/>
+<circle cx="600" cy="165" r="5" fill="#6d8ca6"/>
+<circle cx="594" cy="230" r="5" fill="#6d8ca6"/>
+<circle cx="580" cy="150" r="5" fill="#6d8ca6"/>
+<circle cx="574" cy="245" r="5" fill="#6d8ca6"/>
+<circle cx="560" cy="135" r="5" fill="#6d8ca6"/>
+<circle cx="554" cy="269" r="5" fill="#6d8ca6"/>
+<circle cx="534" cy="284" r="5" fill="#6d8ca6"/>
+<circle cx="514" cy="299" r="5" fill="#6d8ca6"/>
+<circle cx="507" cy="86" r="5" fill="#6d8ca6"/>
+<circle cx="494" cy="314" r="5" fill="#6d8ca6"/>
+<circle cx="474" cy="329" r="5" fill="#6d8ca6"/>
+<circle cx="454" cy="344" r="5" fill="#6d8ca6"/>
+<circle cx="120" cy="199" r="5" fill="#6d8ca6"/>
+<rect x="480" y="64" width="14" height="14" rx="2" fill="#0c1421" stroke="#a9c5ff" stroke-width="3"/>
+<rect x="520" y="94" width="14" height="14" rx="2" fill="#0c1421" stroke="#a9c5ff" stroke-width="3"/>
+<rect x="540" y="109" width="14" height="14" rx="2" fill="#0c1421" stroke="#a9c5ff" stroke-width="3" stroke-dasharray="4 3"/>
+<circle cx="467" cy="56" r="11" fill="#0c1421" stroke="#a9c5ff" stroke-width="4"/>
+</svg>
+</g>
+<path d="M34 409h19" class="ed"/><text x="66" y="416" class="md">Field edge</text>
+<path d="M246 400l9 9-9 9-9-9Z" class="tg"/><text x="269" y="416" class="md">Possible target</text>
+<circle cx="482" cy="409" r="6" fill="#6d8ca6"/><text x="500" y="416" class="md">Entry</text>
+<circle cx="638" cy="409" r="9" stroke="#8ce9d9" stroke-width="3" fill="none"/><text x="658" y="416" class="md">First choice</text>
+<rect x="858" y="401" width="16" height="16" fill="none" stroke="#a9c5ff" stroke-width="3" rx="2"/><text x="887" y="416" class="md">Shortlist</text>
+</svg>

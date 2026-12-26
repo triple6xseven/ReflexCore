@@ -18,6 +18,9 @@ remote and record the current main SHA and candidate head before comparing.
 ### Check the current branches
 
 Fetch the branches once. Review each independent tip with its dependencies.
+With no arguments, the comparison reads the local tracking refs for `origin`.
+Use `-Remote origin` explicitly with older checkouts, including Build 34.
+Pass `-Branches` to compare a named subset. Archived names need no local branch.
 Use the [local comparison](../tools/Compare-IntegrationBranches.ps1) for
 ancestry and the [GitHub summary](../tools/github-attention.mjs) for PR status.
 

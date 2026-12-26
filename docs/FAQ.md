@@ -1,8 +1,8 @@
 # ReflexCore FAQ
 
-**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe)** · [Add-ons](WINDOWS-DOWNLOADS.md#add-ons) · [Get Media Hunter](CHROME-LOCAL-PAGE.md)
+**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe)** · [Add-ons](WINDOWS-DOWNLOADS.md#add-ons) · [Get Media Hunter](CHROME-LOCAL-PAGE.md)
 
-This FAQ covers [Windows Beta 1](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.1), a supervised local-first Windows app. Use the [capability catalogue](FEATURES.md) for availability and evidence by feature. Intelligence Bridge 0.4.2 is a separate developer package.
+This FAQ covers [Windows Beta 1](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34), a supervised local-first Windows app. Use the [capability catalogue](FEATURES.md) for availability and evidence by feature. Build 34 includes [Intelligence Bridge 0.7.0](CODEX-INTEGRATION.md#connect-from-studio) for optional Codex setup.
 
 ## What can I do with ReflexCore today?
 
@@ -10,7 +10,7 @@ Start with **Agent → Try: Find largest files → Browse… → Check folder**.
 
 ## Where do I download the Windows app?
 
-Download [Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) and the [SHA-256 checksum](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/SHA256SUMS.txt). The installer is unsigned and targets Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. A managed Preview 6 installation can be updated in place. Close its jobs, widgets, Studio and tray and choose that installation folder. The portable ZIP is still Preview 4. [Install, verify and troubleshoot](WINDOWS-DOWNLOADS.md#download-and-open)
+Download [Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe) and the [SHA-256 checksum](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt). The installer is unsigned and targets Windows 11 x64 with .NET Framework 4.8 or a compatible newer Framework. A managed Preview 6 installation can be updated in place. Close its jobs, widgets, Studio and tray and choose that installation folder. The portable ZIP is still Preview 4. [Install, verify and troubleshoot](WINDOWS-DOWNLOADS.md#download-and-open)
 
 ## Why does Chrome need a separate step?
 
@@ -62,7 +62,11 @@ No. **0.7.1 Beta 1** is an unsigned Windows prerelease for supervised use. You c
 
 ## Can ReflexCore play Counter-Strike 1.6?
 
-The published add-on provisions an owned Windows practice lobby with a deterministic Reflex teammate. Supply a compatible CS 1.6 installation. Studio offers **Start local teammate** and **Join Studio server**. Use the displayed direct-connect command if discovery fails. A server can accept a direct connection without appearing in Favorites or LAN. The separately configured Sandboxie spectator is optional for routine play. [CS 1.6 quick start](CS16-QUICK-START.md) · [Preview 4 release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-alpha.2-windows.4)
+The published add-on provisions an owned Windows practice lobby with a deterministic Reflex teammate. Supply a compatible CS 1.6 installation. Studio offers **Start local teammate** and **Join Studio server**. Use the displayed direct-connect command if discovery fails. A server can accept a direct connection without appearing in Favorites or LAN. The separately configured Sandboxie spectator is optional for routine play. [CS 1.6 quick start](CS16-QUICK-START.md) · [Build 34 release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34)
+
+## Why can I see the Game X map but no attack buttons?
+
+Open **Strategy Games → Try sample → Pop out** to compare placement options, or **Watch window…** to read an authorized window. Both work with the public installation. A separately signed [controller profile](PROJECT-ORACLE.md#what-is-a-controller-profile) enables input for a specific private simulator. Changing an army cannot repair a version mismatch. Connecting Codex grants no game access.
 
 ## Can ReflexCore transfer learned skills between games?
 

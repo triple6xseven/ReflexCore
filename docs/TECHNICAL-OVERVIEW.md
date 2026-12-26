@@ -42,9 +42,9 @@ The Windows beta supports supervised desktop tasks and file workflows. Authorize
 
 The strongest evidence is deliberately narrow. Native execution has been measured on owned Windows fixtures with independent verification. A visual fixture supplied a presentation fact that the native accessibility observation could not see. An owned private 1v1 ran continuously for 901.64 seconds in one later development build, while native LAN and Favorites discovery remain unresolved. Other trials record negative results, including local model calls that produced the same useful answer at greater latency than a deterministic route. [Selected engineering evidence](EVIDENCE-OVERVIEW.md) · [Open and resolved findings](audit/FINDINGS.json)
 
-[Project Oracle](PROJECT-ORACLE.md) connects selected-window perception to spatial planning. In the current source, open **Strategy Games → Try sample** to see how the planner scores possible openings. Switch to **Watch window…** to inspect a window you select. The map shows the detected boundary, possible targets, entry points and the current shortlist. This view only observes.
+[Project Oracle](PROJECT-ORACLE.md) connects selected-window perception to spatial planning. In [Build 34](WINDOWS-DOWNLOADS.md#build-34), open **Strategy Games → Try sample** to see how the planner scores possible openings. Switch to **Watch window…** to inspect a window you select. The map shows the detected boundary, possible targets, entry points and the current shortlist. This view only observes.
 
-On the supplied scene, the Rust reader scored 183 openings in wide mode and 99 in focused mode. Median native time was about 21 ms per read for both. These counts measure alternatives on a single frame. They do not predict a win rate. [Reproduce the measurement](BENCHMARKS.md#field-lab-on-windows)
+On one generated scene, the [packaged Rust reader](BENCHMARKS.md#build-34-installer-measurement) scored 183 openings in wide mode and 99 in focused mode. Median native time was 22.019 ms and 22.061 ms respectively. Each opening pairs reachable positions on the measured boundary, or represents an isolated position. The counts measure options on one frame. They cannot establish a win rate.
 
 ## Project Genesis
 

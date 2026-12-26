@@ -1,4 +1,14 @@
-## Unreleased
+## 0.7.1 Beta 1 Build 34
+
+[Windows installer and checksums](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34) · [Source at 1e3bdd3](https://github.com/triple6xseven/ReflexCore/tree/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f) · [Release checks](docs/WINDOWS-DOWNLOADS.md#build-34)
+
+- Open **Strategy Games → Try sample → Pop out** to inspect entry points, possible targets, visible cards and the elapsed planning time. **Watch window…** follows a selected window locally. Game input needs separate private enrollment.
+- Use **MCP settings → Connect Codex…** to set up Bridge 0.7.0. Optional developer setup checks out the matching revision. When the queue is busy, an exact submission lookup retains the original task ID and reports its state as unknown.
+- Install the matching **CS 1.6 add-on** to restore a missing practice folder. Isolated startup now surfaces a waiting sandbox prompt and distinguishes it from server readiness.
+
+### Engineering notes
+
+The entries below include source experiments. See the [feature catalogue](docs/FEATURES.md) for what ships in the installer.
 
 - **Strategy Games** checks both sides of a partly hidden card divider against nearby spacing. On a dense strip, a missing divider no longer turns two cards into a single target between them.
 - **Field lab on Windows** reads the first frame when a UTF-8 console prefixes the binary pipe with its byte-order mark. Repeated, partial and mid-session marks are rejected. The installation check now distinguishes a missing reply, a timeout and an inconsistent scan.

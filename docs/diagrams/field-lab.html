@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark">
+<title>ReflexCore · How Rust picks an opening</title>
+<style>
+*{ box-sizing:border-box }
+body{ margin:0; background:#0b111c; color:#f1f5fa; font:16px/1.5 "Segoe UI",sans-serif; font-variant-numeric:tabular-nums }
+main{ max-width:1260px; margin:auto; padding:clamp(16px,4vw,48px)}
+p,h1,h2{ margin:0 }
+header,.flex,.spread,.controls,.modes,nav,footer{ display:flex; align-items:center; gap:12px }
+header,.spread,footer{ justify-content:space-between }
+header{ padding-bottom:22px; border-bottom:1px solid #293849 }
+header strong{ letter-spacing:.02em }
+header small{ color:#92a7bd }
+header svg{ width:32px; flex-shrink:0 }
+.label,.eyebrow,label,small,.fine{ font-size:14px; color:#aebfd2 }
+.eyebrow{ font-size:12px; font-weight:650; letter-spacing:.11em; text-transform:uppercase; color:#92e6dc }
+h1{ font-size:clamp(26px,3.8vw,48px); font-weight:620; line-height:1.13; letter-spacing:-.03em }
+h2{ font-size:23px; font-weight:590; line-height:1.2 }
+.lead{ padding:26px 0; gap:22px; flex-wrap:wrap }
+.lead h1{ margin-top:5px }
+button,input{ font:inherit; color:inherit; min-height:40px; cursor:pointer }
+button{ background:#1d2b3d; border:1px solid #36475c; border-radius:10px; padding:8px 14px; font-weight:570; transition:background .12s }
+button:hover{ background:#2b3d54 }
+button:disabled{ opacity:.42; cursor:default }
+button:focus-visible,input:focus-visible,summary:focus-visible{ outline:3px solid #ffce75; outline-offset:3px }
+.modes{ padding:5px; border:1px solid #36475c; border-radius:14px; gap:2px; background:#0c1320 }
+.modes button{ border:none; background:none; display:flex; gap:10px; justify-content:space-between; align-items:center; font-size:15px }
+.modes span{ font-size:13px; font-weight:500; opacity:.85 }
+.modes [aria-pressed=true]{ color:#10202a; background:#95e4db }
+.panel{ display:grid; grid-template-columns:minmax(0,1.9fr) minmax(330px,1fr); gap:16px; align-items:start }
+section{ background:#121d2c; border:1px solid #2c3b4e; border-radius:18px; padding:clamp(16px,2.2vw,26px)}
+.canvas{ background:#0b1421; border:1px solid #263648; border-radius:13px; overflow:hidden; margin:17px 0 }
+.canvas svg{ display:block; width:100%; height:auto }
+.pill{ border-radius:8px; background:#1f3443; color:#92e6dc; padding:4px 10px; font-size:13px; white-space:nowrap }
+.controls{ flex-wrap:wrap; gap:10px 20px }
+.controls label{ color:#c5d3e2; display:flex; align-items:center; gap:8px; cursor:pointer }
+.controls input{ margin:0; width:17px; height:17px; min-height:17px; accent-color:#95e4db }
+.map-note{ padding-top:13px; line-height:1.45; min-height:3.6em }
+.current{ padding:14px 0 3px; font-size:17px }
+#outcome{ margin-bottom:13px; font-size:14px; color:#99ddda }
+#pick{ flex:1; min-width:100px; border-radius:8px; background:#1a293c; color:inherit; font:inherit; border:1px solid #425268; padding:6px; max-width:180px }
+#pick:focus-visible{ outline:2px solid #ffcb78 }
+#hot circle{ cursor:pointer }
+#hot circle:hover{ fill:#fff4 }
+#hot{ outline:none }
+.stats{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; border-block:1px solid #2c3b4e; padding:15px 0; margin-bottom:15px }
+.stats b{ font-size:29px; font-weight:600; line-height:1.22 }
+.stats small,.stats b{ display:block }
+.stats small{ font-size:13px }
+.stats .accent{ color:#95e4db }
+#rank{ display:block; width:100%; margin:0; height:32px; accent-color:#95e4db }
+#ranklabel{ font-size:18px; color:#f1f5fa; font-weight:600 }
+nav{ gap:7px; justify-content:space-between }
+nav button{ flex:1; font-size:15px; padding-inline:7px }
+nav button:first-child,nav button:last-child{ max-width:50px; font-size:18px }
+#reason{ min-height:4.7em; font-size:15px; color:#c3d1e2; margin-top:16px }
+.note{ display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px }
+.note section{ padding-block:19px }
+.note p,details p{ color:#bdcbdb; font-size:15px; line-height:1.5; margin-top:8px }
+.note b{ font-weight:600 }
+.ink{ color:#ffcb78 }
+details{ margin-top:20px; border-top:1px solid #2b3a4b; padding:16px 0 }
+summary{ cursor:pointer }
+footer{ flex-wrap:wrap; color:#94a9c1; font-size:13px; margin:8px 0 }
+code{ color:#abc6dd; word-break:break-all }
+.quiet{ color:#9eafc6 }
+strong{ font-weight:600 }
+@media(max-width:890px){
+.panel{ grid-template-columns:1fr }
+.stats{ gap:20px }
+.note{ grid-template-columns:1fr }
+#reason{ min-height:0 }
+.map-note{ min-height:0 }
+.modes{ flex:1 1 415px; justify-content:stretch }
+.modes button{ flex:1; justify-content:space-evenly }
+.lead{ padding-block:19px }
+.cardhead{ flex-wrap:wrap }
+.canvas{ margin:12px 0 }
+}
+@media(max-width:490px){
+.modes button{ font-size:14px; line-height:1.3; flex-direction:column; gap:2px; padding:7px 4px }
+.lead{ gap:14px }
+header{ font-size:14px; gap:5px }
+.flex{ gap:7px }
+header small{ text-align:right; font-size:12px }
+main{ padding:12px }
+section{ border-radius:13px; padding:13px }
+h2{ font-size:19px }
+.stats{ gap:5px }
+.stats small{ font-size:12px }
+.controls label{ font-size:13px }
+.controls{ gap:9px 14px }
+.lead h1{ margin-top:8px }
+.fine{ font-size:13px }
+.stats b{ font-size:24px }
+}
+
+</style>
+</head>
+<body><main>
+<header>
+<div class="flex">
+<svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" stroke="#88d9d3" stroke-width="2" fill="none"/><path d="M9 26 L15 10 H23 C31 10 27 20 21 20 L25 26 H20 L15 17 H21 C24 17 25 14 22 14 H18 L13 26 Z" fill="#88d9d3"/>
+</svg><strong>ReflexCore <span class="quiet">/ Field lab</span></strong>
+</div>
+<small>Game X · Offline replay</small>
+</header>
+<div class="spread lead">
+<div><p class="eyebrow">Recorded Rust decisions</p>
+<h1>How Rust picks an opening</h1>
+</div>
+<div class="modes" role="group" aria-label="Planning mode">
+<button type="button" id="wide" aria-pressed="true">Wide line <span>183</span></button>
+<button type="button" id="focused" aria-pressed="false">Focused push <span>99</span></button>
+</div>
+</div>
+<div class="panel">
+<section>
+<div class="spread cardhead">
+<h2>One field, two plans</h2> <span class="pill">Generated sample</span>
+</div>
+<div class="canvas">
+<svg id="map" viewBox="0 0 750 425" role="img" aria-labelledby="graphTitle graphDesc">
+<title id="graphTitle">Field geometry and selected pair</title>
+<desc id="graphDesc"></desc>
+<defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><circle cx="12.5" cy="12.5" r="1.25" fill="#38495d"/></pattern></defs>
+<rect width="750" height="400" fill="url(#grid)"/>
+<g id="edgeLayer"></g>
+<g id="targetLayer"></g>
+<g id="rangeLayer"></g>
+<g id="pointLayer"></g>
+<g id="selectedLayer"></g>
+<g id="strip"></g>
+<g id="hot"></g>
+</svg>
+</div>
+<div class="controls">
+<label><input id="edge" type="checkbox" checked>Boundary</label>
+<label><input id="targets" type="checkbox" checked>Targets</label>
+<label><input id="entries" type="checkbox" checked>Entries</label>
+<label><input id="area" type="checkbox" checked>Search area</label>
+</div>
+<p class="fine map-note" id="caption"></p>
+<div class="spread">
+<label for="pick">Pick a starting point on the map or in this list</label>
+<select id="pick" aria-label="Best opening for the selected start"></select>
+</div>
+</section>
+<section>
+<div class="spread"><p class="eyebrow">Opening rank</p> <span class="pill" id="best"></span>
+</div>
+<p id="selection" class="current" aria-live="polite"></p><p id="outcome"></p>
+<div class="stats">
+<div><b>20</b>
+<small>Starts</small>
+</div>
+<div><b class="accent" id="total"></b>
+<small>Options</small>
+</div>
+<div><b id="width"></b>
+<small>In group</small>
+</div>
+</div>
+<div class="spread">
+<label for="rank" id="ranklabel">Rank</label><b id="ranktext"></b>
+</div>
+<input type="range" min="1" value="1" max="183" step="1" id="rank" aria-describedby="hint">
+<nav aria-label="Navigate ranked openings">
+<button id="prev" aria-label="Previous opening">←</button>
+<button id="win">Best pair</button>
+<button id="solo">Isolated</button>
+<button id="next" aria-label="Next opening">→</button>
+</nav>
+<p id="reason"></p>
+<small id="hint">Drag the slider or use the arrow keys to explore. Switching modes returns to the top choice.</small>
+</section>
+</div>
+<div class="note">
+<section><b id="formula"></b><p id="explain"></p>
+</section>
+<section><b>Why the first pair is the same</b>
+<p>Both modes pick the upper right edge. Nearby targets and a cluster of entry points favor the same first
+step. Wide line groups seven positions. Focused push keeps three together and one alternate beyond the
+group.</p>
+</section>
+</div>
+<details>
+<summary>How to check this in Studio</summary>
+<p>In <strong>Strategy Games</strong> choose <strong>Try sample</strong>. If you have private controls, expand <strong>Field lab</strong> first. Compare <strong>Wide line</strong> and <strong>Focused push</strong>. Coral marks indicate the boundary, gold diamonds show possible targets and four blue bars mark card positions. This replay plots the original points. In Studio, nearby points can share a grid cell.</p>
+<p>The planner ranks ordered openings by group size first. It breaks ties using local coverage, proximity
+to possible targets and the gap between the first two positions. A shorter step favors Focused push.
+Wider spacing favors Wide line. The scores compare openings within each mode. They do not measure win
+probability.</p>
+<p>The replay contains the decisions recorded on one generated frame. It works offline and never connects to a game, issues commands or simulates the final score. To inspect your own field, use <strong>Open screenshot</strong> or <strong>Watch window…</strong> in Studio.</p>
+</details>
+<footer> <span>ReflexCore · Strategy Games · Rust</span> <span>Reader source · <code id="sourceHash"></code></span>
+</footer>
+</main>
+<script>
+/* Recording from games/strategy/lab/assault.rs · 900c3a736a79afc62dc100de39ecc0a11e425d0a
+ * Studio input: StrategySnapshot.Sample(), variants 1 and 2.
+ * Each ranked row contains start index, next index, coverage, tiebreak score and signed spacing.
+ * Sort by descending (coverage, score), reverse input order for equal pairs.
+ * Coordinates belong only to the generated fixture. */
+const data = {
+  wide: {
+    routes: 183,
+    visible: [[388,58],[448,58],[508,58],[568,58]],
+    row: [[567,96],[587,111],[680,190],[647,156],[607,126],[627,141],[660,175]],
+    map: [
+      [0,0,0,0,0], [1,114688,0,0,0], [2,225280,73728,786432,262144], [3,923648,0,1048576,0],
+      [4,1575936,0,2097152,0], [5,3147520,2560,4194304,0], [6,14680448,1536,25165824,0], [7,8388800,3968,50331664,0],
+      [8,12583104,2816,16777216,0], [9,6292352,3584,12582912,0], [10,3671552,0,4194304,0], [11,789504,0,3145728,0],
+      [12,407552,0,524288,0], [13,253952,0,262144,0], [14,49152,0,0,0], [15,0,0,0,0]
+    ],
+    unique: [
+      [734,239], [720,220], [714,255], [700,205], [694,270], [680,190], [674,285],
+      [660,175], [654,309], [647,156], [634,324], [627,141], [614,339], [607,126],
+      [594,354], [587,111], [574,369], [567,96], [554,384], [220,239]
+    ],
+    counts: [10,12,11,12,12,13,12,12,12,11,10,8,8,8,7,7,6,6,5,1],
+    points: [
+      [17,15,7,-411452,850], [17,13,7,-422672,3400], [15,17,7,-428792,850], [17,11,7,-435686,7650],
+      [17,9,7,-437116,13600], [17,7,7,-445468,21131], [15,13,7,-451232,850], [17,5,7,-452508,30441],
+      [15,11,7,-465946,3400], [13,17,7,-467552,3400], [15,9,7,-469076,7650], [13,15,7,-478772,850],
+      [15,7,7,-479088,13521], [15,5,7,-487828,21131], [15,3,7,-487893,30441], [13,11,7,-509806,850],
+      [13,9,7,-514636,3400], [11,17,7,-515094,7650], [13,7,7,-526308,7611], [11,15,7,-528014,3400],
+      [9,17,7,-531284,13600], [13,1,7,-533403,30441], [13,5,7,-536748,13521], [13,3,7,-538513,21131],
+      [11,13,7,-544334,850], [9,15,7,-545904,7650], [9,13,7,-563924,3400], [11,9,7,-568978,850],
+      [7,17,7,-571402,21131], [11,7,7,-582310,3401], [9,11,7,-583738,850], [7,15,7,-587682,13521],
+      [11,5,7,-594450,7611], [11,1,7,-594505,21131], [11,3,7,-597915,13521], [9,4,7,-601175,28201],
+      [9,7,7,-606960,891], [7,13,7,-607362,7611], [9,2,7,-609485,24091], [5,17,7,-611142,30441],
+      [9,0,7,-616429,21347], [9,5,7,-620800,3401], [9,1,7,-624255,13521], [9,3,7,-625965,7611],
+      [7,11,7,-628836,3401], [5,15,7,-629122,21131], [7,9,7,-638726,891], [3,15,7,-647937,30441],
+      [5,13,7,-650502,13521], [7,6,7,-652629,24396], [7,4,7,-657819,19206], [7,2,7,-665509,15716],
+      [7,5,7,-671000,850], [3,13,7,-671017,21131], [7,0,7,-671757,13668], [5,11,7,-673676,7611],
+      [1,13,7,-674307,30441], [4,9,7,-675991,28201], [7,1,7,-677775,7650], [7,3,7,-677825,3400],
+      [5,9,7,-685266,3401], [2,9,7,-692701,24091], [6,7,7,-695679,24396], [3,11,7,-695891,13521],
+      [4,7,7,-700869,19206], [1,11,7,-700881,21131], [5,8,7,-701277,28998], [5,7,7,-703700,850],
+      [5,6,7,-707989,18086], [0,9,7,-708045,21347], [3,9,7,-709181,7611], [5,4,7,-713079,12996],
+      [1,9,7,-715871,13521], [2,7,7,-716959,15716], [6,5,7,-718339,18086], [8,5,7,-720027,28998],
+      [5,2,7,-720669,9606], [4,5,7,-723429,12996], [5,0,7,-726757,7718], [3,7,7,-729275,3400],
+      [5,3,7,-729425,850], [4,14,7,-730881,24112], [5,1,7,-731075,3400], [6,16,7,-731531,24112],
+      [0,7,7,-731607,13668], [6,3,7,-732324,13476], [8,3,7,-734652,23748], [3,8,7,-734652,23748],
+      [4,3,7,-737314,8486], [1,7,7,-737625,7650], [6,14,7,-739071,15922], [2,5,7,-739419,9606],
+      [6,1,7,-739434,10566], [4,12,7,-740121,15922], [3,6,7,-740724,13476], [6,4,7,-740750,850],
+      [4,6,7,-740750,850], [4,8,7,-741158,4642], [6,0,7,-742168,7832], [6,2,7,-742400,3400],
+      [8,1,7,-742402,20198], [6,8,7,-744248,1552], [4,1,7,-744324,5676], [2,12,7,-744531,24112],
+      [4,10,7,-744768,9432], [4,2,7,-744950,850], [3,4,7,-745714,8486], [8,0,7,-746400,16200],
+      [4,0,7,-746478,3522], [6,12,7,-746611,9432], [3,5,7,-748175,850], [8,2,7,-748968,9432],
+      [2,8,7,-748968,9432], [8,18,7,-749343,21250], [8,4,7,-749558,4642], [6,10,7,-749558,4642],
+      [1,10,7,-750372,29028], [2,6,7,-750800,3400], [1,8,7,-750802,20198], [2,10,7,-750878,15922],
+      [8,6,7,-752648,1552], [3,2,7,-753204,5196], [2,3,7,-753204,5196], [2,4,7,-753350,850],
+      [0,5,7,-753907,7718], [8,16,7,-754643,13600], [0,8,7,-754800,16200], [0,10,7,-754950,24450],
+      [1,6,7,-756234,10566], [14,4,7,-757667,24112], [1,5,7,-758225,3400], [10,1,7,-758772,29028],
+      [0,6,7,-758968,7832], [3,0,7,-759132,3468], [16,6,7,-759617,24112], [8,14,7,-759943,7650],
+      [2,1,7,-760114,2486], [1,4,7,-761124,5676], [2,0,7,-761688,912], [3,1,7,-761750,850],
+      [0,4,7,-763278,3522], [10,0,7,-763350,24450], [12,2,7,-765017,24112], [8,12,7,-765243,3400],
+      [14,6,7,-765857,15922], [8,10,7,-765950,850], [0,3,7,-767532,3468], [10,2,7,-767678,15922],
+      [1,2,7,-768514,2486], [12,4,7,-769007,15922], [10,4,7,-769968,9432], [0,2,7,-770088,912],
+      [1,3,7,-770150,850], [1,0,7,-774282,918], [0,1,7,-774282,918], [16,8,7,-774329,13600],
+      [10,6,7,-774758,4642], [12,6,7,-775497,9432], [14,8,7,-778329,7650], [10,18,7,-782193,13600],
+      [10,8,7,-782750,850], [12,8,7,-785729,3400], [10,16,7,-785793,7650], [16,10,7,-788679,7650],
+      [10,14,7,-789393,3400], [14,10,7,-790979,3400], [10,12,7,-792993,850], [12,18,7,-793672,7650],
+      [16,12,7,-794772,3400], [14,18,7,-794772,3400], [14,16,7,-794972,850], [14,12,7,-795372,850],
+      [12,16,7,-795572,3400], [16,14,7,-796272,850], [12,10,7,-796679,850], [12,14,7,-797472,850],
+      [16,18,7,-799272,850], [18,8,6,-773729,21250], [18,10,6,-789779,13600], [18,12,6,-797572,7650],
+      [18,14,6,-800772,3400], [18,16,6,-803972,850], [19,19,1,-107984,0]
+    ]
+  },
+  focused: {
+    routes: 99,
+    visible: [[388,58],[448,58],[508,58],[568,58]],
+    row: [[567,96],[587,111],[627,141],[647,156]],
+    map: [
+      [0,0,0,0,0], [1,114688,0,0,0], [2,225280,73728,786432,262144], [3,923648,0,1048576,0],
+      [4,1575936,0,2097152,0], [5,3147520,2560,4194304,0], [6,14680448,1536,25165824,0], [7,8388800,3968,50331664,0],
+      [8,12583104,2816,16777216,0], [9,6292352,3584,12582912,0], [10,3671552,0,4194304,0], [11,789504,0,3145728,0],
+      [12,407552,0,524288,0], [13,253952,0,262144,0], [14,49152,0,0,0], [15,0,0,0,0]
+    ],
+    unique: [
+      [734,239], [720,220], [714,255], [700,205], [694,270], [680,190], [674,285],
+      [660,175], [654,309], [647,156], [634,324], [627,141], [614,339], [607,126],
+      [594,354], [587,111], [574,369], [567,96], [554,384], [220,239]
+    ],
+    counts: [6,6,5,7,6,6,5,6,5,6,5,6,5,5,5,4,4,3,3,1],
+    points: [
+      [17,15,3,-488152,-850], [17,13,3,-507472,-3400], [15,17,3,-511492,-850], [17,11,3,-531986,-7650],
+      [15,13,3,-539932,-850], [15,11,3,-562746,-3400], [13,17,3,-564352,-3400], [13,15,3,-573472,-850],
+      [15,9,3,-583376,-7650], [13,11,3,-610506,-850], [11,17,3,-629394,-7650], [13,9,3,-629436,-3400],
+      [11,15,3,-636814,-3400], [11,13,3,-651034,-850], [13,7,3,-652530,-7611], [11,9,3,-687678,-850],
+      [9,15,3,-690204,-7650], [9,13,3,-702724,-3400], [11,7,3,-709112,-3401], [9,11,3,-720438,-850],
+      [11,5,3,-726672,-7611], [9,7,3,-755742,-891], [7,13,3,-763584,-7611], [9,5,3,-771602,-3401],
+      [7,11,3,-779638,-3401], [9,3,3,-785187,-7611], [7,9,3,-793508,-891], [5,11,3,-823898,-7611],
+      [7,5,3,-825700,-850], [5,9,3,-836068,-3401], [7,3,3,-837625,-3400], [7,1,3,-843075,-7650],
+      [5,7,3,-852400,-850], [3,9,3,-868403,-7611], [5,3,3,-875125,-850], [5,1,3,-878875,-3400],
+      [18,16,3,-880672,-850], [16,18,3,-881972,-850], [3,7,3,-883075,-3400], [5,0,3,-883193,-7718],
+      [16,14,3,-884972,-850], [18,14,3,-885572,-3400], [14,16,3,-889672,-850], [1,7,3,-890925,-7650],
+      [16,12,3,-891572,-3400], [14,18,3,-891572,-3400], [18,12,3,-893872,-7650], [3,5,3,-893875,-850],
+      [14,12,3,-896072,-850], [16,10,3,-896979,-7650], [6,4,3,-898450,-850], [4,6,3,-898450,-850],
+      [4,2,3,-899650,-850], [14,10,3,-899779,-3400], [1,5,3,-900025,-3400], [6,8,3,-900352,-1552],
+      [14,8,3,-901629,-7650], [2,4,3,-902050,-850], [6,2,3,-902200,-3400], [8,6,3,-902752,-1552],
+      [4,8,3,-903442,-4642], [4,0,3,-903522,-3522], [12,14,3,-904172,-850], [0,5,3,-904343,-7718],
+      [12,16,3,-904372,-3400], [3,1,3,-904450,-850], [2,0,3,-904512,-912], [2,6,3,-904600,-3400],
+      [8,10,3,-905650,-850], [4,1,3,-905676,-5676], [8,4,3,-905842,-4642], [6,10,3,-905842,-4642],
+      [2,1,3,-906086,-2486], [1,3,3,-906850,-850], [0,2,3,-906912,-912], [8,12,3,-907043,-3400],
+      [3,0,3,-907068,-3468], [8,14,3,-907243,-7650], [4,3,3,-907286,-8486], [3,2,3,-907596,-5196],
+      [2,3,3,-907596,-5196], [6,0,3,-907832,-7832], [12,18,3,-907972,-7650], [1,0,3,-908118,-918],
+      [0,1,3,-908118,-918], [0,4,3,-908322,-3522], [1,2,3,-908486,-2486], [12,10,3,-909379,-850],
+      [0,3,3,-909468,-3468], [12,8,3,-909529,-3400], [3,4,3,-909686,-8486], [10,14,3,-910193,-3400],
+      [10,8,3,-910450,-850], [1,4,3,-910476,-5676], [10,12,3,-911693,-850], [10,16,3,-912093,-7650],
+      [0,6,3,-912632,-7832], [10,6,3,-913042,-4642], [19,19,1,-119984,0]
+    ]
+  }
+};
+const el=id=>document.getElementById(id);
+let mode='wide';
+function build(tag,attr){return '<'+tag+' '+Object.entries(attr).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>'}
+const circle=(p,r,fill,stroke,w)=>build('circle',{cx:p[0]-100,cy:p[1]-40,r,fill,stroke,'stroke-width':w});
+const mark=(p,r,solid)=>build('rect',{x:p[0]-100-r,y:p[1]-40-r,width:2*r,height:2*r,rx:2,fill:'#131f32',stroke:'#9aeee3','stroke-width':2,'stroke-dasharray':solid?'none':'3 2'});
+const dist=(a,b)=>(a[0]-b[0])**2+2*(a[1]-b[1])**2;
+function draw(){
+ const wide=mode==='wide',s=data[mode],points=s.unique,range=wide?175:94,rank=Number(el('rank').value)-1;
+ const [i,j,cap]=s.points[rank],a=points[i],b=points[j],solo=i===j,top=rank===0;
+ el('wide').setAttribute('aria-pressed',String(wide));
+ el('focused').setAttribute('aria-pressed',String(!wide));
+ el('ranktext').textContent=(rank+1)+' / '+s.routes;
+ el('total').textContent=s.routes;
+ el('width').textContent=cap;
+ el('best').textContent=top?'Top choice':solo?'Single':'Alternative';
+ el('prev').disabled=top;
+ el('win').disabled=top;
+ el('next').disabled=rank+1>=s.routes;
+ el('solo').disabled=solo;
+ el('selection').textContent=solo?'Isolated point on the left':('Start '+String(i+1).padStart(2,'0')+' → point '+String(j+1).padStart(2,'0'));
+ const bestFor=s.points.findIndex(p=>p[0]===i);
+ el('outcome').textContent='Available next steps · '+(solo?0:s.counts[i])+'. Best rank · '+(bestFor+1)+'.';
+ el('pick').value=String(i);
+ el('reason').textContent=solo
+    ? 'No other entry lies within reach. This start counts once. The planner favors a group.'
+    : top
+    ? 'This opening covers a full group. Among openings of the same size, it has the best combined score for the surroundings and spacing.'
+    : cap<s.points[0][2]
+    ? 'Fewer positions fit in this group than in the top choice. The planner prioritizes group size.'
+    : (s.points[rank][3]===s.points[0][3]
+    ? 'This opening ties with the best score. When scores match, Rust keeps the last pair it evaluated.'
+    : 'This group is as large as the top choice. Its surroundings and spacing score trails by '+(s.points[0][3]-s.points[rank][3]).toLocaleString('en-US')+' points.');
+ el('caption').textContent=solo
+    ? 'The ring marks the isolated opening.'
+    : top
+    ? 'The ring marks the start and the white dot marks the second step. Squares show the rest of the shortlist.'+(wide
+    ? ''
+    : ' The dashed square is an alternate.'):'The ring marks the start. The white dot marks the next step. Light dots are within reach.';
+ el('graphDesc').textContent=el('selection').textContent+'. '+el('caption').textContent;
+ el('formula').textContent=(s.routes-1)+' pairs + 1 isolated start = '+s.routes;
+ el('explain').textContent='For each of 20 starting points, Rust looks for nearby entries inside the ellipse. Reversing the same pair produces a separate option. '+(wide
+    ? 'Wide line allows a longer second step.'
+    : 'Focused push searches a smaller area and has fewer available pairs.');
+ let edge='',targets='',all='',path='';
+ for(const [y,m1,m2] of s.map)for(let x=0;x<30;x++){
+   let u=x*25+12.5,v=y*25+12.5;
+   if(m1&(1<<x))edge+=build('rect',{x:u-8,y:v-3,width:16,height:6,rx:3,fill:'#eb7985'});
+   if(m2&(1<<x))targets+=build('rect',{x:u-5,y:v-5,width:10,height:10,rx:1,transform:'rotate(45 '+u+' '+v+')',fill:'#0c1624',stroke:'#ffcb78','stroke-width':2.3})
+ }
+ el('edgeLayer').innerHTML=el('edge').checked?edge:'';
+ el('targetLayer').innerHTML=el('targets').checked?targets:'';
+ el('rangeLayer').innerHTML=el('area').checked?build('ellipse',{cx:a[0]-100,cy:a[1]-40,rx:range,ry:range/Math.SQRT2,fill:'#86e3d8','fill-opacity':'.065',stroke:'#75c8c0','stroke-opacity':'.55','stroke-width':'1.4','stroke-dasharray':'5 5'}):'';
+ for(let p of points)all+=circle(p,4.7,dist(a,p)<=range*range?'#9aeadd':'#54788b','#0c1a28',1.8);
+ el('pointLayer').innerHTML=el('entries').checked?all:'';
+ if(top)for(let p of s.row.slice(2))path+=mark(p,6.6,dist(p,a)<=range*range);
+ if(!solo){path+=build('line',{x1:a[0]-100,y1:a[1]-40,x2:b[0]-100,y2:b[1]-40,stroke:'#e1ffff','stroke-width':2.8});path+=circle(b,6.6,'#efffff','#0e3946',2)}
+ path+=circle(a,16,'#7ae8d524','none',0)+circle(a,10,'#0c1828','#81f3dd',3)+circle(a,3,'#e1ffff','none',0);
+ el('selectedLayer').innerHTML=path;
+ el('hot').innerHTML=el('entries').checked?points.map(([x,y],k)=>'<circle cx="'+(x-100)+'" cy="'+(y-40)+'" data-k="'+k+'" fill="transparent" r="11"><title>Start '+(k+1)+'</title></circle>').join(''):'';
+ el('strip').innerHTML=s.visible.map(([x,w])=>build('rect',{x:x-100-w/2+3,y:402,width:w-6,height:9,rx:4,fill:'#6898b6'})).join('');
+}
+function selectPoint(index){
+ let place=data[mode].points.findIndex(pair=>pair[0]===Number(index));
+ if(place>=0)setRank(place+1);
+}
+el('hot').onclick=e=>{if(e.target.dataset.k!==undefined)selectPoint(e.target.dataset.k)};
+el('pick').innerHTML=data.wide.unique.map((_,k)=>'<option value="'+k+'">Start '+String(k+1).padStart(2,'0')+'</option>').join('');
+el('pick').onchange=e=>selectPoint(e.target.value);
+function setRank(n){el('rank').value=n;draw()}
+for(let id of ['wide','focused'])el(id).onclick=()=>{mode=id;
+ el('rank').max=data[id].routes;
+ setRank(1)};
+for(let id of ['rank','edge','entries','area','targets'])el(id).oninput=draw;
+el('prev').onclick=()=>setRank(+el('rank').value-1);
+ el('next').onclick=()=>setRank(+el('rank').value+1);
+ el('win').onclick=()=>setRank(1);
+ el('solo').onclick=()=>setRank(data[mode].points.findIndex(p=>p[0]===p[1])+1);
+el('sourceHash').textContent='900c3a736a79';draw()
+</script>
+</body>
+</html>
