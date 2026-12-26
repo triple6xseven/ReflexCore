@@ -18,6 +18,7 @@ mod task_integrity;
 mod agent;
 #[cfg(windows)]
 mod learning;
+mod skill_transfer;
 #[cfg(windows)]
 mod neural_runtime;
 #[cfg(windows)]
@@ -73,6 +74,7 @@ fn print_help() {
     println!("world track | world reconcile [matching|mismatching|empty|unrecognized|unreadable] | world observe [empty|matching|mismatching]");
     println!("learning admission <inspect|review|revoke|reuse> | learning sdk | learning memory");
     println!("learning discover (fixture descriptor on stdin) | learning qualify (candidate on stdin) | learning registry | learning models | learning experiment | learning transfer-lab | learning transfer-progress | learning transfer-selective | learning transfer-risk | learning transfer-acquisition | learning validate <checkpoint-id>");
+    println!("learning transfer <contract|benchmark|fixture-corpus|validate-corpus|fit|inspect-capsule|run-fixture|inspect-gamex>  Isolated skill transfer fixtures");
     #[cfg(windows)]
     println!("learning bind <skill-id> <version> <winforms|notepad> <foreground|background>");
     println!(
@@ -185,6 +187,9 @@ fn main() -> Result<()> {
     if command == "world" { return flow::world::run(&args[1..]); }
     #[cfg(windows)]
     if command == "cognitive" { return flow::world::cognitive(&args[1..]); }
+    if command == "learning" && args.get(1).is_some_and(|s| s == "transfer") {
+        return skill_transfer::run(&args[2..]);
+    }
     #[cfg(windows)]
     if command == "learning" {
         return learning::run(&args[1..]);

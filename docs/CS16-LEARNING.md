@@ -1,5 +1,13 @@
 # Owned CS 1.6 approach learning
 
+## Reading an existing observation
+
+The read-only `inspect-v2` report counts the first route step only when exactly one movement record falls inside the matching actor, round, life, sequence and terminal interval. Early, late, malformed or repeated records cannot add a step. Moving closer is counted separately. Historical logs without movement records give no step evidence.
+
+The report distinguishes equal and different travel distances for legal route pairs. A completed practice panel can also include a geometry audit against the four original route digests and the provisioned starts. Missing or inconsistent geometry is marked unavailable. These diagnostics leave stored samples, fitting, input controls, outcome qualification and the normal lobby unchanged.
+
+Source changes came from the offline portions of [#125](https://github.com/triple6xseven/ReflexCore/pull/125), [#60](https://github.com/triple6xseven/ReflexCore/pull/60) and [#53](https://github.com/triple6xseven/ReflexCore/pull/53). The live witness, obstruction fixture and adaptive experiments remain outside this build.
+
 The study identity is cs16-approach-v1. The input is one selected, navigable approach inside the owned local lobby. Map identity is the launcher's exact BSP SHA-256. Session identity is independently rotated by the launcher. Each record also binds round, life, engine userid, sequence, team, tactical goal, selected route option and the behavior SHA. The optional alternative was available at selection time and has no outcome label. A map or plugin change cannot reuse a cost file for an incompatible baseline.
 
 ## Frozen hypothesis and guardrails

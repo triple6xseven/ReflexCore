@@ -1,5 +1,11 @@
 ## Unreleased
 
+- **Skill Transfer** adds an offline CLI for testing how to handle uncertain outcomes across different tasks. The optional Studio observer records bounded event categories and elapsed times. It is off by default and cannot issue orders.
+
+- **Queue and indexed search** preserve a worker's cancellation status and release SQLite operation hooks when a request ends. The source tree includes a Citadel check against the native CLI and a standalone reader for historical RNS1 checkpoint files.
+
+- **Observation reports** distinguish a witnessed route step from getting closer to a goal. Offline inspection rejects repeated movement evidence and can compare recorded route distances and matching static geometry. Existing qualification rules and live controls are unchanged.
+
 - **Connect Codex** in MCP settings installs the packaged skills and registers Studio on request. With Git for Windows, the same dialog checks out the public release on a new branch, pins the bundled observer and opens the project in Codex. Existing profiles are checked for conflicts and backed up before changes.
 
 - **Strategy Games** includes an offline field lab, a generated chart, local PNG and JPEG checks, both Rust readers and portable numeric practice references. Live profiles remain separate. Studio can now distinguish mismatched runtime pins from a changed army.

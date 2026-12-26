@@ -2,7 +2,8 @@ use super::*;
 use std::fs::{self, File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const APPLICATION_ID: i64 = 0x52434649;
 const SCHEMA_VERSION: i64 = 1;
@@ -222,20 +223,159 @@ pub(super) fn enable_writer(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+// Each File Intelligence operation owns the progress handler, a standard
+// positive busy timeout, and its own transaction boundary. Never adopt an
+// ambient transaction or overwrite an unknown/custom busy callback.
+struct OperationScope<'a> {
+    db: &'a mut Connection,
+    timeout: Duration,
+    active: bool,
+}
+
+impl OperationScope<'_> {
+    fn cleanup(&mut self) -> Result<()> {
+        // Mandatory cleanup must not run through either cancellation hook.
+        // Attempt ALL steps even if restoring one hook returns an error.
+        let progress = self.db.progress_handler(0, None::<fn() -> bool>);
+        let busy = self.db.busy_timeout(self.timeout);
+        let rollback = if self.db.is_autocommit() {
+            Ok(())
+        } else {
+            self.db.execute_batch("ROLLBACK")
+        };
+        let mut problems: Vec<_> = [progress, busy, rollback]
+            .into_iter()
+            .filter_map(|result| result.err())
+            .map(|error| error.to_string())
+            .collect();
+        if !self.db.is_autocommit() {
+            problems.push("transaction still active".into());
+        }
+        if problems.is_empty() {
+            self.active = false;
+            Ok(())
+        } else {
+            // Keep the guard armed for one best-effort attempt on Drop.
+            Err(format!(
+                "File index operation cleanup failed; check the persisted state: {}",
+                problems.join("; ")
+            )
+            .into())
+        }
+    }
+}
+
+impl Drop for OperationScope<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.cleanup();
+        }
+    }
+}
+
+#[derive(Debug)]
+struct OperationCleanupError {
+    primary: Box<dyn std::error::Error>,
+    cleanup: Box<dyn std::error::Error>,
+}
+
+impl std::fmt::Display for OperationCleanupError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{}; {}", self.primary, self.cleanup)
+    }
+}
+
+impl std::error::Error for OperationCleanupError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.primary.as_ref())
+    }
+}
+
+// Both SQLite callbacks share the actual FnMut stop predicate; counters in
+// callers remain ordered. Never hold the mutex while sleeping. Catch a
+// predicate panic before the rusqlite trampoline can interpret it as false.
+fn stop_requested<F: FnMut() -> bool>(stop: &Mutex<F>) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match stop.lock() {
+        Ok(mut predicate) => predicate(),
+        Err(_) => true,
+    }))
+    .unwrap_or(true)
+}
+
 pub(super) fn interruptible<T>(
     db: &mut Connection,
     stop: impl FnMut() -> bool + Send + 'static,
     operation: impl FnOnce(&mut Connection) -> Result<T>,
 ) -> Result<T> {
-    db.progress_handler(1_000, Some(stop))?;
-    let result = operation(db);
-    db.progress_handler(0, None::<fn() -> bool>)?;
-    // The interrupted hook can also interrupt a transaction's implicit rollback.
     if !db.is_autocommit() {
-        db.execute_batch("ROLLBACK")?;
+        return Err("File index operation cannot adopt an existing transaction".into());
     }
-    result
+    let milliseconds: i64 = db.pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
+    if !(1..=i32::MAX as i64).contains(&milliseconds) {
+        // SQLite reports zero for both an unknown custom busy handler and a
+        // disabled timeout. Do not silently destroy either policy.
+        return Err("File index operation requires its own positive busy timeout".into());
+    }
+    let timeout = Duration::from_millis(milliseconds as u64);
+    let mut scope = OperationScope {
+        db,
+        timeout,
+        active: true,
+    };
+    let stop = Arc::new(Mutex::new(stop));
+    let vm_stop = Arc::clone(&stop);
+    scope
+        .db
+        .progress_handler(1_000, Some(move || stop_requested(&vm_stop)))?;
+    let mut wait_started = Instant::now();
+    scope.db.busy_handler(Some(move |count: i32| {
+        // One budget per lock encounter, not per entire request.
+        if count == 0 {
+            wait_started = Instant::now();
+        }
+        if stop_requested(&stop) {
+            return false;
+        }
+        let remaining = timeout.saturating_sub(wait_started.elapsed());
+        if remaining.is_zero() {
+            return false;
+        }
+        // Bounded backoff; check Stop/deadline between short sleep slices.
+        let delay = Duration::from_millis(1 << count.clamp(0, 5));
+        let wake = Instant::now() + delay.min(remaining);
+        loop {
+            let rest = wake.saturating_duration_since(Instant::now());
+            if rest.is_zero() {
+                // Permit the final SQLite acquisition attempt after the
+                // last sleep, even if the remaining budget is now zero.
+                return !stop_requested(&stop);
+            }
+            std::thread::sleep(rest.min(Duration::from_millis(10)));
+            if stop_requested(&stop) {
+                return false;
+            }
+        }
+    }))?;
+
+    let result = operation(&mut *scope.db);
+    let leaked = !scope.db.is_autocommit();
+    let cleanup = scope.cleanup();
+    match (result, cleanup) {
+        // Preserve the actual error, including SQLITE_BUSY when SQLite's
+        // busy callback declined another retry. Never manufacture INTERRUPT.
+        (Err(primary), Ok(())) => Err(primary),
+        (Err(primary), Err(cleanup)) => Err(OperationCleanupError { primary, cleanup }.into()),
+        (Ok(_), Err(cleanup)) => Err(cleanup),
+        (Ok(_), Ok(())) if leaked => {
+            Err("File index operation left an uncommitted transaction; rolled back".into())
+        }
+        (Ok(value), Ok(())) => Ok(value),
+    }
 }
+
+#[cfg(test)]
+#[path = "store/lifecycle_tests.rs"]
+mod lifecycle_tests;
 
 pub(super) fn prepare_parent_search(db: &Connection) -> Result<()> {
     // Additive and rollback-compatible. Called inside a snapshot write,

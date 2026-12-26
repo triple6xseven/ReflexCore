@@ -30,6 +30,8 @@ Use [Studio](STUDIO.md), [downloads and installation](WINDOWS-DOWNLOADS.md), [th
 
 Rust serializes IDs, versions, typed inputs, effects, capability sets, restrictions and verifier names from `src/skill_registry.rs`. Run `reflexcore learning registry` (or MCP `list_skills`) for the executable contract; editor binding checks use `learning bind`. The operator also has application-specific workflow actions, such as handoff verification, which use their own queue manifests.
 
+The separate [Skill Transfer pilot](SKILL-TRANSFER.md) uses `learning transfer` and an independent typed capsule/episode format. It cannot grant an SDK admission, submit work through MCP or change the current runtime registry.
+
 - `artifact.verify_saved_text@1` consumes an owned saved file and expected text, requires owned_artifact and reopen_disk, and emits typed evidence from bounded ordinal disk readback. WinForms supports foreground/background, Notepad requires foreground consent. Verified on the Phase C fixtures.
 - Composition v1 binds editor.create_document, artifact.verify_saved_text, artifact.derive_text and artifact.verify_derived. Four or six steps consume only verified predecessor artifacts. Explicit create/read/derive/publish authority is required. See `src/skill_registry/composition.rs`, `tasks/Test-TextComposition.ps1` and the terminal crash cases in `tasks/Test-Handoff.ps1`.
 - `motion.probe@1`, `motion.fixed@1`, `motion.calibrated@1` and `cs16.advance@1` are experimental motion operations. Probe observes response, fixed and calibrated pulses verify settled position, the GoldSrc pulse requires the owned practice adapter and fresh displacement. Registry tests cover capability refusal. Their outcomes apply only to the named fixture.
