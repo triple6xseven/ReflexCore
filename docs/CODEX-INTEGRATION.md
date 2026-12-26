@@ -1,5 +1,29 @@
 # Codex Intelligence Bridge
 
+## Connect from Studio
+
+Use a Windows build with **MCP settings → Connect Codex…**. This option includes the 0.7.0 skills. The separate 0.4.2 download below is for older setups.
+
+1. Install [Codex for Windows](https://developers.openai.com/codex/app/) and open it once. In Studio, open **MCP settings → Connect Codex…**.
+2. To use the desktop tools, select **Connect**. The button says **Connect and enable MCP** when Studio has MCP switched off. Window access and button presses still require a separate grant.
+3. To develop ReflexCore, install [Git for Windows](https://gitforwindows.org/), select **Set up a development workspace** and connect. Studio clones the exact public release into `%USERPROFILE%\source\ReflexCore-<revision>`, creates a `dev/desktop-<revision>` branch and checks the packaged observer. Choose **Open in Codex**. Start a fresh chat and ask for `get_connection_evidence` and the current branch.
+
+The desktop connection uses the installed queue. The workspace supplies Git history for [Tip-Top](TIP-TOP.md). The release includes the reader, so the first connection needs no Rust build. Building changes still needs the project's Windows toolchain. Pull later changes through Git in the working folder.
+
+A fresh checkout has no private sessions. Push your work before changing PCs. Your Codex sign-in, model weights, user history, lab enrollment and approval settings stay local. The [Strategy Games field lab](PROJECT-ORACLE.md#strategy-games) works with the included calibration sample.
+
+### Verify or recover
+
+- The CLI checks the plugin files and server settings before applying changes. A repeat with the same configuration preserves edits. A conflicting provider or customized skill needs manual review.
+- A previous Codex configuration is saved as `config.before-reflexcore-<id>.toml` in your Codex home. Keep it private. To roll back, close Codex and compare the backup with the current configuration so you can keep unrelated edits.
+- For a reproducible installation check, run the following in a fresh Windows PowerShell process. It creates a disposable profile and a copy of the required files. Pass a new scratch folder outside the installation. Add `-WithSource` to check GitHub checkout, queue identity, developer recovery and rejection of an unrelated folder.
+
+```powershell
+.\tasks\Test-CodexSetup.ps1 -Root $PWD -Scratch "$env:LOCALAPPDATA\ReflexCore\testing\codex-first-start"
+```
+
+## Earlier packages
+
 **[Download the Bridge 0.4.2 developer ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
 [Install Tip-Top and resume a task](TIP-TOP.md#install-and-start). The commands below document developer workflows, including the earlier v0.3 checkpoint protocol.

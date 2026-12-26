@@ -1,5 +1,7 @@
 # Local MCP server
 
+For a clean installation, use **MCP settings → Connect Codex…** in Studio builds that include the [connection assistant](CODEX-INTEGRATION.md#connect-from-studio). This registers the packaged server. The optional Git checkout supplies development history. The launcher stays in the installation so Studio and Codex use the same queue.
+
 ## Control one window
 
 On current source, use the [0.7.0 plugin](../plugins/reflexcore/skills/shared-window/SKILL.md) with the matching Studio and the `-DeveloperTools` MCP launcher. Start a fresh connection after updating both. The published 0.4.2 ZIP and existing sessions can lack the new tools.

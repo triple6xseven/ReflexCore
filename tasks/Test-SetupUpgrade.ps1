@@ -90,6 +90,8 @@ function Read-ManagedInstallation([string]$Version) {
             'target/release/reflex-strategy-contour.exe','games/strategy/lab/controller.ps1.in',
             'games/strategy/lab/field.rs','games/strategy/lab/contour.rs.in',
             'games/strategy/lab/reference/Experience.txt','games/strategy/lab/reference/Hint.txt',
+            'tools/Connect-ReflexCodex.ps1','tools/Invoke-DevObserver.ps1','tasks/Test-CodexSetup.ps1',
+            'plugins/reflexcore/skills/reflex-desktop/SKILL.md',
             'plugins/reflexcore/.codex-plugin/plugin.json','.agents/plugins/marketplace.json'){
             if(!(Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)){throw "Setup omitted $file"}
         }

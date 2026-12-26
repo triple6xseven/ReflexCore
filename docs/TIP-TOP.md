@@ -1,5 +1,9 @@
 # Intelligence Bridge and Tip-Top
 
+**New PC** · In Studio builds with **MCP settings → Connect Codex…**, select **Set up a development workspace**. [Connect the included plugin and open the project](CODEX-INTEGRATION.md#connect-from-studio). This downloads the public code at the matching revision. Private checkpoints stay on the original PC.
+
+### Older developer download
+
 **[Download Intelligence Bridge 0.4.2 for Codex](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
 **For developers.** Extract the ZIP, then [install the plugin](#install-and-start) from its local marketplace. You need a Windows development checkout and its observer to resume a task. [Release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2)
@@ -19,6 +23,8 @@ To check continuity in a fresh session, open the same enrolled worktree and run 
 See the [field report and measured recovery costs](INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report) for what the timing and size measurements cover.
 
 ## Install and start
+
+If you connected through Studio, skip the manual installation steps below. Open the development folder in a fresh Codex chat and start a task. Tip-Top can resume after the first checkpoint exists.
 
 1. Use a Windows ReflexCore development checkout with Git, Windows PowerShell 5.1, and the scoped native observer. Build or refresh the observer with `tools/Invoke-DevObserver.ps1 -Action Install` from the reviewed checkout. Use [the enrollment instructions](CODEX-INTEGRATION.md#active-worktree-preflight) for linked worktrees and the existing MCP integration.
 2. Register the checkout's repository-local marketplace in a [Codex client with plugin support](https://developers.openai.com/plugins/build/plugins). The manifest is `.agents/plugins/marketplace.json`. Find and install **ReflexCore** from that marketplace. A fresh Codex session loads the installed plugin and the project's instructions.
