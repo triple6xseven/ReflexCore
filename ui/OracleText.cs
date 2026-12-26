@@ -599,8 +599,12 @@ public sealed partial class StudioWindow
                 var field = reader.Result.field;
                 bool freshField = (field?.estimates == null && field?.outline == null && field?.context?.pitch_tenths is null or 0 ||
                     reader.SameField(data, buffer)) && field?.context?.Visible(words, matching) != false;
+                ObserveFieldPresentation(support, data, buffer);
                 if (drawn == support && matching.SequenceEqual(shown))
                 {
+                    // A change elsewhere in the frame can invalidate the
+                    // semantic highlight without changing any old OCR box.
+                    if (reviewed != null) ShowFocus();
                     if (!freshField || !support.IsFresh(500)) ClearForecast();
                     return;
                 }
