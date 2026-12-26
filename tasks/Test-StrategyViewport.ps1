@@ -6,6 +6,22 @@ param([Parameter(Mandatory)][string]$Assembly)
 $ErrorActionPreference = 'Stop'
 $dll = [IO.Path]::GetFullPath($Assembly)
 $null = [Reflection.Assembly]::LoadFrom($dll)
+# Exercise only the size decision, without importing any input or window APIs.
+$controller = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../games/strategy/lab/controller.ps1.in'))
+$start = $controller.IndexOf('public static bool NeedsFit(', [StringComparison]::Ordinal)
+$end = $controller.IndexOf('public static bool Fit(', [StringComparison]::Ordinal)
+if ($start -lt 0 -or $end -le $start) { throw 'Missing window sizing rule' }
+Add-Type -ReferencedAssemblies $dll,System.Core -TypeDefinition (
+    'using System; public static class MenuSizeFixture {' + $controller.Substring($start,$end-$start) + '}')
+foreach ($size in @(@(400,225),@(480,269),@(640,360),@(900,900),@(5120,2880))) {
+    if (![MenuSizeFixture]::NeedsFit($size[0],$size[1],$true,$false)) { throw 'Unreadable menu size' }
+}
+foreach ($size in @(@(768,431),@(882,496),@(970,546),@(1323,744),@(1920,1080))) {
+    if ([MenuSizeFixture]::NeedsFit($size[0],$size[1],$true,$false) -or
+        ![MenuSizeFixture]::NeedsFit($size[0],$size[1],$true,$true)) { throw 'Unnecessary or lost fit' }
+}
+if ([MenuSizeFixture]::NeedsFit(960,540,$true,$true) -or
+    [MenuSizeFixture]::NeedsFit(640,360,$false,$false)) { throw 'Repeated or unrelated resize' }
 Add-Type -ReferencedAssemblies $dll,System.Core -TypeDefinition @'
 using System;
 using System.IO;

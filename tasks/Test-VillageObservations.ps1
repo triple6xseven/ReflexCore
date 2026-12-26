@@ -438,6 +438,52 @@ $px = New-Object byte[] (960*540*4)
     [Array]::Clear($px,0,$px.Length)
     if([PracticeHud]::RightSpell($px) -ne 0){throw 'Empty hand showed a reinforcement'}
 }
+# A retry must identify the entire menu on one grid. A label on a
+# different pass or a ranked action on the left cannot fill a gap.
+& {
+    . ([scriptblock]::Create((Section 'function Match-Anchor' 'function Start-FieldCapture')))
+    $menu = (Section 'function Read-OrdinaryBattle' 'function Wait-ArmyFrame').Replace(
+        '[RegionReader]::Colors($px,35,351,170,54)', '@(6000,0,500)').Replace(
+        '[RegionReader]::NeutralSurface($px,266,351,170,54)', '$muted')
+    $army = (Section 'function Read-ArmyPanel(' 'function Resolve-HomeBar').Replace(
+        '[RegionReader]::Colors($px,865,59,31,31)', '@(0,0,120,0,0,200,600)').Replace(
+        '[RegionReader]::Colors($px,724,428,174,55)', '@(0,0,300,0,2500,0)')
+    . ([scriptblock]::Create($menu))
+    . ([scriptblock]::Create($army))
+    $report=@{snapshot=$px;SourceWidth=640;SourceHeight=360}
+    function Word($name,$cx,$cy) {
+        [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
+    }
+    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh) {
+        if ($gw -eq 960) {
+            if ($conflict) { Word ranked 90 332 }
+            if ($y -eq 302) { Word find 86 366 }
+            if ($y -eq 428) { Word attack 824 457 }
+            return
+        }
+        if ($gw -ne 640 -or $gh -ne 360 -or $scale -ne 4) { throw 'Wrong caption grid' }
+        if ($y -eq 302) {
+            Word battle 122 332
+            if (!$missing) { Word find 86 366 }
+            if ($w -eq 430) { Word ranked 307 332; Word battle 392 332 }
+        }
+        if ($y -eq 52) { Word my 200 79; Word army 238 78 }
+        if ($y -eq 48 -and $cut -eq $tabCut) { Word saved 452 78; Word recipes 502 78 }
+        if ($y -eq 428 -and !$missing) { Word attack 824 457 }
+    }
+    $missing=$false; $conflict=$false; $muted=6000; $tabCut=0
+    if (!(Read-OrdinaryBattle) -or !(Read-ArmyPanel $px -AnyArmy)) { throw 'Compact panel missed' }
+    if (Read-ArmyPanel $px) { throw 'Missing adjacent tab accepted' }
+    $tabCut=135
+    if (!(Read-ArmyPanel $px)) { throw 'Faint adjacent tab missed' }
+    $missing=$true
+    if ((Read-OrdinaryBattle) -or (Read-ArmyPanel $px -AnyArmy)) { throw 'Mixed passes' }
+    $missing=$false; $conflict=$true
+    if (Read-OrdinaryBattle) { throw 'Ranked label ignored on retry' }
+    $conflict=$false; $muted=0
+    if (Read-OrdinaryBattle) { throw 'Unconfirmed tournament state' }
+}
+
 # Retry the loot label only on the active tab, retaining its original anchor.
 & {
     . ([scriptblock]::Create((Section 'function Match-Anchor' 'function New-Observation')))
@@ -722,6 +768,15 @@ for ($x=0; $x -lt 960; $x+=4) {
     $px[4*(960*455+$x)+1]=96
 }
 if ([PracticeHud]::BarDivider($px) -ne 456) { throw 'Double-height divider' }
+[Array]::Copy($px,454*3840,$px,452*3840,3840)
+[Array]::Copy($px,452*3840,$px,453*3840,3840)
+[Array]::Copy($px,455*3840,$px,454*3840,3840)
+foreach ($heroes in $false,$true) {
+    if ([PracticeHud]::BarDivider($px,$heroes,270) -ne 456 -or
+        [PracticeHud]::BarDivider($px,$heroes,540) -ne -1) { throw 'Projected bar ambiguity' }
+}
+$px[454*3840+9]=1
+if ([PracticeHud]::BarDivider($px,$false,270) -ne -1) { throw 'Distinct divider rows merged' }
 [Array]::Clear($px,0,$px.Length)
 for ($x=0; $x -lt 960; $x+=4) {
     $px[4*(960*455+$x)+1]=if($x%160 -lt 80){96}else{44}
@@ -982,6 +1037,49 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
             }
         }finally{$cancel.Dispose()}
     }
+}
+
+& {
+    . ([scriptblock]::Create((Section 'function Reset-ResultCapture' 'function Read-ArmyPanel')))
+    $action='Random'; $inputGranted=$true; $phase=@{state=26;peer='test'}
+    $report=[pscustomobject]@{}
+    $report|Add-Member ScriptMethod Stop { throw 'Stopped a working stream without resizing' }
+    function Check-Stop {}
+    function Confirm-Private {}
+    function Check-Peer {}
+    function Fit-Window([switch]$Retry) { if (!$Retry) { throw 'Missing menu retry' }; $phase.state=5 }
+    Reset-ResultCapture $false
+    if ($phase.state -ne 26) { throw 'No-op resize lost menu state' }
+}
+
+# If an army panel takes time to settle after Find, keep the same
+# navigation state across the new stream. The original tap stays spent.
+& {
+    $entry=(Section 'function Enter-PrivateArmy' 'function Open-Survey').Replace(
+        '[ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$false)', "'ordinary'")
+    . ([scriptblock]::Create($entry))
+    $action='Random'; $phase=@{}; $battle=@{}; $report=@{generation=1;reads=0;orders=0}
+    $cancel=[pscustomobject]@{}
+    $cancel|Add-Member ScriptMethod WaitOne { return $false }
+    function Check-Peer {}
+    function Confirm-Private {}
+    function New-Observation {}
+    function Emit {}
+    function Resolve-HomeBar {}
+    function Wait-ArmyFrame($wait,$id) {
+        if ($id -ne $report.generation -or ++$report.reads -gt 9) { throw 'Menu did not recover' }
+    }
+    function Read-ArmyPanel($pixels,[switch]$Editor,[switch]$AnyArmy) { return $report.reads -ge 8 }
+    function Read-OrdinaryBattle { return $true }
+    function Confirm-VillageInput($step) {
+        if ($step -ne 'ordinary' -or ++$report.orders -gt 1) { throw 'Navigation repeated' }
+    }
+    function Reset-ResultCapture($restore) {
+        if ($restore -or $report.generation -ne 1 -or $report.reads -ne 4) { throw 'Unexpected fit' }
+        $report.generation++
+    }
+    Enter-PrivateArmy
+    if ($report.generation -ne 2 -or $report.orders -ne 1) { throw 'Lost menu transition' }
 }
 
 # No real capture, profile or pointer adapter is loaded in this test.
