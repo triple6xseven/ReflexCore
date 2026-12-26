@@ -638,7 +638,14 @@ public sealed class PracticeHud {
                 if(small>0 && above==0 && below==0 && best>12){
                     best=12;value=small;continue;
                 }
+                // A blurred 2 can match a 6. The upper left of a 6 has a
+                // continuous stroke. If it is open, re-score the label
+                // without the leading 6 (the highest allowed tens digit).
                 int[] d=Digits(px,x,y,right-x+1,h,cut);
+                if(d[0]/10==6 && h>=8 && right-x>=h &&
+                   !On(px,x+1,y+h/3,cut) && !On(px,x+2,y+h/3,cut) &&
+                   !On(px,x+1,y+h/3+1,cut) && !On(px,x+2,y+h/3+1,cut))
+                   d=ReadNumber(px,x,y,right-x+1,h,cut,5);
                 // On a registered wide selection the rightmost column may
                 // blend into the rail. Only refine a near miss if the full
                 // and inset readings agree on one well separated digit.
@@ -661,6 +668,17 @@ public sealed class PracticeHud {
                       }else if(columns[p]==0 && right-p>=4 && columns[p+2]*2>=h)split=true;
                    }
                    if(!split)continue;
+                }
+                // A three or seven must retain its top arm. A fragmented
+                // diagonal on a tiny label can match either silhouette.
+                if(h<=7 && (d[0]==3 || d[0]==7) &&
+                   !On(px,x+1,y,cut) && !On(px,x+1,y+1,cut))continue;
+                // Only accept a tiny 7 with a close complete glyph match.
+                // A missing baseline alone is inconclusive after downsampling.
+                if(h<=10 && d[0]==7){
+                   bool stem=false;
+                   for(int col=x;col<=x+(right-x)/2;col++)if(On(px,col,z,cut))stem=true;
+                   if(!stem || (h<=7 && (right-x<4 || d[1]>15)))continue;
                 }
                 // At this height weak matches for 2, 3 and 7 differ by
                 // very little ink. Require a clear, supported baseline.

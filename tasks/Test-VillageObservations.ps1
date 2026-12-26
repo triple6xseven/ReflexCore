@@ -639,6 +639,17 @@ foreach ($gap in 1,2) {
     Draw-Ink (240+$gap) 484 @(1,241,249,63,31,3)
     if ([PracticeHud]::CardStock($px,226,534,40) -ne 17) { throw "Narrow 17, gap $gap" }
 }
+# Small ambiguous glyphs and an empty bottom row beside a multiplier.
+foreach ($stub in @(@(113,121,15,15,6), @(96,96,123,123,103), @(49,49,125,111,47,6))) {
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 232 484 @(108,56,56,108,76)
+    Draw-Ink 238 484 $stub
+    if ([PracticeHud]::CardStock($px,226,534,40) -in 3,7) { throw "Fragment read as 3 or 7" }
+}
+[Array]::Clear($px,0,$px.Length)
+Draw-Ink 212 460 @(387,455,238,124,56,124,238,455,387)
+Draw-Ink 222 460 @(896,966,2023,2023,2039,1599,1599,575,480,1020,2046,2047,1543,1543,2047,2047,2046,504)
+if ([PracticeHud]::CardStock($px,218,534,55) -ne 20) { throw 'Open tens digit confused with 6' }
 # A rounded corner and a bright side rail beside x2 must never read as 21.
 [Array]::Clear($px,0,$px.Length)
 Draw-Ink 162 480 ([int[]](@(1)*34))
