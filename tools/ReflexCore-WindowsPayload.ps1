@@ -39,7 +39,8 @@ function Get-ReflexWindowsPayloadCopies([string]$Repository,[object[]]$Dependenc
             Register-Copy $license.FullName "runtime/licenses/$($crate.name)-$($crate.version)/$($license.Name)"
         }
     }
-    foreach($relative in 'target/release/reflexcore.exe','target/release/reflex-vision-capture.exe','ui/bin/Release/net48/ReflexCore.Studio.dll'){
+    foreach($relative in 'target/release/reflexcore.exe','target/release/reflex-vision-capture.exe',
+        'target/release/reflex-strategy-field.exe','target/release/reflex-observer.exe','ui/bin/Release/net48/ReflexCore.Studio.dll'){
         Register-Copy (Join-Path $root $relative) $relative
     }
     foreach($name in 'ReflexCore.StudioHost.exe','ReflexCore.StudioHost.exe.config'){

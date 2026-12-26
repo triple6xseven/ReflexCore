@@ -61,7 +61,8 @@ try {
     & git -C $source add -f -- .
     if($LASTEXITCODE){throw 'Cannot stage disposable Git fixture.'}
     New-File (Join-Path $source 'browser/chrome/untracked.js') 'not shipped'
-    $sameBinaries=@('target/release/reflexcore.exe','target/release/reflex-vision-capture.exe','ui/bin/Release/net48/ReflexCore.Studio.dll')
+    $sameBinaries=@('target/release/reflexcore.exe','target/release/reflex-vision-capture.exe',
+        'target/release/reflex-strategy-field.exe','target/release/reflex-observer.exe','ui/bin/Release/net48/ReflexCore.Studio.dll')
     foreach($file in $sameBinaries){New-File (Join-Path $source $file) $file}
     $hostFiles=@('ReflexCore.StudioHost.exe','ReflexCore.StudioHost.exe.config')
     foreach($file in $hostFiles){New-File (Join-Path $source "tools/bin/Release/net48/$file") $file}

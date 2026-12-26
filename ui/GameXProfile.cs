@@ -74,7 +74,7 @@ internal static class GameXProfile
         var file = new FileStream(chosen.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            if (file.Length is < 128 or > 262144 || Hash(file) != chosen.Digest) throw new InvalidDataException();
+            if (file.Length is < 128 or > 327680 || Hash(file) != chosen.Digest) throw new InvalidDataException();
             profile = chosen.Digest.Substring(0, 24);
             file.Position = 0;
             using var reader = new StreamReader(file, Encoding.ASCII, false, 128, true);

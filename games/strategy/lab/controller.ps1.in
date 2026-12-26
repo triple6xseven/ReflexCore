@@ -1703,7 +1703,7 @@ function Reset-ResultCapture([bool]$restore){
 }
 # Only dismiss a fully identified army review when the requested goal is solo practice.
 # Its green action belongs to a different flow. It is evidence only.
-function Read-ArmyPanel([byte[]]$px,[switch]$Editor){
+function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  $close=[RegionReader]::Colors($px,865,59,31,31)
  if($close[6] -lt 410 -or $close[2] -lt 62 -or $close[5] -lt 95){return $false}
  $cta=[RegionReader]::Colors($px,724,428,174,55)
@@ -1713,8 +1713,10 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor){
  }elseif($cta[4] -lt 2300){return $false}
  $active=@(Read-LocalRegion $px 163 52 122 40 3 182)
  if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
- $adjacent=@(Read-LocalRegion $px 365 48 218 49 3 182)
- if(!(Match-Anchor $adjacent 'saved' @(452,78) 6) -or !(Match-Anchor $adjacent 'recipes' @(502,78) 6)){return $false}
+ if(!$AnyArmy -or $Editor){
+   $adjacent=@(Read-LocalRegion $px 365 48 218 49 3 182)
+   if(!(Match-Anchor $adjacent 'saved' @(452,78) 6) -or !(Match-Anchor $adjacent 'recipes' @(502,78) 6)){return $false}
+ }
  $label=@(Read-LocalRegion $px 724 428 174 55 3 182)
  if($Editor){return [bool](Match-Anchor $label 'battle' @(828,459) 6)}
  return [bool](Match-Anchor $label 'attack' @(824,457) 6)
@@ -3017,7 +3019,7 @@ function Enter-PrivateArmy {
  $homeSent=$false;$matchSent=$false
  while($wait.ElapsedMilliseconds -lt 16000) {
    Wait-ArmyFrame $wait $generation
-   if(Read-ArmyPanel $report.snapshot){return}
+   if(Read-ArmyPanel $report.snapshot -AnyArmy:([bool]$battle.experimental)){return}
    if(!$matchSent){
     # The gray button in Edit Army returns to the chooser. It cannot
     # serve as the green confirmation for the current ordinary match.
@@ -3236,7 +3238,11 @@ function Wait-PrivateSearch($wait) {
     if($now -ge 50000 -and ($seen -lt 3 -or $now-$last -gt 3000)){break}
     if(!$fresh){continue}
     if($report.seq -le $before){break}
-    if(Confirm-FieldHud){
+    # A scouting clock may be absent. The lower field and the action bar
+    # must still agree. Open-Assault rechecks both before any card choice.
+    $bar=if($battle.experimental){[PracticeHud]::BarDivider($report.snapshot)}else{-1}
+    if((Confirm-FieldHud) -or ($bar -ge 416 -and $report.Red(10,($bar-47),96,38) -ge 370 -and
+       $report.Bright(820,($bar-55),133,35,190) -ge 140)){
        if($now -ge 50000){
           # A late field must also pass the ordinary, unstarted field
           # checks used by Fight here. Never search a second time.
@@ -4866,29 +4872,38 @@ function Read-OpenField {
 function Open-NewField {
    Enter-PrivateArmy
    $phase.state=27
-   $third=[PracticeHud]::ThirdLead($report.snapshot)
-   $stock=[PracticeHud]::ArmyStock($report.snapshot)
-   if(!$battle.experimental -and ($stock -lt 2 -or $stock -gt 60)){throw 'No stock'}
-   Confirm-Private
-   Check-Peer
-   New-Observation
-   if(!(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
-   $current=[PracticeHud]::ArmyStock($report.snapshot)
-   if(!$battle.experimental){
+   if($battle.experimental){
+      # Confirm the action on a current frame. The animated portraits and
+      # adjacent tabs have no bearing on the contents of the live hand.
+      Confirm-Private
+      Check-Peer
+      $generation=$report.generation
+      $wait=[Diagnostics.Stopwatch]::StartNew()
+      do{
+         Wait-ArmyFrame $wait $generation
+         if(Read-ArmyPanel $report.snapshot -AnyArmy){break}
+         if($wait.ElapsedMilliseconds -gt 1400){throw 'Attack button lost'}
+      }while($true)
+   }else{
+      $third=[PracticeHud]::ThirdLead($report.snapshot)
+      $stock=[PracticeHud]::ArmyStock($report.snapshot)
+      if($stock -lt 2 -or $stock -gt 60){throw 'No stock'}
+      Confirm-Private
+      Check-Peer
+      New-Observation
+      if(!(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
+      $current=[PracticeHud]::ArmyStock($report.snapshot)
       if($third -ne [PracticeHud]::ThirdLead($report.snapshot) -or $current -ne $stock){throw 'Army changed'}
       $battle.stock=$stock
       $seed=Read-Survey 0
       if($seed.stock -ne $stock -or $seed.mixed -ne $third){throw 'Stack mismatch'}
-   }elseif($current -eq $stock -and $stock -ge 2 -and $stock -le 60){
-      $battle.stock=$stock
+      Emit ('army '+$battle.stock)
+      $snapshot=$report.snapshot.Clone()
+      New-Observation
+      if($report.Difference($snapshot,426,160,63,64,1,55) -gt 25 -or
+         ($third -and $report.Difference($snapshot,495,160,202,64,1,55) -gt 25) -or
+         $report.Difference($snapshot,724,428,174,55,1,65) -gt 42){throw 'Review changed'}
    }
-   if($battle.stock){Emit ('army '+$battle.stock)}
-   $snapshot=$report.snapshot.Clone()
-   New-Observation
-   if((!$battle.experimental -and ($report.Difference($snapshot,426,160,63,64,1,55) -gt 25 -or
-      ($third -and $report.Difference($snapshot,495,160,202,64,1,55) -gt 25))) -or
-      ($battle.experimental -and $report.Difference($snapshot,163,52,122,40,1,55) -gt 25) -or
-      $report.Difference($snapshot,724,428,174,55,1,65) -gt 42){throw 'Review changed'}
    $wait=[Diagnostics.Stopwatch]::StartNew()
    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
    Emit 'search'
@@ -4977,8 +4992,15 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
  $x=[int]$card[0];$w=[int]$card[1]
  $before=[PracticeHud]::CardStock($report.snapshot,$x,534,$w)
  $signal=[PracticeHud]::CardSignal($report.snapshot,$x,$w)
- $unit=$role -eq 1 -or $role -in 7,8,9
- $spell=$role -ge 10
+ $unit=$role -eq 1 -or $role -in 7,8,9 -or $role -ge 19
+ $spell=$role -ge 10 -and $role -le 15
+ if($role -ge 19){
+    if(($signal -eq 2 -and $battle.start[$slot] -eq 2) -or
+       ($signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1)){return}
+    # Reserve one choice and one landing per later slot. An uncertain
+    # counter gets a single try, never the default army's stack size.
+    $count=if($before -in 1..60){[math]::Min([int]$count,$before)}else{1}
+ }
  if($battle.lit -and $signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1){return}
  if(!$unit -and !$spell -and $signal -eq 2 -and $battle.start[$slot] -eq 2 -and $battle.partial){return}
  if($retry -and ($signal -ne 1 -or ($unit -and ($before -lt 1 -or $before -gt $count)))){return}
@@ -5293,6 +5315,29 @@ function Read-AssaultHand([int]$siege) {
  $spells=$cells.Count-$siege-5
  Emit "hand $siege $spells $seen $unclear"
 }
+# Read each observed card, including a different spell count or a short
+# campaign hand. Do not assign a hero, troop or spell name by position.
+function Get-VisibleHand($view) {
+ $last=0
+ if($view.visible.Count -lt 2 -or $view.visible.Count -gt 26){return}
+ foreach($c in $view.visible){
+    if($c.Count -ne 2 -or $c[0] -isnot [int] -and $c[0] -isnot [long] -or
+       $c[1] -isnot [int] -and $c[1] -isnot [long] -or $c[0] -lt 20 -or $c[0] -gt 940 -or
+       ($last -and $c[0]-$last -lt 26) -or $c[1] -lt 26 -or $c[1] -gt 86){throw 'Invalid visible card'}
+    $last=$c[0]
+    ,$c
+ }
+}
+function Send-VisibleHand {
+ $cards=$battle.opening.cards
+ for($i=0;$i -lt $cards.Count -and !$battle.ended;$i++){
+    $left=[ReflexCore.SharedControl.OraclePointer]::TapsLeft()
+    if($left -lt 2){break}
+    $later=$cards.Count-$i-1
+    $cap=[math]::Min(60,[math]::Max(1,[int]($left-1-2*$later)))
+    Send-AssaultGroup (19+$i) $i $cap
+ }
+}
 function Send-Assault {
  $phase.state=30
  $route=[int]$battle.experimental
@@ -5301,7 +5346,14 @@ function Send-Assault {
  # Never extend a missing edge with an arbitrary screen-space landing.
  if(!$view.row.Count){
     $slot=if($view.wide){2}else{0}
+    $hand=@(Get-VisibleHand $view)
     $cell=$view.cards[$slot]
+    if($hand.Count){
+       $cell=$hand[0]
+       foreach($candidate in $hand){
+          if([PracticeHud]::CardSignal($report.snapshot,$candidate[0],$candidate[1]) -eq 1){$cell=$candidate;break}
+       }
+    }
     if($cell.Count -ne 2){throw 'Missing troop bar'}
     Send-PrivateChoice $cell[0] ([math]::Max(472,[int](534-$cell[1]*0.72))) $true
     foreach($delay in 145,220,350){
@@ -5314,14 +5366,21 @@ function Send-Assault {
  $wide=$view.wide -eq $true
  $siege=if($wide){4}else{3}
  $compact=$wide -and $view.cards.Count -eq 14
- if((!$compact -and $view.cards.Count -ne $siege+11) -or !$view.row.Count -or $view.row.Count -gt 7 -or
+ $hand=@(Get-VisibleHand $view)
+ if((!$hand.Count -and !$compact -and $view.cards.Count -ne $siege+11) -or !$view.row.Count -or $view.row.Count -gt 7 -or
     $view.aim.Count -ne 5 -or $view.map.Count -ne 16 -or $view.edge -notin 0,1 -or
     $view.us -lt 1 -or $view.us -gt 500000){throw 'Incomplete field plan'}
  $main=if($wide){2}else{0}
- $stack=$view.cards[$main]
- $read=[PracticeHud]::CardStock($report.snapshot,$stack[0],534,$stack[1])
  $full=if($wide){8}else{17}
- $known=$view.known -and ($read -eq $full -or $battle.stock -eq $full)
+ $matchesLayout=$view.known -and $view.cards.Count -eq $hand.Count -and $hand.Count -in 14,15
+ for($i=0;$matchesLayout -and $i -lt $hand.Count;$i++){
+    $matchesLayout=[math]::Abs($view.cards[$i][0]-$hand[$i][0]) -le $hand[$i][1]/4
+ }
+ $stack=$view.cards[$main]
+ $read=if($stack){[PracticeHud]::CardStock($report.snapshot,$stack[0],534,$stack[1])}else{-1}
+ $known=$matchesLayout -and $read -eq $full
+ $flex=$hand.Count -gt 0 -and !$known
+ if($flex){$view.cards=$hand}
  $count=if($read -ge 1 -and $read -le $full){$read}
         elseif($battle.stock -in (2..25)){$battle.stock}else{$full}
  $battle.start=@(foreach($c in $view.cards){[PracticeHud]::CardSignal($report.snapshot,$c[0],$c[1])})
@@ -5329,15 +5388,21 @@ function Send-Assault {
  $battle.partial=$battle.start -contains 0 -or ($read -ge 1 -and $read -lt $full)
  $battle.deployed=@{}
  $battle.bars=0
- $battle.wing=$wide -and !$compact -and $view.known -and $view.cards[14][0] -in 898..922 -and [PracticeHud]::RightSpell($report.snapshot) -gt 0
+ $battle.wing=!$flex -and $wide -and !$compact -and $view.known -and $view.cards[14][0] -in 898..922 -and [PracticeHud]::RightSpell($report.snapshot) -gt 0
  $battle.spellBudget=if($compact){17}else{21+2*[int]$battle.wing}
  if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
  $battle.probe=if($known -or $view.measured){0}else{Get-Random -Maximum $view.row.Count}
  $firstProbe=$battle.probe
+ if($flex){$count=$hand.Count}
  Emit ('assault '+$route+' '+$view.row.Count+' '+$count+' '+$view.us+' '+$view.edge)
  foreach($line in $view.map){Emit ('line '+($line -join ' '))}
- Emit ('estimate '+[int](!$known)+' '+[int]$battle.zoom)
  $phase.state=32
+ if($flex){
+    Emit ('estimate 2 '+$hand.Count)
+    Send-VisibleHand
+    return
+ }
+ Emit ('estimate '+[int](!$known)+' '+[int]$battle.zoom)
  $heroes=@(($siege+3),($siege+2),($siege+1),($siege+4))
  $army=@(@(1,$main,$count),@(2,$siege,1))
  for($i=0;$i -lt 4;$i++){$army+=,@((3+$i),$heroes[$i],1)}

@@ -78,7 +78,8 @@ internal sealed class VillageContract
     internal int Assault { get; set; }
     internal int Engine { get; set; }
     bool estimated, targeting, switched, inventoried, checkedHand;
-    int issued, confirmed, slots, edgeSource;
+    int issued, confirmed, edgeSource, visibleCount;
+    long slots;
     bool siege;
     static readonly string[] Orders = {
         "", "Main wave", "Siege", "Support hero", "Hero", "Hero", "Hero", "Escort",
@@ -161,6 +162,7 @@ internal sealed class VillageContract
                 17 => "The enrolled emulator changed. Check the private profile.",
                 20 or 21 => "The private session is idle. Reconnect and verify the home screen.",
                 26 => "Show Battle with Find a Match on the left, or open My Army. On a field, use Fight here.",
+                27 when Assault != 0 => "The army review changed. Show My Army with its green Attack button.",
                 27 => "Could not verify the current army and its leading stack.",
                 28 => "The private village reader is missing or changed.",
                 29 => "Search timed out. If a fresh field appears, choose Fight here.",
@@ -281,6 +283,11 @@ internal sealed class VillageContract
                 }
                 diagram = null;
                 return board;
+            case "estimate" when Assault != 0 && ready && issued == 0 && !estimated &&
+                Args(2, 26) && v[0] == 2 && v[1] >= 2 && v[1] == header[5]:
+                visibleCount = v[1];
+                estimated = true;
+                return Event($"Different army · {visibleCount} visible cards · Using the field boundary");
             case "estimate" when Assault != 0 && ready && issued == 0 && !estimated && Args(1, 4):
                 estimated = true;
                 return Event(v[0] == 1
@@ -310,13 +317,15 @@ internal sealed class VillageContract
                 (v[2] | v[3]) < (1 << (v[0] + v[1] + 5)) && (v[2] & v[3]) == 0:
                 checkedHand = true;
                 return Event(Hand(v[0], v[1], v[2], v[3]) + $"\n{issued} commands sent · {confirmed} immediate changes");
-            case "order" when Assault != 0 && ready && !watching && !checkedHand && Args(Orders.Length - 1, 60, 60) &&
-                v[0] > 0 && (slots & (1 << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1] &&
+            case "order" when Assault != 0 && ready && !watching && !checkedHand && Args(Orders.Length + visibleCount - 1, 60, 60) &&
+                (visibleCount == 0 || v[0] >= Orders.Length) &&
+                v[0] > 0 && (slots & (1L << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1] &&
                 (v[0] != 17 || !inventoried && !targeting) && (v[0] != 18 || targeting && v[1] == 1):
-                slots |= 1 << v[0];
+                slots |= 1L << v[0];
                 issued += v[1];
                 confirmed += v[2];
-                return Event($"{Orders[v[0]]} · {v[1]} sent · {v[2]} observed  |  Total {issued} sent · {confirmed} observed");
+                string order = visibleCount == 0 ? Orders[v[0]] : $"Card {v[0] - Orders.Length + 1}/{visibleCount}";
+                return Event($"{order} · {v[1]} sent · {v[2]} observed  |  Total {issued} sent · {confirmed} observed");
             case "siege" when request != null && ready && !watching && airLine && spent == stock && !siege && Args(2):
                 siege = true;
                 return Event(v[0] switch { 2 => "Siege · Deployment observed", 1 => "Siege · Order sent", _ => "Siege · Card unavailable" });

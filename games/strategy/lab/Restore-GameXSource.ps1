@@ -10,9 +10,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
-function Read-LocalText([string]$Path) {
+function Read-LocalText([string]$Path, [int]$Limit = 262144) {
     $file = Get-Item -LiteralPath $Path -Force
-    if ($file -isnot [IO.FileInfo] -or $file.Length -lt 1 -or $file.Length -gt 262144 -or
+    if ($file -isnot [IO.FileInfo] -or $file.Length -lt 1 -or $file.Length -gt $Limit -or
         ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Expected a bounded, ordinary source file.'
     }
@@ -20,7 +20,8 @@ function Read-LocalText([string]$Path) {
 }
 function Get-SourceBytes([string]$Template, [string]$Expected) {
     $pattern = [regex]'@@([a-zA-Z]+)@@'
-    $source = (Read-LocalText (Join-Path $PSScriptRoot $Template)).Replace([string][char]13 + [char]10, [string][char]10)
+    $limit = if ($Template -ceq 'controller.ps1.in') { 327680 } else { 262144 }
+    $source = (Read-LocalText (Join-Path $PSScriptRoot $Template) -Limit $limit).Replace([string][char]13 + [char]10, [string][char]10)
     $expanded = $pattern.Replace($source, [Text.RegularExpressions.MatchEvaluator]{
         param($hit)
         $key = $hit.Groups[1].Value

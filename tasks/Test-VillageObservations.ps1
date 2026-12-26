@@ -224,9 +224,10 @@ $px = New-Object byte[] (960*540*4)
         if($step -ne 23+$mode){throw 'Wrong opening'}
         $n=if($shortHand){14}else{15}
         $cards=1..$n|ForEach-Object {,@(($_*60-20),57)}
-        return @{cards=$cards;wide=$true;row=@(@(241,192),@(317,134));map=0..15
+        return @{cards=$cards;wide=$true;visible=$liveHand;row=@(@(241,192),@(317,134));map=0..15
                  aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306));edge=1;us=824}
     }
+    $liveHand=@()
     $shortHand=$false
     foreach($cutoffAt in 70,12){
         $mode=if($cutoffAt -eq 70){1}else{2}
@@ -281,6 +282,23 @@ $px = New-Object byte[] (960*540*4)
         throw "Expected five available spells ($spells)"
     }
     $shortHand=$false
+    # The current strip wins over the previous stock and the nominal layout.
+    # An unlabelled portrait gets a turn, an exhausted neighbor does not.
+    foreach($mode in 1,2){
+        $calls.Clear();$events.Clear()
+        $liveHand=@(@(169,54),@(229,54),@(297,55),@(364,55))
+        foreach($cx in 169,297,364){
+            foreach($y in 490..518){foreach($x in ($cx-10)..($cx+10)){$px[4*(960*$y+$x)]=255}}
+        }
+        $battle=@{experimental=$mode;engine=0;stock=17;sent=0;zoom=0}
+        Send-Assault
+        if($events -cnotcontains 'estimate 2 4' -or
+           (@($events|Where-Object {$_ -like 'order *'}) -join ',') -cne 'order 19 1 0,order 21 1 0,order 22 1 0' -or
+           $calls.Count -ne 6 -or ($calls[0,2,4] -join ',') -cne '169,297,364' -or
+           @($calls[1,3,5]|Where-Object {$_ -notin 241,317}).Count){throw "Unexpected live hand $calls ($events)"}
+        [Array]::Clear($px,0,$px.Length)
+    }
+    $liveHand=@()
     # A resumed field with exactly two leftover troops. The retry uses
     # another confirmed entry and never sends an extra hero or spell.
     $again=$dispatch.Replace('[PracticeHud]::CardSignal($report.snapshot,$cell[0],$cell[1])','[int]($stockLeft -gt 0)').

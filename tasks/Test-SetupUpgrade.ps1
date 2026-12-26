@@ -86,6 +86,11 @@ function Read-ManagedInstallation([string]$Version) {
         # Verify the complete immutable copy contract, not just a manually
         # selected set of binaries, extension and plugin paths.
         Assert-ReflexWindowsPayloadEvidence $root $payloadEvidence -ManagedFiles $current.Files
+        foreach($file in 'target/release/reflex-observer.exe','target/release/reflex-strategy-field.exe',
+            'games/strategy/lab/controller.ps1.in','games/strategy/lab/field.rs',
+            'plugins/reflexcore/.codex-plugin/plugin.json','.agents/plugins/marketplace.json'){
+            if(!(Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)){throw "Setup omitted $file"}
+        }
     }
     return $current
 }
