@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark">
+<title>ReflexReplay · Check a recording</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#f3f6fa;--muted:#a9bace;--frost:#91d6e2;--bg:#0e1520;--layer:#172231;--line:#35475e;--green:#acd8ad;--gold:#f3cb8c;--violet:#c0b9f4}
+body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 60% -30%,#223449,transparent 65%),var(--bg);min-height:100vh;font:15px/1.48 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1110px,100%);margin:0 auto;padding:clamp(16px,3.8vw,48px)}
+h1,h2,p{margin:0} header,nav,.status,.title,.controls,.meter,footer,.number,.brand{display:flex;align-items:center}
+header,footer,.status,.title,.meter{justify-content:space-between}
+header{margin-bottom:clamp(24px,4vw,48px);gap:14px}
+.brand{font-weight:600;letter-spacing:-.3px;font-size:19px;gap:12px}
+.brand svg{color:var(--frost)}
+header small{display:flex;align-items:center;gap:8px;color:var(--muted)}
+header small:before{content:"";width:7px;height:7px;border-radius:100%;background:var(--green)}
+h1{font-size:clamp(26px,3.5vw,39px);line-height:1.16;font-weight:600;letter-spacing:-1.2px}
+.intro{color:var(--muted);max-width:670px;font-size:16px;margin-top:10px}
+button{color:var(--ink);background:none;border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit;transition:background .12s,border-color .12s}
+button:hover{background:#26384d;border-color:#587791}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--frost);outline-offset:3px}
+button:active{background:#213748}
+.layout{display:grid;grid-template-columns:minmax(0,1.87fr) minmax(270px,1fr);gap:24px;margin-top:28px;align-items:start}
+.board{border:1px solid var(--line);background:var(--layer);border-radius:16px;overflow:hidden}
+nav{padding:10px;gap:4px;border-bottom:1px solid var(--line)}
+nav button{flex:1;padding:8px 3px;color:var(--muted);font-size:14px;font-weight:600;border-color:transparent;white-space:nowrap}
+nav [aria-pressed=true]{background:#263e51;color:#acdeeb;border-color:#405e74}
+.core{padding:clamp(14px,2vw,24px)}
+.title{gap:12px;margin-bottom:16px}
+h2{font-size:18px;font-weight:600;line-height:1.3}
+#advance{font-size:13px;color:var(--frost)}
+#area{height:clamp(178px,23vw,240px);background-color:#0e1826;background-image:radial-gradient(#303e51 .95px,transparent 1px);background-position:0 0;background-size:16px 16px;position:relative;border-radius:10px;border:1px solid #29394b;user-select:none;touch-action:none;overflow:hidden}
+#area .scene{display:none;position:absolute;inset:0;align-items:center;justify-content:center}
+#area[data-mode="0"] .points,#area[data-mode="1"] .track,#area[data-mode="2"] .dial{display:flex}
+.points>svg{position:absolute;inset:0;width:100%;height:100%;color:#526780}
+.dot{position:absolute;transform:translate(-50%,-50%);width:clamp(48px,8vw,65px);aspect-ratio:1;border-radius:50%;background:#22334a;color:var(--ink);font-size:22px;font-weight:600;border:1px solid #546983}
+.dot.next{background:#203f50;border:2px solid var(--frost);box-shadow:0 0 0 7px #80ced715;color:#aaebf2}
+.dot.ok{background:#27423d;border-color:var(--green);color:var(--green)}
+.dot:nth-of-type(1){left:18%;top:68%}.dot:nth-of-type(2){left:49%;top:31%}.dot:nth-of-type(3){left:82%;top:63%}
+#rail{position:relative;width:70%;height:64px;display:flex;align-items:center;justify-content:center}
+#rail:before{content:"";width:100%;border:1px dashed #647a8f}
+#rail:after,#knob{position:absolute;display:flex;align-items:center;justify-content:center;width:60px;height:60px;border-radius:50%;font-weight:600;transform:translateX(-50%);top:2px;font-size:24px}
+#rail:after{content:"✓";left:100%;color:var(--green);background:#163432;border:1px dashed var(--green)}
+#knob{z-index:1;cursor:grab;left:0;background:var(--frost);color:#182a36;box-shadow:0 0 0 5px #93dfec15}
+#knob:active{cursor:grabbing}
+.dial{flex-direction:column;gap:12px;overscroll-behavior:contain}
+.dial b{font-size:34px;font-weight:500;line-height:1}
+#bar{display:flex;gap:8px;width:62%}
+#bar span{flex:1;height:14px;border:1px solid #46596f;background:#243348;border-radius:4px}
+#bar .ok{background:var(--frost);border-color:var(--frost)}
+.status{min-height:78px;gap:12px}
+.status p{font-size:14px;color:var(--muted)}
+.status p[data-kind=bad]{color:var(--gold)}
+.status p[data-kind=ok]{color:var(--green)}
+#reset{flex:none;color:var(--frost);font-size:14px}
+.meter{gap:20px;border-top:1px solid var(--line);padding-top:16px}
+.meter>div{flex:1}
+label,.label{font-size:13px;color:var(--muted)}
+.meter output{display:block;font-size:20px;font-weight:500;margin-top:3px}
+#match{color:var(--green)}
+#match[data-kind=bad]{color:var(--gold)}
+aside{padding:6px 0}
+aside .label{font-weight:600;color:var(--frost);letter-spacing:1.3px;font-size:12px;text-transform:uppercase}
+ol{counter-reset:n;list-style:none;padding-left:0;margin:20px 0 24px}
+li{counter-increment:n;position:relative;padding-left:36px;color:#c5d0df;margin-bottom:18px;line-height:1.5;font-size:14px}
+li:before{content:counter(n);position:absolute;left:0;top:0;width:24px;height:24px;display:grid;place-items:center;background:#1f3042;border-radius:50%;font-size:12px;color:var(--frost);font-weight:600}
+li strong{color:var(--ink);font-weight:600}
+kbd{font:600 12px "Segoe UI",sans-serif;background:#1c293c;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;white-space:nowrap;color:var(--ink)}
+aside p,footer{font-size:13px;color:var(--muted)}
+details{padding:12px 0;border-top:1px solid var(--line)}
+summary{font-size:14px;color:var(--ink);cursor:pointer}
+details p{margin:9px 0 4px;line-height:1.55}
+footer{padding-top:14px;border-top:1px solid var(--line);margin-top:24px;gap:12px;flex-wrap:wrap}
+footer button{font-size:13px;color:var(--muted);padding:4px 10px}
+@media(max-width:850px){.layout{grid-template-columns:1fr;gap:18px}aside{max-width:680px}header{margin-bottom:22px}.layout{margin-top:18px}}
+@media(max-width:500px){main{padding:16px 12px}nav button{font-size:12px}.intro{font-size:14px}.meter{gap:6px}.meter output{font-size:16px}.meter label{font-size:12px}.title{gap:4px}h2{font-size:16px}.brand{font-size:17px}.brand svg{width:26px}header small{max-width:106px;line-height:1.3}.status{gap:6px}.status p{font-size:13px}#reset{padding:7px 10px}.dot{width:43px}#rail:after,#knob{width:50px;height:50px;top:7px}}
+@media(max-height:650px) and (min-width:660px){main{padding:12px 24px}header{margin-bottom:12px}h1{font-size:25px}.intro{font-size:14px;margin-top:4px}.layout{margin-top:14px;grid-template-columns:minmax(0,1.6fr) minmax(234px,1fr);gap:20px}.core{padding:10px 14px}#area{height:156px}.title{margin-bottom:10px}.status{min-height:58px}.meter{padding-top:8px}.meter output{font-size:15px}nav{padding:4px}aside{padding:0}li{margin-bottom:10px}.dot{width:46px}}
+</style></head><body>
+<main>
+<header>
+<div class="brand"><svg width="37" height="37" viewBox="0 0 42 42" aria-hidden="true"><rect fill="#192d3f" stroke="#396074" x="1" y="1" width="40" height="40" rx="12"/><path d="M13 16a10 10 0 1 1-1 8m-1-14v8h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path fill="currentColor" d="M19 17v9l8-4.5Z"/></svg>ReflexReplay</div>
+<small>Offline exercise</small>
+</header>
+<h1>Did the replay work?</h1>
+<p class="intro">Try a gesture yourself, then let Studio repeat it. Compare the result and elapsed time below.</p>
+<div class="layout">
+<section class="board" aria-label="Exercise">
+<nav aria-label="Gesture"><button aria-pressed="true">Clicks</button><button aria-pressed="false">Drag</button><button aria-pressed="false">Wheel</button></nav>
+<div class="core">
+<div class="title"><h2 id="goal">Click 1 → 2 → 3</h2><span id="advance"></span></div>
+<div id="area" data-mode="0">
+<div class="scene points">
+<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 68L49 31L82 63" stroke="currentColor" fill="none" stroke-width="1.5" stroke-dasharray="4,5" vector-effect="non-scaling-stroke"/></svg>
+<button class="dot next">1</button><button class="dot">2</button><button class="dot">3</button>
+</div>
+<div class="scene track"><div id="rail"><button id="knob" aria-label="Drag to the right">→</button></div></div>
+<div class="scene dial"><b id="wheel">0 / 3</b><div id="bar"><span></span><span></span><span></span></div><div class="label">Scroll down inside the grid</div></div>
+</div>
+<div class="status"><p aria-live="polite" id="status"></p><button id="reset">Reset</button></div>
+<div class="meter">
+<div><label for="baseline">First run</label><output id="baseline">—</output></div>
+<div><label for="current">Replay</label><output id="current">—</output></div>
+<div><label for="match">Result</label><output id="match">—</output></div>
+</div>
+</div></section>
+<aside>
+<div class="label">First recording</div>
+<ol>
+<li>In Studio, go to <strong>Overview → ReflexReplay</strong>. Select an empty preset, turn on <strong>Global shortcuts</strong> and click <strong>Apply</strong>.</li>
+<li>Return to this page. Press <kbd>Ctrl + Shift + F6</kbd>. Wait for the <strong>Recording</strong> notice, then complete the exercise.</li>
+<li>Press <kbd>Ctrl + Shift + F6</kbd> again to save. Click <strong>Reset</strong> here to keep your time and clear the board.</li>
+<li>Press <kbd>Ctrl + Shift + F7</kbd> and take your hand off the mouse. Check the result here, then rate the run in Studio with <strong>Worked</strong> or <strong>Missed</strong>.</li>
+</ol>
+<details><summary>Stop or switch presets</summary><p><kbd>Esc</kbd> cancels a recording or playback. Moving the mouse stops playback. <kbd>Ctrl + Shift + F8</kbd> selects the next preset. If you changed the shortcuts, use your own keys.</p></details>
+<details><summary>Check a mismatch</summary><p>Keep this tab visible. Use the same window size, zoom and scroll position. Select the target again after restarting Studio. The timer runs from first to last gesture. Wheel increments can vary by device and browser.</p></details>
+</aside>
+</div>
+<footer><span>This page checks the outcome locally. It cannot tell who performed a gesture. Closing the tab clears the times.</span><button id="clear">Clear all runs</button></footer>
+</main>
+<script>
+'use strict';
+const one=s=>document.querySelector(s), list=s=>Array.from(document.querySelectorAll(s));
+const area=one('#area'),knob=one('#knob'),rail=one('#rail'),msg=one('#status'),out=one('#match');
+const menu=list('nav button'),dots=list('.dot'),bars=list('#bar span');
+const samples=[null,null,null],goals=['Click 1 → 2 → 3','Drag to the green target','Fill all 3 bars'];
+let mode=0,n=0,held=null,t0=null,end=false;
+const elapsed=t=>t==null?'—':(t/1000).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' s';
+function say(line,kind=''){msg.dataset.kind=kind;msg.textContent=line}
+function reset(i=mode){
+ if(held!==null&&knob.hasPointerCapture(held))knob.releasePointerCapture(held);
+ mode=i;held=t0=null;n=0;end=false;
+ area.dataset.mode=String(i);
+ menu.forEach((b,j)=>b.setAttribute('aria-pressed',j===i?'true':'false'));
+ dots.forEach((b,j)=>b.className=j?'dot':'dot next');
+ bars.forEach(b=>b.classList.remove('ok'));
+ knob.style.left='0%';one('#wheel').textContent='0 / 3';
+ one('#goal').textContent=goals[i];one('#baseline').textContent=elapsed(samples[i]);
+ one('#current').textContent=out.textContent='—';out.dataset.kind='';
+ one('#advance').textContent=samples[i]==null?'First run':'Replay';
+ say(samples[i]==null?'Complete the exercise to set your first time.':'Ready for a replay.');
+}
+function fail(reason){
+ if(end)return;
+ end=true;out.textContent='Missed';out.dataset.kind='bad';say(reason,'bad');
+}
+function begin(){if(t0===null)t0=performance.now()}
+function done(){
+ if(end||t0===null)return;
+ end=true;
+ const dt=performance.now()-t0;
+ if(samples[mode]==null){
+  samples[mode]=dt;one('#baseline').textContent=elapsed(dt);
+  say('Save in Studio, then click Reset here.','ok');
+  out.textContent='Ready';
+ }else{
+  out.textContent='Matched';one('#current').textContent=elapsed(dt);
+  say('Exercise complete. Rate this run in Studio.','ok');
+ }
+}
+menu.forEach((b,i)=>b.onclick=()=>reset(i));
+one('#reset').onclick=()=>reset();
+one('#clear').onclick=()=>{samples.fill(null);reset()};
+dots.forEach((b,i)=>b.onclick=()=>{
+ if(mode!==0||end)return;
+ begin();
+ if(i!==n){fail('Step '+(n+1)+'. You clicked '+(i+1)+'. Expected '+(n+1)+'.');return}
+ b.className='dot ok';n++;
+ if(n===3)done();else {dots[n].classList.add('next');say('Next, click '+(n+1)+'.')}
+});
+one('.points').onclick=e=>{if(!end&&mode===0&&!e.target.closest('button'))fail('Step '+(n+1)+'. Click landed outside the target.')};
+function fraction(e){
+ const p=rail.getBoundingClientRect();
+ return Math.min(1,Math.max(0,(e.clientX-p.left)/p.width));
+}
+knob.onpointerdown=e=>{
+ if(end||mode!==1||held!==null||e.button!==0)return;
+ begin();held=e.pointerId;knob.setPointerCapture(held);say('Release on the green target.');
+};
+knob.onpointermove=e=>{if(held===e.pointerId)knob.style.left=(100*fraction(e))+'%'};
+knob.onpointerup=e=>{
+ if(held!==e.pointerId)return;
+ held=null;
+ const p=rail.getBoundingClientRect();
+ if(Math.hypot(p.right-e.clientX,(p.top+p.bottom)/2-e.clientY)>knob.offsetWidth/2){fail('You released outside the target.');return}
+ knob.style.left='100%';done();
+};
+knob.onlostpointercapture=()=>{if(held!==null){held=null;fail('Drag interrupted.')}};
+one('.dial').addEventListener('wheel',e=>{
+ if(mode!==2||e.ctrlKey)return;
+ e.preventDefault();
+ if(end||!e.deltaY)return;
+ if(e.deltaY<0){fail('The wheel moved up.');return}
+ begin();
+ n=Math.min(3,n+Math.max(1,Math.round(e.deltaY/(e.deltaMode===0?100:3))));
+ bars.forEach((b,j)=>b.className=j<n?'ok':'');
+ one('#wheel').textContent=n+' / 3';
+ if(n===3)done();else say('Keep scrolling down.');
+},{passive:false});
+reset();
+</script>
+</body></html>
