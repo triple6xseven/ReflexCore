@@ -37,6 +37,11 @@ try{
     [IO.File]::WriteAllText($policyPath,$saved.Replace($configured.worktree_key,('0'*64)))
     Reject { Resolve-DevTarget $a @{cwd=$b;branch='milestone'} }
     [IO.File]::WriteAllText($policyPath,$saved)
+    $enrolled=$saved|ConvertFrom-Json
+    $enrolled.worktrees+=@([pscustomobject]@{root=$a;branch='pinned'})
+    [IO.File]::WriteAllText($policyPath,($enrolled|ConvertTo-Json -Depth 4))
+    Reject { Resolve-DevTarget $a @{cwd=$a;branch='launcher'} }
+    [IO.File]::WriteAllText($policyPath,$saved)
     $launcher=Resolve-DevTarget $a @{cwd=$a;branch='launcher'}
     if($bound.private -eq $launcher.private -or $bound.head -cne $launcher.head){throw 'Worktree identity did not separate the shared HEAD'}
     # Only the launcher has the wrapper. The enrolled target contains the
@@ -163,6 +168,13 @@ try{
     if($snapshot.remote.status -cne 'unknown' -or $snapshot.remote.revision -or
        $snapshot.runtime_head -cne $remote -or $snapshot.instructions['AGENTS.md'] -ine (Get-FileHash -LiteralPath (Join-Path $b 'AGENTS.md')).Hash){
         throw 'Missing remote discarded the local preflight or claimed remote freshness'
+    }
+    # A copied runtime inside another checkout cannot claim its parent's HEAD.
+    $package=[IO.Directory]::CreateDirectory((Join-Path $a 'installed')).FullName
+    [IO.File]::WriteAllText((Join-Path $package 'SOURCE-REVISION.txt'),$remote)
+    $packaged=Get-DevPreflight -Target $changed -Launcher $a -Runtime $package
+    if($packaged.runtime_head -or !$packaged.dirty -or $packaged.cwd_key -cne $snapshot.cwd_key){
+        throw 'Package identity contaminated developer preflight'
     }
     if(!$snapshot.dirty -or $snapshot.plugin_state -cne 'stale_or_unavailable'){throw 'Dirty or stale plugin state lost'}
     if((Get-Content -LiteralPath (Join-Path $b 'AGENTS.md') -Raw).Trim() -cne 'unsaved work'){throw 'Operator work changed'}

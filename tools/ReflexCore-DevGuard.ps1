@@ -26,13 +26,20 @@ function Resolve-DevTarget([string]$Launcher,$Request) {
     $launcherPrivate=Get-DevGit $Launcher @('rev-parse','--absolute-git-dir')
     $requested=if($Request.ContainsKey('cwd')){[string]$Request['cwd']}else{$Launcher}
     $path=[IO.Path]::GetFullPath($requested)
-    $approved=@([pscustomobject]@{root=$Launcher;branch=$null})
+    $approved=@()
     $file=Join-Path $launcherPrivate 'reflex-development-roots-v1.json'
     if([IO.File]::Exists($file)){
         if((Get-Item -LiteralPath $file).Length -gt 8192){throw 'Development root configuration exceeds its budget'}
         $policy=Get-Content -Raw -LiteralPath $file|ConvertFrom-Json
         if($policy.version -ne 1 -or @($policy.worktrees).Count -gt 16){throw 'Invalid development root configuration'}
         $approved+=@($policy.worktrees)
+    }
+    # A developer moving an enrolled checkout to the launcher position must
+    # keep its branch and worktree pin. Never shadow it with the implicit root.
+    if(!@($approved | Where-Object {
+        [IO.Path]::GetFullPath($_.root).TrimEnd('\') -ieq [IO.Path]::GetFullPath($Launcher).TrimEnd('\')
+    }).Count){
+        $approved+=[pscustomobject]@{root=$Launcher;branch=$null}
     }
     # Lexically restrict the requested directory before touching candidate paths.
     $entry=@($approved | Where-Object {
@@ -292,6 +299,12 @@ function Get-DevPreflight($Target,[string]$Launcher,[string]$Runtime,[string]$Lo
     $globalInstruction=Join-Path $userDir 'AGENTS.override.md'
     if(![IO.File]::Exists($globalInstruction)){$globalInstruction=Join-Path $userDir 'AGENTS.md'}
     $runtimeExecutable=Join-Path $Runtime 'target/release/reflexcore.exe'
+    # Installed packages carry a declared source revision, but have no Git
+    # HEAD. Never inherit a parent checkout or discard the workspace evidence.
+    $runtimeHead=$null
+    if(Test-Path -LiteralPath (Join-Path $Runtime '.git')){
+        try { $runtimeHead=Get-DevGit $Runtime @('rev-parse','--verify','HEAD') } catch {}
+    }
     $mcpImplementation=$null
     if($PSBoundParameters.ContainsKey('LoadedMcpImplementation')){
         # The launcher pins this digest from the source actually compiled.
@@ -316,7 +329,7 @@ function Get-DevPreflight($Target,[string]$Launcher,[string]$Runtime,[string]$Lo
         plugin_version=$plugin.version
         plugin_state=$plugin.state
         runtime_key=(Get-DevHash $Runtime)
-        runtime_head=(& git -C $Runtime rev-parse HEAD 2>$null)
+        runtime_head=$runtimeHead
         runtime_executable=$(if([IO.File]::Exists($runtimeExecutable)){(Get-FileHash -LiteralPath $runtimeExecutable).Hash.ToLowerInvariant()})
         remote=(Get-DevRemote -Root $Target.root -Branch $Target.branch -Head $Target.head -Refresh (!$Target.historical))
     }

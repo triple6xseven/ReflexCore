@@ -8,6 +8,8 @@ Use a Windows build with **MCP settings → Connect Codex…**. This option incl
 2. To use the desktop tools, select **Connect**. The button says **Connect and enable MCP** when Studio has MCP switched off. Window access and button presses still require a separate grant.
 3. To develop ReflexCore, install [Git for Windows](https://gitforwindows.org/), select **Set up a development workspace** and connect. Studio clones the exact public release into `%USERPROFILE%\source\ReflexCore-<revision>`, creates a `dev/desktop-<revision>` branch and checks the packaged observer. Choose **Open in Codex**. Start a fresh chat and ask for `get_connection_evidence` and the current branch.
 
+To verify the connection, ask Codex for `get_development_context` with `preflight=yes`. Check the workspace branch and commit, `plugin_state=matching_cache` and `mcp_source_state=matching_loaded_source`. A standalone installation has no Git HEAD of its own. Use `get_connection_evidence` to read Studio’s declared source revision. The workspace can advance independently after you pull changes.
+
 The desktop connection uses the installed queue. The workspace supplies Git history for [Tip-Top](TIP-TOP.md). The release includes the reader, so the first connection needs no Rust build. Building changes still needs the project's Windows toolchain. Pull later changes through Git in the working folder.
 
 A fresh checkout has no private sessions. Push your work before changing PCs. Your Codex sign-in, model weights, user history, lab enrollment and approval settings stay local. The [Strategy Games field lab](PROJECT-ORACLE.md#strategy-games) works with the included calibration sample.
