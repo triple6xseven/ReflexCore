@@ -202,11 +202,21 @@ impl Observer {
         pixels: &[u8],
         capacity: impl FnOnce(&super::Evidence) -> Option<u16>,
     ) -> Option<(super::Evidence, Option<super::outlook::Outlook>)> {
+        self.forecast_inventory(source, pixels, None, capacity)
+    }
+
+    pub(crate) fn forecast_inventory(
+        &mut self,
+        source: Source,
+        pixels: &[u8],
+        solo: Option<[u16; 2]>,
+        capacity: impl FnOnce(&super::Evidence) -> Option<u16>,
+    ) -> Option<(super::Evidence, Option<super::outlook::Outlook>)> {
         let start = Instant::now();
         let (frame, _) = self.extract(source, pixels, || {
             start.elapsed().as_micros().min(u32::MAX as u128) as u32
         })?;
-        Some(self.assess_with(&frame, super::FRAME_BUDGET, capacity))
+        Some(self.assess_inventory(&frame, super::FRAME_BUDGET, solo, capacity))
     }
 
     fn extract(

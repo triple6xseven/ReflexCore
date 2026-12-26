@@ -78,10 +78,12 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 1. Open **Strategy Games**. If the private controls are present, expand **Field lab**. Choose **Try sample** for a generated field or **Open screenshot** for a local image of the whole 16:9 field.
 2. To inspect your own private simulation, keep the full field and card bar visible. Choose **Wide line** or **Focused push**, select **Watch window…**, pick the intended window and select **Watch window…** again. The window list shows process, size and PID. No installation of a game or remote connection is part of this step.
-3. Use **Pop out** to pin the numeric map. Toggle the boundary, targets and entries independently. The ring marks the proposed start, squares trace the shortlist and the strip shows detected card positions. A projected edge is a hypothesis. A diamond marks a possible target cell. It does not identify a building type.
+3. Use **Pop out** to pin the numeric map. Toggle the boundary, targets and entries independently. The ring marks the proposed start, squares trace the shortlist and the strip shows detected card positions. A projected edge is a hypothesis. A diamond marks a possible target cell. On current source, gold dotted lines connect entries to nearby textured areas. Hide **Targets** or **Entries** to clear the links. The reader cannot identify the building type from texture.
 4. Choose **Stop** in the floating view or **Stop watching** in Studio. Esc in either view, changing pages, minimizing Studio and global stop also end capture. Closing only the floating map returns to the main view.
 
 The [reader](../ui/FieldWatch.cs) requests up to three frames per second, keeps one read in flight and shares the numeric reply with both views. The count resets with each frame. The viewer drops an expired result, stores no screenshots, issues no commands and writes no score history. [Measurements and limitations](BENCHMARKS.md#field-lab-on-windows).
+
+**Wide line** first preserves the number of reachable positions. It then gives extra weight to pairs near different target areas. Two positions can be far apart yet lead toward the same patch. **Focused push** keeps the original close pairing. If no nearby patch stands out, the reader still ranks positions by geometry and leaves the links blank.
 
 ### Changing the window size
 

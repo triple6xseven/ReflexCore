@@ -1197,7 +1197,7 @@ public sealed partial class StudioWindow
         FieldStudy.Adjustment split;
         internal int[][] Rows => rows;
         internal bool Edge = true, Targets = true, Entries = true;
-        internal int[][] Shortlist;
+        internal int[][] Shortlist, Approaches;
         internal int Span;
         internal IReadOnlyList<VillageContract.Area> Zones = Array.Empty<VillageContract.Area>();
         internal void ShowPlan(FieldStudy.Adjustment value)
@@ -1252,6 +1252,19 @@ public sealed partial class StudioWindow
                 }
                 else if ((!Edge || !Has(1)) && (!Targets || !Has(2))) dc.DrawEllipse(faint, null, center, .45, .45);
             }
+            Point Position(int[] p) => new((p[0] - 100) * .44, (p[1] - 40) * .44);
+            // Show only the coarse, observed hypotheses from the reader.
+            // Switching off either layer also hides the connecting hints.
+            if (Entries && Targets && Approaches?.Length > 0)
+            {
+                var path = new Pen(target.Brush, 1.15) { DashStyle = DashStyles.Dot };
+                foreach (var link in Approaches)
+                {
+                    var end = new Point(5.5 + 11 * link[1], 5.5 + 11 * link[2]);
+                    dc.DrawLine(path, Position(Shortlist[link[0]]), end);
+                    dc.DrawEllipse(target.Brush, null, end, 1.55, 1.55);
+                }
+            }
             // The ring marks the proposed start. Distinguish the rest of the
             // measured shortlist from the full set of possible cells. Links
             // outside the opening ellipse are recovery options, not a lane.
@@ -1261,7 +1274,6 @@ public sealed partial class StudioWindow
                 var leader = new Pen(active, 1.1) { DashStyle = DashStyles.Dash };
                 var origin = Shortlist[0];
                 var previous = Position(origin);
-                Point Position(int[] p) => new((p[0] - 100) * .44, (p[1] - 40) * .44);
                 for (int i = 1; i < Shortlist.Length; i++)
                 {
                     int[] p = Shortlist[i];

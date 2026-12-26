@@ -27,6 +27,29 @@ fn field(seq: u64) -> Frame {
         rails: (0..7).map(|x| [100 + 60 * x, 101 + 60 * x, 60]).collect(),
     }
 }
+#[test]
+fn single_stack_requires_three_consistent_pairs_and_never_populates_a_ruler() {
+    let run = |slots: [Option<[u16; 2]>; 3]| {
+        let mut observer = Observer::default();
+        let mut last = None;
+        for (i, slot) in slots.into_iter().enumerate() {
+            let mut f = field(1 + i as u64);
+            f.rails.clear();
+            let (e, view) = observer.assess_inventory(&f, BUDGET, slot, |_| Some(20));
+            assert!(e.bar.is_none());
+            last = view.and_then(|v| v.capacity.map(|c| c.count));
+            if i < 2 {
+                assert!(last.is_none());
+            }
+        }
+        last
+    };
+    let slot = Some([149, 203]);
+    assert_eq!(run([slot, Some([151, 204]), slot]), Some(20));
+    assert_eq!(run([slot, None, slot]), None);
+    assert_eq!(run([slot, Some([152, 203]), slot]), None);
+    assert_eq!(run([Some([203, 149]); 3]), None);
+}
 fn tracked() -> (Observer, Evidence) {
     let mut o = Observer::default();
     for s in 1..3 {

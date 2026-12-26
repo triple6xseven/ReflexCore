@@ -138,7 +138,7 @@ public sealed partial class StudioWindow
         Space(box, status, 12);
 
         Space(box, results, 14);
-        Space(results, Detail("Red marks show the boundary. Diamonds show possible targets. The ring and linked squares show the opening. A separate square marks a fallback. The strip shows detected cards.", 12), 8);
+        Space(results, Detail("Red marks show the boundary. The ring and linked squares show the opening. A separate square marks a fallback. Gold dots link entries to nearby textured areas. Diamonds mark possible targets. Building types are unknown. The strip shows detected cards.", 12), 8);
         Space(box, Detail("Live controls require a separately enrolled private simulator and matching signed controller.", 12), 15);
 
         void Clear()

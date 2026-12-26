@@ -292,24 +292,36 @@ public sealed class PracticeHud {
  // fragments in the middle and a unique row at the original height.
  public static int BarDivider(byte[] px,bool heroes) {
     if(px==null || px.Length!=960*540*4)return -1;
-    int match=-1;
+    int match=-1,soft=-1,first=-1;
     for(int y=416;y<=491;y++){
-       int blocks=0,center=0;
+       int blocks=0,center=0,visible=0,mid=0,total=0;
        for(int x=0;x<960;x+=160){
-          int n=0;
+          int n=0,partial=0;
           for(int i=x;i<x+160;i+=4){
              int p=4*(y*960+i),q=p-3840;
-             if(px[q]+2*px[q+1]+px[q+2]-px[p]-2*px[p+1]-px[p+2]>=128)n++;
+             int drop=px[q]+2*px[q+1]+px[q+2]-px[p]-2*px[p+1]-px[p+2];
+             if(drop>=128)n++;
+             if(drop>=80)mid++;
+             if(drop>=44)partial++;
           }
+          total+=n;
+          if(partial>=28)visible++;
           if(heroes && (x==320 || x==480))center+=n;
-          else if(n<35)break;
-          blocks++;
+          else if(n>=35)blocks++;
+          if(partial<28 && (!heroes || x<320 || x>=640))break;
        }
-       if(blocks!=6 || (heroes && center<12))continue;
-       if(match!=-1)return -1;
-       match=y;
+       // A two-pixel gradient is one divider. A second distant
+       // transition remains ambiguous. Accept a faint divider only
+       // with broad support in all six regions, even between heroes.
+       if(heroes ? blocks==4 && center>=12 : blocks==6){
+          if(first<0)first=y;
+          if(y>first+1)return -1;
+          match=y;
+       }else if(visible==6 && mid>=180 && total>=108){
+          soft=soft==-1?y:-2;
+       }
     }
-    return match;
+    return match>=0?match:soft>=0?soft:-1;
  }
  public static int LivePercent(byte[] px) {return LivePercent(px,0);}
  public static int LivePercent(byte[] px,int dy) {
@@ -451,11 +463,11 @@ public sealed class PracticeHud {
     }
     return votes>=3?value:-1;
  }
- // At seven pixels high a thin 1 can be only two columns wide, while
+ // At six or seven pixels a thin 1 can be only two columns wide, while
  // a 2 loses its diagonal. Require both turns, the foot and the two
  // open corners. Use only inside a bounded multiplier label.
  static int SmallAmount(byte[] px,int x,int y,int w,int h,int cut){
-    if(h<7 || h>9)return -1;
+    if(h<6 || h>9)return -1;
     if(w==2){
        for(int j=0;j<h;j++)if(!On(px,x,y+j,cut)||!On(px,x+1,y+j,cut))return -1;
        return 1;
@@ -566,7 +578,8 @@ public sealed class PracticeHud {
     // Antialiasing on small counters removes the diagonal first at
     // high thresholds. Require multiple complete readings, with the
     // multiplier outside the number, including the first digit.
-    foreach(int cut in new[]{136,144,149,154,158,177,204}){
+    foreach(int cut in new[]{136,144,149,154,158,177,204,210,216,222,228,234,240}){
+       if(cut>204 && (width<45 || width>72))break;
        int best=34,value=-1;
        for(int y=top;y<low-5;y++){
           // A label has a dark outline on both sides. A full white line
@@ -625,7 +638,14 @@ public sealed class PracticeHud {
                 if(small>0 && above==0 && below==0 && best>12){
                     best=12;value=small;continue;
                 }
+                // A blurred 2 can match a 6. The upper left of a 6 has a
+                // continuous stroke. If it is open, re-score the label
+                // without the leading 6 (the highest allowed tens digit).
                 int[] d=Digits(px,x,y,right-x+1,h,cut);
+                if(d[0]/10==6 && h>=8 && right-x>=h &&
+                   !On(px,x+1,y+h/3,cut) && !On(px,x+2,y+h/3,cut) &&
+                   !On(px,x+1,y+h/3+1,cut) && !On(px,x+2,y+h/3+1,cut))
+                   d=ReadNumber(px,x,y,right-x+1,h,cut,5);
                 // On a registered wide selection the rightmost column may
                 // blend into the rail. Only refine a near miss if the full
                 // and inset readings agree on one well separated digit.
@@ -636,12 +656,47 @@ public sealed class PracticeHud {
                    if(inner[0]==d[0] && inner[1]<=26 && inner[1]+3<=d[1] && inner[2]>=6)d=inner;
                 }
                 if(d[0]<1||d[0]>60||d[1]>26||d[2]<2)continue;
+                // Splitting a blurred single stem into two touching ones
+                // can fit the templates for 11, 21 or 31. For a narrow
+                // pair require a real valley. Only a final 1 needs a full stem.
+                if(d[0]>=10 && right-x+1<=h+1){
+                   bool split=false;
+                   for(int p=x+2;p<=right-2;p++){
+                      if(columns[p]>1 || columns[p-1]*2<h)continue;
+                      if(d[0]%10==1){
+                         if(columns[right-1]*2>=h && columns[right]*2>=h)split=true;
+                      }else if(columns[p]==0 && right-p>=4 && columns[p+2]*2>=h)split=true;
+                   }
+                   if(!split)continue;
+                }
+                // A three or seven must retain its top arm. A fragmented
+                // diagonal on a tiny label can match either silhouette.
+                if(h<=7 && (d[0]==3 || d[0]==7) &&
+                   !On(px,x+1,y,cut) && !On(px,x+1,y+1,cut))continue;
+                // Only accept a tiny 7 with a close complete glyph match.
+                // A missing baseline alone is inconclusive after downsampling.
+                if(h<=10 && d[0]==7){
+                   bool stem=false;
+                   for(int col=x;col<=x+(right-x)/2;col++)if(On(px,col,z,cut))stem=true;
+                   if(!stem || (h<=7 && (right-x<4 || d[1]>15)))continue;
+                }
+                // At this height weak matches for 2, 3 and 7 differ by
+                // very little ink. Require a clear, supported baseline.
+                if(h<=7 && d[0]<10 && d[1]>18 &&
+                   (right-x<3 || d[2]<6 || !On(px,x,y+h-1,cut) || !On(px,right-1,y+h-1,cut)))continue;
+                // A faded foot can disappear at the main cut. A seven
+                // still ends on the left at lower contrast.
+                if(d[0]==7 && h<=10 && right-x>=3 &&
+                   ((On(px,right-1,z,cut*2/3) && On(px,right,z,cut*2/3)) ||
+                    (On(px,right-1,z-1,cut*2/3) && On(px,right,z-1,cut*2/3))))continue;
                 int cost=d[1]+above*3+below*3+Math.Max(0,4-d[2]);
                 if(cost<best){best=cost;value=d[0];}
              }
           }
        }
-       if(value>0){votes[value]++;scores[value]+=best;}
+       // High cuts can erase all but a vertical stroke of the tens
+       // digit. Never count them as evidence for one or a leading 1.
+       if(value>0 && (cut<=204 || value/10>=2)){votes[value]++;scores[value]+=best;}
     }
     int outCount=-1;
     for(int i=1;i<=60;i++)if(votes[i]>=3 && scores[i]<=votes[i]*27){

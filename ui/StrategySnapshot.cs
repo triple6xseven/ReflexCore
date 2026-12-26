@@ -27,6 +27,9 @@ internal static class StrategySnapshot
         public int[][] map { get; set; }
         public int[][] visible { get; set; }
         public int[][] row { get; set; }
+        // Optional for older readers. Entries refer to existing map cells,
+        // never to an independent place to click.
+        public int[][] approaches { get; set; } = Array.Empty<int[]>();
 
         internal void Validate(int expected = 1)
         {
@@ -39,6 +42,16 @@ internal static class StrategySnapshot
                 visible.Any(p => p?.Length != 2 || p[0] is < 20 or > 940 || p[1] is < 26 or > 86) ||
                 row.Any(p => p?.Length != 2 || p[0] is < 192 or > 768 || p[1] is < 54 or > 426))
                 throw new InvalidDataException("Field reader returned inconsistent scan data.");
+            if (approaches == null || approaches.Length > row.Length)
+                throw new InvalidDataException("Invalid field approaches.");
+            int last = -1;
+            foreach (var link in approaches)
+            {
+                if (link?.Length != 3 || link[0] <= last || link[0] >= row.Length ||
+                    link[1] is < 0 or >= 30 || link[2] is < 0 or >= 16 || (map[link[2]][2] & 1 << link[1]) == 0)
+                    throw new InvalidDataException("Approach must link an entry to an observed target cell.");
+                last = link[0];
+            }
         }
     }
 

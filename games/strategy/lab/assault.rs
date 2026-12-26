@@ -15,11 +15,59 @@ fn landing(x: i32, y: i32) -> Point {
     [x.clamp(196, 764) as u16, y.clamp(60, 420) as u16]
 }
 
+// A dotted empty slot can have just as many contrast hits as a real
+// divider after resampling. Retain the rows to distinguish the two and
+// to check paired strokes against each other without re-reading pixels.
+#[derive(Clone, Copy, Default)]
+struct Stroke {
+    rows: u64,
+    longest: u8,
+}
+
+impl Stroke {
+    fn read(px: &[u8], x: usize) -> Self {
+        let mut stroke = Self::default();
+        let mut run = 0;
+        for y in 471..533 {
+            stroke.rows <<= 1;
+            // Filtering can spread one gutter over two columns. A faint step
+            // still needs the original contrast on the same scanline.
+            let a = pixel(px, x, y);
+            let b = pixel(px, x + 1, y);
+            let sharp = super::difference(a, b);
+            if sharp > 100
+                || (sharp > 60
+                    && (super::difference(pixel(px, x - 1, y), b) > 100
+                        || (x < 958 && super::difference(a, pixel(px, x + 2, y)) > 100)))
+            {
+                stroke.rows |= 1;
+                run += 1;
+                stroke.longest = stroke.longest.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        stroke
+    }
+
+    fn hits(self) -> u32 {
+        self.rows.count_ones()
+    }
+
+    fn runs(self) -> u32 {
+        (self.rows & !(self.rows << 1)).count_ones()
+    }
+
+    fn solid(self) -> bool {
+        self.longest >= 18 && (self.runs() <= 4 || self.longest >= 32)
+    }
+}
+
 // A pair of strokes on its own can be a menu. A single campaign card
 // needs a troop header, a bright stock label, and the dashed sides of
 // two adjacent empty cells. Never turn those placeholders into cards.
-fn solo_strip(px: &[u8], x: usize, width: usize) -> bool {
-    let left = x - width / 2;
+fn solo_strip(px: &[u8], strokes: &[Stroke], x: usize, width: usize) -> bool {
+    let left = x - width.div_ceil(2);
     let right = left + width;
     if left < 40 || right > 440 || !super::troop_header(px, left, width, 534) {
         return false;
@@ -34,19 +82,15 @@ fn solo_strip(px: &[u8], x: usize, width: usize) -> bool {
         return false;
     }
     let dashed = |col: usize| {
-        let mut last = false;
-        let mut runs = 0;
-        let mut hits = 0;
-        for y in 471..533 {
-            let on = super::difference(pixel(px, col, y), pixel(px, col + 1, y)) > 100;
-            hits += usize::from(on);
-            runs += usize::from(on && !last);
-            last = on;
-        }
-        (20..40).contains(&hits) && runs >= 4
+        let line = strokes[col];
+        (20..=44).contains(&line.hits()) && line.runs() >= 4 && !line.solid()
     };
     (width..=width + width / 4 + 2).any(|pitch| {
-        dashed(right + pitch) && (right + 2 * pitch - 3..=right + 2 * pitch + 3).any(dashed)
+        // Allow independent resampling offsets on the two dotted edges.
+        (1..=2).all(|n| {
+            let at = right + n * pitch;
+            (at - 2..=at + 2).any(dashed)
+        })
     })
 }
 
@@ -57,14 +101,23 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
     let mut rails = Vec::<(usize, usize)>::new();
     let mut run = None;
     let mut end = 0;
-    let strength = |x: usize| {
-        (471..533)
-            .filter(|&y| super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100)
-            .take(40)
-            .count()
-    };
-    for x in 4..960 {
-        let edge = x < 959 && strength(x) == 40;
+    let mut strokes = [Stroke::default(); 960];
+    let mut strength = [0; 960];
+    for x in 4..959 {
+        let line = Stroke::read(px, x);
+        strokes[x] = line;
+        if line.hits() >= 40 && line.solid() {
+            strength[x] = line.hits();
+        }
+    }
+    for x in 4usize..960 {
+        // Suppress shorter portrait details within the gutter, but keep
+        // both sides of a divider when they have comparable support.
+        let h = strength[x];
+        let edge = h > 0
+            && !strength[x.saturating_sub(21)..=(x + 21).min(959)]
+                .iter()
+                .any(|&v| v > h + h / 8);
         if let Some(start) = run {
             if x == 959 || x - end >= 6 {
                 if end - start <= 15 {
@@ -99,23 +152,36 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
         if !(9..=953).contains(&mid) {
             return None;
         }
-        let mut edges = (mid - 5..=mid + 5).filter(|&x| (32..40).contains(&strength(x)));
+        let mut edges = (mid - 5..=mid + 5).filter(|&x| {
+            let line = strokes[x];
+            (32..40).contains(&line.hits()) && line.solid()
+        });
         let (a, b) = (edges.next()?, edges.next_back()?);
-        let matches = (471..533)
-            .filter(|&y| {
-                [a, b]
-                    .iter()
-                    .all(|&x| super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100)
-            })
-            .take(32)
-            .count();
-        (matches == 32).then_some((a, b))
+        ((strokes[a].rows & strokes[b].rows).count_ones() >= 32).then_some((a, b))
+    };
+    // Only the two outside borders can fade to a single stroke. Require
+    // two consistent neighbours and a measured edge at the expected side.
+    let outside = |mid: usize, i: usize| {
+        let step = pitch(i);
+        // Role separators can widen the next gap by a few pixels.
+        let corroborated = (i.saturating_sub(3)..(i + 4).min(rails.len() - 1))
+            .any(|j| i != j && step.abs_diff(pitch(j)) <= step.div_ceil(8));
+        if !(28..=88).contains(&step) || !corroborated || !(9..=953).contains(&mid) {
+            return None;
+        }
+        partial(mid).or_else(|| {
+            (mid - 5..=mid + 5)
+                .filter(|&x| {
+                    let line = strokes[x];
+                    (35..40).contains(&line.hits()) && line.longest >= 16 && line.runs() <= 4
+                })
+                .max_by_key(|&x| strokes[x].hits())
+                .map(|x| (x, x))
+        })
     };
     if rails.len() >= 4 {
-        if (28..=88).contains(&pitch(0)) && pitch(0).abs_diff(pitch(1)) <= 3 {
-            if let Some((_, right)) = partial(center(0).saturating_sub(pitch(0))) {
-                push(right, rails[0].0);
-            }
+        if let Some((_, right)) = outside(center(0).saturating_sub(pitch(0)), 0) {
+            push(right, rails[0].0);
         }
     }
     for (i, pair) in rails.windows(2).enumerate() {
@@ -140,18 +206,41 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
     }
     if rails.len() >= 4 {
         let last = rails.len() - 1;
-        if (28..=88).contains(&pitch(last - 1)) && pitch(last - 1).abs_diff(pitch(last - 2)) <= 3 {
-            if let Some((left, _)) = partial(center(last) + pitch(last - 1)) {
-                push(rails[last].1, left);
-            }
+        if let Some((left, _)) = outside(center(last) + pitch(last - 1), last - 1) {
+            push(rails[last].1, left);
         }
     }
     match cells.as_slice() {
-        &[[x, w]] if rails.len() == 2 && solo_strip(px, x, w) => (),
+        &[[x, w]] if rails.len() == 2 && solo_strip(px, &strokes, x, w) => (),
+        // Two remaining cards may be separated by a missing divider.
+        // Require similar widths unless a troop header supports the pair.
+        &[[x, a], [y, b]]
+            if a.abs_diff(b) * 6 > a.max(b)
+                && !super::troop_header(px, x - a / 2, a, 534)
+                && !super::troop_header(px, y - b / 2, b, 534) =>
+        {
+            cells.clear()
+        }
         hand if !(2..=26).contains(&hand.len()) => cells.clear(),
         _ => (),
     }
     cells
+}
+
+pub(super) fn single_troop(px: &[u8]) -> Option<super::Card> {
+    if home_controls(px) {
+        return None;
+    }
+    match visible_cards(px).as_slice() {
+        &[[x, width]] if (29..=86).contains(&width) => Some(super::Card {
+            x,
+            width,
+            bottom: 534,
+            error: 0,
+            gap: 255,
+        }),
+        _ => None,
+    }
 }
 
 #[test]
@@ -191,12 +280,95 @@ fn lone_troop_needs_stock_and_two_dashed_placeholders() {
         let hand = visible_cards(&frame);
         assert_eq!(hand.len(), 1);
         assert!(hand[0][0].abs_diff(left + w / 2) <= 1);
+        let source = |seq: u64| Source {
+            w: 960,
+            h: 540,
+            seq,
+            stamp: seq * 1_000_000,
+            epoch: 1,
+            age: 0,
+        };
+        let mut survey = super::Survey::default();
+        for (stage, seq, stock) in [(5, 1, 0), (6, 2, 20)] {
+            let reply = survey.sample(stage, source(seq), stock, &frame).unwrap();
+            assert!(reply.contains(r#""card":true"#), "{reply}");
+        }
+        assert!(survey.solo.is_some());
         for y in 471..533 {
             let pos = 4 * (960 * y + right + 2 * step);
             frame[pos..pos + 4].fill(0);
         }
         assert!(visible_cards(&frame).is_empty());
+        let lost = survey.sample(1, source(3), 20, &frame).unwrap();
+        assert!(lost.contains(r#""card":false,"pitch":0"#), "{lost}");
+        let mut fresh = super::Survey::default();
+        let reply = fresh.sample(5, source(1), 0, &frame).unwrap();
+        assert!(reply.contains(r#""card":false"#), "{reply}");
     }
+}
+
+#[test]
+fn scaled_dashes_are_not_unit_cards_and_unequal_menu_columns_are_not_a_pair() {
+    let line = |px: &mut [u8], x: usize, period: usize| {
+        for y in 471..533 {
+            if y % period < 5 {
+                let pos = 4 * (960 * y + x);
+                px[pos..pos + 8].fill(230);
+            }
+        }
+    };
+    let mut px = vec![0; super::BYTES];
+    for x in [240, 284, 328] {
+        line(&mut px, x, 1);
+    }
+    for x in [372, 416] {
+        line(&mut px, x, 7); // More than 40 hits, but no continuous side.
+    }
+    assert_eq!(visible_cards(&px), [[262, 42], [306, 42]]);
+    px.fill(0);
+    for x in [136, 176, 250] {
+        line(&mut px, x, 1);
+    }
+    assert!(visible_cards(&px).is_empty());
+}
+
+#[test]
+fn a_soft_gutter_needs_full_contrast_across_its_shoulders() {
+    for ridge in [25, 48] {
+        let mut frame = vec![0; super::BYTES];
+        for x in [220, 264, 308] {
+            for y in 477..533 {
+                let start = 4 * (y * 960 + x);
+                for (i, value) in [25, ridge, 25].into_iter().enumerate() {
+                    frame[start + 4 * i..start + 4 * i + 3].fill(value);
+                }
+            }
+        }
+        let hand = visible_cards(&frame);
+        if ridge == 25 {
+            assert!(hand.is_empty());
+        } else {
+            assert_eq!(hand, [[243, 41], [287, 41]]);
+        }
+    }
+}
+
+#[test]
+fn resampling_can_leave_one_solid_outer_edge_but_no_internal_gutter() {
+    let mut px = vec![0; super::BYTES];
+    for x in [200, 244, 288, 332] {
+        for y in 477..533 {
+            let at = 4 * (960 * y + x);
+            px[at..at + 8].fill(236);
+        }
+    }
+    for y in 495..531 {
+        px[4 * (960 * y + 156)..4 * (960 * y + 200)].fill(70);
+        px[4 * (960 * y + 334)..4 * (960 * y + 378)].fill(70);
+    }
+    let hand = visible_cards(&px);
+    assert_eq!(hand.len(), 5);
+    assert!(hand[0][0].abs_diff(178) <= 1 && hand[4][0].abs_diff(356) <= 1);
 }
 
 #[test]
@@ -546,6 +718,48 @@ fn entry_points(px: &[u8], sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> 
     (if points.is_empty() { 2 } else { 1 }, points)
 }
 
+// Texture maxima are only hypotheses. Use the same distance and local
+// radius for the score and for the hints shown on the coarse Studio map.
+fn radius(wide: bool) -> i32 {
+    if wide {
+        175
+    } else {
+        94
+    }
+}
+
+fn approach(p: Point, peaks: &[Point], span: i32) -> Option<(Point, i32)> {
+    peaks
+        .iter()
+        .map(|&q| (q, distance(p, q)))
+        .min_by_key(|&(_, d)| d)
+        .filter(|&(_, d)| d < span * span)
+}
+
+const DISTINCT: i32 = 48 * 48;
+
+fn approaches(row: &[Point], peaks: &[Point], wide: bool) -> Vec<[u16; 3]> {
+    let span = radius(wide);
+    let mut used = Vec::new();
+    let mut hints = Vec::new();
+    for (i, &p) in row.iter().enumerate() {
+        if distance(p, row[0]) > span * span {
+            continue;
+        }
+        let Some((q, _)) = approach(p, peaks, span) else {
+            continue;
+        };
+        if used.iter().any(|&a| distance(a, q) < DISTINCT) {
+            continue;
+        }
+        if let Some([x, y]) = super::map_cell(q[0], q[1]) {
+            hints.push([i as u16, x, y]);
+            used.push(q);
+        }
+    }
+    hints
+}
+
 fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Point>, usize) {
     let mut unique = Vec::with_capacity(points.len());
     for &p in points {
@@ -560,7 +774,8 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
     // Match Get-AssaultEntry's fixed-origin ellipse. A texture hint cannot
     // displace a usable line with one isolated point. Rank by realizable
     // opening width first, then retain the existing target-quality heuristic.
-    let (span, cap) = if wide { (175, 7) } else { (94, 3) };
+    let span = radius(wide);
+    let cap = if wide { 7 } else { 3 };
     let eligible = |p: Point, q: Point| distance(p, q) <= span * span;
     let coverage = |p: Point| points.iter().filter(|&&q| eligible(p, q)).count().min(cap);
     let quality = |p: Point| {
@@ -577,6 +792,20 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
     // can lead to each distinct reachable second landing. A lone origin
     // has just one option. Cache the expensive texture score per position.
     let scores: Vec<_> = points.iter().copied().map(quality).collect();
+    let near: Vec<_> = points.iter().map(|&p| approach(p, peaks, span)).collect();
+    // Two distant landings can still converge on one patch. On a wide
+    // opening reward a separate, nearby approach. The more remote of the
+    // two limits the bonus to at most one ordinary spacing term.
+    let spread = |i: usize, j: usize| {
+        let gap = distance(points[i], points[j]);
+        if let (true, Some((a, da)), Some((b, db))) = (wide, near[i], near[j]) {
+            let apart = distance(a, b);
+            if apart >= DISTINCT {
+                return gap + apart.min(span * span - da.max(db));
+            }
+        }
+        gap
+    };
     let mut best = None;
     let mut compared = 0;
     for (i, &origin) in points.iter().enumerate() {
@@ -587,31 +816,35 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
             }
             // Width always wins over a nearby texture peak. Fan out on a
             // wide line, keep a focused pair close to the same front.
-            let gap = distance(origin, next);
-            let spacing = if wide { gap } else { -gap };
+            let spacing = if wide {
+                spread(i, j)
+            } else {
+                -distance(origin, next)
+            };
             let score = (width, 3 * scores[i] + scores[j] + spacing);
             compared += 1;
             if best.is_none_or(|(previous, _, _)| score >= previous) {
-                best = Some((score, origin, next));
+                best = Some((score, i, j));
             }
         }
     }
-    let (_, center, second) = best.unwrap();
-    let mut row = vec![center];
-    if center != second {
-        row.push(second);
+    let (_, first, second) = best.unwrap();
+    let center = points[first];
+    let mut order = vec![first];
+    if first != second {
+        order.push(second);
     }
-    while row.len() < cap {
-        let next = points
-            .iter()
-            .filter(|&&q| eligible(q, center) && !row.contains(&q))
-            .max_by_key(|&&q| row.iter().map(|&p| distance(p, q)).min().unwrap());
-        if let Some(&next) = next {
-            row.push(next)
+    while order.len() < cap {
+        let next = (0..points.len())
+            .filter(|&i| eligible(points[i], center) && !order.contains(&i))
+            .max_by_key(|&i| order.iter().map(|&j| spread(i, j)).min().unwrap());
+        if let Some(i) = next {
+            order.push(i);
         } else {
             break;
         }
     }
+    let mut row: Vec<_> = order.into_iter().map(|i| points[i]).collect();
     // Keep a separately observed alternate for recovery. When a usable
     // line exists, do not append an isolated probe: with unknown stock the
     // consumer can start at any row position, including the alternate.
@@ -705,7 +938,7 @@ impl Front {
 // The two large gold home buttons and the backpack also have vertical
 // edges. Do not rank the scenery or manufacture an army from them.
 // This is a read-only scene hint. Navigation still reads both labels.
-fn home_controls(px: &[u8]) -> bool {
+pub(super) fn home_controls(px: &[u8]) -> bool {
     [12, 866].into_iter().all(|left| {
         let (mut gold, mut icon, mut caption) = (0, 0, 0);
         for y in 454..531 {
@@ -782,6 +1015,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     let measured = kind == 0;
     let peaks = targets(px, &perimeter);
     let (mut row, aim, routes) = route(&points, &peaks, variant == 1);
+    let approaches = approaches(&row, &peaks, variant == 1);
     // A single measured point can sit on an unplayable strip of scenery.
     // Keep it first. Offer a few alternatives only along supported sides.
     if measured && row.len() < 3 {
@@ -824,7 +1058,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     let us = start.elapsed().as_micros().max(1);
     let seq = source.seq;
     let result = format!(
-        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"visible":{visible:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"routes":{routes},"us":{us},"map":{map:?}}}"#
+        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"visible":{visible:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"routes":{routes},"approaches":{approaches:?},"us":{us},"map":{map:?}}}"#
     );
     (
         result,
@@ -974,6 +1208,30 @@ mod opening_geometry {
         row.iter()
             .filter(|&&p| distance(p, origin) <= limit * limit)
             .count()
+    }
+
+    #[test]
+    fn fan_rewards_distinct_approaches_but_does_not_invent_targets_or_sites() {
+        for mirror in [false, true] {
+            let turn = |[x, y]: Point| if mirror { [960 - x, y] } else { [x, y] };
+            // The old spacing-only pair (400,335) approached the same peak.
+            let sites = [[300, 130], [335, 130], [400, 130], [460, 130]].map(turn);
+            let peaks = [[360, 166], [455, 166], [360, 212]].map(turn);
+            let (fan, _, count) = route(&sites, &peaks, true);
+            assert_eq!(count, 12);
+            assert_eq!(&fan[..2], &sites[2..]);
+            assert_eq!(approaches(&fan, &peaks, true).len(), 2);
+            let (focus, _, _) = route(&sites, &peaks, false);
+            assert_eq!(approaches(&focus[..2], &peaks, false).len(), 1);
+            // No hint for an outlying retry, a distant peak or a duplicate.
+            assert!(approaches(&fan, &[], true).is_empty());
+            assert!(approaches(&fan, &[turn([300, 340])], true).is_empty());
+            let retry = [sites[0], turn([700, 130])];
+            assert_eq!(
+                approaches(&retry, &[peaks[0], turn([700, 160])], true).len(),
+                1
+            );
+        }
     }
 
     #[test]
