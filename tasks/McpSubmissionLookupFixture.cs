@@ -276,7 +276,20 @@ public static class McpSubmissionLookupFixture
                 try{entered.Set();if(!leave.WaitOne(10000))throw new TimeoutException("Fixture decision lock not released");}finally{mutex.ReleaseMutex();}
             }}catch(Exception ex){threadError=ex;entered.Set();}
         });guard.IsBackground=true;guard.Start();
-        try{Check(entered.WaitOne(5000)&&threadError==null,"Fixture mutex did not enter");before=Capture(p);Status(Lookup(p,s),s,"claimed",sid);Same(before,p,"Contended queue lookup");}
+        try{
+            Check(entered.WaitOne(5000)&&threadError==null,"Fixture mutex did not enter");
+            before=Capture(p);
+            var replies=Run(p,false,false,Tool(LookupName,s),Tool("get_task_result",Obj("task_id",sid)),
+                Tool(Method(s),Without(s,"method")));
+            Status(replies[2],s,"claimed",sid);
+            Denied(replies[3],"Contended direct receipt claimed success");
+            Equal("busy",Field(Dict(replies[3]["_meta"]),"reflexcore/queue_decision"),"Direct receipt contention");
+            var replay=Result(replies[4]);
+            Equal(sid,replay["task_id"],"Contended replay identity");
+            Equal("unknown",replay["state"],"Contended replay state");
+            Equal("check_in_studio",replay["next_action"],"Contended replay recovery");
+            Same(before,p,"Contended queue lookup and replay");
+        }
         finally{leave.Set();Check(guard.Join(5000),"Fixture mutex thread did not finish");entered.Dispose();leave.Dispose();}
         Check(threadError==null,"Fixture mutex threw");NoEffects(p);
     }

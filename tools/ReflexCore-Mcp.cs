@@ -1002,7 +1002,7 @@ namespace ReflexCore.Bridge
             // Read the current state after either the first bound publication
             // or replay: Studio may have approved or cancelled it already.
             // A missing, contended or ambiguous row cannot justify another job.
-            return SubmissionStatus(result.TaskId,expectedKind,queue.ExactTask(result.TaskId));
+            return SubmissionStatus(result.TaskId,expectedKind,queue.ObserveReservedTask(result.TaskId));
         }
 
         // Report only an existing exact reservation. Unlike submitting with
@@ -1030,7 +1030,7 @@ namespace ReflexCore.Bridge
                     // A staged identity is not a published claim. A claimed
                     // identity alone cannot establish that its job exists.
                     if(reservation=="claimed"){
-                        var row=queue.ExactTask(taskId);
+                        var row=queue.ObserveReservedTask(taskId);
                         string expectedKind=method=="submit_composition"?"composition":"handoff";
                         if(row!=null && row.Id==taskId && row.Task==expectedKind && row.SubmissionMode=="REVIEW")
                             state=QueueState(row);

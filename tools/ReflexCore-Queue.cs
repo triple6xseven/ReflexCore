@@ -754,6 +754,13 @@ namespace ReflexCore.Bridge
             return ValidId(id)?ReadDecision(id,()=>ExactTaskLocked(id)):null;
         }
 
+        // A reservation already identifies the job. A busy decision lock only
+        // prevents reporting its current state, so keep the ID for recovery.
+        internal QueueEntry ObserveReservedTask(string id)
+        {
+            return ValidId(id)?UnderDecisionLock(id,()=>ExactTaskLocked(id)):null;
+        }
+
         internal bool? RequestMcpCancellation(string id)
         {
             if(!ValidId(id))return null;
