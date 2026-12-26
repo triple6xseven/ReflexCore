@@ -76,17 +76,18 @@ public sealed partial class StudioWindow
 
         internal void Show(StrategySnapshot.Scan scan, string line = "", bool wide = true)
         {
-            map.Shortlist = scan?.row;
-            map.Approaches = scan?.approaches;
+            var field = scan?.Menu == null ? scan : null;
+            map.Shortlist = field?.row;
+            map.Approaches = field?.approaches;
             map.Span = wide ? 175 : 94;
-            map.Show(scan?.map);
-            strip.Show(scan?.visible);
+            map.Show(field?.map);
+            strip.Show(field?.visible);
             if (scan == null) { Visibility = Visibility.Collapsed; return; }
             chart.Visibility = layers.Visibility = metrics.Visibility =
-                scan.home ? Visibility.Collapsed : Visibility.Visible;
-            if (scan.home)
+                field == null ? Visibility.Collapsed : Visibility.Visible;
+            if (field == null)
             {
-                count.Text = "Home village · Waiting for a field";
+                count.Text = scan.Menu + " · Waiting for a field";
                 detail.Text = line;
                 Visibility = Visibility.Visible;
                 return;

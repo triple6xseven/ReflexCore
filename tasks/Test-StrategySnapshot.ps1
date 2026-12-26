@@ -1,12 +1,13 @@
 #Requires -Version 5.1
 # Exercise the packaged UI reader without profile discovery or input.
 [CmdletBinding()]
-param([string]$Root = (Split-Path $PSScriptRoot -Parent), [switch]$Measure)
+param([string]$Root = (Split-Path $PSScriptRoot -Parent), [switch]$Measure, [string]$Assembly)
 
 $ErrorActionPreference = 'Stop'
 $root = (Get-Item -LiteralPath $Root).FullName
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
-$asm = [Reflection.Assembly]::LoadFrom((Join-Path $root 'ui/bin/Release/net48/ReflexCore.Studio.dll'))
+if (!$Assembly) { $Assembly = Join-Path $root 'ui/bin/Release/net48/ReflexCore.Studio.dll' }
+$asm = [Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($Assembly))
 $type = $asm.GetType('ReflexCore.Studio.StrategySnapshot', $true)
 $private = [Reflection.BindingFlags]'Static,NonPublic'
 # Client bounds exclude the title bar and borders. Check both ends of
@@ -84,6 +85,50 @@ try {
         $back.routes -ne $one.routes -or $back.approaches.Count -ne $one.approaches.Count) {
         throw 'Home controls and field readings were not kept separate.'
     }
+    # Display hints must clear between frames, even if a static background
+    # contains an otherwise valid field and visible cards.
+    $hint = $menu.GetType().GetProperty('Menu', $internal)
+    if ($hint.GetValue($menu) -ne 'Home village' -or $hint.GetValue($back)) { throw 'Stale home hint.' }
+    function Paint-Region($x,$y,$w,$h,$red,$green,$blue) {
+        for ($j=$y; $j -lt $y+$h; $j++) {
+            for ($i=$x; $i -lt $x+$w; $i++) {
+                $p = 4*($j*960+$i)
+                $overlay[$p]=$blue; $overlay[$p+1]=$green; $overlay[$p+2]=$red
+            }
+        }
+    }
+    function Assert-Hint([string]$expected) {
+        $frame = $method.Invoke($stream, @($overlay, $true, [long][Diagnostics.Stopwatch]::GetTimestamp(), 0, $false))
+        $actual = [string]$hint.GetValue($frame)
+        if ($actual -cne $expected) { throw "Frame $($frame.seq) expected '$expected', got '$actual'." }
+    }
+    $overlay = $sample.Clone()
+    Paint-Region 35 351 170 54 245 177 30
+    Paint-Region 65 361 90 8 250 250 250
+    Paint-Region 266 351 170 54 120 120 120
+    Paint-Region 282 361 80 7 250 250 250
+    Assert-Hint ''
+    Paint-Region 16 498 94 37 74 190 45
+    Paint-Region 35 511 40 7 250 250 250
+    Assert-Hint 'Possible match selection'
+    Paint-Region 266 351 170 54 245 177 30
+    Paint-Region 282 361 80 7 250 250 250
+    Assert-Hint 'Possible match selection'
+    $overlay = $sample.Clone()
+    Paint-Region 865 59 31 31 215 36 36
+    Paint-Region 865 59 31 5 10 10 10
+    Paint-Region 875 69 10 10 255 255 255
+    Paint-Region 724 428 174 55 38 38 38
+    Paint-Region 790 451 50 9 250 250 250
+    Assert-Hint ''
+    Paint-Region 163 52 122 40 144 88 60
+    Paint-Region 192 73 60 8 250 250 250
+    Assert-Hint 'Possible army editor'
+    Paint-Region 724 428 174 55 74 190 45
+    Paint-Region 790 451 50 9 250 250 250
+    Assert-Hint 'Possible army review'
+    $overlay = $sample
+    Assert-Hint ''
 } finally { $stream.Dispose() }
 
 # Optional paired local measurement. Same synthetic pixels, one native
