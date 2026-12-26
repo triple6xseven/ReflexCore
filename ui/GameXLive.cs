@@ -52,7 +52,7 @@ public sealed partial class StudioWindow
             }
             display = new LiveWindow(this);
             display.Closed += (_, _) => display = null;
-            display.Map.Show(map.Rows);
+            display.ShowField(map.Rows, lastMetrics, measuredOpening);
             display.Map.Zones = map.Zones;
             display.ShowCosts(costs, selected);
             display.Present(presentation);
@@ -66,6 +66,17 @@ public sealed partial class StudioWindow
         {
             internal bool Reviewing { get; }
             internal readonly PracticeMap Map = new() { Width = 330, Height = 176 };
+            readonly FieldMetrics metrics = new();
+            readonly TextBlock reading;
+            internal void ShowField(int[][] rows, int[] numbers, bool opening)
+            {
+                Map.Show(rows);
+                bool usable = rows != null && numbers?.Length >= 4;
+                if (usable) metrics.Show(rows, numbers[2], numbers[3], numbers[1], opening);
+                else metrics.Visibility = Visibility.Collapsed;
+                reading.Visibility = usable ? Visibility.Collapsed : Visibility.Visible;
+            }
+
             readonly TextBlock[] route = new TextBlock[3];
             readonly Border[] fill = new Border[3];
             readonly StackPanel options = new();
@@ -168,7 +179,9 @@ public sealed partial class StudioWindow
                 observed.SetResourceReference(Border.BackgroundProperty, "Accent2");
                 remaining.Child = observed;
                 Space(body, remaining, 4);
-                var diagram = new Viewbox { Child = Map, MaxHeight = 244, Stretch = Stretch.Uniform };
+                Space(body, metrics, 6);
+                var diagram = new Viewbox { Child = Map, MaxHeight = 208, Stretch = Stretch.Uniform,
+                    ToolTip = "Red · boundary     ◇ possible target     • entry     ◉ first choice" };
                 diagram.SetBinding(VisibilityProperty, new Binding("Visibility") { Source = view.diagram });
                 Space(body, diagram, 8);
                 var effects = Mirror(view.effects, 13, "Accent2");
@@ -180,7 +193,8 @@ public sealed partial class StudioWindow
                 filters.Children.Add(Switch("Entries", true, on => { Map.Entries = on; Map.InvalidateVisual(); }));
                 filters.Children.Add(Switch("Logic", true, on => options.Visibility = on ? Visibility.Visible : Visibility.Collapsed));
                 Space(body, filters, 4);
-                Space(body, Mirror(view.steps, 13, "Sub"), 3);
+                reading = Mirror(view.steps, 13, "Sub");
+                Space(body, reading, 3);
                 logic.Visibility = Visibility.Collapsed;
                 comparison.TextWrapping = TextWrapping.Wrap;
                 comparison.Margin = new Thickness(0, 0, 0, 4);

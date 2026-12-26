@@ -12,13 +12,25 @@ $private = [Reflection.BindingFlags]'Static,NonPublic'
 $sample = $type.GetMethod('Sample', $private).Invoke($null, $null)
 foreach ($wide in $true, $false) {
     $result = $type.GetMethod('Analyze', $private).Invoke($null, @($root, $sample, $wide))
-    if ($result.visible.Count -ne 4 -or !$result.row.Count -or $result.edge -ne 0 -or $result.map.Count -ne 16) {
+    if ($result.visible.Count -ne 4 -or !$result.row.Count -or !$result.routes -or $result.edge -ne 0 -or $result.map.Count -ne 16) {
         throw 'Field sample lost cards or the measured outline.'
     }
 }
 $blank = [byte[]]::new(960*540*4)
 $result = $type.GetMethod('Analyze', $private).Invoke($null, @($root, $blank, $true))
-if ($result.visible.Count -or $result.row.Count) { throw 'Empty chart inherited a prior field.' }
+if ($result.visible.Count -or $result.row.Count -or $result.routes) { throw 'Empty chart inherited a prior field.' }
+# One native process, two different frames, distinct receipt numbers.
+$reader = $type.GetNestedType('Reader', [Reflection.BindingFlags]'NonPublic')
+$internal = [Reflection.BindingFlags]'Instance,NonPublic'
+$stream = $reader.GetConstructors($internal)[0].Invoke(@($root))
+try {
+    $method = $reader.GetMethod('Read', $internal)
+    $one = $method.Invoke($stream, @($sample, $true, [long]100, 0, $false))
+    $two = $method.Invoke($stream, @($blank, $false, [long]200, 0, $false))
+    if ($one.seq -ne 1 -or $two.seq -ne 2 -or !$one.routes -or $two.routes -or $two.visible.Count -or $two.row.Count) {
+        throw 'A stale opening survived the live reader.'
+    }
+} finally { $stream.Dispose() }
 
 $ref = Join-Path $root 'games/strategy/lab/reference'
 $cues = (Get-Content -LiteralPath (Join-Path $ref 'menu.json') -Raw | ConvertFrom-Json).refs

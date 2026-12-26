@@ -62,7 +62,7 @@ public sealed partial class StudioWindow
         };
         readonly Dictionary<(GameXAction Action, int Engine), AssaultMemory> assaults = new();
         readonly Expander training = new() { Header = "Practice" };
-        readonly Expander lab = new() { Header = "Offline field lab" };
+        readonly Expander lab = new() { Header = "Field lab · Watch a window or try a sample" };
         readonly Expander analysis = new() { Header = "Watch & review" };
         readonly List<Button> actions = new();
         readonly TextBlock target = Heading("Looking for the practice window…", 19);
@@ -292,7 +292,7 @@ public sealed partial class StudioWindow
             Grid.SetColumn(right, 1);
             cards.Children.Add(right);
             Space(content, cards, 10);
-            lab.Content = studio.FieldLabCard();
+            lab.Content = studio.FieldLabCard(Buttons);
             Space(content, lab, 10);
 
             villageLog.Margin = new Thickness(12, 9, 12, 0);
@@ -354,7 +354,9 @@ public sealed partial class StudioWindow
         {
             bool free = !scanning && activeRun == null && !owner.Armed && studio.control == null;
             if (!free && !ReferenceEquals(scroll.Content, content)) CloseStudy(false);
-            study.IsEnabled = lab.IsEnabled = free;
+            lab.IsEnabled = free;
+            free &= studio.fieldWatch == null;
+            study.IsEnabled = free;
             free &= ReferenceEquals(scroll.Content, content);
             UpdateGrant(free);
             tryAdjustment.IsEnabled = review.IsEnabled = live.IsEnabled = fast.IsEnabled = free;
@@ -370,7 +372,7 @@ public sealed partial class StudioWindow
             goblins.IsEnabled = scout.IsEnabled && goblins.Visibility == Visibility.Visible;
             reload.IsEnabled = scout.IsEnabled && reload.Visibility == Visibility.Visible;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
-            stop.IsEnabled = studio.control != null || pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
+            stop.IsEnabled = studio.fieldWatch != null || studio.control != null || pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
             SetControlButtons(free);
             foreach (var button in actions) button.IsEnabled = free && exercise.SelectedIndex >= 0 &&
                 (windows.SelectedItem != null || windows.Items.Count == 0);
@@ -441,13 +443,18 @@ public sealed partial class StudioWindow
             Note(state.Text);
         }
 
-        void DrawField(int[][] rows = null, bool partial = false)
+        int[] lastMetrics;
+        bool measuredOpening;
+
+        void DrawField(int[][] rows = null, bool partial = false, int[] metrics = null, bool opening = false)
         {
             map.Show(rows);
-            if (display?.Reviewing == false) display.Map.Show(rows);
+            lastMetrics = metrics;
+            measuredOpening = opening;
+            if (display?.Reviewing == false) display.ShowField(rows, metrics, opening);
             diagram.Visibility = legend.Visibility = rows == null ? Visibility.Collapsed : Visibility.Visible;
             legend.Text = partial ? "Partial view · Visible red boundary only" :
-                "Red line · boundary     + target     • entry     ◉ selected";
+                "Red · boundary     ◇ target     • entry     ◉ selected";
         }
 
         void ResetWindow()
@@ -638,7 +645,7 @@ public sealed partial class StudioWindow
                 bool stale = ex is GameXProfile.RuntimeMismatch;
                 target.Text = stale ? "Controller update needed" : "Private practice unavailable";
                 state.Text = stale
-                    ? "The signed controller expects a different runtime. Install the matching signed profile to resume live control. The offline lab is ready below."
+                    ? "The signed controller expects a different runtime. Install the matching signed profile to resume live control. You can still watch a window in Field lab below."
                     : "The private profile is missing or changed. Restore the matching profile before trying again.";
                 if (stale) lab.IsExpanded = true;
             }
@@ -660,6 +667,7 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
+            studio.stopFieldWatch?.Invoke();
             if (studio.control?.Game == true) studio.EndControl();
             ClearGlow();
             pendingObservation = false;
@@ -720,7 +728,7 @@ public sealed partial class StudioWindow
             }
             if (update.Kind == "board")
             {
-                DrawField(update.Map);
+                DrawField(update.Map, metrics: v);
                 steps.Text = $"{v[1]} entry points  ·  {v[2]:N0} combinations  ·  {v[3] / 1000.0:0.0} ms in Rust\n" +
                     (!update.Map.Any(row => row[4] != 0) ? "3 route options, one per group count." : "Selected entries are circled.");
                 if (v[4] == 1) steps.Text += " Matched the earlier practice notes.";
@@ -907,10 +915,10 @@ public sealed partial class StudioWindow
                             timing.Text = update.Text;
                             break;
                         case "approach":
-                            DrawField(update.Map);
+                            DrawField(update.Map, metrics: v, opening: rapid);
                             outcome.Text = "Plan ready";
-                            steps.Text = rapid ? $"{v[1]} landing points · {v[3] / 1000.0:0.0} ms in Rust" :
-                                $"{v[1]} entry points  ·  {v[2]:N0} candidates  ·  {v[3] / 1000.0:0.0} ms in Rust";
+                            string ranked = v[2] == 0 ? "" : $"{v[2]:N0} {(rapid ? "openings" : "candidates")} · ";
+                            steps.Text = $"{v[1]} entries · {ranked}{v[3] / 1000.0:0.00} ms in Rust";
                             plan.Text = update.Text;
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
@@ -1191,7 +1199,11 @@ public sealed partial class StudioWindow
             dc.DrawRoundedRectangle(Get("SurfaceInset"), null, new Rect(0, 0, Width, Height), 10, 10);
             var active = Get("Accent2");
             var point = Get("Text");
-            var mark = new Pen(point, 1.5);
+            var mark = new Pen(point, 1.4);
+            var target = new Pen(new SolidColorBrush(Color.FromRgb(247, 185, 87)), 1.45);
+            var halo = new SolidColorBrush(Color.FromArgb(45, 93, 227, 232));
+            var inset = Get("SurfaceInset");
+            var choices = new List<Point>();
             var faint = Get("Sub");
             var edge = new SolidColorBrush(Color.FromRgb(237, 86, 87));
             for (int y = 0; y < 16; y++)
@@ -1203,11 +1215,28 @@ public sealed partial class StudioWindow
                 if (Edge && Has(1)) dc.DrawRoundedRectangle(edge, null, new Rect(a - 4.5, b - 2, 9, 4), 2, 2);
                 if (Targets && Has(2))
                 {
-                    dc.DrawLine(mark, new Point(a - 3.5, b), new Point(a + 3.5, b));
-                    dc.DrawLine(mark, new Point(a, b - 3.5), new Point(a, b + 3.5));
+                    var north = new Point(a, b - 3.6);
+                    var south = new Point(a, b + 3.6);
+                    var west = new Point(a - 3.6, b);
+                    var east = new Point(a + 3.6, b);
+                    dc.DrawLine(target, north, west);
+                    dc.DrawLine(target, west, south);
+                    dc.DrawLine(target, south, east);
+                    dc.DrawLine(target, east, north);
                 }
-                if (Entries && Has(3)) dc.DrawEllipse(active, Has(4) ? mark : null, center, Has(4) ? 4.7 : 2.4, Has(4) ? 4.7 : 2.4);
+                if (Entries && Has(3))
+                {
+                    if (Has(4)) choices.Add(center);
+                    else dc.DrawEllipse(active, null, center, 2.4, 2.4);
+                }
                 else if ((!Edge || !Has(1)) && (!Targets || !Has(2))) dc.DrawEllipse(faint, null, center, .45, .45);
+            }
+            // Draw the selected entry last so a dense edge cannot cover it.
+            foreach (var center in choices)
+            {
+                dc.DrawEllipse(halo, null, center, 9, 9);
+                dc.DrawEllipse(inset, mark, center, 5, 5);
+                dc.DrawEllipse(active, null, center, 3.1, 3.1);
             }
             // Use the same normalized origin and scale as the map bins.
             // At unknown zoom leave the ring off and keep the timer visible.

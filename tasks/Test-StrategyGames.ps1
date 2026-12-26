@@ -39,6 +39,33 @@ function New-VillageRequest {
     }
     return $req
 }
+# An experimental hand can report a real opening count and one bounded
+# remainder pass. Repeated counts never inflate verified game results.
+& {
+    $req=New-Request Here
+    $contract.GetProperty('NativeOnly',$instance).SetValue($req,$true)
+    $contract.GetProperty('Assault',$instance).SetValue($req,1)
+    foreach($part in 'phase 1','phase 2','phase 3','phase 4','onField 0'){
+        Send-Receipt $req $part|Out-Null
+    }
+    foreach($part in 'assault 1 4 5 823 0 0','assault 1 4 5 823 0 4033','assault 1 4 5 823 2 4'){
+        Assert-Rejection {Send-Receipt $req $part}
+    }
+    Send-Receipt $req 'assault 1 4 5 823 0 26'|Out-Null
+    foreach($row in 0..15){$board=Send-Receipt $req "line $row 0 0 1 $(if($row -eq 6){1}else{0})"}
+    $values=$event.GetField('Numbers',$instance).GetValue($board)
+    if($values[2] -ne 26 -or $values[3] -ne 823){throw 'Lost the route count or elapsed time.'}
+    Send-Receipt $req 'estimate 2 5'|Out-Null
+    Assert-Rejection {Send-Receipt $req 'order 17 1 0'}
+    Send-Receipt $req 'order 19 3 2'|Out-Null
+    Send-Receipt $req 'order 23 1 0'|Out-Null
+    Send-Receipt $req 'order 17 1 1'|Out-Null
+    Assert-Rejection {Send-Receipt $req 'order 17 1 0'}
+    Assert-Rejection {Send-Receipt $req 'order 20 1 0'}
+    Assert-Rejection {Send-Receipt $req 'pocket 1 0 6'}
+    Send-Receipt $req 'pocket 1 0 2'|Out-Null
+    Send-Receipt $req 'monitor'|Out-Null
+}
 # An estimated opening can report commands and a real final. It cannot
 # masquerade as confirmed expenditure or get replayed by a standard run.
 & {
