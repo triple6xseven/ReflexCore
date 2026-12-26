@@ -629,6 +629,17 @@ function Read-Outline($Request){
 }
 $hostPath=$env:PSModulePath
 $gameProfile=$asm.GetType('ReflexCore.Studio.GameXProfile',$true)
+$problem=$asm.GetType('ReflexCore.Studio.GameXProfile+RuntimeMismatch',$true)
+$ctor=$problem.GetConstructors($instance)[0]
+foreach($missing in @($true,$false)){
+    $diagnosis=$ctor.Invoke(@([IO.Stream]::Null,'reflexcore.exe',$missing))
+    $label=$problem.GetField('Title',$instance).GetValue($diagnosis)
+    if($diagnosis.Message -notlike '*reflexcore.exe*' -or
+       ($missing -and $label -cne 'Studio repair needed') -or
+       (!$missing -and $label -cne 'Controller update needed')){
+        throw 'Controller mismatch should be distinguished from an incomplete Studio installation.'
+    }
+}
 $worker=$gameProfile.GetMethod('WorkerStart',$static).Invoke($null,@($root,$null))
 if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or

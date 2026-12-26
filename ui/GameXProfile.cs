@@ -95,7 +95,25 @@ internal static class GameXProfile
         catch { file.Dispose(); throw; }
     }
 
-    internal sealed class RuntimeMismatch : IOException { }
+    internal sealed class RuntimeMismatch : IOException
+    {
+        internal readonly string Title;
+        internal RuntimeMismatch(Stream file, string component, bool missing)
+            : base(Describe(file, component, missing))
+        {
+            Title = missing ? "Studio repair needed" : "Controller update needed";
+        }
+
+        static string Describe(Stream file, string component, bool missing)
+        {
+            if (missing) return $"Studio is missing {component}. Repair Studio before checking the controller.";
+            string version = file is FileStream signed
+                ? Regex.Match(Path.GetFileName(signed.Name), @"^Control-03-([0-9]{4})\.ps1$").Groups[1].Value
+                : "";
+            string label = version.Length == 4 ? $"Controller {version}" : "The controller";
+            return $"{label} does not match {component}. Install the signed update for this Studio build, then recheck.";
+        }
+    }
 
     // Only diagnose literal pins on the already verified file. The signed
     // worker remains authoritative and verifies its inputs again on use.
@@ -114,9 +132,9 @@ internal static class GameXProfile
             string expected = script.Substring(index, 64);
             if (!Regex.IsMatch(expected, @"\A[A-F0-9]{64}\z")) continue;
             string path = Path.Combine(root, "target", "release", name);
-            if (!File.Exists(path)) throw new RuntimeMismatch();
+            if (!File.Exists(path)) throw new RuntimeMismatch(file, name, true);
             using var binary = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (binary.Length > 256L * 1024 * 1024 || Hash(binary) != expected) throw new RuntimeMismatch();
+            if (binary.Length > 256L * 1024 * 1024 || Hash(binary) != expected) throw new RuntimeMismatch(file, name, false);
         }
     }
 
