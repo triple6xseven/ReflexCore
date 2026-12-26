@@ -102,7 +102,14 @@ internal enum OperationalEvent
     GameXStudied,
     GameXStudyUnavailable,
     GameXFinalUnavailable,
-    GameXObservationInterrupted
+    GameXObservationInterrupted,
+    ReplayRecording,
+    ReplaySaved,
+    ReplayPlaying,
+    ReplayDispatched,
+    ReplayStopped,
+    ReplayWorked,
+    ReplayMissed
 }
 
 internal sealed class OperationalLog
@@ -272,6 +279,13 @@ internal sealed class OperationalLog
             OperationalEvent.GameXObservationInterrupted => ("WARN", "ReflexVision", "Strategy Games result observation was interrupted after control was released."),
             OperationalEvent.GameXStopped => ("INFO", "ReflexVision", "Stopped Strategy Games control."),
             OperationalEvent.GameXWithheld => ("WARN", "ReflexVision", "Check Strategy Games for the last confirmed step."),
+            OperationalEvent.ReplayRecording => ("INFO", "ReflexReplay", "Recording gestures in one window."),
+            OperationalEvent.ReplaySaved => ("INFO", "ReflexReplay", "Saved a demonstration on this PC."),
+            OperationalEvent.ReplayPlaying => ("INFO", "ReflexReplay", "Started one playback."),
+            OperationalEvent.ReplayDispatched => ("INFO", "ReflexReplay", "Sent the recorded gestures. The outcome is unknown."),
+            OperationalEvent.ReplayStopped => ("INFO", "ReflexReplay", "Stopped before completing the operation."),
+            OperationalEvent.ReplayWorked => ("INFO", "ReflexReplay", "The user marked a playback as worked."),
+            OperationalEvent.ReplayMissed => ("INFO", "ReflexReplay", "The user marked a playback as missed."),
             _ => throw new ArgumentOutOfRangeException(nameof(evt))
         };
         if (retained.Count == Capacity)

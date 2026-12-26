@@ -33,6 +33,10 @@ Skill Flow shows counts from this private library. A rating does not certify an 
 
 The [library](../ui/ReplayLibrary.cs) is protected for the current Windows user in `%LOCALAPPDATA%\ReflexCore\replay`. The current file and one previous generation stay on this PC. An app update can invalidate its window signature. If the aspect ratio changes by more than about 2%, restore the old shape or record a new take. Relative positions adjust to proportional resizing. A different layout can still put a different action under a point.
 
+## Troubleshoot with Codex
+
+When you choose to [share Studio activity](MCP.md#read-current-studio-activity), Codex can read recent event codes for recording, playback, stops and ratings. Sending every gesture only produces `ReplayDispatched`. Rate the outcome in Studio. The activity reader cannot retrieve your recordings, control playback or edit a preset.
+
 ## Implementation
 
 - [Replay transport](../ui/ReflexReplay.cs) owns the shortcut registrations, elapsed clock, cancellation and one playback at a time.

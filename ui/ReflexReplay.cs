@@ -245,6 +245,7 @@ public sealed partial class StudioWindow
                     if (!Mouse.Listen(source.Handle, true))
                     { Finish("Mouse input is already in use. Recording and playback stopped."); return; }
                     listening = true;
+                    studio.logs.Record(role == Record ? OperationalEvent.ReplayRecording : OperationalEvent.ReplayPlaying);
                     clock.Restart();
                     Say(role == Record ? "Recording · Click, drag or scroll." : $"Playing once at {ReplayTake.Rate(pace)}%.");
                     return;
@@ -275,7 +276,7 @@ public sealed partial class StudioWindow
                     {
                         pending = take;
                         ratedPace = pace;
-                        Finish($"Sent {take.GestureText} at {ReplayTake.Rate(pace)}%. Did it work?");
+                        Finish($"Sent {take.GestureText} at {ReplayTake.Rate(pace)}%. Did it work?", OperationalEvent.ReplayDispatched);
                         return;
                     }
                     if (!target.Held) break;
@@ -349,7 +350,12 @@ public sealed partial class StudioWindow
             var recorded = recordingWindow;
             Release();
             if (!Commit(() => { slot.Previous = old; slot.Take = saved; },
-                        () => { slot.Previous = previous; slot.Take = old; })) return;
+                        () => { slot.Previous = previous; slot.Take = old; }))
+            {
+                studio.logs.Record(OperationalEvent.ReplayStopped);
+                return;
+            }
+            studio.logs.Record(OperationalEvent.ReplaySaved);
             bindings[library.Active] = recorded;
             pending = null;
             ShowSlot();
@@ -362,6 +368,7 @@ public sealed partial class StudioWindow
             if (Busy || pending == null || library.Selected.Take != pending) return;
             var rating = success ? pending.Worked : pending.Missed;
             if (!Commit(() => rating[ratedPace]++, () => rating[ratedPace]--)) return;
+            studio.logs.Record(success ? OperationalEvent.ReplayWorked : OperationalEvent.ReplayMissed);
             pending = null;
             Say($"Feedback saved. Adaptive speed is now {ReplayTake.Rate(library.Selected.Take.SuggestedPace())}%.");
         }
@@ -387,9 +394,11 @@ public sealed partial class StudioWindow
             lease = null;
         }
 
-        void Finish(string message)
+        void Finish(string message, OperationalEvent result = OperationalEvent.ReplayStopped)
         {
             Release();
+            // Report the transition only. Names, gestures and UI messages stay private.
+            studio.logs.Record(result);
             Say(message);
         }
 
