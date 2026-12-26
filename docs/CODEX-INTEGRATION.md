@@ -22,6 +22,7 @@ A fresh checkout has no private sessions. Push your work before changing PCs. Yo
 | An existing ReflexCore registration or customized skill needs review. | Check where `reflexcore-local` came from in Codex. A manual install or a previous Studio folder can use the same name. Keep the existing setup if it works. Studio preserves the original files and stops before changing the registration. |
 | Connected, but **Open in Codex** is missing | Select **Set up a development workspace** and choose **Set up workspace**. A tools-only connection has no checkout. |
 
+- In source after Build 34, Studio limits plugin discovery to `reflexcore-local` so unrelated marketplaces do not delay setup. A deliberately disabled plugin stays disabled. Enable it in Codex before reconnecting.
 - The CLI checks the plugin files and server settings before applying changes. A repeat with the same configuration preserves edits. A conflicting provider or customized skill needs manual review.
 - A previous Codex configuration is saved as `config.before-reflexcore-<id>.toml` in your Codex home. Keep it private. To roll back, close Codex and compare the backup with the current configuration so you can keep unrelated edits.
 - For a reproducible installation check, run the following in a fresh Windows PowerShell process. It creates a disposable profile and a copy of the required files. Pass a new scratch folder outside the installation. Add `-WithSource` to check GitHub checkout, queue identity, developer recovery and rejection of an unrelated folder.

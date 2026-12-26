@@ -1,3 +1,9 @@
+## Unreleased
+
+- **Field lab** now shows the game area and the analysis size. Stretching a window clears the old map. Once the client returns to 16:9 the map resumes automatically. Paired home controls replace false card readings with a waiting message.
+- The private controller source supports compact captures from 640 × 360 and recognizes a single stocked campaign card with two empty neighbours. Live input still requires a matching signed controller.
+- **Connect Codex** checks the local ReflexCore marketplace directly. A disabled registration stays disabled.
+
 ## 0.7.1 Beta 1 Build 34
 
 [Windows installer and checksums](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34) · [Source at 1e3bdd3](https://github.com/triple6xseven/ReflexCore/tree/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f) · [Release checks](docs/WINDOWS-DOWNLOADS.md#build-34)
