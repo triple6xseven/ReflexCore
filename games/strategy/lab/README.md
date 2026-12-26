@@ -6,13 +6,17 @@ Studio owns the selected window, cancellation, one-attempt permission and bounde
 
 ## Try the field reader without a game
 
-Open **Strategy Games → Try sample**. If a signed profile is installed, expand **Offline field lab** first. Switch between **Wide line** and **Focused push** and run the sample again. The chart contains four generated cells and a textured boundary. Studio sends the pixels to the [Rust reader](field.rs) and draws its returned map. Use **Open screenshot** for a local 16:9 PNG or JPEG with the whole bottom bar, 480–4096 pixels wide and at most 16 MiB. No image, window handle, order or result is saved by this page.
+Open **Strategy Games → Try sample**. With private controls installed, expand **Field lab** first. Switch between **Wide line** and **Focused push** and run the sample again. The chart contains four generated cells and a textured boundary. Studio sends the pixels to the [Rust reader](field.rs) and draws its returned map. Use **Open screenshot** for a local 16:9 PNG or JPEG with the whole bottom bar, 480–4096 pixels wide and at most 16 MiB.
+
+For a live comparison, [choose a window and pop out the map](../../../docs/PROJECT-ORACLE.md#try-the-field-reader). Each scan ranks ordered pairs of reachable entries and reports that scan's elapsed native time. The wider mode favors separation. Focused mode brings the pair closer. The reader fills in the rest of the line and can include a separate recovery point. [Measured timings](../../../docs/BENCHMARKS.md#field-lab-on-windows) cover the supplied fixture only.
 
 From source, run `cargo build --locked --release` and build Studio. The release includes the field reader, the practice contour reader and the developer observer. [The offline smoke](../../../tasks/Test-StrategySnapshot.ps1) checks the deposited binaries and the numeric reference data. A blank frame must yield no cards or route. Synthetic output demonstrates parsing and geometry only.
 
 The [reference directory](reference/) contains six 8×8 landmark descriptors, seven counter signatures, projected ink counts for 15 menu labels and their normalized boxes. `Hint.txt` provides an example of a two-front approach. `Experience.txt` has no visits and an intentionally unmatched signature. The files carry no training scores, original pictures, screenshot fingerprints, peer addresses, access grants or signing keys. Live input still requires a separately signed, matching lab profile. Studio diagnoses a mismatched runtime before looking for a live window.
 
 ## Experimental attack
+
+With the current [controller source](controller.ps1.in) and a matching signed profile, **Live view** shows the opening count returned by Rust. Older controllers with no count show a dash. On an unfamiliar hand, a second pass requires an initial numeric stack and two more consistent positive readings. The controller checks again at dispatch and skips active, empty or unreadable cards. A separate receipt counts retries and immediate changes. A sent command alone cannot confirm use, damage or a final score.
 
 A signed `Reload/1` controller exposes **Reload game**. This command can resume one recognized inactivity dialog and requires two fresh home observations. It never advances to the battle menu. [Codex control](../../../docs/MCP.md#control-one-window) can request this test independently of permission to fight.
 

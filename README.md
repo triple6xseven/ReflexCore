@@ -44,7 +44,7 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 
 - **[Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window)** watches a window you select. Follow changing numbers with **Small counters** and inspect repeated readings in **World State**. Basic observation works without a model.
 - **[Shelf and Batch](docs/STUDIO.md#convert-webp-images)** let you preview a WebP conversion in Agent before saving a PNG. **Connect Chrome** is now on Overview.
-- **[Strategy Games](docs/PROJECT-ORACLE.md#strategy-games)** shows the field, plan and observed changes separately. In builds with **Try sample**, use the included calibration field or a local screenshot. Game X input requires separate private lab enrollment.
+- **[Strategy Games](docs/PROJECT-ORACLE.md#strategy-games)** can read a field from a sample, screenshot or selected window. Pin the map with **Pop out** to see card slots, proposed entries, options compared and time per scan. Game X control requires a separately enrolled private simulator.
 
 ## File Intelligence
 
@@ -74,6 +74,8 @@ Automated quality assurance is ReflexCore's first commercialization priority. Th
 [Project Oracle](docs/PROJECT-ORACLE.md) observes one authorized window. It tracks changes in **World State**, reads [small counters](docs/BENCHMARKS.md#small-counters) and can ask a local model to [match a field to a goal](docs/PROJECT-ORACLE.md#find-a-field). The viewer is read-only.
 
 ## Strategy research on a laptop
+
+**[Run a field check on your own PC](docs/BENCHMARKS.md#field-lab-on-windows)**. On one generated field, the Rust reader scored 183 wide openings in 21.35 ms and 99 focused openings in 21.32 ms at the median. Each figure covers 30 warm reads. An opening describes a placement choice. The test makes no prediction about winning.
 
 In a private **Game X** practice study, ReflexCore compared **721 to 1,175 ways to group entry points in under 120 ms per scan** across three selected runs. In one installed Studio run, Rust chose a single group, observed all **26 deployment changes** and read a **100% three-star final**. The complete attempt took 207.594 seconds.
 
