@@ -32,9 +32,19 @@ public sealed partial class StudioWindow
         long layout;
         StrategyViewport viewport;
         bool unreadable, minimized;
-        internal string SizeLabel => viewport?.Padded == true
-            ? $"{client} · field {viewport.Width} × {viewport.Height} → 960 × 540"
-            : $"{client} → 960 × 540";
+        internal string SizeLabel
+        {
+            get
+            {
+                var area = viewport;
+                string label = $"Window {client}";
+                if (area == null) return label;
+                if (area.FrameWidth != client.Width || area.FrameHeight != client.Height)
+                    label += $" · capture {area.FrameWidth} × {area.FrameHeight}";
+                if (area.Padded) label += $" · field {area.Width} × {area.Height}";
+                return area.Width == 960 && area.Height == 540 ? label : label + " → 960 × 540";
+            }
+        }
         internal string Waiting => minimized
             ? "Paused · Restore the selected window to resume watching."
             : client.Width != 0 && !StrategyViewport.CanContain(client.Width, client.Height)

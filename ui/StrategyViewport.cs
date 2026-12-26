@@ -33,13 +33,17 @@ public sealed class StrategyViewport
             yOffsets[y] = 4 * w * (top + (2 * y + 1) * height / (2 * Rows));
     }
 
-    // Only a resource bound. A nonstandard aspect still needs pixel evidence.
+    static bool WithinNativeTolerance(int w, int h) => Math.Abs(9 * w - 16 * h) <= 32;
+
+    // WGC truncates the scaled height. A 269-row frame is usable only
+    // within the native 16:9 tolerance, before any padding is considered.
     public static bool CanContain(int w, int h) =>
-        w is >= 480 and <= 4096 && h is >= 270 and <= 2304 &&
+        w is >= 480 and <= 4096 && h is >= 269 and <= 2304 &&
+        (h != 269 || WithinNativeTolerance(w, h)) &&
         4 * w >= 5 * h && 5 * w <= 13 * h;
 
     internal static bool NativeShape(int w, int h) =>
-        CanContain(w, h) && Math.Abs(9 * w - 16 * h) <= 32;
+        CanContain(w, h) && WithinNativeTolerance(w, h);
 
     // Measure both margins independently. A title bar, a single dark edge,
     // a blank frame or a nonuniform surround is not evidence of a centred field.

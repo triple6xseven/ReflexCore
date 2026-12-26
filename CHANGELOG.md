@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Strategy Games](games/strategy/lab/README.md)** shows the captured size in Field lab and hides the route on likely match and army menus. Live view rechecks its position when the game resizes during match setup. Recheck controller lists both incompatible components in one pass.
+
 - **[Game X controller source](games/strategy/lab/README.md)** retries small menu captions at capture resolution. Random village can temporarily fit a hard-to-read window before a match. Live control still requires a compatible signed update.
 
 - **[Private CS 1.6 matches](docs/CS16-OWNER-SERVER.md#managed-private-match-backend)** now remove the temporary server copy after confirmed shutdown and check that it is gone. Match logs, session settings and the installed server stay separate. A failed cleanup is visible in Studio.

@@ -701,9 +701,6 @@ public sealed partial class StudioWindow
             if (update.Kind is not ("applied" or "progress" or "routes")) state.Text = update.Text;
             if (update.Kind is "phase" or "reconnect" or "resumed" or "scroll")
             {
-                if (input && (update.Kind == "resumed" || update.Kind == "phase" && v[0] == 3) &&
-                    windows.SelectedItem is VisionWindowSource window)
-                    display?.CheckPosition(window.Window);
                 steps.Text = update.Text;
                 if (update.Kind is not ("phase" or "scroll")) Note(update.Text);
                 return;
@@ -846,11 +843,31 @@ public sealed partial class StudioWindow
             bool watchingVillage = false;
             earlier.Text = "";
             signal.Text = "Waiting for a session update";
+            ObservationWindows.Size liveSize = default;
+            void CheckLivePosition()
+            {
+                if (display?.Reviewing != false || source == null ||
+                    !ObservationWindows.Measure(source.Window, source.Pid, out var size) ||
+                    size.Width == liveSize.Width && size.Height == liveSize.Height && size.Dpi == liveSize.Dpi) return;
+                liveSize = size;
+                display.CheckPosition(source.Window);
+            }
+
+            // A menu retry can resize the game without another phase event.
+            // Check during the fit's settling delay, keeping the clock at 1 Hz.
+            bool watchFit = false;
+            long shownSecond = 0;
             var elapsed = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             elapsed.Tick += (_, _) =>
             {
                 if (!run.IsCancellationRequested)
                 {
+                    if (watchFit)
+                    {
+                        CheckLivePosition();
+                        if (clock.ElapsedMilliseconds / 1000 == shownSecond) return;
+                    }
+                    shownSecond = clock.ElapsedMilliseconds / 1000;
                     if (forecast != null)
                     {
                         forecast.Expire(clock.ElapsedMilliseconds);
@@ -896,8 +913,22 @@ public sealed partial class StudioWindow
                 if (activeRun != run || run.IsCancellationRequested) return;
                 operation.Observe(update);
                 if (bridge != null) ReportControlStep(bridge, id, update);
+                if (input && (update.Kind == "resumed" || update.Kind == "phase" && update.Numbers[0] == 3))
+                    CheckLivePosition();
                 if (update.Kind == "phase" && update.Numbers[0] == 4)
+                {
                     glow ??= studio.CaptureLight(source);
+                    if (action == GameXAction.Random && display != null)
+                    {
+                        watchFit = true;
+                        elapsed.Interval = TimeSpan.FromMilliseconds(200);
+                    }
+                }
+                if (watchFit && update.Kind == "search")
+                {
+                    watchFit = false;
+                    elapsed.Interval = TimeSpan.FromSeconds(1);
+                }
                 lastEvent = clock.ElapsedMilliseconds;
                 transfer?.Observe(update, lastEvent);
                 if (village && update.Kind == "search") searchStarted = lastEvent;
@@ -1024,7 +1055,7 @@ public sealed partial class StudioWindow
                 }
                 if (input)
                 {
-                    display?.CheckPosition(source.Window);
+                    CheckLivePosition();
                     if ((bridge != null && (!bridge.Executing(id) || !studio.ControlAvailable() ||
                         !studio.IsActive && display?.IsActive != true && !ControlWindow.Foreground(source))) ||
                         !await ControlWindow.Focus(source, mark, run.Token))

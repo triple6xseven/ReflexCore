@@ -13,7 +13,8 @@ $end = $controller.IndexOf('public static bool Fit(', [StringComparison]::Ordina
 if ($start -lt 0 -or $end -le $start) { throw 'Missing window sizing rule' }
 Add-Type -ReferencedAssemblies $dll,System.Core -TypeDefinition (
     'using System; public static class MenuSizeFixture {' + $controller.Substring($start,$end-$start) + '}')
-foreach ($size in @(@(400,225),@(480,269),@(640,360),@(900,900),@(5120,2880))) {
+# A readable field can still need a larger menu for Random village.
+foreach ($size in @(@(400,225),@(480,269),@(481,269),@(640,360),@(900,900),@(5120,2880))) {
     if (![MenuSizeFixture]::NeedsFit($size[0],$size[1],$true,$false)) { throw 'Unreadable menu size' }
 }
 foreach ($size in @(@(768,431),@(882,496),@(970,546),@(1323,744),@(1920,1080))) {
@@ -86,6 +87,13 @@ public static class ViewportFixture {
     }
 
     public static void Reject() {
+        int[,] small = {{479,269},{480,268},{482,269},{640,269}};
+        for (int i=0; i<small.GetLength(0); ++i) {
+            int w=small[i,0], h=small[i,1];
+            if (StrategyViewport.CanContain(w,h) ||
+                StrategyViewport.Resolve(Field(w,h,0,0,w,h),w,h,null)!=null)
+                throw new Exception("Unsupported small field "+w+"x"+h);
+        }
         if (StrategyViewport.Resolve(new byte[4*960*537],960,537,null)!=null ||
             StrategyViewport.Resolve(new byte[4*960*543],960,543,null)!=null ||
             StrategyViewport.Resolve(new byte[4*960*540-1],960,540,null)!=null ||
@@ -97,7 +105,8 @@ public static class ViewportFixture {
     }
 }
 '@
-foreach ($size in @(@(480,270),@(639,360),@(640,360),@(704,396),@(882,496),@(960,538),@(960,540),
+foreach ($size in @(@(480,269),@(481,269),@(480,270),@(639,360),@(640,360),@(704,396),@(882,496),
+                    @(960,538),@(960,539),@(960,540),
                     @(960,542),@(960,544),@(970,546),@(1765,993),@(1920,1080),@(3840,2160))) {
     [ViewportFixture]::Check($size[0],$size[1],0,0,0,0)
 }
@@ -108,4 +117,4 @@ foreach ($size in @(@(480,270),@(639,360),@(640,360),@(704,396),@(882,496),@(960
 [ViewportFixture]::Check(1024,768,0,90,960,540)
 [ViewportFixture]::Check(2560,1080,120,0,720,405)
 [ViewportFixture]::Reject()
-'Shared viewport passed at 19 client sizes including centred padding and a resized client.'
+'Shared viewport passed at 22 client sizes including truncated heights, centred padding and a resized client.'

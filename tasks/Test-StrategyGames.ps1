@@ -630,17 +630,6 @@ function Read-Outline($Request){
 }
 $hostPath=$env:PSModulePath
 $gameProfile=$asm.GetType('ReflexCore.Studio.GameXProfile',$true)
-$problem=$asm.GetType('ReflexCore.Studio.GameXProfile+RuntimeMismatch',$true)
-$ctor=$problem.GetConstructors($instance)[0]
-foreach($missing in @($true,$false)){
-    $diagnosis=$ctor.Invoke(@([IO.Stream]::Null,'reflexcore.exe',$missing))
-    $label=$problem.GetField('Title',$instance).GetValue($diagnosis)
-    if($diagnosis.Message -notlike '*reflexcore.exe*' -or
-       ($missing -and $label -cne 'Studio repair needed') -or
-       (!$missing -and $label -cne 'Controller update needed')){
-        throw 'Controller mismatch should be distinguished from an incomplete Studio installation.'
-    }
-}
 $worker=$gameProfile.GetMethod('WorkerStart',$static).Invoke($null,@($root,$null))
 if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or
@@ -857,6 +846,54 @@ $attemptPath=[IO.Path]::Combine($root,'practice-attempts.v1')
 $policyPath=[IO.Path]::Combine($root,'policy.v1')
 [void][IO.Directory]::CreateDirectory($root)
 try{
+    # Check the real diagnostic with inert scratch files and two in-memory pin lines.
+    & {
+        $check=$gameProfile.GetMethod('CheckRuntime',$static)
+        $problem=$asm.GetType('ReflexCore.Studio.GameXProfile+RuntimeMismatch',$true)
+        function Assert-RuntimeCheck([string]$Pins,[string]$Title,[string]$Message){
+            $stream=[IO.MemoryStream]::new([Text.Encoding]::ASCII.GetBytes($Pins))
+            try { $check.Invoke($null,@($stream,$root)) }
+            catch {
+                $diagnosis=$_.Exception.GetBaseException()
+                if(!$Title -or $diagnosis.GetType() -ne $problem){throw}
+                if($problem.GetField('Title',$instance).GetValue($diagnosis) -cne $Title -or
+                   $diagnosis.Message -cnotlike $Message){
+                    throw "Unexpected runtime diagnosis: $($diagnosis.Message)"
+                }
+                return
+            } finally { $stream.Dispose() }
+            if($Title){throw 'Runtime check accepted missing or mismatched components.'}
+        }
+        $empty='E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855'
+        $one='Pin "$Studio\target\release\reflexcore.exe" '''+$empty+''''
+        $both=$one+"`n"+'Pin "$Studio\target\release\reflex-vision-capture.exe" '''+$empty+''''
+        $target=Join-Path $root 'target'
+        $release=Join-Path $target 'release'
+        $core=Join-Path $release 'reflexcore.exe'
+        $capture=Join-Path $release 'reflex-vision-capture.exe'
+        [void][IO.Directory]::CreateDirectory($release)
+        try {
+            Assert-RuntimeCheck $one 'Studio repair needed' '*missing reflexcore.exe.*'
+            Assert-RuntimeCheck $both 'Studio repair needed' '*missing reflexcore.exe and reflex-vision-capture.exe.*'
+            [IO.File]::WriteAllText($core,'x')
+            Assert-RuntimeCheck $one 'Controller update needed' '*does not match reflexcore.exe.*'
+            Assert-RuntimeCheck $both 'Studio repair needed' '*missing reflex-vision-capture.exe.*does not match reflexcore.exe.*'
+            [IO.File]::WriteAllText($capture,'x')
+            Assert-RuntimeCheck $both 'Controller update needed' '*does not match reflexcore.exe and reflex-vision-capture.exe.*'
+            [IO.File]::Delete($core)
+            Assert-RuntimeCheck $both 'Studio repair needed' '*missing reflexcore.exe.*does not match reflex-vision-capture.exe.*'
+            [IO.File]::WriteAllText($core,'')
+            Assert-RuntimeCheck $one # Older profiles may omit the capture pin.
+            Assert-RuntimeCheck $both 'Controller update needed' '*does not match reflex-vision-capture.exe.*'
+            [IO.File]::WriteAllText($capture,'')
+            Assert-RuntimeCheck $both
+        } finally {
+            [IO.File]::Delete($core)
+            [IO.File]::Delete($capture)
+            [IO.Directory]::Delete($release,$false)
+            [IO.Directory]::Delete($target,$false)
+        }
+    }
     # A failed run must not erase the previous final or earn its provisional reading.
     $axType=$asm.GetType('ReflexCore.Studio.AssaultResult',$true)
     $axPath=[IO.Path]::Combine($root,'experimental-results.v1')

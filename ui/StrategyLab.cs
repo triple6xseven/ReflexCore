@@ -172,13 +172,14 @@ public sealed partial class StudioWindow
                 return;
             }
             latest = scan;
-            caption = $"{name}   ·   {(wide ? "Wide line" : "Focused push")}" +
+            caption = name + (scan.Menu == null ? (wide ? "   ·   Wide line" : "   ·   Focused push") : "") +
                 (live ? $"   ·   Scan {scan.seq:N0}   ·   {DateTime.Now:HH:mm:ss}" : "");
             lastWide = wide;
             results.Show(scan, caption, wide);
             compact?.Show(scan, caption, wide);
             pop.IsEnabled = true;
             string message = scan.home ? "Home controls visible. Open a field to see its boundary and army." :
+                scan.Menu != null ? "Open the battlefield to see the deployment boundary and army." :
                 scan.row.Length == 0 && scan.visible.Length != 0 ? "Cards visible. Show the deployment boundary to calculate an opening." :
                 scan.row.Length == 0 ? "No route found. Include the field boundary." :
                 scan.visible.Length == 0 ? "The outline is visible. The reader could not separate the cards." :

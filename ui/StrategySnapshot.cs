@@ -24,6 +24,8 @@ internal static class StrategySnapshot
         public int routes { get; set; }
         public int edge { get; set; }
         public bool home { get; set; }
+        // Local display hint only. Neither supplied by IPC nor used to issue commands.
+        internal string Menu { get; set; }
         public int[][] map { get; set; }
         public int[][] visible { get; set; }
         public int[][] row { get; set; }
@@ -53,6 +55,47 @@ internal static class StrategySnapshot
                 last = link[0];
             }
         }
+    }
+
+    // Test small independent regions on this normalized frame. The actual
+    // controller requires text and target checks that this preview cannot supply.
+    static string MenuHint(byte[] pixels)
+    {
+        (int White, int Gold, int Grey, int Green, int Red, int Dark) Region(int x, int y, int w, int h)
+        {
+            int white = 0, gold = 0, grey = 0, green = 0, red = 0, dark = 0;
+            for (int j = y; j < y + h; j++)
+            for (int i = x; i < x + w; i++)
+            {
+                int p = 4 * (Width * j + i);
+                int b = pixels[p], g = pixels[p + 1], r = pixels[p + 2];
+                if (r > 215 && g > 214 && b > 206) white++;
+                if (r > 172 && g > b + 32 && r > g + 19) gold++;
+                if (g is >= 90 and <= 195 && Math.Abs(g - r) <= 12 && Math.Abs(g - b) <= 12) grey++;
+                if (g > 152 && g > r + 14 && g > b + 62) green++;
+                if (r > 142 && r > g + 60 && r > b + 60) red++;
+                if (r < 96 && g < 96 && b < 96) dark++;
+            }
+            return (white, gold, grey, green, red, dark);
+        }
+
+        var close = Region(865, 59, 31, 31);
+        if (close.Red >= 410 && close.White >= 62 && close.Dark >= 95)
+        {
+            var action = Region(724, 428, 174, 55);
+            if (action.White < 250 || Region(163, 52, 122, 40).White is < 90 or > 1600) return null;
+            if (action.Green >= 2300) return "Possible army review";
+            return action.Green <= 100 && action.Dark >= 1400 ? "Possible army editor" : null;
+        }
+        // The disabled right button can look like the field. Check the
+        // separate green army control before examining the two actions.
+        var footer = Region(16, 498, 94, 37);
+        if (footer.Green < 1000 || footer.White < 100) return null;
+        var left = Region(35, 351, 170, 54);
+        if (left.Gold < 4200 || left.White < 300) return null;
+        var right = Region(266, 351, 170, 54);
+        return right.White >= 180 && (right.Gold >= 4200 || right.Grey >= 4600)
+            ? "Possible match selection" : null;
     }
 
     // Same geometry as the Rust textured-field test, with four synthetic
@@ -175,6 +218,7 @@ internal static class StrategySnapshot
             var scan = codec.Deserialize<Scan>(new string(buffer, 0, n))
                 ?? throw new InvalidDataException("Field reader returned no scan.");
             scan.Validate(sequence);
+            scan.Menu = scan.home ? "Home village" : MenuHint(pixels);
             return scan;
         }
 
