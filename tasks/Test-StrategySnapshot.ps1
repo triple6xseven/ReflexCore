@@ -40,10 +40,16 @@ foreach ($wide in $true, $false) {
     if ($result.visible.Count -ne 4 -or !$result.row.Count -or !$result.routes -or $result.edge -ne 0 -or $result.map.Count -ne 16) {
         throw 'Field sample lost cards or the measured outline.'
     }
+    foreach ($link in $result.approaches) {
+        if ($link[0] -ge $result.row.Count -or !($result.map[$link[2]][2] -band (1 -shl $link[1]))) {
+            throw 'An approach did not connect a measured entry to a map target.'
+        }
+    }
+    if ($wide -and !$result.approaches.Count) { throw 'Wide sample lost its nearby target hints.' }
 }
 $blank = [byte[]]::new(960*540*4)
 $result = $type.GetMethod('Analyze', $private).Invoke($null, @($root, $blank, $true))
-if ($result.visible.Count -or $result.row.Count -or $result.routes) { throw 'Empty chart inherited a prior field.' }
+if ($result.visible.Count -or $result.row.Count -or $result.routes -or $result.approaches.Count) { throw 'Empty chart inherited a prior field.' }
 # One native process, different frames, distinct receipt numbers.
 $reader = $type.GetNestedType('Reader', [Reflection.BindingFlags]'NonPublic')
 $internal = [Reflection.BindingFlags]'Instance,NonPublic'
@@ -74,7 +80,8 @@ try {
     $menu = $method.Invoke($stream, @($menuPixels, $true, [long]300, 0, $false))
     $back = $method.Invoke($stream, @($sample, $true, [long]400, 0, $false))
     if (!$menu.home -or $menu.seq -ne 3 -or $menu.routes -or $menu.visible.Count -or
-        $menu.row.Count -or $back.seq -ne 4 -or $back.home -or $back.routes -ne $one.routes) {
+        $menu.row.Count -or $menu.approaches.Count -or $back.seq -ne 4 -or $back.home -or
+        $back.routes -ne $one.routes -or $back.approaches.Count -ne $one.approaches.Count) {
         throw 'Home controls and field readings were not kept separate.'
     }
 } finally { $stream.Dispose() }

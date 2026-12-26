@@ -139,9 +139,13 @@ fn adjacent(a: &strategy::Site, b: &strategy::Site) -> bool {
         && a[3].abs_diff(b[3]) <= 11
 }
 
+fn map_cell(x: u16, y: u16) -> Option<[u16; 2]> {
+    ((100..850).contains(&x) && (40..440).contains(&y)).then(|| [(x - 100) / 25, (y - 40) / 25])
+}
+
 fn put(row: &mut [u32; 16], x: u16, y: u16) {
-    if (100..850).contains(&x) && (40..440).contains(&y) {
-        row[usize::from((y - 40) / 25)] |= 1 << ((x - 100) / 25);
+    if let Some([col, line]) = map_cell(x, y) {
+        row[usize::from(line)] |= 1 << col;
     }
 }
 

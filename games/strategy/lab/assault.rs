@@ -653,6 +653,48 @@ fn entry_points(px: &[u8], sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> 
     (if points.is_empty() { 2 } else { 1 }, points)
 }
 
+// Texture maxima are only hypotheses. Use the same distance and local
+// radius for the score and for the hints shown on the coarse Studio map.
+fn radius(wide: bool) -> i32 {
+    if wide {
+        175
+    } else {
+        94
+    }
+}
+
+fn approach(p: Point, peaks: &[Point], span: i32) -> Option<(Point, i32)> {
+    peaks
+        .iter()
+        .map(|&q| (q, distance(p, q)))
+        .min_by_key(|&(_, d)| d)
+        .filter(|&(_, d)| d < span * span)
+}
+
+const DISTINCT: i32 = 48 * 48;
+
+fn approaches(row: &[Point], peaks: &[Point], wide: bool) -> Vec<[u16; 3]> {
+    let span = radius(wide);
+    let mut used = Vec::new();
+    let mut hints = Vec::new();
+    for (i, &p) in row.iter().enumerate() {
+        if distance(p, row[0]) > span * span {
+            continue;
+        }
+        let Some((q, _)) = approach(p, peaks, span) else {
+            continue;
+        };
+        if used.iter().any(|&a| distance(a, q) < DISTINCT) {
+            continue;
+        }
+        if let Some([x, y]) = super::map_cell(q[0], q[1]) {
+            hints.push([i as u16, x, y]);
+            used.push(q);
+        }
+    }
+    hints
+}
+
 fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Point>, usize) {
     let mut unique = Vec::with_capacity(points.len());
     for &p in points {
@@ -667,7 +709,8 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
     // Match Get-AssaultEntry's fixed-origin ellipse. A texture hint cannot
     // displace a usable line with one isolated point. Rank by realizable
     // opening width first, then retain the existing target-quality heuristic.
-    let (span, cap) = if wide { (175, 7) } else { (94, 3) };
+    let span = radius(wide);
+    let cap = if wide { 7 } else { 3 };
     let eligible = |p: Point, q: Point| distance(p, q) <= span * span;
     let coverage = |p: Point| points.iter().filter(|&&q| eligible(p, q)).count().min(cap);
     let quality = |p: Point| {
@@ -684,6 +727,20 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
     // can lead to each distinct reachable second landing. A lone origin
     // has just one option. Cache the expensive texture score per position.
     let scores: Vec<_> = points.iter().copied().map(quality).collect();
+    let near: Vec<_> = points.iter().map(|&p| approach(p, peaks, span)).collect();
+    // Two distant landings can still converge on one patch. On a wide
+    // opening reward a separate, nearby approach. The more remote of the
+    // two limits the bonus to at most one ordinary spacing term.
+    let spread = |i: usize, j: usize| {
+        let gap = distance(points[i], points[j]);
+        if let (true, Some((a, da)), Some((b, db))) = (wide, near[i], near[j]) {
+            let apart = distance(a, b);
+            if apart >= DISTINCT {
+                return gap + apart.min(span * span - da.max(db));
+            }
+        }
+        gap
+    };
     let mut best = None;
     let mut compared = 0;
     for (i, &origin) in points.iter().enumerate() {
@@ -694,31 +751,35 @@ fn route(points: &[Point], peaks: &[Point], wide: bool) -> (Vec<Point>, Vec<Poin
             }
             // Width always wins over a nearby texture peak. Fan out on a
             // wide line, keep a focused pair close to the same front.
-            let gap = distance(origin, next);
-            let spacing = if wide { gap } else { -gap };
+            let spacing = if wide {
+                spread(i, j)
+            } else {
+                -distance(origin, next)
+            };
             let score = (width, 3 * scores[i] + scores[j] + spacing);
             compared += 1;
             if best.is_none_or(|(previous, _, _)| score >= previous) {
-                best = Some((score, origin, next));
+                best = Some((score, i, j));
             }
         }
     }
-    let (_, center, second) = best.unwrap();
-    let mut row = vec![center];
-    if center != second {
-        row.push(second);
+    let (_, first, second) = best.unwrap();
+    let center = points[first];
+    let mut order = vec![first];
+    if first != second {
+        order.push(second);
     }
-    while row.len() < cap {
-        let next = points
-            .iter()
-            .filter(|&&q| eligible(q, center) && !row.contains(&q))
-            .max_by_key(|&&q| row.iter().map(|&p| distance(p, q)).min().unwrap());
-        if let Some(&next) = next {
-            row.push(next)
+    while order.len() < cap {
+        let next = (0..points.len())
+            .filter(|&i| eligible(points[i], center) && !order.contains(&i))
+            .max_by_key(|&i| order.iter().map(|&j| spread(i, j)).min().unwrap());
+        if let Some(i) = next {
+            order.push(i);
         } else {
             break;
         }
     }
+    let mut row: Vec<_> = order.into_iter().map(|i| points[i]).collect();
     // Keep a separately observed alternate for recovery. When a usable
     // line exists, do not append an isolated probe: with unknown stock the
     // consumer can start at any row position, including the alternate.
@@ -889,6 +950,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     let measured = kind == 0;
     let peaks = targets(px, &perimeter);
     let (mut row, aim, routes) = route(&points, &peaks, variant == 1);
+    let approaches = approaches(&row, &peaks, variant == 1);
     // A single measured point can sit on an unplayable strip of scenery.
     // Keep it first. Offer a few alternatives only along supported sides.
     if measured && row.len() < 3 {
@@ -931,7 +993,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     let us = start.elapsed().as_micros().max(1);
     let seq = source.seq;
     let result = format!(
-        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"visible":{visible:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"routes":{routes},"us":{us},"map":{map:?}}}"#
+        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"visible":{visible:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"routes":{routes},"approaches":{approaches:?},"us":{us},"map":{map:?}}}"#
     );
     (
         result,
@@ -1081,6 +1143,30 @@ mod opening_geometry {
         row.iter()
             .filter(|&&p| distance(p, origin) <= limit * limit)
             .count()
+    }
+
+    #[test]
+    fn fan_rewards_distinct_approaches_but_does_not_invent_targets_or_sites() {
+        for mirror in [false, true] {
+            let turn = |[x, y]: Point| if mirror { [960 - x, y] } else { [x, y] };
+            // The old spacing-only pair (400,335) approached the same peak.
+            let sites = [[300, 130], [335, 130], [400, 130], [460, 130]].map(turn);
+            let peaks = [[360, 166], [455, 166], [360, 212]].map(turn);
+            let (fan, _, count) = route(&sites, &peaks, true);
+            assert_eq!(count, 12);
+            assert_eq!(&fan[..2], &sites[2..]);
+            assert_eq!(approaches(&fan, &peaks, true).len(), 2);
+            let (focus, _, _) = route(&sites, &peaks, false);
+            assert_eq!(approaches(&focus[..2], &peaks, false).len(), 1);
+            // No hint for an outlying retry, a distant peak or a duplicate.
+            assert!(approaches(&fan, &[], true).is_empty());
+            assert!(approaches(&fan, &[turn([300, 340])], true).is_empty());
+            let retry = [sites[0], turn([700, 130])];
+            assert_eq!(
+                approaches(&retry, &[peaks[0], turn([700, 160])], true).len(),
+                1
+            );
+        }
     }
 
     #[test]

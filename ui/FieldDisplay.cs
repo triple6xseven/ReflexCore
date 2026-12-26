@@ -77,6 +77,7 @@ public sealed partial class StudioWindow
         internal void Show(StrategySnapshot.Scan scan, string line = "", bool wide = true)
         {
             map.Shortlist = scan?.row;
+            map.Approaches = scan?.approaches;
             map.Span = wide ? 175 : 94;
             map.Show(scan?.map);
             strip.Show(scan?.visible);
@@ -99,7 +100,9 @@ public sealed partial class StudioWindow
             };
             var cards = scan.visible.Length == 1 ? "1 visible card" : $"{scan.visible.Length} visible cards";
             count.Text = $"{cards}   ·   {edge}";
-            detail.Text = line;
+            int areas = scan.approaches.Length;
+            detail.Text = areas == 0 ? line : line + Environment.NewLine +
+                (areas == 1 ? "1 possible target area" : $"{areas} possible target areas") + "  ·  Gold dotted lines";
             metrics.Show(scan.map, scan.routes, scan.us, scan.row.Length, true);
             Visibility = Visibility.Visible;
         }
