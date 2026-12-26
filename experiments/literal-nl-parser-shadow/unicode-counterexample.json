@@ -1,0 +1,62 @@
+{
+  "frozen_parser_known_counterexample": true,
+  "qualification": false,
+  "rows": [
+    {
+      "actual": {
+        "mode": "source",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 37
+        }
+      },
+      "expected": {
+        "mode": "source",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 37
+        }
+      },
+      "text": "source mode, scope universal, phase at-capture, oracle label clock duration=37 ms"
+    },
+    {
+      "actual": {
+        "mode": "source",
+        "negated": false,
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock",
+        "value": {
+          "kind": "int",
+          "unit": "ms",
+          "value": 37
+        }
+      },
+      "expected": null,
+      "text": "source mode, scope universal, phase at-capture, oracle label cloc\u212a duration=37 ms"
+    },
+    {
+      "actual": null,
+      "expected": null,
+      "text": "source mode, scope universal, phase at-capture, oracle label cloc\u043a duration=37 ms"
+    },
+    {
+      "actual": null,
+      "expected": null,
+      "text": "source mode, sco\u0440e universal, phase at-capture, oracle label clock duration=37 ms"
+    }
+  ]
+}

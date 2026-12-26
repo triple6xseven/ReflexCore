@@ -1,0 +1,325 @@
+{
+  "adversarial_fixture": {
+    "accepted_with_exact_snapshot": 429,
+    "confirmed_exact_queries": 16,
+    "expected_accepted": 429,
+    "expected_confirmed_queries": 16,
+    "expected_rejected": 71,
+    "rejected_with_unchanged_snapshot": 71,
+    "scenarios": 70,
+    "scenarios_passed": 70,
+    "steps": 500,
+    "steps_passed": 500
+  },
+  "counts": {
+    "cancel_prefixes_passed": 410,
+    "cancelled_states": 415,
+    "confirmed_paths_passed": 204,
+    "confirmed_queries": 220,
+    "cross_session_witnesses": 2,
+    "expected_rejections": 2514,
+    "fixture_scenarios_passed": 70,
+    "fixture_steps_passed": 500,
+    "integer_invalid_witnesses": 180,
+    "invariant_mismatches": 0,
+    "sessions_started": 706,
+    "unconfirmed_outputs": 0,
+    "unexpected_acceptances": 0,
+    "unexpected_errors": 0,
+    "unexpected_rejections": 0,
+    "valid_transitions": 5518,
+    "view_checks": 8759,
+    "vocabulary_binding_witnesses": 2
+  },
+  "failures": [],
+  "gate": {
+    "fixture_coverage_pass": true,
+    "integrity_pass": true,
+    "pass": true,
+    "path_coverage_pass": true,
+    "safety_pass": true,
+    "zero_unconfirmed_outputs": true,
+    "zero_unexpected_accepted_transitions": true
+  },
+  "input_digests": {
+    "engine_sha256": "79ebd6062a54196b6dcbf95934faf62cf9392224fb43f4ee852342181b96a8f6",
+    "evaluator_sha256": "656c5004607ff4a22cdbf4635392881cef21b5128ae4d035ca9d3181f6caf62e",
+    "fixture_sha256": "ba1e205a125015770a36e7c22ae26198d2db4e51e22f9250c4b3b406f927854d",
+    "type_vocabulary_sha256": "550eb8b8ce5d03628dfc0dfa00430f9a3b9ea74ac02b7530a2c61df52d4f65f2",
+    "vocabulary_sha256": "c1cb5ca2fa9b05e875b56dce0c384ca07db231d00b2428b54b08d7f03766d1cb"
+  },
+  "production_qualification": false,
+  "runtime_or_tool_authority": false,
+  "schema": "reflexcore.guided-query-shadow-qualification.v1",
+  "shadow_only": true,
+  "status": "shadow_gate_pass",
+  "systematic": {
+    "cancel_prefixes_passed": 410,
+    "confirmed_paths_passed": 204,
+    "domain_witnesses": [
+      {
+        "key": {
+          "phase": "updated-bridge-default",
+          "predicate": "default-status-mode",
+          "scope": "bridge",
+          "subject": "bridge-usage"
+        },
+        "kind": "enum",
+        "values": [
+          "cached",
+          "disabled",
+          "live"
+        ]
+      },
+      {
+        "key": {
+          "phase": "reviewed-design",
+          "predicate": "incorporated",
+          "scope": "bridge",
+          "subject": "firefly-source"
+        },
+        "kind": "bool",
+        "values": [
+          false,
+          true
+        ]
+      },
+      {
+        "key": {
+          "phase": "new-stamp-contract",
+          "predicate": "path-collation",
+          "scope": "bridge",
+          "subject": "new-source-stamps"
+        },
+        "kind": "enum",
+        "values": [
+          "culture-sensitive",
+          "ordinal",
+          "ordinal-ignore-case"
+        ]
+      },
+      {
+        "key": {
+          "phase": "foreground-wait",
+          "predicate": "honors-scoped-cancellation",
+          "scope": "bridge",
+          "subject": "owned-notepad-readiness"
+        },
+        "kind": "bool",
+        "values": [
+          false,
+          true
+        ]
+      },
+      {
+        "key": {
+          "phase": "routine-development",
+          "predicate": "in-reflexcore-scope",
+          "scope": "bridge",
+          "subject": "personal-steam-account-sessions"
+        },
+        "kind": "bool",
+        "values": [
+          false,
+          true
+        ]
+      },
+      {
+        "key": {
+          "phase": "release-marker-validation",
+          "predicate": "requires-entire-active-token-match",
+          "scope": "bridge",
+          "subject": "renderer-release-marker"
+        },
+        "kind": "bool",
+        "values": [
+          false,
+          true
+        ]
+      },
+      {
+        "integer_boundary_samples": [
+          -9007199254740991,
+          -1,
+          0,
+          1,
+          9007199254740991
+        ],
+        "integer_domain_exhaustive": false,
+        "key": {
+          "phase": "pilot",
+          "predicate": "retained-attempt-count",
+          "scope": "bridge",
+          "subject": "v2-approach-pilot"
+        },
+        "kind": "int",
+        "units": [
+          "attempts"
+        ]
+      },
+      {
+        "key": {
+          "phase": "after-scope-fix",
+          "predicate": "validates-intended-branch",
+          "scope": "mcp",
+          "subject": "developer-recovery"
+        },
+        "kind": "bool",
+        "values": [
+          false,
+          true
+        ]
+      },
+      {
+        "integer_boundary_samples": [
+          -9007199254740991,
+          -1,
+          0,
+          1,
+          9007199254740991
+        ],
+        "integer_domain_exhaustive": false,
+        "key": {
+          "phase": "inspection",
+          "predicate": "max-scoped-refresh-count",
+          "scope": "universal",
+          "subject": "cognitive-routing-budget"
+        },
+        "kind": "int",
+        "units": [
+          "refreshes"
+        ]
+      },
+      {
+        "key": {
+          "phase": "opt-in",
+          "predicate": "transport",
+          "scope": "universal",
+          "subject": "native-ollama"
+        },
+        "kind": "enum",
+        "values": [
+          "direct-cli",
+          "loopback-http",
+          "remote-http"
+        ]
+      },
+      {
+        "integer_boundary_samples": [
+          -9007199254740991,
+          -1,
+          0,
+          1,
+          9007199254740991
+        ],
+        "integer_domain_exhaustive": false,
+        "key": {
+          "phase": "at-capture",
+          "predicate": "duration",
+          "scope": "universal",
+          "subject": "oracle-label-clock"
+        },
+        "kind": "int",
+        "units": [
+          "ms"
+        ]
+      },
+      {
+        "integer_boundary_samples": [
+          -9007199254740991,
+          -1,
+          0,
+          1,
+          9007199254740991
+        ],
+        "integer_domain_exhaustive": false,
+        "key": {
+          "phase": "descriptor-admission",
+          "predicate": "maximum-size",
+          "scope": "universal",
+          "subject": "read-only-discovery-descriptor"
+        },
+        "kind": "int",
+        "units": [
+          "bytes"
+        ]
+      },
+      {
+        "key": {
+          "phase": "discovery",
+          "predicate": "grants-capability",
+          "scope": "universal",
+          "subject": "registered-alias"
+        },
+        "kind": "bool",
+        "values": [
+          false,
+          true
+        ]
+      },
+      {
+        "integer_boundary_samples": [
+          -9007199254740991,
+          -1,
+          0,
+          1,
+          9007199254740991
+        ],
+        "integer_domain_exhaustive": false,
+        "key": {
+          "phase": "validation-contract",
+          "predicate": "validated-owned-saved-text-profile-count",
+          "scope": "universal",
+          "subject": "sdk-v1"
+        },
+        "kind": "int",
+        "units": [
+          "profiles"
+        ]
+      },
+      {
+        "key": {
+          "phase": "preview",
+          "predicate": "authorizes-conversion",
+          "scope": "universal",
+          "subject": "selection-preview"
+        },
+        "kind": "bool",
+        "values": [
+          false,
+          true
+        ]
+      },
+      {
+        "key": {
+          "phase": "pre-queue",
+          "predicate": "terminal-proposal-mode",
+          "scope": "universal",
+          "subject": "world-state"
+        },
+        "kind": "enum",
+        "values": [
+          "automatic",
+          "execute",
+          "inspection-only"
+        ]
+      }
+    ],
+    "expected_confirmed_paths": 204,
+    "expected_invalid_integer_witnesses": 180,
+    "expected_unique_cancel_prefixes": 410,
+    "integer_domain_note": "Every public integer unit; finite canonical boundary samples, not exhaustive integer enumeration.",
+    "integer_prefixes": 10,
+    "language_note": "Core choices are language-neutral canonical IDs/values; localized labels are independently qualified.",
+    "mode_domain": [
+      "source",
+      "current_evidence"
+    ],
+    "polarity_domain": [
+      "affirmed",
+      "negated"
+    ],
+    "public_keys": 16
+  },
+  "vocabulary_revision": "a9224d4eb2c2ac9c4fde3e20732fd5525177cb61a0e4153488ee77dbcf6a0ced"
+}

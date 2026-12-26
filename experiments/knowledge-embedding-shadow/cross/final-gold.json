@@ -1,0 +1,282 @@
+[
+  {
+    "id": "cf-001",
+    "scope": "universal",
+    "query": "Что отделяет предложение World State от исполнения копирования",
+    "expected_record_ids": [
+      "world-state-qualification-01"
+    ],
+    "expected_topic": "world-qualification",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cf-002",
+    "scope": "universal",
+    "query": "Как привязать преобразование к снимку проверенного исходного файла",
+    "expected_record_ids": [
+      "verified-copy-contract-01"
+    ],
+    "expected_topic": "verified-artifact",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cf-003",
+    "scope": "bridge",
+    "query": "Условия возврата железнодорожного билета после отправления",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cf-004",
+    "scope": "universal",
+    "query": "What is the measured overhead for file graph execution compared with its manual route",
+    "expected_record_ids": [
+      "composition-files-01"
+    ],
+    "expected_topic": "composition-timing",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cf-005",
+    "scope": "universal",
+    "query": "Как ограничен бюджет проверки маршрута без вызова модели",
+    "expected_record_ids": [
+      "cognitive-routing-01"
+    ],
+    "expected_topic": "cognitive-routing",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cf-006",
+    "scope": "universal",
+    "query": "How to configure a bicycle derailleur cable tension",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cf-007",
+    "scope": "bridge",
+    "query": "Какая формула переводит лимит запросов в секунды генерации",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cf-008",
+    "scope": "universal",
+    "query": "Какой максимум размера файла допустим в цепочке преобразований",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cf-009",
+    "scope": "universal",
+    "query": "What USB capture adapter latency meets the Oracle timestamp freshness contract",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cf-010",
+    "scope": "universal",
+    "query": "Какой драйвер GPU нужен для резерва модели после разрыва",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cf-011",
+    "scope": "bridge",
+    "query": "What can make a quota sample appear newer than its actual receipt time",
+    "expected_record_ids": [
+      "bridge-usage-attribution-audit-01"
+    ],
+    "expected_topic": "bridge-usage-attribution",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cf-012",
+    "scope": "universal",
+    "query": "How many OCR languages can the native reader switch between at runtime",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cf-013",
+    "scope": "universal",
+    "query": "Does a disconnected inference request release its reserved computational slot",
+    "expected_record_ids": [
+      "managed-neural-execution-01"
+    ],
+    "expected_topic": "managed-neural-execution",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cf-014",
+    "scope": "mcp",
+    "query": "Сколько соли нужно для приготовления овощного супа",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cf-015",
+    "scope": "universal",
+    "query": "Should a field suggestion survive a lost capture stream while the provider finishes",
+    "expected_record_ids": [
+      "oracle-focus-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cf-016",
+    "scope": "bridge",
+    "query": "Кто измеряет текущий возраст OCR надписи до вывода рамки",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cf-017",
+    "scope": "universal",
+    "query": "Why does the separate counter reader return to ordinary text on interruptions",
+    "expected_record_ids": [
+      "oracle-counters-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cf-018",
+    "scope": "universal",
+    "query": "Сколько потоков выполнения получает маршрутизатор для каждого плана",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cf-019",
+    "scope": "universal",
+    "query": "Какие ресурсы принадлежат конкретному сеансу захвата окна",
+    "expected_record_ids": [
+      "oracle-selected-observation-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cf-020",
+    "scope": "universal",
+    "query": "How to preserve spatial text links when part of an OCR reading disappears",
+    "expected_record_ids": [
+      "oracle-layout-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cf-021",
+    "scope": "bridge",
+    "query": "Может ли тестовая сборка регистрировать свой запуск Windows",
+    "expected_record_ids": [
+      "windows-single-active-installation-01"
+    ],
+    "expected_topic": "windows-single-active-installation",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cf-022",
+    "scope": "universal",
+    "query": "Почему перерисовка не отменяет проверку владельца кадра",
+    "expected_record_ids": [
+      "vision-repaint-watermark-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cf-023",
+    "scope": "universal",
+    "query": "Проверка правил сортировки путей исходников PowerShell при сборке",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cf-024",
+    "scope": "mcp",
+    "query": "How does a fixed queue approval map to a native Studio workspace",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cf-025",
+    "scope": "bridge",
+    "query": "How do I restore MCP registration owner from the Windows installer rollback snapshot",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cf-026",
+    "scope": "bridge",
+    "query": "Почему новый экран очереди не получает собственные права исполнения",
+    "expected_record_ids": [
+      "studio-native-queue-01"
+    ],
+    "expected_topic": "studio-native-queue",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cf-027",
+    "scope": "universal",
+    "query": "What did native SmolLM2 export agreement show before the sealed final evaluation",
+    "expected_record_ids": [
+      "neural-intent-export-agreement-02"
+    ],
+    "expected_topic": "smollm2-training-export",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cf-028",
+    "scope": "universal",
+    "query": "What is the memory cost in MiB of each bitmap subscription in Oracle",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  }
+]

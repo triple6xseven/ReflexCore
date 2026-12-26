@@ -1,0 +1,206 @@
+[
+  {
+    "id": "gf-p-01",
+    "scope": "universal",
+    "query": "Почему выделенная цифра исчезла после смены окна",
+    "expected_record_ids": [
+      "oracle-focus-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-02",
+    "scope": "universal",
+    "query": "Что делать с цифрой оторвавшейся от подписи при OCR",
+    "expected_record_ids": [
+      "oracle-counters-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-03",
+    "scope": "universal",
+    "query": "Почему надпись OCR не совпадает с местом на снимке окна",
+    "expected_record_ids": [
+      "oracle-layout-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-04",
+    "scope": "universal",
+    "query": "Можно ли считать свежим текст распознанный с опозданием",
+    "expected_record_ids": [
+      "oracle-local-ocr-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-05",
+    "scope": "universal",
+    "query": "Что происходит с подпиской на кадры при изменении выбранного окна",
+    "expected_record_ids": [
+      "oracle-selected-observation-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-06",
+    "scope": "universal",
+    "query": "Сдвигает ли отклонённый кадр последнюю принятую метку времени",
+    "expected_record_ids": [
+      "vision-repaint-watermark-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-07",
+    "scope": "universal",
+    "query": "Когда можно снова запустить детектор после остановки старого",
+    "expected_record_ids": [
+      "vision-frame-lifecycle-01"
+    ],
+    "expected_topic": "vision-frame-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-08",
+    "scope": "bridge",
+    "query": "Нужно ли ставить новую сборку после правок документации",
+    "expected_record_ids": [
+      "windows-single-active-installation-02"
+    ],
+    "expected_topic": "windows-single-active-installation",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-09",
+    "scope": "bridge",
+    "query": "Станет ли старый снимок квоты новым после ошибки запроса",
+    "expected_record_ids": [
+      "bridge-usage-consent-01"
+    ],
+    "expected_topic": "bridge-usage-attribution",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-10",
+    "scope": "universal",
+    "query": "Файл записан но подтверждение не сохранилось что делать",
+    "expected_record_ids": [
+      "verified-copy-contract-02"
+    ],
+    "expected_topic": "verified-artifact",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-11",
+    "scope": "universal",
+    "query": "Какие признаки привязывают предложенный план к поколению объекта",
+    "expected_record_ids": [
+      "world-state-aware-planning-01"
+    ],
+    "expected_topic": "world-planning",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-p-12",
+    "scope": "universal",
+    "query": "Какие попытки считаются при повторной оценке одной версии модели",
+    "expected_record_ids": [
+      "frozen-neural-evaluation-01"
+    ],
+    "expected_topic": "frozen-neural-evaluation",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "gf-n-01",
+    "scope": "universal",
+    "query": "Чем подтверждается часовой пояс метки времени Oracle",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "gf-n-02",
+    "scope": "universal",
+    "query": "Какой максимальный размер bitmap допускается для второго окна",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "gf-n-03",
+    "scope": "universal",
+    "query": "Где хранится словарь исправлений распознанных цифр Oracle",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "gf-n-04",
+    "scope": "bridge",
+    "query": "Какой параметр реестра меняет язык обновления Studio",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "gf-n-05",
+    "scope": "bridge",
+    "query": "Как вычислить цену токенов в валюте по снимку лимита аккаунта",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "gf-n-06",
+    "scope": "bridge",
+    "query": "Какая команда PowerShell возвращает удалённый профиль из копии",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "gf-n-07",
+    "scope": "mcp",
+    "query": "Как округляется время кадра при отказе детектора",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "gf-n-08",
+    "scope": "universal",
+    "query": "Как закрепить наблюдатель за конкретной веткой worktree",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  }
+]

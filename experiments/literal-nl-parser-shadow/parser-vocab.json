@@ -1,0 +1,149 @@
+[
+  {
+    "scope": "universal",
+    "subject": "selection-preview",
+    "predicate": "authorizes-conversion",
+    "phase": "preview",
+    "kind": "bool"
+  },
+  {
+    "scope": "universal",
+    "subject": "registered-alias",
+    "predicate": "grants-capability",
+    "phase": "discovery",
+    "kind": "bool"
+  },
+  {
+    "scope": "bridge",
+    "subject": "firefly-source",
+    "predicate": "incorporated",
+    "phase": "reviewed-design",
+    "kind": "bool"
+  },
+  {
+    "scope": "bridge",
+    "subject": "owned-notepad-readiness",
+    "predicate": "honors-scoped-cancellation",
+    "phase": "foreground-wait",
+    "kind": "bool"
+  },
+  {
+    "scope": "mcp",
+    "subject": "developer-recovery",
+    "predicate": "validates-intended-branch",
+    "phase": "after-scope-fix",
+    "kind": "bool"
+  },
+  {
+    "scope": "bridge",
+    "subject": "personal-steam-account-sessions",
+    "predicate": "in-reflexcore-scope",
+    "phase": "routine-development",
+    "kind": "bool"
+  },
+  {
+    "scope": "universal",
+    "subject": "oracle-label-clock",
+    "predicate": "duration",
+    "phase": "at-capture",
+    "kind": "int",
+    "units": [
+      "ms"
+    ]
+  },
+  {
+    "scope": "universal",
+    "subject": "read-only-discovery-descriptor",
+    "predicate": "maximum-size",
+    "phase": "descriptor-admission",
+    "kind": "int",
+    "units": [
+      "bytes"
+    ]
+  },
+  {
+    "scope": "bridge",
+    "subject": "v2-approach-pilot",
+    "predicate": "retained-attempt-count",
+    "phase": "pilot",
+    "kind": "int",
+    "units": [
+      "attempts"
+    ]
+  },
+  {
+    "scope": "universal",
+    "subject": "sdk-v1",
+    "predicate": "validated-owned-saved-text-profile-count",
+    "phase": "validation-contract",
+    "kind": "int",
+    "units": [
+      "profiles"
+    ]
+  },
+  {
+    "scope": "universal",
+    "subject": "cognitive-routing-budget",
+    "predicate": "max-scoped-refresh-count",
+    "phase": "inspection",
+    "kind": "int",
+    "units": [
+      "refreshes"
+    ]
+  },
+  {
+    "scope": "bridge",
+    "subject": "new-source-stamps",
+    "predicate": "path-collation",
+    "phase": "new-stamp-contract",
+    "kind": "enum",
+    "options": [
+      "culture-sensitive",
+      "ordinal",
+      "ordinal-ignore-case"
+    ]
+  },
+  {
+    "scope": "bridge",
+    "subject": "bridge-usage",
+    "predicate": "default-status-mode",
+    "phase": "updated-bridge-default",
+    "kind": "enum",
+    "options": [
+      "cached",
+      "live",
+      "disabled"
+    ]
+  },
+  {
+    "scope": "universal",
+    "subject": "native-ollama",
+    "predicate": "transport",
+    "phase": "opt-in",
+    "kind": "enum",
+    "options": [
+      "direct-cli",
+      "loopback-http",
+      "remote-http"
+    ]
+  },
+  {
+    "scope": "universal",
+    "subject": "world-state",
+    "predicate": "terminal-proposal-mode",
+    "phase": "pre-queue",
+    "kind": "enum",
+    "options": [
+      "inspection-only",
+      "automatic",
+      "execute"
+    ]
+  },
+  {
+    "scope": "bridge",
+    "subject": "renderer-release-marker",
+    "predicate": "requires-entire-active-token-match",
+    "phase": "release-marker-validation",
+    "kind": "bool"
+  }
+]

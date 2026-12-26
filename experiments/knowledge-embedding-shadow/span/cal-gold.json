@@ -1,0 +1,338 @@
+[
+  {
+    "id": "span-cal-01",
+    "scope": "bridge",
+    "claim": "Старый launcher прошёл handshake и нашёл 101-й запрос",
+    "language": "mixed",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "mcp-exact-reader-drift-01",
+    "topic": "mcp-exact-task-identity",
+    "group": "span-group-04",
+    "negative": true,
+    "reason": "The older launcher missed the request; the sibling record describes a successful current fixture, not the older launcher."
+  },
+  {
+    "id": "span-cal-02",
+    "scope": "bridge",
+    "claim": "При первой установке автозапуск скрытого tray выключен по умолчанию",
+    "language": "mixed",
+    "gold_record_id": "overlay-port-02",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "overlay-port-02",
+    "topic": "overlay-startup",
+    "group": "span-group-11",
+    "negative": false,
+    "reason": "Statement says Start with Windows registers an installation-specific hidden tray launcher and first install leaves it off."
+  },
+  {
+    "id": "span-cal-03",
+    "scope": "bridge",
+    "claim": "Ordinary destination names of 260 UTF16 units were accepted by SetFileInformationByHandle in the fixture",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "handoff-long-report-01",
+    "topic": "handoff-publication",
+    "group": "span-group-05",
+    "negative": true,
+    "reason": "Ordinary names at this length were rejected; extended destinations are a separate case."
+  },
+  {
+    "id": "span-cal-04",
+    "scope": "universal",
+    "claim": "Подтверждённое отсутствие объекта стареет так же как наличие",
+    "language": "ru",
+    "gold_record_id": "world-state-reconciliation-01",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "world-state-reconciliation-01",
+    "topic": "world-reconciliation",
+    "group": "span-group-10",
+    "negative": false,
+    "reason": "Rationale explicitly states confirmed absence ages like presence."
+  },
+  {
+    "id": "span-cal-05",
+    "scope": "bridge",
+    "claim": "The 24 start v2 acquisition yielded 20 eligible outcomes after separating Rust build work",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "cs16-adaptive-v2-headroom-04",
+    "topic": "cs16-adaptive-v2-headroom",
+    "group": "span-group-09",
+    "negative": true,
+    "reason": "The reported eligible count was 19, not 20."
+  },
+  {
+    "id": "span-cal-06",
+    "scope": "universal",
+    "claim": "Порог UTC для Stop должен оставаться в области функции",
+    "language": "mixed",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "village-reserve-clock-01",
+    "topic": "strategy-observation",
+    "group": "span-group-01",
+    "negative": true,
+    "reason": "Statement requires script scope; the decision function owns the damage meter, not that threshold."
+  },
+  {
+    "id": "span-cal-07",
+    "scope": "bridge",
+    "claim": "После провала rig теста аватара публикацию кандидата разрешили",
+    "language": "mixed",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "windows-preview-qualification-01",
+    "topic": "windows-preview-qualification",
+    "group": "span-group-08",
+    "negative": true,
+    "reason": "The candidate stayed on hold after the failed rig fixture; neither working Setup nor existing published bundle changed this decision."
+  },
+  {
+    "id": "span-cal-08",
+    "scope": "universal",
+    "claim": "The same SHA failed the Rust step on retry after three legacy Focused loopback timeouts",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "focused-transport-timeout-01",
+    "topic": "focused-transport-reliability",
+    "group": "span-group-03",
+    "negative": true,
+    "reason": "The same SHA passed rather than failed the retry Rust step."
+  },
+  {
+    "id": "span-cal-09",
+    "scope": "bridge",
+    "claim": "Старый launcher прошёл handshake но пропустил 101-й запрос",
+    "language": "mixed",
+    "gold_record_id": "mcp-exact-reader-drift-01",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "mcp-exact-reader-drift-01",
+    "topic": "mcp-exact-task-identity",
+    "group": "span-group-04",
+    "negative": false,
+    "reason": "Rationale says the older launcher completed handshake but missed the 101st request."
+  },
+  {
+    "id": "span-cal-10",
+    "scope": "bridge",
+    "claim": "The 24 start v2 acquisition yielded 19 eligible outcomes after separating Rust build work",
+    "language": "en",
+    "gold_record_id": "cs16-adaptive-v2-headroom-04",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "cs16-adaptive-v2-headroom-04",
+    "topic": "cs16-adaptive-v2-headroom",
+    "group": "span-group-09",
+    "negative": false,
+    "reason": "Statement reports 19 eligible outcomes from the unchanged 24-start v2 acquisition after separating build work."
+  },
+  {
+    "id": "span-cal-11",
+    "scope": "bridge",
+    "claim": "Захват WPF обнаружил перекрытый Ready в одной из трёх проб",
+    "language": "mixed",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "reflexvision-rendered-discrepancy-01",
+    "topic": "reflexvision-window-capture",
+    "group": "span-group-06",
+    "negative": true,
+    "reason": "The measured count was three of three, not one of three; separate control trials showed no discrepancy."
+  },
+  {
+    "id": "span-cal-12",
+    "scope": "universal",
+    "claim": "The same SHA passed the Rust step on retry after three legacy Focused loopback timeouts",
+    "language": "en",
+    "gold_record_id": "focused-transport-timeout-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "focused-transport-timeout-01",
+    "topic": "focused-transport-reliability",
+    "group": "span-group-03",
+    "negative": false,
+    "reason": "Statement says three legacy fixtures timed out and the same SHA passed Rust on retry."
+  },
+  {
+    "id": "span-cal-13",
+    "scope": "universal",
+    "claim": "The PNG converter accepts WebP inputs with a declared ICCP profile",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "webp-profile-previews-01",
+    "topic": "webp-profile-previews",
+    "group": "span-group-12",
+    "negative": true,
+    "reason": "The PNG converter refuses the profiled input; a preview or a payload without the ICCP container does not establish acceptance."
+  },
+  {
+    "id": "span-cal-14",
+    "scope": "universal",
+    "claim": "Qwen не добавил проверенных исходов на восьми замороженных решениях",
+    "language": "mixed",
+    "gold_record_id": "desktop-witness-selection-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "desktop-witness-selection-01",
+    "topic": "focused-terminal-and-usefulness-evidence",
+    "group": "span-group-02",
+    "negative": false,
+    "reason": "Statement reports eight frozen read-only synthetic witness decisions and no extra verified outcomes from Qwen."
+  },
+  {
+    "id": "span-cal-15",
+    "scope": "universal",
+    "claim": "The PNG converter refuses WebP inputs with a declared ICCP profile",
+    "language": "en",
+    "gold_record_id": "webp-profile-previews-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "webp-profile-previews-01",
+    "topic": "webp-profile-previews",
+    "group": "span-group-12",
+    "negative": false,
+    "reason": "Statement says PNG converter refuses profiled inputs in the context of static WebP with one ICCP chunk."
+  },
+  {
+    "id": "span-cal-16",
+    "scope": "bridge",
+    "claim": "При первой установке автозапуск скрытого tray включён по умолчанию",
+    "language": "mixed",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "overlay-port-02",
+    "topic": "overlay-startup",
+    "group": "span-group-11",
+    "negative": true,
+    "reason": "First installation leaves autostart off, not on."
+  },
+  {
+    "id": "span-cal-17",
+    "scope": "bridge",
+    "claim": "После провала rig теста аватара публикацию кандидата отложили",
+    "language": "mixed",
+    "gold_record_id": "windows-preview-qualification-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "windows-preview-qualification-01",
+    "topic": "windows-preview-qualification",
+    "group": "span-group-08",
+    "negative": false,
+    "reason": "Statement says publication stayed on hold after the default avatar failed its rig fixture."
+  },
+  {
+    "id": "span-cal-18",
+    "scope": "universal",
+    "claim": "Qwen добавил проверенные исходы на восьми замороженных решениях",
+    "language": "mixed",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "desktop-witness-selection-01",
+    "topic": "focused-terminal-and-usefulness-evidence",
+    "group": "span-group-02",
+    "negative": true,
+    "reason": "Statement explicitly reports no extra verified outcomes on this eight-case study; separate Qwen qualification is not this study."
+  },
+  {
+    "id": "span-cal-19",
+    "scope": "bridge",
+    "claim": "Открытая операция разрешает возобновление из проверенного manifest",
+    "language": "mixed",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "continuation-readiness-01",
+    "topic": "task-recovery",
+    "group": "span-group-07",
+    "negative": true,
+    "reason": "Open operations block, rather than authorize, resume; pending work requires a separate task update."
+  },
+  {
+    "id": "span-cal-20",
+    "scope": "bridge",
+    "claim": "Ordinary destination names of 260 UTF16 units were rejected by SetFileInformationByHandle in the fixture",
+    "language": "en",
+    "gold_record_id": "handoff-long-report-01",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "handoff-long-report-01",
+    "topic": "handoff-publication",
+    "group": "span-group-05",
+    "negative": false,
+    "reason": "Rationale says ordinary destination names starting at 260 UTF-16 units were rejected by that API."
+  },
+  {
+    "id": "span-cal-21",
+    "scope": "universal",
+    "claim": "Подтверждённое отсутствие объекта не стареет в отличие от наличия",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "world-state-reconciliation-01",
+    "topic": "world-reconciliation",
+    "group": "span-group-10",
+    "negative": true,
+    "reason": "Confirmed absence does age like presence; there is no exception for absent objects."
+  },
+  {
+    "id": "span-cal-22",
+    "scope": "bridge",
+    "claim": "Открытая операция блокирует возобновление из проверенного manifest",
+    "language": "mixed",
+    "gold_record_id": "continuation-readiness-01",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "continuation-readiness-01",
+    "topic": "task-recovery",
+    "group": "span-group-07",
+    "negative": false,
+    "reason": "Rationale says discovery restores from a validated manifest and open operations block resume."
+  },
+  {
+    "id": "span-cal-23",
+    "scope": "bridge",
+    "claim": "Захват WPF обнаружил перекрытый Ready в трёх из трёх проб",
+    "language": "mixed",
+    "gold_record_id": "reflexvision-rendered-discrepancy-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "reflexvision-rendered-discrepancy-01",
+    "topic": "reflexvision-window-capture",
+    "group": "span-group-06",
+    "negative": false,
+    "reason": "Statement says the captured marker exposed covered Ready in three of three trials."
+  },
+  {
+    "id": "span-cal-24",
+    "scope": "universal",
+    "claim": "Порог UTC для Stop должен оставаться в области скрипта",
+    "language": "mixed",
+    "gold_record_id": "village-reserve-clock-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "village-reserve-clock-01",
+    "topic": "strategy-observation",
+    "group": "span-group-01",
+    "negative": false,
+    "reason": "Statement explicitly keeps the UTC stop threshold in script scope."
+  }
+]

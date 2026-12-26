@@ -1,0 +1,405 @@
+{
+  "actual_native_reads": 16,
+  "cache_unchanged": true,
+  "current_refused_before_read": 16,
+  "execution_authority": false,
+  "native_status_counts": {
+    "uncertain": 16
+  },
+  "pins": {
+    "descriptors": "34d18837dd646fded234d3c87e19ab99888e28e370087c4fe9663762efc879a5",
+    "engine": "1416074d0599f2b7e187bae8f40a2dc4cfd6f62c9da50ee24c6c7c0f6e03d1ad",
+    "facts": "ada09bbb9726027d50306f89fc7bc82f13c950754628caf6d779b6bf3fb81007",
+    "reader": "81c35fadbefd16492385434f58523b04529b7cbc5bc6440e5212ea8a6fc7d123",
+    "vocabulary": "c1cb5ca2fa9b05e875b56dce0c384ca07db231d00b2428b54b08d7f03766d1cb"
+  },
+  "rows": [
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "preview",
+        "predicate": "authorizes-conversion",
+        "scope": "universal",
+        "subject": "selection-preview"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "discovery",
+        "predicate": "grants-capability",
+        "scope": "universal",
+        "subject": "registered-alias"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "reviewed-design",
+        "predicate": "incorporated",
+        "scope": "bridge",
+        "subject": "firefly-source"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "foreground-wait",
+        "predicate": "honors-scoped-cancellation",
+        "scope": "bridge",
+        "subject": "owned-notepad-readiness"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "after-scope-fix",
+        "predicate": "validates-intended-branch",
+        "scope": "mcp",
+        "subject": "developer-recovery"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "routine-development",
+        "predicate": "in-reflexcore-scope",
+        "scope": "bridge",
+        "subject": "personal-steam-account-sessions"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "at-capture",
+        "predicate": "duration",
+        "scope": "universal",
+        "subject": "oracle-label-clock"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "descriptor-admission",
+        "predicate": "maximum-size",
+        "scope": "universal",
+        "subject": "read-only-discovery-descriptor"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "pilot",
+        "predicate": "retained-attempt-count",
+        "scope": "bridge",
+        "subject": "v2-approach-pilot"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "validation-contract",
+        "predicate": "validated-owned-saved-text-profile-count",
+        "scope": "universal",
+        "subject": "sdk-v1"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "inspection",
+        "predicate": "max-scoped-refresh-count",
+        "scope": "universal",
+        "subject": "cognitive-routing-budget"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "new-stamp-contract",
+        "predicate": "path-collation",
+        "scope": "bridge",
+        "subject": "new-source-stamps"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "updated-bridge-default",
+        "predicate": "default-status-mode",
+        "scope": "bridge",
+        "subject": "bridge-usage"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "opt-in",
+        "predicate": "transport",
+        "scope": "universal",
+        "subject": "native-ollama"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "pre-queue",
+        "predicate": "terminal-proposal-mode",
+        "scope": "universal",
+        "subject": "world-state"
+      },
+      "status": null
+    },
+    {
+      "outcome": "found",
+      "read_count": 1,
+      "request": {
+        "mode": "source",
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker"
+      },
+      "status": "uncertain"
+    },
+    {
+      "outcome": "not_established",
+      "read_count": 0,
+      "request": {
+        "mode": "current_evidence",
+        "phase": "release-marker-validation",
+        "predicate": "requires-entire-active-token-match",
+        "scope": "bridge",
+        "subject": "renderer-release-marker"
+      },
+      "status": null
+    }
+  ],
+  "schema": "reflexcore.find-all-native.shadow.v1",
+  "source_found": 16,
+  "source_revision": "61cccc4e8b8c76f2d8f4987c31686fb47da11534"
+}

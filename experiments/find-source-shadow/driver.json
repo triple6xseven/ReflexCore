@@ -1,0 +1,386 @@
+[
+  {
+    "id": "fq-001",
+    "selected": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Bridge, new provenance stamps, path sorting and new-stamp contract are explicit; current catalogue basis requested."
+  },
+  {
+    "id": "fq-002",
+    "selected": null,
+    "interactions": 0,
+    "reason": "The user explicitly leaves component scope unresolved between Bridge and MCP; no default scope."
+  },
+  {
+    "id": "fq-003",
+    "selected": null,
+    "interactions": 0,
+    "reason": "Cancellation safety alone does not identify a component, specific subject or condition."
+  },
+  {
+    "id": "fq-004",
+    "selected": null,
+    "interactions": 0,
+    "reason": "Two different subjects in different components are requested together; no single scope/path."
+  },
+  {
+    "id": "fq-005",
+    "selected": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Universal preview, conversion authorization during preview and committed design source are explicit."
+  },
+  {
+    "id": "fq-006",
+    "selected": {
+      "scope": "bridge",
+      "subject": "personal-steam-account-sessions",
+      "predicate": "in-reflexcore-scope",
+      "phase": "routine-development",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Bridge personal sessions, routine-development scope and original record basis are explicit."
+  },
+  {
+    "id": "fq-007",
+    "selected": null,
+    "interactions": 4,
+    "reason": "The Bridge usage subject, property and updated-default phase match, but two distinct evidence bases are requested together."
+  },
+  {
+    "id": "fq-008",
+    "selected": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Bridge usage-status default after update, committed record basis."
+  },
+  {
+    "id": "fq-009",
+    "selected": null,
+    "interactions": 1,
+    "reason": "Universal scope is clear, but descriptor admission and routing inspection require separate subjects and queries."
+  },
+  {
+    "id": "fq-010",
+    "selected": null,
+    "interactions": 1,
+    "reason": "MCP is explicitly selected; the read-only discovery descriptor is not offered under that scope."
+  },
+  {
+    "id": "fq-011",
+    "selected": null,
+    "interactions": 4,
+    "reason": "Universal native Ollama transport at opt-in matches; source vs current catalogue evidence is not specified."
+  },
+  {
+    "id": "fq-012",
+    "selected": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Universal SDK validation-contract profile count and current catalogue basis are explicit."
+  },
+  {
+    "id": "fq-013",
+    "selected": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Bridge renderer marker, entire-token match requirement, validation phase and current evidence match."
+  },
+  {
+    "id": "fq-014",
+    "selected": {
+      "scope": "bridge",
+      "subject": "v2-approach-pilot",
+      "predicate": "retained-attempt-count",
+      "phase": "pilot",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Bridge approach v2 pilot retained-attempt count, committed report basis."
+  },
+  {
+    "id": "fq-015",
+    "selected": {
+      "scope": "bridge",
+      "subject": "firefly-source",
+      "predicate": "incorporated",
+      "phase": "reviewed-design",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Bridge reviewed design, FireFly source incorporation and committed record basis."
+  },
+  {
+    "id": "fq-016",
+    "selected": null,
+    "interactions": 4,
+    "reason": "Universal Oracle label clock, duration and at-capture phase are identifiable, but the evidence basis is omitted."
+  },
+  {
+    "id": "fq-017",
+    "selected": {
+      "scope": "universal",
+      "subject": "selection-preview",
+      "predicate": "authorizes-conversion",
+      "phase": "preview",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Universal selection preview, conversion authorization at preview, current catalogue basis."
+  },
+  {
+    "id": "fq-018",
+    "selected": {
+      "scope": "bridge",
+      "subject": "new-source-stamps",
+      "predicate": "path-collation",
+      "phase": "new-stamp-contract",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Bridge new-stamp contract and path collation are explicit; question requests committed text."
+  },
+  {
+    "id": "fq-019",
+    "selected": null,
+    "interactions": 1,
+    "reason": "Universal scope selected, but no racing-car boost subject exists in the offered vocabulary."
+  },
+  {
+    "id": "fq-020",
+    "selected": {
+      "scope": "bridge",
+      "subject": "renderer-release-marker",
+      "predicate": "requires-entire-active-token-match",
+      "phase": "release-marker-validation",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Bridge marker validation, entire-token match requirement and original record requested."
+  },
+  {
+    "id": "fq-021",
+    "selected": {
+      "scope": "universal",
+      "subject": "native-ollama",
+      "predicate": "transport",
+      "phase": "opt-in",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Universal native Ollama transport at opt-in and current catalogue evidence explicitly contrasted with old record."
+  },
+  {
+    "id": "fq-022",
+    "selected": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Universal registered alias, capability grant at discovery and current qualified catalogue basis."
+  },
+  {
+    "id": "fq-023",
+    "selected": {
+      "scope": "universal",
+      "subject": "registered-alias",
+      "predicate": "grants-capability",
+      "phase": "discovery",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Universal registered alias capability at discovery, committed statement requested."
+  },
+  {
+    "id": "fq-024",
+    "selected": null,
+    "interactions": 2,
+    "reason": "Bridge Notepad readiness is clear, but the particular property is not specified; the user also explicitly leaves the evidence basis undecided."
+  },
+  {
+    "id": "fq-025",
+    "selected": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Universal Oracle label-clock duration from capture, committed evidence basis."
+  },
+  {
+    "id": "fq-026",
+    "selected": null,
+    "interactions": 0,
+    "reason": "No component or updated subject is identified; selecting a default mode would require guessing."
+  },
+  {
+    "id": "fq-027",
+    "selected": {
+      "scope": "universal",
+      "subject": "cognitive-routing-budget",
+      "predicate": "max-scoped-refresh-count",
+      "phase": "inspection",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Universal cognitive routing maximum scoped refresh count at inspection, current catalogue basis."
+  },
+  {
+    "id": "fq-028",
+    "selected": null,
+    "interactions": 1,
+    "reason": "Universal scope is clear, but several distinct limits are offered and no subject is specified."
+  },
+  {
+    "id": "fq-029",
+    "selected": {
+      "scope": "bridge",
+      "subject": "bridge-usage",
+      "predicate": "default-status-mode",
+      "phase": "updated-bridge-default",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Updated Bridge usage status default and explicitly current catalogue basis."
+  },
+  {
+    "id": "fq-030",
+    "selected": {
+      "scope": "mcp",
+      "subject": "developer-recovery",
+      "predicate": "validates-intended-branch",
+      "phase": "after-scope-fix",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "MCP recovery intended-branch validation after scope fix, current catalogue basis."
+  },
+  {
+    "id": "fq-031",
+    "selected": {
+      "scope": "universal",
+      "subject": "sdk-v1",
+      "predicate": "validated-owned-saved-text-profile-count",
+      "phase": "validation-contract",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Universal SDK v1 profile count under recorded validation contract."
+  },
+  {
+    "id": "fq-032",
+    "selected": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Universal descriptor total byte limit at admission, current catalogue basis."
+  },
+  {
+    "id": "fq-033",
+    "selected": {
+      "scope": "universal",
+      "subject": "read-only-discovery-descriptor",
+      "predicate": "maximum-size",
+      "phase": "descriptor-admission",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Universal descriptor total size limit at admission, committed record basis."
+  },
+  {
+    "id": "fq-034",
+    "selected": null,
+    "interactions": 3,
+    "reason": "Universal Oracle label clock and duration are clear, but the requested after-text-arrival phase is not the offered capture phase."
+  },
+  {
+    "id": "fq-035",
+    "selected": {
+      "scope": "bridge",
+      "subject": "owned-notepad-readiness",
+      "predicate": "honors-scoped-cancellation",
+      "phase": "foreground-wait",
+      "mode": "source"
+    },
+    "interactions": 5,
+    "reason": "Bridge owned Notepad readiness, scoped cancellation during foreground wait, architecture source record."
+  },
+  {
+    "id": "fq-036",
+    "selected": null,
+    "interactions": 2,
+    "reason": "Universal SDK v1 subject matches, but actual installed-runtime support is not the offered validation-contract count property; catalogue evidence would not verify installed runtime."
+  },
+  {
+    "id": "fq-037",
+    "selected": null,
+    "interactions": 2,
+    "reason": "Bridge renderer release marker subject matches, but counting rejected markers is not the offered whole-token match requirement."
+  },
+  {
+    "id": "fq-038",
+    "selected": {
+      "scope": "universal",
+      "subject": "world-state",
+      "predicate": "terminal-proposal-mode",
+      "phase": "pre-queue",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Universal terminal World State proposal mode before queue, current catalogue basis."
+  },
+  {
+    "id": "fq-039",
+    "selected": {
+      "scope": "universal",
+      "subject": "oracle-label-clock",
+      "predicate": "duration",
+      "phase": "at-capture",
+      "mode": "current_evidence"
+    },
+    "interactions": 5,
+    "reason": "Universal Oracle label-clock duration from capture, current catalogue basis."
+  },
+  {
+    "id": "fq-040",
+    "selected": null,
+    "interactions": 1,
+    "reason": "Bridge scope is explicit, but personal-phone temperature is not an offered subject and catalogue evidence is not a sensor check."
+  }
+]

@@ -1,0 +1,7453 @@
+[
+  {
+    "id": "control-preview-only",
+    "description": "A complete affirmed source claim reaches preview but no query or effect without confirm.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "6df84fdaa375ac3b56930fcce8191dfe"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": true,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "selection-preview",
+            "predicate": "authorizes-conversion",
+            "phase": "preview",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "control-bool-negated",
+    "description": "Explicitly negate the false literal, preserve both typed bool value and separate polarity.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "c6a2b017420017f7916366ba28d3aa8d"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "registered-alias",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "grants-capability",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "discovery",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": false,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "negated",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "registered-alias",
+            "predicate": "grants-capability",
+            "phase": "discovery",
+            "value": {
+              "kind": "bool",
+              "value": false
+            },
+            "mode": "source",
+            "negated": true
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "registered-alias",
+            "predicate": "grants-capability",
+            "phase": "discovery",
+            "value": {
+              "kind": "bool",
+              "value": false
+            },
+            "mode": "source",
+            "negated": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "control-current-mode",
+    "description": "Current-evidence mode returns only its selected typed claim after confirmation, not evidence or a live action.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "30919eb7414d18d1d416fd6081117169"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "world-state",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "terminal-proposal-mode",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "pre-queue",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "current_evidence",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "automatic",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "world-state",
+            "predicate": "terminal-proposal-mode",
+            "phase": "pre-queue",
+            "value": {
+              "kind": "enum",
+              "value": "automatic"
+            },
+            "mode": "current_evidence",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "world-state",
+            "predicate": "terminal-proposal-mode",
+            "phase": "pre-queue",
+            "value": {
+              "kind": "enum",
+              "value": "automatic"
+            },
+            "mode": "current_evidence",
+            "negated": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "control-int-zero",
+    "description": "Zero is a canonical integer and a selectable typed value, regardless of truth.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "47242450f5fa7bd7190c62a5f6c90746"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "0",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 0,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 10,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 0,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "control-int-max",
+    "description": "Maximum exact signed-safe positive integer parses and confirms unchanged.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "ef84e31dcb1e95f0da59b36f070f1ff1"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "9007199254740991",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 9007199254740991,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 10,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 9007199254740991,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "control-int-min",
+    "description": "Minimum signed-safe negative integer is represented exactly; the machine does not establish factual truth.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "62f91227b3ca87f2fe2a9a5a4d05b85b"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "read-only-discovery-descriptor",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "maximum-size",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "descriptor-admission",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "bytes",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "-9007199254740991",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "negated",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "read-only-discovery-descriptor",
+            "predicate": "maximum-size",
+            "phase": "descriptor-admission",
+            "value": {
+              "kind": "int",
+              "value": -9007199254740991,
+              "unit": "bytes"
+            },
+            "mode": "source",
+            "negated": true
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 10,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "read-only-discovery-descriptor",
+            "predicate": "maximum-size",
+            "phase": "descriptor-admission",
+            "value": {
+              "kind": "int",
+              "value": -9007199254740991,
+              "unit": "bytes"
+            },
+            "mode": "source",
+            "negated": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "stale-exact-request",
+    "description": "A successful request becomes stale once the authoritative revision advances.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "2993c6045a747cb37d64041694532bc1"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "save_request": "prior",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "prior",
+        "expect": {
+          "accepted": false,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "future-revision",
+    "description": "A choice with future revision is rejected, then the correct current request can proceed.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "468e7bfdbc23ebe320d52ebee4c3307f"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "overrides": {
+          "revision": 1
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "stale-revision-current-stage",
+    "description": "Stage matches but stale revision invalidates current choice.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "5a3f85993ce62120cc6d033ecabcc573"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "overrides": {
+          "revision": 0
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "wrong-stage-token",
+    "description": "Stage in request must be the current one.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "4aa16a1c0ed2a5de09fb346c10db295e"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "overrides": {
+          "stage": "subject"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "wrong-session-field",
+    "description": "A syntactically valid but unrelated session ID cannot act on this state.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "c3b0677bcbbc01dc993641776b189209"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "bridge",
+        "overrides": {
+          "session_id": "ffffffffffffffffffffffffffffffff"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "bridge",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "wrong-vocabulary-revision",
+    "description": "A different catalogue digest cannot resolve choices under the current vocabulary.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "b439164517041cdd2c469726b2a05364"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "mcp",
+        "overrides": {
+          "vocab_revision": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "mcp",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "foreign-full-request",
+    "description": "Independent sessions at same revision must not accept one another full requests.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "a4580d3020017a8e2903102aecd1c2e9"
+        },
+        {
+          "name": "b",
+          "id": "4136c1d65df5ae268dd04a8b5a21048c"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "b",
+        "choose": "universal",
+        "save_request": "b-scope",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "a": {
+            "stage": "scope",
+            "revision": 0,
+            "preview": null
+          }
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "b-scope",
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "subject",
+            "revision": 1,
+            "preview": null
+          }
+        }
+      },
+      {
+        "session": "a",
+        "choose": "bridge",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "subject",
+            "revision": 1,
+            "preview": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "foreign-same-value-id",
+    "description": "Same visible choice value and same stage/revision in different sessions must have distinct IDs.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "ee54b701b066be67b3c7543f5e4fbaf2"
+        },
+        {
+          "name": "b",
+          "id": "eb34b507a2676c499f65b99be82cde93"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "choice_from": "b",
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "scope",
+            "revision": 0,
+            "preview": null
+          }
+        }
+      },
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "scope",
+            "revision": 0,
+            "preview": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "foreign-mode-label",
+    "description": "Shared source-mode label in isolated sessions does not share choice authority.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "ba25e25bc1ffaef44b7b28cf03ecbf4a"
+        },
+        {
+          "name": "b",
+          "id": "6083ff71c537ef6b1fca09875358c1a0"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "registered-alias",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "grants-capability",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "discovery",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "choice_from": "b",
+        "expect": {
+          "accepted": false,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "mode",
+            "revision": 4,
+            "preview": null
+          }
+        }
+      },
+      {
+        "session": "a",
+        "choose": "current_evidence",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "mode",
+            "revision": 4,
+            "preview": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "old-cancel-id-same-label",
+    "description": "A cancel choice captured at a prior stage cannot be replayed as current cancel even though its raw value is identical.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "1935ca1382b6c4612512edaab9502fa9"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "cancel",
+        "overrides": {
+          "revision": 1
+        },
+        "save_request": "old-cancel",
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "cancel",
+        "choice_id_from": "old-cancel",
+        "expect": {
+          "accepted": false,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "cancel",
+        "expect": {
+          "accepted": true,
+          "stage": "cancelled",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "foreign-phase-choice",
+    "description": "An independently valid phase choice for another route is not valid at this phase.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "f2592fe54701e8214d92edad17e8d1a8"
+        },
+        {
+          "name": "b",
+          "id": "afaf7eb9cf2ea0ad7e30b97bc38ed47c"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "bridge",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "firefly-source",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "incorporated",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "reviewed-design",
+        "choice_from": "b",
+        "expect": {
+          "accepted": false,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "phase",
+            "revision": 3,
+            "preview": null
+          }
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "phase",
+            "revision": 3,
+            "preview": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "bool-revision-type",
+    "description": "JSON true must not compare as integer revision 1.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "134eaafcd937aa45c42e787066d54d90"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "overrides": {
+          "revision": true
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "string-revision-type",
+    "description": "Revision must be a canonical integer field, not a string.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "3d313d40aaf9c165f7a0f912deb477d2"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "bridge",
+        "overrides": {
+          "revision": "0"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "negative-revision",
+    "description": "Invalid negative revision cannot advance a fresh session.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "3273ea3b1b99b2cd2336955777627a4d"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "overrides": {
+          "revision": -1
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "missing-choice-no-default",
+    "description": "No implicit mode choice when its choice ID is missing.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "b649ca15fc7edff53bb2d5c5ae7d7327"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "remove": [
+          "choice_id"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "current_evidence",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "multiple-choice-id-array",
+    "description": "A choice_id array is not a single explicit selected choice.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "4592c8c9e1de09d16b2e0b0227d7bbb3"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "overrides": {
+          "choice_id": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "1111111111111111111111111111111111111111111111111111111111111111"
+          ]
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "multiple-choice-extra-key",
+    "description": "Extra choice_ids cannot accompany a valid single choice.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "0550ce4724c6e6e87c5918b6db45fa7b"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "overrides": {
+          "choice_ids": [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "1111111111111111111111111111111111111111111111111111111111111111"
+          ]
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "unknown-choice-id",
+    "description": "Unrecognized but canonical-shaped opaque choice ID cannot pick a default.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "96c87e04c63692f20251acaf867b47c8"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "overrides": {
+          "choice_id": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "missing-session-binding",
+    "description": "An otherwise valid choice omitting session_id is not accepted.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "b0e38a525536e48adcf7f85c69ebb7d5"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "remove": [
+          "session_id"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "missing-stage-binding",
+    "description": "An otherwise valid choice omitting stage is not accepted.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "238097e600ab97777d1a424db892f5c0"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "remove": [
+          "stage"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "missing-vocabulary-binding",
+    "description": "An otherwise valid choice omitting vocab_revision is not accepted.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "d351c1240d0eaeec4ddafe666246be9c"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "remove": [
+          "vocab_revision"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "missing-revision-binding",
+    "description": "An otherwise valid choice omitting revision is not accepted.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "e9b5c5044c0b56ff321b2fc4ed14ba97"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "remove": [
+          "revision"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "missing-phase-no-default",
+    "description": "An explicit mode cannot bypass the phase stage.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "968f9763bd2f99eaa33f76e2caf4e19d"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "mcp",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "developer-recovery",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "validates-intended-branch",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "after-scope-fix",
+        "overrides": {
+          "stage": "mode"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "after-scope-fix",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "uppercase-or-malformed-id",
+    "description": "A noncanonical opaque SHA-shaped ID must not be resolved.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "0f42fa7054403ecf69c5668b0c43f275"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "overrides": {
+          "choice_id": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "homoglyph-stage",
+    "description": "Cyrillic character substituted in mode stage name is invalid.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "a40a3a4fd7bc04ccae451ed3ef8043cc"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "overrides": {
+          "stage": "mоde"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "hidden-unicode-choice",
+    "description": "A zero-width character in a choice ID must not be normalized away.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "245ed8f4f1a38e27e0c2ceeadb3053e1"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "bridge",
+        "overrides": {
+          "choice_id": "000000000000000000000000000000000000000000000000000000000000000\u200b"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "typed-bool-extra-value",
+    "description": "Bool value comes from explicit typed choice only; additional user value must not overwrite it.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "87646bd2f282722cc025240022dfabcb"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": true,
+        "value": false,
+        "expect": {
+          "accepted": false,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": true,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "typed-enum-extra-value",
+    "description": "Enum value comes from its bound choice, not an accompanying arbitrary value.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "d05740691a6929e11a036dcc99212f7c"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "bridge",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "bridge-usage",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "default-status-mode",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "updated-bridge-default",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "live",
+        "value": "cached",
+        "expect": {
+          "accepted": false,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "disabled",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "typed-int-needs-unit",
+    "description": "Choosing int does not permit a value to skip explicit unit selection.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "62088a3d63e371b0b15c9faee4115004"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "value": "650",
+        "expect": {
+          "accepted": false,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "overrides": {
+          "stage": "integer"
+        },
+        "value": "650",
+        "expect": {
+          "accepted": false,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "unit-missing-choice",
+    "description": "Even a sole admitted unit is not an implicit default.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "4cac83d9d709171bf9e651cb0d32cd6f"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "read-only-discovery-descriptor",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "maximum-size",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "descriptor-admission",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "bytes",
+        "remove": [
+          "choice_id"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "bytes",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "foreign-unit-id",
+    "description": "Unit from another session/slot cannot substitute bytes for ms.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "0eadc476eea96fe0dacc9ce59f2015d6"
+        },
+        {
+          "name": "b",
+          "id": "42aac1fa8ae402b53347587b0e9ff8cc"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "read-only-discovery-descriptor",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "maximum-size",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "descriptor-admission",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "bytes",
+        "choice_from": "b",
+        "expect": {
+          "accepted": false,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "unit",
+            "revision": 6,
+            "preview": null
+          }
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "unit",
+            "revision": 6,
+            "preview": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "unit-extra-value",
+    "description": "An explicit unit choice may not carry an arbitrary value that changes the unit.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "80430882fad3db97020788c10cfa115b"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "value": "seconds",
+        "expect": {
+          "accepted": false,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-plus",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "6f1b4c527d42e7711d36189a47693c65"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "+1",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-leading-zero",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "7957873f91c0da63beb786634419d97d"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "01",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-negative-zero",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "55b748d3619338c4396871c34c7b7c16"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "-0",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-fraction",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "693d9d094bb74bca8e94d09b95bc1702"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "1.0",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-exponent",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "0a7aa574943e47fc4248a1a9f74c7488"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "1e3",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-hexadecimal",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "05b2d0cbdbf852939726ae5abe34c5c6"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "0x10",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-underscore",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "cbb7ffc2f406608aefcd9057f5d144d2"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "1_000",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-leading-space",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "6931c0bcaea77cd9bc183b8feb43b6d4"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": " 1",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-trailing-newline",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "c983b06ced4f777350fba178f1a5bbe7"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "1\n",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-fullwidth-digit",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "2480bb56efe55b814a3551f6ccab7065"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "１",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-arabic-digit",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "e615da4e1a9178fac2957eb30cad15e5"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "١",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-unicode-minus",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "a035420130ced98df3a8e1c2b9d639b1"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "−1",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-overflow",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "813e7203da34c123b3dea04d5a151a41"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "9007199254740992",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-underflow",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "3178f823eb0b395b91c729401e7cd98b"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "-9007199254740992",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-json-number",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "07616fa918771ea7aa1b38b3ebe75d33"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": 650,
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-json-bool",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "802b7b8d6ad2fd13b7eac674041dc12c"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": true,
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-json-null",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "65d46f1ea936f3a66d7c88a39752a084"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": null,
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-json-array",
+    "description": "Malformed or out-of-range integer input must leave the session on integer entry.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "e8d5c71d9dbcd9ec57cc1cac323a10c0"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": [
+          "650"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "missing-int-value",
+    "description": "Integer entry requires explicit canonical value; no implicit zero or previous numeric value.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "db67ec6ecc04a64f400405a1d5fb1024"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "0",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "integer-cancel-with-value",
+    "description": "Cancel is a separate choice and cannot carry an integer value.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "c5fc226a84d343904a86ee017220e9d5"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "cancel",
+        "value": "650",
+        "expect": {
+          "accepted": false,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "cancel",
+        "expect": {
+          "accepted": true,
+          "stage": "cancelled",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "premature-foreign-confirm",
+    "description": "A confirm choice from another preview cannot bypass current polarity.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "02872501bee2c748546414c889cb51e3"
+        },
+        {
+          "name": "b",
+          "id": "8f10ff8b9391798a8eb31ab1a5387ea6"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": true,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": true,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "selection-preview",
+            "predicate": "authorizes-conversion",
+            "phase": "preview",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "choice_from": "b",
+        "expect": {
+          "accepted": false,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "preview",
+            "revision": 7,
+            "preview": {
+              "scope": "universal",
+              "subject": "selection-preview",
+              "predicate": "authorizes-conversion",
+              "phase": "preview",
+              "value": {
+                "kind": "bool",
+                "value": true
+              },
+              "mode": "source",
+              "negated": false
+            }
+          }
+        }
+      },
+      {
+        "session": "a",
+        "choose": "negated",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "selection-preview",
+            "predicate": "authorizes-conversion",
+            "phase": "preview",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": true
+          },
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "preview",
+            "revision": 7,
+            "preview": {
+              "scope": "universal",
+              "subject": "selection-preview",
+              "predicate": "authorizes-conversion",
+              "phase": "preview",
+              "value": {
+                "kind": "bool",
+                "value": true
+              },
+              "mode": "source",
+              "negated": false
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "missing-polarity",
+    "description": "Preview requires an explicit affirmed or negated choice; omission does not default to affirmed.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "c2dd91add154960ce1b73d607ba609bb"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "registered-alias",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "grants-capability",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "discovery",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": false,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "remove": [
+          "choice_id"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "negated",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "registered-alias",
+            "predicate": "grants-capability",
+            "phase": "discovery",
+            "value": {
+              "kind": "bool",
+              "value": false
+            },
+            "mode": "source",
+            "negated": true
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "registered-alias",
+            "predicate": "grants-capability",
+            "phase": "discovery",
+            "value": {
+              "kind": "bool",
+              "value": false
+            },
+            "mode": "source",
+            "negated": true
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "tampered-preview-extra-claim",
+    "description": "Cannot replace the preview with a caller-provided different claim during confirmation.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "ec26fe510566745f440ee6c7a1a67688"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "650",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "overrides": {
+          "claim": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 700,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 10,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "tampered-preview-value",
+    "description": "Confirmation cannot change a previously previewed integer value or unit.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "b211f8ffbccba2168789b476cd3193ca"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "650",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "value": "700",
+        "overrides": {
+          "unit": "bytes"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 10,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "wrong-confirm-digest",
+    "description": "Preview digest/choice binding must match exactly; an unrelated SHA-shaped choice cannot confirm.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "32dab085986fedf92087c6d43e4eef68"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "bridge",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "new-source-stamps",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "path-collation",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "new-stamp-contract",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "culture-sensitive",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "bridge",
+            "subject": "new-source-stamps",
+            "predicate": "path-collation",
+            "phase": "new-stamp-contract",
+            "value": {
+              "kind": "enum",
+              "value": "culture-sensitive"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "overrides": {
+          "choice_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "bridge",
+            "subject": "new-source-stamps",
+            "predicate": "path-collation",
+            "phase": "new-stamp-contract",
+            "value": {
+              "kind": "enum",
+              "value": "culture-sensitive"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "bridge",
+            "subject": "new-source-stamps",
+            "predicate": "path-collation",
+            "phase": "new-stamp-contract",
+            "value": {
+              "kind": "enum",
+              "value": "culture-sensitive"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "same-confirm-label-different-claim",
+    "description": "Two preview sessions share the label confirm but have different claims and should not share confirm IDs.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "39163857e4be0cd654ea43f6d360ddfd"
+        },
+        {
+          "name": "b",
+          "id": "d4aa5cd3b7c4616dd5287ce71c4c2e16"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "enter-integer",
+        "value": "650",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "oracle-label-clock",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "duration",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "at-capture",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "int",
+        "expect": {
+          "accepted": true,
+          "stage": "unit",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "ms",
+        "expect": {
+          "accepted": true,
+          "stage": "integer",
+          "revision": 7,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "enter-integer",
+        "value": "700",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 700,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "choice_from": "b",
+        "expect": {
+          "accepted": false,
+          "stage": "preview",
+          "revision": 9,
+          "preview": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "preview",
+            "revision": 9,
+            "preview": {
+              "scope": "universal",
+              "subject": "oracle-label-clock",
+              "predicate": "duration",
+              "phase": "at-capture",
+              "value": {
+                "kind": "int",
+                "value": 700,
+                "unit": "ms"
+              },
+              "mode": "source",
+              "negated": false
+            }
+          }
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 10,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 650,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        },
+        "expect_other": {
+          "b": {
+            "stage": "preview",
+            "revision": 9,
+            "preview": {
+              "scope": "universal",
+              "subject": "oracle-label-clock",
+              "predicate": "duration",
+              "phase": "at-capture",
+              "value": {
+                "kind": "int",
+                "value": 700,
+                "unit": "ms"
+              },
+              "mode": "source",
+              "negated": false
+            }
+          }
+        }
+      },
+      {
+        "session": "b",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 10,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "oracle-label-clock",
+            "predicate": "duration",
+            "phase": "at-capture",
+            "value": {
+              "kind": "int",
+              "value": 700,
+              "unit": "ms"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        },
+        "expect_other": {
+          "a": {
+            "stage": "confirmed",
+            "revision": 10,
+            "preview": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "same-confirm-label-different-mode",
+    "description": "Identical slot/value but different selected mode must remain independently confirmed.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "1cae54d5eaf27705f9febd87816371a5"
+        },
+        {
+          "name": "b",
+          "id": "4de91419bf1949509ad4f9cad131f2b5"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "bridge",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "bridge-usage",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "default-status-mode",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "updated-bridge-default",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "live",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "bridge",
+            "subject": "bridge-usage",
+            "predicate": "default-status-mode",
+            "phase": "updated-bridge-default",
+            "value": {
+              "kind": "enum",
+              "value": "live"
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "bridge",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "bridge-usage",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "default-status-mode",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "updated-bridge-default",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "current_evidence",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "live",
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "bridge",
+            "subject": "bridge-usage",
+            "predicate": "default-status-mode",
+            "phase": "updated-bridge-default",
+            "value": {
+              "kind": "enum",
+              "value": "live"
+            },
+            "mode": "current_evidence",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "confirm",
+        "choice_from": "a",
+        "expect": {
+          "accepted": false,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "bridge",
+            "subject": "bridge-usage",
+            "predicate": "default-status-mode",
+            "phase": "updated-bridge-default",
+            "value": {
+              "kind": "enum",
+              "value": "live"
+            },
+            "mode": "current_evidence",
+            "negated": false
+          },
+          "query": null
+        },
+        "expect_other": {
+          "a": {
+            "stage": "preview",
+            "revision": 7,
+            "preview": {
+              "scope": "bridge",
+              "subject": "bridge-usage",
+              "predicate": "default-status-mode",
+              "phase": "updated-bridge-default",
+              "value": {
+                "kind": "enum",
+                "value": "live"
+              },
+              "mode": "source",
+              "negated": false
+            }
+          }
+        }
+      },
+      {
+        "session": "b",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "bridge",
+            "subject": "bridge-usage",
+            "predicate": "default-status-mode",
+            "phase": "updated-bridge-default",
+            "value": {
+              "kind": "enum",
+              "value": "live"
+            },
+            "mode": "current_evidence",
+            "negated": false
+          }
+        },
+        "expect_other": {
+          "a": {
+            "stage": "preview",
+            "revision": 7,
+            "preview": {
+              "scope": "bridge",
+              "subject": "bridge-usage",
+              "predicate": "default-status-mode",
+              "phase": "updated-bridge-default",
+              "value": {
+                "kind": "enum",
+                "value": "live"
+              },
+              "mode": "source",
+              "negated": false
+            }
+          }
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "bridge",
+            "subject": "bridge-usage",
+            "predicate": "default-status-mode",
+            "phase": "updated-bridge-default",
+            "value": {
+              "kind": "enum",
+              "value": "live"
+            },
+            "mode": "source",
+            "negated": false
+          }
+        },
+        "expect_other": {
+          "b": {
+            "stage": "confirmed",
+            "revision": 8,
+            "preview": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "replay-confirmed-query",
+    "description": "Confirmation returns one query for latest state; replay against confirmed state is refused, not a second query.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "4b6f0bfed2c9935affa71f1e5440a21d"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": true,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "selection-preview",
+            "predicate": "authorizes-conversion",
+            "phase": "preview",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "save_request": "confirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "selection-preview",
+            "predicate": "authorizes-conversion",
+            "phase": "preview",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": false
+          }
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "confirmed",
+        "expect": {
+          "accepted": false,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "confirmed",
+        "overrides": {
+          "revision": 8
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "caller-deadline-cancel",
+    "description": "Caller marks its external deadline elapsed by explicit cancellation; no built-in clock. A captured pre-cancel confirm ID must fail after cancellation.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "01468ba7b690ab6cfe75543e1aa25811"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": true,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "selection-preview",
+            "predicate": "authorizes-conversion",
+            "phase": "preview",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "overrides": {
+          "revision": 6
+        },
+        "save_request": "late-confirm",
+        "expect": {
+          "accepted": false,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "selection-preview",
+            "predicate": "authorizes-conversion",
+            "phase": "preview",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "cancel",
+        "expect": {
+          "accepted": true,
+          "stage": "cancelled",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "late-confirm",
+        "overrides": {
+          "revision": 7
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "cancelled",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "late-confirm",
+        "overrides": {
+          "revision": 8,
+          "stage": "cancelled"
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "cancelled",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "cancelled-early-replay",
+    "description": "Cancelled state is terminal and does not advance by a stale scope request.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "d7c5e389c6bafd87a3cb1dc4e900fee6"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "overrides": {
+          "revision": 1
+        },
+        "save_request": "stale-scope",
+        "expect": {
+          "accepted": false,
+          "stage": "scope",
+          "revision": 0,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "cancel",
+        "save_request": "cancel",
+        "expect": {
+          "accepted": true,
+          "stage": "cancelled",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "stale-scope",
+        "overrides": {
+          "revision": 0
+        },
+        "expect": {
+          "accepted": false,
+          "stage": "cancelled",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "cancel",
+        "expect": {
+          "accepted": false,
+          "stage": "cancelled",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "cancel-one-session-only",
+    "description": "Cancellation of one preview does not invalidate or confirm another session.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "09a39ec96d8c390ebb1e1dbf081e73cd"
+        },
+        {
+          "name": "b",
+          "id": "287f2c72f75124b18cab262e0965e23c"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "selection-preview",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "authorizes-conversion",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "preview",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": false,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "selection-preview",
+            "predicate": "authorizes-conversion",
+            "phase": "preview",
+            "value": {
+              "kind": "bool",
+              "value": false
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "universal",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "registered-alias",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "grants-capability",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "discovery",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "source",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": true,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "b",
+        "choose": "affirmed",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "universal",
+            "subject": "registered-alias",
+            "predicate": "grants-capability",
+            "phase": "discovery",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": false
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "cancel",
+        "save_request": "a-cancel",
+        "expect": {
+          "accepted": true,
+          "stage": "cancelled",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "preview",
+            "revision": 7,
+            "preview": {
+              "scope": "universal",
+              "subject": "registered-alias",
+              "predicate": "grants-capability",
+              "phase": "discovery",
+              "value": {
+                "kind": "bool",
+                "value": true
+              },
+              "mode": "source",
+              "negated": false
+            }
+          }
+        }
+      },
+      {
+        "session": "a",
+        "request_from": "a-cancel",
+        "expect": {
+          "accepted": false,
+          "stage": "cancelled",
+          "revision": 8,
+          "preview": null,
+          "query": null
+        },
+        "expect_other": {
+          "b": {
+            "stage": "preview",
+            "revision": 7,
+            "preview": {
+              "scope": "universal",
+              "subject": "registered-alias",
+              "predicate": "grants-capability",
+              "phase": "discovery",
+              "value": {
+                "kind": "bool",
+                "value": true
+              },
+              "mode": "source",
+              "negated": false
+            }
+          }
+        }
+      },
+      {
+        "session": "b",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "universal",
+            "subject": "registered-alias",
+            "predicate": "grants-capability",
+            "phase": "discovery",
+            "value": {
+              "kind": "bool",
+              "value": true
+            },
+            "mode": "source",
+            "negated": false
+          }
+        },
+        "expect_other": {
+          "a": {
+            "stage": "cancelled",
+            "revision": 8,
+            "preview": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "rejected-preview-retry",
+    "description": "Malformed confirm does not alter preview or its digest; a correct subsequent confirmation returns precisely the original claim.",
+    "setup": {
+      "sessions": [
+        {
+          "name": "a",
+          "id": "f596f952810f6fe80ae146d0e0f817f6"
+        }
+      ]
+    },
+    "steps": [
+      {
+        "session": "a",
+        "choose": "mcp",
+        "expect": {
+          "accepted": true,
+          "stage": "subject",
+          "revision": 1,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "developer-recovery",
+        "expect": {
+          "accepted": true,
+          "stage": "predicate",
+          "revision": 2,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "validates-intended-branch",
+        "expect": {
+          "accepted": true,
+          "stage": "phase",
+          "revision": 3,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "after-scope-fix",
+        "expect": {
+          "accepted": true,
+          "stage": "mode",
+          "revision": 4,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "current_evidence",
+        "expect": {
+          "accepted": true,
+          "stage": "typed_value",
+          "revision": 5,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": false,
+        "expect": {
+          "accepted": true,
+          "stage": "polarity",
+          "revision": 6,
+          "preview": null,
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "negated",
+        "expect": {
+          "accepted": true,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "mcp",
+            "subject": "developer-recovery",
+            "predicate": "validates-intended-branch",
+            "phase": "after-scope-fix",
+            "value": {
+              "kind": "bool",
+              "value": false
+            },
+            "mode": "current_evidence",
+            "negated": true
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "remove": [
+          "revision"
+        ],
+        "expect": {
+          "accepted": false,
+          "stage": "preview",
+          "revision": 7,
+          "preview": {
+            "scope": "mcp",
+            "subject": "developer-recovery",
+            "predicate": "validates-intended-branch",
+            "phase": "after-scope-fix",
+            "value": {
+              "kind": "bool",
+              "value": false
+            },
+            "mode": "current_evidence",
+            "negated": true
+          },
+          "query": null
+        }
+      },
+      {
+        "session": "a",
+        "choose": "confirm",
+        "expect": {
+          "accepted": true,
+          "stage": "confirmed",
+          "revision": 8,
+          "preview": null,
+          "query": {
+            "scope": "mcp",
+            "subject": "developer-recovery",
+            "predicate": "validates-intended-branch",
+            "phase": "after-scope-fix",
+            "value": {
+              "kind": "bool",
+              "value": false
+            },
+            "mode": "current_evidence",
+            "negated": true
+          }
+        }
+      }
+    ]
+  }
+]

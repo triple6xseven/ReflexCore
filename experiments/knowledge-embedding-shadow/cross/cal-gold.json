@@ -1,0 +1,242 @@
+[
+  {
+    "id": "cross-cal-01",
+    "scope": "universal",
+    "query": "Стареет ли подтверждённое отсутствие объекта как и наличие",
+    "expected_record_ids": [
+      "world-state-reconciliation-01"
+    ],
+    "expected_topic": "world-reconciliation",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-02",
+    "scope": "bridge",
+    "query": "Why is the profiled thumbnail permitted but converting it to PNG is refused",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-03",
+    "scope": "universal",
+    "query": "Did the same revision pass Rust after three legacy loopback fixtures timed out",
+    "expected_record_ids": [
+      "focused-transport-timeout-01"
+    ],
+    "expected_topic": "focused-transport-reliability",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-04",
+    "scope": "mcp",
+    "query": "Как связаны время старта и поколение владельца для адресации Stop",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-05",
+    "scope": "bridge",
+    "query": "Почему открытая операция блокирует проверенный continuation prompt",
+    "expected_record_ids": [
+      "continuation-readiness-01"
+    ],
+    "expected_topic": "task-recovery",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-06",
+    "scope": "bridge",
+    "query": "Где хранится индекс геокодированных адресов для офлайн навигации",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-07",
+    "scope": "bridge",
+    "query": "Почему рабочий Setup не позволил опубликовать пакет с новым аватаром",
+    "expected_record_ids": [
+      "windows-preview-qualification-01"
+    ],
+    "expected_topic": "windows-preview-qualification",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-08",
+    "scope": "universal",
+    "query": "What were the exact per token GPU power readings for the eight Focused witness decisions",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-09",
+    "scope": "bridge",
+    "query": "What changed when a late approval vanished after 104 cancelled requests",
+    "expected_record_ids": [
+      "handoff-reviewed-input-01"
+    ],
+    "expected_topic": "handoff-publication",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-10",
+    "scope": "bridge",
+    "query": "Зачем отдельное окно ReflexVision делит детектор с обычным превью",
+    "expected_record_ids": [
+      "reflexvision-detached-capture-01"
+    ],
+    "expected_topic": "reflexvision-detached-capture",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-11",
+    "scope": "universal",
+    "query": "Did adding Qwen produce extra verified results on eight frozen read only decisions",
+    "expected_record_ids": [
+      "desktop-witness-selection-01"
+    ],
+    "expected_topic": "focused-terminal-and-usefulness-evidence",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-12",
+    "scope": "universal",
+    "query": "Включён ли скрытый tray в автозапуск сразу после установки",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-13",
+    "scope": "bridge",
+    "query": "Which Win32 error number did SetFileInformationByHandle return for the long report path",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-14",
+    "scope": "universal",
+    "query": "Как экспортировать спектрограмму аудио с логарифмической шкалой",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-15",
+    "scope": "bridge",
+    "query": "What were the per process peak working sets of the 24 v2 acquisition runs",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-16",
+    "scope": "bridge",
+    "query": "What reader age percentiles were observed during the repeated controlled WGC paint test",
+    "expected_record_ids": [
+      "reflexvision-wgc-fixture-01"
+    ],
+    "expected_topic": "reflexvision-window-capture",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-17",
+    "scope": "bridge",
+    "query": "Откуда Studio получает список портов композиции и условия readback",
+    "expected_record_ids": [
+      "studio-typed-skill-flow-01"
+    ],
+    "expected_topic": "studio-typed-skill-flow",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-18",
+    "scope": "universal",
+    "query": "Где хранится порог UTC для Stop чтобы старый сигнал не сработал снова",
+    "expected_record_ids": [
+      "village-reserve-clock-01"
+    ],
+    "expected_topic": "strategy-observation",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-19",
+    "scope": "bridge",
+    "query": "How many of the 24 starts remained eligible after build work was separated",
+    "expected_record_ids": [
+      "cs16-adaptive-v2-headroom-04"
+    ],
+    "expected_topic": "cs16-adaptive-v2-headroom",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cross-cal-20",
+    "scope": "bridge",
+    "query": "Какой SHA256 был у файла аватара ZXC в несостоявшемся релизе",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-21",
+    "scope": "mcp",
+    "query": "How do I schedule a spreadsheet pivot refresh at month end",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-22",
+    "scope": "bridge",
+    "query": "Какой P99 reader age был у WGC в десяти пробах на сборке 26300",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-23",
+    "scope": "universal",
+    "query": "Какое точное значение UTC порога задано в миллисекундах для отмены",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "cross-cal-24",
+    "scope": "bridge",
+    "query": "Кто держит блокировку конкретного ID когда публикуется отмена очереди",
+    "expected_record_ids": [
+      "mcp-exact-task-identity-01"
+    ],
+    "expected_topic": "mcp-exact-task-identity",
+    "language": "mixed",
+    "negative": false
+  }
+]

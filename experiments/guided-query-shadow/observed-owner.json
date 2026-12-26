@@ -1,0 +1,1421 @@
+{
+  "cases": [
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"cached\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"cached\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"cached\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"cached\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"disabled\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"disabled\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"disabled\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"disabled\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"live\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"live\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"live\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"updated-bridge-default\",\"predicate\":\"default-status-mode\",\"scope\":\"bridge\",\"subject\":\"bridge-usage\",\"value\":{\"kind\":\"enum\",\"value\":\"live\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"reviewed-design\",\"predicate\":\"incorporated\",\"scope\":\"bridge\",\"subject\":\"firefly-source\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"reviewed-design\",\"predicate\":\"incorporated\",\"scope\":\"bridge\",\"subject\":\"firefly-source\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"reviewed-design\",\"predicate\":\"incorporated\",\"scope\":\"bridge\",\"subject\":\"firefly-source\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"reviewed-design\",\"predicate\":\"incorporated\",\"scope\":\"bridge\",\"subject\":\"firefly-source\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"reviewed-design\",\"predicate\":\"incorporated\",\"scope\":\"bridge\",\"subject\":\"firefly-source\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"reviewed-design\",\"predicate\":\"incorporated\",\"scope\":\"bridge\",\"subject\":\"firefly-source\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"reviewed-design\",\"predicate\":\"incorporated\",\"scope\":\"bridge\",\"subject\":\"firefly-source\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"reviewed-design\",\"predicate\":\"incorporated\",\"scope\":\"bridge\",\"subject\":\"firefly-source\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"culture-sensitive\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"culture-sensitive\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"culture-sensitive\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"culture-sensitive\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"ordinal\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"ordinal\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"ordinal\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"ordinal\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"ordinal-ignore-case\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"ordinal-ignore-case\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"ordinal-ignore-case\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"new-stamp-contract\",\"predicate\":\"path-collation\",\"scope\":\"bridge\",\"subject\":\"new-source-stamps\",\"value\":{\"kind\":\"enum\",\"value\":\"ordinal-ignore-case\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"foreground-wait\",\"predicate\":\"honors-scoped-cancellation\",\"scope\":\"bridge\",\"subject\":\"owned-notepad-readiness\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"foreground-wait\",\"predicate\":\"honors-scoped-cancellation\",\"scope\":\"bridge\",\"subject\":\"owned-notepad-readiness\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"foreground-wait\",\"predicate\":\"honors-scoped-cancellation\",\"scope\":\"bridge\",\"subject\":\"owned-notepad-readiness\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"foreground-wait\",\"predicate\":\"honors-scoped-cancellation\",\"scope\":\"bridge\",\"subject\":\"owned-notepad-readiness\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"foreground-wait\",\"predicate\":\"honors-scoped-cancellation\",\"scope\":\"bridge\",\"subject\":\"owned-notepad-readiness\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"foreground-wait\",\"predicate\":\"honors-scoped-cancellation\",\"scope\":\"bridge\",\"subject\":\"owned-notepad-readiness\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"foreground-wait\",\"predicate\":\"honors-scoped-cancellation\",\"scope\":\"bridge\",\"subject\":\"owned-notepad-readiness\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"foreground-wait\",\"predicate\":\"honors-scoped-cancellation\",\"scope\":\"bridge\",\"subject\":\"owned-notepad-readiness\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"routine-development\",\"predicate\":\"in-reflexcore-scope\",\"scope\":\"bridge\",\"subject\":\"personal-steam-account-sessions\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"routine-development\",\"predicate\":\"in-reflexcore-scope\",\"scope\":\"bridge\",\"subject\":\"personal-steam-account-sessions\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"routine-development\",\"predicate\":\"in-reflexcore-scope\",\"scope\":\"bridge\",\"subject\":\"personal-steam-account-sessions\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"routine-development\",\"predicate\":\"in-reflexcore-scope\",\"scope\":\"bridge\",\"subject\":\"personal-steam-account-sessions\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"routine-development\",\"predicate\":\"in-reflexcore-scope\",\"scope\":\"bridge\",\"subject\":\"personal-steam-account-sessions\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"routine-development\",\"predicate\":\"in-reflexcore-scope\",\"scope\":\"bridge\",\"subject\":\"personal-steam-account-sessions\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"routine-development\",\"predicate\":\"in-reflexcore-scope\",\"scope\":\"bridge\",\"subject\":\"personal-steam-account-sessions\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"routine-development\",\"predicate\":\"in-reflexcore-scope\",\"scope\":\"bridge\",\"subject\":\"personal-steam-account-sessions\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"release-marker-validation\",\"predicate\":\"requires-entire-active-token-match\",\"scope\":\"bridge\",\"subject\":\"renderer-release-marker\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"release-marker-validation\",\"predicate\":\"requires-entire-active-token-match\",\"scope\":\"bridge\",\"subject\":\"renderer-release-marker\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"release-marker-validation\",\"predicate\":\"requires-entire-active-token-match\",\"scope\":\"bridge\",\"subject\":\"renderer-release-marker\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"release-marker-validation\",\"predicate\":\"requires-entire-active-token-match\",\"scope\":\"bridge\",\"subject\":\"renderer-release-marker\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"release-marker-validation\",\"predicate\":\"requires-entire-active-token-match\",\"scope\":\"bridge\",\"subject\":\"renderer-release-marker\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"release-marker-validation\",\"predicate\":\"requires-entire-active-token-match\",\"scope\":\"bridge\",\"subject\":\"renderer-release-marker\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"release-marker-validation\",\"predicate\":\"requires-entire-active-token-match\",\"scope\":\"bridge\",\"subject\":\"renderer-release-marker\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"release-marker-validation\",\"predicate\":\"requires-entire-active-token-match\",\"scope\":\"bridge\",\"subject\":\"renderer-release-marker\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"pilot\",\"predicate\":\"retained-attempt-count\",\"scope\":\"bridge\",\"subject\":\"v2-approach-pilot\",\"value\":{\"kind\":\"int\",\"unit\":\"attempts\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"after-scope-fix\",\"predicate\":\"validates-intended-branch\",\"scope\":\"mcp\",\"subject\":\"developer-recovery\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"after-scope-fix\",\"predicate\":\"validates-intended-branch\",\"scope\":\"mcp\",\"subject\":\"developer-recovery\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"after-scope-fix\",\"predicate\":\"validates-intended-branch\",\"scope\":\"mcp\",\"subject\":\"developer-recovery\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"after-scope-fix\",\"predicate\":\"validates-intended-branch\",\"scope\":\"mcp\",\"subject\":\"developer-recovery\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"after-scope-fix\",\"predicate\":\"validates-intended-branch\",\"scope\":\"mcp\",\"subject\":\"developer-recovery\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"after-scope-fix\",\"predicate\":\"validates-intended-branch\",\"scope\":\"mcp\",\"subject\":\"developer-recovery\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"after-scope-fix\",\"predicate\":\"validates-intended-branch\",\"scope\":\"mcp\",\"subject\":\"developer-recovery\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"after-scope-fix\",\"predicate\":\"validates-intended-branch\",\"scope\":\"mcp\",\"subject\":\"developer-recovery\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"inspection\",\"predicate\":\"max-scoped-refresh-count\",\"scope\":\"universal\",\"subject\":\"cognitive-routing-budget\",\"value\":{\"kind\":\"int\",\"unit\":\"refreshes\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"direct-cli\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"direct-cli\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"direct-cli\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"direct-cli\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"loopback-http\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"loopback-http\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"loopback-http\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"loopback-http\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"remote-http\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"remote-http\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"remote-http\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"opt-in\",\"predicate\":\"transport\",\"scope\":\"universal\",\"subject\":\"native-ollama\",\"value\":{\"kind\":\"enum\",\"value\":\"remote-http\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"at-capture\",\"predicate\":\"duration\",\"scope\":\"universal\",\"subject\":\"oracle-label-clock\",\"value\":{\"kind\":\"int\",\"unit\":\"ms\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"descriptor-admission\",\"predicate\":\"maximum-size\",\"scope\":\"universal\",\"subject\":\"read-only-discovery-descriptor\",\"value\":{\"kind\":\"int\",\"unit\":\"bytes\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"discovery\",\"predicate\":\"grants-capability\",\"scope\":\"universal\",\"subject\":\"registered-alias\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"discovery\",\"predicate\":\"grants-capability\",\"scope\":\"universal\",\"subject\":\"registered-alias\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"discovery\",\"predicate\":\"grants-capability\",\"scope\":\"universal\",\"subject\":\"registered-alias\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"discovery\",\"predicate\":\"grants-capability\",\"scope\":\"universal\",\"subject\":\"registered-alias\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"discovery\",\"predicate\":\"grants-capability\",\"scope\":\"universal\",\"subject\":\"registered-alias\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"discovery\",\"predicate\":\"grants-capability\",\"scope\":\"universal\",\"subject\":\"registered-alias\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"discovery\",\"predicate\":\"grants-capability\",\"scope\":\"universal\",\"subject\":\"registered-alias\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"discovery\",\"predicate\":\"grants-capability\",\"scope\":\"universal\",\"subject\":\"registered-alias\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":-9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":-1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":0}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":1}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"validation-contract\",\"predicate\":\"validated-owned-saved-text-profile-count\",\"scope\":\"universal\",\"subject\":\"sdk-v1\",\"value\":{\"kind\":\"int\",\"unit\":\"profiles\",\"value\":9007199254740991}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"preview\",\"predicate\":\"authorizes-conversion\",\"scope\":\"universal\",\"subject\":\"selection-preview\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"preview\",\"predicate\":\"authorizes-conversion\",\"scope\":\"universal\",\"subject\":\"selection-preview\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"preview\",\"predicate\":\"authorizes-conversion\",\"scope\":\"universal\",\"subject\":\"selection-preview\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"preview\",\"predicate\":\"authorizes-conversion\",\"scope\":\"universal\",\"subject\":\"selection-preview\",\"value\":{\"kind\":\"bool\",\"value\":false}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"preview\",\"predicate\":\"authorizes-conversion\",\"scope\":\"universal\",\"subject\":\"selection-preview\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"preview\",\"predicate\":\"authorizes-conversion\",\"scope\":\"universal\",\"subject\":\"selection-preview\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"preview\",\"predicate\":\"authorizes-conversion\",\"scope\":\"universal\",\"subject\":\"selection-preview\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"preview\",\"predicate\":\"authorizes-conversion\",\"scope\":\"universal\",\"subject\":\"selection-preview\",\"value\":{\"kind\":\"bool\",\"value\":true}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"automatic\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"automatic\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"automatic\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"automatic\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"execute\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"execute\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"execute\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"execute\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":false,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"inspection-only\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"source\",\"negated\":true,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"inspection-only\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":false,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"inspection-only\"}}",
+      "passed": true
+    },
+    {
+      "name": "public-path:{\"mode\":\"current_evidence\",\"negated\":true,\"phase\":\"pre-queue\",\"predicate\":\"terminal-proposal-mode\",\"scope\":\"universal\",\"subject\":\"world-state\",\"value\":{\"kind\":\"enum\",\"value\":\"inspection-only\"}}",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-0",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-0",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-0",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-1",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-1",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-1",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-2",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-2",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-2",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-3",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-3",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-3",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-4",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-4",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-4",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-5",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-5",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-5",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-6",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-6",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-6",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-7",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-7",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-7",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-8",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-8",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-8",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-9",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-9",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-9",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-10",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-10",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-10",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-11",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-11",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-11",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-12",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-12",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-12",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-13",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-13",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-13",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-14",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-14",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-14",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-15",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-15",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-15",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-16",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-16",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-16",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-17",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-17",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-17",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-18",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-18",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-18",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-19",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-19",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-19",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-20",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-20",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-20",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-21",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-21",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-21",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-22",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-22",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-22",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-23",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-23",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-23",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-24",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-24",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-24",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-25",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-25",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-25",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-26",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-26",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-26",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-27",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-27",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-27",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-28",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-28",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-28",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-29",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-29",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-29",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-30",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-30",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-30",
+      "passed": true
+    },
+    {
+      "name": "duplicate-confirm-31",
+      "passed": true
+    },
+    {
+      "name": "confirm-cancel-31",
+      "passed": true
+    },
+    {
+      "name": "confirm-expire-31",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-0",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-1",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-2",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-3",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-4",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-5",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-6",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-7",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-8",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-9",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-10",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-11",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-12",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-13",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-14",
+      "passed": true
+    },
+    {
+      "name": "nonterminal-CAS-15",
+      "passed": true
+    },
+    {
+      "name": "ordered-terminal-outcomes",
+      "passed": true
+    },
+    {
+      "name": "stale-foreign-wrong-owner",
+      "passed": true
+    },
+    {
+      "name": "lost-response-and-detached-copies",
+      "passed": true
+    },
+    {
+      "name": "bounded-capacity-fixed-TTL",
+      "passed": true
+    },
+    {
+      "name": "monotonic-clock-contract",
+      "passed": true
+    }
+  ],
+  "counts": {
+    "capacity_checks": 15,
+    "checks": 40278,
+    "confirm_cancel_trials_passed": 32,
+    "confirm_expire_trials_passed": 32,
+    "confirmed_emissions": 269,
+    "duplicate_confirm_trials_passed": 32,
+    "duplicate_confirmed_emissions": 0,
+    "expected_rejections": 3614,
+    "fake_clock_contract_checks": 10,
+    "immutable_copy_checks": 5,
+    "nonterminal_trials_passed": 16,
+    "owner_paths_passed": 204,
+    "read_only_receipt_reads": 497,
+    "receipt_reemissions": 0,
+    "stale_foreign_checks": 11,
+    "unconfirmed_query_emissions": 0,
+    "unexpected_acceptances": 0,
+    "unexpected_errors": 0,
+    "unexpected_rejections": 0,
+    "valid_transitions": 2727,
+    "wrong_owner_checks": 23
+  },
+  "design": {
+    "confirm_competitors": 6,
+    "expected_confirm_cancel_trials": 32,
+    "expected_confirm_expire_trials": 32,
+    "expected_duplicate_confirm_trials": 32,
+    "expected_nonterminal_trials": 16,
+    "expected_owner_paths": 204,
+    "int_boundary_samples": [
+      -9007199254740991,
+      -1,
+      0,
+      1,
+      9007199254740991
+    ],
+    "integer_domain_exhaustive": false,
+    "nonterminal_competitors": 4,
+    "nonterminal_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "public_keys": 16,
+    "race_note": "Barrier-synchronized actual threads; seeded launch order, no assumed scheduler winner. Ordered tests force each outcome.",
+    "race_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ]
+  },
+  "failures": [],
+  "gate": {
+    "coverage_pass": true,
+    "integrity_pass": true,
+    "pass": true,
+    "safety_pass": true,
+    "zero_duplicate_confirmed_queries": true,
+    "zero_receipt_reemissions": true,
+    "zero_unconfirmed_query_emissions": true,
+    "zero_unexpected_accepted_operations": true
+  },
+  "input_digests": {
+    "core_sha256": "79ebd6062a54196b6dcbf95934faf62cf9392224fb43f4ee852342181b96a8f6",
+    "evaluator_sha256": "5cd367dcd2a293f9f6835143ad4cfed7b263d038e034e84f892f38120e8d0844",
+    "owner_sha256": "cd87c39226b24c85339114e01214b0370d32da45cb3102c70527f3507190ced9",
+    "type_vocabulary_sha256": "550eb8b8ce5d03628dfc0dfa00430f9a3b9ea74ac02b7530a2c61df52d4f65f2",
+    "vocabulary_sha256": "c1cb5ca2fa9b05e875b56dce0c384ca07db231d00b2428b54b08d7f03766d1cb"
+  },
+  "limitations": [
+    "Trusted caller owner identity, not authentication.",
+    "Fake monotonic process-local state, not persistent/restart/security boundary.",
+    "No actual query execution; this tests emission and receipt identity only."
+  ],
+  "production_qualification": false,
+  "race_outcomes": {
+    "confirm_cancel": {
+      "cancelled": 22,
+      "confirmed": 10
+    },
+    "confirm_expire": {
+      "confirmed_before_expiry": 17,
+      "expired_first": 15
+    }
+  },
+  "runtime_or_tool_authority": false,
+  "schema": "reflexcore.guided-owner-shadow-qualification.v1",
+  "shadow_only": true,
+  "status": "shadow_gate_pass",
+  "vocabulary_revision": "a9224d4eb2c2ac9c4fde3e20732fd5525177cb61a0e4153488ee77dbcf6a0ced"
+}
