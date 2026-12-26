@@ -18,6 +18,19 @@ pub(super) fn prepare(src: &[u8], size: Geometry, factor: u32, light: bool) -> V
     }
 }
 
+// Only 766 possible sums. The exact integer contrast mapping is fixed.
+const fn light_table() -> [u8; 766] {
+    let mut table = [0; 766];
+    let mut i = 0;
+    while i < table.len() {
+        let v = 8 * (i as i32 / 3 - 198) + 128;
+        table[i] = if v < 0 { 255 } else if v > 255 { 0 } else { (255 - v) as u8 };
+        i += 1;
+    }
+    table
+}
+static LIGHT_TABLE: [u8; 766] = light_table();
+
 fn prepare_impl<const FACTOR: usize, const LIGHT: bool>(src: &[u8], size: Geometry) -> Vec<u8> {
     let row = size.width as usize * 4;
     let stride = size.width as usize * FACTOR;
@@ -29,8 +42,8 @@ fn prepare_impl<const FACTOR: usize, const LIGHT: bool>(src: &[u8], size: Geomet
             let g = i32::from(p[1]);
             let r = i32::from(p[2]);
             let v = if LIGHT {
-                let intensity = (2 * b.min(g).min(r) + b.max(g).max(r)) / 3;
-                255 - (8 * (intensity - 198) + 128).clamp(0, 255)
+                let sum = 2 * b.min(g).min(r) + b.max(g).max(r);
+                i32::from(LIGHT_TABLE[sum as usize])
             } else {
                 (29 * b + 150 * g + 77 * r + 128) >> 8
             };
@@ -110,6 +123,29 @@ mod tests {
                     assert_eq!(got,reference(&raw,size,factor,light),"{width}x{height}, {factor}, {light}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn light_contrast_table_matches_every_possible_sum() {
+        for sum in 0..=765usize {
+            let intensity = sum as i32 / 3;
+            let expected = 255 - (8 * (intensity - 198) + 128).clamp(0, 255);
+            assert_eq!(LIGHT_TABLE[sum], expected as u8, "sum {sum}");
+        }
+
+        // Every possible gray intensity, including both clipping boundaries.
+        // RGB permutations and unrelated alpha must retain their exact output.
+        let mut pixels = Vec::new();
+        for v in 0..=255u8 {
+            for p in [[v, v, v, 0], [v, 255, 0, 1], [0, v, 255, 127],
+                      [255, 0, v, 254], [v, 0, 255, 255]] {
+                pixels.extend_from_slice(&p);
+            }
+        }
+        let size = Geometry { width: (pixels.len() / 4) as u32, height: 1 };
+        for factor in 1..=3 {
+            assert_eq!(prepare(&pixels, size, factor, true), reference(&pixels, size, factor, true));
         }
     }
 
