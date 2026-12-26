@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **Field lab on Windows** reads the first frame when a UTF-8 console prefixes the binary pipe with its byte-order mark. Repeated, partial and mid-session marks are rejected. The installation check now distinguishes a missing reply, a timeout and an inconsistent scan.
 - **Codex on an installed PC** keeps the developer preflight available even when Studio has no Git checkout. An explicitly enrolled workspace keeps its branch and directory checks when it becomes the default.
 - **Restart and recovery** keep a pending Stop visible while an existing worker exits. The queue checks terminal receipts against the task. Goal status reads a consistent sequence for one run and rejects partial, conflicting or substituted evidence.
 - **Media and search** share worker deadlines across the Studio views. A blocked request can be cancelled, and the next request can start cleanly. Monitor setup verifies the watched folder inside the transaction that creates its indexes. Stopping that operation rolls all three indexes back together.
