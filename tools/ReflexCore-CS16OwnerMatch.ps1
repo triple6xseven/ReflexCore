@@ -484,11 +484,18 @@ function Start-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[Alias('PerTe
         $ownedEndpoint=$false
         $rosterSubmitted=$false
         $statusSubmitted=$false
+        $lastLog=$null
         while($clock.Elapsed.TotalSeconds -lt 40){
             if(Test-InlineLobbyCancelled){throw 'Match startup cancelled.'}
             $recent=Read-LobbyStartupLog $script:logPath $script:offset
-            Assert-LobbyServerHealthy $process (Get-LobbyStartupEvidence $recent $sessionId) -Starting -ClientPath ''
-            $observed=Read-Cs16OwnerMatchProgress $recent $sessionId $TCount $match.map $CTCount
+            # Only reuse parsing for identical text in this startup. Probe
+            # process, dialogs, cancellation and listener ownership every poll.
+            if($null -eq $lastLog -or ![string]::Equals($lastLog,$recent,[StringComparison]::Ordinal)){
+                $health=Get-LobbyStartupEvidence $recent $sessionId -OwnerMatch
+                $observed=Read-Cs16OwnerMatchProgress $recent $sessionId $TCount $match.map $CTCount
+                $lastLog=$recent
+            }
+            Assert-LobbyServerHealthy $process $health -Starting -ClientPath ''
             $endpoints=@(Get-Cs16OwnerMatchUdpEndpoints $matchPort)
             $ownedEndpoint=Test-Cs16OwnerMatchUdpOwnership $endpoints $process.Id
             if($endpoints.Count -and !$ownedEndpoint){

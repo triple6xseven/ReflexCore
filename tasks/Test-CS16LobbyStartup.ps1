@@ -27,6 +27,11 @@ $auth=Get-LobbyStartupEvidence ($modules+$config+"Failed to initialize authentic
 if($auth.failure -notlike '*Failed to initialize authentication interface.*'){throw 'The primary authentication error was lost'}
 $quoted=Get-LobbyStartupEvidence ($modules+$config+$round+'L 12/06/2026 - 01:10:00: "Player" say "Unable to initialize Steam."') $session
 if($quoted.failure){throw 'Player chat was mistaken for a Steam failure'}
+$owner=Get-LobbyStartupEvidence ($modules+$config+$round) $session -OwnerMatch
+$ownerFatal=Get-LobbyStartupEvidence 'FATAL ERROR (shutting down): Unable to initialize Steam.' $session -OwnerMatch
+if($owner.failure -or $owner.round -or $owner.configured -or !$ownerFatal.steamFailure -or $ownerFatal.failure -cne $fatal.failure){
+    throw 'The owner path must preserve fatal errors without using lobby round evidence.'
+}
 function Refuses($server,$evidence,[string]$message,[switch]$Starting,[string]$ClientPath){
     try {Assert-LobbyServerHealthy $server $evidence -Starting:$Starting -ClientPath $ClientPath}
     catch {if($_.Exception.Message -like $message){return};throw}
