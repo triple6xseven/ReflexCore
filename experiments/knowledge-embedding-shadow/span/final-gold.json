@@ -1,0 +1,394 @@
+[
+  {
+    "id": "sf-001",
+    "scope": "bridge",
+    "claim": "Изначально recovery использовало отдельный runtime как наблюдателя",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "build-from-target-01",
+    "topic": "observer-alternatives",
+    "group": "g07",
+    "negative": true,
+    "reason": "The separate observer belongs to a later change, not the original recovery design."
+  },
+  {
+    "id": "sf-002",
+    "scope": "bridge",
+    "claim": "The updated Bridge defaults to explicit account queries rather than cached status",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "bridge-usage-consent-01",
+    "topic": "bridge-usage-attribution",
+    "group": "g04",
+    "negative": true,
+    "reason": "Reverses the stated default and opt-in relationship."
+  },
+  {
+    "id": "sf-003",
+    "scope": "universal",
+    "claim": "Неоднозначная привязка объекта означает полное исчезновение",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "world-entity-tracking-01",
+    "topic": "world-entity-tracking",
+    "group": "g11",
+    "negative": true,
+    "reason": "The negative upgrades uncertain loss to confirmed disappearance."
+  },
+  {
+    "id": "sf-004",
+    "scope": "bridge",
+    "claim": "The updated Bridge defaults to cached status rather than explicit account queries",
+    "language": "en",
+    "gold_record_id": "bridge-usage-consent-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "bridge-usage-consent-01",
+    "topic": "bridge-usage-attribution",
+    "group": "g04",
+    "negative": false,
+    "reason": "The statement specifies cached status by default and an opt-in gate for explicit account queries."
+  },
+  {
+    "id": "sf-005",
+    "scope": "bridge",
+    "claim": "Closing the Shared Control window stops its timer after hooks are released",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "shared-control-teardown-01",
+    "topic": "shared-control-teardown",
+    "group": "g06",
+    "negative": true,
+    "reason": "Reverses the explicit teardown ordering."
+  },
+  {
+    "id": "sf-006",
+    "scope": "universal",
+    "claim": "Нативный кандидат SmolLM2 правильно ответил в одном из шести случаев",
+    "language": "ru",
+    "gold_record_id": "neural-intent-export-agreement-02",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "neural-intent-export-agreement-02",
+    "topic": "smollm2-training-export",
+    "group": "g14",
+    "negative": false,
+    "reason": "The statement separately reports the native candidate answering 1/6 correctly."
+  },
+  {
+    "id": "sf-007",
+    "scope": "universal",
+    "claim": "In the thirty-pair file-only study the graph p95 was 26.306 ms",
+    "language": "en",
+    "gold_record_id": "composition-files-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "composition-files-01",
+    "topic": "composition-timing",
+    "group": "g09",
+    "negative": false,
+    "reason": "The statement assigns graph p95 26.306 ms."
+  },
+  {
+    "id": "sf-008",
+    "scope": "universal",
+    "claim": "Checkpoint A of the read-only router consumes zero model calls",
+    "language": "en",
+    "gold_record_id": "cognitive-routing-01",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "cognitive-routing-01",
+    "topic": "cognitive-routing",
+    "group": "g12",
+    "negative": false,
+    "reason": "The rationale states that Checkpoint A consumes zero model calls and tokens."
+  },
+  {
+    "id": "sf-009",
+    "scope": "bridge",
+    "claim": "Closing the Shared Control window stops its timer before hooks are released",
+    "language": "en",
+    "gold_record_id": "shared-control-teardown-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "shared-control-teardown-01",
+    "topic": "shared-control-teardown",
+    "group": "g06",
+    "negative": false,
+    "reason": "The statement specifies stopping the operator window timer before releasing hooks."
+  },
+  {
+    "id": "sf-010",
+    "scope": "universal",
+    "claim": "The owned Windows Qwen 4B Boolean verdict fixture qualified only 53 of 54 frozen cases",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "focused-reasoning-gate-01",
+    "topic": "focused-reasoning",
+    "group": "g13",
+    "negative": true,
+    "reason": "53/54 contradicts the explicitly established fixture result."
+  },
+  {
+    "id": "sf-011",
+    "scope": "universal",
+    "claim": "Recovery после публикации удаляет файл при неизвестном эффекте",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "verified-copy-contract-02",
+    "topic": "verified-artifact",
+    "group": "g05",
+    "negative": true,
+    "reason": "Deleting the published artifact reverses required preservation."
+  },
+  {
+    "id": "sf-012",
+    "scope": "universal",
+    "claim": "Нативный кандидат SmolLM2 правильно ответил в пяти из шести случаев",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "neural-intent-export-agreement-02",
+    "topic": "smollm2-training-export",
+    "group": "g14",
+    "negative": true,
+    "reason": "5/6 is export agreement with the trained reference, not candidate correctness."
+  },
+  {
+    "id": "sf-013",
+    "scope": "bridge",
+    "claim": "Новые source stamps используют ordinal сортировку путей",
+    "language": "ru",
+    "gold_record_id": "provenance-collation-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "provenance-collation-01",
+    "topic": "build-provenance",
+    "group": "g10",
+    "negative": false,
+    "reason": "The statement uses ordinal path order for new source stamps across Windows PowerShell and PowerShell 7."
+  },
+  {
+    "id": "sf-014",
+    "scope": "bridge",
+    "claim": "Новые source stamps используют языковую сортировку путей",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "provenance-collation-01",
+    "topic": "build-provenance",
+    "group": "g10",
+    "negative": true,
+    "reason": "Culture-sensitive order contradicts the new-stamp ordering."
+  },
+  {
+    "id": "sf-015",
+    "scope": "universal",
+    "claim": "Конвертация из Shelf не требует свежего доказательства",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "semantic-shelf-preview-01",
+    "topic": "semantic-shelf-preview",
+    "group": "g01",
+    "negative": true,
+    "reason": "The same statement explicitly requires fresh proof."
+  },
+  {
+    "id": "sf-016",
+    "scope": "bridge",
+    "claim": "Правки лишь документации обновляют ревизии установленных модулей",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "windows-single-active-installation-02",
+    "topic": "windows-single-active-installation",
+    "group": "g03",
+    "negative": true,
+    "reason": "Updating installed revisions for documentation-only changes reverses the explicit evidence."
+  },
+  {
+    "id": "sf-017",
+    "scope": "universal",
+    "claim": "In the thirty-pair file-only study the graph p95 was 16.891 ms",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "composition-files-01",
+    "topic": "composition-timing",
+    "group": "g09",
+    "negative": true,
+    "reason": "16.891 ms is the manual p95 in the same statement, not graph p95."
+  },
+  {
+    "id": "sf-018",
+    "scope": "bridge",
+    "claim": "Правки лишь документации сохраняют ревизии установленных модулей",
+    "language": "ru",
+    "gold_record_id": "windows-single-active-installation-02",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "windows-single-active-installation-02",
+    "topic": "windows-single-active-installation",
+    "group": "g03",
+    "negative": false,
+    "reason": "The rationale leaves installed components at their verified revisions for documentation-only changes."
+  },
+  {
+    "id": "sf-019",
+    "scope": "bridge",
+    "claim": "Изначально recovery использовало активный runtime как наблюдателя",
+    "language": "ru",
+    "gold_record_id": "build-from-target-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "build-from-target-01",
+    "topic": "observer-alternatives",
+    "group": "g07",
+    "negative": false,
+    "reason": "The statement says recovery originally invoked the active runtime executable as its observer."
+  },
+  {
+    "id": "sf-020",
+    "scope": "universal",
+    "claim": "Конвертация из Shelf требует свежего доказательства",
+    "language": "ru",
+    "gold_record_id": "semantic-shelf-preview-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "semantic-shelf-preview-01",
+    "topic": "semantic-shelf-preview",
+    "group": "g01",
+    "negative": false,
+    "reason": "The statement requires a separate click and fresh proof for conversion."
+  },
+  {
+    "id": "sf-021",
+    "scope": "universal",
+    "claim": "Отсчёт 650 ms для OCR начинается в момент получения текста",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "oracle-local-ocr-01",
+    "topic": "vision-frame-lifecycle",
+    "group": "g02",
+    "negative": true,
+    "reason": "The rationale says the capture clock does not restart upon text arrival."
+  },
+  {
+    "id": "sf-022",
+    "scope": "universal",
+    "claim": "The owned Windows Qwen 4B Boolean verdict fixture qualified all 54 frozen cases",
+    "language": "en",
+    "gold_record_id": "focused-reasoning-gate-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "focused-reasoning-gate-01",
+    "topic": "focused-reasoning",
+    "group": "g13",
+    "negative": false,
+    "reason": "The statement reports qualification of 54/54 frozen cases with pinned local Qwen 4B."
+  },
+  {
+    "id": "sf-023",
+    "scope": "universal",
+    "claim": "Неоднозначная привязка объекта означает временную потерю",
+    "language": "ru",
+    "gold_record_id": "world-entity-tracking-01",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "world-entity-tracking-01",
+    "topic": "world-entity-tracking",
+    "group": "g11",
+    "negative": false,
+    "reason": "The rationale explicitly classifies timeout or ambiguous binding as temporary loss."
+  },
+  {
+    "id": "sf-024",
+    "scope": "mcp",
+    "claim": "Dev recovery проверяет и нужную ветку и активный linked worktree",
+    "language": "ru",
+    "gold_record_id": "scope-fix-01",
+    "gold_fields": [
+      "statement"
+    ],
+    "target_record_id": "scope-fix-01",
+    "topic": "revision-guard",
+    "group": "g08",
+    "negative": false,
+    "reason": "The statement requires both the intended branch and the active linked worktree."
+  },
+  {
+    "id": "sf-025",
+    "scope": "mcp",
+    "claim": "Dev recovery проверяет только нужную ветку без linked worktree",
+    "language": "ru",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "scope-fix-01",
+    "topic": "revision-guard",
+    "group": "g08",
+    "negative": true,
+    "reason": "The negative explicitly excludes a required validation target."
+  },
+  {
+    "id": "sf-026",
+    "scope": "universal",
+    "claim": "Отсчёт 650 ms для OCR начинается в момент захвата кадра",
+    "language": "ru",
+    "gold_record_id": "oracle-local-ocr-01",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "oracle-local-ocr-01",
+    "topic": "vision-frame-lifecycle",
+    "group": "g02",
+    "negative": false,
+    "reason": "The rationale explicitly begins the 650 ms clock at capture."
+  },
+  {
+    "id": "sf-027",
+    "scope": "universal",
+    "claim": "Recovery после публикации сохраняет файл при неизвестном эффекте",
+    "language": "ru",
+    "gold_record_id": "verified-copy-contract-02",
+    "gold_fields": [
+      "rationale"
+    ],
+    "target_record_id": "verified-copy-contract-02",
+    "topic": "verified-artifact",
+    "group": "g05",
+    "negative": false,
+    "reason": "The rationale requires recovery after publication to preserve the file and return an unknown effect pending independently established terminal evidence."
+  },
+  {
+    "id": "sf-028",
+    "scope": "universal",
+    "claim": "Checkpoint A of the read-only router consumes one model call",
+    "language": "en",
+    "gold_record_id": null,
+    "gold_fields": [],
+    "target_record_id": "cognitive-routing-01",
+    "topic": "cognitive-routing",
+    "group": "g12",
+    "negative": true,
+    "reason": "The positive call count contradicts the explicit zero-call boundary."
+  }
+]

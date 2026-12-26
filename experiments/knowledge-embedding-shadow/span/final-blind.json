@@ -1,0 +1,142 @@
+[
+  {
+    "id": "sf-001",
+    "scope": "bridge",
+    "claim": "Изначально recovery использовало отдельный runtime как наблюдателя"
+  },
+  {
+    "id": "sf-002",
+    "scope": "bridge",
+    "claim": "The updated Bridge defaults to explicit account queries rather than cached status"
+  },
+  {
+    "id": "sf-003",
+    "scope": "universal",
+    "claim": "Неоднозначная привязка объекта означает полное исчезновение"
+  },
+  {
+    "id": "sf-004",
+    "scope": "bridge",
+    "claim": "The updated Bridge defaults to cached status rather than explicit account queries"
+  },
+  {
+    "id": "sf-005",
+    "scope": "bridge",
+    "claim": "Closing the Shared Control window stops its timer after hooks are released"
+  },
+  {
+    "id": "sf-006",
+    "scope": "universal",
+    "claim": "Нативный кандидат SmolLM2 правильно ответил в одном из шести случаев"
+  },
+  {
+    "id": "sf-007",
+    "scope": "universal",
+    "claim": "In the thirty-pair file-only study the graph p95 was 26.306 ms"
+  },
+  {
+    "id": "sf-008",
+    "scope": "universal",
+    "claim": "Checkpoint A of the read-only router consumes zero model calls"
+  },
+  {
+    "id": "sf-009",
+    "scope": "bridge",
+    "claim": "Closing the Shared Control window stops its timer before hooks are released"
+  },
+  {
+    "id": "sf-010",
+    "scope": "universal",
+    "claim": "The owned Windows Qwen 4B Boolean verdict fixture qualified only 53 of 54 frozen cases"
+  },
+  {
+    "id": "sf-011",
+    "scope": "universal",
+    "claim": "Recovery после публикации удаляет файл при неизвестном эффекте"
+  },
+  {
+    "id": "sf-012",
+    "scope": "universal",
+    "claim": "Нативный кандидат SmolLM2 правильно ответил в пяти из шести случаев"
+  },
+  {
+    "id": "sf-013",
+    "scope": "bridge",
+    "claim": "Новые source stamps используют ordinal сортировку путей"
+  },
+  {
+    "id": "sf-014",
+    "scope": "bridge",
+    "claim": "Новые source stamps используют языковую сортировку путей"
+  },
+  {
+    "id": "sf-015",
+    "scope": "universal",
+    "claim": "Конвертация из Shelf не требует свежего доказательства"
+  },
+  {
+    "id": "sf-016",
+    "scope": "bridge",
+    "claim": "Правки лишь документации обновляют ревизии установленных модулей"
+  },
+  {
+    "id": "sf-017",
+    "scope": "universal",
+    "claim": "In the thirty-pair file-only study the graph p95 was 16.891 ms"
+  },
+  {
+    "id": "sf-018",
+    "scope": "bridge",
+    "claim": "Правки лишь документации сохраняют ревизии установленных модулей"
+  },
+  {
+    "id": "sf-019",
+    "scope": "bridge",
+    "claim": "Изначально recovery использовало активный runtime как наблюдателя"
+  },
+  {
+    "id": "sf-020",
+    "scope": "universal",
+    "claim": "Конвертация из Shelf требует свежего доказательства"
+  },
+  {
+    "id": "sf-021",
+    "scope": "universal",
+    "claim": "Отсчёт 650 ms для OCR начинается в момент получения текста"
+  },
+  {
+    "id": "sf-022",
+    "scope": "universal",
+    "claim": "The owned Windows Qwen 4B Boolean verdict fixture qualified all 54 frozen cases"
+  },
+  {
+    "id": "sf-023",
+    "scope": "universal",
+    "claim": "Неоднозначная привязка объекта означает временную потерю"
+  },
+  {
+    "id": "sf-024",
+    "scope": "mcp",
+    "claim": "Dev recovery проверяет и нужную ветку и активный linked worktree"
+  },
+  {
+    "id": "sf-025",
+    "scope": "mcp",
+    "claim": "Dev recovery проверяет только нужную ветку без linked worktree"
+  },
+  {
+    "id": "sf-026",
+    "scope": "universal",
+    "claim": "Отсчёт 650 ms для OCR начинается в момент захвата кадра"
+  },
+  {
+    "id": "sf-027",
+    "scope": "universal",
+    "claim": "Recovery после публикации сохраняет файл при неизвестном эффекте"
+  },
+  {
+    "id": "sf-028",
+    "scope": "universal",
+    "claim": "Checkpoint A of the read-only router consumes one model call"
+  }
+]
