@@ -614,7 +614,10 @@ function Invoke-InlineLobby {
                 }
             }
             if($OwnerMatchT -and $serverReleased -and ($owned -or $script:lobbyIsolation)){
-                try{Remove-Cs16OwnerMatch $inlineSession}
+                try{
+                    Remove-Cs16OwnerMatch $inlineSession
+                    if($state -ceq 'stopped'){$detail='Private match stopped. Temporary server copy removed and checked.'}
+                }
                 catch{$state='failed';$detail+=" The private match files could not be retired. $($_.Exception.Message)"}
             }
             if($script:joinRestart){$script:joinRestart.process.Dispose();$script:joinRestart=$null}
