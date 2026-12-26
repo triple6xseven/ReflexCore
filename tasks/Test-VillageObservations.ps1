@@ -225,7 +225,7 @@ $px = New-Object byte[] (960*540*4)
         $n=if($shortHand){14}else{15}
         $cards=1..$n|ForEach-Object {,@(($_*60-20),57)}
         return @{cards=$cards;wide=$true;visible=$liveHand;row=@(@(241,192),@(317,134));map=0..15
-                 aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306));edge=1;us=824}
+                 aim=@(@(243,214),@(310,270),@(366,287),@(398,304),@(424,306));edge=1;us=824;routes=7}
     }
     $liveHand=@()
     $shortHand=$false
@@ -297,6 +297,47 @@ $px = New-Object byte[] (960*540*4)
            $calls.Count -ne 6 -or ($calls[0,2,4] -join ',') -cne '169,297,364' -or
            @($calls[1,3,5]|Where-Object {$_ -notin 241,317}).Count){throw "Unexpected live hand $calls ($events)"}
         [Array]::Clear($px,0,$px.Length)
+    }
+    # First landing misses once. Re-read all visible slots twice and
+    # retry only the positive remainder, never the active health bar.
+    & {
+        $calls.Clear();$events.Clear()
+        $cutoffAt=70
+        $liveHand=@(@(169,54),@(229,54),@(297,55),@(364,55))
+        $state=@{left=3;attempts=0}
+        $measured=$dispatch.Replace('$env:REFLEX_GAME_X_OPENINGS',"'1'").
+            Replace('[PracticeHud]::CardStock($report.snapshot,$x,534,$w)','(Quantity $x)').
+            Replace('[PracticeHud]::CardStock($report.snapshot,$cell[0],534,$cell[1])','(Quantity $cell[0])').
+            Replace('[PracticeHud]::CardSignal($report.snapshot,$x,$w)','(Signal $x)').
+            Replace('[PracticeHud]::CardSignal($report.snapshot,$cell[0],$cell[1])','(Signal $cell[0])').
+            Replace('[PracticeHud]::CardSignal($report.snapshot,$c[0],$c[1])','(Signal $c[0])')
+        function Quantity([int]$x) { if($x -eq 169){return $state.left};return -1 }
+        function Signal([int]$x) { if($x -eq 169){return [int]($state.left -gt 0)};if($x -eq 297){return 2};return 0 }
+        function Send-PrivateChoice($x,$y,$card){
+            if($card -and $x -ne 169){throw 'Retried a spent or active card'}
+            if(!$card){
+                if($x -notin 241,317){throw 'Used a point outside the measured entries'}
+                $state.attempts++
+                if($state.attempts -gt 1){$state.left--}
+            }
+            $calls.Add([int]$x)
+        }
+        . ([scriptblock]::Create($measured))
+        $battle=@{experimental=$mode;engine=0;stock=17;sent=0;zoom=0}
+        Send-Assault
+        if($events[0] -cne "assault $mode 2 4 824 1 7" -or $state.left -ne 0 -or $state.attempts -ne 4 -or
+           $events -cnotcontains 'order 19 3 2' -or $events -cnotcontains 'order 17 1 1' -or
+           $events -cnotcontains 'pocket 1 0 0'){throw "Unfamiliar hand did not clear its remainder: $events"}
+        # Later noise must not turn a single unidentified portrait into
+        # a stack, even if a number appears after the first selection.
+        $calls.Clear();$events.Clear()
+        $state=@{left=3;attempts=0}
+        function Quantity([int]$x) { if($x -eq 169 -and $state.attempts){return 3};return -1 }
+        $battle=@{experimental=$mode;engine=0;stock=17;sent=0;zoom=0}
+        Send-Assault
+        if($state.attempts -ne 1 -or @($events | Where-Object {$_ -like 'order 17 *'}).Count){
+            throw 'Retried a card without an initial stack count'
+        }
     }
     $liveHand=@()
     # A resumed field with exactly two leftover troops. The retry uses

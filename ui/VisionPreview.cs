@@ -19,6 +19,7 @@ namespace ReflexCore.Studio
         private IDisposable light;
         private VisionFrameInfo litFrame;
         private readonly double lifetime;
+        private readonly bool renderImage;
         private readonly int widthLimit;
         private readonly string root;
         private long nextStop;
@@ -34,7 +35,7 @@ namespace ReflexCore.Studio
 
         internal VisionPreview(string project, VisionWindowSource source, int fps, int width,
             double maximumAgeMs, Dispatcher ui, Action update, Action<VisionFrameInfo, byte[]> onFrame,
-            Func<VisionWindowSource, IDisposable> indicator = null)
+            Func<VisionWindowSource, IDisposable> indicator = null, bool renderImage = true)
         {
             ui.VerifyAccess();
             root = project;
@@ -42,6 +43,7 @@ namespace ReflexCore.Studio
             lifetime = maximumAgeMs;
             widthLimit = width;
             this.indicator = indicator;
+            this.renderImage = renderImage;
             observe = onFrame;
             copy = CopyFrame;
             Session = new VisionFrameSession(project, source, fps, width);
@@ -98,8 +100,14 @@ namespace ReflexCore.Studio
         {
             if (!Fits(data) || !data.IsFresh(lifetime)) return;
             bool same = Frame != null && Frame.Generation == data.Generation;
-            var target = same ? Image : new WriteableBitmap(data.Width, data.Height, 96, 96, PixelFormats.Bgra32, null);
-            target.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), buffer, data.Stride, 0);
+            // Field lab draws only numeric results. It does not need a full
+            // WPF surface or GPU upload for the camera image.
+            WriteableBitmap target = null;
+            if (renderImage)
+            {
+                target = same ? Image : new WriteableBitmap(data.Width, data.Height, 96, 96, PixelFormats.Bgra32, null);
+                target.WritePixels(new Int32Rect(0, 0, data.Width, data.Height), buffer, data.Stride, 0);
+            }
             if (!Session.IsCurrentFrame(data, lifetime)) { Clear(); return; }
             if (same) Superseded += data.Sequence - Sequence - 1;
             Sequence = data.Sequence;

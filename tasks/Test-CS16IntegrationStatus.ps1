@@ -54,6 +54,20 @@ try {
     [IO.File]::WriteAllText($pointer,(@{schema='reflexcore.cs16.integration-selection.v1';slot=$slotId;
         location=(Join-Path $scratch 'profiles');manifest_sha256=(Get-FileHash -LiteralPath $manifest).Hash}|ConvertTo-Json))
     Assert-State 'verified'
+    # A Beta build can only use an add-on from the exact same source revision.
+    $version='0.7.1-beta.1-windows.34'
+    [IO.File]::WriteAllText((Join-Path $scratch 'VERSION.txt'),$version)
+    Assert-State 'repair'
+    $beta=Get-Content -LiteralPath $manifest -Raw|ConvertFrom-Json
+    $beta.version=$version
+    [IO.File]::WriteAllText($manifest,($beta|ConvertTo-Json -Depth 4))
+    $selection=Get-Content -LiteralPath $pointer -Raw|ConvertFrom-Json
+    $selection.manifest_sha256=(Get-FileHash -LiteralPath $manifest).Hash
+    [IO.File]::WriteAllText($pointer,($selection|ConvertTo-Json))
+    Assert-State 'verified'
+    [IO.File]::WriteAllText((Join-Path $scratch 'SOURCE-REVISION.txt'),('a'*40))
+    Assert-State 'repair'
+    [IO.File]::WriteAllText((Join-Path $scratch 'SOURCE-REVISION.txt'),$revision)
     . (Join-Path $tools 'CS16IntegrationProfile.ps1')
     $gate=Get-Cs16IntegrationMutexName $scratch
     $setup=[Threading.Mutex]::new($true,$gate)
@@ -74,6 +88,10 @@ try {
 
     $studio=[Reflection.Assembly]::LoadFrom((Join-Path $root 'ui/bin/Release/net48/ReflexCore.Studio.dll'))
     $window=$studio.GetType('ReflexCore.Studio.StudioWindow',$true)
+    $download=$window.GetMethod('IntegrationDownload',[Reflection.BindingFlags]'Static,NonPublic')
+    $releases='https://github.com/triple6xseven/ReflexCore/releases'
+    if($download.Invoke($null,@($version)) -cne "$releases/download/v$version/ReflexCore-CS16-Integration-Setup-win-x64.exe" -or
+       $download.Invoke($null,@('../unrelated')) -cne $releases){throw 'Expected the matching add-on and a bounded fallback.'}
     $binding=[Reflection.BindingFlags]'Static,NonPublic'
     $invoke=$window.GetMethod('InvokeLocalPlayProcess',$binding)
     $binding=[Reflection.BindingFlags]'Instance,NonPublic'

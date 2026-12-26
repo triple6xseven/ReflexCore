@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Studio,
     [string]$Client,
     [string]$ServerSource,
+    [string]$DependencyCache,
     [string]$Destination,
     [switch]$AcquireServer,
     [switch]$AllowCancel,
@@ -160,7 +161,14 @@ function Receive-SetupArchive([string]$Url,[string]$File,[string]$Folder,[string
 function Download-Archive($Dependency,[string]$Directory) {
     if($Dependency.url -cnotmatch '^https://github\.com/(alliedmodders/amxmodx|Bots-United/metamod-p|yapb/yapb)/releases/download/[A-Za-z0-9._/-]+$' -or
         $Dependency.file -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{1,120}$'){throw 'Invalid upstream dependency.'}
-    $path=Receive-SetupArchive $Dependency.url $Dependency.file $Directory $Dependency.name
+    if($DependencyCache){
+        $cached=Get-Cs16IntegrationChild $DependencyCache $Dependency.file
+        Assert-Cs16IntegrationHash $cached $Dependency.sha256
+        $path=Join-Path $Directory $Dependency.file
+        Copy-Plain $cached $path
+    }else{
+        $path=Receive-SetupArchive $Dependency.url $Dependency.file $Directory $Dependency.name
+    }
     Assert-Cs16IntegrationHash $path $Dependency.sha256
     $path
 }
@@ -332,6 +340,10 @@ try {
     if($AcquireServer -and !$Client){throw 'Choose hl.exe from your installed Counter-Strike 1.6 game.'}
     if(!$AcquireServer){$ServerSource=LocalPath $ServerSource}
     $Destination=LocalPath $Destination
+    if($DependencyCache){
+        $DependencyCache=LocalPath $DependencyCache
+        if(Overlaps $Destination $DependencyCache){throw 'Use a separate folder for verified dependencies.'}
+    }
     $map='de_dust2'
     if($Client){$Client=LocalPath $Client
         $clientRoot=Split-Path $Client -Parent

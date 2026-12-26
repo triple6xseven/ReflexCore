@@ -90,7 +90,7 @@ public sealed partial class StudioWindow
             studio.Closed += (_, _) => { owner.Cancel(); channel?.Cancel(); countdown.Stop(); };
         }
 
-        bool Enabled() => studio.active == GameXPage && studio.gameXInstalled &&
+        bool Enabled() => studio.active == GameXPage && studio.gameXInstalled && studio.fieldWatch == null &&
             !string.IsNullOrEmpty(studio.projectRoot) && File.Exists(Path.Combine(studio.projectRoot, "data", "settings", "mcp.enabled"));
 
         void UpdateGrant(bool free)

@@ -11,8 +11,8 @@ using System.Windows.Media.Imaging;
 
 namespace ReflexCore.Studio;
 
-// A file or a generated calibration chart, never a window. The child sees
-// normalized pixels over stdin. No profile, control session or score history.
+// The reader sees normalized pixels on stdin. It receives no window handle,
+// input grant, profile or score history. Watch mode reuses one child per source.
 internal static class StrategySnapshot
 {
     const int Width = 960, Height = 540;
@@ -21,15 +21,17 @@ internal static class StrategySnapshot
     {
         public int seq { get; set; }
         public int us { get; set; }
+        public int routes { get; set; }
         public int edge { get; set; }
         public int[][] map { get; set; }
         public int[][] visible { get; set; }
         public int[][] row { get; set; }
 
-        internal void Validate()
+        internal void Validate(int expected = 1)
         {
-            if (seq != 1 || us <= 0 || edge is < 0 or > 2 || map?.Length != 16 ||
+            if (seq != expected || us <= 0 || routes is < 0 or > 4032 || edge is < 0 or > 2 || map?.Length != 16 ||
                 visible == null || visible.Length > 26 || row == null || row.Length > 7 ||
+                row.Length == 0 && routes > 0 ||
                 map.Where((line, i) => line?.Length != 5 || line[0] != i ||
                     line.Any(v => v < 0 || v > 0x3fffffff) || (line[4] & ~line[3]) != 0).Any() ||
                 visible.Any(p => p?.Length != 2 || p[0] is < 20 or > 940 || p[1] is < 26 or > 86) ||
@@ -78,14 +80,29 @@ internal static class StrategySnapshot
         var src = new byte[4 * w * h];
         bitmap.CopyPixels(src, 4 * w, 0);
         if (w == Width && h == Height) return src;
-        var pixels = new byte[4 * Width * Height];
+        return Normalize(src, w, h, new byte[4 * Width * Height]);
+    }
+
+    internal static byte[] Normalize(byte[] src, int w, int h, byte[] pixels)
+    {
+        if (w is < 480 or > 4096 || h is < 270 or > 2304 || Math.Abs(9 * w - 16 * h) > 32 ||
+            src?.Length != 4 * w * h || pixels?.Length != 4 * Width * Height) throw new InvalidDataException();
+        if (w == Width && h == Height)
+        {
+            Buffer.BlockCopy(src, 0, pixels, 0, src.Length);
+            return pixels;
+        }
         for (int y = 0; y < Height; y++)
         {
             int sy = (2 * y + 1) * h / (2 * Height);
             for (int x = 0; x < Width; x++)
             {
                 int sx = (2 * x + 1) * w / (2 * Width);
-                Buffer.BlockCopy(src, 4 * (sy * w + sx), pixels, 4 * (y * Width + x), 4);
+                int from = 4 * (sy * w + sx), to = 4 * (y * Width + x);
+                pixels[to] = src[from];
+                pixels[to + 1] = src[from + 1];
+                pixels[to + 2] = src[from + 2];
+                pixels[to + 3] = src[from + 3];
             }
         }
         return pixels;
@@ -93,41 +110,74 @@ internal static class StrategySnapshot
 
     internal static Scan Analyze(string root, byte[] pixels, bool wide)
     {
-        if (pixels?.Length != Width * Height * 4 || string.IsNullOrEmpty(root) ||
-            !Path.IsPathRooted(root)) throw new InvalidDataException();
-        var folder = Path.Combine(root, "target", "release");
-        string reader = Path.Combine(folder, "reflex-strategy-field.exe");
-        foreach (var item in new[] { root, Path.Combine(root, "target"), folder, reader })
-            if ((File.GetAttributes(item) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
-        var start = new ProcessStartInfo(reader)
+        using var session = new Reader(root);
+        return session.Read(pixels, wide, 1, 0, true);
+    }
+
+    internal sealed class Reader : IDisposable
+    {
+        readonly VisionWorker worker;
+        readonly BinaryWriter input;
+        readonly char[] buffer = new char[4096];
+        readonly JavaScriptSerializer codec = new() { MaxJsonLength = 4096, RecursionLimit = 8 };
+        int sequence;
+
+        internal Reader(string root)
         {
-            WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        start.EnvironmentVariables.Remove("REFLEX_GAME_X_AIR");
-        var worker = new VisionWorker(start);
-        using var process = worker.Child;
-        using var deadline = new Timer(_ => worker.Stop(true), null, 5000, Timeout.Infinite);
-        try
-        {
-            using (var output = new BinaryWriter(process.StandardInput.BaseStream, Encoding.ASCII))
+            if (string.IsNullOrEmpty(root) ||
+                !Path.IsPathRooted(root)) throw new InvalidDataException();
+            var folder = Path.Combine(root, "target", "release");
+            string reader = Path.Combine(folder, "reflex-strategy-field.exe");
+            foreach (var item in new[] { root, Path.Combine(root, "target"), folder, reader })
+                if ((File.GetAttributes(item) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
+            var start = new ProcessStartInfo(reader)
             {
-                output.Write(wide ? 24 : 25);
-                output.Write(1L);
-                output.Write(1L);
-                output.Write(0);
-                output.Write(0);
-                output.Write(pixels);
+                WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            start.EnvironmentVariables.Remove("REFLEX_GAME_X_AIR");
+            worker = new VisionWorker(start);
+            try { input = new BinaryWriter(worker.Child.StandardInput.BaseStream, Encoding.ASCII); }
+            catch { Dispose(); throw; }
+        }
+
+        // At most one read in flight. A timed-out job is retired, never
+        // reused. The native survey accepts 1,800 requests per process.
+        internal Scan Read(byte[] pixels, bool wide, long captureStamp, int ageUs, bool once = false)
+        {
+            if (pixels?.Length != Width * Height * 4 || sequence >= 1799 ||
+                captureStamp <= 0 || ageUs is < 0 or > 500000) throw new InvalidDataException();
+            using var deadline = new Timer(_ => worker.Stop(true), null, 5000, Timeout.Infinite);
+            input.Write(wide ? 24 : 25);
+            input.Write((long)++sequence);
+            input.Write(captureStamp);
+            input.Write(ageUs);
+            input.Write(0);
+            input.Write(pixels);
+            input.Flush();
+            if (once) input.Close();
+            var process = worker.Child;
+            int n = 0;
+            while (true)
+            {
+                int c = process.StandardOutput.Read();
+                if (c == '\n') break;
+                if (c < 0 || n >= buffer.Length) throw new InvalidDataException();
+                buffer[n++] = (char)c;
             }
-            var buffer = new char[4097];
-            int n = process.StandardOutput.ReadBlock(buffer, 0, buffer.Length);
-            if (n == 0 || n >= buffer.Length || !process.WaitForExit(1000) || process.ExitCode != 0 || worker.TimedOut)
+            if (n == 0 || worker.TimedOut ||
+                once && (!process.WaitForExit(1000) || process.ExitCode != 0 || process.StandardOutput.Read() != -1))
                 throw new InvalidDataException();
-            var codec = new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 8 };
             var scan = codec.Deserialize<Scan>(new string(buffer, 0, n)) ?? throw new InvalidDataException();
-            scan.Validate();
+            scan.Validate(sequence);
             return scan;
         }
-        finally { worker.Stop(false); }
+
+        internal void Cancel() => worker.Stop(false);
+        public void Dispose()
+        {
+            Cancel();
+            worker.Child.Dispose();
+        }
     }
 }

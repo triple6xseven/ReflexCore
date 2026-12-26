@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$HLSDK,
     [Parameter(Mandatory)][string]$MetamodSDK,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [ValidatePattern('^\d+\.\d+\.\d+-alpha\.\d+-windows\.\d+$')][string]$Version='0.7.1-alpha.2-windows.4'
+    [string]$DependencyCache,
+    [ValidatePattern('\A[0-9]+\.[0-9]+\.[0-9]+-(?:alpha|beta)\.[0-9]+-windows\.[0-9]+\z')][string]$Version='0.7.1-beta.1-windows.34'
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
@@ -25,7 +26,13 @@ $map=Join-Path $ValveServer 'cstrike/maps/de_dust2.bsp'
 $amxx=$locks.dependencies|Where-Object id -eq 'amxx-base'
 $archive=Join-Path $scratch $amxx.file
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-Invoke-WebRequest -UseBasicParsing $amxx.url -OutFile $archive
+if($DependencyCache){
+    $cached=Get-Cs16IntegrationChild $DependencyCache $amxx.file
+    Assert-Cs16IntegrationHash $cached $amxx.sha256
+    [IO.File]::Copy($cached,$archive,$false)
+}else{
+    Invoke-WebRequest -UseBasicParsing $amxx.url -OutFile $archive
+}
 Assert-Cs16IntegrationHash $archive $amxx.sha256
 Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $scratch 'amxx')
 $scripting=Join-Path $scratch 'amxx/addons/amxmodx/scripting'

@@ -101,7 +101,7 @@ function Get-Cs16IntegrationProfile([string]$StudioRoot,[switch]$Verify) {
     Assert-Cs16IntegrationHash $manifestPath $record.manifest_sha256
     $manifest=Read-Cs16IntegrationJson $manifestPath 524288
     if($manifest.schema -cne 'reflexcore.cs16.integration.v1' -or $manifest.build.schema -cne 'reflexcore.cs16.lobby-build.v1' -or
-        $manifest.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+-windows\.[0-9]+$' -or
+        $manifest.version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+-(?:alpha|beta)\.[0-9]+-windows\.[0-9]+\z' -or
         $manifest.revision -cnotmatch '^[a-f0-9]{40}$'){
         throw 'Unsupported CS 1.6 integration manifest.'
     }
