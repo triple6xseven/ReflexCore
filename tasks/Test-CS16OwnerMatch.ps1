@@ -192,6 +192,19 @@ try{
        (Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $recipe $changedDigest)){
         throw 'Metadata-only reselection must preserve reuse while package, recipe and asset-reader changes must reject it.'
     }
+    $pin=[pscustomobject]@{script_sha256=$digest;asset_recipe_sha256=$recipe;previous_recipe_sha256=$priorManifest}
+    $approved=@(Get-Cs16OwnerMatchRecipes $digest $pin)
+    $unreviewed=@(Get-Cs16OwnerMatchRecipes $changedDigest $pin)
+    foreach($known in $recipe,$priorManifest){
+        $seal.recipe=$known
+        if($approved[0] -cne $recipe -or !(Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $approved $reader) -or
+           (Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $unreviewed $reader)){
+            throw 'Only the reviewed script may reuse the two equivalent asset recipes.'
+        }
+    }
+    $seal.recipe=$changedDigest
+    if(Test-Cs16OwnerMatchSeal $seal $currentReceiptSha $currentSource $package $approved $reader){throw 'Unlisted asset recipe admitted.'}
+    $seal.recipe=$recipe
     Assert-CopyRefusal { Read-Cs16OwnerMatchOwnership $receiptPath $priorReceiptSha $currentManifest } 'Integration file changed'
     Assert-CopyRefusal { Read-Cs16OwnerMatchOwnership $receiptPath $currentReceiptSha $priorManifest } 'does not identify the selected integration manifest'
     $metadataUpdate['integration.json']=@($currentManifest)

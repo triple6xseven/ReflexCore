@@ -75,10 +75,19 @@ function Read-Cs16OwnerMatchOwnership([string]$Path,[string]$OwnershipSha,[strin
     [pscustomobject]@{Inventory=$inventory;SourceSha=$source}
 }
 
-function Test-Cs16OwnerMatchSeal($Seal,[string]$OwnershipSha,[string]$SourceSha,[string]$Package,[string]$Recipe,[string]$Assets) {
+function Get-Cs16OwnerMatchRecipes([string]$ScriptSha,$Pin) {
+    # Only the reviewed script may reuse earlier, byte-equivalent asset layouts.
+    if(!$Pin -or $ScriptSha -ine $Pin.script_sha256 -or $Pin.asset_recipe_sha256 -cnotmatch '^[A-Fa-f0-9]{64}$'){
+        return $ScriptSha
+    }
+    $Pin.asset_recipe_sha256
+    if($Pin.previous_recipe_sha256 -cmatch '^[A-Fa-f0-9]{64}$'){$Pin.previous_recipe_sha256}
+}
+
+function Test-Cs16OwnerMatchSeal($Seal,[string]$OwnershipSha,[string]$SourceSha,[string]$Package,[string[]]$Recipe,[string]$Assets) {
     if($Seal.schema -isnot [string] -or $Seal.integration -isnot [string] -or
        $Seal.package -isnot [string] -or $Seal.recipe -isnot [string] -or $Seal.assets -isnot [string] -or
-       $Seal.package -ine $Package -or $Seal.recipe -ine $Recipe -or $Seal.assets -ine $Assets){return $false}
+       $Seal.package -ine $Package -or $Recipe -inotcontains $Seal.recipe -or $Seal.assets -ine $Assets){return $false}
     if($Seal.schema -ceq 'reflexcore.cs16.owner-match-profile.v1'){return $Seal.integration -ieq $OwnershipSha}
     $Seal.schema -ceq 'reflexcore.cs16.owner-match-profile.v2' -and
         $Seal.integration -cmatch '^[A-Fa-f0-9]{64}$' -and $Seal.source -is [string] -and $Seal.source -ceq $SourceSha
@@ -271,12 +280,8 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[Alias('
     $reuseRejected=$false
     $success=$false
     try {
-        $recipe=(Get-FileHash -LiteralPath (Join-Path $StudioRoot 'tools/ReflexCore-CS16OwnerMatch.ps1')).Hash
-        # A reviewed lifecycle-only change can retain the previous asset recipe.
-        $compatible=$pins.private_match_recipe
-        if($compatible -and $recipe -ieq $compatible.script_sha256 -and $compatible.asset_recipe_sha256 -cmatch '^[A-Fa-f0-9]{64}$'){
-            $recipe=$compatible.asset_recipe_sha256
-        }
+        $scriptSha=(Get-FileHash -LiteralPath (Join-Path $StudioRoot 'tools/ReflexCore-CS16OwnerMatch.ps1')).Hash
+        $recipes=@(Get-Cs16OwnerMatchRecipes $scriptSha $pins.private_match_recipe)
         $assetReader=(Get-FileHash -LiteralPath (Join-Path $StudioRoot 'tools/CS16OwnerMatchAssets.cs')).Hash
         $game=Join-Path $destination 'cstrike'
         $utf8=[Text.UTF8Encoding]::new($false)
@@ -294,7 +299,7 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[Alias('
             Assert-LobbyClientPath $sealPath
             $script:ownerMatchSealHash=(Get-FileHash -LiteralPath $sealPath).Hash
             $seal=Read-Cs16IntegrationJson $sealPath 4194304
-            if(!(Test-Cs16OwnerMatchSeal $seal $profile.Record.ownership_sha256 $receipt.SourceSha $qualified.module_sha256 $recipe $assetReader)){
+            if(!(Test-Cs16OwnerMatchSeal $seal $profile.Record.ownership_sha256 $receipt.SourceSha $qualified.module_sha256 $recipes $assetReader)){
                 throw 'The prepared match does not match the current integration or package. Keep it stopped for recovery.'
             }
             $expected=Get-Cs16OwnerMatchInventory $seal
@@ -345,7 +350,7 @@ function Initialize-Cs16OwnerMatch([string]$StudioRoot,[string]$Session,[Alias('
         Assert-Cs16IntegrationHash (Join-Path $profile.Slot 'integration.json') $profile.Record.manifest_sha256
         if(!$existing){
             $seal=[ordered]@{schema='reflexcore.cs16.owner-match-profile.v2'; integration=$profile.Record.ownership_sha256;source=$receipt.SourceSha
-                package=$qualified.module_sha256;recipe=$recipe;assets=$assetReader
+                package=$qualified.module_sha256;recipe=$recipes[0];assets=$assetReader
                 files=[ReflexCore.CS16.OwnerMatchAssets]::Inventory($destination,$cancel)}
             $sealedText=$seal|ConvertTo-Json -Depth 4 -Compress
             Write-Cs16OwnerMatchFile $sealPath $sealedText
