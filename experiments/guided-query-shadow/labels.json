@@ -1,0 +1,487 @@
+{
+  "schema": 1,
+  "languages": [
+    "en",
+    "ru"
+  ],
+  "slots": {
+    "scope": {
+      "en": "Component scope",
+      "ru": "Область компонента"
+    },
+    "subject": {
+      "en": "Subject of the statement",
+      "ru": "Объект утверждения"
+    },
+    "predicate": {
+      "en": "Property or condition",
+      "ru": "Свойство или условие"
+    },
+    "phase": {
+      "en": "Phase or situation",
+      "ru": "Этап или ситуация"
+    },
+    "mode": {
+      "en": "Evidence basis",
+      "ru": "Основание для проверки"
+    },
+    "value": {
+      "en": "Claimed value",
+      "ru": "Заявленное значение"
+    },
+    "typed_value": {
+      "en": "Claimed value",
+      "ru": "Заявленное значение"
+    },
+    "unit": {
+      "en": "Unit of measurement",
+      "ru": "Единица измерения"
+    },
+    "integer": {
+      "en": "Whole number",
+      "ru": "Целое число"
+    },
+    "polarity": {
+      "en": "Statement polarity",
+      "ru": "Утверждение или отрицание"
+    },
+    "preview": {
+      "en": "Review the exact query",
+      "ru": "Проверьте точный запрос"
+    },
+    "confirm": {
+      "en": "Confirm the read-only query",
+      "ru": "Подтверждение запроса на чтение"
+    },
+    "cancel": {
+      "en": "Cancel this query",
+      "ru": "Отмена запроса"
+    },
+    "confirmed": {
+      "en": "Query confirmed",
+      "ru": "Запрос подтверждён"
+    },
+    "cancelled": {
+      "en": "Query cancelled",
+      "ru": "Запрос отменён"
+    }
+  },
+  "choices": {
+    "scope": {
+      "universal": {
+        "en": "Universal component",
+        "ru": "Компонент Universal"
+      },
+      "bridge": {
+        "en": "Bridge component",
+        "ru": "Компонент Bridge"
+      },
+      "mcp": {
+        "en": "MCP component",
+        "ru": "Компонент MCP"
+      }
+    },
+    "subject": {
+      "selection-preview": {
+        "en": "Shelf selection preview",
+        "ru": "Предпросмотр выбора на Shelf"
+      },
+      "registered-alias": {
+        "en": "Registered alias",
+        "ru": "Зарегистрированный псевдоним"
+      },
+      "firefly-source": {
+        "en": "FireFly source code",
+        "ru": "Исходный код FireFly"
+      },
+      "owned-notepad-readiness": {
+        "en": "Readiness check for owned Notepad",
+        "ru": "Проверка готовности собственного Блокнота"
+      },
+      "developer-recovery": {
+        "en": "Developer context recovery",
+        "ru": "Восстановление контекста разработки"
+      },
+      "personal-steam-account-sessions": {
+        "en": "Personal Steam account sessions",
+        "ru": "Сеансы личного аккаунта Steam"
+      },
+      "oracle-label-clock": {
+        "en": "Oracle OCR label clock",
+        "ru": "Таймер OCR-метки Oracle"
+      },
+      "read-only-discovery-descriptor": {
+        "en": "Descriptor for read-only discovery",
+        "ru": "Дескриптор обнаружения в режиме чтения"
+      },
+      "v2-approach-pilot": {
+        "en": "Approach v2 pilot study",
+        "ru": "Пилотное испытание подхода v2"
+      },
+      "sdk-v1": {
+        "en": "SDK version 1",
+        "ru": "SDK версии 1"
+      },
+      "cognitive-routing-budget": {
+        "en": "Cognitive routing budget",
+        "ru": "Бюджет когнитивной маршрутизации"
+      },
+      "new-source-stamps": {
+        "en": "New source provenance stamps",
+        "ru": "Новые отметки происхождения источника"
+      },
+      "bridge-usage": {
+        "en": "Bridge usage status",
+        "ru": "Статус использования в Bridge"
+      },
+      "native-ollama": {
+        "en": "Native Ollama integration",
+        "ru": "Нативная интеграция Ollama"
+      },
+      "world-state": {
+        "en": "World State proposal",
+        "ru": "Предложение World State"
+      },
+      "renderer-release-marker": {
+        "en": "Renderer release marker",
+        "ru": "Маркер отпускания в рендерере"
+      }
+    },
+    "predicate": {
+      "authorizes-conversion": {
+        "en": "Authorizes conversion",
+        "ru": "Разрешает конвертацию"
+      },
+      "grants-capability": {
+        "en": "Grants a capability",
+        "ru": "Предоставляет возможность (capability)"
+      },
+      "incorporated": {
+        "en": "Source code incorporated into the design",
+        "ru": "Исходный код включён в дизайн"
+      },
+      "honors-scoped-cancellation": {
+        "en": "Honors scoped cancellation",
+        "ru": "Учитывает отмену в заданной области"
+      },
+      "validates-intended-branch": {
+        "en": "Validates the intended branch",
+        "ru": "Проверяет соответствие целевой ветке"
+      },
+      "in-reflexcore-scope": {
+        "en": "Within ReflexCore scope",
+        "ru": "Входит в область ReflexCore"
+      },
+      "duration": {
+        "en": "Clock duration",
+        "ru": "Длительность таймера"
+      },
+      "maximum-size": {
+        "en": "Maximum total descriptor size",
+        "ru": "Максимальный полный размер дескриптора"
+      },
+      "retained-attempt-count": {
+        "en": "Number of retained attempts",
+        "ru": "Число сохранённых попыток"
+      },
+      "validated-owned-saved-text-profile-count": {
+        "en": "Number of validated owned saved-text profiles",
+        "ru": "Число проверенных собственных профилей сохранённого текста"
+      },
+      "max-scoped-refresh-count": {
+        "en": "Maximum number of scoped refreshes",
+        "ru": "Максимальное число обновлений в заданной области"
+      },
+      "path-collation": {
+        "en": "Path comparison and sorting mode",
+        "ru": "Режим сравнения и сортировки путей"
+      },
+      "default-status-mode": {
+        "en": "Default status retrieval mode",
+        "ru": "Режим получения статуса по умолчанию"
+      },
+      "transport": {
+        "en": "Communication transport",
+        "ru": "Транспорт обмена данными"
+      },
+      "terminal-proposal-mode": {
+        "en": "Mode of the final proposal",
+        "ru": "Режим итогового предложения"
+      },
+      "requires-entire-active-token-match": {
+        "en": "Requires a full active gesture token match",
+        "ru": "Требует полного совпадения с активным токеном жеста"
+      }
+    },
+    "phase": {
+      "preview": {
+        "en": "At selection preview",
+        "ru": "На этапе предпросмотра выбора"
+      },
+      "discovery": {
+        "en": "During alias discovery",
+        "ru": "Во время обнаружения псевдонима"
+      },
+      "reviewed-design": {
+        "en": "In the reviewed design",
+        "ru": "В рассмотренном дизайне"
+      },
+      "foreground-wait": {
+        "en": "While waiting for foreground activation",
+        "ru": "Во время ожидания активного окна"
+      },
+      "after-scope-fix": {
+        "en": "After the branch-scope fix",
+        "ru": "После исправления области ветки"
+      },
+      "routine-development": {
+        "en": "During routine development",
+        "ru": "При обычной разработке"
+      },
+      "at-capture": {
+        "en": "From the moment of capture",
+        "ru": "С момента захвата изображения"
+      },
+      "descriptor-admission": {
+        "en": "When the descriptor is admitted",
+        "ru": "При приёме дескриптора"
+      },
+      "pilot": {
+        "en": "During the approach pilot",
+        "ru": "Во время пилотного испытания подхода"
+      },
+      "validation-contract": {
+        "en": "Within the SDK validation contract",
+        "ru": "В рамках контракта проверки SDK"
+      },
+      "inspection": {
+        "en": "During routing inspection",
+        "ru": "При инспекции маршрутизации"
+      },
+      "new-stamp-contract": {
+        "en": "Under the contract for new stamps",
+        "ru": "По контракту для новых отметок"
+      },
+      "updated-bridge-default": {
+        "en": "At the updated Bridge default",
+        "ru": "Для обновлённого поведения Bridge по умолчанию"
+      },
+      "opt-in": {
+        "en": "When native integration is explicitly enabled",
+        "ru": "При явном включении нативной интеграции"
+      },
+      "pre-queue": {
+        "en": "Before entry into the queue",
+        "ru": "До постановки в очередь"
+      },
+      "release-marker-validation": {
+        "en": "During release marker validation",
+        "ru": "При проверке маркера отпускания"
+      }
+    },
+    "mode": {
+      "source": {
+        "en": "Recorded source statement (not a current-runtime claim)",
+        "ru": "Зафиксированное исходное утверждение (не о текущем runtime)"
+      },
+      "current_evidence": {
+        "en": "Current catalogue evidence (not a live-effect check)",
+        "ru": "Текущие свидетельства каталога (не проверка реального эффекта)"
+      }
+    },
+    "kind": {
+      "bool": {
+        "en": "Boolean condition (true or false)",
+        "ru": "Логическое условие (истина или ложь)"
+      },
+      "int": {
+        "en": "Whole-number quantity",
+        "ru": "Количество в целых числах"
+      },
+      "enum": {
+        "en": "One of the named alternatives",
+        "ru": "Один из именованных вариантов"
+      }
+    },
+    "unit": {
+      "ms": {
+        "en": "Milliseconds (ms)",
+        "ru": "Миллисекунды (мс)"
+      },
+      "bytes": {
+        "en": "Number of bytes",
+        "ru": "Количество байтов"
+      },
+      "attempts": {
+        "en": "Number of attempts",
+        "ru": "Количество попыток"
+      },
+      "profiles": {
+        "en": "Number of profiles",
+        "ru": "Количество профилей"
+      },
+      "refreshes": {
+        "en": "Number of refreshes",
+        "ru": "Количество обновлений"
+      }
+    },
+    "enum": {
+      "culture-sensitive": {
+        "en": "Culture-sensitive path ordering",
+        "ru": "Сортировка путей с учётом языковой культуры"
+      },
+      "ordinal": {
+        "en": "Ordinal path ordering",
+        "ru": "Ординальная сортировка путей"
+      },
+      "ordinal-ignore-case": {
+        "en": "Ordinal path ordering, ignoring case",
+        "ru": "Ординальная сортировка путей без учёта регистра"
+      },
+      "cached": {
+        "en": "Status from the cache",
+        "ru": "Статус из кэша"
+      },
+      "live": {
+        "en": "Live status retrieval",
+        "ru": "Получение статуса напрямую"
+      },
+      "disabled": {
+        "en": "Status retrieval disabled",
+        "ru": "Получение статуса отключено"
+      },
+      "direct-cli": {
+        "en": "Direct command-line transport",
+        "ru": "Прямой транспорт через CLI"
+      },
+      "loopback-http": {
+        "en": "HTTP over local loopback",
+        "ru": "HTTP через локальный loopback"
+      },
+      "remote-http": {
+        "en": "HTTP to a remote host",
+        "ru": "HTTP к удалённому хосту"
+      },
+      "inspection-only": {
+        "en": "Proposal for inspection only",
+        "ru": "Предложение только для инспекции"
+      },
+      "automatic": {
+        "en": "Automatic proposal mode",
+        "ru": "Автоматический режим предложения"
+      },
+      "execute": {
+        "en": "Execution-mode proposal",
+        "ru": "Предложение в режиме исполнения"
+      }
+    },
+    "bool": {
+      "true": {
+        "en": "Condition is true",
+        "ru": "Условие истинно"
+      },
+      "false": {
+        "en": "Condition is false",
+        "ru": "Условие ложно"
+      }
+    },
+    "polarity": {
+      "affirmed": {
+        "en": "Assert the selected value",
+        "ru": "Утверждать выбранное значение"
+      },
+      "negated": {
+        "en": "Deny the selected value",
+        "ru": "Отрицать выбранное значение"
+      }
+    },
+    "control": {
+      "confirm": {
+        "en": "Confirm this read-only query",
+        "ru": "Подтвердить только этот запрос на чтение"
+      },
+      "cancel": {
+        "en": "Cancel without evaluation",
+        "ru": "Отменить без проверки"
+      },
+      "enter-integer": {
+        "en": "Enter a whole number",
+        "ru": "Ввести целое число"
+      }
+    }
+  },
+  "messages": {
+    "choose_scope": {
+      "en": "Select the component whose engineering catalogue you want to query. This does not select or authorize a live application.",
+      "ru": "Выберите компонент, инженерный каталог которого хотите проверить. Это не выбор и не разрешение на управление запущенным приложением."
+    },
+    "choose_subject": {
+      "en": "Choose the exact subject. Only subjects in the selected component are offered.",
+      "ru": "Выберите точный объект утверждения. Доступны только объекты выбранного компонента."
+    },
+    "choose_predicate": {
+      "en": "Select what property or condition the statement is about.",
+      "ru": "Укажите свойство или условие, о котором идёт речь."
+    },
+    "choose_phase": {
+      "en": "Select the phase in which this claim applies. Do not assume a past observation describes the current situation.",
+      "ru": "Выберите этап, к которому относится утверждение. Не считайте прошлое наблюдение описанием текущего состояния."
+    },
+    "choose_mode": {
+      "en": "What should be checked: what a recorded source says, or what the currently selected catalogue evidence supports? Neither checks a live effect.",
+      "ru": "Что проверить: содержание зафиксированного источника или то, что подтверждают текущие выбранные свидетельства каталога? Ни один режим не проверяет реальный эффект."
+    },
+    "source_explanation": {
+      "en": "Recorded source mode checks the recorded statement. Its age, status and provenance must remain visible; it is not proof of present behavior.",
+      "ru": "Режим исходного утверждения проверяет зафиксированную запись. Её давность, статус и происхождение должны оставаться видимыми; это не доказательство текущего поведения."
+    },
+    "current_evidence_explanation": {
+      "en": "Current catalogue evidence mode checks the admitted evidence in the selected snapshot, subject to its status. Missing, stale, uncertain or superseded evidence may leave the claim unknown. This does not inspect the installed runtime or verify any effect.",
+      "ru": "Режим текущих свидетельств проверяет допущенные свидетельства выбранного снимка с учётом их статуса. Отсутствие, устаревание, неопределённость или замена свидетельства могут оставить утверждение непроверенным. Это не проверка установленного runtime или произошедшего эффекта."
+    },
+    "choose_value": {
+      "en": "Choose or enter the value you want to check. The options are claim values, not answers or permissions; nothing is selected in advance.",
+      "ru": "Выберите или введите значение для проверки. Варианты — значения утверждения, а не ответы или разрешения; ничего не выбрано заранее."
+    },
+    "choose_unit": {
+      "en": "Confirm the exact measurement unit. The display label is only a description of its canonical unit.",
+      "ru": "Укажите точную единицу измерения. Видимая подпись лишь описывает её канонический идентификатор."
+    },
+    "enter_integer": {
+      "en": "Enter a whole number in the selected unit, without a conversion or an inferred unit.",
+      "ru": "Введите целое число в выбранной единице, без преобразования или подразумеваемой единицы."
+    },
+    "choose_polarity": {
+      "en": "Assert the selected value, or assert that it is not the selected value. For a boolean, choosing False is distinct from choosing True and then denying it.",
+      "ru": "Утверждайте выбранное значение или утверждайте, что значение не равно выбранному. Для логического условия выбор «ложь» отличается от выбора «истина» с последующим отрицанием."
+    },
+    "preview": {
+      "en": "Review component, subject, property, phase, evidence basis, exact value and polarity. This is the query that would be checked, not an instruction to act.",
+      "ru": "Проверьте компонент, объект, свойство, этап, основание, точное значение и полярность. Это запрос для проверки, а не инструкция к действию."
+    },
+    "confirm": {
+      "en": "Confirm only this displayed read-only query. Confirmation does not grant capabilities, approve an operation, execute a tool or establish that any effect occurred.",
+      "ru": "Подтвердите только показанный запрос на чтение. Подтверждение не выдаёт возможности, не разрешает операцию, не выполняет действие и не устанавливает, что какой-либо эффект произошёл."
+    },
+    "cancel": {
+      "en": "Cancel the query. No claim is evaluated or confirmed.",
+      "ru": "Отмените запрос. Утверждение не проверяется и не подтверждается."
+    },
+    "confirmed": {
+      "en": "The query is confirmed for read-only evaluation. No live effect is confirmed.",
+      "ru": "Запрос подтверждён для проверки на чтение. Реальный эффект не подтверждён."
+    },
+    "cancelled": {
+      "en": "The query was cancelled before evaluation. No result or permission was established.",
+      "ru": "Запрос отменён до проверки. Результат или разрешение не установлены."
+    },
+    "invalid_choice": {
+      "en": "The selection is not valid for this step. Choose from the options currently shown; typing a label is not a selection.",
+      "ru": "Выбор недействителен для этого шага. Выберите один из показанных вариантов; ввод подписи не является выбором."
+    },
+    "unknown_evidence": {
+      "en": "Unknown is not false. A claim can remain unresolved even when a query has been confirmed.",
+      "ru": "«Неизвестно» не означает «ложь». Утверждение может остаться непроверенным даже после подтверждения запроса."
+    }
+  }
+}
