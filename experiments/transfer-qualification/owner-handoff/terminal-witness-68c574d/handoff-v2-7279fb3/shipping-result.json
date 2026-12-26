@@ -1,0 +1,503 @@
+{
+  "matched_inputs": 22,
+  "runs": 44,
+  "scope": "host POSIX files, scripted model, actual v2 candidate source with test probes, not native runtime/UI",
+  "cases": {
+    "equal": {
+      "original": {
+        "observed": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 1
+        }
+      },
+      "shipping": {
+        "observed": [
+          1,
+          0,
+          0,
+          1
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 1
+        }
+      }
+    },
+    "same_size_unequal": {
+      "original": {
+        "observed": [
+          1,
+          1,
+          2,
+          2
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 0,
+          "find_largest": 2
+        }
+      },
+      "shipping": {
+        "observed": [
+          1,
+          0,
+          0,
+          2
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 0,
+          "find_largest": 2
+        }
+      }
+    },
+    "equal_model_unavailable": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          1,
+          0,
+          0,
+          1
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 1
+        }
+      }
+    },
+    "fallback_model_unavailable": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          1,
+          0,
+          0,
+          2
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 0,
+          "find_largest": 2
+        }
+      }
+    },
+    "mixed_find_duplicate_content": {
+      "original": {
+        "observed": [
+          1,
+          1,
+          2,
+          2
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 1,
+          "find_empty": 1
+        }
+      },
+      "shipping": {
+        "observed": [
+          1,
+          1,
+          1,
+          2
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 1,
+          "find_empty": 1
+        }
+      }
+    },
+    "mixed_find_empty": {
+      "original": {
+        "observed": [
+          1,
+          1,
+          2,
+          2
+        ],
+        "verified": true,
+        "groups": {
+          "find_empty": 1,
+          "find_duplicate_content": 1
+        }
+      },
+      "shipping": {
+        "observed": [
+          1,
+          1,
+          1,
+          2
+        ],
+        "verified": true,
+        "groups": {
+          "find_empty": 1,
+          "find_duplicate_content": 1
+        }
+      }
+    },
+    "mixed_model_unavailable": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "verified": false
+      }
+    },
+    "pre_dispatch_inventory_change": {
+      "original": {
+        "observed": [
+          1,
+          1,
+          3,
+          3
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 0,
+          "find_largest": 2
+        }
+      },
+      "shipping": {
+        "observed": [
+          1,
+          0,
+          0,
+          3
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 0,
+          "find_largest": 2
+        }
+      }
+    },
+    "second_change_aborts": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          2,
+          2
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          2
+        ],
+        "verified": false
+      }
+    },
+    "replan_after_verified": {
+      "original": {
+        "observed": [
+          1,
+          1,
+          4,
+          4
+        ],
+        "verified": true,
+        "groups": {
+          "find_empty": 1,
+          "find_duplicate_content": 0
+        }
+      },
+      "shipping": {
+        "observed": [
+          1,
+          1,
+          2,
+          4
+        ],
+        "verified": true,
+        "groups": {
+          "find_empty": 1,
+          "find_duplicate_content": 0
+        }
+      }
+    },
+    "over_budget_three_tools": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          5,
+          5
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          1,
+          4,
+          5
+        ],
+        "verified": false
+      }
+    },
+    "illegal_multitool_choice": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "verified": false
+      }
+    },
+    "stop_enter": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "verified": false
+      }
+    },
+    "stop_selected": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "verified": false
+      }
+    },
+    "stop_refresh": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "verified": false
+      }
+    },
+    "stop_inspect": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "verified": false
+      }
+    },
+    "stop_final_check": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "verified": false
+      }
+    },
+    "stop_final_inventory_return": {
+      "original": {
+        "observed": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "verified": true,
+        "groups": {
+          "find_duplicate_content": 1
+        }
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "verified": false
+      }
+    },
+    "stop_before_model_submission": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          1,
+          0,
+          0
+        ],
+        "verified": false
+      }
+    },
+    "stop_on_model_completion": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          1,
+          0
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          1,
+          1,
+          0
+        ],
+        "verified": false
+      }
+    },
+    "stop_inside_byte_verification": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "verified": false
+      }
+    },
+    "stop_after_inspection_before_resample": {
+      "original": {
+        "observed": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "verified": false
+      },
+      "shipping": {
+        "observed": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "verified": false
+      }
+    }
+  }
+}

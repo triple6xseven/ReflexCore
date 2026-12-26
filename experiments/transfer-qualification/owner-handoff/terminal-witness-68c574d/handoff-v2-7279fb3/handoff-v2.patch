@@ -1,0 +1,442 @@
+diff --git a/src/handoff/owned_agent/inspection.rs b/src/handoff/owned_agent/inspection.rs
+--- a/src/handoff/owned_agent/inspection.rs
++++ b/src/handoff/owned_agent/inspection.rs
+@@ -174,21 +174,67 @@
+         if size > MAX_INPUT_BYTES {
+             return Err("equal-size candidates exceed the one MiB comparison limit".into());
+         }
+-        let mut contents: BTreeMap<Vec<u8>, Vec<String>> = BTreeMap::new();
+-        for index in indices {
+-            if cancelled() {
+-                return Err("folder inspection stopped".into());
++        // Refine equality classes by exact byte blocks. Even after a file's
++        // class becomes unique, consume it to EOF: late IO/size errors matter.
++        const BLOCK: usize = 32 * 1024;
++        let width = BLOCK.min(size as usize);
++        let n = indices.len();
++        let mut blocks = vec![0u8; width * n];
++        let mut classes = vec![0usize; n];
++        let mut next = vec![0usize; n];
++        let mut order: Vec<usize> = (0..n).collect();
++        // Source checked Stop once per whole file. Poll before a read would
++        // cross that same byte budget, not once per block per file.
++        let mut until_check = 0usize;
++        let mut remaining = size as usize;
++        while remaining != 0 {
++            let count = width.min(remaining);
++            for (slot, &index) in indices.iter().enumerate() {
++                if until_check < count {
++                    if cancelled() { return Err("folder inspection stopped".into()); }
++                    until_check = size as usize;
++                }
++                until_check -= count;
++                let mut file = &pins[index];
++                let block = &mut blocks[slot * width..slot * width + count];
++                if let Err(e) = file.read_exact(block) {
++                    if e.kind() == io::ErrorKind::UnexpectedEof {
++                        return Err("file changed before content comparison".into());
++                    }
++                    return Err(e.into());
++                }
+             }
+-            let bytes = bounded(pins[index].try_clone()?, size)?;
+-            if bytes.len() as u64 != size {
+-                return Err("file changed before content comparison".into());
++            let key = |slot: usize| (classes[slot], &blocks[slot * width..slot * width + count]);
++            order.sort_unstable_by(|&a, &b| key(a).cmp(&key(b)));
++            let mut class = 0;
++            next[order[0]] = class;
++            for pair in order.windows(2) {
++                if key(pair[0]) != key(pair[1]) { class += 1; }
++                next[pair[1]] = class;
+             }
+-            contents
+-                .entry(bytes)
+-                .or_default()
+-                .push(files[index].name.clone());
++            std::mem::swap(&mut classes, &mut next);
++            remaining -= count;
+         }
+-        found.extend(contents.into_values().filter(|group| group.len() > 1));
++        if cancelled() { return Err("folder inspection stopped".into()); }
++        next.fill(0);
++        for &class in &classes { next[class] += 1; }
++        let mut groups = vec![Vec::new(); n];
++        for (slot, &index) in indices.iter().enumerate() {
++            let mut file = &pins[index];
++            let mut extra = [0u8; 1];
++            loop {
++                match file.read(&mut extra) {
++                    Ok(0) => break,
++                    Ok(_) => return Err(io::Error::from(io::ErrorKind::InvalidData).into()),
++                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
++                    Err(e) => return Err(e.into()),
++                }
++            }
++            if next[classes[slot]] > 1 {
++                groups[classes[slot]].push(files[index].name.clone());
++            }
++        }
++        found.extend(groups.into_iter().filter(|group| group.len() > 1));
+     }
+     found.sort();
+     Ok(found)
+@@ -358,73 +404,118 @@
+     let clock = Instant::now();
+     let goal = Goal::parse(&request.brief)?;
+     let mut files = draft_inventory(root, boundary)?;
+-    let mut session = LocalSession::acquire(port)?;
++    // The operator owns the same request pipe and stop authority, even when
++    // this closed grammar has only one admissible operation. Acquire a model
++    // lease only when its answer can actually change the selected operation.
++    let mut session: Option<LocalSession> = None;
+     let mut requests = Vec::new();
+     let mut findings = Vec::new();
+     let mut trace = Vec::new();
+     let mut generation = 1u32;
++    let mut decisions = 0usize;
++    let check = || -> AgentResult<()> {
++        if cancelled() {
++            Err("folder inspection stopped".into())
++        } else if Instant::now() >= deadline {
++            Err("incomplete folder inspection".into())
++        } else {
++            Ok(())
++        }
++    };
+     loop {
+         let pending = goal.pending(&findings);
+         if pending.is_empty() {
+             break;
+         }
+-        if cancelled() {
+-            return Err("folder inspection stopped".into());
+-        }
+-        if requests.len() == MAX_DECISIONS || Instant::now() >= deadline {
++        check()?;
++        // A superseded choice still consumes an attempt. Do not equate this
++        // budget with inference calls, even if the single eligible tool is free.
++        if decisions >= MAX_DECISIONS {
+             return Err("incomplete folder inspection".into());
+         }
++        decisions += 1;
+         eprintln!("reflexcore-inspection-progress:planning");
+-        let (plan, metrics) = select(
+-            &request,
+-            &goal,
+-            &files,
+-            &findings,
+-            &pending,
+-            &mut session,
+-            deadline,
+-            &cancelled,
+-        )?;
+-        requests.push(metrics);
+-        if cancelled() {
+-            return Err("folder inspection stopped".into());
++        enum Choice {
++            Forced(Tool),
++            Proposed(Plan),
+         }
++        let (choice, source) = if let [only] = pending.as_slice() {
++            (Choice::Forced(*only), "deterministic")
++        } else {
++            if requests.len() >= MAX_DECISIONS {
++                return Err("incomplete folder inspection".into());
++            }
++            let active = match session.as_mut() {
++                Some(active) => active,
++                None => session.insert(LocalSession::acquire(port)?),
++            };
++            check()?;
++            let (proposal, metrics) = select(
++                &request, &goal, &files, &findings, &pending, active, deadline, &cancelled,
++            )?;
++            requests.push(metrics);
++            (Choice::Proposed(proposal), "local_model")
++        };
++        check()?;
+         let fresh = draft_inventory(root, boundary)?;
++        check()?;
++        // The generation and eligible set belong to this invocation and this
++        // pre-dispatch observation. A replaced generation never admits a plan.
++        let mut row = json!({
++            "ordinal":decisions,"generation":generation,"files":files.len(),
++            "observations_used":findings.len(),"eligible_tools":pending,"source":source
++        });
+         if fresh != files {
+             if generation > 1 {
+                 return Err("folder changed again during replanning".into());
+             }
+             eprintln!("reflexcore-inspection-progress:replanning");
+-            trace.push(json!({"generation":generation,"files":files.len(),"outcome":"superseded"}));
++            row["outcome"] = json!("superseded");
++            trace.push(row);
+             generation += 1;
+             files = fresh;
+             findings.clear();
+             continue;
+         }
+-        let tool = admit(plan, &pending)?;
++        let tool = match choice {
++            Choice::Forced(tool) if pending.contains(&tool) && folder_skill(tool).is_some() => tool,
++            Choice::Forced(_) => return Err("inapplicable deterministic folder skill".into()),
++            Choice::Proposed(plan) => admit(plan, &pending)?,
++        };
++        check()?;
+         eprintln!("reflexcore-inspection-progress:verifying");
+-        let verified_before = findings.len();
+         let result = inspect(tool, root, boundary, &files, &cancelled)?;
+-        trace.push(json!({"generation":generation,"files":files.len(),
+-            "observations_used":verified_before,"skill":folder_skill(tool).expect("admitted tool").id,
+-            "result_groups":result.groups.len(),"outcome":"verified"}));
++        check()?;
++        row["skill"] = json!(folder_skill(tool).expect("admitted tool").id);
++        row["tool"] = json!(tool);
++        row["result_groups"] = json!(result.groups.len());
++        row["outcome"] = json!("verified");
++        trace.push(row);
+         findings.push(result);
+     }
+-    if cancelled() {
+-        return Err("folder inspection stopped".into());
+-    }
++    check()?;
+     if draft_inventory(root, boundary)? != files {
+         return Err("inventory changed before returning folder inspection".into());
+     }
+-    println!(
+-        "{}",
+-        json!({"schema":"reflexcore.folder.inspection.v1","model":request.model,
+-            "objective":goal.objective(),"decision_source":"local_model","status":"completed",
+-            "verification":"pinned_inventory","model_requests":requests,"decision_count":requests.len(),
+-            "decision_trace":trace,"replanned":generation > 1,"changed_inventory":generation > 1,
+-            "results":findings,"files_witnessed":files.len(),
+-            "elapsed_ms":clock.elapsed().as_millis(),"peak_private_bytes":peak_private()})
+-    );
++    check()?;
++    let calls = requests.len();
++    let source = if calls == 0 { "deterministic" } else if calls == decisions { "local_model" } else { "mixed" };
++    // Report-only in-process trace; it is not a transferable training sample or
++    // authorization. A completed result always refers to the last generation.
++    let payload = json!({
++        "schema":"reflexcore.folder.inspection.v2",
++        "model":(calls != 0).then_some(request.model),
++        "objective":goal.objective(),"decision_source":source,"status":"completed",
++        "verification":"pinned_inventory","model_requests":requests,"model_call_count":calls,
++        "decision_count":decisions,"decision_trace":trace,"replanned":generation > 1,
++        "changed_inventory":generation > 1,"results":findings,"files_witnessed":files.len(),
++        "elapsed_ms":clock.elapsed().as_millis(),"peak_private_bytes":peak_private()
++    }).to_string();
++    // In particular, owner pipe closure may arrive during final enumeration or
++    // serialization. This narrows the publication boundary; not an atomic
++    // guarantee against revocation after the last check.
++    check()?;
++    println!("{payload}");
+     Ok(())
+ }
+ 
+diff --git a/ui/LivingFolderInspection.cs b/ui/LivingFolderInspection.cs
+--- a/ui/LivingFolderInspection.cs
++++ b/ui/LivingFolderInspection.cs
+@@ -40,9 +40,26 @@
+         public int elapsed_ms { get; set; }
+         public int decision_count { get; set; }
+         public bool replanned { get; set; }
++        public bool? changed_inventory { get; set; }
++        public int? model_call_count { get; set; }
++        public Decision[] decision_trace { get; set; }
+         public Result[] results { get; set; }
+     }
+ 
++    sealed class Decision
++    {
++        public int? ordinal { get; set; }
++        public int? generation { get; set; }
++        public int? files { get; set; }
++        public int? observations_used { get; set; }
++        public string[] eligible_tools { get; set; }
++        public string source { get; set; }
++        public string outcome { get; set; }
++        public string skill { get; set; }
++        public string tool { get; set; }
++        public int? result_groups { get; set; }
++    }
++
+     sealed class Result
+     {
+         public string tool { get; set; }
+@@ -209,21 +226,122 @@
+         _ => null
+     };
+ 
++    // V2 is a display receipt from the executing process, not authority to
++    // reuse a skill or an authenticated portable training record. Legacy V1
++    // and the separately approved registered phrase keep their old contracts.
++    static string ObjectiveTool(string text) => text switch
++    {
++        "empty files" => "find_empty",
++        "exact duplicates" => "find_duplicate_content",
++        "largest files" => "find_largest",
++        _ => null
++    };
++
++    static bool MatchV2(Receipt receipt, string expectedModel)
++    {
++        // This is the canonical objective produced by Goal::objective, not
++        // a second permissive parser of the operator's natural-language input.
++        if (!receipt.objective.StartsWith("Find ", StringComparison.Ordinal)) return false;
++        var clauses = receipt.objective.Substring(5).Split(
++            new[] { ". If none are found, show " }, StringSplitOptions.None);
++        if (clauses.Length > 2) return false;
++        var required = clauses[0].Split(new[] { " and " }, StringSplitOptions.None)
++            .Select(ObjectiveTool).ToArray();
++        string fallback = clauses.Length == 2 ? ObjectiveTool(clauses[1]) : null;
++        if (required.Length < 1 || required.Length > 3 || required.Any(tool => tool == null) ||
++            required.Distinct(StringComparer.Ordinal).Count() != required.Length ||
++            (clauses.Length == 2 && (fallback == null || required.Length != 1 || required.Contains(fallback)))) return false;
++        bool ValidMetric(object metric) => metric is Dictionary<string, object> fields &&
++            fields.TryGetValue("model_digest", out var value) && value is string digest &&
++            digest.Length == 64 && digest.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
++        if (!receipt.model_call_count.HasValue || receipt.model_call_count < 0 ||
++            receipt.model_call_count > receipt.decision_count || receipt.model_requests == null ||
++            receipt.model_requests.Length != receipt.model_call_count ||
++            receipt.model_requests.Any(request => !ValidMetric(request)) ||
++            receipt.decision_trace == null || receipt.decision_trace.Length != receipt.decision_count ||
++            !receipt.changed_inventory.HasValue || receipt.changed_inventory != receipt.replanned ||
++            receipt.skill != null || receipt.verifier != null || receipt.version != 0 ||
++            receipt.largest_bytes.HasValue) return false;
++        int calls = receipt.model_call_count.Value;
++        string source = calls == 0 ? "deterministic" :
++            calls == receipt.decision_count ? "local_model" : "mixed";
++        if (receipt.decision_source != source ||
++            (calls == 0 ? receipt.model != null :
++                String.IsNullOrWhiteSpace(expectedModel) || receipt.model != expectedModel)) return false;
++
++        int generation = 1, modelRows = 0, files = 0;
++        var verified = new List<Decision>();
++        string[] Pending()
++        {
++            var unresolved = required.Where(tool => !verified.Any(row => row.tool == tool)).ToArray();
++            if (unresolved.Length == 0 && fallback != null && verified.Count == 1 && verified[0].result_groups == 0)
++                return new[] { fallback };
++            return unresolved;
++        }
++        for (int i = 0; i < receipt.decision_trace.Length; i++)
++        {
++            var row = receipt.decision_trace[i];
++            if (row == null || row.ordinal != i + 1 || row.generation != generation ||
++                !row.files.HasValue || row.files < 1 || row.files > 16 ||
++                row.observations_used != verified.Count || row.eligible_tools == null ||
++                row.eligible_tools.Length < 1 || row.eligible_tools.Length > 3 ||
++                row.eligible_tools.Any(tool => tool == null || !Labels.ContainsKey(tool) ||
++                    verified.Any(previous => previous.tool == tool)) ||
++                row.eligible_tools.Distinct(StringComparer.Ordinal).Count() != row.eligible_tools.Length ||
++                !row.eligible_tools.SequenceEqual(Pending(), StringComparer.Ordinal))
++                return false;
++            if (files == 0) files = row.files.Value;
++            if (row.files != files) return false;
++            string expectedSource = row.eligible_tools.Length == 1 ? "deterministic" : "local_model";
++            if (row.source != expectedSource) return false;
++            if (row.source == "local_model") modelRows++;
++
++            if (row.outcome == "superseded")
++            {
++                if (generation != 1 || i + 1 == receipt.decision_trace.Length ||
++                    row.skill != null || row.tool != null || row.result_groups.HasValue) return false;
++                generation++;
++                files = 0;
++                verified.Clear();
++            }
++            else if (row.outcome == "verified")
++            {
++                if (row.tool == null || !row.eligible_tools.Contains(row.tool, StringComparer.Ordinal) ||
++                    row.skill != "folder." + row.tool || !row.result_groups.HasValue ||
++                    row.result_groups < 0 || row.result_groups > row.files) return false;
++                verified.Add(row);
++            }
++            else return false;
++        }
++        if (modelRows != calls || (generation == 2) != receipt.replanned || files != receipt.files_witnessed ||
++            verified.Count != receipt.results.Length || Pending().Length != 0) return false;
++        for (int i = 0; i < verified.Count; i++)
++            if (receipt.results[i]?.tool != verified[i].tool ||
++                receipt.results[i]?.groups?.Length != verified[i].result_groups) return false;
++        return true;
++    }
++
+     public static string Display(string output, string model) => Display(output, model, null);
+ 
+     internal static string Display(string output, string model, Preview approved)
+     {
+         if (!ValidJsonUnicode(output)) return null;
+         var receipt = new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 12 }.Deserialize<Receipt>(output);
+-        if (receipt?.schema != "reflexcore.folder.inspection.v1" || receipt.model != model ||
++        bool v2 = receipt?.schema == "reflexcore.folder.inspection.v2";
++        if (receipt == null || (!v2 && receipt.schema != "reflexcore.folder.inspection.v1") ||
+             receipt.status != "completed" ||
+-            receipt.decision_source != (approved == null ? "local_model" : "registered_phrase") ||
+             receipt.verification != "pinned_inventory" ||
+             String.IsNullOrWhiteSpace(receipt.objective) || receipt.objective.Length > 240 ||
+             receipt.objective.Any(c => Char.IsControl(c) || Char.GetUnicodeCategory(c) == UnicodeCategory.Format) ||
+             receipt.files_witnessed is < 1 or > 16 || receipt.elapsed_ms < 0 ||
+             receipt.decision_count is < 1 or > 5 ||
+             receipt.results == null || receipt.results.Length is < 1 or > 3) return null;
++        if (v2)
++        {
++            if (approved != null || !MatchV2(receipt, model)) return null;
++        }
++        else if (receipt.model != model ||
++            receipt.decision_source != (approved == null ? "local_model" : "registered_phrase")) return null;
+         if (approved != null && (receipt.skill != approved.skill || receipt.version != approved.version ||
+             receipt.verifier != approved.verifier || receipt.objective != RegisteredObjective(approved.tool) ||
+             receipt.results.Length != 1 || receipt.results[0]?.tool != approved.tool ||
+@@ -233,13 +351,18 @@
+         var lines = new List<string>
+         {
+             $"Objective — {receipt.objective}",
+-            approved == null ? $"Skill decisions — Local model ({receipt.model})" :
++            v2 ? (receipt.model_call_count == 0 ?
++                "Skill decisions — Deterministic · No model" :
++                $"Skill decisions — {receipt.decision_source} ({receipt.model})") :
++                approved == null ? $"Skill decisions — Local model ({receipt.model})" :
+                 $"Registered skill · {approved.skill} v{approved.version} · No model",
+             FormattableString.Invariant($"Verified against the folder inventory for {receipt.files_witnessed} files in {receipt.elapsed_ms / 1000.0:0.00} s")
+         };
+-        if (receipt.decision_count > 1)
++        if (v2)
++            lines.Add($"Decision attempts — {receipt.decision_count} · Model calls — {receipt.model_call_count}");
++        else if (receipt.decision_count > 1)
+             lines.Add($"Model decisions — {receipt.decision_count}");
+-        if (receipt.replanned) lines.Add("The folder inventory changed. Reflex requested a new decision using the updated inventory.");
++        if (receipt.replanned) lines.Add("The folder inventory changed. Reflex selected again using the updated inventory.");
+         if (approved == null) lines.Add("Executed skills and results");
+         if (receipt.largest_bytes.HasValue) lines.Add($"Largest size · {receipt.largest_bytes.Value:N0} bytes");
+         var seen = new HashSet<string>();
+@@ -290,7 +413,7 @@
+         AutomationProperties.SetLiveSetting(result, AutomationLiveSetting.Polite);
+         Button run = null;
+         void EnableRun() => run.IsEnabled = active == null && !String.IsNullOrWhiteSpace(input.Text);
+-        run = LivingButton("Inspect a folder with the local model", async () =>
++        run = LivingButton("Inspect a folder", async () =>
+         {
+             var brief = input.Text.Trim();
+             if (active != null || brief.Length == 0) return;
+@@ -317,7 +440,7 @@
+                 if (active != operation || operation.IsCancellationRequested) return;
+                 result.Text = stage switch
+                 {
+-                    FolderInspectionStage.Planning => "Waiting for the local model to select a skill…",
++                    FolderInspectionStage.Planning => "Selecting an applicable inspection skill…",
+                     FolderInspectionStage.Verifying => "Running the selected inspection and verifying its result…",
+                     FolderInspectionStage.Replanning => "Updating the decision from verified folder evidence…",
+                     _ => result.Text
+@@ -327,7 +450,7 @@
+             {
+                 var response = await Task.Run(() => actions.InspectFolder(folder, brief, operation.Token, progress));
+                 result.Text = operation.IsCancellationRequested ? "Inspection cancelled." :
+-                    response ?? "Inspection unavailable. Check your local model and folder access.";
++                    response ?? "Inspection unavailable. Check folder access and the local model if needed.";
+             }
+             finally
+             {

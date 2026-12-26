@@ -1,0 +1,210 @@
+{
+  "archive_commit": "5930100abbe77557d5f43f70e0c64ebd9849ee05",
+  "comparison_main": "19b58d11fc9af0db6e2caa791a28786d5d174c85",
+  "fixture_profiles": {
+    "costly_duplicates": {
+      "expected": {
+        "D": "[f01.bin,f02.bin]",
+        "E": "[f00.bin]",
+        "L": "[f15.bin]"
+      },
+      "results": {
+        "E-raw-C": {
+          "duplicate_unchecked_us": 2080.36,
+          "first_inspect_us": 94.19,
+          "first_observed_read_bytes": 0.0,
+          "first_unchecked_us": 94.28,
+          "terminal_us": 2096.24,
+          "total_observed_read_bytes": 3670016.0,
+          "total_successful_read_calls": 126.0
+        },
+        "E-raw-D": {
+          "duplicate_unchecked_us": 2057.44,
+          "first_inspect_us": 2057.31,
+          "first_observed_read_bytes": 3670016.0,
+          "first_unchecked_us": 2057.44,
+          "terminal_us": 2668.94,
+          "total_observed_read_bytes": 7340032.0,
+          "total_successful_read_calls": 252.0
+        },
+        "E-raw-paired_C_minus_D_us": {
+          "duplicate": 68.31,
+          "first": -1928.34,
+          "terminal": -603.17
+        },
+        "E-verify-C": {
+          "duplicate_checked_us": 3710.56,
+          "first_checked_us": 107.1,
+          "first_inspect_us": 94.37,
+          "first_observed_read_bytes": 0.0,
+          "terminal_us": 3741.6,
+          "total_observed_read_bytes": 3670016.0,
+          "total_successful_read_calls": 126.0
+        },
+        "E-verify-D": {
+          "duplicate_checked_us": 3618.58,
+          "first_checked_us": 3618.58,
+          "first_inspect_us": 2108.95,
+          "first_observed_read_bytes": 3670016.0,
+          "terminal_us": 4246.7,
+          "total_observed_read_bytes": 7340032.0,
+          "total_successful_read_calls": 252.0
+        },
+        "E-verify-paired_C_minus_D_us": {
+          "duplicate": 61.38,
+          "first": -3503.32,
+          "terminal": -501.32
+        },
+        "L-raw-C": {
+          "duplicate_unchecked_us": 2180.75,
+          "first_inspect_us": 93.21,
+          "first_observed_read_bytes": 0.0,
+          "first_unchecked_us": 93.31,
+          "terminal_us": 2196.93,
+          "total_observed_read_bytes": 3670016.0,
+          "total_successful_read_calls": 126.0
+        },
+        "L-raw-D": {
+          "duplicate_unchecked_us": 2028.08,
+          "first_inspect_us": 2027.95,
+          "first_observed_read_bytes": 3670016.0,
+          "first_unchecked_us": 2028.08,
+          "terminal_us": 2772.07,
+          "total_observed_read_bytes": 7340032.0,
+          "total_successful_read_calls": 252.0
+        },
+        "L-raw-paired_C_minus_D_us": {
+          "duplicate": -14.8,
+          "first": -1919.57,
+          "terminal": -746.0
+        },
+        "L-verify-C": {
+          "duplicate_checked_us": 3592.79,
+          "first_checked_us": 108.36,
+          "first_inspect_us": 95.55,
+          "first_observed_read_bytes": 0.0,
+          "terminal_us": 3622.23,
+          "total_observed_read_bytes": 3670016.0,
+          "total_successful_read_calls": 126.0
+        },
+        "L-verify-D": {
+          "duplicate_checked_us": 3796.78,
+          "first_checked_us": 3796.78,
+          "first_inspect_us": 2147.13,
+          "first_observed_read_bytes": 3670016.0,
+          "terminal_us": 4488.49,
+          "total_observed_read_bytes": 7340032.0,
+          "total_successful_read_calls": 252.0
+        },
+        "L-verify-paired_C_minus_D_us": {
+          "duplicate": -181.8,
+          "first": -3646.16,
+          "terminal": -836.11
+        }
+      }
+    },
+    "unique_sizes": {
+      "expected": {
+        "D": "",
+        "E": "[f00.bin]",
+        "L": "[f15.bin]"
+      },
+      "results": {
+        "E-raw-C": {
+          "duplicate_unchecked_us": 157.88,
+          "first_inspect_us": 90.78,
+          "first_observed_read_bytes": 0.0,
+          "first_unchecked_us": 90.88,
+          "terminal_us": 172.23,
+          "total_observed_read_bytes": 0.0,
+          "total_successful_read_calls": 0.0
+        },
+        "E-raw-D": {
+          "duplicate_unchecked_us": 94.75,
+          "first_inspect_us": 94.66,
+          "first_observed_read_bytes": 0.0,
+          "first_unchecked_us": 94.75,
+          "terminal_us": 239.87,
+          "total_observed_read_bytes": 0.0,
+          "total_successful_read_calls": 0.0
+        },
+        "E-raw-paired_C_minus_D_us": {
+          "duplicate": 61.63,
+          "first": -4.58,
+          "terminal": -52.47
+        },
+        "E-verify-C": {
+          "duplicate_checked_us": 183.7,
+          "first_checked_us": 104.15,
+          "first_inspect_us": 90.87,
+          "first_observed_read_bytes": 0.0,
+          "terminal_us": 200.8,
+          "total_observed_read_bytes": 0.0,
+          "total_successful_read_calls": 0.0
+        },
+        "E-verify-D": {
+          "duplicate_checked_us": 107.99,
+          "first_checked_us": 107.99,
+          "first_inspect_us": 94.08,
+          "first_observed_read_bytes": 0.0,
+          "terminal_us": 258.13,
+          "total_observed_read_bytes": 0.0,
+          "total_successful_read_calls": 0.0
+        },
+        "E-verify-paired_C_minus_D_us": {
+          "duplicate": 74.44,
+          "first": -4.52,
+          "terminal": -46.47
+        },
+        "L-raw-C": {
+          "duplicate_unchecked_us": 155.84,
+          "first_inspect_us": 89.85,
+          "first_observed_read_bytes": 0.0,
+          "first_unchecked_us": 89.94,
+          "terminal_us": 170.08,
+          "total_observed_read_bytes": 0.0,
+          "total_successful_read_calls": 0.0
+        },
+        "L-raw-D": {
+          "duplicate_unchecked_us": 95.69,
+          "first_inspect_us": 95.59,
+          "first_observed_read_bytes": 0.0,
+          "first_unchecked_us": 95.69,
+          "terminal_us": 219.25,
+          "total_observed_read_bytes": 0.0,
+          "total_successful_read_calls": 0.0
+        },
+        "L-raw-paired_C_minus_D_us": {
+          "duplicate": 59.62,
+          "first": -5.15,
+          "terminal": -51.23
+        },
+        "L-verify-C": {
+          "duplicate_checked_us": 180.02,
+          "first_checked_us": 103.42,
+          "first_inspect_us": 90.7,
+          "first_observed_read_bytes": 0.0,
+          "terminal_us": 194.58,
+          "total_observed_read_bytes": 0.0,
+          "total_successful_read_calls": 0.0
+        },
+        "L-verify-D": {
+          "duplicate_checked_us": 107.9,
+          "first_checked_us": 107.9,
+          "first_inspect_us": 94.04,
+          "first_observed_read_bytes": 0.0,
+          "terminal_us": 262.35,
+          "total_observed_read_bytes": 0.0,
+          "total_successful_read_calls": 0.0
+        },
+        "L-verify-paired_C_minus_D_us": {
+          "duplicate": 71.93,
+          "first": -5.22,
+          "terminal": -51.92
+        }
+      }
+    }
+  },
+  "repetitions_per_cell": 24,
+  "source_blob": "399a63f58a4c68803ca2b77f46421e564457b35e"
+}
