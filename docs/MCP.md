@@ -197,9 +197,35 @@ Plugin 0.3.5 uses the existing get_development_context schema. Provide the activ
 
 The developer-only recovery tool supports context protocol v3. See [context recovery and detail pages](CODEX-INTEGRATION.md#context-protocol-v3).
 
+### Committed catalogue browsing (development source)
+
+When the record ID is not yet known, use the existing developer-only `get_development_context` with `recovery_mode=lookup`, required `component`, approved `cwd`, intended named `branch` and exactly one of `memory_catalogue_prefix` or `memory_catalogue_key`. The prefix is a case-sensitive ASCII topic prefix (literal starts-with match), or `-` for all topics in that component. The alternative key is an exact registered alias, not a topic prefix or semantic search. Never supply both selectors. Omit `session` or use `session=auto`. Do not combine catalogue browsing with `task_id`, `detail_cursor`, `memory_query`, `memory_topic`, `memory_history`, `since_commit`, `preflight`, `known_revision`, `historical_head` or any `memory_evidence_*` argument.
+
+Example first page for a committed topic prefix; replace the sample cwd with the actual approved worktree root:
+
+```json
+{
+  "component": "bridge",
+  "cwd": "C:\\work\\ReflexCore",
+  "branch": "main",
+  "recovery_mode": "lookup",
+  "memory_catalogue_prefix": "observer-pin"
+}
+```
+
+To discover by a registered alias instead, replace `"memory_catalogue_prefix": "observer-pin"` in that request with `"memory_catalogue_key": "Provenance"`. Keys contain 1–128 ASCII characters from letters, digits, `.`, `_`, `/`, `-` and space; a key cannot consist only of spaces, and it is not trimmed. Matching is exact ASCII case-insensitive equality against committed schema-2 route `keys`. Every record in every matching route in the component is included, without ranking. There is no substring, topic, record-ID, path or lexical fallback; a key resembling a path is still only a registered alias. The `-` wildcard belongs to prefix browsing, not alias lookup. At source `eaca0ad`, this `bridge` alias matches `build-provenance` (`provenance-collation-01`) and `observer-pin` (`observer-pin-01`, `observer-pin-02`). These are all three candidate IDs, not an automatic choice or verified evidence.
+
+The bounded `packet` carries the observer's `schema: 1`, worktree/scope/branch/HEAD identity, `catalogue` and the wrapper's existing `binding`. The `catalogue` contains `catalogue_blob`, the echoed selector (`prefix` for prefix browsing, `key` replacing it for alias discovery), up to eight records sorted ordinally by topic, then record ID, and `next_after`. A missing committed catalogue returns an empty first page with a null `catalogue_blob` and cursor. A schema-1 catalogue has no route keys, so alias discovery on it returns an empty result with a null cursor, not a prefix or search fallback. Each record contains exactly `record_id`, `topic`, `kind`, `statement_sha256` and `rationale_sha256`. The native reader validates the committed schema-1 catalogue or schema-2 directory and relevant shards. This is metadata only: no literal field text, evidence status, live-runtime or effect verification, semantic ranking, cache writes or authority to act. A record's `kind` is not its evidence status.
+
+`next_after` is the last returned record ID only when the page contains eight records and more remain. If it is non-null, request the next page using the same scope, selector and its value, cwd and branch, with both `memory_catalogue_after` equal to that returned last record ID and `memory_catalogue_head` equal to the returned `head`. Omit both on the first page. `next_after: null` marks completion, even if the last page contains eight records. A changed HEAD, invalid/nonmatching cursor or continuation after the final record is refused; restart discovery rather than mixing pages from different snapshots.
+
+Select the exact record and field from the result, then make a **separate** [literal evidence lookup](#exact-literal-evidence-lookup-development-source) carrying that field's SHA-256. Revalidate the checkout HEAD separately and compare the evidence packet's scope, branch and HEAD against the discovery page. A matching field hash alone does not establish unchanged HEAD, current evidence or permission.
+
+Use a matching qualified developer launcher/observer advertising these arguments. No new tool or permissions are added. See [the native entry point and rollback](CODEX-INTEGRATION.md#browse-committed-catalogue-metadata). Ordinary `memory_query` and the existing exact evidence lookup remain available unchanged when the catalogue arguments are omitted. Prefix browsing remains unchanged when `memory_catalogue_key` is omitted. This describes development source, not a deployed or CI-qualified version.
+
 ### Exact literal evidence lookup (development source)
 
-On the existing developer `get_development_context` method, use `recovery_mode=lookup`, exact `memory_evidence_id`, and `memory_evidence_field` (`statement` or `rationale`); optionally supply `memory_evidence_sha256` (64 lowercase hexadecimal characters). Keep the approved `cwd`, intended named `branch` and `component` binding. Do not combine this lookup with `task_id`, `detail_cursor`, `memory_query`, `memory_topic`, `memory_history`, `since_commit`, `preflight`, `known_revision` or `historical_head`. Omit `session` or use `session=auto`. It is not combined recovery or a preflight.
+On the existing developer `get_development_context` method, use `recovery_mode=lookup`, exact `memory_evidence_id`, and `memory_evidence_field` (`statement` or `rationale`); optionally supply `memory_evidence_sha256` (64 lowercase hexadecimal characters). Keep the approved `cwd`, intended named `branch` and `component` binding. Do not combine this lookup with `task_id`, `detail_cursor`, `memory_query`, `memory_topic`, `memory_history`, `since_commit`, `preflight`, `known_revision`, `historical_head` or any `memory_catalogue_*` argument. Omit `session` or use `session=auto`. It is not combined recovery or a preflight.
 
 Example using a public main record; replace the sample cwd with the actual approved worktree root:
 

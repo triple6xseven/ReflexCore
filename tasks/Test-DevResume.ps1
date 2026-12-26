@@ -9,11 +9,12 @@ function RunObserver([string[]]$Arguments){(& ./tools/Invoke-DevObserver.ps1 -Ob
 function Fire($event,$tool,$inputData){
     @{cwd=$root;session_id='original';hook_event_name=$event;tool_name=$tool;tool_input=$inputData}|ConvertTo-Json -Compress | powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Record-DevHook.ps1 -Worktree $root
 }
-function Resume([hashtable]$options=@{}) {
+function Resume([hashtable]$options=@{},[string]$tool='get_development_context') {
     $OutputEncoding=New-Object Text.UTF8Encoding($false)
-    $arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}
+    $arguments=@{}
+    if($tool -ceq 'get_development_context'){$arguments=@{cwd=$root;branch=(& git rev-parse --abbrev-ref HEAD)}}
     foreach($key in $options.Keys){$arguments[$key]=$options[$key]}
-    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name='get_development_context';arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress))
+    $messages=@('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}','{"jsonrpc":"2.0","method":"notifications/initialized"}',(@{jsonrpc='2.0';id=2;method='tools/call';params=@{name=$tool;arguments=$arguments}}|ConvertTo-Json -Depth 6 -Compress))
     # Exercise the stdio child with an isolated module search path like a desktop host.
     $savedModulePath=$env:PSModulePath
     try {
@@ -325,6 +326,14 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
             $refused=Resume $incomplete
             if(!$refused.isError -or $refused.structuredContent){throw "MCP accepted evidence without $missingKey"}
         }
+        # The new Oracle observation route must reject literal memory arguments
+        # at the common boundary, before any Studio pipe or ticket lookup.
+        $crossed=Resume @{ticket=('a'*32);memory_evidence_id='fixture-witness-01'} 'get_window_observation'
+        if(!$crossed.isError -or $crossed.structuredContent -or
+            $crossed.content[0].text -cne 'Exact memory evidence is only available in development context.'){
+            throw 'Oracle observation accepted or misrouted memory evidence'
+        }
+        'PASS: literal evidence arguments rejected before Oracle observation routing.'
         # Dirty source is not the committed witness. A hash pin never upgrades its status.
         $record.records[0].rationale='Uncommitted replacement text'
         [IO.File]::WriteAllText($part,($record|ConvertTo-Json -Depth 8))
@@ -337,6 +346,297 @@ assert "task-b" in hook["hookSpecificOutput"]["additionalContext"]
             throw 'Evidence lookup changed the checkout or search cache'
         }
         'PASS: exact committed UTF-8 evidence, scope, field digest, dirty catalogue and cache independence through native observer and MCP.'
+
+        # Header-only discovery is a separate, bounded committed lookup. Build
+        # both legacy and sharded catalogues in the same disposable fixture.
+        # IDs deliberately differ in sort order from their topics and insertion.
+        $groups=[ordered]@{
+            'catalogue-alpha'=@('fixture-z-01','fixture-z-02','fixture-z-03')
+            'catalogue-mid'=@('fixture-m-01','fixture-m-02','fixture-m-03')
+            'catalogue-zulu'=@('fixture-a-01','fixture-a-02')
+            'fixture-witness'=@('fixture-witness-01','fixture-witness-02','fixture-witness-03')
+        }
+        $catalogueRows=@{};$orderedIds=@()
+        foreach($topic in $groups.Keys){
+            foreach($id in $groups[$topic]){
+                $item=$record.records[0].Clone()
+                $item.id=$id;$item.topic=$topic;$item.statement="Statement $id";$item.rationale="Rationale $id"
+                if($id -ceq 'fixture-witness-01'){$item.statement=$ascii.text;$item.rationale=$literal}
+                if($id -ceq 'fixture-z-01'){$item.kind='experiment'}
+                $catalogueRows[$id]=$item;$orderedIds+=@($id)
+            }
+        }
+        $foreignRow=$catalogueRows['fixture-z-01'].Clone()
+        $foreignRow.id='foreign-catalogue-01';$foreignRow.component='bridge';$foreignRow.statement='Foreign scope text.'
+        $catalogueRows[$foreignRow.id]=$foreignRow
+        $allRows=@($foreignRow)
+        for($i=$orderedIds.Count-1;$i -ge 0;$i--){$allRows+=@($catalogueRows[$orderedIds[$i]])}
+        $firstIds=@($orderedIds[0..7]);$secondIds=@($orderedIds[8..10]);$cursor=$firstIds[-1]
+        $cataloguePath=Join-Path $root 'docs/engineering-knowledge.json'
+        [IO.File]::WriteAllText($cataloguePath,(@{schema=1;records=$allRows}|ConvertTo-Json -Depth 8))
+        git add -- docs/engineering-knowledge.json
+        git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm discovery-legacy
+        if($LASTEXITCODE){throw 'Could not commit legacy catalogue fixture'}
+        $listLegacyHead=git rev-parse HEAD
+        $listLegacyBlob=git rev-parse 'HEAD:docs/engineering-knowledge.json'
+        function RequireCataloguePage($packet,[string]$scope,[string]$head,$blob,[string]$prefix,[string[]]$ids,$next,[switch]$Mcp,[switch]$Key){
+            $outer=@('schema','tree','scope','branch','head','catalogue')
+            if($Mcp){$outer+=@('binding')}
+            if($null -eq $packet -or @($packet.PSObject.Properties).Count -ne $outer.Count -or
+                @($packet.PSObject.Properties.Name|Where-Object {$_ -cnotin $outer}).Count -ne 0 -or
+                $packet.schema -ne 1 -or $packet.scope -cne $scope -or $packet.head -cne $head -or
+                $packet.branch -cne $witnessBranch -or $packet.tree -cne $legacy.tree){throw 'Catalogue returned wrong envelope or worktree'}
+            if($Mcp -and ($packet.binding.tree -cne $packet.tree -or $packet.binding.head -cne $head -or
+                $packet.binding.branch -cne $witnessBranch -or $packet.binding.historical)){throw 'MCP catalogue lost named worktree binding'}
+            $payload=$packet.catalogue;$selector=if($Key){'key'}else{'prefix'}
+            $keys=@('catalogue_blob',$selector,'records','next_after')
+            if($null -eq $payload -or @($payload.PSObject.Properties).Count -ne $keys.Count -or
+                @($payload.PSObject.Properties.Name|Where-Object {$_ -cnotin $keys}).Count -ne 0 -or
+                $payload.$selector -isnot [string] -or ![string]::Equals($payload.$selector,$prefix,[StringComparison]::Ordinal) -or
+                $payload.records -isnot [array] -or $payload.records.Count -gt 8){
+                throw 'Invalid catalogue page shape or bounds'
+            }
+            if(($null -eq $blob -and $null -ne $payload.catalogue_blob) -or
+                ($null -ne $blob -and $payload.catalogue_blob -cne $blob) -or
+                ($null -eq $next -and $null -ne $payload.next_after) -or
+                ($null -ne $next -and $payload.next_after -cne $next)){throw 'Catalogue lost committed blob or continuation identity'}
+            if($payload.records.Count -ne @($ids).Count -or
+                (@($payload.records|ForEach-Object {$_.record_id}) -join '|') -cne (@($ids) -join '|')){
+                throw 'Catalogue lost exact topic/ID ordering, scope or page boundaries'
+            }
+            $rowKeys=@('record_id','topic','kind','statement_sha256','rationale_sha256')
+            foreach($row in $payload.records){
+                $original=$catalogueRows[$row.record_id]
+                if($null -eq $original -or @($row.PSObject.Properties).Count -ne $rowKeys.Count -or
+                    @($row.PSObject.Properties.Name|Where-Object {$_ -cnotin $rowKeys}).Count -ne 0 -or
+                    $original.component -cne $scope -or $row.topic -cne $original.topic -or $row.kind -cne $original.kind -or
+                    $row.statement_sha256 -cne (EvidenceHash $original.statement) -or
+                    $row.rationale_sha256 -cne (EvidenceHash $original.rationale)){
+                    throw 'Catalogue emitted non-header fields, foreign data or wrong committed field digests'
+                }
+            }
+        }
+        $listOptions=@{component='universal';session='auto';recovery_mode='lookup';memory_catalogue_prefix='-'}
+        $listLegacy=NativeEvidence @('catalogue','auto','universal','-')
+        RequireCataloguePage $listLegacy 'universal' $listLegacyHead $listLegacyBlob '-' $firstIds $cursor
+        RequireCataloguePage (NativeEvidence @('catalogue','auto','universal','-',$cursor,$listLegacyHead)) 'universal' $listLegacyHead $listLegacyBlob '-' $secondIds $null
+        RequireCataloguePage (NativeEvidence @('catalogue','auto','universal','catalogue-')) 'universal' $listLegacyHead $listLegacyBlob 'catalogue-' $firstIds $null
+        RequireCataloguePage (NativeEvidence @('catalogue','auto','bridge','catalogue-zulu')) 'bridge' $listLegacyHead $listLegacyBlob 'catalogue-zulu' @() $null
+        RequireCataloguePage (Resume $listOptions).structuredContent.packet 'universal' $listLegacyHead $listLegacyBlob '-' $firstIds $cursor -Mcp
+
+        # Legacy schema has no admitted aliases. A key is neither a topic nor
+        # an exact record ID; even a known legacy topic returns no key matches.
+        $sharedKey='Shared Fixture Alias';$boundaryKey='K'*128;$paddedKey=' padded alias '
+        $keyOptions=@{component='universal';session='auto';recovery_mode='lookup';memory_catalogue_key=$sharedKey}
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal',$sharedKey)) 'universal' $listLegacyHead $listLegacyBlob $sharedKey @() $null -Key
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal','catalogue-alpha')) 'universal' $listLegacyHead $listLegacyBlob 'catalogue-alpha' @() $null -Key
+        RequireCataloguePage (Resume $keyOptions).structuredContent.packet 'universal' $listLegacyHead $listLegacyBlob $sharedKey @() $null -Mcp -Key
+        NativeEvidence @('catalogue-key','auto','universal',$sharedKey,$cursor,$listLegacyHead) -Reject
+
+        # The four allowed universal shards use independently reversed records
+        # and directory routes. Alpha also holds an admitted foreign-scope row.
+        $dirRoutes=@();$newPaths=@();$topicKeys=@($groups.Keys)
+        for($i=$topicKeys.Count-1;$i -ge 0;$i--){
+            $topic=$topicKeys[$i];$groupIds=@($groups[$topic]);$shard='discovery-'+$topic
+            $reverseIds=@();$shardRows=@()
+            for($j=$groupIds.Count-1;$j -ge 0;$j--){
+                $reverseIds+=@($groupIds[$j]);$shardRows+=@($catalogueRows[$groupIds[$j]])
+            }
+            if($topic -ceq 'catalogue-alpha'){$shardRows+=@($foreignRow)}
+            $relative="docs/knowledge/$shard.json";$newPaths+=@($relative)
+            [IO.File]::WriteAllText((Join-Path $root $relative),(@{schema=1;records=$shardRows}|ConvertTo-Json -Depth 8))
+            $aliases=@("alias-$topic",$sharedKey.ToLowerInvariant())
+            switch -CaseSensitive ($topic){
+                'catalogue-alpha' {$aliases+=@($sharedKey.ToUpperInvariant(),$boundaryKey)}
+                'catalogue-mid' {$aliases+=@('docs/registered-alias.md')}
+                'catalogue-zulu' {$aliases+=@($paddedKey)}
+                'fixture-witness' {$aliases+=@('q')}
+            }
+            $dirRoutes+=@(@{component='universal';topic=$topic;shard=$shard;keys=$aliases;record_ids=$reverseIds})
+        }
+        $dirRoutes+=@(@{component='bridge';topic='catalogue-alpha';shard='discovery-catalogue-alpha';keys=@('foreign-alias',$sharedKey);record_ids=@($foreignRow.id)})
+        [IO.File]::WriteAllText($cataloguePath,(@{schema=2;routes=$dirRoutes}|ConvertTo-Json -Depth 8))
+        git add -- docs/engineering-knowledge.json @newPaths
+        git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm discovery-sharded
+        if($LASTEXITCODE){throw 'Could not commit sharded catalogue fixture'}
+        $listHead=git rev-parse HEAD
+        $listBlob=git rev-parse 'HEAD:docs/engineering-knowledge.json'
+        $listRecordBlob=git rev-parse 'HEAD:docs/knowledge/discovery-fixture-witness.json'
+        $listPart=Join-Path $root 'docs/knowledge/discovery-fixture-witness.json'
+        $page1=NativeEvidence @('catalogue','auto','universal','-')
+        $page2=NativeEvidence @('catalogue','auto','universal','-',$cursor,$listHead)
+        RequireCataloguePage $page1 'universal' $listHead $listBlob '-' $firstIds $cursor
+        RequireCataloguePage $page2 'universal' $listHead $listBlob '-' $secondIds $null
+        RequireCataloguePage (NativeEvidence @('catalogue','auto','universal','catalogue-')) 'universal' $listHead $listBlob 'catalogue-' $firstIds $null
+        RequireCataloguePage (NativeEvidence @('catalogue','auto','universal','catalogue-a')) 'universal' $listHead $listBlob 'catalogue-a' ($groups['catalogue-alpha']) $null
+        RequireCataloguePage (NativeEvidence @('catalogue','auto','bridge','catalogue-alpha')) 'bridge' $listHead $listBlob 'catalogue-alpha' @($foreignRow.id) $null
+        RequireCataloguePage (NativeEvidence @('catalogue','auto','mcp','-')) 'mcp' $listHead $listBlob '-' @() $null
+        foreach($prefix in 'Catalogue-','alias-catalogue-alpha','fixture-z-01'){
+            RequireCataloguePage (NativeEvidence @('catalogue','auto','universal',$prefix)) 'universal' $listHead $listBlob $prefix @() $null
+        }
+        NativeEvidence @('catalogue','auto','universal','-',$cursor,$listLegacyHead) -Reject
+        NativeEvidence @('catalogue','auto','universal','-',$cursor,('0'*40)) -Reject
+        NativeEvidence @('catalogue','auto','universal','-',$cursor) -Reject
+        NativeEvidence @('catalogue','auto','universal','-','foreign-catalogue-01',$listHead) -Reject
+        NativeEvidence @('catalogue','auto','universal','-',$secondIds[-1],$listHead) -Reject
+        NativeEvidence @('catalogue','auto','universal','catalogue-a',$cursor,$listHead) -Reject
+        NativeEvidence @('catalogue','auto','universal','catalogue-',$cursor,$listHead) -Reject
+        NativeEvidence @('catalogue','original','universal','-') -Reject
+        NativeEvidence @('catalogue','auto','universal','../docs') -Reject
+
+        $mcpList=Resume $listOptions
+        if($mcpList.isError){throw 'MCP rejected valid catalogue lookup'}
+        RequireCataloguePage $mcpList.structuredContent.packet 'universal' $listHead $listBlob '-' $firstIds $cursor -Mcp
+        $autoDefault=$listOptions.Clone();$autoDefault.Remove('session')
+        RequireCataloguePage (Resume $autoDefault).structuredContent.packet 'universal' $listHead $listBlob '-' $firstIds $cursor -Mcp
+        $listNext=$listOptions.Clone();$listNext.memory_catalogue_after=$cursor;$listNext.memory_catalogue_head=$listHead
+        RequireCataloguePage (Resume $listNext).structuredContent.packet 'universal' $listHead $listBlob '-' $secondIds $null -Mcp
+        $filtered=$listOptions.Clone();$filtered.memory_catalogue_prefix='catalogue-'
+        RequireCataloguePage (Resume $filtered).structuredContent.packet 'universal' $listHead $listBlob 'catalogue-' $firstIds $null -Mcp
+        $foreignList=$listOptions.Clone();$foreignList.component='bridge';$foreignList.memory_catalogue_prefix='catalogue-zulu'
+        RequireCataloguePage (Resume $foreignList).structuredContent.packet 'bridge' $listHead $listBlob 'catalogue-zulu' @() $null -Mcp
+        foreach($bad in @(
+            @{memory_catalogue_after=$cursor},@{memory_catalogue_head=$listHead},
+            @{memory_catalogue_after=$cursor;memory_catalogue_head=$listLegacyHead},
+            @{memory_catalogue_after='foreign-catalogue-01';memory_catalogue_head=$listHead},
+            @{memory_catalogue_after=$secondIds[-1];memory_catalogue_head=$listHead},
+            @{memory_catalogue_prefix='catalogue-a';memory_catalogue_after=$cursor;memory_catalogue_head=$listHead},
+            @{memory_catalogue_prefix='../docs'},@{memory_query='fixture-witness-01'},@{memory_topic='fixture-witness'},
+            @{memory_evidence_id='fixture-witness-01';memory_evidence_field='statement'},@{task_id='task-b'},
+            @{known_revision=('1'*64)},@{preflight='yes'},@{historical_head=$listHead},@{session='original'},
+            @{recovery_mode='context'},@{branch='wrong-branch'})){
+            $invalid=$listOptions.Clone();foreach($key in $bad.Keys){$invalid[$key]=$bad[$key]}
+            $refused=Resume $invalid
+            if(!$refused.isError -or $refused.structuredContent){throw "MCP accepted invalid catalogue arguments: $($bad.Keys -join ',')"}
+        }
+        foreach($missingKey in 'component','memory_catalogue_prefix','recovery_mode'){
+            # Keep continuation fields for missing prefix so this remains a catalogue request.
+            $invalid=$listNext.Clone();$invalid.Remove($missingKey)
+            $refused=Resume $invalid
+            if(!$refused.isError -or $refused.structuredContent){throw "MCP accepted catalogue lookup without $missingKey"}
+        }
+        foreach($tool in 'get_window_observation','get_checkpoint'){
+            foreach($reserved in @(@{memory_catalogue_prefix='-'},@{Memory_Catalogue_Prefix='-'})){
+                $crossed=Resume $reserved $tool
+                if(!$crossed.isError -or $crossed.structuredContent -or
+                    $crossed.content[0].text -cne 'Committed catalogue discovery is only available in development context.'){
+                    throw "Catalogue argument escaped its common tool boundary: $tool"
+                }
+            }
+        }
+        # Exact alias may name several admitted routes. Duplicate case variants
+        # on one route must not duplicate records; all 11 scoped rows paginate.
+        $keyPage1=NativeEvidence @('catalogue-key','auto','universal',$sharedKey)
+        $keyPage2=NativeEvidence @('catalogue-key','auto','universal',$sharedKey.ToUpperInvariant(),$cursor,$listHead)
+        RequireCataloguePage $keyPage1 'universal' $listHead $listBlob $sharedKey $firstIds $cursor -Key
+        RequireCataloguePage $keyPage2 'universal' $listHead $listBlob ($sharedKey.ToUpperInvariant()) $secondIds $null -Key
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal','ALIAS-CATALOGUE-ALPHA')) 'universal' $listHead $listBlob 'ALIAS-CATALOGUE-ALPHA' ($groups['catalogue-alpha']) $null -Key
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','bridge',$sharedKey)) 'bridge' $listHead $listBlob $sharedKey @($foreignRow.id) $null -Key
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','mcp',$sharedKey)) 'mcp' $listHead $listBlob $sharedKey @() $null -Key
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal','Q')) 'universal' $listHead $listBlob 'Q' ($groups['fixture-witness']) $null -Key
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal',$boundaryKey.ToLowerInvariant())) 'universal' $listHead $listBlob ($boundaryKey.ToLowerInvariant()) ($groups['catalogue-alpha']) $null -Key
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal','DOCS/REGISTERED-ALIAS.MD')) 'universal' $listHead $listBlob 'DOCS/REGISTERED-ALIAS.MD' ($groups['catalogue-mid']) $null -Key
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal',$paddedKey)) 'universal' $listHead $listBlob $paddedKey ($groups['catalogue-zulu']) $null -Key
+        foreach($noKey in @('Shared','Fixture Alias','catalogue-alpha','fixture-z-01','docs/witness-source.txt','foreign-alias','-','padded alias',(" "+$sharedKey),($sharedKey+" "))){
+            RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal',$noKey)) 'universal' $listHead $listBlob $noKey @() $null -Key
+        }
+        foreach($badKey in @('','   ',('x'*129),([string][char]0x0416),"tab`tkey","line`nkey",'bad:key')){
+            NativeEvidence @('catalogue-key','auto','universal',$badKey) -Reject
+        }
+        NativeEvidence @('catalogue-key','original','universal',$sharedKey) -Reject
+        NativeEvidence @('catalogue-key','auto','universal',$sharedKey,$cursor) -Reject
+        NativeEvidence @('catalogue-key','auto','universal',$sharedKey,$cursor,$listLegacyHead) -Reject
+        NativeEvidence @('catalogue-key','auto','universal',$sharedKey,$cursor,('0'*40)) -Reject
+        NativeEvidence @('catalogue-key','auto','universal',$sharedKey,'foreign-catalogue-01',$listHead) -Reject
+        NativeEvidence @('catalogue-key','auto','universal',$sharedKey,$secondIds[-1],$listHead) -Reject
+        NativeEvidence @('catalogue-key','auto','universal','alias-catalogue-alpha',$cursor,$listHead) -Reject
+
+        RequireCataloguePage (Resume $keyOptions).structuredContent.packet 'universal' $listHead $listBlob $sharedKey $firstIds $cursor -Mcp -Key
+        $keyNext=$keyOptions.Clone();$keyNext.memory_catalogue_key=$sharedKey.ToUpperInvariant()
+        $keyNext.memory_catalogue_after=$cursor;$keyNext.memory_catalogue_head=$listHead
+        RequireCataloguePage (Resume $keyNext).structuredContent.packet 'universal' $listHead $listBlob ($sharedKey.ToUpperInvariant()) $secondIds $null -Mcp -Key
+        $paddedOptions=$keyOptions.Clone();$paddedOptions.memory_catalogue_key=$paddedKey
+        RequireCataloguePage (Resume $paddedOptions).structuredContent.packet 'universal' $listHead $listBlob $paddedKey ($groups['catalogue-zulu']) $null -Mcp -Key
+        $boundaryOptions=$keyOptions.Clone();$boundaryOptions.memory_catalogue_key=$boundaryKey
+        RequireCataloguePage (Resume $boundaryOptions).structuredContent.packet 'universal' $listHead $listBlob $boundaryKey ($groups['catalogue-alpha']) $null -Mcp -Key
+        $foreignKeyOptions=$keyOptions.Clone();$foreignKeyOptions.component='bridge'
+        RequireCataloguePage (Resume $foreignKeyOptions).structuredContent.packet 'bridge' $listHead $listBlob $sharedKey @($foreignRow.id) $null -Mcp -Key
+        $emptyKeyOptions=$keyOptions.Clone();$emptyKeyOptions.memory_catalogue_key='padded alias'
+        RequireCataloguePage (Resume $emptyKeyOptions).structuredContent.packet 'universal' $listHead $listBlob 'padded alias' @() $null -Mcp -Key
+        foreach($bad in @(
+            @{memory_catalogue_key=''},@{memory_catalogue_key='   '},@{memory_catalogue_key=('x'*129)},
+            @{memory_catalogue_key=([string][char]0x0416)},@{memory_catalogue_key="tab`tkey"},@{memory_catalogue_key="line`nkey"},@{memory_catalogue_key='bad:key'},
+            @{memory_catalogue_after=$cursor},@{memory_catalogue_head=$listHead},
+            @{memory_catalogue_after=$cursor;memory_catalogue_head=$listLegacyHead},
+            @{memory_catalogue_after='foreign-catalogue-01';memory_catalogue_head=$listHead},
+            @{memory_catalogue_after=$secondIds[-1];memory_catalogue_head=$listHead},
+            @{memory_catalogue_key='alias-catalogue-alpha';memory_catalogue_after=$cursor;memory_catalogue_head=$listHead},
+            @{memory_catalogue_prefix='-'},@{memory_query='fixture-witness-01'},@{memory_topic='fixture-witness'},
+            @{memory_evidence_id='fixture-witness-01';memory_evidence_field='statement'},@{historical_head=$listHead},
+            @{session='original'},@{recovery_mode='context'})){
+            $invalid=$keyOptions.Clone();foreach($name in $bad.Keys){$invalid[$name]=$bad[$name]}
+            $refused=Resume $invalid
+            if(!$refused.isError -or $refused.structuredContent -or
+                ($bad.ContainsKey('memory_catalogue_prefix') -and
+                $refused.content[0].text -cne 'Choose either committed catalogue topic prefix or exact alias key, not both.')){
+                throw "MCP accepted or misclassified invalid catalogue key arguments: $($bad.Keys -join ',')"
+            }
+        }
+        foreach($missingKey in 'component','memory_catalogue_key','recovery_mode'){
+            $invalid=$keyNext.Clone();$invalid.Remove($missingKey)
+            $refused=Resume $invalid
+            if(!$refused.isError -or $refused.structuredContent){throw "MCP accepted catalogue key lookup without $missingKey"}
+        }
+        foreach($tool in 'get_window_observation','get_checkpoint'){
+            foreach($reserved in @(@{memory_catalogue_key=$sharedKey},@{Memory_Catalogue_Key=$sharedKey})){
+                $crossed=Resume $reserved $tool
+                if(!$crossed.isError -or $crossed.structuredContent -or
+                    $crossed.content[0].text -cne 'Committed catalogue discovery is only available in development context.'){
+                    throw "Catalogue key argument escaped its common tool boundary: $tool"
+                }
+            }
+        }
+        $keyDiscovered=@($keyPage2.catalogue.records|Where-Object {$_.record_id -ceq 'fixture-witness-01'})
+        if($keyDiscovered.Count -ne 1 -or $keyDiscovered[0].rationale_sha256 -cne $expected.sha256){throw 'Alias discovery changed the exact witness digest'}
+        # A discovered digest pins the exact literal witness but gives no status.
+        $discovered=@($page2.catalogue.records|Where-Object {$_.record_id -ceq 'fixture-witness-01'})
+        if($discovered.Count -ne 1){throw 'Discovered exact record missing'}
+        $listWitness=$expected.Clone();$listWitness.source_revision=$listHead;$listWitness.catalogue_blob=$listBlob
+        $listWitness.record_blob=$listRecordBlob;$listWitness.status='active'
+        $listWitnessOptions=$options.Clone();$listWitnessOptions.memory_evidence_sha256=$discovered[0].rationale_sha256
+        RequireEvidence (Resume $listWitnessOptions).structuredContent.packet $listWitness
+        # Dirty directory and selected shard are never read as committed bytes;
+        # the same literal evidence remains digest-pinned but reports stale.
+        [IO.File]::WriteAllText($cataloguePath,'unpublished directory draft')
+        [IO.File]::WriteAllText($listPart,'unpublished shard draft')
+        $directoryBefore=(Get-FileHash -LiteralPath $cataloguePath).Hash
+        $shardBefore=(Get-FileHash -LiteralPath $listPart).Hash
+        $listWitness.status='stale'
+        RequireCataloguePage (Resume $listNext).structuredContent.packet 'universal' $listHead $listBlob '-' $secondIds $null -Mcp
+        RequireEvidence (NativeEvidence @('evidence','auto','universal','fixture-witness-01','rationale',$discovered[0].rationale_sha256)) $listWitness
+        RequireCataloguePage (Resume $keyNext).structuredContent.packet 'universal' $listHead $listBlob ($sharedKey.ToUpperInvariant()) $secondIds $null -Mcp -Key
+        RequireEvidence (NativeEvidence @('evidence','auto','universal','fixture-witness-01','rationale',$keyDiscovered[0].rationale_sha256)) $listWitness
+        if((git rev-parse HEAD) -cne $listHead -or (Get-FileHash -LiteralPath $cataloguePath).Hash -cne $directoryBefore -or
+            (Get-FileHash -LiteralPath $listPart).Hash -cne $shardBefore -or (Get-FileHash -LiteralPath $index).Hash -cne $indexBefore -or
+            (Get-Item -LiteralPath $index).LastWriteTimeUtc -ne $indexWrite){throw 'Catalogue lookup changed committed/dirty source or search cache'}
+        # A committed absence has an empty initial page, never a continuation.
+        # Remove only this disposable fixture's catalogue after checking dirty preservation.
+        git rm -f -- docs/engineering-knowledge.json | Out-Null
+        if($LASTEXITCODE){throw 'Could not remove disposable catalogue fixture'}
+        git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm discovery-absent
+        if($LASTEXITCODE){throw 'Could not commit absent catalogue fixture'}
+        $absentHead=git rev-parse HEAD
+        RequireCataloguePage (NativeEvidence @('catalogue','auto','universal','-')) 'universal' $absentHead $null '-' @() $null
+        RequireCataloguePage (Resume $listOptions).structuredContent.packet 'universal' $absentHead $null '-' @() $null -Mcp
+        NativeEvidence @('catalogue','auto','universal','-',$cursor,$absentHead) -Reject
+        RequireCataloguePage (NativeEvidence @('catalogue-key','auto','universal',$sharedKey)) 'universal' $absentHead $null $sharedKey @() $null -Key
+        RequireCataloguePage (Resume $keyOptions).structuredContent.packet 'universal' $absentHead $null $sharedKey @() $null -Mcp -Key
+        NativeEvidence @('catalogue-key','auto','universal',$sharedKey,$cursor,$absentHead) -Reject
+        if((Get-FileHash -LiteralPath $index).Hash -cne $indexBefore -or (Get-Item -LiteralPath $index).LastWriteTimeUtc -ne $indexWrite){
+            throw 'Absent catalogue opened or rewrote the search cache'
+        }
+        'PASS: exact committed catalogue headers, legacy/sharded sort and paging, scope, cursor/HEAD binding, MCP boundary and evidence digest.'
+        'PASS: exact alias-only discovery, literal key grammar, multi-route deduplication, scope, bound paging and cache preservation.'
     } finally {[Console]::OutputEncoding=$previousEncoding}
 } finally {
     Pop-Location
