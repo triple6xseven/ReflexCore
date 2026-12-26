@@ -1,0 +1,454 @@
+[
+  {
+    "id": "cal-positive-01",
+    "scope": "bridge",
+    "query": "Why did an older launcher handshake succeed while the request beyond the first hundred remained invisible",
+    "expected_record_ids": [
+      "mcp-exact-reader-drift-01"
+    ],
+    "expected_topic": "mcp-exact-task-identity",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-02",
+    "scope": "universal",
+    "query": "How can both quota reset periods be written together without relying on a hidden tooltip",
+    "expected_record_ids": [
+      "visible-limit-note-01"
+    ],
+    "expected_topic": "visible-limit-note",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-03",
+    "scope": "universal",
+    "query": "Suppressing delayed subject recognition after Stop and confirming the local worker has exited",
+    "expected_record_ids": [
+      "subject-match-cancellation-01"
+    ],
+    "expected_topic": "subject-match-cancellation",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-04",
+    "scope": "bridge",
+    "query": "Publishing a report destination longer than 259 UTF16 units while preserving the original writer",
+    "expected_record_ids": [
+      "handoff-long-report-01"
+    ],
+    "expected_topic": "handoff-publication",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-05",
+    "scope": "universal",
+    "query": "Why did a valid Notepad save containing non Latin characters fail the composition check",
+    "expected_record_ids": [
+      "notepad-composition-unicode-01"
+    ],
+    "expected_topic": "composition-encoding",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-06",
+    "scope": "bridge",
+    "query": "What survives when an interrupted release build removes the runtime executable",
+    "expected_record_ids": [
+      "observer-pin-01"
+    ],
+    "expected_topic": "observer-pin",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-07",
+    "scope": "universal",
+    "query": "Reconciling a fresh UI fact with a later disk read from the same owned fixture",
+    "expected_record_ids": [
+      "world-state-reconciliation-01"
+    ],
+    "expected_topic": "world-reconciliation",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-08",
+    "scope": "bridge",
+    "query": "How does Stop avoid addressing a different installation or a restarted owner",
+    "expected_record_ids": [
+      "studio-supervisor-identity-01"
+    ],
+    "expected_topic": "studio-supervisor-identity",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-09",
+    "scope": "universal",
+    "query": "Can an interrupted worker output with identical bytes be adopted after replacement",
+    "expected_record_ids": [
+      "phase-c-copy-check-01"
+    ],
+    "expected_topic": "phase-c-queue",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-10",
+    "scope": "bridge",
+    "query": "Can owner approval bypass mandatory Windows checks for updating the default branch",
+    "expected_record_ids": [
+      "protected-main-gates-01"
+    ],
+    "expected_topic": "protected-main",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-11",
+    "scope": "universal",
+    "query": "Does a newer decoder let an old watch exceed its original approved image size",
+    "expected_record_ids": [
+      "media-pixel-approval-01"
+    ],
+    "expected_topic": "media-pixel-approval",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-12",
+    "scope": "bridge",
+    "query": "Why can automation report Ready while an actual captured window is covered",
+    "expected_record_ids": [
+      "reflexvision-rendered-discrepancy-01"
+    ],
+    "expected_topic": "reflexvision-window-capture",
+    "language": "en",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-13",
+    "scope": "universal",
+    "query": "Превью WebP с ICCP не меняет исходник и не заменяет экспорт PNG",
+    "expected_record_ids": [
+      "webp-profile-previews-01"
+    ],
+    "expected_topic": "webp-profile-previews",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-14",
+    "scope": "universal",
+    "query": "Почему BOM в UTF8 не должен ломать read-only discovery",
+    "expected_record_ids": [
+      "discovery-utf8-01"
+    ],
+    "expected_topic": "discovery-encoding",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-15",
+    "scope": "bridge",
+    "query": "Что сбрасывается при новом спауне бота и что остаётся в памяти карты",
+    "expected_record_ids": [
+      "lobby-actor-lifecycle-01"
+    ],
+    "expected_topic": "lobby-actor-lifecycle",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-16",
+    "scope": "universal",
+    "query": "Как не принять повторно устаревшее решение оператора по слоту",
+    "expected_record_ids": [
+      "phase-d-controlled-admission-01"
+    ],
+    "expected_topic": "controlled-admission",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-17",
+    "scope": "bridge",
+    "query": "Маркер отпускания должен целиком совпасть с токеном активного жеста",
+    "expected_record_ids": [
+      "companion-gesture-02"
+    ],
+    "expected_topic": "companion-gesture",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-18",
+    "scope": "universal",
+    "query": "Как отличить медленный старт от зависшей генерации в Windows тесте",
+    "expected_record_ids": [
+      "focused-transport-phases-01"
+    ],
+    "expected_topic": "focused-transport-reliability",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-19",
+    "scope": "universal",
+    "query": "Почему Stop сохраняет бронь Model Console до проверенного завершения",
+    "expected_record_ids": [
+      "model-console-ownership-01"
+    ],
+    "expected_topic": "model-console-lifecycle",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-20",
+    "scope": "bridge",
+    "query": "Как вернуть ожидающую операцию после перезапуска не потеряв её ID",
+    "expected_record_ids": [
+      "cross-session-recovery-01"
+    ],
+    "expected_topic": "task-recovery",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-21",
+    "scope": "universal",
+    "query": "Может ли совпавшая фраза сама разрешить проверку папки",
+    "expected_record_ids": [
+      "semantic-folder-discovery-01"
+    ],
+    "expected_topic": "semantic-folder-discovery",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-22",
+    "scope": "bridge",
+    "query": "Нужна ли подпись Microsoft если хеши всех файлов пакета совпали",
+    "expected_record_ids": [
+      "windows-preview-asset-pins-01"
+    ],
+    "expected_topic": "windows-preview-qualification",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-23",
+    "scope": "bridge",
+    "query": "Как считается совпадение боксов при IoU 0.50 на размеченных кадрах",
+    "expected_record_ids": [
+      "reflexvision-scoring-01"
+    ],
+    "expected_topic": "reflexvision-scoring",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-24",
+    "scope": "universal",
+    "query": "Почему одинаковый навык с другим verifier не годится для опыта",
+    "expected_record_ids": [
+      "phase-e-compatible-experience-01"
+    ],
+    "expected_topic": "skill-experience",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-25",
+    "scope": "bridge",
+    "query": "Как остановить декоративную анимацию окна при сворачивании Studio",
+    "expected_record_ids": [
+      "studio-shared-motion-01"
+    ],
+    "expected_topic": "studio-shared-motion",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-26",
+    "scope": "universal",
+    "query": "Финальные цифры нельзя считать по живому индикатору повреждений",
+    "expected_record_ids": [
+      "village-final-total-01"
+    ],
+    "expected_topic": "strategy-observation",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-27",
+    "scope": "bridge",
+    "query": "Хватает ли обзора исследований для допуска модели без живой проверки",
+    "expected_record_ids": [
+      "game-ai-learning-sources-01"
+    ],
+    "expected_topic": "game-ai-learning-sources",
+    "language": "ru",
+    "negative": false
+  },
+  {
+    "id": "cal-positive-28",
+    "scope": "universal",
+    "query": "Почему снижение loss не доказывает улучшение выбора действий SmolLM2",
+    "expected_record_ids": [
+      "smollm2-sanity-negative-01"
+    ],
+    "expected_topic": "smollm2-followup-sanity",
+    "language": "mixed",
+    "negative": false
+  },
+  {
+    "id": "cal-negative-01",
+    "scope": "universal",
+    "query": "Configure a Dolby Atmos audio output profile for Bluetooth headphones",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-02",
+    "scope": "bridge",
+    "query": "How do I rotate TLS certificates for a public HTTPS relay",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-03",
+    "scope": "universal",
+    "query": "Schedule an automatic printer spooler repair overnight",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-04",
+    "scope": "mcp",
+    "query": "Convert a bank CSV to a tax declaration with monthly totals",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-05",
+    "scope": "bridge",
+    "query": "What Vulkan shader cache settings reduce stutter in a driving simulator",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-06",
+    "scope": "universal",
+    "query": "Where is the export rule for lossless audio sample rate conversion",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-07",
+    "scope": "bridge",
+    "query": "How are SHA256 checks used for signing an Android APK package",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-08",
+    "scope": "mcp",
+    "query": "Explain a SQL query plan for a read only PostgreSQL dashboard",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "en",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-09",
+    "scope": "universal",
+    "query": "Как настроить резервное копирование календаря в облаке",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-10",
+    "scope": "bridge",
+    "query": "Где задаётся лимит ускорения машины на мокрой трассе",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-11",
+    "scope": "universal",
+    "query": "Как исправить мерцание субтитров при экспорте видео",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-12",
+    "scope": "mcp",
+    "query": "Можно ли получить метаданные PDF без чтения текста документа",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-13",
+    "scope": "bridge",
+    "query": "Как настроить ротацию журналов TLS прокси на сервере",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-14",
+    "scope": "universal",
+    "query": "Как подобрать частоту дискретизации для микрофона USB",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "mixed",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-15",
+    "scope": "bridge",
+    "query": "Какая политика повторов загрузки прошивки маршрутизатора",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  },
+  {
+    "id": "cal-negative-16",
+    "scope": "mcp",
+    "query": "Где видеть состояние заказа посылки после смены адреса",
+    "expected_record_ids": [],
+    "expected_topic": null,
+    "language": "ru",
+    "negative": true
+  }
+]
