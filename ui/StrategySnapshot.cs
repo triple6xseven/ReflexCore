@@ -65,11 +65,8 @@ internal static class StrategySnapshot
         return pixels;
     }
 
-    // At the width cap the ideal height is exactly 540. Flooring a
-    // downscaled client within two physical rows still yields 538..542.
-    internal static bool Fits(int w, int h) =>
-        w is >= 480 and <= 4096 && h is >= 270 and <= 2304 &&
-        Math.Abs(9 * w - 16 * h) <= 32;
+    // Only the native shape can be accepted without inspecting the pixels.
+    internal static bool Fits(int w, int h) => StrategyViewport.NativeShape(w, h);
 
     internal static byte[] Load(string path)
     {
@@ -82,7 +79,7 @@ internal static class StrategySnapshot
             : new JpegBitmapDecoder(input, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnDemand);
         var frame = decoder.Frames[0];
         int w = frame.PixelWidth, h = frame.PixelHeight;
-        if (!Fits(w, h))
+        if (!StrategyViewport.CanContain(w, h))
             throw new InvalidDataException();
         var bitmap = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
         var src = new byte[4 * w * h];
@@ -93,26 +90,9 @@ internal static class StrategySnapshot
 
     internal static byte[] Normalize(byte[] src, int w, int h, byte[] pixels)
     {
-        if (!Fits(w, h) ||
-            src?.Length != 4 * w * h || pixels?.Length != 4 * Width * Height) throw new InvalidDataException();
-        if (w == Width && h == Height)
-        {
-            Buffer.BlockCopy(src, 0, pixels, 0, src.Length);
-            return pixels;
-        }
-        for (int y = 0; y < Height; y++)
-        {
-            int sy = (2 * y + 1) * h / (2 * Height);
-            for (int x = 0; x < Width; x++)
-            {
-                int sx = (2 * x + 1) * w / (2 * Width);
-                int from = 4 * (sy * w + sx), to = 4 * (y * Width + x);
-                pixels[to] = src[from];
-                pixels[to + 1] = src[from + 1];
-                pixels[to + 2] = src[from + 2];
-                pixels[to + 3] = src[from + 3];
-            }
-        }
+        var viewport = StrategyViewport.Resolve(src, w, h, null);
+        if (viewport == null || src.Length != 4 * w * h) throw new InvalidDataException();
+        viewport.Normalize(src, pixels);
         return pixels;
     }
 

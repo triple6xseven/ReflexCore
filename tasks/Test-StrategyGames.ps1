@@ -8,6 +8,7 @@ if (!$Assembly) { $Assembly = Join-Path $PSScriptRoot '..\ui\bin\Release\net48\R
 $root=[IO.Path]::GetFullPath($Scratch)
 if(Test-Path -LiteralPath $root){throw 'Use a new fixture directory.'}
 $asm=[Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($Assembly))
+& (Join-Path $PSScriptRoot 'Test-StrategyViewport.ps1') -Assembly $Assembly
 $instance=[Reflection.BindingFlags]'Instance,NonPublic,Public'
 $static=[Reflection.BindingFlags]'Static,NonPublic,Public'
 # No process enumeration or sockets. Verify the same group membership

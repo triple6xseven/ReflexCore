@@ -163,16 +163,11 @@ $hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
 $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
 $gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
 $cardScan = Section 'public static ushort CardScan(' '  // Select one unspent card.'
-$sizes = Section 'public static bool Supports(' 'static int ConvertEdge('
 $words = Section 'public static int[] Shape(' 'public static int[] Match('
-Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray $cardScan $sizes } public class CaptionCheck { $words }"
+Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray $cardScan } public class CaptionCheck { $words }"
 & {
-    foreach ($size in @(@(640,360),@(704,396),@(882,496),@(960,538),@(960,540),@(960,542))) {
-        if (![ReadOnlyCapture]::Supports($size[0],$size[1])) { throw "Missed a supported crop $size" }
-    }
-    foreach ($size in @(@(639,360),@(960,537),@(960,543),@(900,600),@(961,541))) {
-        if ([ReadOnlyCapture]::Supports($size[0],$size[1])) { throw "Accepted an unsupported crop $size" }
-    }
+    # Full-frame geometry, native text and client mapping now run against the
+    # shared Studio transform in Test-StrategyViewport.ps1.
     # Synthetic ink counts in 32 bins per word. No images or live OCR.
     function Draw-Caption($px,$left,$bins) {
         $remaining = $bins.Clone()

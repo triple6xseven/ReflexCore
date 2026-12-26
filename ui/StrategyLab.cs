@@ -82,7 +82,7 @@ public sealed partial class StudioWindow
                 sources.ItemsSource = ObservationWindows.Choices();
                 sources.Visibility = Visibility.Visible;
                 sources.IsDropDownOpen = true;
-                status.Text = "Choose one 16∶9 game window, then select Watch window again.";
+                status.Text = "Choose a game window, then select Watch window again. Centered black bars are detected automatically.";
                 return;
             }
             if (control != null || active != GameXPage || !box.IsVisible || !actions.IsEnabled) return;
@@ -105,7 +105,7 @@ public sealed partial class StudioWindow
                 End("Window unavailable. Check the selection and installed capture tools.");
             }
         });
-        watch.ToolTip = "Choose a visible 16∶9 game window to inspect the field and the card strip. The observer never sends input.";
+        watch.ToolTip = "Show the whole field and the card strip. A centered 16∶9 field with black bars is supported. The observer never sends input.";
         sources.DropDownOpened += (_, _) =>
         {
             if (fieldWatch == null && sources.SelectedItem != null)
@@ -191,7 +191,7 @@ public sealed partial class StudioWindow
         {
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Choose one 16∶9 field screenshot", Filter = "PNG or JPEG|*.png;*.jpg;*.jpeg",
+                Title = "Choose a field screenshot", Filter = "PNG or JPEG|*.png;*.jpg;*.jpeg",
                 CheckFileExists = true, Multiselect = false
             };
             if (dialog.ShowDialog(this) == true) Analyze(dialog.FileName);
@@ -218,7 +218,7 @@ public sealed partial class StudioWindow
             {
                 status.Text = ex is FileNotFoundException || ex is DirectoryNotFoundException || file == null
                     ? "The field reader is unavailable. Repair this installation or build the release binaries."
-                    : "Use a local 16∶9 PNG or JPEG, 480–4096 px wide and at most 16 MB. Check the sample if this persists.";
+                    : "Use a 16∶9 field, with or without centered black bars. Local PNG or JPEG, 480–4096 px wide, at most 16 MB.";
             }
             finally { actions.IsEnabled = true; }
         }

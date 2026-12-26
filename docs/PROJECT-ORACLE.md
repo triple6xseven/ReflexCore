@@ -76,8 +76,8 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 ### Try the field reader
 
-1. Open **Strategy Games**. If the private controls are present, expand **Field lab**. Choose **Try sample** for a generated field or **Open screenshot** for a local 16:9 image.
-2. To inspect your own private simulation, keep the full field and card bar visible. Choose **Wide line** or **Focused push**, select **Watch window…**, pick the intended 16:9 window and select **Watch window…** again. The window list shows process, size and PID. No installation of a game or remote connection is part of this step.
+1. Open **Strategy Games**. If the private controls are present, expand **Field lab**. Choose **Try sample** for a generated field or **Open screenshot** for a local image of the whole 16:9 field.
+2. To inspect your own private simulation, keep the full field and card bar visible. Choose **Wide line** or **Focused push**, select **Watch window…**, pick the intended window and select **Watch window…** again. The window list shows process, size and PID. No installation of a game or remote connection is part of this step.
 3. Use **Pop out** to pin the numeric map. Toggle the boundary, targets and entries independently. The ring marks the proposed start, squares trace the shortlist and the strip shows detected card positions. A projected edge is a hypothesis. A diamond marks a possible target cell. It does not identify a building type.
 4. Choose **Stop** in the floating view or **Stop watching** in Studio. Esc in either view, changing pages, minimizing Studio and global stop also end capture. Closing only the floating map returns to the main view.
 
@@ -85,9 +85,9 @@ The [reader](../ui/FieldWatch.cs) requests up to three frames per second, keeps 
 
 ### Changing the window size
 
-**Source updates after Build 34.** Field lab reads the game area inside the window. The caption shows the measured client size followed by the 960 × 540 analysis grid. Keep the whole 16:9 field visible. The viewer accepts images from 480 × 270. A stretched client clears the old map and pauses the viewer. Restore the proportions to resume watching. If you see **Home village**, open the field to see an army and entry points.
+**Source updates after Build 34.** Field lab reads the client area inside the window. It accepts a 16:9 field from 480 × 270, including centered fields with matching black bars above and below or on both sides. The caption shows the window size, the cropped field size when padding is present and the 960 × 540 analysis grid. A distorted image or a minimized source clears the map. Restore the source to resume automatically. If you see **Home village**, open the field to see an army and entry points.
 
-For a compatible controller use at least 640 × 360. Prefer 960 × 540 or larger for small numbers. Resize before starting a controlled attempt. Changing geometry during control still stops input, so start a fresh attempt after the window settles. **Controller update needed** is a version check that runs before sizing.
+The [controller source](../games/strategy/lab/controller.ps1.in) uses the same [viewport](../ui/StrategyViewport.cs) for the sensor, text boxes and client points. Choose 960 × 540 or larger for small counts. A controlled attempt uses its starting geometry. If the window moves or changes size during control, start a fresh attempt. **Controller update needed** is a version check that runs before sizing.
 
 In one Windows check, the watcher followed a generated field through 900 × 600 (paused), 1765 × 993 (167 openings), 882 × 496 (177) and 960 × 540 (183). Four cards stayed visible at each supported size. Resampling can change the number of openings. A separate check read both buttons at 38 capture widths from 640 to 960 on one home screen. That check covered one layout and language. Neither check measured a battle outcome.
 

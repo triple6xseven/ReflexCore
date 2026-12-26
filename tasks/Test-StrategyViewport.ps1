@@ -1,0 +1,95 @@
+#Requires -Version 5.1
+# No process, profile, capture or input. Derive expected points independently
+# from client size, the 960-wide capture limit and a known coloured rectangle.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Assembly)
+$ErrorActionPreference = 'Stop'
+$dll = [IO.Path]::GetFullPath($Assembly)
+$null = [Reflection.Assembly]::LoadFrom($dll)
+Add-Type -ReferencedAssemblies $dll,System.Core -TypeDefinition @'
+using System;
+using System.IO;
+using System.Reflection;
+using ReflexCore.Vision;
+using ReflexCore.Studio;
+
+public static class ViewportFixture {
+    static VisionFrameInfo Frame(int w, int h, object identity) {
+        return (VisionFrameInfo)Activator.CreateInstance(typeof(VisionFrameInfo),
+            BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { w, h, 11L, 3L, 7L, identity }, null);
+    }
+
+    static byte[] Field(int w, int h, int left, int top, int width, int height) {
+        var pixels = new byte[4*w*h];
+        for (int y=top; y<top+height; ++y)
+            for (int x=left; x<left+width; ++x)
+                pixels[4*(y*w+x)+1] = 170;
+        return pixels;
+    }
+
+    public static void Check(int cw, int ch, int left, int top, int width, int height) {
+        int w = Math.Min(960,cw), h = ch*w/cw;
+        if (width==0) width=w;
+        if (height==0) height=h;
+        var pixels = Field(w,h,left,top,width,height);
+        var view = StrategyViewport.Resolve(pixels,w,h,null);
+        if (view==null || view.Left!=left || view.Top!=top || view.Width!=width || view.Height!=height ||
+            StrategyViewport.Resolve(pixels,w,h,view)!=view) throw new Exception("Crop "+cw+"x"+ch);
+        var image = new byte[4*960*540];
+        int px,py;
+        int[,] markers = {{0,0},{53,518},{905,518},{480,271},{959,539}};
+        for (int i=0; i<markers.GetLength(0); ++i) {
+            int x=markers[i,0], y=markers[i,1];
+            double sx=left+(x+0.5)*width/960, sy=top+(y+0.5)*height/540;
+            pixels[4*((int)sy*w+(int)sx)] = (byte)(100+i);
+            if (!view.TryClientPoint(cw,ch,x,y,out px,out py) || px!=(int)(sx*cw/w) || py!=(int)(sy*ch/h))
+                throw new Exception("Client point "+cw+"x"+ch);
+        }
+        view.Normalize(pixels,image);
+        for (int i=0; i<markers.GetLength(0); ++i)
+            if (image[4*(markers[i,1]*960+markers[i,0])] != 100+i) throw new Exception("Field point");
+        if (view.TryClientPoint(cw,ch,-1,0,out px,out py) || view.TryClientPoint(cw,ch,0,540,out px,out py) ||
+            view.TryClientPoint(cw,ch+25,31,20,out px,out py)) throw new Exception("Unsafe point");
+
+        var frame=Frame(w,h,new object());
+        byte[] text=null;
+        var ocr=view.CropForText(frame,pixels,ref text);
+        if (ocr.Width!=width || ocr.Height!=height || ocr.Sequence!=11 || ocr.Generation!=3 || ocr.Captured100ns!=7)
+            throw new Exception("Text bounds or provenance");
+        if (!view.Padded) {
+            if (ocr!=frame || text!=null) throw new Exception("Redundant OCR copy");
+            return;
+        }
+        if (text.Length!=4*width*height || text[0]!=100 || text[text.Length-4]!=104)
+            throw new Exception("OCR edges");
+        try {
+            view.CropForText(Frame(w,h,new object()),pixels,ref text);
+            throw new Exception("Changed capture identity");
+        } catch (InvalidDataException) {}
+        if (StrategyViewport.Resolve(Field(w,h,0,0,w,h),w,h,view)!=null) throw new Exception("Stale margins");
+    }
+
+    public static void Reject() {
+        if (StrategyViewport.Resolve(new byte[4*960*537],960,537,null)!=null ||
+            StrategyViewport.Resolve(new byte[4*960*543],960,543,null)!=null ||
+            StrategyViewport.Resolve(new byte[4*960*540-1],960,540,null)!=null ||
+            StrategyViewport.Resolve(Field(900,600,0,0,900,600),900,600,null)!=null ||
+            StrategyViewport.Resolve(Field(900,600,0,30,900,506),900,600,null)!=null ||
+            StrategyViewport.Resolve(Field(900,600,0,0,900,506),900,600,null)!=null ||
+            StrategyViewport.CanContain(479,270) || StrategyViewport.CanContain(5120,2880))
+            throw new Exception("Unsupported, incomplete or uncentred capture");
+    }
+}
+'@
+foreach ($size in @(@(480,270),@(639,360),@(640,360),@(704,396),@(882,496),@(960,538),@(960,540),
+                    @(960,542),@(960,544),@(970,546),@(1765,993),@(1920,1080),@(3840,2160))) {
+    [ViewportFixture]::Check($size[0],$size[1],0,0,0,0)
+}
+[ViewportFixture]::Check(900,600,0,47,900,506)
+[ViewportFixture]::Check(900,601,0,47,900,506)
+[ViewportFixture]::Check(960,601,0,30,960,540)
+[ViewportFixture]::Check(1280,800,0,30,960,540)
+[ViewportFixture]::Check(1024,768,0,90,960,540)
+[ViewportFixture]::Check(2560,1080,120,0,720,405)
+[ViewportFixture]::Reject()
+'Shared viewport passed at 19 client sizes including centred padding and a resized client.'
