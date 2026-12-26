@@ -19,7 +19,8 @@ $published=$null
 $installed=$false
 $ps=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
 $serverArgs=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'ReflexCore-Mcp.ps1'),'-DeveloperTools')
-$plugin='reflexcore@reflexcore-local'
+$marketplace='reflexcore-local'
+$plugin='reflexcore@'+$marketplace
 $origin='https://github.com/triple6xseven/ReflexCore.git'
 
 function Invoke-CodexTool([string[]]$Arguments,[switch]$Read){
@@ -31,10 +32,11 @@ function Invoke-CodexTool([string[]]$Arguments,[switch]$Read){
 }
 function Read-Connection {
     $markets=Invoke-CodexTool @('plugin','marketplace','list','--json') -Read
-    $extensions=Invoke-CodexTool @('plugin','list','--json') -Read
+    # The unfiltered command also waits for unrelated remote catalogs, even on a local check.
+    $extensions=Invoke-CodexTool @('plugin','list','--marketplace',$marketplace,'--json') -Read
     $servers=@(Invoke-CodexTool @('mcp','list','--json') -Read)
     if($null -eq $markets.marketplaces -or $null -eq $extensions.installed){throw 'Update the Codex CLI'}
-    $market=@($markets.marketplaces|Where-Object { $_.name -eq 'reflexcore-local' })
+    $market=@($markets.marketplaces|Where-Object { $_.name -eq $marketplace })
     $addon=@($extensions.installed|Where-Object { $_.pluginId -eq $plugin })
     $server=@($servers|Where-Object { $_.name -eq 'reflexcore' })
     $script:failure='conflict'
@@ -175,7 +177,7 @@ function Install-Connection {
     $script:failure='conflict'
     $destination=$profileRoot
     $from=$stage
-    foreach($part in 'plugins','cache','reflexcore-local','reflexcore'){
+    foreach($part in 'plugins','cache',$marketplace,'reflexcore'){
         $destination=New-Child $destination $part
         $from=Join-Path $from $part
     }

@@ -52,6 +52,14 @@ try {
     if((Get-FileHash $config).Hash -cne $saved -or ![IO.File]::ReadAllText($config).Contains('[mcp_servers.other]')){
         throw 'Repeated connection changed the operator profile'
     }
+    # This fixture has just one installed plugin. A scoped lookup must still see an explicit opt-out.
+    $original=[IO.File]::ReadAllText($config)
+    $off=[regex]::Replace($original,'(?m)^(enabled\s*=\s*)true(?=\s*$)','${1}false')
+    if($off -ceq $original){throw 'Expected an enabled plugin in the isolated profile'}
+    [IO.File]::WriteAllText($config,$off)
+    $null=Invoke-Check Connect conflict
+    if([IO.File]::ReadAllText($config) -cne $off){throw 'Setup enabled a disabled plugin'}
+    [IO.File]::WriteAllText($config,$original)
     if($WithSource){
         $project=Invoke-Check Developer connected
         $entry=@((& codex.exe mcp list --json | Out-String | ConvertFrom-Json) | Where-Object name -eq 'reflexcore')
@@ -87,7 +95,7 @@ try {
     [IO.File]::WriteAllText($config,$foreign)
     $null=Invoke-Check Connect conflict
     if([IO.File]::ReadAllText($config) -cne $foreign){throw 'Changed a foreign server'}
-    "PASS Codex CLI registration, repeat, rollback copy and conflict. Developer test $WithSource."
+    "PASS Codex CLI registration, repeat, rollback copy, disabled plugin and conflict. Developer test $WithSource."
     "Helper SHA-256 $((Get-FileHash -LiteralPath (Join-Path $package 'tools/Connect-ReflexCodex.ps1')).Hash)"
 }finally{
     foreach($key in $environment.Keys){[Environment]::SetEnvironmentVariable($key,$environment[$key])}
