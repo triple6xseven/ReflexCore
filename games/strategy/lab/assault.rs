@@ -15,10 +15,49 @@ fn landing(x: i32, y: i32) -> Point {
     [x.clamp(196, 764) as u16, y.clamp(60, 420) as u16]
 }
 
+// A dotted empty slot can have just as many contrast hits as a real
+// divider after resampling. Retain the rows to distinguish the two and
+// to check paired strokes against each other without re-reading pixels.
+#[derive(Clone, Copy, Default)]
+struct Stroke {
+    rows: u64,
+    longest: u8,
+}
+
+impl Stroke {
+    fn read(px: &[u8], x: usize) -> Self {
+        let mut stroke = Self::default();
+        let mut run = 0;
+        for y in 471..533 {
+            stroke.rows <<= 1;
+            if super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100 {
+                stroke.rows |= 1;
+                run += 1;
+                stroke.longest = stroke.longest.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        stroke
+    }
+
+    fn hits(self) -> u32 {
+        self.rows.count_ones()
+    }
+
+    fn runs(self) -> u32 {
+        (self.rows & !(self.rows << 1)).count_ones()
+    }
+
+    fn solid(self) -> bool {
+        self.longest >= 18 && (self.runs() <= 4 || self.longest >= 32)
+    }
+}
+
 // A pair of strokes on its own can be a menu. A single campaign card
 // needs a troop header, a bright stock label, and the dashed sides of
 // two adjacent empty cells. Never turn those placeholders into cards.
-fn solo_strip(px: &[u8], x: usize, width: usize) -> bool {
+fn solo_strip(px: &[u8], strokes: &[Stroke], x: usize, width: usize) -> bool {
     let left = x - width / 2;
     let right = left + width;
     if left < 40 || right > 440 || !super::troop_header(px, left, width, 534) {
@@ -34,19 +73,15 @@ fn solo_strip(px: &[u8], x: usize, width: usize) -> bool {
         return false;
     }
     let dashed = |col: usize| {
-        let mut last = false;
-        let mut runs = 0;
-        let mut hits = 0;
-        for y in 471..533 {
-            let on = super::difference(pixel(px, col, y), pixel(px, col + 1, y)) > 100;
-            hits += usize::from(on);
-            runs += usize::from(on && !last);
-            last = on;
-        }
-        (20..40).contains(&hits) && runs >= 4
+        let line = strokes[col];
+        (20..=44).contains(&line.hits()) && line.runs() >= 4 && !line.solid()
     };
     (width..=width + width / 4 + 2).any(|pitch| {
-        dashed(right + pitch) && (right + 2 * pitch - 3..=right + 2 * pitch + 3).any(dashed)
+        // Allow independent resampling offsets on the two dotted edges.
+        (1..=2).all(|n| {
+            let at = right + n * pitch;
+            (at - 2..=at + 2).any(dashed)
+        })
     })
 }
 
@@ -57,14 +92,23 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
     let mut rails = Vec::<(usize, usize)>::new();
     let mut run = None;
     let mut end = 0;
-    let strength = |x: usize| {
-        (471..533)
-            .filter(|&y| super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100)
-            .take(40)
-            .count()
-    };
-    for x in 4..960 {
-        let edge = x < 959 && strength(x) == 40;
+    let mut strokes = [Stroke::default(); 960];
+    let mut strength = [0; 960];
+    for x in 4..959 {
+        let line = Stroke::read(px, x);
+        strokes[x] = line;
+        if line.hits() >= 40 && line.solid() {
+            strength[x] = line.hits();
+        }
+    }
+    for x in 4usize..960 {
+        // Suppress shorter portrait details within the gutter, but keep
+        // both sides of a divider when they have comparable support.
+        let h = strength[x];
+        let edge = h > 0
+            && !strength[x.saturating_sub(21)..=(x + 21).min(959)]
+                .iter()
+                .any(|&v| v > h + h / 8);
         if let Some(start) = run {
             if x == 959 || x - end >= 6 {
                 if end - start <= 15 {
@@ -99,23 +143,36 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
         if !(9..=953).contains(&mid) {
             return None;
         }
-        let mut edges = (mid - 5..=mid + 5).filter(|&x| (32..40).contains(&strength(x)));
+        let mut edges = (mid - 5..=mid + 5).filter(|&x| {
+            let line = strokes[x];
+            (32..40).contains(&line.hits()) && line.solid()
+        });
         let (a, b) = (edges.next()?, edges.next_back()?);
-        let matches = (471..533)
-            .filter(|&y| {
-                [a, b]
-                    .iter()
-                    .all(|&x| super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100)
-            })
-            .take(32)
-            .count();
-        (matches == 32).then_some((a, b))
+        ((strokes[a].rows & strokes[b].rows).count_ones() >= 32).then_some((a, b))
+    };
+    // Only the two outside borders can fade to a single stroke. Require
+    // two consistent neighbours and a measured edge at the expected side.
+    let outside = |mid: usize, i: usize| {
+        let step = pitch(i);
+        // Role separators can widen the next gap by a few pixels.
+        let corroborated = (i.saturating_sub(3)..(i + 4).min(rails.len() - 1))
+            .any(|j| i != j && step.abs_diff(pitch(j)) <= step.div_ceil(8));
+        if !(28..=88).contains(&step) || !corroborated || !(9..=953).contains(&mid) {
+            return None;
+        }
+        partial(mid).or_else(|| {
+            (mid - 5..=mid + 5)
+                .filter(|&x| {
+                    let line = strokes[x];
+                    (35..40).contains(&line.hits()) && line.longest >= 16 && line.runs() <= 4
+                })
+                .max_by_key(|&x| strokes[x].hits())
+                .map(|x| (x, x))
+        })
     };
     if rails.len() >= 4 {
-        if (28..=88).contains(&pitch(0)) && pitch(0).abs_diff(pitch(1)) <= 3 {
-            if let Some((_, right)) = partial(center(0).saturating_sub(pitch(0))) {
-                push(right, rails[0].0);
-            }
+        if let Some((_, right)) = outside(center(0).saturating_sub(pitch(0)), 0) {
+            push(right, rails[0].0);
         }
     }
     for (i, pair) in rails.windows(2).enumerate() {
@@ -140,14 +197,21 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
     }
     if rails.len() >= 4 {
         let last = rails.len() - 1;
-        if (28..=88).contains(&pitch(last - 1)) && pitch(last - 1).abs_diff(pitch(last - 2)) <= 3 {
-            if let Some((left, _)) = partial(center(last) + pitch(last - 1)) {
-                push(rails[last].1, left);
-            }
+        if let Some((left, _)) = outside(center(last) + pitch(last - 1), last - 1) {
+            push(rails[last].1, left);
         }
     }
     match cells.as_slice() {
-        &[[x, w]] if rails.len() == 2 && solo_strip(px, x, w) => (),
+        &[[x, w]] if rails.len() == 2 && solo_strip(px, &strokes, x, w) => (),
+        // Two remaining cards may be separated by a missing divider.
+        // Require similar widths unless a troop header supports the pair.
+        &[[x, a], [y, b]]
+            if a.abs_diff(b) * 6 > a.max(b)
+                && !super::troop_header(px, x - a / 2, a, 534)
+                && !super::troop_header(px, y - b / 2, b, 534) =>
+        {
+            cells.clear()
+        }
         hand if !(2..=26).contains(&hand.len()) => cells.clear(),
         _ => (),
     }
@@ -197,6 +261,49 @@ fn lone_troop_needs_stock_and_two_dashed_placeholders() {
         }
         assert!(visible_cards(&frame).is_empty());
     }
+}
+
+#[test]
+fn scaled_dashes_are_not_unit_cards_and_unequal_menu_columns_are_not_a_pair() {
+    let line = |px: &mut [u8], x: usize, period: usize| {
+        for y in 471..533 {
+            if y % period < 5 {
+                let pos = 4 * (960 * y + x);
+                px[pos..pos + 8].fill(230);
+            }
+        }
+    };
+    let mut px = vec![0; super::BYTES];
+    for x in [240, 284, 328] {
+        line(&mut px, x, 1);
+    }
+    for x in [372, 416] {
+        line(&mut px, x, 7); // More than 40 hits, but no continuous side.
+    }
+    assert_eq!(visible_cards(&px), [[262, 42], [306, 42]]);
+    px.fill(0);
+    for x in [136, 176, 250] {
+        line(&mut px, x, 1);
+    }
+    assert!(visible_cards(&px).is_empty());
+}
+
+#[test]
+fn resampling_can_leave_one_solid_outer_edge_but_no_internal_gutter() {
+    let mut px = vec![0; super::BYTES];
+    for x in [200, 244, 288, 332] {
+        for y in 477..533 {
+            let at = 4 * (960 * y + x);
+            px[at..at + 8].fill(236);
+        }
+    }
+    for y in 495..531 {
+        px[4 * (960 * y + 156)..4 * (960 * y + 200)].fill(70);
+        px[4 * (960 * y + 334)..4 * (960 * y + 378)].fill(70);
+    }
+    let hand = visible_cards(&px);
+    assert_eq!(hand.len(), 5);
+    assert!(hand[0][0].abs_diff(178) <= 1 && hand[4][0].abs_diff(356) <= 1);
 }
 
 #[test]
