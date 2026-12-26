@@ -50,7 +50,11 @@ internal static class StudioHost
 
             // A private game preview uses its own CS session. Starting the desktop
             // tray and Companion here also consumes memory needed by GoldSrc.
-            if (!localMatchPreview) EnsureTray(root);
+            if (!localMatchPreview)
+            {
+                ReflexCore.Studio.StudioTaskbar.RegisterProcess();
+                EnsureTray(root);
+            }
             Center.Run(root, page);
             return 0;
         }

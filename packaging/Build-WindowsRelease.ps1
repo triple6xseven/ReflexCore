@@ -128,6 +128,7 @@ try {
     [IO.File]::WriteAllText($metadata,('[assembly: System.Reflection.AssemblyInformationalVersion("'+$Version+'")]'))
     $installerReferences=@('System.Windows.Forms.dll','System.Drawing.dll','System.Management.dll','Microsoft.CSharp.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll') | ForEach-Object { '/reference:'+$_ }
     $installerSources=@(Get-ChildItem -LiteralPath (Join-Path $root 'packaging') -Filter 'ReflexCore-*.cs' -File | ForEach-Object FullName)
+    $installerSources+=Join-Path $root 'ui/StudioTaskbar.cs'
     try {
         & $compiler /nologo /target:winexe /platform:x64 /define:UNINSTALLER @installerReferences "/win32icon:$icon" "/out:$helper" @installerSources $metadata
         Assert-Exit 'Uninstaller build'
