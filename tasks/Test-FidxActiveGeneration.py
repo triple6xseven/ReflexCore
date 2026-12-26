@@ -271,7 +271,7 @@ def qualify_stage_slot_collision(workspace, exe):
                         "Stage collision changed an occupant, leaked a stage, or violated the bound")
         if success:
             results[str(occupied)] = direct.refresh.search(
-                workspace, exe, env, destination, source, 1, direct.refresh.FIRST, 10)
+                workspace, exe, destination, source, 1, direct.refresh.FIRST, 10)
         else:
             results[str(occupied)] = {"refused": True, "unchanged_occupants": occupied}
     return results
@@ -310,37 +310,17 @@ def qualify_ranked_suffix(workspace, exe):
             direction = -1 if descending else 1
             ranked.sort(key=lambda n: (sizes[n] is None, direction * (sizes[n] or 0), direction * n))
             cases.append((query, len(ranked), ranked[offset:offset+73]))
-    requests = bytearray()
-    for i, (query, _, _) in enumerate(cases, 1):
-        body = json.dumps({"query_id": i, "query": query}).encode()
-        requests.extend(len(body).to_bytes(4, "little") + body)
-    run = direct.refresh.invoke(workspace, exe, env, "serve", snapshot, bytes(requests))
-    fixture.require(run.returncode == 0, f"Synthetic ranked session failed: {run.stderr!r}")
-    remaining = run.stdout
-    for i, (_, total, expected) in enumerate(cases, 1):
-        for kind in (b"P", b"F"):
-            fixture.require(len(remaining) >= 5 and remaining[:1] == kind, "Ranked frame missing")
-            length = int.from_bytes(remaining[1:5], "little")
-            fixture.require(0 < length <= len(remaining)-5, "Ranked frame was truncated")
-            reply = json.loads(remaining[5:5+length])
-            remaining = remaining[5+length:]
-            fixture.require(reply["query_id"] == i and reply["generation"] == 1
-                            and [row["id"] for row in reply["rows"]] == expected
-                            and (kind == b"P" or reply["total"] == total),
-                            "Ranked page or exact count differs from independent order")
-    fixture.require(not remaining, "Ranked session emitted extra frames")
+    with native.SnapshotSession(workspace, exe, snapshot, workspace.profile) as session:
+        for i, (query, total, expected) in enumerate(cases, 1):
+            session.request({"query_id": i, "query": query})
+            first, final, _, _ = direct.wire.body_pair(session, session.started)
+            fixture.require(final["total"] == total, "Ranked exact count differs from independent order")
+            for reply in (first, final):
+                fixture.require(reply["query_id"] == i and reply["generation"] == 1
+                                and [row["id"] for row in reply["rows"]] == expected,
+                                "Ranked page differs from independent order")
+        session.finish_readback()
     return {"rows": count, "queries": len(cases), "frames": len(cases)*2}
-
-
-def pinned_query(workspace, exe, store, scope, generation, request_generation):
-    # This route serves known retained bytes. It does NOT promise the latest
-    # pair or validate unrelated siblings. Its wire format remains P/F/E.
-    body = json.dumps({"query_id": 41, "query": {"scope": scope, "generation": request_generation,
-                                                 "name": "owned.txt", "exact": True}}).encode()
-    return subprocess.run([str(exe), "serve-pinned", str(store), str(scope), str(generation)],
-                          cwd=workspace.profile, env=native.isolated_environment(workspace.profile),
-                          input=len(body).to_bytes(4, "little") + body, capture_output=True,
-                          timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def qualify_scope_directory_limits(workspace, exe):
@@ -383,26 +363,24 @@ def qualify_scope_directory_limits(workspace, exe):
     # Generation 3 is demonstrably NOT the current generation (4). Resolve
     # only its exact bound snapshot and serve both frames without a directory
     # scan, promotion, deletion or a fallback to any other generation.
-    cached = pinned_query(workspace, exe, store, SCOPE, 3, 3)
-    fixture.require(cached.returncode == 0, f"Pinned read failed: {cached.stderr!r}")
-    remaining = cached.stdout
-    for kind in (b"P", b"F"):
-        fixture.require(len(remaining) >= 5 and remaining[:1] == kind, "Pinned read omitted a frame")
-        length = int.from_bytes(remaining[1:5], "little")
-        fixture.require(0 < length <= len(remaining)-5, "Truncated pinned read frame")
-        reply = json.loads(remaining[5:5+length])
-        fixture.require(reply["query_id"] == 41 and reply["scope"] == SCOPE and reply["generation"] == 3
-                        and reply["freshness"] == "cached" and len(reply["rows"]) == 1
-                        and Path(reply["rows"][0]["path"]) == source / "owned.txt"
-                        and (kind == b"P" or reply["total"] == 1), "Pinned query returned wrong rows")
-        remaining = remaining[5+length:]
-    fixture.require(not remaining, "Pinned query emitted excess data")
-    stale = pinned_query(workspace, exe, store, SCOPE, 3, 4)
-    fixture.require(stale.returncode == 0 and stale.stdout[:1] == b"E"
-                    and b"Snapshot changed" in stale.stdout[5:], "Pinned session changed generation")
-    for scope, generation in [(SCOPE+1, 3), (SCOPE, 5)]:
-        refused = pinned_query(workspace, exe, store, scope, generation, generation)
-        fixture.require(refused.returncode != 0 and not refused.stdout, "Pinned read accepted unknown scope or file")
+    with native.SnapshotSession(workspace, exe, store, workspace.profile, "serve-pinned", SCOPE, 3) as session:
+        scope = {"id": SCOPE, "generation": 3}
+        session.request(direct.wire.query(scope, 41, name="owned.txt", exact=True))
+        first, final, _, _ = direct.wire.body_pair(session, session.started)
+        for reply in (first, final):
+            fixture.require(reply["query_id"] == 41 and reply["scope"] == SCOPE and reply["generation"] == 3
+                            and reply["freshness"] == "cached" and len(reply["rows"]) == 1
+                            and Path(reply["rows"][0]["path"]) == source / "owned.txt",
+                            "Pinned query returned wrong rows")
+        fixture.require(final["total"] == 1, "Pinned query lost its exact count")
+        session.request(direct.wire.query(scope, 42, generation=4, name="owned.txt", exact=True))
+        stale, _ = session.receive()
+        fixture.require(stale and stale[0] == b"E" and "Snapshot changed" in stale[1],
+                        "Pinned session changed generation")
+        session.finish_readback()
+    # Invalid bindings must fail on open, even before a query is sent.
+    for scope_id, generation in [(SCOPE+1, 3), (SCOPE, 5)]:
+        command(workspace, exe, "serve-pinned", store, scope_id, generation, success=False)
     fixture.require({entry: direct.signature(entry) for entry in store.iterdir()} ==
                     {**witness, overflow: overflow_stamp}, "Over-budget refusal changed the directory")
     workspace.delete(overflow)
@@ -621,8 +599,7 @@ def qualify(workspace, exe):
     clone_stamp = {name: direct.signature(copied / name) for name in clone_names}
     checks["copied_store_identity_refused"] = command(workspace, exe, "active", copied, SCOPE, success=False)
     command(workspace, exe, "retain", copied, SCOPE, 10, success=False)
-    refused = pinned_query(workspace, exe, copied, SCOPE, 10, 10)
-    fixture.require(refused.returncode != 0 and not refused.stdout, "Pinned read accepted copied scope binding")
+    command(workspace, exe, "serve-pinned", copied, SCOPE, 10, success=False)
     fixture.require({name: direct.signature(copied / name) for name in clone_names} == clone_stamp
                     and read_active(workspace, exe, store, 10, 9)[0] == final,
                     "Copied bindings or files were granted authority over an unrelated directory")

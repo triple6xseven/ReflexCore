@@ -45,20 +45,27 @@ def isolated_environment(root):
 class SnapshotSession(harness.SearchSession):
     """Use the same framed reader against the separately owned experiment."""
 
-    def __init__(self, workspace, exe, snapshot, profile, mode="serve"):
+    def __init__(self, workspace, exe, snapshot, profile, mode="serve", *binding):
         self.workspace = workspace
         self.responses = Queue(maxsize=1)
         self.release = Semaphore(0)
         self.stopping = Event()
         self.started = time.perf_counter()
         self.child = subprocess.Popen(
-            [str(exe), mode, str(snapshot)], cwd=profile, env=isolated_environment(profile),
+            [str(exe), mode, str(snapshot), *map(str, binding)], cwd=profile, env=isolated_environment(profile),
             bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         workspace.active_workers.add(self.child)
         self.reader = Thread(target=self.collect, daemon=True)
         self.reader.start()
+
+    def finish_readback(self):
+        # EOF cancels outstanding work. Only close after reading every terminal
+        # body, then insist that there are no trailing or truncated frames.
+        self.close_input()
+        frame, _ = self.receive()
+        fixture.require(frame is None, "Unexpected frame after the last result")
 
 
 def counters(process):
