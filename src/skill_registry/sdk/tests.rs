@@ -11,7 +11,14 @@ fn fixture() -> Value {
 }
 
 fn from_value(value: &Value) -> Result<BTreeMap<String, Resolved>> {
-    parse(&serde_json::to_vec(value)?)
+    Ok(parse(&serde_json::to_vec(value)?)?
+        .into_iter()
+        .map(|(id, p)| (id, p.contract))
+        .collect())
+}
+
+fn retained_status(entry: &Entry, expected: &Resolved) -> Result<State> {
+    state(entry, &expected.digest()?, || entry.current())
 }
 
 // The public JSON Schema is a file-shape projection, not permission to
@@ -243,7 +250,7 @@ fn fixture_proof() -> Qualified {
         candidate_sha256: "a".repeat(64),
         contract_sha256: fingerprint(&contract).unwrap(),
         contract,
-        runtime_compatibility: super::super::compatible_runtime().to_owned(),
+        runtime_compatibility: super::super::compatible_runtime().unwrap().into(),
         qualification_run: task_integrity::run_id(),
         matching: trial(Outcome::Verified),
         mismatching: trial(Outcome::MismatchRejected),
@@ -264,8 +271,8 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
     let scratch = Scratch::new();
     let path = scratch.path();
     let packages = parse(EXAMPLES).unwrap();
-    let a = &packages[PREVIEW];
-    let b = &packages[REGRESSION];
+    let a = &packages[PREVIEW].contract;
+    let b = &packages[REGRESSION].contract;
     let mut store = write_store(&path).unwrap();
     assert!(!Store::sdk_table(&store.conn).unwrap());
     let legacy = fixture_proof().propose(None).unwrap();
@@ -283,7 +290,10 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
     let mut altered = a.clone();
     altered.package.id = "examples.other".into();
     let (raw, entry) = Store::existing_for(&store.conn, &a.key()).unwrap().unwrap();
-    assert_eq!(state(&entry, &altered).unwrap(), State::Incompatible);
+    assert_eq!(
+        retained_status(&entry, &altered).unwrap(),
+        State::Incompatible
+    );
     let answer = format!("revoke {}", entry.proposal_fingerprint);
     super::super::revoke_for(&mut store, &a.key(), &raw, &answer).unwrap();
     let changed_owner = pending(
@@ -304,7 +314,7 @@ fn admission_rejects_substitution_preserves_legacy_and_retains_revocation() {
         .unwrap()
         .unwrap()
         .1;
-    assert_eq!(state(&entry, a).unwrap(), State::Revoked);
+    assert_eq!(retained_status(&entry, a).unwrap(), State::Revoked);
     drop(reopened);
     let mut downgrade = write_store(&path).unwrap();
     let txn = downgrade.conn.transaction().unwrap();
@@ -326,19 +336,23 @@ fn bundle_reports_share_one_admission_scan_and_refresh_on_next_inspection() {
     };
     let scratch = Scratch::new();
     let path = scratch.path();
-    let packages = parse(EXAMPLES).unwrap();
+    let mut packages = parse(EXAMPLES).unwrap();
+    let inspect = |bundle: &Packages, store: Option<&Store>| -> Result<Vec<Value>> {
+        let snapshot = AdmissionSnapshot::read(store.map(|s| &s.conn))?;
+        inspect_bundle(bundle, &snapshot, |_, _| Ok(Vec::new()))
+    };
     let mut store = write_store(&path).unwrap();
     // A missing database or an existing legacy database without the SDK table
     // must not synthesize decisions.
     for source in [None, Some(&store)] {
-        let (_, reports) = inspect_admissions(&packages, source).unwrap();
+        let reports = inspect(&packages, source).unwrap();
         assert_eq!(reports.len(), 2);
         assert!(reports
             .iter()
             .all(|r| r["state"] == "validated" && r["record"].is_null()));
     }
     for package in packages.values() {
-        let proposal = pending(package, None);
+        let proposal = pending(&package.contract, None);
         let approve = format!("approve {}", proposal.seal);
         store.decide(proposal, &approve).unwrap();
     }
@@ -355,19 +369,19 @@ fn bundle_reports_share_one_admission_scan_and_refresh_on_next_inspection() {
         }))
         .unwrap();
 
-    let (_, reports) = inspect_admissions(&packages, Some(&reader)).unwrap();
+    let reports = inspect(&packages, Some(&reader)).unwrap();
     // One schema check, one bounded data SELECT; never one pair per package.
     assert_eq!(selects.swap(0, Ordering::SeqCst), 2);
     for (row, package) in reports.iter().zip(packages.values()) {
-        assert_eq!(row["binding_id"], package.key());
+        assert_eq!(row["binding_id"], package.contract.key());
         assert_eq!(row["state"], "admitted");
         assert_eq!(row["record"]["state"], "admitted");
     }
-    let key = packages[REGRESSION].key();
+    let key = packages[REGRESSION].contract.key();
     let (raw, entry) = Store::existing_for(&store.conn, &key).unwrap().unwrap();
     let answer = format!("revoke {}", entry.proposal_fingerprint);
     super::super::revoke_for(&mut store, &key, &raw, &answer).unwrap();
-    let (_, fresh) = inspect_admissions(&packages, Some(&reader)).unwrap();
+    let fresh = inspect(&packages, Some(&reader)).unwrap();
     assert_eq!(selects.load(Ordering::SeqCst), 2);
     assert_eq!(fresh[0], reports[0]);
     assert_eq!(fresh[1]["state"], "revoked");
@@ -383,15 +397,53 @@ fn bundle_reports_share_one_admission_scan_and_refresh_on_next_inspection() {
             [&key],
         )
         .unwrap();
-    let only_preview = BTreeMap::from([(PREVIEW.to_owned(), packages[PREVIEW].clone())]);
-    assert!(inspect_admissions(&only_preview, Some(&reader)).is_err());
+    packages.retain(|name, _| name == PREVIEW);
+    assert!(inspect(&packages, Some(&reader)).is_err());
+}
+
+#[test]
+fn sdk_v1_runtime_compatibility_requires_the_exact_legacy_fingerprint() {
+    let scratch = Scratch::new();
+    let mut store = write_store(&scratch.path()).unwrap();
+    let packages = parse(EXAMPLES).unwrap();
+    let original = &packages[PREVIEW].contract;
+    let mut pending = pending(original, None);
+    let legacy = runtime_key_for(super::super::legacy_runtime_fingerprint()).unwrap();
+    assert_ne!(pending.proposal.runtime_compatibility, legacy);
+    pending.proposal.runtime_compatibility = legacy;
+    pending.seal = fingerprint(&pending.proposal).unwrap();
+    let approve = format!("approve {}", pending.seal);
+    assert_eq!(store.decide(pending, &approve).unwrap().0, State::Admitted);
+    let (raw, mut entry) = Store::existing_for(&store.conn, &original.key())
+        .unwrap()
+        .unwrap();
+    assert_eq!(retained_status(&entry, original).unwrap(), State::Admitted);
+    assert_eq!(
+        Store::existing_for(&store.conn, &original.key())
+            .unwrap()
+            .unwrap()
+            .0,
+        raw
+    );
+
+    // Registry edits do not skip the SDK's exact resolved contract check.
+    let mut changed = original.clone();
+    changed.package.version += 1;
+    assert_eq!(
+        retained_status(&entry, &changed).unwrap(),
+        State::Incompatible
+    );
+
+    entry.proposal.runtime_compatibility = runtime_key_for(&"0".repeat(64)).unwrap();
+    entry.proposal_fingerprint = fingerprint(&entry.proposal).unwrap();
+    assert_eq!(retained_status(&entry, original).unwrap(), State::Stale);
 }
 
 #[test]
 fn process_exit_during_sdk_table_creation_rolls_back() {
     const CHILD: &str = "REFLEX_SDK_TEST_CRASH_DATABASE";
     if let Some(path) = std::env::var_os(CHILD) {
-        let resolved = &parse(EXAMPLES).unwrap()[PREVIEW];
+        let resolved = &parse(EXAMPLES).unwrap()[PREVIEW].contract;
         let pending = pending(resolved, None);
         let mut store = write_store(Path::new(&path)).unwrap();
         let txn = store
@@ -426,4 +478,127 @@ fn process_exit_during_sdk_table_creation_rolls_back() {
     );
     let recovered = write_store(&path).unwrap();
     assert!(!Store::sdk_table(&recovered.conn).unwrap());
+}
+
+#[test]
+fn bundle_inspection_reads_the_entire_registry_once_and_never_uses_a_stale_snapshot() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let mut sample = fixture();
+    let mut template = sample["packages"][0].clone();
+    template["dependencies"] = json!([]);
+    sample["packages"] = Value::Array(
+        (0..MAX_PACKAGES)
+            .map(|i| {
+                let mut p = template.clone();
+                p["id"] = format!("examples.pkg{i}").into();
+                p["skill"]["id"] = format!("examples.skill{i}").into();
+                p
+            })
+            .collect(),
+    );
+    let packages = from_value(&sample).unwrap();
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    for resolved in packages.values() {
+        let pending = pending(resolved, None);
+        let entry = Entry {
+            state: State::Admitted,
+            proposal_fingerprint: pending.seal,
+            proposal: pending.proposal,
+            decision: Decision::Approved,
+            revocation: None,
+        };
+        Store::save(&conn, &entry).unwrap();
+    }
+    let selects = Arc::new(AtomicUsize::new(0));
+    let observed = selects.clone();
+    conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+        if let AuthAction::Select = ctx.action {
+            observed.fetch_add(1, Ordering::SeqCst);
+        }
+        Authorization::Allow
+    }))
+    .unwrap();
+    let snapshot = AdmissionSnapshot::read(Some(&conn)).unwrap();
+    for package in packages.values() {
+        let (status, entry) = snapshot
+            .lookup(&package.key(), &package.digest().unwrap())
+            .unwrap();
+        assert_eq!(status, State::Admitted);
+        assert!(entry.is_some());
+    }
+    assert_eq!(
+        selects.load(Ordering::SeqCst),
+        2,
+        "one schema query and one row scan for all eight packages"
+    );
+    // A corrupt sibling blocks a later report, even when that binding is not
+    // requested. A previously captured report is never used for authorization.
+    conn.execute(
+        "UPDATE sdk_admission_v1 SET record='{}' WHERE binding_id='sdk.examples.skill7'",
+        [],
+    )
+    .unwrap();
+    assert!(AdmissionSnapshot::read(Some(&conn)).is_err());
+}
+
+#[test]
+fn shared_dependency_pins_and_history_match_their_own_binding_in_one_report() {
+    let mut sample = fixture();
+    let template = sample["packages"][0].clone();
+    sample["packages"] = Value::Array(
+        (0..MAX_PACKAGES)
+            .rev()
+            .map(|i| {
+                let mut p = template.clone();
+                p["id"] = format!("examples.pkg{i}").into();
+                p["skill"]["id"] = format!("examples.skill{i}").into();
+                p["dependencies"] = (i.saturating_sub(MAX_DIRECT_DEPENDENCIES)..i)
+                    .map(|j| json!({"id":format!("examples.pkg{j}"), "version":1}))
+                    .collect();
+                p
+            })
+            .collect(),
+    );
+    let packages = parse(&serde_json::to_vec(&sample).unwrap()).unwrap();
+    let mut edges = 0;
+    for p in packages.values() {
+        assert_eq!(p.digest, p.contract.digest().unwrap());
+        for dep in &p.contract.dependencies {
+            edges += 1;
+            assert_eq!(dep.contract_sha256, packages[&dep.package.id].digest);
+        }
+    }
+    assert_eq!(edges, 22);
+    let snapshot = AdmissionSnapshot::read(None).unwrap();
+    let rows = inspect_bundle(&packages, &snapshot, |scopes, detailed| {
+        assert!(detailed);
+        assert_eq!(scopes.len(), MAX_PACKAGES);
+        Ok(scopes.iter().map(|scope| json!({"scope": scope})).collect())
+    })
+    .unwrap();
+    for (row, p) in rows.iter().zip(packages.values()) {
+        assert_eq!(row["experience"]["scope"]["binding_id"], p.contract.key());
+        assert_eq!(row["experience"]["scope"]["contract_sha256"], p.digest);
+        assert_eq!(row["contract_sha256"], p.digest);
+        assert_eq!(row["state"], json!(State::Validated));
+        assert!(row["record"].is_null());
+    }
+    // A failed read or a partial/misaligned count is not evidence of no attempts.
+    for history in [
+        Err("synthetic read failure".into()),
+        Ok(vec![]),
+        Ok(vec![Value::Null; MAX_PACKAGES + 1]),
+    ] {
+        let rows = inspect_bundle(&packages, &snapshot, |_, _| history).unwrap();
+        assert_eq!(rows.len(), MAX_PACKAGES);
+        for row in rows {
+            assert_eq!(row["state"], json!(State::Validated));
+            assert_eq!(row["experience"], json!({"status":"unavailable"}));
+        }
+    }
 }

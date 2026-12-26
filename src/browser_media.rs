@@ -125,15 +125,8 @@ fn read_input<T: serde::de::DeserializeOwned>(
     input: impl BufRead,
     bad: &'static str,
 ) -> Checked<T> {
-    let mut line = Vec::new();
-    input
-        .take(REQUEST_LIMIT as u64 + 1)
-        .read_until(b'\n', &mut line)
-        .map_err(|_| bad)?;
-    if line.len() > REQUEST_LIMIT
-        || line.last() != Some(&b'\n')
-        || line.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{')
-    {
+    let line = crate::studio_text_wire::line(input, REQUEST_LIMIT).map_err(|_| bad)?;
+    if line.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
         return Err(bad);
     }
     serde_json::from_slice(&line).map_err(|_| bad)
@@ -678,6 +671,13 @@ mod tests {
     fn request_limits_and_strict_shape() {
         let valid = r#"{"url":"https://example.org/a.png","output":"C:\\tmp\\a.png","width":4000,"height":2000}"#;
         assert!(read_request(format!("{valid}\n").as_bytes()).is_ok());
+        // The text payload keeps its exact original cap even when .NET adds
+        // a transport preamble. A repeated prefix cannot smuggle another one.
+        let exact = format!("{}{}\n", " ".repeat(REQUEST_LIMIT - valid.len() - 1), valid);
+        assert!(read_request(exact.as_bytes()).is_ok());
+        assert!(read_request(format!("\u{feff}{exact}").as_bytes()).is_ok());
+        assert!(read_request(format!("\u{feff} {exact}").as_bytes()).is_err());
+        assert!(read_request(format!("\u{feff}\u{feff}{valid}\n").as_bytes()).is_err());
         let uhd = valid.replace("4000", "3840").replace("2000", "2160");
         assert!(read_request(format!("{uhd}\n").as_bytes()).is_ok());
         assert!(read_request(valid.as_bytes()).is_err());

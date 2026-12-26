@@ -227,6 +227,9 @@ public sealed partial class StudioWindow
                 case "stale" when file == null && result.total == null:
                     status.Text = "The selected snapshot is out of date for this check. Refresh the folder and preview again.";
                     break;
+                case "unknown_dates" when file == null && result.total == null && scope.coverage == "complete":
+                    status.Text = "At least one indexed log has no modification time. Today's matching count and largest log are unknown.";
+                    break;
                 case "unconfirmed" when file == null && result.total >= 1:
                     status.Text = "The largest indexed log could not be verified. Refresh the folder and try again.";
                     break;

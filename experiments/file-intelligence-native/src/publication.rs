@@ -18,7 +18,7 @@ use windows_sys::Win32::{
     },
 };
 
-const STAGE_SUFFIX: &str = ".fidx-partial";
+use crate::stage_slot::STAGE_SUFFIX;
 
 pub(crate) fn is_stage(path: &Path) -> bool {
     path.file_name().is_some_and(|name| {
@@ -97,13 +97,14 @@ impl Destination {
     }
 
     pub(crate) fn stage(&self) -> io::Result<Stage> {
-        let name = format!(".reflex-fidx-{}{STAGE_SUFFIX}", std::process::id());
-        let file = OpenOptions::new()
-            .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
-            .create_new(true)
-            .write(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(self.parent.join(&name))?;
+        let (file, name) = crate::stage_slot::claim(std::process::id(), |name| {
+            OpenOptions::new()
+                .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
+                .create_new(true)
+                .write(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(self.parent.join(name))
+        })?;
         Ok(Stage {
             file,
             name,

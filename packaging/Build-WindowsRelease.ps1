@@ -119,7 +119,8 @@ try {
     if((git rev-parse --verify HEAD) -cne $revision){throw 'Source revision changed during staging.'}
     git diff --quiet HEAD --
     Assert-Exit 'Tracked source changed during staging'
-    [IO.Compression.ZipFile]::CreateFromDirectory($scratch,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
+    . (Join-Path $PSScriptRoot 'PayloadArchive.ps1')
+    New-ReflexPayloadArchive $scratch $zip
     $archiveCreated=$true
     $setup=Join-Path $out 'ReflexCore-Setup-win-x64.exe'
     $helper=Join-Path ([IO.Path]::GetDirectoryName($scratch)) ('ReflexCore-Uninstall-'+[guid]::NewGuid().ToString('N')+'.exe')

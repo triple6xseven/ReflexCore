@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 
 
@@ -76,6 +78,27 @@ def qualify(workspace, exe):
                     and all(fixture.source_witness(root) == prior for root, prior in before_sources.items()),
                     "Content searches changed the database or source files")
     checks["read_only_preservation"] = True
+
+    # A cached timestamp can legitimately be NULL. It is not evidence that
+    # the current file still matches the indexed observation.
+    workspace.verify_root()
+    fixture.require(fixture.entry_stat(workspace.db).st_nlink == 1, "The fixture index has an alias")
+    with closing(sqlite3.connect(workspace.db)) as db, db:
+        created, = db.execute("SELECT created FROM entry WHERE scope=? AND name='notes.md'",
+                              (scope["id"],)).fetchone()
+        fixture.require(created is not None, "Fixture has no initial creation time")
+        fixture.require(db.execute("UPDATE entry SET created=NULL WHERE scope=? AND name='notes.md'",
+                                   (scope["id"],)).rowcount == 1, "Could not seed missing metadata")
+    try:
+        unavailable = content()["result"]
+        fixture.require(unavailable["sampled"] == 5 and unavailable["verified"] == 1
+                        and not unavailable["matches"],
+                        "Incomplete metadata was classified as verified")
+    finally:
+        with closing(sqlite3.connect(workspace.db)) as db, db:
+            fixture.require(db.execute("UPDATE entry SET created=? WHERE scope=? AND name='notes.md'",
+                                       (created, scope["id"])).rowcount == 1, "Could not restore metadata")
+    checks["incomplete_metadata_refused"] = True
 
     workspace.move(target, workspace.source / "original.md")
     workspace.write(target, text)

@@ -1,8 +1,8 @@
 //! Bounded declarative packages for the existing owned saved-text fixture.
 use super::{
-    contract, current_binding, decision_line, experience, fingerprint, hex, json, require_console,
-    saved_text, store_path, task_integrity, trusted_fixture, write_store, Entry, Result, State,
-    Store,
+    compiled, contract, current_binding, decision_line, experience, fingerprint, hex, json,
+    require_console, saved_text, store_path, task_integrity, trusted_fixture, write_store,
+    Compiled, Entry, Result, State, Store,
 };
 use crate::{local_files, skill_registry::Capability};
 #[path = "sdk/effect.rs"]
@@ -201,11 +201,14 @@ impl Package {
 }
 
 impl Resolved {
-    fn implementation() -> String {
-        format!(
-            "{:x}",
-            Sha256::digest(super::normalize_lines(include_bytes!("sdk/effect.rs")))
-        )
+    fn implementation() -> &'static str {
+        static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        ID.get_or_init(|| {
+            format!(
+                "{:x}",
+                Sha256::digest(super::normalize_lines(include_bytes!("sdk/effect.rs")))
+            )
+        })
     }
 
     pub(super) fn digest(&self) -> Result<String> {
@@ -216,7 +219,7 @@ impl Resolved {
         format!("sdk.{}", self.package.skill.id)
     }
 
-    fn check_record(&self, key: &str) -> Result<bool> {
+    pub(super) fn check_record(&self, key: &str) -> Result<bool> {
         self.package.check_identity()?;
         Ok(self.key() == key
             && hex(&self.effect_implementation, 64)
@@ -229,20 +232,16 @@ impl Resolved {
     }
 
     pub(super) fn from_contract(value: &Value) -> Result<Self> {
-        Ok(serde_json::from_value(value.clone())?)
+        Ok(Self::deserialize(value)?)
     }
 
-    pub(super) fn valid_key(value: &Value, key: &str) -> Result<bool> {
-        Self::from_contract(value)?.check_record(key)
-    }
-
-    pub(super) fn is_current(value: &Value) -> Result<bool> {
-        let package = Self::from_contract(value)?;
-        Ok(package.effect_implementation == Self::implementation()
-            && package
+    pub(super) fn compatible_with(&self, saved: &str) -> Result<bool> {
+        Ok(runtime_matches(saved)?
+            && self.effect_implementation == Self::implementation()
+            && self
                 .package
                 .check_contract()
-                .is_ok_and(|native| package.native_contract == native))
+                .is_ok_and(|native| self.native_contract == native))
     }
 
     pub(super) fn owner(&self) -> &str {
@@ -250,14 +249,24 @@ impl Resolved {
     }
 }
 
+// A digest belongs to this immutable parsed bundle, not to the database or
+// a subsequent invocation. Mutating commands still validate the live record.
+#[derive(Debug, PartialEq)]
+struct PinnedPackage {
+    contract: Resolved,
+    digest: String,
+}
+
+type Packages = BTreeMap<String, PinnedPackage>;
+
 fn resolve(
     id: &str,
     packages: &BTreeMap<String, (Package, Value)>,
     visiting: &mut BTreeSet<String>,
-    resolved: &mut BTreeMap<String, Resolved>,
+    resolved: &mut Packages,
 ) -> Result<String> {
     if let Some(existing) = resolved.get(id) {
-        return existing.digest();
+        return Ok(existing.digest.clone());
     }
     if !visiting.insert(id.into()) {
         return Err("SDK package dependency cycle".into());
@@ -278,14 +287,20 @@ fn resolve(
         package: package.clone(),
         dependencies,
         native_contract: native_contract.clone(),
-        effect_implementation: Resolved::implementation(),
+        effect_implementation: Resolved::implementation().into(),
     };
     let hash = result.digest()?;
-    resolved.insert(id.into(), result);
+    resolved.insert(
+        id.into(),
+        PinnedPackage {
+            contract: result,
+            digest: hash.clone(),
+        },
+    );
     Ok(hash)
 }
 
-fn parse(bytes: &[u8]) -> Result<BTreeMap<String, Resolved>> {
+fn parse(bytes: &[u8]) -> Result<Packages> {
     if bytes.len() > MAX_BYTES {
         return Err("SDK bundle exceeds the byte limit".into());
     }
@@ -318,7 +333,7 @@ fn parse(bytes: &[u8]) -> Result<BTreeMap<String, Resolved>> {
     Ok(resolved)
 }
 
-fn read(path: &str) -> Result<(File, BTreeMap<String, Resolved>)> {
+fn read(path: &str) -> Result<(File, Packages)> {
     let path = std::path::absolute(Path::new(path))?;
     let mut handle = local_files::open_for_readback(&path)?;
     saved_text::file_identity(&handle)?;
@@ -329,8 +344,22 @@ fn read(path: &str) -> Result<(File, BTreeMap<String, Resolved>)> {
     Ok((handle, parse(&bytes)?))
 }
 
-pub(super) fn runtime_key() -> Result<String> {
-    fingerprint(&(super::compatible_runtime(), ABI, Resolved::implementation()))
+fn runtime_key_for(native: &str) -> Result<String> {
+    fingerprint(&(native, ABI, Resolved::implementation()))
+}
+
+fn runtime_key() -> Result<&'static str> {
+    static KEY: Compiled<String> = Compiled::new();
+    compiled(&KEY, || runtime_key_for(super::compatible_runtime()?)).map(String::as_str)
+}
+
+fn runtime_matches(saved: &str) -> Result<bool> {
+    static LEGACY: Compiled<String> = Compiled::new();
+    Ok(saved == runtime_key()?
+        || saved
+            == compiled(&LEGACY, || {
+                runtime_key_for(super::legacy_runtime_fingerprint())
+            })?)
 }
 
 pub(super) fn select_effect<'a>(
@@ -358,14 +387,18 @@ fn read_store() -> Result<Option<Store>> {
     Store::open(&path, false)
 }
 
-fn state(entry: &Entry, expected: &Resolved) -> Result<State> {
+fn state(
+    entry: &Entry,
+    expected_hash: &str,
+    current: impl FnOnce() -> Result<bool>,
+) -> Result<State> {
     if entry.state == State::Revoked {
         return Ok(State::Revoked);
     }
-    if expected.digest()? != entry.proposal.contract_sha256 {
+    if expected_hash != entry.proposal.contract_sha256 {
         return Ok(State::Incompatible);
     }
-    Ok(runtime_state(entry.state, entry.current()?))
+    Ok(runtime_state(entry.state, current()?))
 }
 
 // Catalog rows show compatibility even for revoked records. For the status
@@ -378,59 +411,56 @@ fn runtime_state(recorded: State, compatible: bool) -> State {
     }
 }
 
-fn inspection(
-    resolved: &Resolved,
-    records: &[(String, Entry)],
-) -> Result<(experience::Identity, Value)> {
-    let (skill, binding) = current_binding()?;
-    let key = resolved.key();
-    let digest = resolved.digest()?;
-    let record = records
-        .iter()
-        .map(|(_, entry)| entry)
-        .find(|entry| entry.proposal.binding_id == key);
-    let status = record
-        .map(|entry| state(entry, resolved))
-        .transpose()?
-        .unwrap_or(State::Validated);
-    let identity = experience::Identity::current(&key, skill, binding, digest.clone())?;
-    Ok((
-        identity,
-        json!({"binding_id":key,"contract":resolved,"contract_sha256":digest,
-        "state":status,"record":record}),
-    ))
-}
+// A command-scoped read view of the admission registry, including siblings
+// not in the supplied bundle. Never pass it to review, reuse or revoke.
+struct AdmissionSnapshot(BTreeMap<String, super::SdkRow>);
 
-fn inspect_admissions(
-    packages: &BTreeMap<String, Resolved>,
-    store: Option<&Store>,
-) -> Result<(Vec<experience::Identity>, Vec<Value>)> {
-    // At most eight packages share one fully validated registry read (at most
-    // sixteen records). This snapshot is for reporting only, never execution.
-    let records = store
-        .map(|store| Store::sdk_entries(&store.conn))
-        .transpose()?
-        .unwrap_or_default();
-    Ok(packages
-        .values()
-        .map(|package| inspection(package, &records))
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .unzip())
+impl AdmissionSnapshot {
+    fn read(conn: Option<&rusqlite::Connection>) -> Result<Self> {
+        Ok(Self(
+            conn.map(Store::sdk_entries)
+                .transpose()?
+                .unwrap_or_default(),
+        ))
+    }
+
+    fn lookup(&self, key: &str, digest: &str) -> Result<(State, Option<&Entry>)> {
+        let row = self.0.get(key);
+        let status = row
+            .map(|row| state(&row.entry, digest, || row.current()))
+            .transpose()?
+            .unwrap_or(State::Validated);
+        Ok((status, row.map(|row| &row.entry)))
+    }
 }
 
 fn inspect_bundle(
-    packages: &BTreeMap<String, Resolved>,
-    store: Option<&Store>,
+    packages: &Packages,
+    snapshot: &AdmissionSnapshot,
+    read_history: impl FnOnce(&[experience::Identity], bool) -> Result<Vec<Value>>,
 ) -> Result<Vec<Value>> {
-    let (scopes, mut entries) = inspect_admissions(packages, store)?;
-    match experience::inspect_many(&scopes, true) {
-        Ok(reports) => {
+    let (skill, binding) = current_binding()?;
+    let scope = experience::Identity::for_binding(skill, binding)?;
+    let mut scopes = Vec::with_capacity(packages.len());
+    let mut entries = Vec::with_capacity(packages.len());
+    for PinnedPackage { contract, digest } in packages.values() {
+        let key = contract.key();
+        let (status, record) = snapshot.lookup(&key, digest)?;
+        scopes.push(scope(&key, digest.clone()));
+        entries.push(
+            json!({"binding_id":key,"contract":contract,"contract_sha256":digest,
+            "state":status,"record":record}),
+        );
+    }
+    // Admission and experience are separate databases. Experience may be
+    // unavailable, but it can neither hide nor grant an admission.
+    match read_history(&scopes, true) {
+        Ok(reports) if reports.len() == entries.len() => {
             for (entry, report) in entries.iter_mut().zip(reports) {
                 entry["experience"] = report;
             }
         }
-        Err(_) => {
+        _ => {
             for entry in &mut entries {
                 entry["experience"] = json!({"status":"unavailable"});
             }
@@ -443,11 +473,11 @@ pub(crate) fn catalog() -> Value {
     let load = || -> Result<Value> {
         let mut entries = Vec::new();
         if let Some(store) = read_store()? {
-            for (_, entry) in Store::sdk_entries(&store.conn)? {
-                let resolved = Resolved::from_contract(&entry.proposal.contract)?;
-                let compatible = entry.current()?;
+            for row in Store::sdk_entries(&store.conn)?.into_values() {
+                let compatible = row.current()?;
+                let entry = row.entry;
                 let status = runtime_state(entry.state, compatible);
-                let package = resolved.package;
+                let package = row.resolved.package;
                 entries.push(json!({"binding_id":entry.proposal.binding_id,"package_id":package.id,
                     "package_version":package.version,"skill_id":package.skill.id,"skill_version":package.skill.version,
                     "effect":package.skill.expected_effect,"state":status,
@@ -492,7 +522,7 @@ fn reuse(resolved: &Resolved) -> Result<Value> {
     let mut store = write_store(&store_path()?)?;
     let key = resolved.key();
     let (prior, entry) = super::active_for(&store, &key)?;
-    if state(&entry, resolved)? != State::Admitted {
+    if state(&entry, &resolved.digest()?, || entry.current())? != State::Admitted {
         return Err(
             "Package or dependency contract changed. Revoke and review the updated binding.".into(),
         );
@@ -524,16 +554,17 @@ pub(crate) fn run(args: &[&str]) -> Result<()> {
         ["validate", path] => {
             let started = Instant::now();
             let (_file, packages) = read(path)?;
-            let validated = packages.values().map(|package| {
-                Ok(json!({"package_id":package.owner(),"binding_id":package.key(),
-                    "contract_sha256":package.digest()?}))
-            }).collect::<Result<Vec<_>>>()?;
+            let validated = packages.values().map(|p| {
+                json!({"package_id":p.contract.owner(),"binding_id":p.contract.key(),
+                    "contract_sha256":p.digest})
+            }).collect::<Vec<_>>();
             json!({"schema":SCHEMA,"state":State::Validated,"validation_us":started.elapsed().as_micros(),"packages":validated})
         }
         ["inspect", path] => {
             let (_file, packages) = read(path)?;
             let store = read_store()?;
-            let entries = inspect_bundle(&packages, store.as_ref())?;
+            let snapshot = AdmissionSnapshot::read(store.as_ref().map(|s| &s.conn))?;
+            let entries = inspect_bundle(&packages, &snapshot, experience::inspect_many)?;
             json!({"schema":SCHEMA,"packages":entries})
         }
         [action @ ("review" | "reuse"), path, package_id] => {
@@ -541,7 +572,7 @@ pub(crate) fn run(args: &[&str]) -> Result<()> {
             // Keep the exact input file pinned against changes through the
             // operator decision and any effect or admission commit.
             let (_file, packages) = read(path)?;
-            let resolved = packages.get(package_id).ok_or("Package identity not in bundle")?;
+            let resolved = &packages.get(package_id).ok_or("Package identity not in bundle")?.contract;
             if action == "review" { review(resolved)? } else { reuse(resolved)? }
         }
         ["revoke", id] => {
@@ -559,7 +590,7 @@ impl super::Qualified {
         self.0.binding_id = key.into();
         self.0.contract = serde_json::to_value(contract)?;
         self.0.contract_sha256 = contract.digest()?;
-        self.0.runtime_compatibility = runtime_key()?;
+        self.0.runtime_compatibility = runtime_key()?.to_owned();
         Ok(self)
     }
 }

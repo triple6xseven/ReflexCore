@@ -38,7 +38,9 @@ $manifest = Join-Path $env:TEMP ('reflex-sdk-' + [Guid]::NewGuid() + '.json')
 
 Validation returns package identities and resolved fingerprints. Inspection adds the stored decision, qualification, and Phase E experience by compatible contract. All packages in one inspection share one validated read of the admission records (at most 16), and separately one read of the retained experience rows (at most 256). These are not a single cross-store transaction. The next inspection reads both again. A report is not permission to execute a package. Neither command opens the owned fixture or modifies its registry. To use the paired profile, include the preview dependency, assign distinct IDs and update the dependency reference. The declared schema and native compatibility checks both apply.
 
-The CLI computes the built-in runtime compatibility key once per process from its compiled sources. Each catalog row still checks its own retained contract. A revoked package stays revoked even when its implementation is stale; neither a cached key nor a catalog report authorizes execution.
+A bundle inspection reads the bounded admission table once for all packages, including rows not requested, so a malformed sibling still makes the registry unavailable. The host environment (Windows build and local NTFS volume classification) is observed once per bundle, not once per package. Resolved dependency fingerprints are reused only inside that parse. A later invocation resolves the manifest, observes the host and reads the admission table again. A report that could not read experience marks it unavailable rather than showing zero attempts.
+
+Only keys derived from compiled code and its exact native contract are cached across commands in a process. Manifest data, environment, approvals and SQLite rows are not. A revoked package stays revoked even when its implementation is stale. Review, reuse and revocation reread the registry under the write lock; a catalog report cannot authorize execution.
 
 ## Review, execute and revoke
 
@@ -56,6 +58,12 @@ The runtime qualifies the native fixture through matching and deliberately misma
 ## Persistence and rollback
 
 SDK slots use one optional bounded table in the existing admission SQLite database. The Phase D slot and Phase E database stay in place. The first SDK terminal decision adds the table and record in the same SQLite transaction. A subsequent write recovers an interrupted journal. Runtime effect memory uses the existing Phase E pending-to-terminal protocol and shared write lock. The namespace includes the SDK skill, resolved package and dependencies, SDK effect implementation, native binding and verifier, and the known Windows environment. Missing, unknown and incompatible effects stay outside verified match counts.
+
+New runtime fingerprints ignore unrelated native catalog changes. SDK
+reuse still checks the exact resolved bundle, dependencies, native
+contract and effect implementation. Older approvals keep their original
+fingerprint comparison; they are not converted. A stale record requires
+revocation and fresh review.
 
 Keep a closed, consistent DB backup before intentionally downgrading. Older binaries refuse the extended admission schema. Use an isolated root or archive the backed-up admission DB and explicitly remove only `sdk_admission_v1` in a SQLite transaction before reopening that root with an older build. Keep the Phase D table and database pragmas intact. The rollback discards live SDK decisions from the downgraded registry and leaves the Phase E observations as historical data. When upgrading again, start new SDK approvals rather than restoring an older snapshot over later revocations. Local administrators or processes with equivalent file and binary access are outside this trust boundary.
 

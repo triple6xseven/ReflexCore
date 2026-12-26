@@ -590,16 +590,8 @@ fn available_name(output: PathBuf) -> Checked<PathBuf> {
 
 fn execute() -> Checked<Reply> {
     let bad = "Expected one bounded WebP conversion request.";
-    let mut line = Vec::new();
-    io::stdin()
-        .lock()
-        .take(65_537)
-        .read_until(b'\n', &mut line)
-        .map_err(|_| bad)?;
-    if line.len() > 65_536
-        || line.last() != Some(&b'\n')
-        || line.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{')
-    {
+    let line = crate::studio_text_wire::line(io::stdin().lock(), 65_536).map_err(|_| bad)?;
+    if line.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
         return Err(bad);
     }
     let request: Request = serde_json::from_slice(&line).map_err(|_| bad)?;

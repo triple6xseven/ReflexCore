@@ -149,7 +149,8 @@ internal sealed class VillageContract
     internal GameXUpdate Read(string kind, int[] v)
     {
         bool Args(params int[] max) => v.Length == max.Length && !v.Where((n, i) => n < 0 || n > max[i]).Any();
-        GameXUpdate Event(string text) => new() { Kind = kind, Text = text, Numbers = v };
+        GameXUpdate Event(string text, VillageOutcome outcome = VillageOutcome.None) =>
+            new() { Kind = kind, Text = text, Numbers = v, VillageResult = outcome };
         if (kind == "blocked" && (Args(39) || request == GameXAction.Goblins && Args(43)))
         {
             if (v[0] == 0) v[0] = 94;
@@ -180,7 +181,7 @@ internal sealed class VillageContract
                 36 => "The simulator did not confirm the requested menu.",
                 37 => "The private field reader stopped before the next observation.",
                 38 => "Open a fresh private field with the full troop bar and either Next or 0% damage. No timer needed for single player.",
-                39 => "Control ended before a final reading.",
+                39 => "Result observation was interrupted after control was released. No final score confirmed.",
                 40 => "Open home or Single Player. Random goblins cannot enter an ordinary match.",
                 41 => "No clear orange marker. Scroll the Single Player map to show another target.",
                 42 => "Could not confirm Attack under the selected marker. No second tap sent.",
@@ -677,9 +678,9 @@ internal sealed class VillageContract
                 final = true;
                 return Event($"Final screen  ·  {v[1]}%  ·  {v[0]}/3 stars");
             case "done" when watching && Args():
-                if (Assault != 0 && !final) return Event("Experimental attack ended. Final score unavailable.");
-                return Event(final ? "Private battle ended. Final screen confirmed." :
-                    "Private deployment observed. No final score confirmed.");
+                if (final) return Event("Private battle ended. Final screen confirmed.", VillageOutcome.FinalConfirmed);
+                return Event(Assault != 0 ? "Experimental attack ended. Final score unavailable." :
+                    "Private deployment observed. No final score confirmed.", VillageOutcome.FinalUnavailable);
             default: throw new InvalidDataException();
         }
     }

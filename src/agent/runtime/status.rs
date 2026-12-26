@@ -1,131 +1,112 @@
-//! Read a single structural Goal event. Status is diagnostic evidence, not
-//! authority to replay a task or proof that an external effect occurred.
+//! Report a complete prefix of one Goal run. A journal is diagnostic
+//! evidence and grants no authority to retry the recorded operations.
+use super::super::journal::{self, Event, EVENT_DIR};
 use super::Result;
 use crate::local_files;
-use serde::{Deserialize, Serialize};
 use std::{
-    ffi::{OsStr, OsString},
-    fs,
     io::{self, Read},
     path::Path,
-    time::SystemTime,
 };
 
-const EVENT_BYTES: u64 = 4096;
-const MAX_SKILLS: usize = 2048;
+const EVENT_BYTES: u64 = 2048;
 const INVALID_EVENT: &str = "Invalid Goal Agent event. Check the task receipt before retrying.";
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct StoredEvent {
-    schema: String,
-    run_id: String,
-    phase: String,
-    completed_skills: usize,
-    total_skills: usize,
-    elapsed_ms: u128,
-}
-
-fn event_name(name: &OsStr) -> Option<(&str, usize)> {
-    let (run, number) = name.to_str()?.strip_suffix(".json")?.split_once('-')?;
-    if run.len() != 56
-        || !run
-            .bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        || number.len() != 5
-        || !number.bytes().all(|c| c.is_ascii_digit())
-    {
-        return None;
+fn read_status(directory: &Path, requested: Option<&str>) -> Result<Option<String>> {
+    if requested.is_some_and(|id| !journal::valid_run_id(id)) {
+        return Err("Invalid Goal run ID".into());
     }
-    let number: usize = number.parse().ok()?;
-    (number <= MAX_SKILLS).then_some((run, number))
-}
-
-fn decode_event(name: &OsStr, bytes: &[u8]) -> Result<StoredEvent> {
-    let (run, number) = event_name(name).ok_or(INVALID_EVENT)?;
-    if bytes.is_empty() || bytes.len() as u64 > EVENT_BYTES {
-        return Err(INVALID_EVENT.into());
-    }
-    // Never echo parser diagnostics containing unknown user-controlled field
-    // names or arbitrary source text.
-    let event: StoredEvent = serde_json::from_slice(bytes).map_err(|_| INVALID_EVENT)?;
-    let total = event.total_skills;
-    let completed = event.completed_skills;
-    if event.schema != "reflexcore.agent.event.v1"
-        || event.run_id != run
-        || total > MAX_SKILLS
-        || completed > total
-        || number > total.max(1)
-    {
-        return Err(INVALID_EVENT.into());
-    }
-    // Every non-initial event records the outcome of that numbered step.
-    // A zero-step goal can only be verified/unverified after observation.
-    let consistent = if number == 0 {
-        completed == 0 && event.phase == if total == 0 { "unverified" } else { "running" }
-    } else {
-        match event.phase.as_str() {
-            "verified" => completed == total && number == total.max(1),
-            "running" => completed == number && number < total,
-            "cancelled" | "failed" | "unverified" => completed + 1 == number,
-            _ => false,
-        }
-    };
-    if !consistent {
-        return Err(INVALID_EVENT.into());
-    }
-    Ok(event)
-}
-
-pub(super) fn latest(directory: &Path) -> Result<Option<StoredEvent>> {
-    // Pin ordinary ancestry for enumeration and readback. A missing event
-    // directory is normal on a fresh install, but ambiguous access is not.
+    // Hold the entire ancestry across discovery and every record read.
     let dir = match local_files::Directory::owned_parent(directory) {
         Ok(dir) => dir,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     dir.check_index_path(local_files::UNSAFE_ATTRIBUTES)?;
-    let mut last: Option<(SystemTime, OsString)> = None;
-    for entry in fs::read_dir(&dir.path)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        // Ignore unrelated JSON and incomplete stage files, without reading
-        // their contents. Preserve the existing modified-time tie-breaker.
-        if event_name(&name).is_none() {
-            continue;
+    journal::latest_name(&dir.path, requested)?
+        .map(|name| read_event(&dir, &name))
+        .transpose()
+}
+
+fn read_event(directory: &local_files::Directory, name: &str) -> Result<String> {
+    let (id, latest) = journal::event_name(name).ok_or(INVALID_EVENT)?;
+    let mut previous: Option<(usize, u128)> = None;
+    for number in 0..=latest as usize {
+        let path = directory.path.join(format!("{id}-{number:05}.json"));
+        let file = local_files::open(&path, true, 1)?;
+        let size = file.metadata()?.len();
+        if !(1..=EVENT_BYTES).contains(&size) || !local_files::ordinary_single_link(&file)? {
+            return Err(INVALID_EVENT.into());
         }
-        let candidate = (entry.metadata()?.modified()?, name);
-        if last.as_ref().is_none_or(|old| &candidate > old) {
-            last = Some(candidate);
+        let mut bytes = Vec::with_capacity(size as usize);
+        file.take(EVENT_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != size {
+            return Err(INVALID_EVENT.into());
         }
+        let event = decode_event(id, number, &bytes)?;
+        if previous.is_some_and(|(total, elapsed)| {
+            event.total_skills != total || event.elapsed_ms < elapsed
+        }) {
+            return Err("Goal journal plan or elapsed time changed inconsistently".into());
+        }
+        if number == latest as usize {
+            return Ok(serde_json::to_string_pretty(&event)?);
+        }
+        // Earlier zero-edge executions wrote "unverified" at sequence zero
+        // before checking their guard. They could only publish one more event.
+        let legacy_zero_start =
+            number == 0 && latest == 1 && event.total_skills == 0 && event.phase == "unverified";
+        if event.phase != "running" && !legacy_zero_start {
+            return Err("Goal journal continued after a terminal record".into());
+        }
+        previous = Some((event.total_skills, event.elapsed_ms));
     }
-    let Some((modified, name)) = last else {
-        return Ok(None);
-    };
-    // A recognized but invalid newest record must fail closed; never present
-    // an older successful event as if it were the newest outcome.
-    let file = local_files::open(&dir.path.join(&name), true, 1)?;
-    if !local_files::ordinary_single_link(&file)? {
+    unreachable!("a latest journal sequence has at least one record")
+}
+
+// Parser diagnostics may contain text from the file. Only a fixed message
+// crosses the CLI boundary when a record does not match the journal schema.
+fn decode_event<'a>(id: &str, number: usize, bytes: &'a [u8]) -> Result<Event<'a>> {
+    let event: Event<'_> = serde_json::from_slice(bytes).map_err(|_| INVALID_EVENT)?;
+    if event.schema != "reflexcore.agent.event.v1"
+        || event.run_id != id
+        || event.total_skills > 2048
+        || event.completed_skills > event.total_skills
+        || !match event.phase {
+            "verified" => {
+                event.completed_skills == event.total_skills && number == event.total_skills.max(1)
+            }
+            "running" => {
+                number == event.completed_skills
+                    && (event.completed_skills < event.total_skills || event.total_skills == 0)
+            }
+            "cancelled" | "failed" | "unverified" => {
+                (number == 0 && event.total_skills == 0)
+                    || (number == event.completed_skills + 1
+                        && (event.completed_skills < event.total_skills || event.total_skills == 0))
+            }
+            _ => false,
+        }
+    {
         return Err(INVALID_EVENT.into());
     }
-    let metadata = file.metadata()?;
-    let size = metadata.len();
-    if metadata.modified()? != modified || !(1..=EVENT_BYTES).contains(&size) {
-        return Err(INVALID_EVENT.into());
+    Ok(event)
+}
+
+pub(in super::super) fn print_status(requested: Option<&str>) -> Result<()> {
+    let directory = std::env::current_dir()?.join(EVENT_DIR);
+    match read_status(&directory, requested)? {
+        Some(text) => println!("{text}"),
+        None if requested.is_some() => return Err("No recorded Goal run with that ID".into()),
+        None => println!("[ReflexCore] No previous Goal Agent runs."),
     }
-    let mut bytes = Vec::with_capacity(size as usize);
-    file.take(EVENT_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != size {
-        return Err(INVALID_EVENT.into());
-    }
-    Ok(Some(decode_event(&name, &bytes)?))
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+    use std::{ffi::OsString, fs};
 
     struct Fixture {
         root: std::path::PathBuf,
@@ -176,7 +157,8 @@ mod tests {
         let f = Fixture::create()?;
         fs::write(f.root.join("zzz-unrelated.json"), b"synthetic unrelated")?;
         fs::write(f.path(1).with_extension("pending"), b"incomplete")?;
-        assert!(latest(&f.root)?.is_none());
+        assert!(read_status(&f.root, None)?.is_none());
+        f.write(0, &f.record("running", 0, 1))?;
         let event = f.record("verified", 1, 1);
         f.write(1, &event)?;
         // A later unrelated file would otherwise outrank the real event.
@@ -184,34 +166,54 @@ mod tests {
             f.root.join("zzz-unrelated.json"),
             b"synthetic private marker",
         )?;
-        let actual = latest(&f.root)?.unwrap();
-        assert_eq!(serde_json::to_value(actual)?, event);
+        let actual = read_status(&f.root, None)?.unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&actual)?, event);
         Ok(())
     }
 
     #[test]
     fn recognized_corrupt_latest_is_not_replaced_by_older_success() -> Result<()> {
         let f = Fixture::create()?;
-        let old = f.record("verified", 1, 1);
-        f.write(1, &old)?;
+        let older = "0".repeat(56);
+        for (index, phase) in ["running", "verified"].iter().enumerate() {
+            let mut record = f.record(phase, index, 1);
+            record["run_id"] = json!(older);
+            fs::write(
+                f.root.join(format!("{older}-{index:05}.json")),
+                serde_json::to_vec(&record)?,
+            )?;
+        }
+        let old = read_status(&f.root, None)?.unwrap();
+        f.write(0, &f.record("running", 0, 2))?;
+        f.write(1, &f.record("running", 1, 2))?;
         let mut bad = f.record("verified", 2, 2);
         bad["unrelated_text"] = json!("synthetic private marker");
         f.write(2, &bad)?;
-        assert_eq!(latest(&f.root).err().unwrap().to_string(), INVALID_EVENT);
-        assert_eq!(serde_json::from_slice::<Value>(&fs::read(f.path(1))?)?, old);
+        assert_eq!(
+            read_status(&f.root, None).err().unwrap().to_string(),
+            INVALID_EVENT
+        );
+        assert_eq!(read_status(&f.root, Some(&older))?.unwrap(), old);
         fs::write(f.path(2), vec![b'x'; EVENT_BYTES as usize + 1])?;
-        assert_eq!(latest(&f.root).err().unwrap().to_string(), INVALID_EVENT);
+        assert_eq!(
+            read_status(&f.root, None).err().unwrap().to_string(),
+            INVALID_EVENT
+        );
         Ok(())
     }
 
     #[test]
     fn hard_link_is_not_an_ordinary_goal_event() -> Result<()> {
         let f = Fixture::create()?;
+        f.write(0, &f.record("running", 0, 1))?;
         let source = f.root.join("owned-unrelated.bin");
         let bytes = serde_json::to_vec_pretty(&f.record("verified", 1, 1))?;
         fs::write(&source, &bytes)?;
         fs::hard_link(&source, f.path(1))?;
-        assert_eq!(latest(&f.root).err().unwrap().to_string(), INVALID_EVENT);
+        assert_eq!(
+            read_status(&f.root, None).err().unwrap().to_string(),
+            INVALID_EVENT
+        );
         assert_eq!(fs::read(&source)?, bytes);
         Ok(())
     }
@@ -225,21 +227,23 @@ mod tests {
             (2, "verified", 2, 2),
             (1, "cancelled", 0, 2),
             (2, "unverified", 1, 2),
+            (0, "running", 0, 0),
             (0, "unverified", 0, 0),
             (1, "verified", 0, 0),
             (1, "failed", 0, 0),
         ] {
             let event = f.record(phase, completed, total);
-            let actual = decode_event(&f.name(number), &serde_json::to_vec(&event)?)?;
+            let bytes = serde_json::to_vec(&event)?;
+            let actual = decode_event(&f.run, number, &bytes)?;
             assert_eq!(serde_json::to_value(actual)?, event);
         }
         let mut wrong = f.record("verified", 1, 1);
         wrong["run_id"] = json!("b".repeat(56));
-        assert!(decode_event(&f.name(1), &serde_json::to_vec(&wrong)?).is_err());
+        assert!(decode_event(&f.run, 1, &serde_json::to_vec(&wrong)?).is_err());
         let wrong = f.record("verified", 0, 1);
-        assert!(decode_event(&f.name(1), &serde_json::to_vec(&wrong)?).is_err());
+        assert!(decode_event(&f.run, 1, &serde_json::to_vec(&wrong)?).is_err());
         let wrong = f.record("running", 0, 1);
-        assert!(decode_event(&f.name(1), &serde_json::to_vec(&wrong)?).is_err());
+        assert!(decode_event(&f.run, 1, &serde_json::to_vec(&wrong)?).is_err());
         Ok(())
     }
 }

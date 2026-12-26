@@ -21,10 +21,13 @@ try{
     if($LASTEXITCODE){throw 'Fixture compilation failed'}
     Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Web.Extensions,WindowsBase,PresentationCore
     $sources=@("$root\tools\ReflexVision-WindowSession.cs","$root\tools\ReflexVision-PersonSession.cs",
-        "$root\ui\VisionFrameDispatch.cs","$root\ui\VisionPreview.cs","$fixtures\Packets.cs","$fixtures\Lifecycle.cs")
+        "$root\ui\VisionFrameDispatch.cs","$root\ui\VisionPreview.cs","$fixtures\Packets.cs","$fixtures\Lifecycle.cs",
+        "$root\ui\TextReadRequest.cs","$fixtures\TextReadRequestFixture.cs")
     $windowsBase=[System.Windows.Threading.Dispatcher].Assembly.Location
     $presentation=[System.Windows.Media.Imaging.WriteableBitmap].Assembly.Location
     Add-Type -Path $sources -ReferencedAssemblies 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.dll',$windowsBase,$presentation
+    [TextReadRequestFixture]::Run()
+    Write-Output 'Verified eight OCR admission, cancellation and deadline fixtures.'
     [Lifecycle]::Run($dir)
     Write-Output 'Verified RVF1 ownership, frame expiry, reset recovery, lost helpers and shared preview delivery.'
     if($IncludeDetector){

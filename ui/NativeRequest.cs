@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace ReflexCore.Studio;
 
@@ -39,71 +38,19 @@ internal static class NativeRequest
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        using var child = Process.Start(start);
-        if (child == null) return null;
-        var input = child.StandardInput.BaseStream;
-        void CloseInput()
-        {
-            try { input.Close(); }
-            catch (IOException) { }
-            catch (ObjectDisposedException) { }
-        }
         try
         {
-            var output = WorkerReplyText.Drain(child.StandardOutput, route == Route.Replan ? 512 * 1024 : 16384);
-            var errors = WorkerReplyText.Drain(child.StandardError, 4096, progress);
-            // Non-model routes, including 16 KiB folder previews, can fill a
-            // pipe before the worker reads. One deadline covers feed and reply;
-            // the UI cancellation callback must not wait behind a stalled write.
-            // Model routes retain their EOF lease and settlement grace.
-            using var registration = model ? token.Register(CloseInput) : default;
-            token.ThrowIfCancellationRequested();
-            var timer = Stopwatch.StartNew();
-            if (!model)
-            {
-                var feed = Task.Run(() =>
-                {
-                    try { input.Write(bytes, 0, bytes.Length); input.Flush(); return true; }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { return false; }
-                });
-                while (!feed.Wait(50))
-                    if (token.IsCancellationRequested || timer.ElapsedMilliseconds >= timeout)
-                    {
-                        if (!child.HasExited) { try { child.Kill(); } catch (InvalidOperationException) when (child.HasExited) { } }
-                        return null;
-                    }
-                if (!feed.Result) return null;
-            }
-            else
-            {
-                input.Write(bytes, 0, bytes.Length);
-                input.Flush();
-                timer.Restart();
-            }
-            while (!child.WaitForExit(100))
-                if ((!model && token.IsCancellationRequested) || timer.ElapsedMilliseconds >= timeout) return null;
-            int drainMs = model ? 1000 : (int)Math.Max(0, Math.Min(1000L, timeout - timer.ElapsedMilliseconds));
-            if (!Task.WaitAll(new Task[] { output, errors }, drainMs) || token.IsCancellationRequested ||
-                (!model && timer.ElapsedMilliseconds >= timeout)) return null;
-            if (child.ExitCode != 0 || errors.Result == null)
-            {
-                error = errors.Result?.Trim();
-                return null;
-            }
-            return output.Result;
+            var result = OwnedRequestPipe.Exchange(start, bytes, route == Route.Replan ? 512 * 1024 : 16384,
+                4096, timeout, token, closeAfterSend: false, settleOnCancel: model, cleanupGrace: 3000,
+                killWait: 1000, progress: progress);
+            if (token.IsCancellationRequested) return null;
+            if (result.Code == 0 && result.Error != null) return result.Output;
+            error = result.Error?.Trim();
+            return null;
         }
-        catch (Exception ex) when (token.IsCancellationRequested &&
-            ex is OperationCanceledException or IOException or ObjectDisposedException) { return null; }
-        catch (AggregateException) { return null; }
-        finally
-        {
-            CloseInput();
-            if (!child.HasExited && !child.WaitForExit(3000))
-            {
-                try { child.Kill(); }
-                catch (InvalidOperationException) when (child.HasExited) { }
-                child.WaitForExit(1000);
-            }
-        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
+        catch (TimeoutException) { return null; }
+        catch (IOException e) when (e is not OwnedRequestPipe.ExitUnconfirmed &&
+            (token.IsCancellationRequested || route == Route.Replan)) { return null; }
     }
 }

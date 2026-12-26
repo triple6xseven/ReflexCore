@@ -51,6 +51,7 @@ class AdvanceWorker(fixture.Worker):
         self.output = b""
         self.operation = "advance active FIDX"
         self.started = time.perf_counter()
+        self.preexisting_stages = set(store.glob(".reflex-fidx-*.fidx-partial"))
         self.child = subprocess.Popen(
             [str(exe), "advance", str(source), str(store), str(SCOPE), str(generation)],
             cwd=workspace.profile, env=native.isolated_environment(workspace.profile),
@@ -80,6 +81,11 @@ class AdvanceWorker(fixture.Worker):
                 challenge = event.get("challenge")
                 fixture.require(isinstance(challenge, str) and re.fullmatch(r"[a-f0-9]{32}", challenge),
                                 "Stage did not issue an exact challenge")
+                options = [self.stage.parent / f".reflex-fidx-{self.child.pid}{suffix}.fidx-partial"
+                           for suffix in ["", *(f"-{i}" for i in range(1, 8))]]
+                candidates = [p for p in options if p not in self.preexisting_stages and p.exists()]
+                fixture.require(len(candidates) == 1, "Could not identify the new writer stage")
+                self.stage = candidates[0]
                 self.workspace.owned(self.stage)
                 helper = direct.refresh.recovery
                 with helper.file_handle(self.stage, helper.READ_ATTRIBUTES, helper.SHARE_ALL) as handle:
@@ -225,6 +231,193 @@ def bootstrap_destination_reused(workspace, exe):
                         and fixture.source_witness(workspace.source) == source,
                         "A superseded initializer published after its original filename became vacant")
     return {"retention": retention, "stale_writer": refused, "active_pair_preserved": True}
+
+
+def qualify_stage_slot_collision(workspace, exe):
+    # Input is withheld so the test knows the child's PID before the writer
+    # claims a stage. Never assume a process has died because a name matches.
+    source = workspace.source
+    env = native.isolated_environment(workspace.profile)
+    prefix, tail = direct.refresh.stream(source, direct.refresh.directory_identity(source), 1, 1)
+    results = {}
+    for occupied in (1, 7, 8):
+        folder = workspace.root / f"stage-slot-{occupied}"
+        workspace.mkdir(folder)
+        destination = folder / "result.fidx"
+        with subprocess.Popen([str(exe), "build", str(destination)], cwd=workspace.profile,
+                              env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW) as child:
+            workspace.active_workers.add(child)
+            try:
+                stamps = {}
+                for index in range(occupied):
+                    suffix = f"-{index}" if index else ""
+                    marker = folder / f".reflex-fidx-{child.pid}{suffix}.fidx-partial"
+                    workspace.write(marker, f"unrelated occupant {index}".encode())
+                    stamps[marker] = direct.signature(marker)
+                stdout, stderr = child.communicate(prefix + tail, timeout=20)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=5)
+                workspace.active_workers.discard(child)
+        if destination.exists():
+            workspace.files[destination] = fixture.identity(destination, False)
+        success = occupied < 8
+        fixture.require((child.returncode == 0) == success and not stdout
+                        and (success or b"No free FIDX staging slot" in stderr)
+                        and set(folder.iterdir()) == set(stamps) | ({destination} if success else set())
+                        and all(direct.signature(path) == old for path, old in stamps.items()),
+                        "Stage collision changed an occupant, leaked a stage, or violated the bound")
+        if success:
+            results[str(occupied)] = direct.refresh.search(
+                workspace, exe, env, destination, source, 1, direct.refresh.FIRST, 10)
+        else:
+            results[str(occupied)] = {"refused": True, "unchanged_occupants": occupied}
+    return results
+
+
+def qualify_ranked_suffix(workspace, exe):
+    # Build one bounded synthetic generation. Compare actual preview AND final
+    # row identities with independent Python order, including NULLS LAST.
+    count = 10_000
+    root = workspace.source
+    env = native.isolated_environment(workspace.profile)
+    snapshot = workspace.root / "ranked-suffix.fidx"
+    meta = {"scope": SCOPE, "generation": 1, "root": str(root), "rows": count,
+            "directories": [{"relative": "", "key": str(root).upper()}]}
+    records = []
+    sizes = {}
+    extensions = {}
+    for number in range(1, count + 1):
+        ext = "PNG" if number % 499 == 0 else "TXT"
+        name = f"entry-{number:05d}.{ext.lower()}"
+        size = None if number % 17 == 0 else number % 53
+        sizes[number] = size
+        extensions[number] = ext
+        records.append([number, 0, name, name.upper(), ext, False, size, None, None, 32, None])
+    payload = b"".join(direct.refresh.recovery.line(row) for row in [meta, *records])
+    direct.refresh.make_snapshot(workspace, exe, env, snapshot, payload)
+    cases = []
+    for descending in (False, True):
+        for offset, ext in [(count-251, None), (count-199, ".txt"), (count-4, ".txt"),
+                            (count-1, None), (count, None), (count+10, None)]:
+            query = {"scope": SCOPE, "generation": 1, "kind": "file", "sort": "size",
+                     "offset": offset, "limit": 73, "descending": descending}
+            if ext is not None:
+                query["extension"] = ext
+            ranked = [n for n in sizes if ext is None or extensions[n] == "TXT"]
+            direction = -1 if descending else 1
+            ranked.sort(key=lambda n: (sizes[n] is None, direction * (sizes[n] or 0), direction * n))
+            cases.append((query, len(ranked), ranked[offset:offset+73]))
+    requests = bytearray()
+    for i, (query, _, _) in enumerate(cases, 1):
+        body = json.dumps({"query_id": i, "query": query}).encode()
+        requests.extend(len(body).to_bytes(4, "little") + body)
+    run = direct.refresh.invoke(workspace, exe, env, "serve", snapshot, bytes(requests))
+    fixture.require(run.returncode == 0, f"Synthetic ranked session failed: {run.stderr!r}")
+    remaining = run.stdout
+    for i, (_, total, expected) in enumerate(cases, 1):
+        for kind in (b"P", b"F"):
+            fixture.require(len(remaining) >= 5 and remaining[:1] == kind, "Ranked frame missing")
+            length = int.from_bytes(remaining[1:5], "little")
+            fixture.require(0 < length <= len(remaining)-5, "Ranked frame was truncated")
+            reply = json.loads(remaining[5:5+length])
+            remaining = remaining[5+length:]
+            fixture.require(reply["query_id"] == i and reply["generation"] == 1
+                            and [row["id"] for row in reply["rows"]] == expected
+                            and (kind == b"P" or reply["total"] == total),
+                            "Ranked page or exact count differs from independent order")
+    fixture.require(not remaining, "Ranked session emitted extra frames")
+    return {"rows": count, "queries": len(cases), "frames": len(cases)*2}
+
+
+def pinned_query(workspace, exe, store, scope, generation, request_generation):
+    # This route serves known retained bytes. It does NOT promise the latest
+    # pair or validate unrelated siblings. Its wire format remains P/F/E.
+    body = json.dumps({"query_id": 41, "query": {"scope": scope, "generation": request_generation,
+                                                 "name": "owned.txt", "exact": True}}).encode()
+    return subprocess.run([str(exe), "serve-pinned", str(store), str(scope), str(generation)],
+                          cwd=workspace.profile, env=native.isolated_environment(workspace.profile),
+                          input=len(body).to_bytes(4, "little") + body, capture_output=True,
+                          timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def qualify_scope_directory_limits(workspace, exe):
+    source = workspace.source
+    store = workspace.root / "bounded-fidx-store"
+    initialize(workspace, exe, source, store)
+    original_source = fixture.source_witness(source)
+    marker = store / ".fidx-scope.json"
+    stage = store / ".reflex-fidx-101.fidx-partial"
+    # Model the directory left before the final scope-init rename. This is
+    # a filesystem-state fixture, not a timed kill of scope-init.
+    workspace.move(marker, stage)
+    stamp = direct.signature(stage)
+    missing_active = command(workspace, exe, "active", store, SCOPE, success=False)
+    missing_retain = command(workspace, exe, "retain", store, SCOPE, 0, success=False)
+    command(workspace, exe, "scope-init", source, store, SCOPE, success=False)
+    fixture.require(list(store.iterdir()) == [stage] and direct.signature(stage) == stamp,
+                    "Managed commands changed an uninitialized directory")
+    workspace.move(stage, marker)
+    fixture.require(read_active(workspace, exe, store, None, None)[0]["reason"] == "empty_scope",
+                    "Committed empty scope did not differ from an uninitialized directory")
+
+    for expected in range(4):
+        publish(workspace, exe, store, expected)
+    pair, _ = read_active(workspace, exe, store, 4, 3)
+    fixture.require(len(list(store.iterdir())) == 5, "Expected four generations and the binding")
+    for index in range(5, 64):
+        # Stage-looking files are not proof of ownership and count toward
+        # the same inspection budget as all other directory entries.
+        name = f".reflex-fidx-{200 + index}.fidx-partial" if index % 2 else f"unknown-{index}.bin"
+        workspace.write(store / name, f"owned inert fixture entry {index}".encode())
+    witness = {entry: direct.signature(entry) for entry in store.iterdir()}
+    fixture.require(len(witness) == 64 and read_active(workspace, exe, store, 4, 3)[0] == pair,
+                    "An in-budget directory stopped exposing its committed pair")
+    overflow = store / "owned-overflow.bin"
+    workspace.write(overflow, b"sixty-fifth fixture entry")
+    overflow_stamp = direct.signature(overflow)
+    over_active = command(workspace, exe, "active", store, SCOPE, success=False)
+    over_retain = command(workspace, exe, "retain", store, SCOPE, 4, success=False)
+    # Generation 3 is demonstrably NOT the current generation (4). Resolve
+    # only its exact bound snapshot and serve both frames without a directory
+    # scan, promotion, deletion or a fallback to any other generation.
+    cached = pinned_query(workspace, exe, store, SCOPE, 3, 3)
+    fixture.require(cached.returncode == 0, f"Pinned read failed: {cached.stderr!r}")
+    remaining = cached.stdout
+    for kind in (b"P", b"F"):
+        fixture.require(len(remaining) >= 5 and remaining[:1] == kind, "Pinned read omitted a frame")
+        length = int.from_bytes(remaining[1:5], "little")
+        fixture.require(0 < length <= len(remaining)-5, "Truncated pinned read frame")
+        reply = json.loads(remaining[5:5+length])
+        fixture.require(reply["query_id"] == 41 and reply["scope"] == SCOPE and reply["generation"] == 3
+                        and reply["freshness"] == "cached" and len(reply["rows"]) == 1
+                        and Path(reply["rows"][0]["path"]) == source / "owned.txt"
+                        and (kind == b"P" or reply["total"] == 1), "Pinned query returned wrong rows")
+        remaining = remaining[5+length:]
+    fixture.require(not remaining, "Pinned query emitted excess data")
+    stale = pinned_query(workspace, exe, store, SCOPE, 3, 4)
+    fixture.require(stale.returncode == 0 and stale.stdout[:1] == b"E"
+                    and b"Snapshot changed" in stale.stdout[5:], "Pinned session changed generation")
+    for scope, generation in [(SCOPE+1, 3), (SCOPE, 5)]:
+        refused = pinned_query(workspace, exe, store, scope, generation, generation)
+        fixture.require(refused.returncode != 0 and not refused.stdout, "Pinned read accepted unknown scope or file")
+    fixture.require({entry: direct.signature(entry) for entry in store.iterdir()} ==
+                    {**witness, overflow: overflow_stamp}, "Over-budget refusal changed the directory")
+    workspace.delete(overflow)
+    fixture.require(read_active(workspace, exe, store, 4, 3)[0] == pair,
+                    "Removing only the owned fixture entry did not restore the same pair")
+    retained, _ = command(workspace, exe, "retain", store, SCOPE, 4)
+    witness.pop(generation_path(store, 1))
+    fixture.require(retained["removed"] == [1] and not retained["deferred"]
+                    and {entry: direct.signature(entry) for entry in store.iterdir()} == witness
+                    and read_active(workspace, exe, store, 4, 3)[0] == pair
+                    and fixture.source_witness(source) == original_source,
+                    "In-budget retention changed something other than the oldest generation")
+    return {"missing_active": missing_active, "missing_retain": missing_retain,
+            "over_budget_active": over_active, "over_budget_retain": over_retain, "boundary": [64, 65],
+            "over_budget_cached_generation": 3, "actual_head_before_overflow": 4}
 
 
 def qualify(workspace, exe):
@@ -428,10 +621,15 @@ def qualify(workspace, exe):
     clone_stamp = {name: direct.signature(copied / name) for name in clone_names}
     checks["copied_store_identity_refused"] = command(workspace, exe, "active", copied, SCOPE, success=False)
     command(workspace, exe, "retain", copied, SCOPE, 10, success=False)
+    refused = pinned_query(workspace, exe, copied, SCOPE, 10, 10)
+    fixture.require(refused.returncode != 0 and not refused.stdout, "Pinned read accepted copied scope binding")
     fixture.require({name: direct.signature(copied / name) for name in clone_names} == clone_stamp
                     and read_active(workspace, exe, store, 10, 9)[0] == final,
                     "Copied bindings or files were granted authority over an unrelated directory")
     checks["bootstrap_destination_reused"] = bootstrap_destination_reused(workspace, exe)
+    checks["scope_directory_limits"] = qualify_scope_directory_limits(workspace, exe)
+    checks["stage_slot_collisions"] = qualify_stage_slot_collision(workspace, exe)
+    checks["ranked_suffix"] = qualify_ranked_suffix(workspace, exe)
     checks["source_unchanged"] = True
     checks["open_wall_ms"] = {"pair_first": first_open_ms, "pair_restart": restart_ms,
                               "after_lost_receipt": after_loss_ms, "retained_pair": head_open_ms}

@@ -120,6 +120,37 @@ fn provider_failures_never_turn_into_observed_values() {
     );
 }
 
+#[test]
+fn ui_read_requires_the_final_window_witness_and_cannot_recover_without_a_read() {
+    for owner in [
+        Fact::Unavailable { reason: Reason::ProcessExited },
+        Fact::Unavailable { reason: Reason::WindowDestroyed },
+        Fact::Ambiguous { reason: Reason::OwnershipLost },
+        Fact::Ambiguous { reason: Reason::WindowCensusRefused },
+        Fact::Unknown { reason: Reason::ProviderFailure },
+    ] {
+        for status in ["assertion_passed", "assertion_failed", "not_found"] {
+            let earlier = classify_ui(Some(status));
+            assert_eq!(retained_ui(earlier, owner), blocked_ui(owner));
+            assert_eq!(retained_ui(earlier, Fact::known(Presence::Present)), earlier);
+        }
+        assert_eq!(retained_ui(blocked_ui(owner), Fact::known(Presence::Present)), blocked_ui(owner));
+    }
+}
+
+#[test]
+fn report_cannot_backdate_a_completed_capture() {
+    let mut stream = Stream::new(entity(), Freshness::default()).unwrap();
+    let start = stream.epoch + Duration::from_millis(10);
+    let finish = start + Duration::from_millis(3);
+    let mut reading = frame(&stream, start, 1);
+    reading.reads.ownership_at = finish;
+    stream.accept(reading, finish).unwrap();
+    assert!(stream.report(Setup::Empty, true, start).is_err());
+    assert!(stream.report(Setup::Empty, true, start - Duration::from_millis(1)).is_err());
+    assert_eq!(stream.report(Setup::Empty, true, finish).unwrap()["freshness"]["age_ms"], 3);
+}
+
 pub(super) fn same_title_fixture() -> FixtureProcess {
     use std::os::windows::process::CommandExt;
     let mut foreign_child = std::process::Command::new("powershell.exe")

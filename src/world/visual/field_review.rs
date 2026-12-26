@@ -9,7 +9,7 @@ use super::{
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::io::{self, BufRead, Read};
+use std::io::{self, Read};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -230,12 +230,10 @@ struct Reply {
 }
 
 fn review(input: impl Read) -> Result<Reply> {
-    const LIMIT: u64 = 192 * 1024;
-    let mut line = Vec::new();
-    io::BufReader::new(input.take(LIMIT + 1)).read_until(b'\n', &mut line)?;
-    if line.len() as u64 > LIMIT || line.pop() != Some(b'\n') {
-        return Err("Expected one bounded recording".into());
-    }
+    const LIMIT: usize = 192 * 1024;
+    let mut line = crate::studio_text_wire::line(io::BufReader::new(input), LIMIT)
+        .map_err(|_| "Expected one bounded recording")?;
+    line.pop(); // The transport newline is not part of the recording binding.
     let digest = format!("{:X}", Sha256::digest(&line));
     let (clip, new_plan, count): (_, fn() -> Replan, _) = match serde_json::from_slice(&line)? {
         Request::Stopped { field_test } => {

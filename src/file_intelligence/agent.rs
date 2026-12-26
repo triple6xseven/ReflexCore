@@ -155,9 +155,10 @@ fn find(db: &mut Connection, request: AgentSearch) -> Result<Json> {
     }))
 }
 
-// A sorted first page is not proof of a maximum: SQLite places NULL sizes
-// after every known size. Count usable sizes across the same read snapshot.
+// Keep candidate materialization on the exact read transaction that classified
+// the population. Never select a "runner up" if independent verification fails.
 enum LogRank {
+    UnknownDay,
     None,
     Unconfirmed,
     Tie,
@@ -168,34 +169,27 @@ fn rank_logs(
     tx: &rusqlite::Transaction<'_>,
     scope: &Scope,
     day: &std::ops::Range<i64>,
-) -> Result<(u64, LogRank)> {
-    const FILTER: &str = "e.scope=?1 AND e.is_directory=0 AND e.extension='LOG'
-        AND e.modified>=?2 AND e.modified<?3";
-    let (total, sized, maximum): (i64, i64, Option<i64>) = tx.query_row(
-        &format!(
-            "SELECT count(*),count(CASE WHEN e.size>=0 THEN 1 END),max(e.size)
-                  FROM entry e WHERE {FILTER}"
-        ),
-        params![scope.id, day.start, day.end],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    if total == 0 {
-        return Ok((0, LogRank::None));
+) -> Result<(Option<u32>, LogRank)> {
+    use super::log_population::{known_day, population, Population};
+    match population(tx, scope.id, day)? {
+        Population::UnknownDay => Ok((None, LogRank::UnknownDay)),
+        Population::Empty => Ok((Some(0), LogRank::None)),
+        Population::UnknownSize(total) => Ok((Some(total), LogRank::Unconfirmed)),
+        Population::Sized { total, maximum } => {
+            let mut statement = tx.prepare(&format!(
+                "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {} AND e.size=?4 LIMIT 2",
+                known_day()
+            ))?;
+            let mut rows = statement.query(params![scope.id, day.start, day.end, maximum])?;
+            let candidate = entry_row(rows.next()?.ok_or("Missing indexed maximum")?, scope)?;
+            let rank = if rows.next()?.is_some() {
+                LogRank::Tie
+            } else {
+                LogRank::Candidate(candidate)
+            };
+            Ok((Some(total), rank))
+        }
     }
-    if total != sized {
-        return Ok((total.try_into()?, LogRank::Unconfirmed));
-    }
-    let mut statement = tx.prepare(&format!(
-        "SELECT {ENTRY_COLUMNS} {ENTRY_TABLES} WHERE {FILTER} AND e.size=?4 LIMIT 2"
-    ))?;
-    let mut rows = statement.query(params![scope.id, day.start, day.end, maximum])?;
-    let candidate = entry_row(rows.next()?.ok_or("Missing indexed maximum")?, scope)?;
-    let rank = if rows.next()?.is_some() {
-        LogRank::Tie
-    } else {
-        LogRank::Candidate(candidate)
-    };
-    Ok((total.try_into()?, rank))
 }
 
 fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
@@ -225,7 +219,7 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
     };
     let scope = selection(db)?;
     let _root = live_scope(&scope)?;
-    let reply = |state: &str, total: Option<u64>, file: Option<Entry>| {
+    let reply = |state: &str, total: Option<u32>, file: Option<Entry>| {
         let file = file.map(|entry| json!({
             "id": entry.id, "path": entry.path, "file_id": entry.file_id, "volume_id": entry.volume_id,
             "size_bytes": entry.size_bytes, "modified_utc_ms": entry.modified_utc_ms
@@ -259,6 +253,7 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
     );
     let (total, rank) = finish_search(ranked, &cancel, deadline)?;
     let (state, file) = match rank {
+        LogRank::UnknownDay => ("unknown_dates", None),
         LogRank::None => ("none", None),
         LogRank::Unconfirmed => ("unconfirmed", None),
         LogRank::Tie => ("tie", None),
@@ -291,7 +286,7 @@ fn largest_log(db: &mut Connection, request: AgentLogSearch) -> Result<Json> {
     }
     current_time()?;
     check_preview(&cancel, deadline)?;
-    reply(state, Some(total), file.map(|pinned| pinned.entry))
+    reply(state, total, file.map(|pinned| pinned.entry))
 }
 
 pub(super) fn run(operation: &str, input: &[u8]) -> Result<()> {

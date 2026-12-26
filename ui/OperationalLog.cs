@@ -100,7 +100,9 @@ internal enum OperationalEvent
     GameXWithheld,
     GameXRanked,
     GameXStudied,
-    GameXStudyUnavailable
+    GameXStudyUnavailable,
+    GameXFinalUnavailable,
+    GameXObservationInterrupted
 }
 
 internal sealed class OperationalLog
@@ -266,6 +268,8 @@ internal sealed class OperationalLog
             OperationalEvent.GameXStudied => ("INFO", "ReflexVision", "Compared saved routes offline in Rust."),
             OperationalEvent.GameXStudyUnavailable => ("WARN", "ReflexVision", "No offline comparison returned. Check Strategy Games."),
             OperationalEvent.GameXFinished => ("INFO", "ReflexVision", "Strategy Games confirmed the requested end state."),
+            OperationalEvent.GameXFinalUnavailable => ("WARN", "ReflexVision", "Strategy Games released control; no final score was confirmed."),
+            OperationalEvent.GameXObservationInterrupted => ("WARN", "ReflexVision", "Strategy Games result observation was interrupted after control was released."),
             OperationalEvent.GameXStopped => ("INFO", "ReflexVision", "Stopped Strategy Games control."),
             OperationalEvent.GameXWithheld => ("WARN", "ReflexVision", "Check Strategy Games for the last confirmed step."),
             _ => throw new ArgumentOutOfRangeException(nameof(evt))

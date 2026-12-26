@@ -257,16 +257,17 @@ def qualify(exe, work):
 
     journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
 
-    def idle_worker():
-        # Check replacement via file identity, not a coarse timestamp. No
-        # history should be created when run-media starts on a fresh profile.
+    def without_history_change(*operations):
+        # A new DPAPI envelope can contain identical plaintext. Check both raw
+        # bytes and file identity, or absence on the first launch.
         before = (journal.stat(), journal.read_bytes()) if journal.exists() else None
-        control("run-media")
+        for operation in operations:
+            control(operation)
         if before is None:
-            require(not journal.exists(), "Idle worker created queue history")
+            require(not journal.exists(), "Idle operation created queue history")
         else:
             require(os.path.samestat(before[0], journal.stat()) and before[1] == journal.read_bytes(),
-                    "Idle worker replaced or changed queue history")
+                    "Idle operation replaced queue history")
 
     def priority(identity, tier, expect="ok", **extra):
         body = json.dumps(dict(id=identity, priority=tier, **extra)) + "\n"
@@ -294,6 +295,7 @@ def qualify(exe, work):
         require(size == 40 and row["status"] == "downloading" and row["bytes"] == 0
                 and row["progress"] == {"received": size, "expected": expected}
                 and not (folder / name).exists(), "Partial bytes leaked into the terminal result")
+        journal = profile / "ReflexCore" / "MediaHunter" / "queue.bin"
         before = digest(journal.read_bytes())
         require(job(control("media-status"), name) == row and digest(journal.read_bytes()) == before,
                 "A progress check rewrote the journal or changed transfer identity")
@@ -338,7 +340,8 @@ def qualify(exe, work):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            idle_worker()
+            without_history_change("run-media", "media-status", "resume-media", "recover-png")
+            require(not calls, "Idle operation fetched an image")
             target = folder / "first.png"
             red = samples["/red.png"]
             with manual(target.name, "red") as child:
@@ -393,7 +396,7 @@ def qualify(exe, work):
                        "queued-green.png": "green", "queued-amber.png": "amber"}
             for name, source in pending.items():
                 control("queue-png", wire(name, source))
-            idle_worker()
+            without_history_change("run-media", "pause-media", "recover-png", "run-media")
             paused = control("media-status")
             require(paused["paused"] and not paused["active"] and calls == expected,
                     "Paused queue fetched data or lost its state")
@@ -538,7 +541,8 @@ def qualify(exe, work):
                             and job(changed, "waiting.png")["position"] == 1
                             and job(changed, "waiting.png")["priority"] == "high",
                             "Pending override displaced the active worker")
-                    control("run-media")
+                    observe_partial("active-stop.png", len(red))
+                    without_history_change("run-media")
                     require(worker.poll() is None, "A competing launch displaced the active worker")
                     control("stop-media")
                     require(worker.wait(timeout=6) == 0, "Cooperative background stop failed")

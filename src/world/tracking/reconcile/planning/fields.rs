@@ -5,7 +5,7 @@ use super::*;
 use crate::flow::world::visual;
 use ollama::managed::{Purpose, RequestError, Session as LocalSession};
 use sha2::{Digest, Sha256};
-use std::io::{self, BufRead};
+use std::io;
 
 const SCHEMA: &str = "reflexcore.cognitive.reviewed-fields.v1";
 
@@ -195,14 +195,9 @@ pub(super) fn run() -> Result<()> {
     }
     let started = SystemTime::now();
     let tick = Instant::now();
-    let mut line = Vec::new();
-    io::stdin()
-        .lock()
-        .take((MAX_PACKET + 1) as u64)
-        .read_until(b'\n', &mut line)?;
-    if line.pop() != Some(b'\n') {
-        return Err("Expected one bounded field review".into());
-    }
+    let mut line = crate::studio_text_wire::line(io::stdin().lock(), MAX_PACKET + 1)
+        .map_err(|_| "Expected one bounded field review")?;
+    line.pop();
     let review = decode(&line)?;
     let digest = format!("{:x}", Sha256::digest(&line));
     let detached = ollama::managed::owner_watch()?;

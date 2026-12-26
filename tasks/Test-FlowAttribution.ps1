@@ -25,7 +25,7 @@ function New-FlowText([string]$name,[string]$value){
         @{action='assert-value';name=$name;value=$value;retries=0}
     )}|ConvertTo-Json -Compress -Depth 4
 }
-function Invoke-Owned([string]$Arguments,[string]$Rejection='',[string]$Job=''){
+function Invoke-Owned([string]$Arguments,[string]$Rejection='',[string]$Job='',[switch]$Capture,[switch]$KeepUnknown){
     $start=[Diagnostics.ProcessStartInfo]::new($exe,$Arguments)
     $start.WorkingDirectory=$dir
     $start.UseShellExecute=$false
@@ -47,16 +47,35 @@ function Invoke-Owned([string]$Arguments,[string]$Rejection='',[string]$Job=''){
             [void]$p.WaitForExit(8)
         }
         $log=$stdout.Result+$stderr.Result
-        if($Job -and (!$log.Contains('Error: EffectUnknown') -or $log.Contains('GOAL VERIFIED'))){
+        if($KeepUnknown -and (!$log.Contains('Error: EffectUnknown') -or $log.Contains('GOAL VERIFIED'))){
             throw 'The command lost the original fault or announced success'
         }
         if($Rejection){
             if($p.ExitCode -eq 0 -or !$log.Contains($Rejection)){throw "Expected refusal $Rejection. $log"}
         }elseif($p.ExitCode -ne 0){throw "Native fixture failed. $log"}
+        if($Capture){return $stdout.Result}
     }finally{
         if(!$p.HasExited){$p.Kill();$p.WaitForExit()}
         $p.Dispose()
     }
+}
+function Read-GoalStatus {
+    (Invoke-Owned 'agent status' -Capture)|ConvertFrom-Json
+}
+function Assert-PreflightStatus($Previous,[string]$Phase){
+    $latest=Read-GoalStatus
+    $events=Join-Path $dir 'data\agent\events'
+    if($latest.run_id -ceq $Previous.run_id -or $latest.phase -cne $Phase -or
+       $latest.completed_skills -ne 0 -or $latest.total_skills -ne 2){
+        throw "Expected a new $Phase Goal with no completed skills"
+    }
+    $start=Get-Content -LiteralPath (Join-Path $events "$($latest.run_id)-00000.json") -Raw|ConvertFrom-Json
+    $terminal=Get-Content -LiteralPath (Join-Path $events "$($latest.run_id)-00001.json") -Raw|ConvertFrom-Json
+    if($start.run_id -cne $latest.run_id -or $start.phase -cne 'running' -or
+       $terminal.run_id -cne $latest.run_id -or $terminal.phase -cne $Phase){
+        throw 'Preflight start, terminal event and CLI status do not refer to the same attempt'
+    }
+    return $latest
 }
 
 $form=[FlowWitness]::new()
@@ -130,7 +149,7 @@ try{
     [void][IO.Directory]::CreateDirectory($running)
     $job="20261220000000000-$id"
     [IO.File]::WriteAllText("$running\$job.job",'fixture',$utf8)
-    Invoke-Owned 'agent run inspect.json --execute' 'Flow report unavailable.' $job
+    Invoke-Owned 'agent run inspect.json --execute' 'Flow report unavailable.' $job -KeepUnknown
     $receipt=Get-Content -LiteralPath "$running\$job.receipt.json" -Raw|ConvertFrom-Json
     if($receipt.task_id -cne $job -or $receipt.reason -cne 'effect_unknown' -or
        $receipt.outcome -cne 'unverified' -or $receipt.verification -cne 'unknown'){
@@ -140,7 +159,7 @@ try{
     [IO.File]::WriteAllText("$running\$other.job",'fixture',$utf8)
     $blocked="$running\$other.receipt.json"
     [void][IO.Directory]::CreateDirectory($blocked)
-    Invoke-Owned 'agent run inspect.json --execute' 'Goal receipt unavailable.' $other
+    Invoke-Owned 'agent run inspect.json --execute' 'Goal receipt unavailable.' $other -KeepUnknown
     if(!(Test-Path -LiteralPath $blocked -PathType Container) -or
        (Get-ChildItem -LiteralPath $running -Filter '*.tmp') -or (Get-ChildItem -LiteralPath $blocked)){
         throw 'The failed publication changed the destination or left a staged receipt'
@@ -173,15 +192,37 @@ try{
     Invoke-Owned 'agent plan tasks/second.json' '2 MiB'
     Invoke-Owned 'agent run goal.json --execute' '2 MiB'
     if($first.Text -or $last.Text -or (Test-Path $trace)){throw 'Invalid later input left an earlier effect'}
-    $invalid='{"schema":"reflexcore.flow.v1","name":"wrong-path","window":"owned","steps":[{"action":"inspect","path":"0/1025"}]}'
-    [IO.File]::WriteAllText($second,$invalid,$utf8)
-    Invoke-Owned 'agent run goal.json --execute' 'invalid UIA path'
-    if($first.Text -or $last.Text -or (Test-Path $trace)){throw 'Invalid UI path left an earlier effect'}
     [IO.File]::WriteAllText($second,$a,$utf8)
     Invoke-Owned 'flow validate tasks/second.json'
     Invoke-Owned 'agent run goal.json --execute'
     if($last.Text -cne 'original' -or [IO.File]::ReadAllText($trace) -cne 'swap True original' -or [IO.File]::ReadAllText($second) -cne $a){
         throw 'Execution did not retain the selected Flow across replacement'
+    }
+    # A rejected second attempt must not show the first one's verified status.
+    $verified=Read-GoalStatus
+    if($verified.phase -cne 'verified' -or $verified.completed_skills -ne 2){throw 'Expected verified control run'}
+    $first.Clear()
+    $last.Clear()
+    $invalid='{"schema":"reflexcore.flow.v1","name":"wrong-path","window":"owned","steps":[{"action":"inspect","path":"0/1025"}]}'
+    [IO.File]::WriteAllText($second,$invalid,$utf8)
+    Invoke-Owned 'agent run goal.json --execute' 'invalid UIA path'
+    $failed=Assert-PreflightStatus $verified 'failed'
+    if($first.Text -or $last.Text -or [IO.File]::ReadAllText($trace) -cne 'swap True original'){
+        throw 'Invalid UI path left an earlier effect'
+    }
+    [IO.File]::WriteAllText($second,$a,$utf8)
+    $preflightJob='20261220000000002-'+[guid]::NewGuid().ToString('N')
+    $requests=Join-Path $dir 'data\bridge\queue-requests'
+    [void][IO.Directory]::CreateDirectory($requests)
+    [IO.File]::WriteAllText("$running\$preflightJob.job",'fixture',$utf8)
+    [IO.File]::WriteAllText("$requests\$preflightJob.cancel",'',$utf8)
+    Invoke-Owned 'agent run goal.json --execute' 'Error: Cancelled' $preflightJob
+    $cancelled=Assert-PreflightStatus $failed 'cancelled'
+    $cancelReceipt=Get-Content -LiteralPath "$running\$preflightJob.receipt.json" -Raw|ConvertFrom-Json
+    if($cancelReceipt.run_id -cne $cancelled.run_id -or $cancelReceipt.reason -cne 'operator_cancelled' -or
+       $cancelReceipt.verification -cne 'not_confirmed' -or $first.Text -or $last.Text -or
+       [IO.File]::ReadAllText($trace) -cne 'swap True original'){
+        throw 'Rejected preflight changed the owned UI or failed to preserve the cancellation receipt'
     }
     $reader=@'
 import hashlib, pathlib, sqlite3, sys
@@ -198,7 +239,7 @@ if rows != expected:
     if($LASTEXITCODE){throw 'Independent Python sqlite3 check failed'}
     [ordered]@{native=(Get-FileHash $exe).Hash;bounded_visits=$limited.nodes_scanned;full_visits=$full.nodes_scanned;
         enumerated=$limited.nodes_enumerated;path_enumerated=$direct.nodes_enumerated;root_only=$rootOnly.nodes_enumerated;
-        report_fault=$observed.phase;receipt_fault=$receipt.reason;blocked_receipt=$true;oversized_refusals=3;early_effects=0;observed=[IO.File]::ReadAllText($trace);verified_digests=2}|ConvertTo-Json
+        report_fault=$observed.phase;receipt_fault=$receipt.reason;blocked_receipt=$true;oversized_refusals=3;early_effects=0;preflight_status=@($failed.phase,$cancelled.phase);observed=[IO.File]::ReadAllText($trace);verified_digests=2}|ConvertTo-Json
 }finally{
     $form.Dispose()
     $owned=Get-Item -LiteralPath $dir

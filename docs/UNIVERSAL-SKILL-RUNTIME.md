@@ -424,6 +424,14 @@ effect-implementation identity is stale. Neither permits reuse. Revocation
 preserves the decision record and disables the slot. A subsequent review
 starts a fresh discovery and qualification.
 
+New approvals fingerprint the exact native saved-text contract and its
+existing effect and ownership source inputs, not the full catalog. Editing
+an unrelated catalog entry does not stale the new approval. Previously
+stored approvals remain reusable only while their original fingerprint
+still matches exactly. They are never automatically rewritten. Once stale,
+revoke and review the binding to record a newly qualified approval. This
+does not alter the evidence history or the separate confirmation for reuse.
+
 Reuse requires separate confirmation of the admitted proposal and a fresh
 run ID. It opens only the same synthetic fixture and independently reopens
 its bounded output. Admission does not authorize queue submissions, normal

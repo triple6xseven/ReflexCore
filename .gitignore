@@ -59,6 +59,7 @@
 !/tasks/vision/
 /tasks/vision/*
 !/tasks/vision/Lifecycle.cs
+!/tasks/vision/TextReadRequestFixture.cs
 !/tasks/vision/Packets.cs
 !/tasks/vision/Held.py
 !/tasks/vision/CounterPanels.cs
@@ -118,6 +119,7 @@
 !/tasks/Test-RuntimeBuildBinding.ps1
 !/tasks/Test-FlowAttribution.ps1
 !/tasks/Test-ReleaseInputs.ps1
+!/tasks/Test-PayloadArchive.ps1
 !/tasks/Test-BridgeUsage.ps1
 !/tasks/ManagedUsageFixture.cs
 !/tasks/Test-WidgetWriters.ps1
@@ -141,6 +143,8 @@
 !/tasks/notepad-visual.ps1
 !/tasks/compose-text.ps1
 !/tasks/Test-TextComposition.ps1
+!/tasks/QueueProjectionFixture.cs
+!/tasks/QueueDecisionFixture.cs
 !/tasks/Test-Queue.ps1
 !/tasks/Test-SupervisorIdentity.ps1
 !/tasks/verify-handoff.ps1

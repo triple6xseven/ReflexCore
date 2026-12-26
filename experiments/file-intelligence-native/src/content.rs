@@ -1,15 +1,13 @@
 use crate::{
-    keywords::{normalize, refusal, summarize, Match, MAX_FILES, MAX_FILE_BYTES},
+    content_witness::{Metadata, Witness},
+    keywords::{normalize, refusal, summarize, Match, MAX_FILES},
     source,
-    store::{parse_file_id, Snapshot},
+    store::Snapshot,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Read};
-use std::os::windows::fs::MetadataExt;
+use std::io;
 use std::path::Path;
-
-const FILETIME_UNIX_MS: i64 = 11_644_473_600_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,7 +58,7 @@ pub(crate) fn run(snapshot: &Snapshot, request: Request) -> io::Result<Receipt> 
     if ordinals.len() != ids.len() {
         return Err(refusal("A selected file is absent from the snapshot"));
     }
-    let (volume, _root_pins) = snapshot.pin_content_root()?;
+    let (_, _root_pins) = snapshot.pin_content_root()?;
     let root = Path::new(snapshot.root());
     let mut files = Vec::new();
     let mut skipped_before_date = 0;
@@ -78,44 +76,29 @@ pub(crate) fn run(snapshot: &Snapshot, request: Request) -> io::Result<Receipt> 
                 "Content accepts explicitly selected TXT and Markdown files",
             ));
         }
-        let expected_id = parse_file_id(
-            row.file_id
+        let witness = Witness {
+            volume: snapshot
+                .volume()
+                .ok_or_else(|| refusal("Selected snapshot has no volume"))?,
+            file_id: row
+                .file_id
                 .ok_or_else(|| refusal("Selected file has no physical identity"))?,
+            metadata: Metadata {
+                size: row.size,
+                created: row.created,
+                modified: row.modified,
+                attributes: row.attributes,
+            },
+        };
+        let (_parents, attributes) = source::open_content_attributes(
+            root,
+            snapshot.directory_relative(row.parent),
+            row.name,
         )?;
-        let size = row
-            .size
-            .and_then(|size| u64::try_from(size).ok())
-            .filter(|&size| size <= MAX_FILE_BYTES)
-            .ok_or_else(|| {
-                refusal("Selected file exceeds the 64 KiB content limit or has unknown size")
-            })?;
-        let (_parents, file) =
-            source::open_content(root, snapshot.directory_relative(row.parent), row.name)?;
-        let observed = file.metadata()?;
-        let modified = i64::try_from(observed.last_write_time())
-            .ok()
-            .filter(|&ticks| ticks > 0)
-            .map(|ticks| ticks / 10_000 - FILETIME_UNIX_MS)
-            .ok_or_else(|| refusal("Selected file modification time is unavailable"))?;
-        if expected_id == [0; 16]
-            || source::identity(&file)? != (volume, expected_id)
-            || observed.file_size() != size
-            || Some(modified) != row.modified
-        {
-            return Err(refusal("Selected file changed after the snapshot"));
-        }
-        if request
-            .modified_since_utc_ms
-            .is_some_and(|cutoff| modified < cutoff)
-        {
+        let Some(bytes) = witness.read(&attributes, request.modified_since_utc_ms)? else {
             skipped_before_date += 1;
             continue;
-        }
-        let mut bytes = Vec::with_capacity(size as usize);
-        file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 != size {
-            return Err(refusal("Selected file size changed during content reading"));
-        }
+        };
         files.push(Hit {
             id,
             evidence: summarize(&bytes, terms.clone())?,

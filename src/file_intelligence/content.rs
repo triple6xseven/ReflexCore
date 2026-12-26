@@ -1,14 +1,6 @@
 use super::*;
-use ::windows::Win32 as windows_api;
-use keywords::{normalize, summarize, MAX_FILES, MAX_FILE_BYTES};
-use std::fs::File;
-use std::os::windows::io::{AsRawHandle, FromRawHandle};
-use windows_api::{
-    Foundation::HANDLE,
-    Storage::FileSystem::{
-        ReOpenFile, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_SHARE_READ,
-    },
-};
+use content_witness::{Metadata, Witness};
+use keywords::{normalize, summarize, MAX_FILES};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,53 +13,25 @@ struct Request {
     terms: Vec<String>,
 }
 
-fn matches_metadata(entry: &Entry, file: &File) -> Result<bool> {
-    let observed = windows::observe_handle(entry.name.clone(), file)?;
-    let (volume, identity) = windows::physical_file_id(local_files::object_identity(file)?);
-    Ok(!observed.directory
-        && entry.volume_id.as_ref() == Some(&volume)
-        && entry.file_id.as_ref() == Some(&identity)
-        && entry.size_bytes == observed.size
-        && entry.created_utc_ms == observed.created
-        && entry.modified_utc_ms == observed.modified
-        && entry.attributes == observed.attributes
-        && local_files::unique_link(file)?)
-}
-
 fn read_text(root: &local_files::Directory, entry: &Entry, relative: &str) -> Result<Vec<u8>> {
-    let Some(size) = entry
-        .size_bytes
-        .and_then(|size| u64::try_from(size).ok())
-        .filter(|&size| size <= MAX_FILE_BYTES)
-    else {
-        return Err("File is outside the content size limit".into());
+    let witness = Witness {
+        volume: entry.volume_id.as_deref().ok_or("Missing indexed volume")?,
+        file_id: entry
+            .file_id
+            .as_deref()
+            .ok_or("Missing indexed file identity")?,
+        metadata: Metadata {
+            size: entry.size_bytes,
+            created: entry.created_utc_ms,
+            modified: entry.modified_utc_ms,
+            attributes: entry.attributes,
+        },
     };
     let parent = index_parent(root, entry, relative)?;
     let attributes = local_files::open(&parent.path.join(&entry.name), false, 1)?;
-    if !matches_metadata(entry, &attributes)? {
-        return Err("Indexed file changed".into());
-    }
-
-    // Reopen the inspected object itself. Keep both handles and the parent
-    // chain held so a replaced name cannot redirect the data read.
-    let handle = unsafe {
-        ReOpenFile(
-            HANDLE(attributes.as_raw_handle()),
-            FILE_GENERIC_READ.0,
-            FILE_SHARE_READ,
-            FILE_FLAG_OPEN_REPARSE_POINT,
-        )
-    }?;
-    let file = unsafe { File::from_raw_handle(handle.0) };
-    if !matches_metadata(entry, &file)? {
-        return Err("Indexed file changed".into());
-    }
-    let mut bytes = Vec::with_capacity(size as usize);
-    (&file).take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != size || !matches_metadata(entry, &file)? {
-        return Err("Indexed file changed during content verification".into());
-    }
-    Ok(bytes)
+    witness
+        .read(&attributes, None)?
+        .ok_or_else(|| "Content file was unexpectedly skipped".into())
 }
 
 fn selected_scope(db: &Connection, request: &Request) -> Result<Scope> {

@@ -132,30 +132,54 @@ impl Identity {
         binding: &saved_text::Binding,
         contract_sha256: String,
     ) -> Result<Self> {
+        Ok(Self::for_binding(skill, binding)?(
+            binding_id,
+            contract_sha256,
+        ))
+    }
+
+    /// The binary metadata and observed host belong to one report, not a
+    /// process-wide environment cache. A new review/report probes again.
+    pub(super) fn for_binding(
+        skill: &super::super::Skill,
+        binding: &saved_text::Binding,
+    ) -> Result<impl Fn(&str, String) -> Self> {
         let metadata = serde_json::to_value(binding)?;
         let mut capabilities =
             serde_json::from_value::<Vec<String>>(serde_json::to_value(skill.requires)?)?;
         capabilities.sort_unstable();
-        Ok(Self {
+        let operation = skill.id;
+        let version = skill.version;
+        let verifier = skill.verifier;
+        let implementation = implementation()?;
+        let adapter: String = serde_json::from_value(metadata["adapter"].clone())?;
+        let adapter_version = serde_json::from_value(metadata["adapter_version"].clone())?;
+        let capability_contract_version =
+            serde_json::from_value(metadata["contract_version"].clone())?;
+        let environment = Environment::detect();
+        Ok(move |binding_id: &str, contract_sha256| Self {
             binding_id: binding_id.into(),
-            operation: skill.id.into(),
-            version: skill.version,
-            implementation: implementation()?,
-            adapter: serde_json::from_value(metadata["adapter"].clone())?,
-            adapter_version: serde_json::from_value(metadata["adapter_version"].clone())?,
-            capability_contract_version: serde_json::from_value(
-                metadata["contract_version"].clone(),
-            )?,
-            capabilities,
-            verifier: skill.verifier.into(),
+            operation: operation.into(),
+            version,
+            implementation: implementation.into(),
+            adapter: adapter.clone(),
+            adapter_version,
+            capability_contract_version,
+            capabilities: capabilities.clone(),
+            verifier: verifier.into(),
             verifier_version: saved_text::VERIFIER_VERSION,
             contract_sha256,
-            environment: Environment::detect(),
+            environment: environment.clone(),
         })
     }
 }
 
-fn implementation() -> Result<String> {
+fn implementation() -> Result<&'static str> {
+    static KEY: super::Compiled<String> = super::Compiled::new();
+    super::compiled(&KEY, compute_implementation).map(String::as_str)
+}
+
+fn compute_implementation() -> Result<String> {
     // Hash effect code and its execution/ownership dependencies. The registry's
     // ordering, planning costs, and the release commit are outside this key.
     let flow = include_str!("../flow.rs");

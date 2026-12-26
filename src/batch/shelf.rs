@@ -255,12 +255,7 @@ pub(crate) fn saved_outputs(run: &str, references: &[String]) -> Option<Vec<Save
 }
 
 fn execute() -> Option<Inspection> {
-    let mut input = Vec::new();
-    io::stdin()
-        .lock()
-        .take(16_385)
-        .read_to_end(&mut input)
-        .ok()?;
+    let input = crate::studio_text_wire::document(io::stdin().lock(), 16_384).ok()?;
     if input.len() > 16_384 || input.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
         return None;
     }

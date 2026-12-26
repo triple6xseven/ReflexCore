@@ -46,8 +46,11 @@ file before publishing the held file by a Windows rename without replacement.
 Caught write, sync and rename failures leave the destination untouched.
 The writer marks its own staging file for removal through the held handle.
 An abrupt process termination can leave an unserved `.fidx-partial` file.
-The isolated fixture owner is responsible for identifying and removing that
-file. This experiment does not replace existing snapshots or qualify
+If the OS reuses that writer PID, a new writer tries up to eight exclusive
+staging names. Occupied names are never opened, adopted, or deleted. If all
+eight are occupied, the request fails without publishing; unrelated errors
+stop immediately. The fixture owner is responsible for identifying and
+removing its interrupted files. This experiment does not replace existing snapshots or qualify
 directory-entry durability across system power loss.
 
 An opt-in source binding in the import header produces version 3. Supply the
@@ -124,6 +127,16 @@ It never silently selects an older generation after corruption.
 The lease is released after reading the response data and closes on
 process exit.
 
+`serve-pinned <directory> <scope> <generation>` serves cached search frames
+for exactly one known retained generation. It opens the bound scope and the
+canonical generation filename under the lease and checks snapshot integrity,
+token, root and generation before serving. It neither enumerates siblings nor
+claims to know the current head. Thus an over-budget directory can still
+serve a prior receipt's generation; `active`, writes and retention still
+refuse an ambiguous directory. A missing, invalid or retired file is an
+error, not permission to fall forward or back. A request for another generation
+cannot retarget an open session.
+
 `retain <directory> <scope> <expected-generation>` is explicit maintenance.
 It keeps the newest three generations and verifies every canonical entry
 before retiring any older one. Each retirement validates and marks the same
@@ -132,13 +145,16 @@ deletion candidates. Unknown names and stages are untouched. Admission
 pauses at eight committed generations until retention frees capacity.
 This cap covers committed files; concurrent writers may still allocate stages.
 The directory scan inspects at most 64 total entries, including unrelated
-names. Keep the scope directory private. Checksums bind integrity, and the
-scope token distinguishes managed files from ordinary imports. This
+names and abandoned stages. If the directory is over budget, both `active`
+and `retain` refuse without modifying it; retention cannot clean up the
+entries behind this refusal. Keep the scope directory private. Checksums bind
+integrity, and the scope token distinguishes managed files from ordinary imports. This
 experiment does not authenticate a hostile writer that already has access
 to its private files. It does not repair externally removed generations,
 recover whole-volume power loss, reclaim abandoned stages or alter the
 Studio index. Interruption before the initial scope binding is published can
-leave an uninitialized directory that the managed commands refuse.
+leave an uninitialized directory that the managed commands refuse rather
+than treating it as an empty scope. A new `scope-init` needs a new directory.
 
 ### Notification samples and explicit resume
 
@@ -280,10 +296,12 @@ A row before the date filter adds to the skip count without reading its body.
 
 The existing full snapshot validation still runs first. The reader pins the
 bound root and ordinary source ancestors, checks file attributes before data
-access, then verifies volume, file identity, size and indexed modification
-time through the data handle. It rejects ambiguous IDs, reparse descendants,
-changes from the indexed metadata, unsupported encodings and control-character
-content. A failure emits no result frame. The hash describes bytes read now.
+access, then reopens the inspected object rather than its path. This uses the
+same metadata witness as installed File Intelligence: the volume, file
+identity, size, known creation and modification times, attributes and unique
+link are checked before and after reading. It rejects ambiguous IDs, reparse
+descendants, hard-link aliases, unavailable or changed indexed metadata,
+unsupported encodings and control-character content. A failure emits no result frame. The hash describes bytes read now.
 The metadata scan does not attest historical content or equality between
 byte sequences with the same metadata.
 
@@ -293,11 +311,17 @@ and content hashes as private. This experiment is outside the production
 engine and Studio.
 
 Name-sorted searches use the order already stored in the snapshot. An exact
-name bounds the key range. A substring scans the folded keys and name sorting
+name bounds the key range. With a path filter, ranges smaller than the directory
+catalogue test only the candidate rows’ parent keys (zero for a missing exact
+name); broad ranges reuse a single deadline-checked directory mask.
+A substring scans the folded keys and name sorting
 can return the first page before completing the count on that same generation.
 Other kinds of sort compute the exact total while ranking and use a bounded
-top-k heap or a compact vector of ordinals for deep pages. Filters read only
-the fields they apply, and ranking reads the selected sort field and row ID.
+top-k heap or a compact vector of ordinals for deep pages. When a deep
+offset is near the end of the candidate range, keep at most its final 256
+ranks instead, provided this costs no more than storing all ordinals. Filtering
+can shorten the suffix; an out-of-range request counts without ranking rows.
+Filters read only the fields they apply, and ranking reads the selected sort field and row ID.
 Paths use the folded directory and filename keys. The reader decodes complete
 rows only for returned entries. These queries use the same validated snapshot
 and match the v144 first-page and terminal frames on the tested workloads.

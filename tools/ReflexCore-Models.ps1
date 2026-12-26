@@ -18,9 +18,57 @@ $leasePath=Join-Path $runtime 'model-lease.json'
 $api='http://127.0.0.1:11434'
 $utf8=[Text.UTF8Encoding]::new($false)
 function Valid-Model([string]$name){return ($name.Length -ge 1 -and $name.Length -le 128 -and $name -cmatch '\A(?!.*:/)(?!.*//)(?!.*::)(?!.*\.\.)(?!.*[/:]\z)[A-Za-z0-9][A-Za-z0-9_.:/-]*\z')}
+# Missing, unreadable and malformed state are different. Readers share atomic
+# replacement, not in-place writers, and cap bytes before decoding any JSON.
+function Read-ModelState([string]$path,[int]$limit) {
+ try {$stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,
+          [IO.FileShare]::Read -bor [IO.FileShare]::Delete)}
+ catch [IO.FileNotFoundException] {return $null}
+ catch [IO.DirectoryNotFoundException] {return $null}
+ try {
+  $size=$stream.Length
+  if($size -lt 2 -or $size -gt $limit){throw 'Invalid model state size.'}
+  $bytes=New-Object byte[] ([int]$size)
+  $n=0
+  while($n -lt $bytes.Length){
+   $got=$stream.Read($bytes,$n,$bytes.Length-$n)
+   if(!$got){throw 'Incomplete model state.'}
+   $n+=$got
+  }
+  if($stream.ReadByte() -ne -1){throw 'Model state changed during read.'}
+  $offset=0
+  if($n -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191){$offset=3}
+  $raw=[Text.UTF8Encoding]::new($false,$true).GetString($bytes,$offset,$n-$offset).Trim()
+  if(!$raw.StartsWith('{') -or !$raw.EndsWith('}')){throw 'Expected model state object.'}
+  return (ConvertFrom-Json -InputObject $raw -ErrorAction Stop)
+ } catch {throw 'Invalid model state. The original record has been preserved.'}
+ finally {$stream.Dispose()}
+}
+function Has-StateFields($state,[string[]]$names){
+ $actual=@($state.PSObject.Properties.Name)
+ if($actual.Count -ne $names.Count){return $false}
+ foreach($name in $names){if($actual -cnotcontains $name){return $false}}
+ return $true
+}
 function Read-Lease {
- if(-not (Test-Path -LiteralPath $leasePath -PathType Leaf)){return $null}
- try{ return (Get-Content -LiteralPath $leasePath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop)} catch {return $null}
+ $lease=Read-ModelState $leasePath 2048
+ if($null -eq $lease){return $null}
+ if(!(Has-StateFields $lease @('schema','id','model','until_utc')) -or
+    $lease.schema -isnot [string] -or $lease.schema -cne 'reflexcore.model.lease.v1' -or $lease.id -isnot [string] -or
+    $lease.id -cnotmatch '\A[a-f0-9]{32}\z' -or $lease.model -isnot [string] -or !(Valid-Model $lease.model)){
+  throw 'Invalid model lease. The original record has been preserved.'
+ }
+ # PowerShell releases can return a JSON timestamp as a string or DateTime.
+ $date=$lease.until_utc
+ if($date -is [DateTime] -and $date.Kind -ne [DateTimeKind]::Unspecified){$end=$date.ToUniversalTime()}
+ elseif($date -is [string] -and $date -cmatch '\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})\z'){
+  $instant=[DateTimeOffset]::MinValue
+  if(![DateTimeOffset]::TryParse($date,[Globalization.CultureInfo]::InvariantCulture,
+      [Globalization.DateTimeStyles]::None,[ref]$instant)){throw 'Invalid model lease expiration.'}
+  $end=$instant.UtcDateTime
+ }else{throw 'Invalid model lease expiration.'}
+ $lease.until_utc=$end.ToString('o',[Globalization.CultureInfo]::InvariantCulture)
+ return $lease
 }
 function Put-Json([string]$path,[object]$value){
  if(-not(Test-Path $runtime)){[void](New-Item -ItemType Directory -Path $runtime -Force)}
@@ -103,10 +151,15 @@ function Enter-Mutex($mutex,[int]$timeout){
  try{return $mutex.WaitOne($timeout)}catch [Threading.AbandonedMutexException]{return $true}
 }
 function Read-Stops {
- if(![IO.File]::Exists($stopPath)){return @{models=@();all=$false;unknown=$false}}
- $state=Get-Content -LiteralPath $stopPath -Raw -Encoding UTF8 | ConvertFrom-Json
- if($state.schema -cne 'reflexcore.models.stop.v1' -or @($state.models).Count -gt 16 -or
-    @($state.models | Where-Object {!(Valid-Model $_)}).Count){throw 'Invalid model cancellation state'}
+ $state=Read-ModelState $stopPath 4096
+ if($null -eq $state){return @{models=@();all=$false;unknown=$false}}
+ if(!(Has-StateFields $state @('schema','models','all','unknown')) -or $state.schema -isnot [string] -or $state.schema -cne 'reflexcore.models.stop.v1' -or
+    $state.all -isnot [bool] -or $state.unknown -isnot [bool] -or $state.models -isnot [array] -or
+    $state.models.Count -gt 16 -or ($state.all -and $state.models.Count)){throw 'Invalid model cancellation state.'}
+ $unique=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+ foreach($name in $state.models){
+  if($name -isnot [string] -or !(Valid-Model $name) -or !$unique.Add($name)){throw 'Invalid model cancellation target.'}
+ }
  return $state
 }
 function Write-Stops($state){
@@ -199,6 +252,10 @@ function Watch-Once {
   Assert-NotStopped $name
   $end=[DateTime]::Parse($l.until_utc,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind)
   $now=[DateTime]::UtcNow
+  if($end.ToUniversalTime() -gt $now.AddMinutes(240)){
+   # A shifted clock or damaged lease is not authority for a longer TTL.
+   throw 'Lease deadline exceeds the supported window.'
+  }
   if($now -ge $end){$keepAlive=0}
   else{
    try{$ps=Api 'GET' '/api/ps' $null 5}catch{
@@ -292,6 +349,8 @@ if($Action -eq 'Load'){
  $reservation=$null
  $providerKnown=$true
  try{
+  # Do not submit a replacement load when existing ownership is unreadable.
+  [void](Read-Lease)
   Assert-NotStopped $Model
   $installed=@(Models '/api/tags')
   if($installed -cnotcontains $Model){throw 'Model is not installed locally; use Ollama to pull it first'}
@@ -335,15 +394,20 @@ if($Action -in @('Stop','StopAll')){
  $all=$Action -eq 'StopAll'
  if(!$all -and !(Valid-Model $Model)){throw 'Invalid model id'}
  $stop=if($all){'*'}else{$Model}
- $owned=Enter-Owner $stop
+ $owned=$false
  $cleanup='pending'
  try{
-  if($all){
-   $bridge=Join-Path $root 'data\bridge'
-   if(!(Test-Path $bridge)){[void](New-Item -ItemType Directory -Path $bridge -Force)}
-   [IO.File]::WriteAllText($globalStopPath,[DateTime]::UtcNow.ToString('o'),$utf8)
-   try{[void](Api 'POST' '/api/agent/stop' @{} 2)}catch{}
+  try{$owned=Enter-Owner $stop}
+  finally{
+   # The local task stop has its own authority. It must not be lost just
+   # because the provider ledger is unreadable or its lock times out.
+   if($all){
+    $bridge=Join-Path $root 'data\bridge'
+    if(!(Test-Path $bridge)){[void](New-Item -ItemType Directory -Path $bridge -Force)}
+    [IO.File]::WriteAllText($globalStopPath,[DateTime]::UtcNow.ToString('o'),$utf8)
+   }
   }
+  if($all){try{[void](Api 'POST' '/api/agent/stop' @{} 2)}catch{}}
  }finally{if($owned){$cleanup=Finish-Owner $true $true}}
  $actionName=if($all){'stop-all'}else{'stop'}
  ConvertTo-Json -InputObject ([ordered]@{schema='reflexcore.models.action.v1';ok=($cleanup -eq 'confirmed');action=$actionName;cancellation_requested=$true;cleanup=$cleanup;tasks_stop_requested=$all}) -Compress

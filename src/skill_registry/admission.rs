@@ -6,14 +6,16 @@ mod experience;
 #[path = "sdk.rs"]
 pub(crate) mod sdk;
 use crate::{local_files, task_integrity, Result};
-use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
     io::{self, BufRead, IsTerminal, Read, Write},
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 
@@ -34,16 +36,11 @@ pub(super) fn fingerprint(value: &impl Serialize) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(value)?)))
 }
 
-// All inputs are embedded in this executable. Never cache an admission
-// decision, operator approval, live fixture check or external file here.
-fn compatible_runtime() -> &'static str {
-    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    KEY.get_or_init(compute_runtime_key)
-}
+const LEGACY_COMPATIBILITY: &[u8] = b"reflexcore.admission.compatibility.v1";
+const OWNED_SAVED_TEXT_COMPATIBILITY: &[u8] = b"reflexcore.admission.compatibility.v2";
 
-fn compute_runtime_key() -> String {
+fn runtime_fingerprint(domain: &[u8], registry_contract: &[u8]) -> String {
     // Bind to the source that implements the effect and verifies ownership.
-    // An unrelated application or documentation update does not stale the slot.
     // The additive observation module does not participate in skill effects.
     let flow = normalize_lines(include_bytes!("../flow.rs"));
     let flow = flow
@@ -52,10 +49,10 @@ fn compute_runtime_key() -> String {
     let mut hash = Sha256::new();
     for input in [
         env!("CARGO_PKG_VERSION").as_bytes(),
-        b"reflexcore.admission.compatibility.v1",
+        domain,
         include_bytes!("discovery.rs").as_slice(),
         include_bytes!("saved_text.rs").as_slice(),
-        include_bytes!("../skill_registry.rs").as_slice(),
+        registry_contract,
         flow,
         include_bytes!("../local_files.rs").as_slice(),
         include_bytes!("../observer.rs").as_slice(),
@@ -70,6 +67,61 @@ fn compute_runtime_key() -> String {
         hash.update(normalized);
     }
     format!("{:x}", hash.finalize())
+}
+
+// These caches are restricted to values derived exclusively from this binary.
+// Never retain a manifest, disk row, external fixture or operator decision here.
+type Compiled<T> = OnceLock<std::result::Result<T, String>>;
+
+fn compiled<T>(
+    cell: &'static Compiled<T>,
+    build: impl FnOnce() -> Result<T>,
+) -> Result<&'static T> {
+    cell.get_or_init(|| build().map_err(|error| error.to_string()))
+        .as_ref()
+        .map_err(|message| message.as_str().into())
+}
+
+fn legacy_runtime_fingerprint() -> &'static str {
+    static KEY: OnceLock<String> = OnceLock::new();
+    KEY.get_or_init(|| {
+        runtime_fingerprint(LEGACY_COMPATIBILITY, include_bytes!("../skill_registry.rs"))
+    })
+}
+
+fn owned_saved_text_fingerprint(contract: &Value) -> Result<String> {
+    Ok(runtime_fingerprint(
+        OWNED_SAVED_TEXT_COMPATIBILITY,
+        &serde_json::to_vec(contract)?,
+    ))
+}
+
+struct NativeCompatibility {
+    contract: Value,
+    current: String,
+}
+
+fn native_compatibility() -> Result<&'static NativeCompatibility> {
+    static VALUE: Compiled<NativeCompatibility> = OnceLock::new();
+    compiled(&VALUE, || {
+        let (skill, binding) = current_binding()?;
+        let contract = contract(skill, binding);
+        Ok(NativeCompatibility {
+            current: owned_saved_text_fingerprint(&contract)?,
+            contract,
+        })
+    })
+}
+
+fn compatible_runtime() -> Result<&'static str> {
+    Ok(&native_compatibility()?.current)
+}
+
+fn runtime_matches(saved: &str, native_contract: &Value) -> Result<bool> {
+    // A cached key never substitutes for the caller's exact native contract.
+    let native = native_compatibility()?;
+    Ok(native_contract == &native.contract
+        && (saved == native.current || saved == legacy_runtime_fingerprint()))
 }
 
 pub(crate) fn normalize_lines(bytes: &[u8]) -> Vec<u8> {
@@ -132,7 +184,7 @@ enum Outcome {
     MismatchRejected,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Trial {
     id: String,
@@ -140,7 +192,7 @@ struct Trial {
     readback_us: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Proposal {
     binding_id: String,
@@ -201,12 +253,16 @@ impl Validated<'_> {
             return Err("Qualification evidence belongs to a different candidate or run".into());
         }
         let contract = contract(self.skill, self.binding);
+        let native = native_compatibility()?;
+        if native.contract != contract {
+            return Err("Validated binding does not match the compiled fixture contract".into());
+        }
         Ok(Qualified(Proposal {
             binding_id: SLOT.into(),
             candidate_sha256: proof.candidate_sha256,
             contract_sha256: fingerprint(&contract)?,
+            runtime_compatibility: native.current.clone(),
             contract,
-            runtime_compatibility: compatible_runtime().to_owned(),
             qualification_run: ids.run.clone(),
             matching: Trial {
                 id: ids.matching.clone(),
@@ -235,7 +291,7 @@ impl Qualified {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     state: State,
@@ -269,7 +325,7 @@ fn current_binding() -> Result<(&'static Skill, &'static saved_text::Binding)> {
 }
 
 impl Entry {
-    fn valid(&self) -> Result<bool> {
+    fn valid_fields(&self) -> Result<bool> {
         let p = &self.proposal;
         let state_valid = match self.state {
             State::Admitted => self.decision == Decision::Approved && self.revocation.is_none(),
@@ -281,9 +337,6 @@ impl Entry {
             _ => false,
         };
         Ok(state_valid
-            && (p.binding_id == SLOT
-                || (p.binding_id.starts_with("sdk.")
-                    && sdk::Resolved::valid_key(&p.contract, &p.binding_id)?))
             && hex(&p.candidate_sha256, 64)
             && hex(&p.runtime_compatibility, 64)
             && hex(&p.qualification_run, 56)
@@ -300,12 +353,134 @@ impl Entry {
 
     fn current(&self) -> Result<bool> {
         if self.proposal.binding_id != SLOT {
-            return Ok(self.proposal.runtime_compatibility == sdk::runtime_key()?
-                && sdk::Resolved::is_current(&self.proposal.contract)?);
+            return sdk::Resolved::from_contract(&self.proposal.contract)?
+                .compatible_with(&self.proposal.runtime_compatibility);
         }
-        let (skill, binding) = current_binding()?;
-        Ok(self.proposal.contract == contract(skill, binding)
-            && self.proposal.runtime_compatibility == compatible_runtime())
+        runtime_matches(
+            &self.proposal.runtime_compatibility,
+            &self.proposal.contract,
+        )
+    }
+}
+
+// Scoped to one registry read; callers must reload inside their write
+// transaction before making a decision. A report never becomes authority.
+struct SdkRow {
+    raw: String,
+    entry: Entry,
+    resolved: sdk::Resolved,
+}
+
+impl SdkRow {
+    fn current(&self) -> Result<bool> {
+        self.resolved
+            .compatible_with(&self.entry.proposal.runtime_compatibility)
+    }
+}
+
+#[derive(Default)]
+struct SdkRows {
+    present: bool,
+    rows: BTreeMap<String, SdkRow>,
+}
+
+enum RegistryRows {
+    Native(Option<(String, Entry)>),
+    Sdk(SdkRows),
+}
+
+impl RegistryRows {
+    fn read(conn: &Connection, key: &str) -> Result<Self> {
+        if key == SLOT {
+            Ok(Self::Native(Store::existing(conn)?))
+        } else {
+            Ok(Self::Sdk(Store::sdk_rows(conn)?))
+        }
+    }
+
+    fn current(&self, key: &str) -> Option<(&str, &Entry)> {
+        match self {
+            Self::Native(current) => current.as_ref().map(|(raw, entry)| (raw.as_str(), entry)),
+            Self::Sdk(entries) => entries
+                .rows
+                .get(key)
+                .map(|row| (row.raw.as_str(), &row.entry)),
+        }
+    }
+
+    fn save(self, conn: &Connection, entry: &Entry) -> Result<()> {
+        let payload = serde_json::to_string(entry)?;
+        if payload.len() > MAX_RECORD || !entry.valid_fields()? {
+            return Err("Invalid admission record".into());
+        }
+        match self {
+            Self::Sdk(entries) if entry.proposal.binding_id != SLOT => {
+                let resolved = sdk::Resolved::from_contract(&entry.proposal.contract)?;
+                if !resolved.check_record(&entry.proposal.binding_id)? {
+                    return Err("Invalid SDK binding key or resolved contract".into());
+                }
+                let mut replaces = false;
+                for (key, old) in &entries.rows {
+                    let same_key = key == &entry.proposal.binding_id;
+                    if same_key != (old.resolved.owner() == resolved.owner()) {
+                        return Err(
+                            "SDK skill or package identity already belongs to another binding"
+                                .into(),
+                        );
+                    }
+                    replaces |= same_key;
+                }
+                if !replaces && entries.rows.len() >= sdk::MAX_ADMISSIONS {
+                    return Err("SDK registry capacity reached".into());
+                }
+                if !entries.present {
+                    conn.execute_batch(sdk::DDL)?;
+                }
+                conn.execute(
+                    "INSERT INTO sdk_admission_v1(binding_id,record) VALUES(?1,?2)
+                     ON CONFLICT(binding_id) DO UPDATE SET record=excluded.record",
+                    params![entry.proposal.binding_id, payload],
+                )?;
+            }
+            Self::Native(_) if entry.proposal.binding_id == SLOT => {
+                conn.execute(
+                    "INSERT INTO admission(slot,record) VALUES(1,?1)
+                     ON CONFLICT(slot) DO UPDATE SET record=excluded.record",
+                    params![payload],
+                )?;
+            }
+            _ => return Err("Admission record targets a different registry".into()),
+        }
+        Ok(())
+    }
+}
+
+// One fresh lookup inside a write transaction. The consumed snapshot cannot
+// be reused for another write or carried across an operator's decision.
+struct AdmissionWrite<'a, 'conn> {
+    txn: &'a Transaction<'conn>,
+    key: String,
+    rows: RegistryRows,
+}
+
+impl<'a, 'conn> AdmissionWrite<'a, 'conn> {
+    fn read(txn: &'a Transaction<'conn>, key: &str) -> Result<Self> {
+        Ok(Self {
+            txn,
+            key: key.into(),
+            rows: RegistryRows::read(txn, key)?,
+        })
+    }
+
+    fn current(&self) -> Option<(&str, &Entry)> {
+        self.rows.current(&self.key)
+    }
+
+    fn replace(self, entry: &Entry) -> Result<()> {
+        if self.key != entry.proposal.binding_id {
+            return Err("Admission changed binding identity".into());
+        }
+        self.rows.save(self.txn, entry)
     }
 }
 
@@ -406,9 +581,25 @@ impl Store {
         Ok(true)
     }
 
-    fn sdk_entries(conn: &Connection) -> Result<Vec<(String, Entry)>> {
+    fn sdk_entries(conn: &Connection) -> Result<BTreeMap<String, SdkRow>> {
+        Ok(Self::sdk_rows(conn)?.rows)
+    }
+
+    fn sdk_rows(conn: &Connection) -> Result<SdkRows> {
+        if conn.is_autocommit() {
+            // Schema and rows must come from the same SQLite read snapshot.
+            let txn = conn.unchecked_transaction()?;
+            let result = Self::read_sdk_rows(&txn)?;
+            txn.commit()?;
+            Ok(result)
+        } else {
+            Self::read_sdk_rows(conn)
+        }
+    }
+
+    fn read_sdk_rows(conn: &Connection) -> Result<SdkRows> {
         if !Self::sdk_table(conn)? {
-            return Ok(Vec::new());
+            return Ok(SdkRows::default());
         }
         let mut statement = conn.prepare(
             "SELECT binding_id, CASE WHEN length(CAST(record AS BLOB)) BETWEEN 1 AND 8192
@@ -417,26 +608,33 @@ impl Store {
         let entries = statement.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
-        let mut bindings = Vec::new();
+        let mut bindings = BTreeMap::new();
         let mut owners = std::collections::BTreeSet::new();
         for row in entries {
             let (key, raw) = row?;
             let entry: Entry = serde_json::from_str(&raw)?;
+            let resolved = sdk::Resolved::from_contract(&entry.proposal.contract)?;
             if entry.proposal.binding_id != key
-                || !key.starts_with("sdk.")
-                || !entry.valid()?
-                || !owners.insert(
-                    sdk::Resolved::from_contract(&entry.proposal.contract)?
-                        .owner()
-                        .to_owned(),
-                )
+                || !resolved.check_record(&key)?
+                || !entry.valid_fields()?
+                || !owners.insert(resolved.owner().to_owned())
                 || bindings.len() >= sdk::MAX_ADMISSIONS
             {
                 return Err("Incompatible SDK registry record".into());
             }
-            bindings.push((raw, entry));
+            bindings.insert(
+                key,
+                SdkRow {
+                    raw,
+                    entry,
+                    resolved,
+                },
+            );
         }
-        Ok(bindings)
+        Ok(SdkRows {
+            present: true,
+            rows: bindings,
+        })
     }
 
     fn existing_for(conn: &Connection, key: &str) -> Result<Option<(String, Entry)>> {
@@ -444,8 +642,8 @@ impl Store {
             return Self::existing(conn);
         }
         Ok(Self::sdk_entries(conn)?
-            .into_iter()
-            .find(|(_, entry)| entry.proposal.binding_id == key))
+            .remove(key)
+            .map(|row| (row.raw, row.entry)))
     }
 
     fn existing(conn: &Connection) -> Result<Option<(String, Entry)>> {
@@ -464,50 +662,16 @@ impl Store {
         }
         let raw: String = row.get(2)?;
         let entry: Entry = serde_json::from_str(&raw)?;
-        if rows.next()?.is_some() || entry.proposal.binding_id != SLOT || !entry.valid()? {
+        if rows.next()?.is_some() || entry.proposal.binding_id != SLOT || !entry.valid_fields()? {
             return Err("Incompatible admission registry record".into());
         }
         Ok(Some((raw, entry)))
     }
 
+    #[cfg(test)]
     fn save(conn: &Connection, entry: &Entry) -> Result<()> {
-        let payload = serde_json::to_string(entry)?;
-        if payload.len() > MAX_RECORD || !entry.valid()? {
-            return Err("Invalid admission record".into());
-        }
-        if entry.proposal.binding_id != SLOT {
-            let resolved = sdk::Resolved::from_contract(&entry.proposal.contract)?;
-            let entries = Self::sdk_entries(conn)?;
-            let mut replaces = false;
-            for (_, old) in &entries {
-                let owner = sdk::Resolved::from_contract(&old.proposal.contract)?;
-                let same_key = old.proposal.binding_id == entry.proposal.binding_id;
-                if same_key != (owner.owner() == resolved.owner()) {
-                    return Err(
-                        "SDK skill or package identity already belongs to another binding".into(),
-                    );
-                }
-                replaces |= same_key;
-            }
-            if !replaces && entries.len() >= sdk::MAX_ADMISSIONS {
-                return Err("SDK registry capacity reached".into());
-            }
-            if !Self::sdk_table(conn)? {
-                conn.execute_batch(sdk::DDL)?;
-            }
-            conn.execute(
-                "INSERT INTO sdk_admission_v1(binding_id,record) VALUES(?1,?2)
-                 ON CONFLICT(binding_id) DO UPDATE SET record=excluded.record",
-                params![entry.proposal.binding_id, payload],
-            )?;
-            return Ok(());
-        }
-        conn.execute(
-            "INSERT INTO admission(slot,record) VALUES(1,?1)
-             ON CONFLICT(slot) DO UPDATE SET record=excluded.record",
-            params![payload],
-        )?;
-        Ok(())
+        // Test fixture setup may bypass operator decisions, never record validation.
+        RegistryRows::read(conn, &entry.proposal.binding_id)?.save(conn, entry)
     }
 
     fn decide(&mut self, pending: Pending, answer: &str) -> Result<(State, u128)> {
@@ -527,8 +691,9 @@ impl Store {
         let txn = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current = Self::existing_for(&txn, &pending.proposal.binding_id)?;
-        if current.as_ref().map(|(raw, _)| raw) != pending.prior.as_ref()
+        let write = AdmissionWrite::read(&txn, &pending.proposal.binding_id)?;
+        let current = write.current();
+        if current.map(|(raw, _)| raw) != pending.prior.as_deref()
             || current
                 .as_ref()
                 .is_some_and(|(_, entry)| entry.state == State::Admitted)
@@ -550,7 +715,7 @@ impl Store {
         if !entry.current()? {
             return Err("Proposal became incompatible".into());
         }
-        Self::save(&txn, &entry)?;
+        write.replace(&entry)?;
         if pending.opened.elapsed() >= REVIEW_PERIOD {
             return Err("Proposal expired before commit".into());
         }
@@ -591,11 +756,12 @@ fn status(path: &Path) -> Result<Value> {
         return Ok(json!({"binding_id":SLOT,"state":State::Vacant}));
     };
     let (skill, binding) = current_binding()?;
+    let native_contract = contract(skill, binding);
     let state = if entry.state == State::Revoked {
         State::Revoked
-    } else if entry.proposal.contract != contract(skill, binding) {
+    } else if entry.proposal.contract != native_contract {
         State::Incompatible
-    } else if entry.proposal.runtime_compatibility != compatible_runtime() {
+    } else if !runtime_matches(&entry.proposal.runtime_compatibility, &native_contract)? {
         State::Stale
     } else {
         entry.state
@@ -725,16 +891,18 @@ fn revoke_for(store: &mut Store, key: &str, prior: &str, answer: &str) -> Result
     let txn = store
         .conn
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (current, mut entry) = Store::existing_for(&txn, key)?.ok_or("No admitted binding")?;
+    let write = AdmissionWrite::read(&txn, key)?;
+    let (current, entry) = write.current().ok_or("No admitted binding")?;
     if current != prior
         || entry.state != State::Admitted
         || answer != format!("revoke {}", entry.proposal_fingerprint)
     {
         return Err("Revocation did not match the active binding".into());
     }
+    let mut entry = entry.clone();
     entry.state = State::Revoked;
     entry.revocation = Some(task_integrity::run_id());
-    Store::save(&txn, &entry)?;
+    write.replace(&entry)?;
     task_integrity::check_cancel()?;
     txn.commit()?;
     Ok(())

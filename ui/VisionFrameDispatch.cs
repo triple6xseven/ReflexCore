@@ -29,7 +29,7 @@ namespace ReflexCore.Studio
                 Interval = TimeSpan.FromMilliseconds(100)
             };
             timer.Tick += Tick;
-            session.FrameReady += Schedule;
+            session.PreviewReady += Schedule;
             timer.Start();
             Schedule();
         }
@@ -58,7 +58,7 @@ namespace ReflexCore.Studio
             dispatcher.VerifyAccess();
             if (stopped) return;
             stopped = true;
-            session.FrameReady -= Schedule;
+            session.PreviewReady -= Schedule;
             timer.Stop();
             timer.Tick -= Tick;
         }

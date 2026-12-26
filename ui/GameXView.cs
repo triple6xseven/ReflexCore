@@ -1019,11 +1019,12 @@ public sealed partial class StudioWindow
                     transferBlocked = true;
                     final = action == GameXAction.Check || village ? $"GX-{issue:00} · {result.Text}" : result.Text;
                     recoverScan = bridge == null && result.ReaderUnavailable;
+                    if (village && issue == 39) terminal = OperationalEvent.GameXObservationInterrupted;
                 }
                 else
                 {
                     issue = 0;
-                    if (village && villageScore != null)
+                    if (result.VillageResult == VillageOutcome.FinalConfirmed && villageScore != null)
                     {
                         outcome.Text = villageScore;
                         settledScore = true;
@@ -1035,7 +1036,8 @@ public sealed partial class StudioWindow
                         outcome.Text = $"{reading.Damage}%   ·   {reading.Stars} / 3 stars";
                         timing.Text = reading.Stars == 0 ? "Defeat confirmed on the final screen." : "Confirmed on the final screen.";
                     }
-                    terminal = OperationalEvent.GameXFinished;
+                    terminal = result.VillageResult == VillageOutcome.FinalUnavailable ?
+                        OperationalEvent.GameXFinalUnavailable : OperationalEvent.GameXFinished;
                     final = action switch
                     {
                         GameXAction.Find => lastScreen == "target" ? "Practice found. Choose Scan & Battle to open it and play." : "Practice is already open. Choose Scan & Battle.",
@@ -1083,7 +1085,8 @@ public sealed partial class StudioWindow
                 else if (reading == null) timing.Text = $"{clock.Elapsed.TotalSeconds:0.0} s elapsed · " +
                     (input ? "Control released." : "No input sent.");
                 if (village && record.SupportStatus.Length > 0) timing.Text += "\n" + record.SupportStatus;
-                if (terminal != OperationalEvent.GameXFinished)
+                bool completed = terminal is OperationalEvent.GameXFinished or OperationalEvent.GameXFinalUnavailable;
+                if (!completed)
                 {
                     if (lastScreen == null) screen.Text = "Check stopped";
                     if (lastScreen == "field" && !fullMap) steps.Text = final;
@@ -1137,7 +1140,7 @@ public sealed partial class StudioWindow
                     earlier.Text = forecast.Text;
                 }
                 presentation.End(run.IsCancellationRequested, settledScore || reading?.Kind == PracticeRecord.Evidence.Final,
-                    terminal == OperationalEvent.GameXFinished);
+                    completed);
                 display?.Present(presentation);
                 state.Text = final;
                 Note(final);

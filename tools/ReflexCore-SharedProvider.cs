@@ -5,6 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Runtime.Serialization.Json;
+using System.Xml;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -15,6 +18,8 @@ namespace ReflexCore.SharedControl
     // One transport for the Shared Control navigation and observation callers.
     public static class SharedProvider
     {
+        const int RequestBytes = 3 * 1024 * 1024;
+        static readonly Encoding Utf8 = new UTF8Encoding(false,true);
         const int ResponseBytes = 128 * 1024;
         static readonly HttpClient client=CreateClient();
         static HttpClient CreateClient()
@@ -67,7 +72,7 @@ namespace ReflexCore.SharedControl
             }
         }
 
-        static string ReadResponse(HttpResponseMessage response,int maxBytes,CancellationToken stop)
+        static ArraySegment<byte> ReadResponse(HttpResponseMessage response,int maxBytes,CancellationToken stop)
         {
             if(response.StatusCode!=HttpStatusCode.OK)
                 throw new InvalidOperationException("Local Ollama returned HTTP "+(int)response.StatusCode);
@@ -84,8 +89,72 @@ namespace ReflexCore.SharedControl
                 }
                 stop.ThrowIfCancellationRequested();
                 if(count>maxBytes)throw new InvalidOperationException("Local Ollama response size rejected");
-                return new UTF8Encoding(false,true).GetString(bytes,0,count);
+                return new ArraySegment<byte>(bytes,0,count);
             }
+        }
+
+        static bool JsonSpace(byte b) { return b==' ' || b=='\t' || b=='\n' || b=='\r'; }
+
+        // The framework's JSON reader can stop at the first closing root even
+        // when there are more bytes. Check the whole frame without allocating
+        // another copy of a multi-MiB image request. The reader checks members.
+        static bool SingleRoot(ArraySegment<byte> json)
+        {
+            var bytes=json.Array;
+            int pos=json.Offset,end=pos+json.Count,depth=0;
+            while(pos<end && JsonSpace(bytes[pos]))pos++;
+            if(pos==end || bytes[pos]!='{')return false;
+            bool quoted=false;
+            for(;pos<end;pos++) {
+                byte c=bytes[pos];
+                if(quoted) {
+                    if(c=='\\')pos++;
+                    else if(c=='"')quoted=false;
+                } else if(c=='"')quoted=true;
+                else if(c=='{' || c=='[')depth++;
+                else if((c=='}' || c==']') && --depth==0) {
+                    do {pos++;} while(pos<end && JsonSpace(bytes[pos]));
+                    return pos==end;
+                }
+            }
+            return false;
+        }
+
+        // A map would silently keep the last of two "model" or "done"
+        // fields. Inspect the wire-level members before allowing either a POST
+        // or a terminal acknowledgement. Nested objects and string contents
+        // are not envelope members. Do not retain or deserialize image data.
+        internal static bool MatchesEnvelope(ArraySegment<byte> json,string model,bool terminal)
+        {
+            if(!SingleRoot(json))return false;
+            var quota=new XmlDictionaryReaderQuotas { MaxDepth=100, MaxStringContentLength=RequestBytes };
+            using(var reader=JsonReaderWriterFactory.CreateJsonReader(json.Array,json.Offset,json.Count,Utf8,quota,null)) {
+                if(reader.MoveToContent()!=XmlNodeType.Element || reader.GetAttribute("type")!="object" || reader.IsEmptyElement)
+                    return false;
+                string flag=terminal?"done":"stream";
+                bool seenModel=false,seenFlag=false;
+                reader.ReadStartElement();
+                while(reader.MoveToContent()==XmlNodeType.Element) {
+                    // Names not representable as XML names use an 'item' attribute.
+                    var name=reader.GetAttribute("item") ?? reader.LocalName;
+                    if(String.Equals(name,"model",StringComparison.OrdinalIgnoreCase)) {
+                        if(seenModel || name!="model" || reader.GetAttribute("type")!="string" ||
+                           reader.ReadElementContentAsString()!=model)return false;
+                        seenModel=true;
+                    } else if(String.Equals(name,flag,StringComparison.OrdinalIgnoreCase)) {
+                        if(seenFlag || name!=flag || reader.GetAttribute("type")!="boolean" ||
+                           reader.ReadElementContentAsString()!=(terminal?"true":"false"))return false;
+                        seenFlag=true;
+                    } else reader.Skip();
+                }
+                reader.ReadEndElement();
+                return seenModel && seenFlag && reader.MoveToContent()==XmlNodeType.None;
+            }
+        }
+
+        static string Decode(ArraySegment<byte> bytes)
+        {
+            return Utf8.GetString(bytes.Array,bytes.Offset,bytes.Count);
         }
 
         static void ValidateEndpoint(Uri endpoint)
@@ -99,7 +168,7 @@ namespace ReflexCore.SharedControl
         {
             using(var request=new HttpRequestMessage(HttpMethod.Get,new Uri(endpoint,path)))
             using(var reply=client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,stop).GetAwaiter().GetResult()) {
-                return new JavaScriptSerializer().DeserializeObject(ReadResponse(reply,32*1024,stop)) as Dictionary<string,object>;
+                return new JavaScriptSerializer().DeserializeObject(Decode(ReadResponse(reply,32*1024,stop))) as Dictionary<string,object>;
             }
         }
 
@@ -159,11 +228,15 @@ namespace ReflexCore.SharedControl
             string root,string model,string body,Uri endpoint,TimeSpan timeout,CancellationToken stop,string owner)
         {
             ValidateEndpoint(endpoint);
-            if(String.IsNullOrEmpty(body) || Encoding.UTF8.GetByteCount(body)>3*1024*1024)
-                throw new ArgumentException("Local Ollama request size rejected");
             using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop)) {
                 deadline.CancelAfter(timeout);
                 var token=deadline.Token;
+                token.ThrowIfCancellationRequested();
+                if(String.IsNullOrEmpty(body) || body.Length>RequestBytes || Utf8.GetByteCount(body)>RequestBytes)
+                    throw new ArgumentException("Local Ollama request size rejected");
+                var payload=Utf8.GetBytes(body);
+                if(!MatchesEnvelope(new ArraySegment<byte>(payload),model,false))
+                    throw new ArgumentException("Local Ollama request does not match the admitted non-streaming model");
                 var worker=Reserve(root,model,owner,token);
                 bool ended=true;
                 try {
@@ -173,16 +246,17 @@ namespace ReflexCore.SharedControl
                     using(var lease=new FileStream(Path.Combine(leases,"ollama-"+endpoint.Port+".lock"),
                         FileMode.OpenOrCreate,FileAccess.Write,FileShare.None))
                     using(var request=new HttpRequestMessage(HttpMethod.Post,endpoint)) {
-                        request.Content=new StringContent(body,Encoding.UTF8,"application/json");
+                        request.Content=new ByteArrayContent(payload);
+                        request.Content.Headers.ContentType=new MediaTypeHeaderValue("application/json") {CharSet="utf-8"};
                         RequireLocalModel(endpoint,model,token);
                         token.ThrowIfCancellationRequested();
                         ended=false;
                         using(var reply=client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).GetAwaiter().GetResult()) {
                             var result=ReadResponse(reply,ResponseBytes,token);
-                            var outer=new JavaScriptSerializer().DeserializeObject(result) as Dictionary<string,object>;
-                            object completed, reportedModel;
-                            ended=outer!=null && outer.TryGetValue("done",out completed) && Object.Equals(completed,true) &&
-                                outer.TryGetValue("model",out reportedModel) && Object.Equals(reportedModel,model);
+                            // First require a complete, decodable semantic object, then
+                            // check original member occurrences before settling.
+                            var outer=new JavaScriptSerializer().DeserializeObject(Decode(result)) as Dictionary<string,object>;
+                            ended=outer!=null && MatchesEnvelope(result,model,true);
                             token.ThrowIfCancellationRequested();
                             if(!ended)throw new InvalidOperationException("Local Ollama completion could not be verified");
                             return outer;
