@@ -1,0 +1,173 @@
+{
+  "scope": "exact_source_extraction_posix_pins_scripted_model",
+  "native_windows": false,
+  "learned_choice": false,
+  "cases": [
+    {
+      "case": "duplicates",
+      "terminal": "verified_fixture",
+      "independent_reopen": true,
+      "trace": [
+        {
+          "files": 3,
+          "generation": 1,
+          "observations_used": 0,
+          "outcome": "verified",
+          "result_groups": 1,
+          "skill": "folder.find_duplicate_content"
+        }
+      ],
+      "eligible_counts": [
+        1
+      ],
+      "results": [
+        {
+          "tool": "find_duplicate_content",
+          "group_count": 1
+        }
+      ]
+    },
+    {
+      "case": "fallback",
+      "terminal": "verified_fixture",
+      "independent_reopen": true,
+      "trace": [
+        {
+          "files": 3,
+          "generation": 1,
+          "observations_used": 0,
+          "outcome": "verified",
+          "result_groups": 0,
+          "skill": "folder.find_duplicate_content"
+        },
+        {
+          "files": 3,
+          "generation": 1,
+          "observations_used": 1,
+          "outcome": "verified",
+          "result_groups": 1,
+          "skill": "folder.find_largest"
+        }
+      ],
+      "eligible_counts": [
+        1,
+        1
+      ],
+      "results": [
+        {
+          "tool": "find_duplicate_content",
+          "group_count": 0
+        },
+        {
+          "tool": "find_largest",
+          "group_count": 1
+        }
+      ]
+    },
+    {
+      "case": "replan",
+      "terminal": "verified_fixture",
+      "independent_reopen": true,
+      "trace": [
+        {
+          "files": 3,
+          "generation": 1,
+          "outcome": "superseded"
+        },
+        {
+          "files": 3,
+          "generation": 2,
+          "observations_used": 0,
+          "outcome": "verified",
+          "result_groups": 0,
+          "skill": "folder.find_duplicate_content"
+        },
+        {
+          "files": 3,
+          "generation": 2,
+          "observations_used": 1,
+          "outcome": "verified",
+          "result_groups": 1,
+          "skill": "folder.find_largest"
+        }
+      ],
+      "eligible_counts": [
+        1,
+        1,
+        1
+      ],
+      "results": [
+        {
+          "tool": "find_duplicate_content",
+          "group_count": 0
+        },
+        {
+          "tool": "find_largest",
+          "group_count": 1
+        }
+      ]
+    },
+    {
+      "case": "double",
+      "terminal": "refused",
+      "published": false
+    },
+    {
+      "case": "after_verified",
+      "terminal": "verified_fixture",
+      "independent_reopen": true,
+      "trace": [
+        {
+          "files": 4,
+          "generation": 1,
+          "observations_used": 0,
+          "outcome": "verified",
+          "result_groups": 1,
+          "skill": "folder.find_empty"
+        },
+        {
+          "files": 4,
+          "generation": 1,
+          "outcome": "superseded"
+        },
+        {
+          "files": 4,
+          "generation": 2,
+          "observations_used": 0,
+          "outcome": "verified",
+          "result_groups": 1,
+          "skill": "folder.find_empty"
+        },
+        {
+          "files": 4,
+          "generation": 2,
+          "observations_used": 1,
+          "outcome": "verified",
+          "result_groups": 0,
+          "skill": "folder.find_duplicate_content"
+        }
+      ],
+      "eligible_counts": [
+        2,
+        1,
+        2,
+        1
+      ],
+      "results": [
+        {
+          "tool": "find_empty",
+          "group_count": 1
+        },
+        {
+          "tool": "find_duplicate_content",
+          "group_count": 0
+        }
+      ]
+    },
+    {
+      "case": "invalid",
+      "terminal": "refused",
+      "published": false
+    }
+  ]
+}

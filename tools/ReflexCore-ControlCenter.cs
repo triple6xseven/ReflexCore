@@ -483,14 +483,12 @@ namespace ReflexCore.Control
                     return;
                 }
                 if(row.Task!="handoff" || receipt==null || receipt.handoff==null)return;
-                var summary=receipt.handoff;
                 displayedResult=row;
                 resultLink=queue.ReadFolderResult(row.Id);
                 bool validReport=resultLink!=null && FolderWorkflow.MatchesReport(resultLink.report,receipt);
                 openReport.Visible=openReport.Enabled=validReport;
                 continueWorkflow.Visible=continueWorkflow.Enabled=FolderWorkflow.CanContinue(receipt,resultLink,validReport);
-                resultText.Text=(summary.ready?"Ready":"Needs attention")+" · "+summary.present+" found · "+summary.missing+
-                    " missing · "+summary.mismatched+" checksum mismatches · "+summary.unreadable+" unreadable · "+summary.changed+" changed"+
+                resultText.Text=HandoffEvidence(row,true)+
                     (continueWorkflow.Enabled?Environment.NewLine+"Step 1 complete. Preview step 2 when ready.":"");
             };
             jobs.SelectedIndexChanged+=delegate { showResult(); };
@@ -725,6 +723,29 @@ namespace ReflexCore.Control
             return queue.Snapshot().Select(row=>MapStudioRow(row)).ToArray();
         }
 
+        // A retained report can preserve counts and independently verified
+        // effects even when the workflow was cancelled. A completed folder
+        // verdict is a separate claim, matching the MCP retained-result gate.
+        // This is presentation only; report readback and continuation checks
+        // remain independent and unchanged.
+        static string HandoffEvidence(ReflexCore.Bridge.QueueEntry row,bool detail)
+        {
+            var receipt=row.Receipt;
+            var summary=receipt==null?null:receipt.handoff;
+            if(summary==null)return null;
+            // QueueStore validates the retained receipt before exposing a row.
+            bool completed=row.Task=="handoff" && row.State=="completed" && row.Verification=="verified" &&
+                receipt.task_id==row.Id && receipt.run_id==row.Id && receipt.stage=="handoff" &&
+                receipt.outcome=="verified" && receipt.verification=="verified" && receipt.reason=="disk_readback" &&
+                receipt.metrics!=null && receipt.metrics.model_calls==0 && summary.IsComplete() &&
+                summary.changed==0 && summary.unreadable==0;
+            string title=completed?(detail?"":"Folder verdict: ")+(summary.ready?"Ready":"Needs attention"):
+                "Recorded folder counts · no completed verdict";
+            return title+(detail?" · ":"\n")+summary.present+(detail?" found · ":" present · ")+summary.missing+
+                " missing · "+summary.mismatched+(detail?" checksum mismatches · ":" checksums mismatched · ")+
+                summary.unreadable+" unreadable · "+summary.changed+" changed";
+        }
+
         static ReflexCore.Studio.StudioQueueRow MapStudioRow(ReflexCore.Bridge.QueueEntry row)
         {
             var receipt=row.Receipt;
@@ -750,9 +771,7 @@ namespace ReflexCore.Control
             string evidence=verified || cancelledEffectVerified?"Independent verification recorded.":pending?"Awaiting execution. No result yet.":
                 row.State=="running" || row.State=="stopping"?"No terminal result yet.":"No independent result available.";
             if(receipt!=null && receipt.handoff!=null){
-                var result=receipt.handoff;
-                evidence="Folder verdict: "+(result.ready?"Ready":"Needs attention")+"\n"+result.present+" present · "+result.missing+
-                    " missing · "+result.mismatched+" checksums mismatched · "+result.unreadable+" unreadable · "+result.changed+" changed";
+                evidence=HandoffEvidence(row,false);
             } else if(receipt!=null && receipt.published_outputs.HasValue)evidence+="\n"+receipt.published_outputs.Value+" published copies.";
             else if(receipt!=null && receipt.renamed.HasValue)evidence+="\n"+receipt.renamed.Value+" files renamed.";
             return new ReflexCore.Studio.StudioQueueRow{Id=row.Id,Task=task,Status=status,State=row.State,

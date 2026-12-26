@@ -1,0 +1,14 @@
+{
+  "base": "7279fb3d251c72a389ce2d57b7fe0a24558c3959",
+  "paths": {
+    "src/handoff/owned_agent/inspection.rs": {
+      "before_blob": "4037c42de4746a7d24bde9e2c46d62c3b567212d",
+      "after_blob": "aa1723bf663581ada837829d233e1cb81398a8f0"
+    },
+    "ui/LivingFolderInspection.cs": {
+      "before_blob": "89c18f9377cb676e4a8f99d815e8ae424c54e8a0",
+      "after_blob": "0b24100b512e9767c27f22773155d3d7a1dc14c0"
+    }
+  },
+  "patch_sha256": "b077ee5cb06da977559ffcbdb7c0f161dbec54460a6b28963895aefee00787dd"
+}

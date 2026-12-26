@@ -21,6 +21,7 @@ public sealed partial class StudioWindow
         readonly TextBlock suggestion = Detail("", 12);
         Button reviewFields, ask, cancel;
         OracleFieldReview reviewed;
+        readonly OracleFieldReview.PresentationGate presentation = new();
         CancellationTokenSource pendingModel;
         string ModelState => pendingModel == null ? "Local model idle" :
             pendingModel.IsCancellationRequested ? "Closing local request" : "Local model requested";
@@ -59,6 +60,7 @@ public sealed partial class StudioWindow
             reviewFields.IsEnabled = !busy;
             reviewFields.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
             ask.Visibility = reviewed != null && !busy && reviewed.Submitted == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ask.IsEnabled = reviewed != null && !busy && reviewed.Submitted == 0 && PresentationCurrent();
             cancel.Visibility = busy && !pendingModel.IsCancellationRequested ? Visibility.Visible : Visibility.Collapsed;
             goal.IsEnabled = !busy;
         }
@@ -73,6 +75,7 @@ public sealed partial class StudioWindow
                 pendingModel.Cancel();
             }
             reviewed = null;
+            presentation.Reset();
             highlighted = false;
             proposal = null;
             choice = -1;
@@ -105,6 +108,13 @@ public sealed partial class StudioWindow
             displayed != null && drawn != null && drawn == reader?.Evidence &&
             drawn.IsFresh(FreshMs) && displayed.IsFresh(FreshMs) &&
             session?.CanPresent(drawn) == true && session.CanPresent(displayed);
+
+        bool PresentationCurrent() => reviewed != null && presentation.Current(reader, drawn, displayed);
+
+        void ObserveFieldPresentation(VisionFrameInfo support, VisionFrameInfo live, byte[] pixels)
+        {
+            if (reviewed != null) presentation.Observe(reader, support, live, pixels);
+        }
 
         bool CheckReview(out OracleFieldReview.Pair[] items)
         {
@@ -144,13 +154,36 @@ public sealed partial class StudioWindow
                 return;
             }
             reviewed = new OracleFieldReview(id, reader, drawn, goal.SelectedIndex, items, model);
+            // No borrowed pixels are available at the review click. If the
+            // displayed frame already advanced, require a fresh OCR receipt
+            // at or after that unclassified frame before enabling Ask.
+            presentation.Observe(reader, drawn, displayed, null);
             offer.Text = "Focused · Ollama · " + model + "\n" + string.Join("\n", items.Select((p, i) => $"{i + 1}. {p.Text} · {p.Unit}"));
             FocusButtons();
+            if (!PresentationCurrent()) suggestion.Text = "Waiting for a current full-frame reading.";
         }
 
         void ShowFocus()
         {
-            if (!CheckReview(out var now) || choice < 0) return;
+            if (!CheckReview(out var now)) return;
+            FocusButtons();
+            // The old rectangles may still be visible on a newer frame even
+            // when the complete field list is no longer corroborated.
+            if (!PresentationCurrent())
+            {
+                PaintChoice(null);
+                if (choice < 0 && proposal != null)
+                    suggestion.Text = proposal + "\nCurrent view not yet corroborated.";
+                else if (choice >= 0 || reviewed.Submitted == 0)
+                    suggestion.Text = "Waiting for a current full-frame reading.";
+                return;
+            }
+            if (choice < 0)
+            {
+                if (reviewed.Submitted == 0) suggestion.Text = "";
+                else if (proposal != null) suggestion.Text = proposal;
+                return;
+            }
             if (drawn.Sequence <= reviewed.Submitted)
             {
                 suggestion.Text = "Waiting for a newer observation.";
@@ -168,7 +201,8 @@ public sealed partial class StudioWindow
 
         async void Ask()
         {
-            if (pendingModel != null || !CheckReview(out _) || reviewed.Submitted != 0) return;
+            if (pendingModel != null || !CheckReview(out _) || reviewed.Submitted != 0 ||
+                !PresentationCurrent()) return;
             var approved = reviewed;
             var sourceId = id;
             withdrawal = null;
@@ -179,7 +213,7 @@ public sealed partial class StudioWindow
             suggestion.Text = "Asking local model…";
             try
             {
-                if (!session.IsCurrentFrame(displayed, FreshMs) ||
+                if (!session.IsCurrentFrame(displayed, FreshMs) || !PresentationCurrent() ||
                     OracleFieldReview.LocalModel(root) != approved.Model)
                 {
                     Withdraw("Source or model changed. Review again.");
@@ -199,8 +233,7 @@ public sealed partial class StudioWindow
                 choice = approved.Read(output, out proposal);
                 studio.logs.Record(choice >= 0 ? OperationalEvent.FieldProposed : OperationalEvent.FieldWithheld,
                     sourceId, elapsed.ElapsedMilliseconds);
-                if (choice >= 0) ShowFocus();
-                else suggestion.Text = proposal;
+                ShowFocus();
             }
             catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException or
                 ArgumentException or UnauthorizedAccessException or Win32Exception)

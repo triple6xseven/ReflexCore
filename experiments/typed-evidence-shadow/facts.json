@@ -1,0 +1,231 @@
+[
+  {
+    "scope": "universal",
+    "subject": "selection-preview",
+    "predicate": "authorizes-conversion",
+    "phase": "preview",
+    "value": {
+      "kind": "bool",
+      "value": false
+    },
+    "closed": true,
+    "record_id": "semantic-shelf-preview-01",
+    "field": "statement",
+    "sha256": "a179309784d43ad9dbce2fe4995e1895f50b7e7cc13f96cd5cfeff80b5064f92"
+  },
+  {
+    "scope": "universal",
+    "subject": "registered-alias",
+    "predicate": "grants-capability",
+    "phase": "discovery",
+    "value": {
+      "kind": "bool",
+      "value": false
+    },
+    "closed": true,
+    "record_id": "semantic-folder-discovery-01",
+    "field": "rationale",
+    "sha256": "6be6bc2a48408c43e0bd7cd7442b23a80ff0fd0a424691531c07f1741d95cdb9"
+  },
+  {
+    "scope": "bridge",
+    "subject": "firefly-source",
+    "predicate": "incorporated",
+    "phase": "reviewed-design",
+    "value": {
+      "kind": "bool",
+      "value": false
+    },
+    "closed": true,
+    "record_id": "game-ai-vision-sources-01",
+    "field": "rationale",
+    "sha256": "c379b70caa6211b57a1e25405a6b500700bf37a8cee9f42c8cc08057c6ba8a76"
+  },
+  {
+    "scope": "bridge",
+    "subject": "owned-notepad-readiness",
+    "predicate": "honors-scoped-cancellation",
+    "phase": "foreground-wait",
+    "value": {
+      "kind": "bool",
+      "value": true
+    },
+    "closed": true,
+    "record_id": "notepad-cancel-wait-01",
+    "field": "statement",
+    "sha256": "aee65bab432f85d1bf0d99f7fc7f2e1324d271cac316e0c453412a0502256690"
+  },
+  {
+    "scope": "mcp",
+    "subject": "developer-recovery",
+    "predicate": "validates-intended-branch",
+    "phase": "after-scope-fix",
+    "value": {
+      "kind": "bool",
+      "value": true
+    },
+    "closed": true,
+    "record_id": "scope-fix-01",
+    "field": "statement",
+    "sha256": "8b41dc701f7f848bc1e338a90db458156970ad5fd094148bd77abe52087519d4"
+  },
+  {
+    "scope": "bridge",
+    "subject": "personal-steam-account-sessions",
+    "predicate": "in-reflexcore-scope",
+    "phase": "routine-development",
+    "value": {
+      "kind": "bool",
+      "value": false
+    },
+    "closed": true,
+    "record_id": "cs16-account-protection-01",
+    "field": "statement",
+    "sha256": "39500b3a461b3195522320f532ae4c1bf910e66c84ca6ae04c1bad6b41a97651"
+  },
+  {
+    "scope": "universal",
+    "subject": "oracle-label-clock",
+    "predicate": "duration",
+    "phase": "at-capture",
+    "value": {
+      "kind": "int",
+      "value": 650,
+      "unit": "ms"
+    },
+    "closed": true,
+    "record_id": "oracle-local-ocr-01",
+    "field": "rationale",
+    "sha256": "0d681bca11d8cd926ac3b2456eff34fd9c8ee7c82ff6ad0ef383f7259d167470"
+  },
+  {
+    "scope": "universal",
+    "subject": "read-only-discovery-descriptor",
+    "predicate": "maximum-size",
+    "phase": "descriptor-admission",
+    "value": {
+      "kind": "int",
+      "value": 4096,
+      "unit": "bytes"
+    },
+    "closed": true,
+    "record_id": "discovery-utf8-01",
+    "field": "statement",
+    "sha256": "ab069eb447d46d75788fad7150e6b409ef9014b5ee6b0c5637e8c1c784f8077e"
+  },
+  {
+    "scope": "bridge",
+    "subject": "v2-approach-pilot",
+    "predicate": "retained-attempt-count",
+    "phase": "pilot",
+    "value": {
+      "kind": "int",
+      "value": 34,
+      "unit": "attempts"
+    },
+    "closed": true,
+    "record_id": "cs16-approach-acquisition-02",
+    "field": "statement",
+    "sha256": "93daa9f48861440c74f339840eeec9145abb4dce148092d47198492275153389"
+  },
+  {
+    "scope": "universal",
+    "subject": "sdk-v1",
+    "predicate": "validated-owned-saved-text-profile-count",
+    "phase": "validation-contract",
+    "value": {
+      "kind": "int",
+      "value": 2,
+      "unit": "profiles"
+    },
+    "closed": true,
+    "record_id": "phase-f-declarative-sdk-01",
+    "field": "statement",
+    "sha256": "3f1efac1ffdb8f0ffcad481946699cf0665f16311401ba2208c8415f9758cb69"
+  },
+  {
+    "scope": "universal",
+    "subject": "cognitive-routing-budget",
+    "predicate": "max-scoped-refresh-count",
+    "phase": "inspection",
+    "value": {
+      "kind": "int",
+      "value": 1,
+      "unit": "refreshes"
+    },
+    "closed": true,
+    "record_id": "cognitive-routing-01",
+    "field": "statement",
+    "sha256": "ef3c78929b0bfa8497ea8a56b95241540652906f9b20323d845f3de5fc846bb4"
+  },
+  {
+    "scope": "bridge",
+    "subject": "new-source-stamps",
+    "predicate": "path-collation",
+    "phase": "new-stamp-contract",
+    "value": {
+      "kind": "enum",
+      "value": "ordinal"
+    },
+    "closed": true,
+    "record_id": "provenance-collation-01",
+    "field": "statement",
+    "sha256": "1901fa9514d04ba3d7bad8328fa53cb98501b69d9c44a85b5908b3b08f66d5f5"
+  },
+  {
+    "scope": "bridge",
+    "subject": "bridge-usage",
+    "predicate": "default-status-mode",
+    "phase": "updated-bridge-default",
+    "value": {
+      "kind": "enum",
+      "value": "cached"
+    },
+    "closed": true,
+    "record_id": "bridge-usage-consent-01",
+    "field": "statement",
+    "sha256": "189166c08663767e52634b92642a74a5052c0152a58b1e01f4a7e6f43d2ec12a"
+  },
+  {
+    "scope": "universal",
+    "subject": "native-ollama",
+    "predicate": "transport",
+    "phase": "opt-in",
+    "value": {
+      "kind": "enum",
+      "value": "loopback-http"
+    },
+    "closed": false,
+    "record_id": "native-focused-transport-01",
+    "field": "statement",
+    "sha256": "a10116597a2b698fa83b7380d4ce0b270db15790e9b97b19b7ad1661611fca71"
+  },
+  {
+    "scope": "universal",
+    "subject": "world-state",
+    "predicate": "terminal-proposal-mode",
+    "phase": "pre-queue",
+    "value": {
+      "kind": "enum",
+      "value": "inspection-only"
+    },
+    "closed": true,
+    "record_id": "world-state-qualification-01",
+    "field": "statement",
+    "sha256": "5871155d5747ce9021c3e060ee93550148999ca0a9d937b906abb196d50e1fc4"
+  },
+  {
+    "scope": "bridge",
+    "subject": "renderer-release-marker",
+    "predicate": "requires-entire-active-token-match",
+    "phase": "release-marker-validation",
+    "value": {
+      "kind": "bool",
+      "value": true
+    },
+    "closed": true,
+    "record_id": "companion-gesture-02",
+    "field": "statement",
+    "sha256": "b8c49c2aa78180878b4f070ecbf0b90f0d9ee9b24d893a7929a48e417665d31d"
+  }
+]

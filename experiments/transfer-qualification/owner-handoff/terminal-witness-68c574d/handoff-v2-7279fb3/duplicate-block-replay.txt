@@ -1,0 +1,8 @@
+matched_fixture_cases 120
+pair_unique: old/new peak [4195452, 66032]; allocations [41, 7]; median_ns 394856/42613; cancel_checks [2, 3]
+pair_equal: old/new peak [4195350, 66236]; allocations [41, 11]; median_ns 379714/61662; cancel_checks [2, 3]
+sixteen_unique_early: old/new peak [33558288, 525552]; allocations [311, 9]; median_ns 4943446/785747; cancel_checks [16, 17]
+sixteen_unique_late: old/new peak [33558288, 525552]; allocations [311, 9]; median_ns 7249201/1139413; cancel_checks [16, 17]
+sixteen_equal: old/new peak [4195818, 526128]; allocations [297, 29]; median_ns 1534430/948971; cancel_checks [16, 17]
+sixteen_four_sets: old/new peak [10487274, 526128]; allocations [298, 30]; median_ns 2933619/1000687; cancel_checks [16, 17]
+length/cancellation/mixed_groups/late_size_controls pass

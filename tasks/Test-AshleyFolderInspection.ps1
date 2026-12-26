@@ -123,6 +123,17 @@ public static class AshleyFolderSemanticQualification
         Check("wrong verifier",PreviewState(Packet(0).Replace(Verifiers[0],Verifiers[1]))=="rejected");
         Check("array enclosing selection",PreviewState("["+Packet(0)+"]")=="rejected");
 
+        // The Framework dictionary silently collapses duplicate JSON keys,
+        // including decoded key aliases. Neither preview nor fallback may accept them.
+        Check("conflicting duplicate preview status",PreviewState(Unsupported().Replace(
+            "\"status\":\"unsupported\"","\"status\":\"selection_required\",\"status\":\"unsupported\""))=="rejected");
+        Check("identical duplicate preview status",PreviewState(Unsupported(",\"status\":\"unsupported\""))=="rejected");
+        Check("escaped duplicate preview status",PreviewState(Unsupported(",\"st\\u0061tus\":\"unsupported\""))=="rejected");
+        Check("single escaped preview key",PreviewState(Unsupported().Replace("\"status\"","\"st\\u0061tus\""))=="unsupported");
+        Check("duplicated registered version",PreviewState(Packet(0,"1",",\"version\":1"))=="rejected");
+        Check("duplicated Shelf verifier",PreviewState(Packet(3,"1",",\"verifier\":"+Q(Verifiers[3])))=="rejected");
+        Check("unquoted preview key",PreviewState(Unsupported().Replace("\"status\"","status"))=="rejected");
+
         for(int i=0;i<3;i++)
         {
             string[][] groups=i==2?new[]{new[]{"one.txt","two.txt"}}:new[]{new[]{"one.txt"}};
@@ -133,6 +144,22 @@ public static class AshleyFolderSemanticQualification
         Check("zero maximum missing tie",Render(1,Receipt(1,Objectives[1],new[]{new[]{"one.txt"}},2,"0"))==null);
         Check("zero maximum all tied",Render(1,Receipt(1,Objectives[1],new[]{new[]{"one.txt"},new[]{"two.txt"}},2,"0"))!=null);
         Check("wrong verifier receipt",Render(0,Receipt(0,Objectives[0],new[]{new[]{"one.txt"}}).Replace(Verifiers[0],Verifiers[1]))==null);
+
+        string registered=Receipt(0,Objectives[0],new[]{new[]{"one.txt"}});
+        Check("conflicting duplicate receipt status",Render(0,registered.Replace(
+            "\"status\":\"completed\"","\"status\":\"failed\",\"status\":\"completed\""))==null);
+        Check("identical duplicate receipt status",Render(0,registered.Replace(
+            "\"status\":\"completed\"","\"status\":\"completed\",\"status\":\"completed\""))==null);
+        Check("escaped duplicate receipt status",Render(0,registered.Replace(
+            "\"status\":\"completed\"","\"st\\u0061tus\":\"failed\",\"status\":\"completed\""))==null);
+        Check("case alias of typed receipt member",Render(0,registered.Replace(
+            "\"status\":\"completed\"","\"STATUS\":\"failed\",\"status\":\"completed\""))==null);
+        Check("nested duplicate groups",Render(0,registered.Replace(
+            "\"groups\":[[\"one.txt\"]]","\"groups\":[],\"gr\\u006fups\":[[\"one.txt\"]]"))==null);
+        Check("single escaped receipt member",Render(0,registered.Replace(
+            "\"groups\"","\"gr\\u006fups\""))!=null);
+        Check("unquoted nested receipt key",Render(0,registered.Replace("\"groups\"","groups"))==null);
+        Check("braces in a valid leaf",Name("{ok}[x].txt")!=null);
 
         string empty=Render(0,Receipt(0,Objectives[0],new string[0][],1));
         string literal=Name("None");
@@ -179,6 +206,14 @@ public static class AshleyFolderSemanticQualification
             ",\"decision_trace\":[],\"changed_inventory\":0,\"results\":[{\"tool\":\"find_duplicate_content\",\"groups\":[]}"+
             ",{\"tool\":\"find_largest\",\"groups\":[[\"one.txt\"]]}]}";
         Check("local model fallback objective preserved",modelDisplay.Invoke(null,new object[]{local,"fixture:local"})!=null);
+
+        Check("JSON syntax inside objective is plain text",modelDisplay.Invoke(null,new object[]{
+            local.Replace(Q("Find exact duplicates. If none are found, show largest files"),Q("Literal {\"status\":\"a\",\"status\":\"b\"} text [x]")),"fixture:local"})!=null);
+        Check("same key in different model request objects",modelDisplay.Invoke(null,new object[]{
+            local.Replace("[{},{}]","[{\"cost\":1},{\"cost\":2}]"),"fixture:local"})!=null);
+        Check("duplicate key within a model request",modelDisplay.Invoke(null,new object[]{
+            local.Replace("[{},{}]","[{\"cost\":1,\"cost\":2},{}]"),"fixture:local"})==null);
+
         Check("escaped literal backslash is not a Unicode escape",
             modelDisplay.Invoke(null,new object[]{local.Replace(Q("Find exact duplicates. If none are found, show largest files"),
                 Q("Literal \\uD800 text in the objective")),"fixture:local"})!=null);

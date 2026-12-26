@@ -1603,6 +1603,15 @@ mod evidence_tests {
         f.git(&["commit","-qm","git symlink fixture"]);
         let head = f.git(&["rev-parse","HEAD"]);
         assert!(f.lookup(&head,"bridge","a","statement",None).is_err());
+    }
+
+    #[test]
+    fn nonregular_shard_rejected_under_regular_catalog() {
+        // With core.symlinks=false Git preserves an indexed symlink even
+        // after its worktree file is rewritten. Start with a clean index.
+        let f = Fixture::new();
+        f.write("link-target.txt",b"literal-target");
+        let link = f.git(&["hash-object","-w","link-target.txt"]);
         let head = f.routed(vec![route("bridge","topic-a",&["a"])],
                             vec![f.record("a","topic-a","bridge","Literal")]);
         assert!(f.lookup(&head,"bridge","a","statement",None).unwrap().is_some());

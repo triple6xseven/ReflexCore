@@ -1,0 +1,31 @@
+{
+  "source_revision": "818ffb4a6892de26c8e8aa56ca924e1db98f4fa8",
+  "patch_count": 23,
+  "changed_paths": [
+    "src/agent_memory.rs",
+    "src/batch/shelf/inventory/store.rs",
+    "src/batch/shelf/inventory/thumbnail.rs",
+    "src/bin/reflex-vision-capture/wgc.rs",
+    "src/dev_context.rs",
+    "src/file_intelligence.rs",
+    "src/file_intelligence/content.rs",
+    "src/file_intelligence/delta.rs",
+    "src/file_intelligence/windows.rs",
+    "src/flow.rs",
+    "src/local_files.rs",
+    "src/neural_runtime/evaluation.rs",
+    "src/neural_runtime/ollama.rs",
+    "src/privacy.rs",
+    "src/repository_knowledge.rs",
+    "src/skill_registry/experience.rs",
+    "src/skill_registry/sdk.rs",
+    "src/skill_registry/semantic.rs",
+    "src/uia_actions.rs",
+    "src/uia_explorer.rs",
+    "src/vision/clip.rs",
+    "src/vision/clip/pixels.rs",
+    "tools/ReflexCore-ModelPanel.cs"
+  ],
+  "before_after_verified": true,
+  "native_windows_accepted": false
+}

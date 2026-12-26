@@ -1,0 +1,8 @@
+Fixture source pins {"guarded.rs": "5289df4ce3c90609b68454b1ab659fa684ddd24d219ddb3e88c60243196563fa", "mutant.rs": "fb43a11538fc26f2426fdd4e2b1d626a5741ecfdcdad397c61b8f668beac8ea3"}
+guarded live completed
+guarded global stopped
+guarded eof stopped
+mutant live completed
+mutant global completed
+mutant eof completed
+Offline driver: 6 matched outcomes and 5 false-positive controls; changed source rejected. NOT native evidence.

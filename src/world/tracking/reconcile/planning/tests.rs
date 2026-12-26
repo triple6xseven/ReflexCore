@@ -447,3 +447,178 @@ fn unbound_ambiguity_cannot_override_incompatible_evidence() {
         assert!(plan.input.is_none() && plan.route.is_none());
     }
 }
+
+// The inspection-only planner uses the reconciled predicate and current
+// artifact, not an old output-element handle. Isolate each required TTL so
+// a missing member of the revision's minimum cannot be hidden by a tie.
+#[test]
+fn each_required_freshness_deadline_is_inclusive_and_blocks_the_next_microsecond() {
+    let long = Freshness {
+        process_ms: 5000,
+        window_ms: 5000,
+        element_ms: 5000,
+        value_ms: 5000,
+        artifact_ms: 5000,
+    };
+    let cases = [
+        (
+            "process",
+            Freshness {
+                process_ms: 100,
+                ..long
+            },
+            Explanation::OwnershipExpired,
+        ),
+        (
+            "window",
+            Freshness {
+                window_ms: 100,
+                ..long
+            },
+            Explanation::OwnershipExpired,
+        ),
+        (
+            "value",
+            Freshness {
+                value_ms: 100,
+                ..long
+            },
+            Explanation::UiExpired,
+        ),
+        (
+            "artifact_and_disk",
+            Freshness {
+                artifact_ms: 100,
+                ..long
+            },
+            Explanation::DiskExpired,
+        ),
+    ];
+    for (name, freshness, reason) in cases {
+        for goal in [Goal::ConfirmExpected, Goal::DeriveCopy] {
+            let at = Instant::now();
+            let mut index = Index::new(freshness, at).unwrap();
+            let slot = open(&mut index, None, at);
+            index
+                .ingest(frame(&index, slot, 1, at, facts(true)), at)
+                .unwrap();
+            let held = inspect(&mut index, slot, at, goal);
+            let expected = match goal {
+                Goal::ConfirmExpected => Outcome::GoalAlreadySatisfied,
+                Goal::DeriveCopy => Outcome::PlanProposed,
+            };
+            assert_eq!(held.outcome, expected, "{name}/{goal:?}");
+            let deadline = at + Duration::from_millis(100);
+            assert_eq!(held.revision.deadline, deadline, "{name}/{goal:?}");
+            assert_eq!(held.revision.valid_until_us, 100_000, "{name}/{goal:?}");
+
+            // The documented TTL is inclusive in the existing fact model.
+            let boundary = inspect(&mut index, slot, deadline, goal);
+            assert_eq!(boundary.outcome, expected, "{name}/{goal:?}");
+            assert_eq!(
+                held.applicability(&mut index, slot, deadline),
+                Applicability::CurrentForInspection,
+                "{name}/{goal:?}"
+            );
+
+            let expired = deadline + Duration::from_micros(1);
+            assert_eq!(
+                held.applicability(&mut index, slot, expired),
+                Applicability::Expired,
+                "{name}/{goal:?}"
+            );
+            let after_expiry = inspect(&mut index, slot, expired, goal);
+            assert_eq!(after_expiry.reconciliation.reason, reason, "{name}/{goal:?}");
+            assert_eq!(
+                after_expiry.outcome,
+                Outcome::FreshObservationRequired,
+                "{name}/{goal:?}"
+            );
+            assert!(after_expiry.input.is_none() && after_expiry.route.is_none());
+
+            // Recovery is a new capture, not renewal of the old proposal.
+            let recovered_at = expired + Duration::from_micros(1);
+            index
+                .ingest(frame(&index, slot, 2, recovered_at, facts(true)), recovered_at)
+                .unwrap();
+            let recovered = inspect(&mut index, slot, recovered_at, goal);
+            assert_eq!(recovered.outcome, expected, "{name}/{goal:?}");
+            assert_eq!(
+                held.applicability(&mut index, slot, recovered_at),
+                Applicability::Superseded,
+                "{name}/{goal:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn independent_predicate_ttl_and_capture_coherence_boundaries() {
+    let long = Freshness {
+        process_ms: 5000,
+        window_ms: 5000,
+        element_ms: 5000,
+        value_ms: 5000,
+        artifact_ms: 5000,
+    };
+    let at = Instant::now();
+    let mut index = Index::new(
+        Freshness {
+            element_ms: 100,
+            ..long
+        },
+        at,
+    )
+    .unwrap();
+    let slot = open(&mut index, None, at);
+    index
+        .ingest(frame(&index, slot, 1, at, facts(true)), at)
+        .unwrap();
+    let held = inspect(&mut index, slot, at, Goal::DeriveCopy);
+    let expired_element = at + Duration::from_micros(100_001);
+    {
+        let evidence = index.reconciliation(slot, expired_element).unwrap();
+        assert!(matches!(
+            evidence.projected.output_element,
+            Fact::Stale {
+                reason: ObservationReason::FreshnessExpired
+            }
+        ));
+        assert_eq!(
+            evidence.projected.output_value,
+            Fact::known(ValueFinding::Expected)
+        );
+        assert_eq!(evidence.decision().reason, Explanation::BothMatchExpected);
+    }
+    assert_eq!(
+        held.applicability(&mut index, slot, expired_element),
+        Applicability::CurrentForInspection
+    );
+    let current = inspect(&mut index, slot, expired_element, Goal::DeriveCopy);
+    assert_eq!(current.outcome, Outcome::PlanProposed);
+    assert_eq!(current.revision.valid_until_us, 5_000_000);
+    assert_eq!(current.authority, "inspection_only");
+
+    // Independently of the long TTLs, the read intervals must have a
+    // maximum 750 ms capture span. Check exact equality and one microsecond
+    // beyond without waiting or touching a live fixture.
+    for (span_us, expected) in [(750_000, true), (750_001, false)] {
+        let mut index = Index::new(long, at).unwrap();
+        let slot = open(&mut index, None, at);
+        let mut sample = frame(&index, slot, 1, at, facts(true));
+        let checked_at = at + Duration::from_micros(span_us);
+        sample.reads.ownership_at = checked_at;
+        sample.capture_us = span_us;
+        index.ingest(sample, checked_at).unwrap();
+        let plan = inspect(&mut index, slot, checked_at, Goal::DeriveCopy);
+        if expected {
+            assert_eq!(plan.reconciliation.reason, Explanation::BothMatchExpected);
+            assert_eq!(plan.outcome, Outcome::PlanProposed);
+            assert!(plan.input.is_some() && plan.route.is_some());
+        } else {
+            assert_eq!(plan.reconciliation.reason, Explanation::OutsideCaptureWindow);
+            assert_eq!(plan.outcome, Outcome::FreshObservationRequired);
+            assert!(plan.input.is_none() && plan.route.is_none());
+        }
+    }
+}

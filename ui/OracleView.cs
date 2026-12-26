@@ -186,13 +186,14 @@ public sealed partial class StudioWindow
             windows.IsEnabled = refresh.IsEnabled = session == null && !sharing && provider == null;
             start.IsEnabled = windows.IsEnabled && windows.SelectedItem is VisionWindowSource;
             share.IsEnabled = sharing || start.IsEnabled || ManualFrame;
-            if (!sharing)
-            {
-                share.Content = manualPreview ? "Share frame info…" : "Share buttons…";
-                share.ToolTip = manualPreview ? "Share only frame size, number and age once with a Codex connection."
-                    : "Choose individual Windows buttons for one local Codex client. Observation stays separate.";
-                AutomationProperties.SetHelpText(share, (string)share.ToolTip);
-            }
+            string action = sharing ? "Disconnect Codex" : manualPreview ? "Share frame info…" : "Share buttons…";
+            string help = sharing ? "Revoke access to the selected Windows buttons."
+                : manualPreview ? "Share only frame size, number and age once with a Codex connection."
+                : "Choose individual Windows buttons for one local Codex client. Observation stays separate.";
+            share.Content = action;
+            share.ToolTip = help;
+            AutomationProperties.SetName(share, action);
+            AutomationProperties.SetHelpText(share, help);
             stop.IsEnabled = session != null;
             trialButton.IsEnabled = start.IsEnabled;
         }

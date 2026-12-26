@@ -25,6 +25,74 @@ internal sealed class OracleFieldReview
         internal string Identity;
     }
 
+    // A stable word rectangle does not establish that a competing label did
+    // not appear elsewhere. Keep a presentation witness only for one review,
+    // with an independent OCR floor after any unclassified visual change.
+    internal sealed class PresentationGate
+    {
+        WindowTextReader owner;
+        VisionFrameInfo evidence, displayed;
+        object capture;
+        long generation, newest, changedThrough;
+        bool matched;
+
+        internal void Reset()
+        {
+            owner = null;
+            evidence = displayed = null;
+            capture = null;
+            generation = newest = changedThrough = 0;
+            matched = false;
+        }
+
+        static bool Compatible(WindowTextReader reader, VisionFrameInfo support, VisionFrameInfo live) =>
+            reader != null && support != null && live != null && reader.Evidence == support &&
+            support.Capture != null && support.Capture == live.Capture &&
+            support.Generation == live.Generation && support.Sequence <= live.Sequence &&
+            support.Captured100ns <= live.Captured100ns &&
+            support.Width == live.Width && support.Height == live.Height &&
+            live.Width > 0 && live.Width <= VisionFrameInfo.MaxWidth &&
+            live.Height > 0 && live.Height <= VisionFrameInfo.MaxHeight &&
+            support.Stride == live.Stride && live.Stride == live.Width * 4 &&
+            support.IsFresh(650) && live.IsFresh(650);
+
+        bool Bound(WindowTextReader reader, VisionFrameInfo support, VisionFrameInfo live) =>
+            Compatible(reader, support, live) && (owner == null ||
+                owner == reader && capture == support.Capture && generation == support.Generation &&
+                live.Sequence >= newest);
+
+        internal bool Current(WindowTextReader reader, VisionFrameInfo support, VisionFrameInfo live) =>
+            Bound(reader, support, live) && support.Sequence >= changedThrough &&
+            (support == live || owner == reader && evidence == support && displayed == live && matched);
+
+        // Borrow only the pixels already being presented. Do not retain another
+        // image, perform extra capture, or extend the reader's original TTL.
+        internal bool Observe(WindowTextReader reader, VisionFrameInfo support, VisionFrameInfo live, byte[] pixels)
+        {
+            if (!Bound(reader, support, live))
+            {
+                evidence = displayed = null;
+                matched = false;
+                return false;
+            }
+            if (owner == null)
+            {
+                owner = reader;
+                capture = support.Capture;
+                generation = support.Generation;
+            }
+            if (evidence == support && displayed == live) return Current(reader, support, live);
+            newest = live.Sequence;
+            evidence = support;
+            displayed = live;
+            matched = support == live ||
+                pixels?.Length == live.Stride * live.Height &&
+                reader.Unchanged(new WindowTextReader.Word { right = live.Width, bottom = live.Height }, live, pixels);
+            if (!matched) changedThrough = Math.Max(changedThrough, live.Sequence);
+            return Current(reader, support, live);
+        }
+    }
+
     internal static Pair[] Collect(WindowTextReader.Reading reading, IList<WindowTextReader.Word> shown)
     {
         var groups = reading?.spatial?.fields;
