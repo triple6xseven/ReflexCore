@@ -66,6 +66,25 @@ function New-VillageRequest {
     Send-Receipt $req 'pocket 1 0 2'|Out-Null
     Send-Receipt $req 'monitor'|Out-Null
 }
+# A single measured card is one slot. Its quantity is a different number.
+& {
+    $one=New-Request Goblins
+    $contract.GetProperty('NativeOnly',$instance).SetValue($one,$true)
+    $contract.GetProperty('Assault',$instance).SetValue($one,1)
+    foreach($part in 'phase 1','phase 2','phase 3','phase 4','campaign 3 2','onField 0','assault 1 3 1 25000 0 16'){
+        Send-Receipt $one $part|Out-Null
+    }
+    foreach($row in 0..15){Send-Receipt $one "line $row 0 0 1 $(if($row -eq 6){1}else{0})"|Out-Null}
+    Assert-Rejection {Send-Receipt $one 'estimate 2 0'}
+    Assert-Rejection {Send-Receipt $one 'estimate 2 2'}
+    Send-Receipt $one 'estimate 2 1'|Out-Null
+    Assert-Rejection {Send-Receipt $one 'order 20 1 1'}
+    Assert-Rejection {Send-Receipt $one 'order 1 1 1'}
+    $single=Send-Receipt $one 'order 19 20 17'
+    if($event.GetField('Text',$instance).GetValue($single) -notlike '*Card 1/1*20 sent*17 observed*'){
+        throw 'Lost the count, slot identity or observed change for a single card'
+    }
+}
 # An estimated opening can report commands and a real final. It cannot
 # masquerade as confirmed expenditure or get replayed by a standard run.
 & {

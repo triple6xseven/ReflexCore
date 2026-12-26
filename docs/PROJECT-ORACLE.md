@@ -83,6 +83,14 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 The [reader](../ui/FieldWatch.cs) requests up to three frames per second, keeps one read in flight and shares the numeric reply with both views. The count resets with each frame. The viewer drops an expired result, stores no screenshots, issues no commands and writes no score history. [Measurements and limitations](BENCHMARKS.md#field-lab-on-windows).
 
+### Changing the window size
+
+**Source updates after Build 34.** Field lab reads the game area inside the window. The caption shows the measured client size followed by the 960 × 540 analysis grid. Keep the whole 16:9 field visible. The viewer accepts images from 480 × 270. A stretched client clears the old map and pauses the viewer. Restore the proportions to resume watching. If you see **Home village**, open the field to see an army and entry points.
+
+For a compatible controller use at least 640 × 360. Prefer 960 × 540 or larger for small numbers. Resize before starting a controlled attempt. Changing geometry during control still stops input, so start a fresh attempt after the window settles. **Controller update needed** is a version check that runs before sizing.
+
+In one Windows check, the watcher followed a generated field through 900 × 600 (paused), 1765 × 993 (167 openings), 882 × 496 (177) and 960 × 540 (183). Four cards stayed visible at each supported size. Resampling can change the number of openings. A separate check read both buttons at 38 capture widths from 640 to 960 on one home screen. That check covered one layout and language. Neither check measured a battle outcome.
+
 ### Comparing the two opening plans
 
 [Offline replay](diagrams/field-lab.html) · On GitHub, choose **Download raw file**, open the saved HTML file, then choose a point on the map. The page shows the top choice from that start and its rank among all the options for that mode.
@@ -333,7 +341,7 @@ The [field study](BENCHMARKS.md#field-observations-without-an-exercise-label) ev
 
 **Find practice** stops at the exercise so you can open it yourself. **Open practice** and **Play again** can fit the camera but stop before deployment. Replay requires a matching result. Nothing schedules a rematch.
 
-**Scan only** and **Plan only** never reconnect, resize or send input. For a preview, use a visible 16:9 window at least 960 pixels wide and zoom out until the boundary fits. On an identified inactivity prompt, **Find practice**, **Open practice** and **Scan & Battle** can try one reload. A new private connection and fresh observations are required before continuing. Unrecognized dialogs, ambiguous windows and missing authorization stop the request.
+**Scan only** and **Plan only** never reconnect, resize or send input. For a preview, use a visible 16:9 window and zoom out until the boundary fits. A width of 960 pixels or more gives clearer labels. On an identified inactivity prompt, **Find practice**, **Open practice** and **Scan & Battle** can try one reload. A new private connection and fresh observations are required before continuing. Unrecognized dialogs, ambiguous windows and missing authorization stop the request.
 
 **Rust only** skips inference and uses the lowest current route cost. With the switch off, the local model can choose among three alternatives. If it is unavailable or its proposal is late or invalid, the controller can fall back to local ranking. Cancellation takes precedence. Live view identifies the chosen source. Lower route costs rank first under the planner's heuristics. Scores are not win probabilities.
 

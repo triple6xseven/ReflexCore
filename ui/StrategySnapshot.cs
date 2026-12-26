@@ -23,6 +23,7 @@ internal static class StrategySnapshot
         public int us { get; set; }
         public int routes { get; set; }
         public int edge { get; set; }
+        public bool home { get; set; }
         public int[][] map { get; set; }
         public int[][] visible { get; set; }
         public int[][] row { get; set; }
@@ -32,6 +33,7 @@ internal static class StrategySnapshot
             if (seq != expected || us <= 0 || routes is < 0 or > 4032 || edge is < 0 or > 2 || map?.Length != 16 ||
                 visible == null || visible.Length > 26 || row == null || row.Length > 7 ||
                 row.Length == 0 && routes > 0 ||
+                home && (edge != 2 || row.Length != 0 || visible.Length != 0) ||
                 map.Where((line, i) => line?.Length != 5 || line[0] != i ||
                     line.Any(v => v < 0 || v > 0x3fffffff) || (line[4] & ~line[3]) != 0).Any() ||
                 visible.Any(p => p?.Length != 2 || p[0] is < 20 or > 940 || p[1] is < 26 or > 86) ||
@@ -63,6 +65,12 @@ internal static class StrategySnapshot
         return pixels;
     }
 
+    // At the width cap the ideal height is exactly 540. Flooring a
+    // downscaled client within two physical rows still yields 538..542.
+    internal static bool Fits(int w, int h) =>
+        w is >= 480 and <= 4096 && h is >= 270 and <= 2304 &&
+        Math.Abs(9 * w - 16 * h) <= 32;
+
     internal static byte[] Load(string path)
     {
         if (!Path.IsPathRooted(path) || new Uri(path).IsUnc ||
@@ -74,7 +82,7 @@ internal static class StrategySnapshot
             : new JpegBitmapDecoder(input, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnDemand);
         var frame = decoder.Frames[0];
         int w = frame.PixelWidth, h = frame.PixelHeight;
-        if (w is < 480 or > 4096 || h is < 270 or > 2304 || Math.Abs(9 * w - 16 * h) > 32)
+        if (!Fits(w, h))
             throw new InvalidDataException();
         var bitmap = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
         var src = new byte[4 * w * h];
@@ -85,7 +93,7 @@ internal static class StrategySnapshot
 
     internal static byte[] Normalize(byte[] src, int w, int h, byte[] pixels)
     {
-        if (w is < 480 or > 4096 || h is < 270 or > 2304 || Math.Abs(9 * w - 16 * h) > 32 ||
+        if (!Fits(w, h) ||
             src?.Length != 4 * w * h || pixels?.Length != 4 * Width * Height) throw new InvalidDataException();
         if (w == Width && h == Height)
         {

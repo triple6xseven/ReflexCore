@@ -9,6 +9,31 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 $asm = [Reflection.Assembly]::LoadFrom((Join-Path $root 'ui/bin/Release/net48/ReflexCore.Studio.dll'))
 $type = $asm.GetType('ReflexCore.Studio.StrategySnapshot', $true)
 $private = [Reflection.BindingFlags]'Static,NonPublic'
+# Client bounds exclude the title bar and borders. Check both ends of
+# the toolbar, a central entry and an edge using pixel centres.
+$fits = $type.GetMethod('Fits', $private)
+$normalize = $type.GetMethod('Normalize', $private)
+foreach ($size in @(@(480,270),@(640,360),@(882,496),@(960,538),@(970,546),@(1765,993),@(1920,1080),@(3840,2160))) {
+    $w,$h = $size
+    if (!$fits.Invoke($null, @($w,$h))) { throw "Rejected a valid client $w x $h" }
+    $src = [byte[]]::new(4*$w*$h)
+    $markers = @(@(53,518,1),@(905,518,2),@(480,271,3),@(959,539,4))
+    foreach ($point in $markers) {
+        $x,$y,$value = $point
+        $sx = [int][math]::Floor(($x+0.5)*$w/960)
+        $sy = [int][math]::Floor(($y+0.5)*$h/540)
+        $src[4*($sy*$w+$sx)] = $value
+    }
+    $pixels = $normalize.Invoke($null, @($src,$w,$h,[byte[]]::new(4*960*540)))
+    foreach ($point in $markers) {
+        $x,$y,$value = $point
+        if ($pixels[4*($y*960+$x)] -ne $value) { throw "Shifted $x,$y on $w x $h" }
+    }
+}
+foreach ($size in @(@(479,270),@(960,537),@(960,543),@(1781,1032),@(900,600),@(5120,2880))) {
+    if ($fits.Invoke($null, $size)) { throw "Accepted an unsupported frame $size" }
+}
+$src = $pixels = $null
 $sample = $type.GetMethod('Sample', $private).Invoke($null, $null)
 foreach ($wide in $true, $false) {
     $result = $type.GetMethod('Analyze', $private).Invoke($null, @($root, $sample, $wide))
@@ -19,7 +44,7 @@ foreach ($wide in $true, $false) {
 $blank = [byte[]]::new(960*540*4)
 $result = $type.GetMethod('Analyze', $private).Invoke($null, @($root, $blank, $true))
 if ($result.visible.Count -or $result.row.Count -or $result.routes) { throw 'Empty chart inherited a prior field.' }
-# One native process, two different frames, distinct receipt numbers.
+# One native process, different frames, distinct receipt numbers.
 $reader = $type.GetNestedType('Reader', [Reflection.BindingFlags]'NonPublic')
 $internal = [Reflection.BindingFlags]'Instance,NonPublic'
 $stream = $reader.GetConstructors($internal)[0].Invoke(@($root))
@@ -29,6 +54,28 @@ try {
     $two = $method.Invoke($stream, @($blank, $false, [long]200, 0, $false))
     if ($one.seq -ne 1 -or $two.seq -ne 2 -or !$one.routes -or $two.routes -or $two.visible.Count -or $two.row.Count) {
         throw 'A stale opening survived the live reader.'
+    }
+    # Overpaint a valid field with a pair of labelled home controls.
+    # This signal must suppress planning for only this one frame.
+    $menuPixels = $sample.Clone()
+    foreach ($left in 12,866) {
+        for ($y=454; $y -lt 531; $y++) {
+            for ($x=0; $x -lt 82; $x++) {
+                $i = 4*($y*960+$left+$x)
+                if (($y -ge 470 -and $y -lt 484 -and $x -lt 18) -or
+                    ($y -ge 514 -and $y -lt 522 -and $x -lt 36)) {
+                    $menuPixels[$i] = $menuPixels[$i+1] = $menuPixels[$i+2] = 240
+                } else {
+                    $menuPixels[$i] = 30; $menuPixels[$i+1] = 180; $menuPixels[$i+2] = 236
+                }
+            }
+        }
+    }
+    $menu = $method.Invoke($stream, @($menuPixels, $true, [long]300, 0, $false))
+    $back = $method.Invoke($stream, @($sample, $true, [long]400, 0, $false))
+    if (!$menu.home -or $menu.seq -ne 3 -or $menu.routes -or $menu.visible.Count -or
+        $menu.row.Count -or $back.seq -ne 4 -or $back.home -or $back.routes -ne $one.routes) {
+        throw 'Home controls and field readings were not kept separate.'
     }
 } finally { $stream.Dispose() }
 

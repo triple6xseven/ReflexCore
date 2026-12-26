@@ -837,7 +837,8 @@ public class ReadOnlyCapture {
     return map;
  }
  public static bool Supports(int w,int h){
-    return w>=768 && w<=960 && h>=430 && h<=542 && Math.Abs(9*w-16*h)<=32;
+    // Match the physical client tolerance even at the 960px capture cap.
+    return w>=640 && w<=960 && h>=358 && h<=542 && Math.Abs(9*w-16*h)<=32;
  }
  static int ConvertEdge(object n,int span,int target) {
     int pos=Convert.ToInt32(n);
@@ -1164,12 +1165,12 @@ namespace ReflexCore.SharedControl {
      using(var p=Process.GetProcessById(owner))
        return p.StartTime.ToUniversalTime().ToFileTimeUtc()==created && p.MainWindowHandle==target && !IsIconic(target) && !IsZoomed(target);
   }
-  // The number masks were enrolled on a 960-wide capture. Prefer real
-  // pixels to inventing digit detail by enlarging a downsampled image.
+  // Respect a supported client size. Only a smaller practice surface
+  // needs the reversible fit before a new observation begins.
   public static bool Fit(string geometry,uint mark) {
     Native.RECT r;
     if(!Available(mark,geometry)||!Native.GetClientRect(target,out r))throw new Exception("View unavailable");
-    if(r.right>=960 || Math.Abs(r.right*9-r.bottom*16)>32)return false;
+    if(r.right>=640 || Math.Abs(r.right*9-r.bottom*16)>32)return false;
     if(!SameTarget() || !GetWindowRect(target,out beforeFit))return false;
     var area=System.Windows.Forms.Screen.FromHandle(target).WorkingArea;
     int width=beforeFit.right-beforeFit.left-r.right+970;
@@ -1481,7 +1482,7 @@ public static class RegionReader {
     }
  }
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
-   if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||gridW<768||gridW>960||gridH<430||gridH>540||
+   if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||gridW<640||gridW>960||gridH<358||gridH>540||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
    int w=width*scale;
    byte[] o=new byte[w*height*scale];
@@ -1516,6 +1517,25 @@ public static class RegionReader {
       a[x]++;a[width+y]++;a[width+height+(y*4/height)*8+x*8/width]++;
     }
     return a;
+ }
+ // Compare the two caption silhouettes at their normalized locations.
+ // Only 8 x 4 white-ink counts survive, never pixels or an OCR transcript.
+ static readonly int[] BattleInk={0,0,0,0,0,0,0,0,0,30,15,19,25,16,16,0,0,24,25,17,15,10,23,0,0,0,0,0,0,0,0,0};
+ static readonly int[] BuildInk={0,0,3,1,1,1,1,0,0,0,25,15,17,17,17,0,0,0,20,21,18,18,15,0,0,0,0,0,0,0,0,0};
+ static int InkError(int[] shape,int[] label) {
+    int diff=0,total=0;
+    for(int i=0;i<32;i++){
+       int v=shape[shape.Length-32+i];
+       diff+=Math.Abs(v-label[i]);total+=v+label[i];
+    }
+    return diff*1000/total;
+ }
+ public static bool HomeWords(byte[] px) {
+    int[] l=Shape(px,20,508,66,21),r=Shape(px,872,508,66,21);
+    int a=InkError(l,BattleInk),b=InkError(r,BuildInk);
+    // Each side must also beat the opposite word. A single prominent
+    // label, a mirrored pair or two generic yellow tiles cannot match.
+    return a<=150 && b<=150 && a+55<InkError(l,BuildInk) && b+55<InkError(r,BattleInk);
  }
  public static int[] Match(byte[] px,int left,int top,int width,int height,int[] refShape,int rangeY) {
     if(refShape.Length!=width+height+32 || rangeY<0 || rangeY>155)throw new ArgumentException();
@@ -1726,13 +1746,32 @@ function Resolve-HomeBar([byte[]]$px){
  $left=[RegionReader]::Colors($px,8,445,93,91)
  $right=[RegionReader]::Colors($px,859,444,93,92)
  if($left[0] -lt 1250 -or $right[0] -lt 1250 -or $left[2] -lt 75 -or $right[2] -lt 75){return}
- foreach($cut in @(182,222)){
-   $a=Match-Anchor @(Read-LocalRegion $px 5 474 110 64 4 $cut) 'battle' @(55,517) 11
-   if(!$a){continue}
-   $b=Match-Anchor @(Read-LocalRegion $px 846 474 111 64 4 $cut) 'build' @(905,517) 11
-   if(!$b){continue}
-   $pt=Label-Center $a
-   if($pt[0] -ge 35 -and $pt[0] -le 72 -and $pt[1] -ge 500 -and $pt[1] -le 529){return $a}
+ # On a compact capture the icon can touch a letter. Match both
+ # captions at once, or ask OCR to read the two native label bands.
+ if($left[0] -ge 2800 -and $right[0] -ge 2800 -and [RegionReader]::HomeWords($px)){
+    return [pscustomobject]@{label='battle';x=20;y=508;width=66;height=21}
+ }
+ $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
+ $native=$w -ge 640 -and $w -lt 960 -and $h -ge 358 -and $h -le 540
+ $a=$null;$b=$null
+ # Keep a good reading of either button across thresholds on this
+ # same frame only. Neither label grants an action by itself.
+ $cuts=if($native){185,156,130}else{182,222}
+ foreach($cut in $cuts){
+   if(!$a){
+      $l=if($native){Read-LocalRegion $px 13 502 78 32 4 $cut $w $h}
+         else{Read-LocalRegion $px 5 474 110 64 4 $cut}
+      $a=Match-Anchor @($l) 'battle' @(55,517) 11
+   }
+   if(!$b){
+      $r=if($native){Read-LocalRegion $px 866 502 80 32 4 $cut $w $h}
+         else{Read-LocalRegion $px 846 474 111 64 4 $cut}
+      $b=Match-Anchor @($r) 'build' @(905,517) 11
+   }
+   if($a -and $b){
+      $pt=Label-Center $a
+      if($pt[0] -ge 35 -and $pt[0] -le 72 -and $pt[1] -ge 500 -and $pt[1] -le 529){return $a}
+   }
  }
 }
 function Observe-Menu {
@@ -5324,7 +5363,8 @@ function Read-AssaultHand([int]$siege) {
 # campaign hand. Do not assign a hero, troop or spell name by position.
 function Get-VisibleHand($view) {
  $last=0
- if($view.visible.Count -lt 2 -or $view.visible.Count -gt 26){return}
+ # Rust validates the count badge and two empty neighbours for a lone card.
+ if($view.visible.Count -lt 1 -or $view.visible.Count -gt 26){return}
  foreach($c in $view.visible){
     if($c.Count -ne 2 -or $c[0] -isnot [int] -and $c[0] -isnot [long] -or
        $c[1] -isnot [int] -and $c[1] -isnot [long] -or $c[0] -lt 20 -or $c[0] -gt 940 -or
@@ -5391,7 +5431,7 @@ function Send-Assault {
     $matchesLayout=[math]::Abs($view.cards[$i][0]-$hand[$i][0]) -le $hand[$i][1]/4
  }
  $stack=$view.cards[$main]
- $read=if($stack){[PracticeHud]::CardStock($report.snapshot,$stack[0],534,$stack[1])}else{-1}
+ $read=if($stack -and (!$hand.Count -or $matchesLayout)){[PracticeHud]::CardStock($report.snapshot,$stack[0],534,$stack[1])}else{-1}
  $known=$matchesLayout -and $read -eq $full
  $flex=$hand.Count -gt 0 -and !$known
  if($flex){$view.cards=$hand}
