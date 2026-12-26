@@ -45,6 +45,8 @@ public sealed partial class StudioWindow
         readonly TextBlock detail = Detail("");
         readonly FieldMetrics metrics = new() { MaxWidth = 560 };
         readonly PracticeMap map = new() { Width = 330, Height = 176 };
+        readonly Viewbox chart;
+        readonly WrapPanel layers;
 
         internal FieldDisplay()
         {
@@ -53,12 +55,12 @@ public sealed partial class StudioWindow
             Children.Add(count);
             Space(this, detail, 3);
             Space(this, metrics, 11);
-            var chart = new Viewbox { Child = map, Stretch = Stretch.Uniform, MaxHeight = 325 };
+            chart = new Viewbox { Child = map, Stretch = Stretch.Uniform, MaxHeight = 325 };
             AutomationProperties.SetName(chart, "Strategy field map");
             Space(this, chart, 10);
             AutomationProperties.SetName(strip, "Observed card positions");
             Space(this, strip, 5);
-            var layers = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            layers = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
             void Layer(string label, Action<bool> set)
             {
                 var toggle = new Sw(true) { Content = label, Padding = new Thickness(4), Margin = new Thickness(5, 0, 5, 0) };
@@ -79,6 +81,15 @@ public sealed partial class StudioWindow
             map.Show(scan?.map);
             strip.Show(scan?.visible);
             if (scan == null) { Visibility = Visibility.Collapsed; return; }
+            chart.Visibility = layers.Visibility = metrics.Visibility =
+                scan.home ? Visibility.Collapsed : Visibility.Visible;
+            if (scan.home)
+            {
+                count.Text = "Home village · Waiting for a field";
+                detail.Text = line;
+                Visibility = Visibility.Visible;
+                return;
+            }
             var edge = scan.edge switch
             {
                 0 => "Observed edge",

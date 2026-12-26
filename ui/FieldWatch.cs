@@ -28,6 +28,12 @@ public sealed partial class StudioWindow
         byte[] source, normalized;
         bool busy, stopped;
         VisionFrameInfo displayed;
+        ObservationWindows.Size client;
+        long layout;
+        internal string SizeLabel => $"{client} → 960 × 540";
+        internal string Waiting => client.Width != 0 && !StrategySnapshot.Fits(client.Width, client.Height)
+            ? $"Paused at {client} · Resize to 16∶9, at least 480 × 270. Watching resumes automatically."
+            : "Watching locally · Waiting for a fresh frame…";
 
         internal FieldWatch(StudioWindow studio, VisionWindowSource window, bool wide,
             Action<StrategySnapshot.Scan> report, Action<string> end)
@@ -60,10 +66,23 @@ public sealed partial class StudioWindow
             preview.Refresh(started, () =>
             {
                 var window = preview.Source;
-                if (!ObservationWindows.Measure(window.Window, window.Pid, out var size) ||
-                    Math.Abs(9L * size.Width - 16L * size.Height) > 48 || size.Width < 480 || size.Height < 270)
+                if (!ObservationWindows.Measure(window.Window, window.Pid, out var size))
                 {
-                    end("Restore the selected window at 16∶9 and choose Watch window again.");
+                    end("Restore the selected window and choose Watch window again.");
+                    return;
+                }
+                if (size.Width != client.Width || size.Height != client.Height || size.Dpi != client.Dpi)
+                {
+                    client = size;
+                    layout++;
+                    displayed = null;
+                    report(null);
+                }
+                // During a drag, clear the old map and wait for a valid
+                // client crop. No manual restart or window adjustment.
+                if (!StrategySnapshot.Fits(size.Width, size.Height))
+                {
+                    preview.Clear();
                     return;
                 }
                 preview.Present(size.Width, size.Height);
@@ -84,6 +103,7 @@ public sealed partial class StudioWindow
         {
             if (stopped || busy) return;
             busy = true;
+            long capturedLayout = layout;
             try
             {
                 // Capture buffers are borrowed only during this callback.
@@ -97,7 +117,7 @@ public sealed partial class StudioWindow
                     double ms = frame.AgeMilliseconds;
                     return ms > 500 ? null : reader.Read(bytes, wide, frame.Captured100ns, (int)(ms * 1000));
                 });
-                if (stopped || scan == null || !preview.Session.IsCurrentFrame(frame, 950)) return;
+                if (stopped || scan == null || capturedLayout != layout || !preview.Session.IsCurrentFrame(frame, 950)) return;
                 displayed = frame;
                 report(scan);
                 if (scan.seq >= 1799) end("Watch session complete. Choose Watch window to start again.");

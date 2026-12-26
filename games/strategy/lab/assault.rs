@@ -702,8 +702,80 @@ impl Front {
     }
 }
 
+// The two large gold home buttons and the backpack also have vertical
+// edges. Do not rank the scenery or manufacture an army from them.
+// This is a read-only scene hint. Navigation still reads both labels.
+fn home_controls(px: &[u8]) -> bool {
+    [12, 866].into_iter().all(|left| {
+        let (mut gold, mut icon, mut caption) = (0, 0, 0);
+        for y in 454..531 {
+            for x in left..left + 82 {
+                let [b, g, r] = pixel(px, x, y);
+                if r > 172 && g.saturating_sub(b) > 32 && r.saturating_sub(g) > 19 {
+                    gold += 1;
+                } else if b > 206 && g > 214 && r > 215 {
+                    if y <= 501 {
+                        icon += 1;
+                    } else if y >= 510 {
+                        caption += 1;
+                    }
+                }
+            }
+        }
+        gold >= 2800 && icon >= 32 && caption >= 80
+    })
+}
+
+#[test]
+fn home_needs_two_labelled_buttons_and_exposes_no_army() {
+    let mut px = vec![0; super::BYTES];
+    for left in [12, 866] {
+        for y in 454..531 {
+            for x in left..left + 82 {
+                let i = (960 * y + x) * 4;
+                let white = (470..484).contains(&y) && x < left + 18
+                    || (514..522).contains(&y) && x < left + 36;
+                px[i..i + 3].copy_from_slice(if white { &[240; 3] } else { &[30, 180, 236] });
+            }
+        }
+        assert_eq!(home_controls(&px), left == 866);
+    }
+    let source = Source {
+        w: 960,
+        h: 540,
+        seq: 1,
+        epoch: 1,
+        stamp: 1,
+        age: 0,
+    };
+    let (result, front) = read(source, &px, 17, 1);
+    assert!(front.row.is_empty());
+    assert!(result.contains(r#""home":true"#));
+    assert!(result.contains(r#""cards":[],"visible":[],"row":[]"#));
+    for y in 510..531 {
+        px[4 * (y * 960 + 866)..4 * (y * 960 + 948)].fill(0);
+    }
+    assert!(!home_controls(&px));
+}
+
 pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (String, Front) {
     let start = Instant::now();
+    if home_controls(px) {
+        let map: [[u32; 5]; 16] = std::array::from_fn(|i| [i as u32, 0, 0, 0, 0]);
+        let us = start.elapsed().as_micros().max(1);
+        let seq = source.seq;
+        let result = format!(
+            r#"{{"seq":{seq},"home":true,"known":false,"wide":false,"measured":false,"cards":[],"visible":[],"row":[],"aim":[],"edge":2,"routes":0,"us":{us},"map":{map:?}}}"#
+        );
+        return (
+            result,
+            Front {
+                row: Vec::new(),
+                initial: Vec::new(),
+                previous: None,
+            },
+        );
+    }
     let mut edge = [0; 16];
     let (sites, perimeter, _, _) = boundary::entries(px, &mut edge);
     let (mut kind, points) = entry_points(px, &sites, &perimeter);

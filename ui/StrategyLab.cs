@@ -92,7 +92,7 @@ public sealed partial class StudioWindow
                 Clear();
                 bool wide = mode.SelectedIndex == 0;
                 fieldWatch = new FieldWatch(this, window, wide,
-                    scan => Render(scan, "Window", wide, true), End);
+                    scan => Render(scan, fieldWatch?.SizeLabel ?? "Window", wide, true), End);
                 stopFieldWatch = () => End("Stopped watching. No frames saved.");
                 sample.IsEnabled = image.IsEnabled = sources.IsEnabled = mode.IsEnabled = false;
                 watch.Content = "Stop watching";
@@ -168,7 +168,7 @@ public sealed partial class StudioWindow
             if (scan == null)
             {
                 Clear();
-                status.Text = "Watching locally · Waiting for a fresh frame…";
+                status.Text = fieldWatch?.Waiting ?? "Watching locally · Waiting for a fresh frame…";
                 return;
             }
             latest = scan;
@@ -178,7 +178,9 @@ public sealed partial class StudioWindow
             results.Show(scan, caption, wide);
             compact?.Show(scan, caption, wide);
             pop.IsEnabled = true;
-            string message = scan.row.Length == 0 ? "No route found. Include the field boundary." :
+            string message = scan.home ? "Home controls visible. Open a field to see its boundary and army." :
+                scan.row.Length == 0 && scan.visible.Length != 0 ? "Cards visible. Show the deployment boundary to calculate an opening." :
+                scan.row.Length == 0 ? "No route found. Include the field boundary." :
                 scan.visible.Length == 0 ? "The outline is visible. The reader could not separate the cards." :
                 "Proposed opening · Bottom bar measured.";
             string next = (live ? "Watching locally · No input · " : "") + message;

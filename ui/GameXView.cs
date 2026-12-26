@@ -646,7 +646,7 @@ public sealed partial class StudioWindow
                 bool stale = ex is GameXProfile.RuntimeMismatch;
                 target.Text = stale ? "Controller update needed" : "Private practice unavailable";
                 state.Text = stale
-                    ? "The signed controller expects a different runtime. Install the matching signed profile to resume live control. You can still watch a window in Field lab below."
+                    ? "This build needs a matching signed controller. Window size hasn't been checked yet. Use Watch window below to check the game view."
                     : "Check the private profile for live control. Field lab can still watch a window.";
                 lab.IsExpanded = true;
                 scroll.ScrollToTop();

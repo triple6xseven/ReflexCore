@@ -163,7 +163,42 @@ $hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
 $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
 $gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
 $cardScan = Section 'public static ushort CardScan(' '  // Select one unspent card.'
-Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray $cardScan }"
+$sizes = Section 'public static bool Supports(' 'static int ConvertEdge('
+$words = Section 'public static int[] Shape(' 'public static int[] Match('
+Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $gray $cardScan $sizes } public class CaptionCheck { $words }"
+& {
+    foreach ($size in @(@(640,360),@(704,396),@(882,496),@(960,538),@(960,540),@(960,542))) {
+        if (![ReadOnlyCapture]::Supports($size[0],$size[1])) { throw "Missed a supported crop $size" }
+    }
+    foreach ($size in @(@(639,360),@(960,537),@(960,543),@(900,600),@(961,541))) {
+        if ([ReadOnlyCapture]::Supports($size[0],$size[1])) { throw "Accepted an unsupported crop $size" }
+    }
+    # Synthetic ink counts in 32 bins per word. No images or live OCR.
+    function Draw-Caption($px,$left,$bins) {
+        $remaining = $bins.Clone()
+        for ($y=0; $y -lt 21; $y++) {
+            for ($x=0; $x -lt 66; $x++) {
+                $c = 8*[int][math]::Floor(4*$y/21)+[int][math]::Floor(8*$x/66)
+                if ($remaining[$c] -gt 0) {
+                    $i = (960*(508+$y)+$left+$x)*4
+                    $px[$i]=$px[$i+1]=$px[$i+2]=240
+                    $remaining[$c]--
+                }
+            }
+        }
+    }
+    $left = @(0,0,0,0,0,0,0,0, 0,33,9,23,20,19,18,0, 0,22,24,20,8,12,22,0, 0,0,0,0,0,0,0,0)
+    $right = @(0,0,6,1,2,1,3,0, 0,0,25,17,16,15,19,0, 0,0,19,26,21,15,14,0, 0,0,0,0,0,0,0,0)
+    $px = [byte[]]::new(4*960*540)
+    Draw-Caption $px 20 $left
+    if ([CaptionCheck]::HomeWords($px)) { throw 'Trusted only one caption' }
+    Draw-Caption $px 872 $right
+    if (![CaptionCheck]::HomeWords($px)) { throw 'Lost paired compact captions' }
+    $px = [byte[]]::new(4*960*540)
+    Draw-Caption $px 20 $right
+    Draw-Caption $px 872 $left
+    if ([CaptionCheck]::HomeWords($px)) { throw 'Accepted reversed captions' }
+}
 # Compile only the keyboard mapping. This fixture never dispatches input.
 $bindings=@{1=2;2=3;3=4;81=16;87=17;69=18;82=19;65=30;83=31;68=32;70=33;71=34;72=35}
 foreach($binding in -1..256){
