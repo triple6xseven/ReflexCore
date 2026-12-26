@@ -67,7 +67,7 @@ impl Stroke {
 // needs a troop header, a bright stock label, and the dashed sides of
 // two adjacent empty cells. Never turn those placeholders into cards.
 fn solo_strip(px: &[u8], strokes: &[Stroke], x: usize, width: usize) -> bool {
-    let left = x - width / 2;
+    let left = x - width.div_ceil(2);
     let right = left + width;
     if left < 40 || right > 440 || !super::troop_header(px, left, width, 534) {
         return false;
@@ -227,6 +227,22 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
     cells
 }
 
+pub(super) fn single_troop(px: &[u8]) -> Option<super::Card> {
+    if home_controls(px) {
+        return None;
+    }
+    match visible_cards(px).as_slice() {
+        &[[x, width]] if (29..=86).contains(&width) => Some(super::Card {
+            x,
+            width,
+            bottom: 534,
+            error: 0,
+            gap: 255,
+        }),
+        _ => None,
+    }
+}
+
 #[test]
 fn lone_troop_needs_stock_and_two_dashed_placeholders() {
     for w in [36, 44, 54, 68] {
@@ -264,11 +280,30 @@ fn lone_troop_needs_stock_and_two_dashed_placeholders() {
         let hand = visible_cards(&frame);
         assert_eq!(hand.len(), 1);
         assert!(hand[0][0].abs_diff(left + w / 2) <= 1);
+        let source = |seq: u64| Source {
+            w: 960,
+            h: 540,
+            seq,
+            stamp: seq * 1_000_000,
+            epoch: 1,
+            age: 0,
+        };
+        let mut survey = super::Survey::default();
+        for (stage, seq, stock) in [(5, 1, 0), (6, 2, 20)] {
+            let reply = survey.sample(stage, source(seq), stock, &frame).unwrap();
+            assert!(reply.contains(r#""card":true"#), "{reply}");
+        }
+        assert!(survey.solo.is_some());
         for y in 471..533 {
             let pos = 4 * (960 * y + right + 2 * step);
             frame[pos..pos + 4].fill(0);
         }
         assert!(visible_cards(&frame).is_empty());
+        let lost = survey.sample(1, source(3), 20, &frame).unwrap();
+        assert!(lost.contains(r#""card":false,"pitch":0"#), "{lost}");
+        let mut fresh = super::Survey::default();
+        let reply = fresh.sample(5, source(1), 0, &frame).unwrap();
+        assert!(reply.contains(r#""card":false"#), "{reply}");
     }
 }
 
@@ -903,7 +938,7 @@ impl Front {
 // The two large gold home buttons and the backpack also have vertical
 // edges. Do not rank the scenery or manufacture an army from them.
 // This is a read-only scene hint. Navigation still reads both labels.
-fn home_controls(px: &[u8]) -> bool {
+pub(super) fn home_controls(px: &[u8]) -> bool {
     [12, 866].into_iter().all(|left| {
         let (mut gold, mut icon, mut caption) = (0, 0, 0);
         for y in 454..531 {

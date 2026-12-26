@@ -578,7 +578,8 @@ public sealed class PracticeHud {
     // Antialiasing on small counters removes the diagonal first at
     // high thresholds. Require multiple complete readings, with the
     // multiplier outside the number, including the first digit.
-    foreach(int cut in new[]{136,144,149,154,158,177,204}){
+    foreach(int cut in new[]{136,144,149,154,158,177,204,210,216,222,228,234,240}){
+       if(cut>204 && (width<45 || width>72))break;
        int best=34,value=-1;
        for(int y=top;y<low-5;y++){
           // A label has a dark outline on both sides. A full white line
@@ -650,12 +651,14 @@ public sealed class PracticeHud {
                 if(d[0]<1||d[0]>60||d[1]>26||d[2]<2)continue;
                 // Splitting a blurred single stem into two touching ones
                 // can fit the templates for 11, 21 or 31. For a narrow
-                // pair require a real valley and ink on both stems.
+                // pair require a real valley. Only a final 1 needs a full stem.
                 if(d[0]>=10 && right-x+1<=h+1){
                    bool split=false;
                    for(int p=x+2;p<=right-2;p++){
-                      if(columns[p]<=1 && columns[p-1]*2>=h && columns[right-1]*2>=h &&
-                         columns[right]*2>=h)split=true;
+                      if(columns[p]>1 || columns[p-1]*2<h)continue;
+                      if(d[0]%10==1){
+                         if(columns[right-1]*2>=h && columns[right]*2>=h)split=true;
+                      }else if(columns[p]==0 && right-p>=4 && columns[p+2]*2>=h)split=true;
                    }
                    if(!split)continue;
                 }
@@ -673,7 +676,9 @@ public sealed class PracticeHud {
              }
           }
        }
-       if(value>0){votes[value]++;scores[value]+=best;}
+       // High cuts can erase all but a vertical stroke of the tens
+       // digit. Never count them as evidence for one or a leading 1.
+       if(value>0 && (cut<=204 || value/10>=2)){votes[value]++;scores[value]+=best;}
     }
     int outCount=-1;
     for(int i=1;i<=60;i++)if(votes[i]>=3 && scores[i]<=votes[i]*27){

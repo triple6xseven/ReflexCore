@@ -92,7 +92,7 @@ fn locate(px: &[u8], template: &Thumb, pitch: usize, locked: Option<Card>) -> Ca
     }; W];
     let (a, b) = locked.map_or((18, 941), |c| (c.x.saturating_sub(7), (c.x + 8).min(941)));
     let (lo, hi) = if let Some(c) = locked {
-        (c.width.saturating_sub(5), (c.width + 6).min(86))
+        (c.width.saturating_sub(5).max(25), (c.width + 6).min(86))
     } else if (30..=87).contains(&pitch) {
         (pitch.saturating_sub(9).max(25), (pitch + 4).min(86))
     } else {
@@ -653,7 +653,8 @@ fn fresh_entry_has_to_win_again_before_sealing() {
 struct Survey {
     front: Option<assault::Front>,
     review: EntryReview,
-    pending: Option<(Card, Thumb)>,
+    pending: Option<(Card, Thumb, bool)>,
+    solo: Option<Card>,
     roster: Option<u8>,
     history: String,
     last_deck: wing::Deck,
@@ -707,22 +708,32 @@ impl Survey {
             if self.original.is_some() {
                 return None;
             }
-            let cell = source.read_bar(px).and_then(|r| first_troop(px, &r));
-            let Some(card) = cell else {
+            // Strong dotted outlines can also pass a plain rail count.
+            // Classify the empty slots before trying a multi-card ruler.
+            if assault::home_controls(px) {
+                self.pending = None;
+                return Some(format!(r#"{{"seq":{seq},"card":false}}"#));
+            }
+            let cell = assault::single_troop(px);
+            let single = cell.is_some();
+            let Some(card) = cell.or_else(|| source.read_bar(px).and_then(|r| first_troop(px, &r)))
+            else {
                 self.pending = None;
                 return Some(format!(r#"{{"seq":{seq},"card":false}}"#));
             };
             let portrait = field_portrait(px, card);
             if step == 5 {
-                self.pending = Some((card, portrait));
+                self.pending = Some((card, portrait, single));
             } else {
-                let (previous, reference) = self.pending.take()?;
-                if previous.x.abs_diff(card.x) > 2
+                let (previous, reference, was_single) = self.pending.take()?;
+                if single != was_single
+                    || previous.x.abs_diff(card.x) > 2
                     || previous.width.abs_diff(card.width) > 3
                     || distance(&reference, &portrait) > 25
                 {
                     return Some(format!(r#"{{"seq":{seq},"card":false}}"#));
                 }
+                self.solo = single.then_some(card);
                 self.original = Some(portrait);
                 self.stock = stock;
             }
@@ -778,7 +789,11 @@ impl Survey {
             if !matches!(step, 3 | 4) {
                 return None;
             }
-            let live = locate(px, t, c.width, Some(*c));
+            let live = if self.solo.is_some() && distance(&field_portrait(px, *c), t) <= 25 {
+                *c
+            } else {
+                locate(px, t, c.width, Some(*c))
+            };
             let stroke = selection(px, *c).max(selection(px, live));
             let shifts: Vec<_> = windows.iter_mut().map(|w| w.observe(px)).collect();
             let front = self
@@ -805,11 +820,30 @@ impl Survey {
             return None;
         }
         let start = Instant::now();
-        let ruler = source.read_bar(px);
-        let pitch = ruler
-            .as_ref()
-            .map_or(0, |r| (usize::from(r.step_tenths) + 5) / 10);
-        let card = locate(px, t, pitch, None);
+        let (ruler, card, pitch, single) = if let Some(bound) = self.solo {
+            let Some(card) = assault::single_troop(px).filter(|c| {
+                c.x.abs_diff(bound.x) <= 2
+                    && c.width.abs_diff(bound.width) <= 3
+                    && distance(&field_portrait(px, *c), t) <= 25
+            }) else {
+                self.model = Observer::default();
+                self.last_sites.clear();
+                self.older_sites.clear();
+                let base = json_frame(seq, Card::default(), 0, 0, 0, 0);
+                return Some(format!(
+                    r#"{{{base},"tracked":0,"estimates":0,"compared":0,"capacity":false,"issue":2}}"#
+                ));
+            };
+            let left = card.x - card.width.div_ceil(2);
+            let slot = [left as u16, (left + card.width) as u16];
+            (None, card, card.width, Some(slot))
+        } else {
+            let ruler = source.read_bar(px);
+            let pitch = ruler
+                .as_ref()
+                .map_or(0, |r| (usize::from(r.step_tenths) + 5) / 10);
+            (ruler, locate(px, t, pitch, None), pitch, None)
+        };
         let mut rim = [0; 16];
         let (sites, perimeter, edge, _) = boundary::entries(px, &mut rim);
         let base = json_frame(seq, card, pitch, edge, sites.len(), selection(px, card));
@@ -819,9 +853,12 @@ impl Survey {
                 d.abs_diff(pitch / 2) <= (pitch / 6).max(5)
             })
         };
-        let (e, forecast) = self.model.forecast(source, px, |e| {
-            (card.valid() && e.bar.as_ref().is_some_and(near_rail)).then_some(stock)
-        })?;
+        let supported = |e: &strategy::Evidence| {
+            card.valid() && (single.is_some() || e.bar.as_ref().is_some_and(near_rail))
+        };
+        let (e, forecast) = self
+            .model
+            .forecast_inventory(source, px, single, |e| supported(e).then_some(stock))?;
         let deck = ruler
             .as_ref()
             .map(|r| wing::Deck::read(px, r, card, self.roster.unwrap_or(31)))
@@ -854,7 +891,7 @@ impl Survey {
         };
         let result = if e.phase != strategy::Phase::Estimates || e.compared() == 0 {
             Err(1)
-        } else if !card.valid() || !e.bar.as_ref().is_some_and(near_rail) {
+        } else if !supported(&e) {
             Err(2)
         } else if (flags == 31 && stock == line::STOCK) || (deck.wide_line() && stock == 8) {
             line::plan(stock, &self.last_sites, prior, &older, e.overlay()).ok_or(3)

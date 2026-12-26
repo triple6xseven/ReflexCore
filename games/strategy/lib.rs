@@ -76,6 +76,7 @@ struct View {
     sites: Vec<Site>,
     blobs: Vec<Blob>,
     bars: Vec<[u16; 3]>,
+    solo: Option<[u16; 2]>,
 }
 struct Anchor {
     cells: Vec<u32>,
@@ -386,16 +387,27 @@ impl Observer {
         self.assess_with(f, budget, |_| None)
     }
 
+    #[cfg(test)]
     fn assess_with(
         &mut self,
         f: &Frame,
         budget: Duration,
         capacity: impl FnOnce(&Evidence) -> Option<u16>,
     ) -> (Evidence, Option<outlook::Outlook>) {
+        self.assess_inventory(f, budget, None, capacity)
+    }
+
+    fn assess_inventory(
+        &mut self,
+        f: &Frame,
+        budget: Duration,
+        solo: Option<[u16; 2]>,
+        capacity: impl FnOnce(&Evidence) -> Option<u16>,
+    ) -> (Evidence, Option<outlook::Outlook>) {
         let start = Instant::now();
         // The sensor supplies FRAME_BUDGET. Observation and projection share
         // that deadline even when an offline fixture supplies a longer budget.
-        let evidence = self.observe(f, budget);
+        let evidence = self.observe(f, budget, solo);
         // A count is eligible only inside a measured interval of this frame.
         let stock = capacity(&evidence);
         if evidence.phase != Phase::Estimates {
@@ -428,10 +440,10 @@ impl Observer {
 
     pub fn update(&mut self, f: &Frame, budget: Duration) -> Evidence {
         self.projected = Default::default();
-        self.observe(f, budget)
+        self.observe(f, budget, None)
     }
 
-    fn observe(&mut self, f: &Frame, budget: Duration) -> Evidence {
+    fn observe(&mut self, f: &Frame, budget: Duration, solo: Option<[u16; 2]>) -> Evidence {
         let start = Instant::now();
         if !valid(f) {
             return self.reset(Phase::Invalid);
@@ -458,6 +470,7 @@ impl Observer {
             sites: f.sites.clone(),
             blobs: features(f),
             bars: f.rails.clone(),
+            solo,
         };
         let mut drift = 0;
         let mut phase = Phase::Observing;
@@ -530,13 +543,27 @@ impl Observer {
                 .copied()
                 .collect();
             out.phase = Phase::Partial;
-            let ruler = Ruler::from_rails(&now.bars).filter(|r| {
-                self.previous
-                    .iter()
-                    .all(|p| Ruler::from_rails(&p.bars).is_some_and(|b| r.compatible(&b)))
-            });
-            out.pitch_tenths = ruler.as_ref().map_or(0, |r| r.step_tenths);
-            out.bar = ruler;
+            // The one-card adapter measures two actual edges again on each
+            // frame. Empty neighbours corroborate the strip but are never
+            // promoted to a multi-card ruler or exposed as inventory.
+            let inventory = if let Some([l, r]) = solo {
+                l >= 40
+                    && r <= 440
+                    && (29..=86).contains(&r.saturating_sub(l))
+                    && self.previous.iter().all(|p| {
+                        p.solo
+                            .is_some_and(|[a, b]| l.abs_diff(a) <= 2 && r.abs_diff(b) <= 2)
+                    })
+            } else {
+                out.bar = Ruler::from_rails(&now.bars).filter(|r| {
+                    self.previous.iter().all(|p| {
+                        p.solo.is_none()
+                            && Ruler::from_rails(&p.bars).is_some_and(|b| r.compatible(&b))
+                    })
+                });
+                out.pitch_tenths = out.bar.as_ref().map_or(0, |r| r.step_tenths);
+                rails >= 4 && out.pitch_tenths > 0
+            };
             if f.age
                 .saturating_add(f.cost)
                 .saturating_add(start.elapsed().as_micros() as u64)
@@ -544,8 +571,7 @@ impl Observer {
             {
                 return self.reset(Phase::Late);
             }
-            if out.points.len() >= 4 && !out.sites.is_empty() && rails >= 4 && out.pitch_tenths > 0
-            {
+            if out.points.len() >= 4 && !out.sites.is_empty() && inventory {
                 out.routes = rank(
                     &out.points,
                     &out.sites,

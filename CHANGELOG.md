@@ -5,7 +5,7 @@
 - The [Game X process lookup and CS startup parser](docs/BENCHMARKS.md#windows-process-and-server-checks) do less repeated work. Window ownership, fresh input checks, port ownership and Stop still apply.
 - **Field lab** follows a centered 16:9 field, including matching black bars. The map clears when the source is minimized or stretched and resumes on fresh frames. The home screen has its own waiting message.
 - **Wide line** can favor entries near different patches of the field. Gold dotted links show the proposed approaches in both Field lab views. The card reader checks for continuous borders to separate scaled cards from empty slots.
-- The private controller source and Field lab share a pixel mapping from 480 × 270. A single stocked campaign card with two empty neighbours can be recognized. Live input still requires a matching signed controller.
+- The private controller source and Field lab share a pixel mapping from 480 × 270. The standard campaign planner can use one measured troop stack and two empty neighbours without counting the empty slots. The counter distinguishes narrow pairs such as ×17 and checks large two-digit labels at higher contrast. Live input still requires a matching signed controller.
 - **Connect Codex** checks the local ReflexCore marketplace directly. A disabled registration stays disabled.
 
 ## 0.7.1 Beta 1 Build 34

@@ -631,6 +631,14 @@ foreach ($x in 242,243) {
     $px[$pos]=$px[$pos+1]=$px[$pos+2]=120
 }
 if ([PracticeHud]::CardStock($px,226,534,40) -ne -1) { throw 'Faded foot read as seven' }
+# The final stroke of a 7 is diagonal, not the double upright of a 1.
+foreach ($gap in 1,2) {
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 232 484 @(108,56,56,108,76)
+    Draw-Ink 238 484 @(255,255)
+    Draw-Ink (240+$gap) 484 @(1,241,249,63,31,3)
+    if ([PracticeHud]::CardStock($px,226,534,40) -ne 17) { throw "Narrow 17, gap $gap" }
+}
 # A rounded corner and a bright side rail beside x2 must never read as 21.
 [Array]::Clear($px,0,$px.Length)
 Draw-Ink 162 480 ([int[]](@(1)*34))
