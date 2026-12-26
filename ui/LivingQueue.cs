@@ -319,6 +319,7 @@ public sealed partial class StudioWindow
             ("Overview", () => SelectPage(OverviewPage)), ("Agent", () => SelectPage(0)), ("Queue & History", () => SelectPage(QueuePage)),
             ("Run Agent Demo", () => RunWorkflow("demo")), ("Verify a Handoff Folder", () => RunWorkflow("handoff")),
             ("Rename Extensions", () => RunWorkflow("rename")), ("Compose Text", () => RunWorkflow("compose")),
+            ("ReflexReplay · Record or play a preset", ShowReplay),
             ("Project Oracle", () => SelectPage(OraclePage)),
             (StrategyGamesTitle, () => SelectPage(GameXPage)),
             ("Skill Flow", () => SelectPage(SkillsPage)), ("File Intelligence", () => SelectPage(FileIntelligencePage)), ("Diagnostics", () => SelectPage(2)), ("Logs", () => SelectPage(LogsPage)), ("Appearance", () => SelectPage(6))
@@ -370,6 +371,7 @@ public sealed partial class StudioWindow
         SelectPage(OverviewPage);
         UpdateLayout();
         if (!overview.IsVisible || native.IsVisible) throw new InvalidOperationException("Overview is not native");
+        ReplayDesk.VerifyPanel(this);
         SelectPage(0);
         UpdateLayout();
         if (!agentWorkspace.IsVisible || native.IsVisible) throw new InvalidOperationException("Agent is not native");

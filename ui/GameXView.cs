@@ -109,6 +109,7 @@ public sealed partial class StudioWindow
         readonly Queue<string> messages = new();
         readonly PracticeOwner owner = new(Path.GetDirectoryName(PracticeRecord.Location));
         CancellationTokenSource activeRun => owner.Active?.Stop;
+        internal bool HasControl => activeRun != null || owner.Armed;
         string profile;
         bool scanning;
         bool pendingObservation;

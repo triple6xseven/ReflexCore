@@ -133,6 +133,7 @@ public sealed partial class StudioWindow
 {
     readonly Border skillWorkspace = new();
     readonly TextBlock skillStatus = new();
+    readonly TextBlock replaySkills = Detail("", 12);
     readonly ListBox skillList = new();
     readonly StackPanel admissionDetails = new();
     readonly StackPanel sdkDetails = new();
@@ -156,6 +157,13 @@ public sealed partial class StudioWindow
         var compose = LivingButton("Configure composition", () => RunWorkflow("compose"), true);
         DockPanel.SetDock(compose,Dock.Right);
         header.Children.Add(compose);
+        if (actions != null)
+        {
+            var replayButton = LivingButton("ReflexReplay", ShowReplay);
+            DockPanel.SetDock(replayButton, Dock.Right);
+            replayButton.Margin = new Thickness(8, 0, 8, 0);
+            header.Children.Add(replayButton);
+        }
         skillStatus.SetResourceReference(TextBlock.ForegroundProperty,"Sub");
         skillStatus.TextWrapping = TextWrapping.Wrap;
         header.Children.Add(skillStatus);
@@ -219,6 +227,13 @@ public sealed partial class StudioWindow
         evidence.Children.Add(Detail("Inspect the terminal receipt in Queue & History after running an approved composition.",12));
         Space(evidence,LivingButton("Open queue receipts", () => SelectPage(QueuePage)),8);
         Space(stageContent,LivingCard(evidence),12);
+        if (actions != null)
+        {
+            var examples = StatusPanel("Local demonstrations", "\uE8C8");
+            examples.Children.Add(replaySkills);
+            Space(examples, Detail("Replay adapts timing to your feedback. Demonstrations stay separate from verified skills.", 12), 5);
+            Space(stageContent, LivingCard(examples), 12);
+        }
         var admission=StatusPanel("Fixture admission","\uE72E");
         admission.Children.Add(admissionDetails);
         Space(stageContent,LivingCard(admission),12);

@@ -150,7 +150,7 @@ public sealed partial class StudioWindow
 
     void BeginControl(StudioControl session, Func<bool> valid, Action refresh)
     {
-        if (control != null || !McpOn() || !valid()) throw new InvalidOperationException();
+        if (control != null || replay?.Active == true || !McpOn() || !valid()) throw new InvalidOperationException();
         string generation = ActivityGeneration();
         control = session;
         controlSince = DateTime.UtcNow;

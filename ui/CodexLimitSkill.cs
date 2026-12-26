@@ -277,10 +277,11 @@ public sealed partial class StudioWindow
         if (notify && !open) ShowLimitNotice(message);
     }
 
-    void ShowLimitNotice(string message)
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr window, int index, int style);
+
+    Window CreateNotice(TextBlock text)
     {
-        limitToast?.Close();
-        var text = Detail(message, 13);
         text.Foreground = (Brush)FindResource("Text");
         var area = SystemParameters.WorkArea;
         var card = LivingCard(text);
@@ -295,6 +296,19 @@ public sealed partial class StudioWindow
             IsHitTestVisible = false, Content = card, Width = 378, SizeToContent = SizeToContent.Height,
             Left = Math.Max(area.Left, area.Right - 396), Top = area.Top + 24
         };
+        popup.SourceInitialized += (_, _) =>
+        {
+            var handle = new System.Windows.Interop.WindowInteropHelper(popup).Handle;
+            // Do not steal focus or intercept a click through the transparent overlay.
+            SetWindowLong(handle, -20, GetWindowLong(handle, -20) | 0x08000000 | 0x80 | 0x20);
+        };
+        return popup;
+    }
+
+    void ShowLimitNotice(string message)
+    {
+        limitToast?.Close();
+        var popup = CreateNotice(Detail(message, 13));
         var hide = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         hide.Tick += (_, _) => popup.Close();
         popup.Closed += (_, _) => { hide.Stop(); if (limitToast == popup) limitToast = null; };
