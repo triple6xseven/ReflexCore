@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Connect Codex** in MCP settings installs the packaged skills and registers Studio on request. With Git for Windows, the same dialog checks out the public release on a new branch, pins the bundled observer and opens the project in Codex. Existing profiles are checked for conflicts and backed up before changes.
+
 - **Strategy Games** includes an offline field lab, a generated chart, local PNG and JPEG checks, both Rust readers and portable numeric practice references. Live profiles remain separate. Studio can now distinguish mismatched runtime pins from a changed army.
 - **Experimental** measures the current hand independently of preset size. Different formations get per-card attempts outside the boundary with separate dispatch and observation counts. Offline checks cover partial hands, a changed roster and an empty screen. Live matches on the updated controller remain unverified.
 - **Windows Setup** includes the observer binary for development and checks the field reader and observer from the fresh installation.

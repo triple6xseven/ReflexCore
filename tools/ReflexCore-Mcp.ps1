@@ -179,8 +179,19 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
         throw [ArgumentException]::new('Use preflight=yes at a development boundary.')
     }
     try {
-        $target=Resolve-DevTarget $root $request
-        $launcherPin=Join-Path (Get-DevGit $root @('rev-parse','--absolute-git-dir')) 'reflex-observer/active-v2'
+        # An installed server keeps all scripts and the task queue in its own package.
+        # The optional Git checkout supplies history and the pinned observer only.
+        $workspace=$root
+        if($env:REFLEXCORE_DEVELOPMENT_ROOT){
+            if($separateRuntime -or !(Test-Path -LiteralPath (Join-Path $root 'SOURCE-REVISION.txt') -PathType Leaf)){
+                throw 'The packaged workspace requires the installed server'
+            }
+            $workspace=Get-DevDirectory $env:REFLEXCORE_DEVELOPMENT_ROOT
+            $metadata=Get-DevDirectory (Get-DevGit $workspace @('rev-parse','--absolute-git-dir'))
+            if((Get-DevHash $metadata) -cne $env:REFLEXCORE_DEVELOPMENT_KEY){throw 'Development workspace changed'}
+        }
+        $target=Resolve-DevTarget $workspace $request
+        $launcherPin=Join-Path (Get-DevGit $workspace @('rev-parse','--absolute-git-dir')) 'reflex-observer/active-v2'
         $targetPin=Join-Path $target.private 'reflex-observer/active-v2'
         if([IO.File]::ReadAllText($launcherPin) -cne [IO.File]::ReadAllText($targetPin)){throw 'Installed observer differs from the launcher observer'}
         if($catalogueLookup){
@@ -256,7 +267,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
                 throw 'Observer returned an invalid catalogue continuation'
             }
             $packet | Add-Member -NotePropertyName binding -NotePropertyValue @{tree=$expectedTree;head=$target.head;branch=$target.branch;historical=$target.historical}
-            $current=Resolve-DevTarget $root $request
+            $current=Resolve-DevTarget $workspace $request
             if($current.private -cne $target.private -or $current.common -cne $target.common -or
                $current.root -cne $target.root -or $current.head -cne $target.head -or
                $current.branch -cne $target.branch -or $current.historical -ne $target.historical){
@@ -327,7 +338,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
                 }
             }
             $packet | Add-Member -NotePropertyName binding -NotePropertyValue @{tree=$expectedTree;head=$target.head;branch=$target.branch;historical=$target.historical}
-            $current=Resolve-DevTarget $root $request
+            $current=Resolve-DevTarget $workspace $request
             if($current.private -cne $target.private -or $current.common -cne $target.common -or
                $current.root -cne $target.root -or $current.head -cne $target.head -or
                $current.branch -cne $target.branch -or $current.historical -ne $target.historical){
@@ -416,7 +427,7 @@ $reader = [Func[string,string,string,System.Collections.Generic.Dictionary[strin
             $scopeInfo['mcp_source_state']=$preflight['mcp_source_state']
             $scopeInfo.preflight=$preflight
         }
-        $current=Resolve-DevTarget $root $request
+        $current=Resolve-DevTarget $workspace $request
         if($current.private -ne $target.private -or $current.head -cne $target.head -or $current.branch -cne $target.branch){throw 'Worktree changed during recovery'}
     } catch {
         $message=$_.Exception.Message

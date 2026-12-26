@@ -13,7 +13,7 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 | I want to… | Download | Get started |
 |---|---|---|
 | Auto-collect images with **Media Hunter** | [Included in Windows Setup][setup] | [Connect Chrome](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Start auto collection](docs/CHROME-LOCAL-PAGE.md#start-auto-collection) |
-| Resume work in **Codex** | [Intelligence Bridge 0.4.2 ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
+| Resume work in **Codex** | [Studio connection guide](docs/CODEX-INTEGRATION.md#connect-from-studio) · [Earlier ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
 | Try the **CS 1.6** sandbox | [Practice add-on EXE][addon] | [Use the matching Preview 4 build][cs16] |
 
 **Media Hunter is an automatic image collector for Chrome.** Set your filters, approve a folder and choose **Watch this page**. As you scroll, it finds matching images, queues downloads and verifies the files without asking about each one. Try the **4K UHD wallpaper** preset or set your own dimensions, shape and file size. [Set up the included extension](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
@@ -44,7 +44,7 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 
 - **[Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window)** watches a window you select. Follow changing numbers with **Small counters** and inspect repeated readings in **World State**. Basic observation works without a model.
 - **[Shelf and Batch](docs/STUDIO.md#convert-webp-images)** let you preview a WebP conversion in Agent before saving a PNG. **Connect Chrome** is now on Overview.
-- **[Strategy Games](docs/PROJECT-ORACLE.md#strategy-games)** shows the field, plan and observed changes separately. Setup includes the interface. Game X input requires separate private lab enrollment.
+- **[Strategy Games](docs/PROJECT-ORACLE.md#strategy-games)** shows the field, plan and observed changes separately. In builds with **Try sample**, use the included calibration field or a local screenshot. Game X input requires separate private lab enrollment.
 
 ## File Intelligence
 

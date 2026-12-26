@@ -178,7 +178,7 @@ public sealed partial class StudioWindow : Window
             gameX?.UpdateBridge();
             UpdateMcpLabel();
         };
-        var mcpSettings=LivingButton("MCP settings",()=>ShowMcpSettings(mcpSettingsPath));
+        var mcpSettings=LivingButton("MCP settings",()=>ShowMcpSettings(mcpSettingsPath,mcpToggle));
         mcpSettings.Margin=new Thickness(8,3,8,3);
         DockPanel.SetDock(mcpToggle,Dock.Bottom);
         DockPanel.SetDock(mcpSettings,Dock.Bottom);

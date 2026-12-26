@@ -15,7 +15,7 @@ public sealed partial class StudioWindow
 {
     Window mcpSettingsWindow;
 
-    void ShowMcpSettings(string settingsPath)
+    void ShowMcpSettings(string settingsPath, Sw toggle)
     {
         if(mcpSettingsWindow!=null){mcpSettingsWindow.Activate();return;}
         var registry=Path.Combine(settingsPath,"mcp-projects.json");
@@ -46,7 +46,13 @@ public sealed partial class StudioWindow
 
         var content=new DockPanel {Margin=new Thickness(20)};
         var header=new StackPanel {Margin=new Thickness(0,0,0,12)};
-        header.Children.Add(Label("Connected projects",21));
+        var title = new DockPanel();
+        var connectCodex = LivingButton("Connect Codex…", () => ShowCodexSetup(window, toggle), true);
+        connectCodex.Padding = new Thickness(12, 6, 12, 6);
+        DockPanel.SetDock(connectCodex, Dock.Right);
+        title.Children.Add(connectCodex);
+        title.Children.Add(Label("Connected projects",21));
+        header.Children.Add(title);
         header.Children.Add(new TextBlock {Text="Select a project to see its folder. Each file check requires Studio approval.",
             TextWrapping=TextWrapping.Wrap,Foreground=Brush(current.Sub),Margin=new Thickness(0,6,0,0)});
         DockPanel.SetDock(header,Dock.Top);
