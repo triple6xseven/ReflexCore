@@ -286,11 +286,13 @@ public sealed class PracticeHud {
  // to fit a template. The results panel has its own independent reader.
  // The bar divider runs across both margins. Sample in six separate
  // regions so that a wall, terrain or a selection edge cannot move the HUD.
- public static int BarDivider(byte[] px) {return BarDivider(px,false);}
+ public static int BarDivider(byte[] px) {return BarDivider(px,false,540);}
+ public static int BarDivider(byte[] px,bool heroes) {return BarDivider(px,heroes,540);}
+ static int SourceRow(int y,int height) {return (2*y+1)*height/1080;}
  // Only after binding a complete line and starting the hero wave can
  // equipment obscure its middle. Keep all four outer blocks, visible
  // fragments in the middle and a unique row at the original height.
- public static int BarDivider(byte[] px,bool heroes) {
+ public static int BarDivider(byte[] px,bool heroes,int sourceHeight) {
     if(px==null || px.Length!=960*540*4)return -1;
     int match=-1,soft=-1,first=-1;
     for(int y=416;y<=491;y++){
@@ -315,7 +317,14 @@ public sealed class PracticeHud {
        // with broad support in all six regions, even between heroes.
        if(heroes ? blocks==4 && center>=12 : blocks==6){
           if(first<0)first=y;
-          if(y>first+1)return -1;
+          if(y>first+1){
+             // Centre sampling can repeat a source row between the two
+             // steps of one gradient. Never merge separate native edges.
+             if(y!=first+2 || sourceHeight<270 || sourceHeight>=540 ||
+                SourceRow(first,sourceHeight)!=SourceRow(y-1,sourceHeight) ||
+                SourceRow(y,sourceHeight)!=SourceRow(first,sourceHeight)+1)return -1;
+             for(int p=3840*first;p<3840*(first+1);p++)if(px[p]!=px[p+3840])return -1;
+          }
           match=y;
        }else if(visible==6 && mid>=180 && total>=108){
           soft=soft==-1?y:-2;
@@ -1101,7 +1110,7 @@ public class ReadOnlyCapture {
  private static string[] lexicon = "shop attack laboratory clan games air raid parade balloon smash again play total barracks research army armycamp builder builders settings free info train troops gold elixir collect level resources multiplayer single player buildings traps defenses defense hall required wizard spell mine collector rush giant smash exit tutorial gold goblin outpost goblins available loot tap or press and hold to deploy troops overall damage end battle victory defeat remaining time stars return home continue confirm attack connection lost reconnect try again are you still there maintenance pause retry session timed out private local server practice lab test offline development network error loading".Split(' ');
  VisionFrameSession session;
  public void Stop(){if(session!=null){session.Dispose();disposed=session.State==VisionCaptureState.Stopped;}}
- public void Watch(string root,string helper,int pid,long handle,long birth,int fps,int frames,bool counter){
+ public void Watch(string root,string helper,int pid,long handle,long birth,int fps,int frames,bool counter,WaitHandle stop){
   var flags = BindingFlags.Instance | BindingFlags.NonPublic;
   var source=(VisionWindowSource)typeof(VisionFrameSession).GetMethod("Bind",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{pid,new IntPtr(handle),"Operator-selected surface"});
   if (source.CreationFileTime!=birth) throw new Exception("Stale target");
@@ -1123,8 +1132,9 @@ public class ReadOnlyCapture {
    var proc=(Process)typeof(VisionFrameSession).GetField("child",flags).GetValue(session);
    child=proc.Id;
    typeof(VisionFrameSession).GetEvent("FrameReady", flags).GetAddMethod(true).Invoke(session,new object[]{signal});
+   WaitHandle[] events={stop,wake};
    while(clock.ElapsedMilliseconds<12000 && probes.Count<frames){
-    wake.WaitOne(900);
+    if(WaitHandle.WaitAny(events,900)==0)throw new OperationCanceledException();
     state=session.State.ToString();
     if (session.State>VisionCaptureState.Starting || (session.State>=VisionCaptureState.SourceLost && session.State<=VisionCaptureState.AccessDenied))break;
     session.WithLatest(0,delegate(VisionFrameInfo f,byte[] pixels){
@@ -1202,17 +1212,29 @@ namespace ReflexCore.SharedControl {
      using(var p=Process.GetProcessById(owner))
        return p.StartTime.ToUniversalTime().ToFileTimeUtc()==created && p.MainWindowHandle==target && !IsIconic(target) && !IsZoomed(target);
   }
-  // Respect a supported client size. Only a smaller practice surface
-  // needs the reversible fit before a new observation begins.
-  public static bool Fit(string geometry,uint mark) {
+  // Keep the user's size when the menu can be read directly. Very small
+  // captions cannot recover their strokes by enlarging a captured bitmap.
+  public static bool NeedsFit(int w,int h,bool random,bool retry) {
+    if(!random)return w<480 && Math.Abs(w*9-h*16)<=32;
+    if(retry)return w!=960 || h!=540;
+    return w<768 || !ReflexCore.Studio.StrategyViewport.CanContain(w,h)
+        || 100L*Math.Abs(w*9L-h*16L)>9L*w;
+  }
+  public static bool Fit(string geometry,uint mark,bool random,bool retry) {
     Native.RECT r;
     if(!Available(mark,geometry)||!Native.GetClientRect(target,out r))throw new Exception("View unavailable");
-    if(r.right>=480 || Math.Abs(r.right*9-r.bottom*16)>32)return false;
-    if(!SameTarget() || !GetWindowRect(target,out beforeFit))return false;
+    if(fitted || !SameTarget() || !GetWindowRect(target,out beforeFit))return false;
+    bool oversized=beforeFit.right-beforeFit.left>4096 || beforeFit.bottom-beforeFit.top>2160;
+    if(!NeedsFit(r.right,r.bottom,random,retry) && !(random && oversized))return false;
     var area=System.Windows.Forms.Screen.FromHandle(target).WorkingArea;
-    int width=beforeFit.right-beforeFit.left-r.right+970;
-    int height=beforeFit.bottom-beforeFit.top-r.bottom+546;
-    if(width<970 || height<546 || area.Width<width || area.Height<height)return false;
+    int extraW=beforeFit.right-beforeFit.left-r.right,extraH=beforeFit.bottom-beforeFit.top-r.bottom;
+    if(extraW<0 || extraH<0)return false;
+    int width=extraW+(random?960:970),height=extraH+(random?540:546);
+    if(random && (area.Width<width || area.Height<height)){
+       width=extraW+882;height=extraH+496;
+    }
+    if(area.Width<width || area.Height<height ||
+       (width==beforeFit.right-beforeFit.left && height==beforeFit.bottom-beforeFit.top))return false;
     int x=Math.Max(area.Left,Math.Min(area.Right-width,beforeFit.left));
     int y=Math.Max(area.Top,Math.Min(area.Bottom-height,beforeFit.top));
     if(!Available(mark,geometry) || !SetWindowPos(target,IntPtr.Zero,x,y,width,height,PlaceOnly))throw new Exception("Could not fit");
@@ -1621,6 +1643,11 @@ public static class RegionReader {
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$scale=3,[int]$cut=198,
                           [int]$gridW=960,[int]$gridH=540){
+ # The vocabulary belongs to the requested field region, before projection.
+ $practiceRow=$x -eq 0 -and $y -eq 76 -and $w -eq 490
+ $matchRow=$y -eq 302
+ $stockRow=$y -ge 424
+ $lootRow=$x -eq 152 -and $y -eq 419
  $project=$gridW -ne 960 -or $gridH -ne 540
  if($project){
    $right=[int](($x+$w)*$gridW/960);$bottom=[int](($y+$h)*$gridH/540)
@@ -1635,9 +1662,9 @@ function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$
    $reading=Await-OcrMessage ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
    foreach($line in $reading.Lines){foreach($word in $line.Words){
     $label=$word.Text.ToLowerInvariant().Trim('.',',','!',':','?')
-    $hint=$x -eq 0 -and $y -eq 76 -and $w -eq 490 -and $label -cmatch '^((?:[1-9][0-9]{2})(?:000)?|angry|babies|witch|slap|electro|surgery|dragons|miners)$'
-    if($action -cin @('Random','Here','Goblins') -and (($y -eq 302 -and $label -cmatch '^(find|ranked|match)$') -or ($y -ge 424 -and $label -cmatch '^x[1-9][0-9]?$'))){$hint=$true}
-    if($action -ceq 'Goblins' -and $x -eq 152 -and $y -eq 419 -and $label -ceq 'available'){$hint=$true}
+    $hint=$practiceRow -and $label -cmatch '^((?:[1-9][0-9]{2})(?:000)?|angry|babies|witch|slap|electro|surgery|dragons|miners)$'
+    if($action -cin @('Random','Here','Goblins') -and (($matchRow -and $label -cmatch '^(find|ranked|match)$') -or ($stockRow -and $label -cmatch '^x[1-9][0-9]?$'))){$hint=$true}
+    if($action -ceq 'Goblins' -and $lootRow -and $label -ceq 'available'){$hint=$true}
     if(!$hint -and $label -cnotmatch '^(my|army|saved|recipes|build|anyone|there|disconnected|due|inactivity|reload|game|attack|shop|multiplayer|single|player|practice|giant|smash|air|raid|balloon|parade|heavy|hitters|townhall|return|home|train|troops|end|battle|damage|overall|next|total|tutorial|victory|defeat|again|play|brute|force|(?:[0-9]{1,2}|100)%)$'){continue}
     $r=$word.BoundingRect
     if($project){
@@ -1712,7 +1739,7 @@ function Match-Anchor($set,[string]$name,$center,[int]$radius=9){
 }
 function Start-FieldCapture([int]$count){
  [ReflexCore.SharedControl.OraclePointer]::SetViewport($null)
- $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,$count,$false)
+ $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,$count,$false,$cancel)
  if($report.View -and $report.probes.Count -eq $count){
     [ReflexCore.SharedControl.OraclePointer]::SetViewport($report.View)
  }
@@ -1745,6 +1772,13 @@ function Reset-ResultCapture([bool]$restore){
  Check-Stop
  Confirm-Private
  Check-Peer
+ # While fitting, no code consumes frames. Keep the stream when the
+ # window is already at target size, maximized or cannot fit the work area.
+ if($action -ceq 'Random'){
+   if($restore -or $phase.fitted){throw 'Unexpected menu fit'}
+   Fit-Window -Retry
+   if(!$phase.fitted){$phase.state=$previous;return}
+ }
  $phase.state=5
  $report.Stop()
  if(!$report.disposed){throw 'Previous capture still active'}
@@ -1755,7 +1789,7 @@ function Reset-ResultCapture([bool]$restore){
    $script:geometry=[ReflexCore.SharedControl.OraclePointer]::Geometry()
    if($script:geometry -cne $phase.original){throw 'Unexpected restored geometry'}
    if($cancel.WaitOne(330)){Check-Stop}
- }else{Fit-Training}
+ }elseif($action -cne 'Random'){Fit-Window}
  Check-Stop
  $phase.state=4
  $script:report=New-Object ReadOnlyCapture
@@ -1774,13 +1808,29 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  if($Editor){
    if($cta[4] -gt 100 -or $cta[5] -lt 1400){return $false}
  }elseif($cta[4] -lt 2300){return $false}
- $active=@(Read-LocalRegion $px 163 52 122 40 3 182)
+ if(Test-ArmyText $px $Editor $AnyArmy 3 960 540){return $true}
+ $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
+ if($w -lt 480 -or $w -gt 960 -or $h -lt 270 -or $h -gt 540){return $false}
+ return Test-ArmyText $px $Editor $AnyArmy 4 $w $h
+}
+function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h){
+ # Re-read the complete panel on one grid. A label from a different
+ # pass cannot supply the missing half of an action.
+ $active=@(Read-LocalRegion $px 163 52 122 40 $scale 182 $w $h)
  if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
  if(!$AnyArmy -or $Editor){
-   $adjacent=@(Read-LocalRegion $px 365 48 218 49 3 182)
-   if(!(Match-Anchor $adjacent 'saved' @(452,78) 6) -or !(Match-Anchor $adjacent 'recipes' @(502,78) 6)){return $false}
+   # The second tab sits on a darker background than the action.
+   # Both words must agree on one crop, even on a contrast retry.
+   $cuts=if($scale -eq 3){182}else{192,135}
+   $pair=$false
+   foreach($cut in $cuts){
+      $adjacent=@(Read-LocalRegion $px 365 48 218 49 $scale $cut $w $h)
+      $pair=(Match-Anchor $adjacent 'saved' @(452,78) 6) -and (Match-Anchor $adjacent 'recipes' @(502,78) 6)
+      if($pair){break}
+   }
+   if(!$pair){return $false}
  }
- $label=@(Read-LocalRegion $px 724 428 174 55 3 182)
+ $label=@(Read-LocalRegion $px 724 428 174 55 $scale 182 $w $h)
  if($Editor){return [bool](Match-Anchor $label 'battle' @(828,459) 6)}
  return [bool](Match-Anchor $label 'attack' @(824,457) 6)
 }
@@ -2958,25 +3008,39 @@ function Read-OrdinaryBattle {
  $px=$report.snapshot
  $button=[RegionReader]::Colors($px,35,351,170,54)
  if($button[0] -lt 4200 -or $button[2] -lt 300){return $false}
- $labels=@(Read-LocalRegion $px 20 302 430 87 3 202)
+ $result=Test-OrdinaryText $px 3 960 540 202 215
+ if($null -ne $result){return $result}
+ $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
+ if($w -lt 480 -or $w -gt 960 -or $h -lt 270 -or $h -gt 540){return $false}
+ # A downsampled white caption can lose its thinnest strokes. Keep
+ # the left crop independent and finish before the frame expires.
+ foreach($cut in 182,170,140){
+   $result=Test-OrdinaryText $px 4 $w $h $cut 0
+   if($null -ne $result){return $result}
+ }
+ return $false
+}
+function Test-OrdinaryText($px,$scale,$w,$h,$cut,$leftCut){
+ $labels=@(Read-LocalRegion $px 20 302 430 87 $scale $cut $w $h)
  # Identify the target on the left. Ranked may show another Find button
- # or a gray tournament status. It never supplies the target coordinates.
+ # or a gray tournament status. Retry only missing text, never a contradiction.
+ if(@($labels|Where-Object {$_.label -ceq 'ranked' -and $_.x -lt 236}).Count){return $false}
  if(!(Match-Anchor $labels 'find' @(86,366) 8) -or
     !(Match-Anchor $labels 'ranked' @(307,332) 8) -or
-    !(Match-Anchor $labels 'battle' @(392,332) 8) -or
-    @($labels|Where-Object {$_.label -ceq 'ranked' -and $_.x -lt 236}).Count){return $false}
+    !(Match-Anchor $labels 'battle' @(392,332) 8)){return $null}
  if(Match-Anchor $labels 'find' @(312,370) 8){return $true}
  # Confirm the disabled state independently. Require a second read of
  # the ordinary caption and action on this frame before accepting it.
  $muted=[RegionReader]::NeutralSurface($px,266,351,170,54)
- if($muted -lt 4600){return $false}
- $left=@(Read-LocalRegion $px 20 302 200 89 3 215)
- return [bool]((Match-Anchor $left 'battle' @(122,332) 8) -and
-   (Match-Anchor $left 'find' @(86,366) 8) -and $left.label -notcontains 'ranked')
+ if($muted -lt 4600){return $null}
+ if(!$leftCut){$leftCut=if(Match-Anchor $labels 'battle' @(122,332) 8){$cut}else{210}}
+ $left=@(Read-LocalRegion $px 20 302 200 89 $scale $leftCut $w $h)
+ if($left.label -contains 'ranked'){return $false}
+ if((Match-Anchor $left 'battle' @(122,332) 8) -and (Match-Anchor $left 'find' @(86,366) 8)){return $true}
+ return $null
 }
-# Some ordinary-menu transitions stop producing frames. Only wait while
-# no decision is in progress. Do not start a new capture, reuse a frame
-# or repeat a click to wake the window.
+# A missing frame is never a reason to resize or repeat a click. Only
+# unreadable fresh frames count towards the single menu retry.
 function Wait-ArmyFrame($wait,[long]$generation) {
  $before=$report.seq
  while($wait.ElapsedMilliseconds -lt 16000){
@@ -3091,14 +3155,14 @@ function Enter-Campaign {
  while($true){
     if($cancel.WaitOne(165)){Check-Stop}
     Wait-ArmyFrame $wait $gen
-    if($report.Red(7,362,113,92) -ge 370 -and [PracticeHud]::BarDivider($report.snapshot) -gt 0){break}
+    if($report.Red(7,362,113,92) -ge 370 -and [PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight) -gt 0){break}
  }
 }
 function Enter-PrivateArmy {
  $phase.state=26
  $wait=[Diagnostics.Stopwatch]::StartNew()
  $generation=$report.generation
- $homeSent=$false;$matchSent=$false
+ $homeSent=$false;$matchSent=$false;$misses=0
  while($wait.ElapsedMilliseconds -lt 16000) {
    Wait-ArmyFrame $wait $generation
    if(Read-ArmyPanel $report.snapshot -AnyArmy:([bool]$battle.experimental)){return}
@@ -3111,7 +3175,7 @@ function Enter-PrivateArmy {
      New-Observation
      if(!(Read-ArmyPanel $report.snapshot -Editor)){throw 'Army editor changed'}
      Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
-     $homeSent=$true
+     $homeSent=$true;$misses=0
      Emit 'navigation 1'
      if($cancel.WaitOne(480)){Check-Stop}
      continue
@@ -3124,7 +3188,7 @@ function Enter-PrivateArmy {
      if(!$selected){throw 'Home changed'}
      $point=Label-Center $selected
      Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),2,$point[0],$point[1]))
-     $homeSent=$true
+     $homeSent=$true;$misses=0
      Emit 'navigation 1'
      if($cancel.WaitOne(480)){Check-Stop}
      continue
@@ -3135,11 +3199,19 @@ function Enter-PrivateArmy {
      New-Observation
      if(!(Read-OrdinaryBattle)){throw 'Menu changed'}
      Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$false))
-     $matchSent=$true
+     $matchSent=$true;$misses=0
      Emit 'navigation 2'
      if($cancel.WaitOne(500)){Check-Stop}
      continue
     }
+   }
+   # One fresh stream before committing to a match. Keep the deadline
+   # and navigation flags so that a resize cannot replay either tap.
+   if(++$misses -eq 3 -and !$phase.fitted -and !$phase.menuRetried -and $action -ceq 'Random'){
+      $phase.menuRetried=$true
+      Reset-ResultCapture $false
+      $generation=$report.generation
+      continue
    }
    if($cancel.WaitOne(280)){Check-Stop}
  }
@@ -3190,7 +3262,7 @@ function Confirm-FieldHud {
     $bar=[int]$battle.bar
     $heroes=$battle.sealed -and $battle.armyLane -gt 0 -and $battle.closed.ContainsKey(12)
     if($battle.experimental -and $battle.sent -gt 0){$heroes=$true}
-    return [PracticeHud]::BarDivider($report.snapshot,$heroes) -eq $bar -and
+    return [PracticeHud]::BarDivider($report.snapshot,$heroes,[int]$report.SourceHeight) -eq $bar -and
        $report.Red(10,($bar-47),96,38) -ge 370 -and
        $report.Bright(820,($bar-55),133,35,190) -ge 140
  }
@@ -3322,7 +3394,7 @@ function Wait-PrivateSearch($wait) {
     if($report.seq -le $before){break}
     # A scouting clock may be absent. The lower field and the action bar
     # must still agree. Open-Assault rechecks both before any card choice.
-    $bar=if($battle.experimental){[PracticeHud]::BarDivider($report.snapshot)}else{-1}
+    $bar=if($battle.experimental){[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)}else{-1}
     if((Confirm-FieldHud) -or ($bar -ge 416 -and $report.Red(10,($bar-47),96,38) -ge 370 -and
        $report.Bright(820,($bar-55),133,35,190) -ge 140)){
        if($now -ge 50000){
@@ -4885,7 +4957,7 @@ function Read-PrivateDamage([switch]$Opening,[int]$Offset=$battle.hudY) {
 function Confirm-OpenField {
  $px=$report.snapshot
  if($report.Red(7,362,113,92) -lt 370 -or (Read-IdleDialog)){return $false}
- $bar=[PracticeHud]::BarDivider($px)
+ $bar=[PracticeHud]::BarDivider($px,$false,[int]$report.SourceHeight)
  $dy=if($bar -gt 0){$bar-478}else{0}
  if($battle.ContainsKey('hudY') -and ($dy -ne $battle.hudY -or $bar -ne $battle.bar)){return $false}
  $left=@(Read-LocalRegion $px 8 (426+$dy) 99 48 4 205)
@@ -4994,7 +5066,7 @@ function Open-NewField {
    Emit 'search'
    Wait-PrivateSearch $wait
    if(!$battle.ContainsKey('hudY')){
-      $bar=[PracticeHud]::BarDivider($report.snapshot)
+      $bar=[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)
       $battle.hudY=if($bar -gt 0){$bar-478}else{0}
    }
 }
@@ -5011,7 +5083,7 @@ function Test-AssaultHud([int]$divider=-2) {
  if($prior -and $prior.frame -eq $report.seq -and $prior.stream -eq $report.generation -and
     $prior.bar -eq $bar -and $prior.deployed -eq $deployed){return $true}
  if($report.Red(7,362,113,92) -lt 370 -or $report.Red(10,($bar-47),96,38) -lt 370){return $false}
- if($divider -eq -2){$divider=[PracticeHud]::BarDivider($report.snapshot,$deployed)}
+ if($divider -eq -2){$divider=[PracticeHud]::BarDivider($report.snapshot,$deployed,[int]$report.SourceHeight)}
  if($divider -gt 0 -and [math]::Abs($divider-$bar) -gt 3){return $false}
  if($divider -le 0 -and $report.Bright(820,($bar-55),133,35,190) -lt 140 -and
     $report.Bright(352,3,259,92,181) -lt 95){return $false}
@@ -5049,7 +5121,7 @@ function Open-Assault {
  while($measure.ElapsedMilliseconds -lt 3600){
     New-Observation
     if($battle.generation -ne $report.generation){throw 'New field stream'}
-    $bar=[PracticeHud]::BarDivider($report.snapshot)
+    $bar=[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)
     if($bar -lt 416){continue}
     $battle.bar=$bar
     if(!(Test-AssaultHud $bar) -or (Read-IdleDialog)){continue}
@@ -5587,12 +5659,12 @@ function Close-Survey {
      $battle.worker.Dispose()
    }
 }
-function Fit-Training {
- if($action -cnotin @('Random','Here','Goblins','Reload') -and $inputGranted -and $phase.peer){
+function Fit-Window([switch]$Retry) {
+ if($action -cnotin @('Here','Goblins','Reload') -and $inputGranted -and $phase.peer -and !$phase.fitted){
    $phase.state=5
    Check-Stop
    $phase.original=$script:geometry
-   if([ReflexCore.SharedControl.OraclePointer]::Fit($script:geometry,$script:mark)){
+   if([ReflexCore.SharedControl.OraclePointer]::Fit($script:geometry,$script:mark,($action -ceq 'Random'),[bool]$Retry)){
      $phase.fitted=$true
      $script:geometry=[ReflexCore.SharedControl.OraclePointer]::Geometry()
      if($cancel.WaitOne(330)){Check-Stop}
@@ -5600,7 +5672,7 @@ function Fit-Training {
    }
  }
 }
-Fit-Training
+Fit-Window
 $phase.state=4
 Emit 'phase 3'
 Start-FieldCapture 2
@@ -5610,7 +5682,7 @@ Emit 'phase 4'
 if(!$phase.peer){
  if($action -ceq 'Here'){$phase.state=38;throw 'No connected field'}
  Resume-Idle
- Fit-Training
+ Fit-Window
  Emit 'resumed'
  $phase.state=21
  Start-FieldCapture 2

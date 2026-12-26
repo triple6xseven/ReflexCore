@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Game X controller source](games/strategy/lab/README.md)** retries small menu captions at capture resolution. Random village can temporarily fit a hard-to-read window before a match. Live control still requires a compatible signed update.
+
 - **[Private CS 1.6 matches](docs/CS16-OWNER-SERVER.md#managed-private-match-backend)** now remove the temporary server copy after confirmed shutdown and check that it is gone. Match logs, session settings and the installed server stay separate. A failed cleanup is visible in Studio.
 
 - **[ReflexReplay](docs/REFLEXREPLAY.md)** adds five local mouse presets, per-preset speed, shortcut selection, a scrubber and feedback in Skill Flow. Recording starts on request. The active preset appears in a Studio notice.
