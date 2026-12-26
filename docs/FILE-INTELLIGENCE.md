@@ -30,7 +30,7 @@ Batch verified the image when it wrote the PNG. Delta only compares metadata. An
 
 ## Search an indexed folder
 
-[Windows Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.1/ReflexCore-Setup-win-x64.exe) includes File Intelligence, Content, Shelf and Reflex Delta. Indexing reads metadata from folders you select. Content searches, hashing a file for Shelf and opening a verified folder in Explorer each require an explicit action.
+[Windows Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe) includes File Intelligence, Content, Shelf and Reflex Delta. Indexing reads metadata from folders you select. Content searches, hashing a file for Shelf and opening a verified folder in Explorer each require an explicit action.
 
 1. Choose **File Intelligence → Choose folder…**, review a folder on a fixed local drive and select **Start indexing**. **Enter a folder or drive path** lets you type a path instead.
 2. Wait for the first snapshot. Use **Search** for a filename or combine the extension, file type, location, size, and date filters. Select a sort order and browse the results by page.

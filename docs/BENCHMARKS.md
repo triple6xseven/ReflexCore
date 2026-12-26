@@ -19,6 +19,23 @@ To reproduce, use a Windows installation containing the field lab and the [match
 
 **Resize cost.** Thirty paired calls after five warmups alternated the old and new nearest-neighbor routines on identical seeded BGRA arrays. At 882 × 496, the median fell from 4.7005 to 1.7471 ms and p95 from 5.0093 to 1.9049 ms. Output SHA-256 matched at 480 × 270, 882 × 496, 960 × 540, 1280 × 720 and 4096 × 2304. At native size the copy path was essentially unchanged (p95 0.1135 to 0.1151 ms). Resize time is separate from the table. The test omits capture and GPU load.
 
+### Build 34 installer measurement
+
+We extracted [the public installer](WINDOWS-DOWNLOADS.md#build-34) on Windows and repeated the same two-mode test with the packaged Studio assembly and field reader. After five warmups per mode, each of the 60 reads recovered four slots. Every read in a given mode returned the same number of openings and shortlisted points.
+
+| Mode | Scored openings per read | Shortlisted points | Native p50 / p95 | Local round trip p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Wide line | 183 | 7 | 22.019 / 23.125 ms | 23.455 / 24.506 ms |
+| Focused push | 99 | 4 | 22.061 / 22.707 ms | 23.552 / 24.401 ms |
+
+The installed reader has SHA-256 `0D3B50ABBA2029872DBD09FE4B445A8F8B74F533D8D0C24D51748784440EC9E0`. [Source and fixture](https://github.com/triple6xseven/ReflexCore/blob/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f/tasks/Test-StrategySnapshot.ps1) · [Windows build](https://github.com/triple6xseven/ReflexCore/actions/runs/51936964236)
+
+We also watched the generated window through the packaged viewer. The main and detached maps agreed. Removing the scene cleared the plan, and restoring it produced a fresh reading. Starting and stopping observation worked without game input. These timings exclude the capture and display work. Background load can differ between machines and runs.
+
+#### Card strip limits
+
+On 96 generated strips, the [reader](../games/strategy/lab/assault.rs) recovered every expected slot on 72. All 36 scale cases passed at nine resolutions from 480 × 270 to 1920 × 1080. All 24 partly covered strips passed. The 12 fully hidden dividers and 12 large vertical offsets still produced incomplete readings. No reported center was more than two normalized pixels from a real slot in this set. These checks cover geometric positions. They cannot establish unit identity, deployment success or the outcome of an attack.
+
 ## Can one request update two Codex countdowns?
 
 On Windows, the [isolated check](../tasks/Test-CodexLimitNote.ps1) passed a five-hour and a weekly window through the same parser and saved both in one temporary note. The reader also accepted a weekly-only reply. Mixed accounts, an account transition during reading, a repeated duration, a cancelled write and an expired reset left no partial new pair.

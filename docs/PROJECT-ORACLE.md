@@ -83,6 +83,47 @@ Oracle investigates automation in explicitly authorized environments. The separa
 
 The [reader](../ui/FieldWatch.cs) requests up to three frames per second, keeps one read in flight and shares the numeric reply with both views. The count resets with each frame. The viewer drops an expired result, stores no screenshots, issues no commands and writes no score history. [Measurements and limitations](BENCHMARKS.md#field-lab-on-windows).
 
+### Comparing the two opening plans
+
+[Offline replay](diagrams/field-lab.html) · On GitHub, choose **Download raw file**, open the saved HTML file, then choose a point on the map. The page shows the top choice from that start and its rank among all the options for that mode.
+
+The sample gives Rust 20 possible starting points. **Wide line** compares 182 ordered pairs and one isolated start. **Focused push** uses a smaller search area, leaving 98 pairs and that same isolated start. A pair counts again in reverse order. Both plans start at the upper right. One spreads across seven positions. The other keeps three together and marks one alternate outside the group. The coarse map can show multiple nearby starts as one dot.
+
+![The wider search includes a longer line along the upper right boundary.](diagrams/field-lab-openings.svg)
+
+### What is a controller profile?
+
+A Game X profile links one reviewed controller to a private test environment. Your Codex credentials and game login stay separate.
+
+| Part | What it contains |
+| --- | --- |
+| Signed update | The optional `Update-03.gx` file contains a revision number, the controller digest and a signature. The [profile loader](../ui/GameXProfile.cs) verifies them. Without an update, Studio checks the built-in digest of the base controller. |
+| Controller and environment | The [controller](../games/strategy/lab/controller.ps1.in) identifies the intended application and tools, the approved test connection, supported actions, calibration and expected versions of the runtime and capture binaries. |
+| Local history | [Recent attempts](../ui/VillageRecord.cs) are stored separately. Restoring those records does not enable input. |
+
+On a new PC, first try the included sample. For control, use a separately enrolled controller that matches the installed build and test environment. Copying an old update file alone cannot authorize a different build.
+
+| What Studio shows | What you can do |
+| --- | --- |
+| Field lab with no private controls | Use **Try sample**, **Open screenshot** or **Watch window…**. No account, private profile or model is needed for the sample. |
+| The controller expects a different runtime | Continue observing in **Field lab**. Ask the lab operator for a profile qualified for this exact build. Compatibility is checked before any army is scanned. |
+| Controls are available, but the army differs | A compatible **Experimental** controller can read 2–26 visible slots, work left to right and use an observed boundary. Unknown quantities get a single attempt. An active hero or an empty slot can be skipped. |
+
+A controller can recover some missed deployments by checking a positive count on later frames. It cannot infer an unknown spell or ability from a slot number. An issued command, an observed change and a final score are separate events. See [the decision rules](../games/strategy/lab/README.md#experimental-attack).
+
+#### Reproduce a mismatch without a game
+
+From the extracted Build 34 folder, run the two commands below in Windows PowerShell. The first runs the Rust reader on the supplied scene. The second runs the [controller decisions](../tasks/Test-VillageObservations.ps1) with synthetic observations and replaces input with a recorder.
+
+```powershell
+powershell.exe -STA -NoProfile -File .\tasks\Test-StrategySnapshot.ps1 -Root . -Measure
+powershell.exe -NoProfile -File .\tasks\Test-VillageObservations.ps1
+```
+
+In one test the saved stack says 17, while the bar shows four cards and the second slot is spent. The expected order is **1 → 3 → 4** in either mode. A second case starts with three units. One missed placement leaves one unit. Later reads confirm the remainder before a fourth command. A pass checks the decisions against those inputs. It cannot confirm deployment on another PC.
+
+Build 34 ships the [public reference data](../games/strategy/lab/reference/), readers and controller source. Keep private calibration, target bindings, keys and signed updates with the lab operator. Moving a Git checkout to a different PC does not enroll that PC.
+
 ### Run a private attempt
 
 **Watch window** works independently of the signed control profile. The following actions require a separately enrolled private lab with the matching controller, capture binary and runtime. A missing or mismatched profile leaves the read-only lab available. Installing Studio alone does not enroll a game.

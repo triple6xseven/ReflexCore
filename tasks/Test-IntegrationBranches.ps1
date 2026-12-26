@@ -26,7 +26,16 @@ try {
     foreach($name in $refs.Keys){Invoke-FixtureGit update-ref "refs/remotes/sample/$name" $refs[$name]}
     Invoke-FixtureGit symbolic-ref refs/remotes/sample/HEAD refs/remotes/sample/main
     Invoke-FixtureGit update-ref refs/remotes/empty/main $base
+    # A fresh checkout may have none of the historical integration branches.
+    Invoke-FixtureGit update-ref refs/remotes/origin/main $left
+    Invoke-FixtureGit update-ref refs/remotes/origin/included $common
+    Invoke-FixtureGit update-ref refs/remotes/origin/open $right
     $before=@(Invoke-FixtureGit show-ref)
+    $current=& $copy -Json | ConvertFrom-Json
+    $stack=& $copy -Stacks -Json | ConvertFrom-Json
+    if($current.base -cne 'origin/main' -or $current.total -ne 3 -or $current.included -ne 2 -or
+       $current.outside -ne 1 -or $current.branches[0].branch -cne 'origin/open' -or
+       $stack.stacks.Count -ne 1 -or $stack.stacks[0].revision -cne $right){throw 'Default review must follow the current origin inventory.'}
     $all=& $copy -Remote sample -Json | ConvertFrom-Json
     $grouped=& $copy -Remote sample -Stacks -Json | ConvertFrom-Json
     $none=& $copy -Remote empty -Stacks -Json | ConvertFrom-Json

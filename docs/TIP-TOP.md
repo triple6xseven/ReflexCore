@@ -2,11 +2,11 @@
 
 **New PC** · In Studio builds with **MCP settings → Connect Codex…**, select **Set up a development workspace**. [Connect the included plugin and open the project](CODEX-INTEGRATION.md#connect-from-studio). This downloads the public code at the matching revision. Private checkpoints stay on the original PC.
 
-### Older developer download
+### Manual plugin download
 
-**[Download Intelligence Bridge 0.4.2 for Codex](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/Reflex-Intelligence-Bridge-0.4.2.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/reflexcore-plugin-v0.4.2/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+**[Download Intelligence Bridge 0.7.0 for Codex](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/Reflex-Intelligence-Bridge-0.7.0.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
-**For developers.** Extract the ZIP, then [install the plugin](#install-and-start) from its local marketplace. You need a Windows development checkout and its observer to resume a task. [Release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/reflexcore-plugin-v0.4.2)
+Choose one installation method. Studio includes the plugin and sets up the matching tools. The [manual installation](#install-and-start) is for developers managing their own checkout. [Release notes](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34)
 
 Tip-Top is the recommended entry point for ReflexCore development in Codex. It recovers one active or blocked structured task in the current enrolled worktree, reads its verified continuation, and prepares the next continuation after the authorized pass.
 

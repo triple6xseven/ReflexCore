@@ -1,26 +1,18 @@
 #Requires -Version 5.1
-[CmdletBinding(DefaultParameterSetName='Named')]
+[CmdletBinding(DefaultParameterSetName='Remote')]
 param(
     [string]$Base='origin/main',
-    [Parameter(Mandatory,ParameterSetName='Remote')]
+    [Parameter(ParameterSetName='Remote')]
     [ValidatePattern('\A[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z')]
-    [string]$Remote,
+    [string]$Remote='origin',
     [Parameter(ParameterSetName='Remote')]
     [switch]$Stacks,
     [Parameter(ParameterSetName='Named')]
-    [string[]]$Branches=@(
-        'origin/feat/local-teammate-lobby',
-        'origin/experiment/cs16-practice',
-        'origin/feat/core-task-lifecycle',
-        'origin/feat/repository-intelligence',
-        'origin/feat/universal-skill-runtime',
-        'origin/fix/p0-task-integrity',
-        'origin/docs/reflexcore-1.0-blueprint'
-    ),
+    [ValidateCount(1,32)]
+    [string[]]$Branches,
     [switch]$Json
 )
 $ErrorActionPreference='Stop'
-if($Branches.Count -lt 1 -or $Branches.Count -gt 32){throw 'Provide one to 32 branch names.'}
 function Resolve-Revision([string]$Name) {
     if($Name -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._/-]{0,159}\z' -or $Name.Contains('..')){throw 'Invalid revision name.'}
     $value=git rev-parse --verify "${Name}^{commit}" 2>$null

@@ -4,7 +4,7 @@ For a visible Windows button, select a window in **Project Oracle**, choose **Sh
 
 Use [a one-time preview check](MCP.md#check-a-displayed-oracle-frame) to read frame metadata without transferring screenshots. It requires separate permission and cannot press controls. Neither operation grants arbitrary cursor, keyboard or file access.
 
-These paths require the 0.7.0 development plugin, a matching Studio and a fresh developer connection. Older cached skills and the public 0.4.2 ZIP may lack these commands. Check [Codex integration](CODEX-INTEGRATION.md) for discovery and source identity.
+These paths require the 0.7.0 development plugin, a matching Studio and a fresh developer connection. Older cached skills and earlier packages may lack these commands. Check [Codex integration](CODEX-INTEGRATION.md) for discovery and source identity.
 
 ## Test and evidence
 
