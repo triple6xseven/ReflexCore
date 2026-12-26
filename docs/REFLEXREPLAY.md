@@ -1,0 +1,41 @@
+# ReflexReplay
+
+**Available in source after Build 34.** Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**.
+
+## Make your first recording
+
+1. Pick a numbered preset and give it a name. Choose the app window from the list. Use a disposable document or a local test page for your first run.
+2. Select **Record** and switch to that window within ten seconds. Wait for the notice with your preset name and **Recording**. Click, drag with the left button or scroll vertically. A complete take can last up to two minutes or 1,600 pointer events.
+3. Return to Studio to save the complete gestures. Press **Esc** while recording to discard the take. **Undo replace** exchanges the latest two recordings in that slot.
+4. Choose **Preview** or drag the timeline to inspect the steps. This draws the path inside Studio without controlling another window.
+5. Restore the original app view and choose **Play once**. Switch to the selected window and release the mouse buttons and modifier keys. **Esc**, **Stop task** or manual pointer input stops playback.
+
+**Recording starts on request.** ReflexReplay cannot reconstruct earlier activity. It stores no typed text, screenshots, window titles, clipboard data or idle mouse paths. It captures positions and timing inside the selected client, including where you click. Avoid accounts, purchases and irreversible actions.
+
+## Optional shortcuts
+
+Turn on **Global shortcuts** and select **Apply**. Use **Customize** to change the function keys or assign a shortcut to select each of the five presets. F1 through F11 are available where Windows allows them. An assigned preset key only changes the selection.
+
+| Default | Operation |
+| --- | --- |
+| Ctrl + Shift + F6 | Start recording in the focused app or finish and save |
+| Ctrl + Shift + F7 | Play the selected take once or stop it |
+| Ctrl + Shift + F8 | Select the next preset |
+| Esc | Cancel the current recording or playback |
+
+Studio must be running. When you reopen Studio, select the target again before playback. The window handle only lives in memory. An executable and window class signature helps catch a different app. It cannot recognize a document, web page or account.
+
+## How it adapts
+
+**Worked** and **Missed** are your ratings. Each completed dispatch can be rated once. Adaptive playback starts at 100%. It compares ratings for the same recording at 75%, 100% and 125%. A failure can suggest a slower replay. The faster speed needs at least two successful ratings at that speed. You can choose a fixed speed per preset.
+
+Skill Flow shows counts from this private library. A rating does not certify an outcome, grant a capability or train model weights. A verified skill still needs its own preconditions and independent evidence of the result.
+
+The [library](../ui/ReplayLibrary.cs) is protected for the current Windows user in `%LOCALAPPDATA%\ReflexCore\replay`. The current file and one previous generation stay on this PC. An app update can invalidate its window signature. If the aspect ratio changes by more than about 2%, restore the old shape or record a new take. Relative positions adjust to proportional resizing. A different layout can still put a different action under a point.
+
+## Implementation
+
+- [Replay transport](../ui/ReflexReplay.cs) owns the shortcut registrations, elapsed clock, cancellation and one playback at a time.
+- [Windows target](../ui/ReplayTarget.cs) verifies the foreground client and control class. It releases a pending button on exit.
+- [Panel](../ui/ReplayPanel.cs) draws a rehearsal and reports the active preset through the same notice window as the Codex limit note.
+- [Storage checks](../tasks/Test-ReflexReplay.ps1) exercise the local library. Studio's UI smoke opens an isolated preview. Neither test sends input to a third-party app.

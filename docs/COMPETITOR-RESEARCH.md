@@ -1,5 +1,11 @@
 # Upstream engineering decisions
 
+## ReflexReplay and user control
+
+For the December 2026 desktop work we compared the [Skydive introduction](https://openai.com/index/meet-skydive/) and [interaction guide](https://learn.chatgpt.com/docs/features/skydive) with [Microsoft's exact focus check](https://github.com/microsoft/Hybrid-Computer-Use/blob/3dce91a97018837ea4bf5522924e6851ec2cb4a0/computer-use/native/windows/ComputerUse.Windows.Runtime/ExactFocusSettlement.cs) and [OpenAdapt's readback interface](https://github.com/OpenAdaptAI/OpenAdapt/blob/469ba81c085ca7b25b06f9f2defa22431169d46e/packages/flow/openadapt_flow/agent_guard/readback.py).
+
+[ReflexReplay](REFLEXREPLAY.md) keeps the active preset visible, reuses the start shortcut to stop playback and releases the pointer on manual takeover. A single Esc cancels the session. An explicit target, a separate rehearsal and a user-rated result address three different questions. Which window can receive input? What will be sent? Did it work? Neither a recorded path nor a successful Windows dispatch proves completion.
+
 ## OpenCode and Oracle
 
 Reviewed [OpenCode at 221f2f8](https://github.com/anomalyco/opencode/blob/221f2f80babfe2a6f25fa5f2882dbd7044caca69/packages/cli-rs/README.md#L1-L21) on 2026-12-14. The Rust client in this revision talks to a TypeScript server. The useful comparison for Oracle is who owns each decision and what survives interruption. This was a source review. No upstream code or performance measurements are incorporated.

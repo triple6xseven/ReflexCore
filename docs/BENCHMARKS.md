@@ -36,6 +36,19 @@ We also watched the generated window through the packaged viewer. The main and d
 
 On 96 generated strips, the [reader](../games/strategy/lab/assault.rs) recovered every expected slot on 72. All 36 scale cases passed at nine resolutions from 480 × 270 to 1920 × 1080. All 24 partly covered strips passed. The 12 fully hidden dividers and 12 large vertical offsets still produced incomplete readings. No reported center was more than two normalized pixels from a real slot in this set. These checks cover geometric positions. They cannot establish unit identity, deployment success or the outcome of an attack.
 
+## Windows process and server checks
+
+Two small comparisons on 26 December 2026 used Windows PowerShell, four warm-up pairs and 24 measured pairs with alternating order. Times in milliseconds cover one process lookup or a sequence of 20 log samples. Whole-match latency, model speed and game outcomes are outside these measurements.
+
+| Work on the same laptop | Earlier p50 / p95 | Updated p50 / p95 | Result |
+| --- | ---: | ---: | --- |
+| Identify a local emulator process family | 67.150 / 92.357 | 6.574 / 9.410 | Same parent and sibling set in 24/24 pairs. Rejected an unrelated process. |
+| Read progress from 20 CS 1.6 startup log samples | 20.503 / 26.746 | 6.645 / 8.496 | Matching progress and errors in 24/24 pairs. Parsed 7 distinct consecutive states instead of 20. |
+
+[Game X](../ui/GameXPeer.cs) switched from querying CIM to a fresh Windows process snapshot. The lookup excludes socket checks and dispatch. The [owner server](../tools/ReflexCore-CS16OwnerMatch.ps1) reads the current log on every poll and reuses the most recent parsing only when the text matches exactly. The fixture used the [roster trace](../tasks/Test-CS16OwnerMatch.ps1), including repeated text, a same-size team change, an engine error and truncation. It excludes disk reads, process checks and port ownership queries. Less repetition leaves less work to save. Windows scheduling and warm caches affect both comparisons.
+
+Source pairs are [066484a](https://github.com/triple6xseven/ReflexCore/commit/066484aa5dd5b8122739752f9d846bb7575c5ba3) → [1517546](https://github.com/triple6xseven/ReflexCore/commit/1517546c1c58d58f403ab30dde7d7cf2fe945683) and [8b191b2](https://github.com/triple6xseven/ReflexCore/commit/8b191b29d3debcd0079685af276ad665c089200f) → [45f8053](https://github.com/triple6xseven/ReflexCore/commit/45f8053519fee6779a36b4b69b5492d0e0dfb341). The comparison harness SHA-256 values were `9a57fae62af69657cc4d86bb3fb0f0be5f0276c36f92e8693082437c433a255c` and `41239ba4c402c206f2da62698c12967e843ff149c3f4bb37e78e934a4ead6abd`.
+
 ## Can one request update two Codex countdowns?
 
 On Windows, the [isolated check](../tasks/Test-CodexLimitNote.ps1) passed a five-hour and a weekly window through the same parser and saved both in one temporary note. The reader also accepted a weekly-only reply. Mixed accounts, an account transition during reading, a repeated duration, a cancelled write and an expired reset left no partial new pair.

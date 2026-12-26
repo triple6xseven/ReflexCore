@@ -14,6 +14,10 @@ From source, run `cargo build --locked --release` and build Studio. The release 
 
 The [reference directory](reference/) contains six 8×8 landmark descriptors, seven counter signatures, projected ink counts for 15 menu labels and their normalized boxes. `Hint.txt` provides an example of a two-front approach. `Experience.txt` has no visits and an intentionally unmatched signature. The files carry no training scores, original pictures, screenshot fingerprints, peer addresses, access grants or signing keys. Live input still requires a separately signed, matching lab profile. Studio diagnoses a mismatched runtime before looking for a live window.
 
+### When Studio asks for a controller update
+
+If the verified profile targets a different runtime, Studio identifies the component before it inspects window size. Use **Field lab → Watch window…** to check recognition. After a compatible signed update is installed, **Recheck controller** reads it from this PC. A missing runtime component calls for repairing Studio. Resizing the game cannot repair an incompatible package.
+
 ## Experimental attack
 
 With the current [controller source](controller.ps1.in) and a matching signed profile, **Live view** shows the opening count returned by Rust. Older controllers with no count show a dash. On an unfamiliar hand, a second pass requires an initial numeric stack and two more consistent positive readings. The controller checks again at dispatch and skips active, empty or unreadable cards. A separate receipt counts retries and immediate changes. A sent command alone cannot confirm use, damage or a final score.
