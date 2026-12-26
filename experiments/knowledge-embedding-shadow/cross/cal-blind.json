@@ -1,0 +1,122 @@
+[
+  {
+    "id": "cross-cal-01",
+    "scope": "universal",
+    "query": "Стареет ли подтверждённое отсутствие объекта как и наличие"
+  },
+  {
+    "id": "cross-cal-02",
+    "scope": "bridge",
+    "query": "Why is the profiled thumbnail permitted but converting it to PNG is refused"
+  },
+  {
+    "id": "cross-cal-03",
+    "scope": "universal",
+    "query": "Did the same revision pass Rust after three legacy loopback fixtures timed out"
+  },
+  {
+    "id": "cross-cal-04",
+    "scope": "mcp",
+    "query": "Как связаны время старта и поколение владельца для адресации Stop"
+  },
+  {
+    "id": "cross-cal-05",
+    "scope": "bridge",
+    "query": "Почему открытая операция блокирует проверенный continuation prompt"
+  },
+  {
+    "id": "cross-cal-06",
+    "scope": "bridge",
+    "query": "Где хранится индекс геокодированных адресов для офлайн навигации"
+  },
+  {
+    "id": "cross-cal-07",
+    "scope": "bridge",
+    "query": "Почему рабочий Setup не позволил опубликовать пакет с новым аватаром"
+  },
+  {
+    "id": "cross-cal-08",
+    "scope": "universal",
+    "query": "What were the exact per token GPU power readings for the eight Focused witness decisions"
+  },
+  {
+    "id": "cross-cal-09",
+    "scope": "bridge",
+    "query": "What changed when a late approval vanished after 104 cancelled requests"
+  },
+  {
+    "id": "cross-cal-10",
+    "scope": "bridge",
+    "query": "Зачем отдельное окно ReflexVision делит детектор с обычным превью"
+  },
+  {
+    "id": "cross-cal-11",
+    "scope": "universal",
+    "query": "Did adding Qwen produce extra verified results on eight frozen read only decisions"
+  },
+  {
+    "id": "cross-cal-12",
+    "scope": "universal",
+    "query": "Включён ли скрытый tray в автозапуск сразу после установки"
+  },
+  {
+    "id": "cross-cal-13",
+    "scope": "bridge",
+    "query": "Which Win32 error number did SetFileInformationByHandle return for the long report path"
+  },
+  {
+    "id": "cross-cal-14",
+    "scope": "universal",
+    "query": "Как экспортировать спектрограмму аудио с логарифмической шкалой"
+  },
+  {
+    "id": "cross-cal-15",
+    "scope": "bridge",
+    "query": "What were the per process peak working sets of the 24 v2 acquisition runs"
+  },
+  {
+    "id": "cross-cal-16",
+    "scope": "bridge",
+    "query": "What reader age percentiles were observed during the repeated controlled WGC paint test"
+  },
+  {
+    "id": "cross-cal-17",
+    "scope": "bridge",
+    "query": "Откуда Studio получает список портов композиции и условия readback"
+  },
+  {
+    "id": "cross-cal-18",
+    "scope": "universal",
+    "query": "Где хранится порог UTC для Stop чтобы старый сигнал не сработал снова"
+  },
+  {
+    "id": "cross-cal-19",
+    "scope": "bridge",
+    "query": "How many of the 24 starts remained eligible after build work was separated"
+  },
+  {
+    "id": "cross-cal-20",
+    "scope": "bridge",
+    "query": "Какой SHA256 был у файла аватара ZXC в несостоявшемся релизе"
+  },
+  {
+    "id": "cross-cal-21",
+    "scope": "mcp",
+    "query": "How do I schedule a spreadsheet pivot refresh at month end"
+  },
+  {
+    "id": "cross-cal-22",
+    "scope": "bridge",
+    "query": "Какой P99 reader age был у WGC в десяти пробах на сборке 26300"
+  },
+  {
+    "id": "cross-cal-23",
+    "scope": "universal",
+    "query": "Какое точное значение UTC порога задано в миллисекундах для отмены"
+  },
+  {
+    "id": "cross-cal-24",
+    "scope": "bridge",
+    "query": "Кто держит блокировку конкретного ID когда публикуется отмена очереди"
+  }
+]
