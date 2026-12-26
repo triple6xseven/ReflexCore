@@ -24,6 +24,8 @@ If you removed the practice folder to free up space, Studio can still remember i
 
 The **Private on this PC (isolated)** profile requires a supported Sandboxie Plus installation. **Private on this PC** uses the same local game server without Sandboxie. A successful file check confirms the installation. Wait for **Server running** to confirm that the lobby actually started.
 
+If a Sandboxie dialog appears, respond in that window. Studio waits up to two minutes for the prompt and keeps **Cancel startup** available. Cancelling dismisses the owned launch dialog and checks that the box and port are empty before releasing the session. If cleanup cannot be confirmed, Studio keeps the lease. Leave unrelated boxes and game processes alone.
+
 1. Close the local match using **Stop local server**, then exit Studio and the game when you are ready.
 2. Run the same **CS 1.6 Add-on Setup**. Use **Check existing installation** to verify the managed files. Use **Install or repair** with the existing destination if Setup reports missing or changed components.
 3. Reopen Studio and start a private match. Wait for **Server running** and join before treating the repair as successful.

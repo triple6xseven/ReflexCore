@@ -149,4 +149,35 @@ try {
     }
 } finally { [IO.File]::Delete($lease) }
 
-Write-Output 'PASS: exact HLDS ownership, late-start cancellation, retained unknown handoff, and real loopback UDP ownership.'
+# A visible launcher dialog may wait for a user. It never counts as a
+# running server and must not hold up Stop or the next private session.
+& {
+    $script:dialogFixture = @{ reads = 0; prompts = 0; states = @(); cancel = $false }
+    $broker = [pscustomobject]@{}
+    $broker | Add-Member ScriptMethod WaitForExit { $false }
+    function Get-Cs16SandboxPids {
+        $script:dialogFixture.reads++
+        if ($script:dialogFixture.reads -eq 3) { 62 }
+    }
+    function Find-Cs16SandboxServer($Isolation, [int[]]$Ids) {
+        if ($Ids -contains 62) { [pscustomobject]@{ Id = 62 } }
+    }
+    function Test-InlineLobbyCancelled { $script:dialogFixture.cancel -and $script:dialogFixture.reads -ge 1 }
+    function Request-Cs16BrokerDialog {
+        $script:dialogFixture.prompts++
+        $script:dialogFixture.reads -eq 1
+    }
+    function Write-InlineLobbyState($State, $Detail) {
+        if ($State -cne 'starting') { throw 'A dialog falsely reported readiness.' }
+        $script:dialogFixture.states += $Detail
+    }
+    $server = Wait-Cs16SandboxServer @{broker=$broker}
+    if ($server.Id -ne 62 -or $script:dialogFixture.prompts -ne 2 -or $script:dialogFixture.states.Count -ne 2 -or
+        $script:dialogFixture.states[0] -notlike '*Sandboxie dialog*') { throw 'Missing launcher prompt or server handoff.' }
+    $script:dialogFixture.cancel = $true
+    $script:dialogFixture.reads = 0
+    Assert-Refused { Wait-Cs16SandboxServer @{broker=$broker} } '*startup cancelled*'
+    if ($script:dialogFixture.reads -ne 1) { throw 'Stop waited on a modal prompt.' }
+}
+
+Write-Output 'PASS: exact HLDS ownership, launcher dialog, late-start cancellation, retained unknown handoff, and real loopback UDP ownership.'

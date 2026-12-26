@@ -1,5 +1,5 @@
 # Windows PowerShell normally supervises a 32-bit GoldSrc process from a 64-bit host.
-function Get-LobbyModulePaths([Diagnostics.Process]$Process) {
+function Import-LobbyModuleReader {
     if (-not ('ReflexCore.Studio.LocalGameModules' -as [type])) {
         $runtime = Split-Path $PSScriptRoot -Parent
         $studio = @('ui/bin/Release/net48/ReflexCore.Studio.dll','tools/bin/Release/net48/ReflexCore.Studio.dll') |
@@ -10,5 +10,9 @@ function Get-LobbyModulePaths([Diagnostics.Process]$Process) {
             Add-Type -Path (Join-Path $runtime 'ui/LocalGameModules.cs') -ErrorAction Stop
         }
     }
+}
+
+function Get-LobbyModulePaths([Diagnostics.Process]$Process) {
+    Import-LobbyModuleReader
     [ReflexCore.Studio.LocalGameModules]::Read($Process)
 }

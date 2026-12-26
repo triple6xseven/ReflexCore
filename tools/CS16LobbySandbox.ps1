@@ -197,14 +197,42 @@ function Start-Cs16SandboxServer([string]$Server, [string]$Arguments, [string]$G
     $commandLine = "/box:$box /silent /hide_window /wait ""$Server"" $Arguments"
     $isolation.broker = Start-Process -FilePath $launcher -ArgumentList $commandLine -WorkingDirectory $launchDirectory -WindowStyle Hidden -PassThru
     [void]$isolation.broker.Handle
+    Wait-Cs16SandboxServer $isolation
+}
+
+function Wait-Cs16SandboxServer($Isolation) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt 12) {
+    $deadline = 12
+    $prompt = $false
+    while ($clock.Elapsed.TotalSeconds -lt $deadline) {
         if (Test-InlineLobbyCancelled) { throw 'Lobby startup cancelled.' }
-        $owned = Find-Cs16SandboxServer $isolation @(Get-Cs16SandboxPids $isolation)
+        $ids = @(Get-Cs16SandboxPids $Isolation)
+        $owned = Find-Cs16SandboxServer $Isolation $ids
         if ($owned) { return $owned }
-        if ($isolation.broker.WaitForExit(180)) { throw 'Sandboxie exited before Studio verified the HLDS process.' }
+        if ($Isolation.broker.WaitForExit(180)) { throw 'Sandboxie exited before Studio verified the HLDS process.' }
+        # A modal prompt is not a server. Keep checking cancellation, the
+        # private box and the actual HLDS image while the operator responds.
+        if (!$ids.Count -and (Request-Cs16BrokerDialog $Isolation)) {
+            if (!$prompt) {
+                Write-InlineLobbyState 'starting' 'Check the Sandboxie dialog to continue or stop this local server.' $null $null
+                $prompt = $true
+            }
+            $deadline = [Math]::Min(120.0, $clock.Elapsed.TotalSeconds + 12.0)
+        } elseif ($prompt) {
+            Write-InlineLobbyState 'starting' 'Waiting for the isolated game server.' $null $null
+            $prompt = $false
+        }
     }
+    if ($prompt) { throw 'The Sandboxie dialog was still waiting. Restart the server when ready to respond.' }
     throw 'Studio could not identify the HLDS process in its private box.'
+}
+
+function Request-Cs16BrokerDialog($Isolation, [switch]$Cancel) {
+    $broker = $Isolation.broker
+    if ($broker -isnot [Diagnostics.Process] -or $broker.HasExited -or
+        $broker.Path -ine $Isolation.launcher) { return $false }
+    Import-LobbyModuleReader
+    [ReflexCore.Studio.LocalGameBrokerDialog]::Handle($broker, $Cancel.IsPresent)
 }
 
 function Close-Cs16SandboxServer($Isolation) {
@@ -226,11 +254,14 @@ function Close-Cs16SandboxServer($Isolation) {
         }
         if ($Isolation.broker) {
             $deadline = [Diagnostics.Stopwatch]::StartNew()
+            $closingDialog = $false
             do {
                 $ids = @(Get-Cs16SandboxPids $Isolation)
                 $owned = Find-Cs16SandboxServer $Isolation $ids
                 if ($owned) {
                     try { Stop-LobbyServer $owned $Isolation.port } finally { $owned.Dispose() }
+                } elseif (!$ids.Count -and !$closingDialog) {
+                    $closingDialog = Request-Cs16BrokerDialog $Isolation -Cancel
                 }
                 if ($Isolation.broker.WaitForExit(200) -and !@(Get-Cs16SandboxPids $Isolation).Count) { break }
                 if ($deadline.Elapsed.TotalSeconds -gt 8) { throw 'The isolated HLDS handoff has not ended. Cleanup is unconfirmed.' }

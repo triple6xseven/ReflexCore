@@ -1,6 +1,6 @@
 ## Unreleased
 
-- **CS 1.6 practice** accepts a matching Beta add-on. Studio offers the matching download when the practice folder is missing or needs repair. Builders can reuse a local archive cache after verifying every dependency against the pinned inventory.
+- **CS 1.6 practice** accepts a matching Beta add-on. Studio offers the matching download when the practice folder is missing or needs repair. Isolated startup reveals the launcher's dialog and accepts cancellation while waiting for the user. Builders can reuse a local archive cache after verifying every dependency against the pinned inventory.
 
 - **Skill Transfer** adds an offline CLI for testing how to handle uncertain outcomes across different tasks. The optional Studio observer records bounded event categories and elapsed times. It is off by default and cannot issue orders.
 
