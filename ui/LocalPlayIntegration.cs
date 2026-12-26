@@ -17,6 +17,17 @@ namespace ReflexCore.Studio;
 public sealed partial class StudioWindow
 {
     const string IntegrationPreferences = "cs16-integration-check.json";
+    const string IntegrationInstaller = "ReflexCore-CS16-Integration-Setup-win-x64.exe";
+
+    static string IntegrationDownload(string version)
+    {
+        const string releases = "https://github.com/triple6xseven/ReflexCore/releases";
+        // Never derive an arbitrary host, path or executable from local settings.
+        return System.Text.RegularExpressions.Regex.IsMatch(version ?? "",
+            @"\A[0-9]+\.[0-9]+\.[0-9]+-(?:alpha|beta)\.[0-9]+-windows\.[0-9]+\z")
+            ? releases + "/download/v" + version + "/" + IntegrationInstaller
+            : releases;
+    }
 
     UIElement BuildPlayIntegration()
     {
@@ -52,8 +63,9 @@ public sealed partial class StudioWindow
         {
             state.Text = IntegrationCaption(status) ?? status;
             detail.Text = message;
-            download.Visibility = status == "missing" ? Visibility.Visible : Visibility.Collapsed;
-            install.Content = status == "repair" ? "Repair Integration…" : "Open Integration Setup…";
+            download.Visibility = status is "verified" or "legacy" or "Checking integration…"
+                ? Visibility.Collapsed : Visibility.Visible;
+            install.Content = status is "repair" or "changes" ? "Repair Integration…" : "Open Integration Setup…";
         }
 
         void ShowHistory(bool current = false)
@@ -74,8 +86,8 @@ public sealed partial class StudioWindow
                 SetState("Previous result", "Select Check integration to verify the current files.");
             else
                 SetState("Not checked", "Select Check integration to verify the installed files.");
-            download.Visibility = recordedState == "missing" && stamp == recordedStamp
-                ? Visibility.Visible : Visibility.Collapsed;
+            if (stamp != null && stamp == recordedStamp && recordedState is "repair" or "missing")
+                SetState(recordedState, "Check the current files or open the matching add-on for this Studio version.");
         }
 
         void CancelCheck()
@@ -169,16 +181,16 @@ public sealed partial class StudioWindow
         check = Add("Check integration", () => CheckIntegration(false));
         cancel = Add("Cancel check", CancelCheck);
         cancel.Visibility = Visibility.Collapsed;
-        download = Add("Download Integration", () =>
+        download = Add("Download matching add-on", () =>
         {
-            try { Process.Start(new ProcessStartInfo("https://github.com/triple6xseven/ReflexCore/releases")
+            try { Process.Start(new ProcessStartInfo(IntegrationDownload(ReadCaptionStamp(Path.Combine(projectRoot, "VERSION.txt"))))
                 { UseShellExecute = true }); }
-            catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
             { settingsNote.Text = "Could not open the releases page. Check your default browser."; }
         });
         install = Add("Open Integration Setup…", () =>
         {
-            const string setupName = "ReflexCore-CS16-Integration-Setup-win-x64.exe";
+            const string setupName = IntegrationInstaller;
             var picker = new OpenFileDialog
             {
                 Title = "Open the downloaded ReflexCore CS 1.6 Integration Setup",
@@ -228,7 +240,7 @@ public sealed partial class StudioWindow
             Header = Heading("Integration & Setup", 15),
             Content = panel,
             Margin = new Thickness(12),
-            IsExpanded = false
+            IsExpanded = recordedState is "missing" or "repair"
         };
         AutomationProperties.SetName(advanced, "Integration & Setup");
         return advanced;
