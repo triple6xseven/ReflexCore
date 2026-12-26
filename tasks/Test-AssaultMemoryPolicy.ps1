@@ -245,10 +245,21 @@ function Open-Stream([string]$Token,[int]$Plan) {
     foreach ($row in 0..15) {
         Read-Receipt $d $Token "line $row 0 0 1 $(if ($row -eq 6) { 1 } else { 0 })" | Out-Null
     }
+    if($Token -like 'live-hand-*'){
+        Read-Receipt $d $Token 'estimate 2 8' | Out-Null
+        Read-Receipt $d $Token 'order 19 5 2' | Out-Null
+        return $d
+    }
     Read-Receipt $d $Token 'order 1 1 0' | Out-Null
     Read-Receipt $d $Token 'monitor' | Out-Null
     Read-Receipt $d $Token 'meter 10' | Out-Null
     $d
+}
+$hand = Open-Stream 'live-hand-next' 1
+Read-Receipt $hand 'live-hand-next' 'order 26 1 0' | Out-Null
+Read-Receipt $hand 'live-hand-next' 'monitor' | Out-Null
+foreach($role in 1,19,27){
+    Reject-Receipt (Open-Stream "live-hand-$role" 2) "live-hand-$role" "order $role 1 0"
 }
 # Negative protocol probes use throwaway decoders. Real read loops abort on
 # an invalid receipt; never continue one of these as a successful session.

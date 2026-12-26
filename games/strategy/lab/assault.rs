@@ -15,12 +15,93 @@ fn landing(x: i32, y: i32) -> Point {
     [x.clamp(196, 764) as u16, y.clamp(60, 420) as u16]
 }
 
+// Count observed portraits separately from the prior for a known army.
+// Opposing edges of one gutter can be split by a role separator. Join
+// them only while their total width is smaller than the narrowest card.
+fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
+    let mut rails = Vec::<(usize, usize)>::new();
+    let mut run = None;
+    let mut end = 0;
+    for x in 4..960 {
+        let edge = x < 959
+            && (471..533)
+                .filter(|&y| super::difference(pixel(px, x, y), pixel(px, x + 1, y)) > 100)
+                .take(40)
+                .count()
+                == 40;
+        if let Some(start) = run {
+            if x == 959 || x - end >= 6 {
+                if end - start <= 15 {
+                    match rails.last_mut() {
+                        Some((left, right)) if start - *right <= 16 && end - *left <= 21 => {
+                            *right = end;
+                        }
+                        _ => rails.push((start, end)),
+                    }
+                }
+                run = None;
+            }
+        }
+        if edge {
+            run.get_or_insert(x);
+            end = x;
+        }
+    }
+    let mut cells: Vec<_> = rails
+        .windows(2)
+        .filter_map(|pair| {
+            let (left, right) = (pair[0].1, pair[1].0);
+            let width = right - left;
+            let x = (left + right + 1) / 2;
+            ((26..=86).contains(&width) && (20..=940).contains(&x)).then_some([x, width])
+        })
+        .collect();
+    // Two unrelated vertical strokes (e.g. the side menu) are ambiguous.
+    if cells.len() < 2 {
+        cells.clear();
+    }
+    cells
+}
+
+#[test]
+fn observed_cards_do_not_inherit_missing_units_from_the_profile() {
+    for (count, pitch) in [
+        (0, 40),
+        (1, 50),
+        (3, 60),
+        (4, 56),
+        (8, 70),
+        (11, 42),
+        (14, 44),
+        (15, 61),
+    ] {
+        let mut frame = vec![0; super::BYTES];
+        let first = (960 - count * pitch) / 2;
+        for i in 0..=count {
+            let a = first + i * pitch;
+            for y in 477..533 {
+                frame[4 * (y * 960 + a)..4 * (y * 960 + a + 2)].fill(236);
+            }
+        }
+        let visible = visible_cards(&frame);
+        assert_eq!(visible.len(), if count < 2 { 0 } else { count });
+        for (i, [x, w]) in visible.into_iter().enumerate() {
+            assert!(x.abs_diff(first + i * pitch + pitch / 2) <= 1);
+            assert!(w.abs_diff(pitch) <= 3);
+        }
+    }
+}
+
 // Preserve the actual center of each observed cell, including the two
 // short margins at the ends. A missed separator only affects that cell.
 fn slots(bar: Option<&strategy::ruler::Ruler>, stock: u16) -> (bool, Vec<[usize; 2]>) {
     let pitch = bar.map_or(0, |r| (usize::from(r.step_tenths) + 5) / 10);
     let rails = bar.map_or(&[][..], |r| r.rails.as_slice());
-    let wide = stock == 8 || stock != 17 && (!(30..=50).contains(&pitch) || rails.len() < 7);
+    let wide = if rails.len() >= 7 && (30..=75).contains(&pitch) {
+        pitch > 50
+    } else {
+        stock != 17
+    };
     let nominal = if wide { 61 } else { 44 };
     let step = if pitch.abs_diff(nominal) <= 6 {
         pitch
@@ -446,6 +527,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     let bar = source.read_bar(px);
     let known = bar.as_ref().is_some_and(|r| r.rails.len() >= 7);
     let (wide, cards) = slots(bar.as_ref(), stock);
+    let visible = visible_cards(px);
     let mut selected = [0; 16];
     let mut possible = [0; 16];
     let mut target = [0; 16];
@@ -463,7 +545,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     let us = start.elapsed().as_micros().max(1);
     let seq = source.seq;
     let result = format!(
-        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"us":{us},"map":{map:?}}}"#
+        r#"{{"seq":{seq},"known":{known},"wide":{wide},"measured":{measured},"cards":{cards:?},"visible":{visible:?},"row":{row:?},"aim":{aim:?},"edge":{kind},"us":{us},"map":{map:?}}}"#
     );
     (
         result,

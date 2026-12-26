@@ -10,9 +10,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
-function Read-LocalText([string]$Path) {
+function Read-LocalText([string]$Path, [int]$Limit = 262144) {
     $file = Get-Item -LiteralPath $Path -Force
-    if ($file -isnot [IO.FileInfo] -or $file.Length -lt 1 -or $file.Length -gt 262144 -or
+    if ($file -isnot [IO.FileInfo] -or $file.Length -lt 1 -or $file.Length -gt $Limit -or
         ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Expected a bounded, ordinary source file.'
     }
@@ -20,11 +20,29 @@ function Read-LocalText([string]$Path) {
 }
 function Get-SourceBytes([string]$Template, [string]$Expected) {
     $pattern = [regex]'@@([a-zA-Z]+)@@'
-    $source = (Read-LocalText (Join-Path $PSScriptRoot $Template)).Replace([string][char]13 + [char]10, [string][char]10)
+    $limit = if ($Template -ceq 'controller.ps1.in') { 327680 } else { 262144 }
+    $source = (Read-LocalText (Join-Path $PSScriptRoot $Template) -Limit $limit).Replace([string][char]13 + [char]10, [string][char]10)
+    # Inline the two checked arrays for standalone source recovery. Legacy
+    # manifests still reproduce the original byte layout and digest.
+    if ($Template -ceq 'contour.rs.in') {
+        $source = $source.Replace('include!("reference/landmarks.in")', '@@gradients@@').Replace('include!("reference/counters.in")', '@@quantities@@')
+        if ($data.values.PSObject.Properties['gradients']) {
+            $source = $source.Replace("}`nconst ANCHORS:", '}const ANCHORS:')
+        }
+    }
     $expanded = $pattern.Replace($source, [Text.RegularExpressions.MatchEvaluator]{
         param($hit)
         $key = $hit.Groups[1].Value
         $value = $data.values.PSObject.Properties[$key]
+        if (!$value -and $public.ContainsKey($key)) {
+            $local = (Read-LocalText (Join-Path $PSScriptRoot ('reference/' + $public[$key])) -Limit 8192).Trim()
+            if ($key -in 'gradients','quantities') {
+                if ($local -cnotmatch '^\[[-\d,\s\[\]]+\]$') { throw 'Malformed numeric reference.' }
+                return $local.Replace([string][char]13, '')
+            }
+            if ($local -cmatch "['`r`n]|@@") { throw 'Malformed reference label.' }
+            return $local
+        }
         if (!$value -or $value.Name -cne $key -or $value.Value -isnot [string] -or
             $value.Value.Length -lt 1 -or $value.Value.Length -gt 8192 -or $value.Value -cmatch '[\x00-\x1f]|@@') {
             throw "Missing or malformed local binding '$key'."
@@ -46,6 +64,7 @@ function Get-SourceBytes([string]$Template, [string]$Expected) {
     return ,$bytes
 }
 
+$public = @{ cues='menu.json'; panels='panels.json'; gradients='landmarks.in'; quantities='counters.in' }
 $data = Read-LocalText $Bindings | ConvertFrom-Json
 if ($data.schema -cne 'gx-source-v1' -or $data.values -isnot [pscustomobject]) { throw 'Unknown local binding schema.' }
 $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

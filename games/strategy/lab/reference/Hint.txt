@@ -1,0 +1,7 @@
+oracle-hint-v1
+scope=air-raid
+roster=30,25,1,3
+entry=either
+fronts=2
+reserve=flank
+support=approach
