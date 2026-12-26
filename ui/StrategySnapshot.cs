@@ -36,7 +36,7 @@ internal static class StrategySnapshot
                     line.Any(v => v < 0 || v > 0x3fffffff) || (line[4] & ~line[3]) != 0).Any() ||
                 visible.Any(p => p?.Length != 2 || p[0] is < 20 or > 940 || p[1] is < 26 or > 86) ||
                 row.Any(p => p?.Length != 2 || p[0] is < 192 or > 768 || p[1] is < 54 or > 426))
-                throw new InvalidDataException();
+                throw new InvalidDataException("Field reader returned inconsistent scan data.");
         }
     }
 
@@ -162,13 +162,17 @@ internal static class StrategySnapshot
             {
                 int c = process.StandardOutput.Read();
                 if (c == '\n') break;
-                if (c < 0 || n >= buffer.Length) throw new InvalidDataException();
+                if (c < 0) throw new InvalidDataException(worker.TimedOut
+                    ? "Field reader timed out." : "Field reader closed before completing the reply.");
+                if (n >= buffer.Length) throw new InvalidDataException("Field reader exceeded the reply limit.");
                 buffer[n++] = (char)c;
             }
-            if (n == 0 || worker.TimedOut ||
-                once && (!process.WaitForExit(1000) || process.ExitCode != 0 || process.StandardOutput.Read() != -1))
-                throw new InvalidDataException();
-            var scan = codec.Deserialize<Scan>(new string(buffer, 0, n)) ?? throw new InvalidDataException();
+            if (worker.TimedOut) throw new InvalidDataException("Field reader timed out.");
+            if (n == 0) throw new InvalidDataException("Field reader returned an empty line.");
+            if (once && (!process.WaitForExit(1000) || process.ExitCode != 0 || process.StandardOutput.Read() != -1))
+                throw new InvalidDataException("Field reader did not finish cleanly after one scan.");
+            var scan = codec.Deserialize<Scan>(new string(buffer, 0, n))
+                ?? throw new InvalidDataException("Field reader returned no scan.");
             scan.Validate(sequence);
             return scan;
         }
