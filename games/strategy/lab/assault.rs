@@ -15,6 +15,41 @@ fn landing(x: i32, y: i32) -> Point {
     [x.clamp(196, 764) as u16, y.clamp(60, 420) as u16]
 }
 
+// A pair of strokes on its own can be a menu. A single campaign card
+// needs a troop header, a bright stock label, and the dashed sides of
+// two adjacent empty cells. Never turn those placeholders into cards.
+fn solo_strip(px: &[u8], x: usize, width: usize) -> bool {
+    let left = x - width / 2;
+    let right = left + width;
+    if left < 40 || right > 440 || !super::troop_header(px, left, width, 534) {
+        return false;
+    }
+    let top = 534 - width * 5 / 4;
+    let ink = (top - 6..=top + 8)
+        .flat_map(|y| (x..right - 3).map(move |col| pixel(px, col, y)))
+        .filter(|rgb| rgb.iter().all(|&v| v >= 180))
+        .take(8)
+        .count();
+    if ink < 8 {
+        return false;
+    }
+    let dashed = |col: usize| {
+        let mut last = false;
+        let mut runs = 0;
+        let mut hits = 0;
+        for y in 471..533 {
+            let on = super::difference(pixel(px, col, y), pixel(px, col + 1, y)) > 100;
+            hits += usize::from(on);
+            runs += usize::from(on && !last);
+            last = on;
+        }
+        (20..40).contains(&hits) && runs >= 4
+    };
+    (width..=width + width / 4 + 2).any(|pitch| {
+        dashed(right + pitch) && (right + 2 * pitch - 3..=right + 2 * pitch + 3).any(dashed)
+    })
+}
+
 // Count observed portraits separately from the prior for a known army.
 // Opposing edges of one gutter can be split by a role separator. Join
 // them only while their total width is smaller than the narrowest card.
@@ -111,11 +146,57 @@ fn visible_cards(px: &[u8]) -> Vec<[usize; 2]> {
             }
         }
     }
-    // Two unrelated vertical strokes (e.g. the side menu) are ambiguous.
-    if !(2..=26).contains(&cells.len()) {
-        cells.clear();
+    match cells.as_slice() {
+        &[[x, w]] if rails.len() == 2 && solo_strip(px, x, w) => (),
+        hand if !(2..=26).contains(&hand.len()) => cells.clear(),
+        _ => (),
     }
     cells
+}
+
+#[test]
+fn lone_troop_needs_stock_and_two_dashed_placeholders() {
+    for w in [36, 44, 54, 68] {
+        let mut frame = vec![0; super::BYTES];
+        let left = 148;
+        let right = left + w;
+        let step = w + 6;
+        let top = 534 - w * 5 / 4;
+        for x in [left, right] {
+            for y in 471..533 {
+                let pos = 4 * (960 * y + x);
+                frame[pos..pos + 8].fill(230);
+            }
+        }
+        let mut paint = |x, y, color: [u8; 3]| {
+            let at = 4 * (960 * y + x);
+            frame[at..at + 3].copy_from_slice(&color);
+        };
+        for x in left + 4..left + w / 2 {
+            for y in top..top + 6 {
+                paint(x, y, [200, 145, 71]);
+            }
+        }
+        for y in 471..533 {
+            if y % 8 < 4 {
+                paint(right + step, y, [200; 3]);
+                paint(right + 2 * step, y, [200; 3]);
+            }
+        }
+        assert!(visible_cards(&frame).is_empty());
+        for y in top..top + 4 {
+            let pos = 4 * (960 * y + right - 9);
+            frame[pos..pos + 12].fill(255);
+        }
+        let hand = visible_cards(&frame);
+        assert_eq!(hand.len(), 1);
+        assert!(hand[0][0].abs_diff(left + w / 2) <= 1);
+        for y in 471..533 {
+            let pos = 4 * (960 * y + right + 2 * step);
+            frame[pos..pos + 4].fill(0);
+        }
+        assert!(visible_cards(&frame).is_empty());
+    }
 }
 
 #[test]

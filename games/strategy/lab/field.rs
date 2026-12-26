@@ -507,8 +507,23 @@ fn first_troop(px: &[u8], ruler: &strategy::ruler::Ruler) -> Option<Card> {
     {
         return None;
     }
-    // Use the unlettered side of the header, never the action key below it.
     let bottom = 534;
+    if !troop_header(px, left, width, bottom) {
+        return None;
+    }
+    Some(Card {
+        x: (left + right) / 2,
+        bottom,
+        width,
+        error: 0,
+        gap: 255,
+    })
+}
+
+// The campaign strip can contain a single troop followed by empty slots.
+// Use the same header test as the full ruler without assuming any neighbors.
+fn troop_header(px: &[u8], left: usize, width: usize, bottom: usize) -> bool {
+    // Use the unlettered side of the header, never the action key below it.
     let top = bottom - width * 5 / 4;
     let blue = (top.saturating_sub(6)..=top + 8)
         .filter(|&y| {
@@ -522,16 +537,7 @@ fn first_troop(px: &[u8], ruler: &strategy::ruler::Ruler) -> Option<Card> {
             n * 4 >= span * 3
         })
         .count();
-    if blue < 3 {
-        return None;
-    }
-    Some(Card {
-        x: (left + right) / 2,
-        bottom,
-        width,
-        error: 0,
-        gap: 255,
-    })
+    blue >= 3
 }
 
 // Bind both the identity and the inventory read to two independent frames,

@@ -286,10 +286,12 @@ internal sealed class VillageContract
                 diagram = null;
                 return board;
             case "estimate" when Assault != 0 && ready && issued == 0 && !estimated &&
-                Args(2, 26) && v[0] == 2 && v[1] >= 2 && v[1] == header[5]:
+                Args(2, 26) && v[0] == 2 && v[1] > 0 && v[1] == header[5]:
                 visibleCount = v[1];
                 estimated = true;
-                return Event($"Different army · {visibleCount} visible cards · Using the field boundary");
+                return Event(visibleCount == 1
+                    ? "One troop card · Using the field boundary"
+                    : $"Different army · {visibleCount} visible cards · Using the field boundary");
             case "estimate" when Assault != 0 && ready && issued == 0 && !estimated && Args(1, 4):
                 estimated = true;
                 return Event(v[0] == 1

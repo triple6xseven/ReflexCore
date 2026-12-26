@@ -5324,7 +5324,8 @@ function Read-AssaultHand([int]$siege) {
 # campaign hand. Do not assign a hero, troop or spell name by position.
 function Get-VisibleHand($view) {
  $last=0
- if($view.visible.Count -lt 2 -or $view.visible.Count -gt 26){return}
+ # Rust validates the count badge and two empty neighbours for a lone card.
+ if($view.visible.Count -lt 1 -or $view.visible.Count -gt 26){return}
  foreach($c in $view.visible){
     if($c.Count -ne 2 -or $c[0] -isnot [int] -and $c[0] -isnot [long] -or
        $c[1] -isnot [int] -and $c[1] -isnot [long] -or $c[0] -lt 20 -or $c[0] -gt 940 -or
@@ -5391,7 +5392,7 @@ function Send-Assault {
     $matchesLayout=[math]::Abs($view.cards[$i][0]-$hand[$i][0]) -le $hand[$i][1]/4
  }
  $stack=$view.cards[$main]
- $read=if($stack){[PracticeHud]::CardStock($report.snapshot,$stack[0],534,$stack[1])}else{-1}
+ $read=if($stack -and (!$hand.Count -or $matchesLayout)){[PracticeHud]::CardStock($report.snapshot,$stack[0],534,$stack[1])}else{-1}
  $known=$matchesLayout -and $read -eq $full
  $flex=$hand.Count -gt 0 -and !$known
  if($flex){$view.cards=$hand}

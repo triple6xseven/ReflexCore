@@ -79,8 +79,15 @@ public sealed partial class StudioWindow
             map.Show(scan?.map);
             strip.Show(scan?.visible);
             if (scan == null) { Visibility = Visibility.Collapsed; return; }
-            var edge = scan.edge switch { 0 => "Observed edge", 1 => "Projected edge", _ => "No supported edge" };
-            count.Text = $"{scan.visible.Length} visible cards   ·   {edge}";
+            var edge = scan.edge switch
+            {
+                0 => "Observed edge",
+                1 => "Projected edge",
+                _ when scan.visible.Length > 0 => "Boundary hidden · Show the opening view",
+                _ => "No supported edge"
+            };
+            var cards = scan.visible.Length == 1 ? "1 visible card" : $"{scan.visible.Length} visible cards";
+            count.Text = $"{cards}   ·   {edge}";
             detail.Text = line;
             metrics.Show(scan.map, scan.routes, scan.us, scan.row.Length, true);
             Visibility = Visibility.Visible;

@@ -338,6 +338,32 @@ $px = New-Object byte[] (960*540*4)
         if($state.attempts -ne 1 -or @($events | Where-Object {$_ -like 'order 17 *'}).Count){
             throw 'Retried a card without an initial stack count'
         }
+
+        # A campaign field with a single measured card must not visit
+        # any of the fifteen positions in the fallback template.
+        $calls.Clear();$events.Clear()
+        $liveHand=,@(169,54)
+        $state=@{left=20;attempts=0}
+        function Quantity([int]$x) {
+            if($x -ne 169){throw 'Read stock at a template position'}
+            return $state.left
+        }
+        function Send-PrivateChoice($x,$y,$card){
+            if($card -and $x -ne 169){throw 'Selected a template card'}
+            if(!$card){
+                if($x -notin 241,317){throw 'Left the measured boundary'}
+                $state.left--
+                $state.attempts++
+            }
+            $calls.Add([int]$x)
+        }
+        $battle=@{experimental=$mode;engine=0;stock=17;sent=0;zoom=0}
+        Send-Assault
+        if($events[0] -cne "assault $mode 2 1 824 1 7" -or $events -cnotcontains 'estimate 2 1' -or
+           $state.left -ne 0 -or $state.attempts -ne 20 -or $calls.Count -ne 21 -or
+           @($events | Where-Object {$_ -like 'order *'}).Count -ne 1){
+            throw "Single campaign stack was not isolated: $events"
+        }
     }
     $liveHand=@()
     # A resumed field with exactly two leftover troops. The retry uses
