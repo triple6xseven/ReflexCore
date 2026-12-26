@@ -768,6 +768,9 @@ impl OwnedFixture {
             end: Instant::now(),
         };
         let (process, after_disk) = self.identity();
+        // UIA ran before disk readback. A lost window at the final ownership
+        // check invalidates those UI facts, not the independent disk finding.
+        let ui = retained_ui(ui, after_disk);
         task_integrity::check_cancel()?;
         let now = Instant::now();
         let witness_checks_passed = ui_read.is_some()
@@ -893,6 +896,13 @@ impl OwnedFixture {
 
 fn unknown_ui(reason: Reason) -> (Fact<Presence>, Fact<ValueFinding>) {
     (Fact::Unknown { reason }, Fact::Unknown { reason })
+}
+
+fn retained_ui(
+    observed: (Fact<Presence>, Fact<ValueFinding>),
+    final_owner: Fact<Presence>,
+) -> (Fact<Presence>, Fact<ValueFinding>) {
+    if matches!(final_owner, Fact::Known { .. }) { observed } else { blocked_ui(final_owner) }
 }
 
 fn blocked_ui(window: Fact<Presence>) -> (Fact<Presence>, Fact<ValueFinding>) {

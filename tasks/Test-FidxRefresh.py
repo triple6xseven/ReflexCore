@@ -83,19 +83,9 @@ def query_bytes(generation, name):
     return len(data).to_bytes(4, "little") + data
 
 
-def search(workspace, candidate, env, snapshot, root, generation, name, byte_count):
-    result = invoke(workspace, candidate, env, "serve", snapshot, query_bytes(generation, name))
-    fixture.require(result.returncode == 0, f"Independent reader did not open: {result.stderr!r}")
-    rest = result.stdout
-    frames = []
-    for expected in (b"P", b"F"):
-        fixture.require(rest[:1] == expected and len(rest) >= 5, "Incorrect search frame")
-        count = int.from_bytes(rest[1:5], "little")
-        fixture.require(0 < count <= len(rest) - 5, "Truncated search frame")
-        frames.append(json.loads(rest[5:5 + count]))
-        rest = rest[5 + count:]
-    first, final = frames
-    fixture.require(not rest and first["rows"] == final["rows"]
+def search(workspace, candidate, snapshot, root, generation, name, byte_count):
+    first, final = recovery.read_one(workspace, candidate, snapshot, generation, name)
+    fixture.require(first["rows"] == final["rows"]
                     and first["generation"] == final["generation"] == generation
                     and first["scope"] == final["scope"] == SCOPE and final["query_id"] == 25
                     and first["freshness"] == final["freshness"] == "cached"
@@ -210,7 +200,7 @@ def qualify(workspace, candidate, legacy):
     def reopen_old(label):
         fixture.require(fixture.identity(old, False) == old_id and fixture.sha256(old) == old_sha,
                         f"The previous valid generation changed after {label}")
-        checks[label] = search(workspace, candidate, env, old, root, 1, FIRST, 10)
+        checks[label] = search(workspace, candidate, old, root, 1, FIRST, 10)
 
     v2_input = b"".join(stream(root, identity, 1, 1, bound=False))
     make_snapshot(workspace, legacy, env, previous_v2, v2_input)
@@ -220,7 +210,7 @@ def qualify(workspace, candidate, legacy):
         fixture.require(file.read(8) == b"RCFIDX02", "The legacy control is not a V2 file")
     fixture.require(previous_v2.read_bytes() == candidate_v2.read_bytes(), "V2 output changed across versions")
     checks["legacy_byte_parity"] = fixture.sha256(previous_v2)
-    checks["legacy_read"] = search(workspace, candidate, env, previous_v2, root, 1, FIRST, 10)
+    checks["legacy_read"] = search(workspace, candidate, previous_v2, root, 1, FIRST, 10)
     checks["legacy_refresh_refused"] = refuse_refresh(workspace, candidate, env, previous_v2, new, second + tail)
     checks["stale_generation_refused"] = refuse_refresh(workspace, candidate, env, old, new, first)
     checks["unbound_update_refused"] = refuse_refresh(workspace, candidate, env, old, new, v2_input)
@@ -271,7 +261,7 @@ def qualify(workspace, candidate, legacy):
     reopen_old("after_killed_refresh")
     make_snapshot(workspace, candidate, env, new, second + tail, previous=old)
     verify_header(new, identity, 2)
-    checks["reopened_new_generation"] = search(workspace, candidate, env, new, root, 2, NEXT, 12)
+    checks["reopened_new_generation"] = search(workspace, candidate, new, root, 2, NEXT, 12)
     reopen_old("after_valid_refresh")
     checks["integrity_refusals"] = corrupt(workspace, candidate, env, new, 2, NEXT)
     fixture.require(fixture.source_witness(root) == sources

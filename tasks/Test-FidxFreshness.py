@@ -26,6 +26,7 @@ class FreshnessWorker(active.AdvanceWorker):
         self.output = b""
         self.operation = operation
         self.started = time.perf_counter()
+        self.preexisting_stages = set(store.glob(".reflex-fidx-*.fidx-partial"))
         self.child = subprocess.Popen(
             [str(exe), operation, str(workspace.source), str(store), str(scope), str(generation)],
             cwd=workspace.profile, env=native.isolated_environment(workspace.profile),

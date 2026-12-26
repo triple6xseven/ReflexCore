@@ -54,7 +54,7 @@ $start=[DateTime]::UtcNow
 $api='http://127.0.0.1:11434/api/generate'
 # Reuse the same bounded, loopback-only transport and native admission as
 # interactive clients. Keep the whole batch inside the panel's 110 s limit.
-Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-SharedProvider.cs') -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Web.Extensions.dll
+Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-SharedProvider.cs') -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Runtime.Serialization.dll,System.Xml.dll,System.Web.Extensions.dll
 $lat=New-Object 'System.Collections.Generic.List[double]'
 $promptTimes=New-Object 'System.Collections.Generic.List[double]'
 $evalTimes=New-Object 'System.Collections.Generic.List[double]'

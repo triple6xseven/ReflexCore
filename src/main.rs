@@ -58,6 +58,8 @@ mod batch;
 mod chrome_heading;
 #[cfg(windows)]
 mod browser_media;
+#[cfg(windows)]
+mod studio_text_wire;
 mod legacy_demo;
 
 use std::env;

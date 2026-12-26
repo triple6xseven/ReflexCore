@@ -344,14 +344,7 @@ namespace ReflexCore.Control
             Task.Run(delegate{
                 string result="Model load status unknown";
                 try{
-                    var request=(System.Net.HttpWebRequest)System.Net.WebRequest.Create("http://127.0.0.1:11434/api/ps");
-                    request.Proxy=null;request.Method="GET";request.Timeout=1800;request.ReadWriteTimeout=1800;
-                    string raw;
-                    using(var reply=(System.Net.HttpWebResponse)request.GetResponse())
-                    using(var reader=new StreamReader(reply.GetResponseStream(),Encoding.UTF8)){
-                        raw=reader.ReadToEnd();
-                    }
-                    if(raw.Length>524288)throw new InvalidOperationException("metadata too large");
+                    string raw=ModelMetadata.ReadResidency(11434);
                     var serializer=new JavaScriptSerializer();
                     var ps=serializer.Deserialize<Dictionary<string,object>>(raw);
                     object entries;
@@ -364,21 +357,29 @@ namespace ReflexCore.Control
                         if(name is string)loaded.Add((string)name);
                     }
                     var leasePath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ReflexCore","runtime","model-lease.json");
-                    if(File.Exists(leasePath)&&new FileInfo(leasePath).Length<4096){
-                        var lease=serializer.Deserialize<Dictionary<string,object>>(File.ReadAllText(leasePath,Encoding.UTF8));
-                        object modelValue,expiryValue;
-                        if(lease!=null&&lease.TryGetValue("model",out modelValue)&&lease.TryGetValue("until_utc",out expiryValue)){
+                    result="Could not read the recorded model lease.";
+                    var leaseJson=ModelMetadata.ReadLease(leasePath);
+                    if(leaseJson!=null){
+                        var lease=serializer.Deserialize<Dictionary<string,object>>(leaseJson);
+                        object modelValue,expiryValue,schema,id;
+                        if(lease!=null&&lease.Count==4&&lease.TryGetValue("schema",out schema)&&
+                            Object.Equals(schema,"reflexcore.model.lease.v1")&&lease.TryGetValue("id",out id)&&id is string&&
+                            Regex.IsMatch((string)id,@"\A[a-f0-9]{32}\z")&&lease.TryGetValue("model",out modelValue)&&
+                            modelValue is string&&((string)modelValue).Length<=128&&Regex.IsMatch((string)modelValue,
+                                @"\A(?!.*:/)(?!.*//)(?!.*::)(?!.*\.\.)(?!.*[/:]\z)[A-Za-z0-9][A-Za-z0-9_.:/-]*\z")&&
+                            lease.TryGetValue("until_utc",out expiryValue)&&expiryValue is string){
                             string name=Convert.ToString(modelValue),until=Convert.ToString(expiryValue);
                             DateTimeOffset deadline;
-                            if(DateTimeOffset.TryParse(until,System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out deadline)){
-                                int left=(int)Math.Max(0,Math.Ceiling((deadline-DateTimeOffset.UtcNow).TotalSeconds));
+                            if(Regex.IsMatch(until,@"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})\z")&&
+                               DateTimeOffset.TryParse(until,System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out deadline)){
+                                long left=(long)Math.Max(0,Math.Ceiling((deadline-DateTimeOffset.UtcNow).TotalSeconds));
                                 if(loaded.Contains(name)&&left>0)result="LOADED · "+name+" · "+(left/60)+"m "+(left%60)+"s remaining · until "+deadline.ToLocalTime().ToString("HH:mm:ss");
                                 else if(left>0)result="Timer has "+left+"s left. "+name+" is absent from Ollama /api/ps.";
                                 else result="Unload timer expired. Loaded models: "+loaded.Count;
                             }else result="Invalid unload time. Loaded models: "+loaded.Count;
-                        }else result="Loaded models: "+loaded.Count+" · No active session recorded";
+                        }else result="Invalid model lease. Loaded models: "+loaded.Count;
                     }else result="Loaded models: "+loaded.Count+" · Unload timer inactive";
-                }catch(Exception){result="Unable to verify loaded models through Ollama /api/ps";}
+                }catch(Exception){/* Keep the failing stage distinct from an absent lease. */}
                 try{if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)(()=>{leaseStatus.Text=result;leasePollBusy=false;}));
                     else leasePollBusy=false;
                 }catch{leasePollBusy=false;}

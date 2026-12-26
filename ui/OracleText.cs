@@ -538,19 +538,24 @@ public sealed partial class StudioWindow
 
         void ExpireText()
         {
+            if (reader?.HasTimedOut == true)
+            {
+                ReadingUnavailable("Text recognition timed out.");
+                return;
+            }
             if (displayed != null && reader?.HasCompletion == true &&
                 session.IsCurrentFrame(displayed, FreshMs))
             {
                 if (reader.CompletedPixels(displayed) is byte[] copy)
                     ReadText(displayed, copy);
-                else
-                    // Capture advanced during recognition. Check the original
-                    // regions against the actual frame now on display.
-                    session.WithLatest(displayed.Sequence - 1, (current, pixels) =>
+                else if (!session.WithLatest(displayed.Sequence - 1, (current, pixels) =>
                     {
+                        // Recognition finished after another frame was shown.
                         if (current == displayed && session.IsCurrentFrame(current, FreshMs))
                             ReadText(current, pixels);
-                    });
+                    }))
+                    session.WithIdlePresentedFrame(displayed, FreshMs,
+                        (current, pixels) => ReadText(current, pixels, completionOnly: true));
             }
             if (drawn == null) return;
             var context = reader?.Result?.field?.context;
@@ -573,18 +578,27 @@ public sealed partial class StudioWindow
             textStatus.Text = message;
         }
 
-        void ReadText(VisionFrameInfo data, byte[] buffer)
+        void ReadText(VisionFrameInfo data, byte[] buffer) => ReadText(data, buffer, completionOnly: false);
+
+        void ReadText(VisionFrameInfo data, byte[] buffer, bool completionOnly)
         {
             if (read.IsChecked != true || readerFailed) return;
             try
             {
                 bool small = counters.IsChecked == true;
-                reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true, small, compare.IsChecked == true)
+                if (completionOnly)
                 {
-                    ReadingReady = preview.Schedule
-                };
-                bool confirming = reviewed != null && (reviewed.Submitted == 0 || pendingModel != null || choice >= 0);
-                reader.Update(data, buffer, confirming);
+                    if (reader?.CompleteOnIdleFrame(data) != true) return;
+                }
+                else
+                {
+                    reader ??= new WindowTextReader(studio.projectRoot, id, light.IsChecked == true, small, compare.IsChecked == true)
+                    {
+                        ReadingReady = preview.Schedule
+                    };
+                    bool confirming = reviewed != null && (reviewed.Submitted == 0 || pendingModel != null || choice >= 0);
+                    reader.Update(data, buffer, confirming);
+                }
                 if (reader.Failed) { ReadingUnavailable(reader.Status); return; }
                 var support = reader.Evidence;
                 if (support == null || !support.IsFresh(FreshMs) || !session.CanPresent(support))

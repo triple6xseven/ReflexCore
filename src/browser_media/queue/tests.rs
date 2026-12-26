@@ -124,7 +124,7 @@ fn paused_worker_recovers_only_after_owner_loss() {
     job.update("downloading", "fixture");
     let id = job.id.clone();
     journal
-        .with(true, |q| {
+        .write(|q| {
             q.paused = true;
             q.add(job)
         })
@@ -136,13 +136,69 @@ fn paused_worker_recovers_only_after_owner_loss() {
     drop(lease);
     drain(&journal).unwrap();
     journal
-        .with(false, |q| {
+        .read(|q| {
             assert!(q.paused);
             assert_eq!(q.job(&id)?.status, "interrupted");
             Ok(())
         })
         .unwrap();
+    let recovered = fs::read(&history).unwrap();
+    assert_ne!(before, recovered);
+    drain(&Journal::at(&root).unwrap()).unwrap();
+    assert_eq!(fs::read(&history).unwrap(), recovered);
     assert!(!root.join("approved.png").exists());
+}
+
+// Use only serialized v1 rows: no filesystem, network or fabricated
+// publication. Exercise the exact selection code used by the worker.
+#[test]
+fn stale_watch_cannot_starve_other_approvals_or_start_when_paused() {
+    let identity: Identity = (1, [0; 16]);
+    let row = |name| {
+        json!({
+            "id":task_integrity::run_id(), "folder":identity, "background":true, "cancelled":false,
+            "request":{"url":format!("http://127.0.0.1:8081/{name}.png"),"output":format!("{name}.png"),"width":1,"height":1},
+            "status":"queued", "reason":"", "stage":null, "bytes":0, "sha256":""
+        })
+    };
+    let mut stale = row("stale");
+    stale["rule"] = json!(task_integrity::run_id());
+    stale["priority"] = json!("high");
+    let mut last = row("last");
+    last["rule"] = json!(task_integrity::run_id());
+    last["priority"] = json!("low");
+    let waiting = json!({"version":1,"paused":true,"jobs":[row("first"),stale,row("second"),last]});
+    let mut queue: Queue = serde_json::from_value(waiting.clone()).unwrap();
+    let mut changed = false;
+    assert!(queue.take_next(&mut changed).is_none());
+    assert!(!changed);
+    assert_eq!(serde_json::to_value(&queue).unwrap(), waiting);
+    queue.paused = false;
+    for name in ["first", "second"] {
+        changed = false;
+        let (selected, _) = queue.take_next(&mut changed).unwrap();
+        assert!(changed);
+        assert!(selected.rule.is_none() && selected.pending());
+        assert_eq!(
+            selected.request.output,
+            PathBuf::from(format!("{name}.png"))
+        );
+        assert_eq!(queue.job(&selected.id).unwrap().status, "downloading");
+        assert_eq!(queue.jobs[1].status, "skipped");
+        assert!(queue.jobs[1].request.url.is_empty());
+        assert_eq!(queue.jobs[3].status, "queued");
+    }
+    changed = false;
+    assert!(queue.take_next(&mut changed).is_none());
+    assert!(changed); // An all-refused tail still needs exactly one commit.
+    assert_eq!(queue.jobs[3].status, "skipped");
+    assert!(queue.jobs[3].request.url.is_empty());
+    let saved = serde_json::to_vec(&queue).unwrap();
+    let mut reopened: Queue = serde_json::from_slice(&saved).unwrap();
+    changed = false;
+    assert!(reopened.take_next(&mut changed).is_none());
+    assert!(!changed);
+    assert_eq!(serde_json::to_vec(&reopened).unwrap(), saved);
 }
 
 #[test]
@@ -248,12 +304,15 @@ fn verify_exact_publication_only_after_owner_loss() {
             _ => {}
         }
         let before = fs::read(&path).ok();
-        for _ in 0..2 {
+        let state = root.join("ReflexCore/MediaHunter/queue.bin");
+        for first in [true, false] {
+            let envelope = fs::read(&state).unwrap();
             let journal = Journal::at(&root).unwrap();
             journal
-                .with(true, |q| {
+                .edit(|q| {
                     assert_eq!(q.jobs.len(), 1);
-                    q.recover();
+                    let dirty = q.recover();
+                    assert_eq!(dirty, first, "{case}");
                     assert_eq!(
                         q.jobs[0].status,
                         if matches!(case, "published" | "published-webp") {
@@ -263,16 +322,31 @@ fn verify_exact_publication_only_after_owner_loss() {
                         },
                         "{case}"
                     );
-                    Ok(())
+                    Ok(Edit::when(dirty, ()))
                 })
                 .unwrap();
             assert_eq!(fs::read(&path).ok(), before);
+            assert_eq!(fs::read(&state).unwrap() != envelope, first, "{case}");
         }
-        let state = root.join("ReflexCore/MediaHunter/queue.bin");
+        // A no-op recheck must not memoize an unconfirmed result. Put the
+        // original identity back and require fresh, verified publication.
+        if case == "replacement" {
+            fs::rename(&path, root.join("other.png")).unwrap();
+            fs::rename(root.join("original.png"), &path).unwrap();
+            let journal = Journal::at(&root).unwrap();
+            journal
+                .edit(|q| {
+                    let dirty = q.recover();
+                    assert!(dirty && q.jobs[0].verified());
+                    Ok(Edit::when(dirty, ()))
+                })
+                .unwrap();
+            assert!(journal.read(|q| Ok(q.jobs[0].verified())).unwrap());
+        }
         let mut blob = fs::read(&state).unwrap();
         blob[0] ^= 0x80;
         fs::write(&state, &blob).unwrap();
-        assert!(Journal::at(&root).unwrap().with(true, |_| Ok(())).is_err());
+        assert!(Journal::at(&root).unwrap().write(|_| Ok(())).is_err());
         assert_eq!(fs::read(&state).unwrap(), blob);
     }
 }
@@ -302,9 +376,9 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
         .unwrap();
         job.rule = Some(task_integrity::run_id());
         journal
-            .with(true, |q| {
+            .write(|q| {
                 q.add(job.clone())?;
-                q.job(&job.id)?.update("downloading", "");
+                q.job_mut(&job.id)?.update("downloading", "");
                 Ok(())
             })
             .unwrap();
@@ -326,7 +400,7 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
             publish(&journal, &job.id, &mut stage, &output, &stop).unwrap();
         }
         journal
-            .with(true, |q| {
+            .write(|q| {
                 q.disable_automatic();
                 assert!(q.job(&job.id)?.cancelled);
                 Ok(())
@@ -343,7 +417,7 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
             receipt.bytes += 1;
             assert!(finish(&journal, &job.id, Ok(receipt)).is_err());
             journal
-                .with(false, |q| {
+                .read(|q| {
                     let stored = q.job(&job.id)?;
                     assert!(stored.cancelled && !stored.verified());
                     Ok(())
@@ -360,13 +434,13 @@ fn late_watch_stop_distinguishes_live_completion_from_recovery() {
         let opened = Journal::at(&root).unwrap();
         if restart {
             opened
-                .with(true, |q| {
+                .write(|q| {
                     q.recover();
                     Ok(())
                 })
                 .unwrap();
         }
-        let state = opened.with(false, |q| q.status(&opened, "")).unwrap();
+        let state = opened.read(|q| q.status(&opened, "")).unwrap();
         let selection = MediaSelection {
             id: job.id,
             name: name.into(),
@@ -460,7 +534,7 @@ fn paused_worker_finalizes_persisted_cancel_only_after_owner_loss() {
     job.update("downloading", "fixture");
     let id = job.id.clone();
     journal
-        .with(true, |q| {
+        .write(|q| {
             q.add(job)?;
             q.paused = true;
             q.cancel_one(
@@ -481,7 +555,7 @@ fn paused_worker_finalizes_persisted_cancel_only_after_owner_loss() {
     drop(journal);
 
     let reopened = Journal::at(&root).unwrap();
-    let stale = reopened.with(false, |q| q.status(&reopened, "")).unwrap();
+    let stale = reopened.read(|q| q.status(&reopened, "")).unwrap();
     assert_eq!(stale["jobs"][0]["status"], "interrupted");
     assert!(stale["jobs"][0]["reason"]
         .as_str()
@@ -492,7 +566,7 @@ fn paused_worker_finalizes_persisted_cancel_only_after_owner_loss() {
     drop(reopened);
     let reopened = Journal::at(&root).unwrap();
     let recovered = reopened
-        .with(false, |q| {
+        .read(|q| {
             assert!(q.paused);
             assert!(q.pending_order().is_empty());
             assert!(q.job(&id)?.cancelled);
@@ -504,4 +578,40 @@ fn paused_worker_finalizes_persisted_cancel_only_after_owner_loss() {
     assert!(!root.join("approved.png").exists());
     drain(&reopened).unwrap();
     assert_eq!(fs::read(&history).unwrap(), committed);
+}
+
+#[test]
+fn full_history_retains_late_stop_evidence_and_refuses_if_every_row_needs_review() {
+    // Legacy persisted v1 row: a late Stop after sealing. Use distinct ids
+    // and no filesystem access; add() must not rotate it as a confirmed save.
+    let folder: Identity = (1, [0; 16]);
+    let template: Job = serde_json::from_value(json!({
+        "id":task_integrity::run_id(), "folder":folder,"background":true,"cancelled":true,
+        "request":{"url":"","output":"kept.png","width":1,"height":1},
+        "status":"verified","reason":"","stage":folder,"bytes":42,"sha256":"a".repeat(64)
+    }))
+    .unwrap();
+    let mut q = Queue::default();
+    for _ in 0..MAX_JOBS {
+        let mut j = template.clone();
+        j.id = task_integrity::run_id();
+        q.jobs.push(j);
+    }
+    let keep = q.jobs[0].id.clone();
+    let prior = serde_json::to_value(&q).unwrap();
+    let mut incoming = template.clone();
+    incoming.id = task_integrity::run_id();
+    incoming.request.output = "new.png".into();
+    incoming.status = "queued".into();
+    incoming.cancelled = false;
+    assert!(q.add(incoming.clone()).is_err());
+    assert_eq!(serde_json::to_value(&q).unwrap(), prior);
+    q.jobs[1].cancelled = false;
+    let expire = q.jobs[1].id.clone();
+    q.add(incoming).unwrap();
+    assert_eq!(q.jobs.len(), MAX_JOBS);
+    assert_eq!(q.jobs[0].id, keep);
+    assert_eq!(q.jobs[0].visible_status(false).0, "unconfirmed");
+    assert!(!q.jobs[0].verified());
+    assert!(q.job(&expire).is_err());
 }

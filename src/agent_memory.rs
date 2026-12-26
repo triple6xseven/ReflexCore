@@ -49,7 +49,12 @@ impl Memory {
             &skill.id, skill.version.unwrap_or(1), &skill.from, &skill.to, context
         ))?;
         let mut digest = Sha256::new();
-        digest.update(b"reflexcore.skill-reliability.v1\0");
+        if goal.guard.is_some() {
+            // Previous passes and misses were not tied to a closing window witness.
+            digest.update(b"reflexcore.skill-reliability.guarded.v2\0");
+        } else {
+            digest.update(b"reflexcore.skill-reliability.v1\0");
+        }
         digest.update(identity);
         Ok(digest.finalize().to_vec())
     }
@@ -131,7 +136,8 @@ impl Memory {
             };
             let history = match read(&key, 0, &mut query)? {
                 Some(history) => Some(history),
-                None => read(&self.goal_key, i64::try_from(slot)?, &mut query)?,
+                None if goal.guard.is_none() => read(&self.goal_key, i64::try_from(slot)?, &mut query)?,
+                None => None,
             };
             if let Some(history) = history {
                 Self::apply_history(goal, slot, inputs, &history);
@@ -153,12 +159,14 @@ impl Memory {
     pub(super) fn record(&mut self, goal: &Goal, slot: usize, flow: &[u8], passed: bool) -> Result<()> {
         let key = Self::skill_key(goal, slot)?;
         let tx = self.db.transaction()?;
-        // Seed an unambiguous legacy row once; older versions can still read it.
-        tx.execute(
-            "INSERT OR IGNORE INTO routes
-             SELECT ?1,0,flow,passes,misses,touched FROM routes WHERE goal=?2 AND slot=?3 AND flow=?4",
-            params![key, self.goal_key, i64::try_from(slot)?, flow],
-        )?;
+        // Unguarded v1 has unchanged proofs and may seed a legacy row once.
+        if goal.guard.is_none() {
+            tx.execute(
+                "INSERT OR IGNORE INTO routes
+                 SELECT ?1,0,flow,passes,misses,touched FROM routes WHERE goal=?2 AND slot=?3 AND flow=?4",
+                params![key, self.goal_key, i64::try_from(slot)?, flow],
+            )?;
+        }
         // Decay saturated histories together so a repaired skill can recover.
         tx.execute("INSERT INTO routes VALUES (?1,?2,?3,?4,?5,1+coalesce((SELECT max(touched) FROM routes),0))
             ON CONFLICT(goal,slot) DO UPDATE SET
@@ -407,6 +415,64 @@ mod tests {
             Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)));
         assert!(goal.skills.iter().all(|skill| skill.cost == 1));
         Ok(())
+    }
+
+    #[test]
+    fn guarded_routes_do_not_inherit_misses_from_the_previous_witness_contract() {
+        let mut goal = crate::agent::parse(include_str!("../examples/guarded_goal.json")).unwrap();
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE routes(goal BLOB,slot INTEGER,flow BLOB,passes INTEGER,misses INTEGER,touched INTEGER,PRIMARY KEY(goal,slot))").unwrap();
+        let mut db = Memory {
+            db,
+            goal_key: vec![73],
+        };
+        let skill = &goal.skills[0];
+        let guard = goal.guard.as_ref().unwrap();
+        let context = Some((
+            &guard.window,
+            &guard.states[&skill.from],
+            &guard.states[&skill.to],
+        ));
+        let identity = serde_json::to_vec(&(
+            &skill.id,
+            skill.version.unwrap_or(1),
+            &skill.from,
+            &skill.to,
+            context,
+        ))
+        .unwrap();
+        let mut old = Sha256::new();
+        old.update(b"reflexcore.skill-reliability.v1\0");
+        old.update(identity);
+        let old = old.finalize().to_vec();
+        let current = Memory::skill_key(&goal, 0).unwrap();
+        assert_ne!(old, current);
+        let mut inputs = Inputs::default();
+        let input = inputs.pin(&skill.flow).unwrap();
+        let digest = input.fingerprint().unwrap();
+        let cost = skill.cost;
+        for previous in [&old, &db.goal_key] {
+            db.db
+                .execute(
+                    "INSERT INTO routes VALUES(?1,0,?2,0,6,1)",
+                    params![previous, digest],
+                )
+                .unwrap();
+        }
+        db.apply(&mut goal, &mut inputs).unwrap();
+        assert_eq!(goal.skills[0].cost, cost);
+        db.record(&goal, 0, digest, false).unwrap();
+        let counts: (i64, i64) = db
+            .db
+            .query_row(
+                "SELECT passes,misses FROM routes WHERE goal=?1 AND slot=0",
+                [&current],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(counts, (0, 1));
+        db.apply(&mut goal, &mut inputs).unwrap();
+        assert_eq!(goal.skills[0].cost, 2 * cost);
     }
 
     #[test]

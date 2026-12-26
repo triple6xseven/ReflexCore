@@ -1,17 +1,18 @@
+mod maintenance;
 mod reconcile;
 
 use super::*;
+use ::windows::core::PCWSTR;
+use ::windows::Win32::{
+    Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0},
+    System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
+};
 use notifications::{Change, ChangeBatch, Watcher};
 pub(super) use reconcile::refresh_snapshot_aliases;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use ::windows::core::PCWSTR;
-use ::windows::Win32::{
-    Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0},
-    System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject},
-};
 
 const MAX_MONITORED_SCOPES: i64 = 4;
 const MAX_BATCH_EVENTS: usize = 2048;
@@ -44,12 +45,24 @@ pub(super) struct Settings {
     mode: Preference,
 }
 
-pub(super) fn preference(db: &Connection, scope: i64) -> Result<Preference> {
-    let present: bool = db.query_row(
+fn has_preferences(db: &Connection) -> Result<bool> {
+    Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='monitor_preference')",
         [], |row| row.get(0),
-    )?;
-    if !present {
+    )?)
+}
+
+fn stored_preference(mode: Option<&str>) -> Result<Preference> {
+    match mode {
+        Some("enabled") => Ok(Preference::Enabled),
+        Some("paused") => Ok(Preference::Paused),
+        None => Ok(Preference::Disabled),
+        _ => Err("Invalid stored monitor preference".into()),
+    }
+}
+
+pub(super) fn preference(db: &Connection, scope: i64) -> Result<Preference> {
+    if !has_preferences(db)? {
         return Ok(Preference::Disabled);
     }
     let mode: Option<String> = db
@@ -59,12 +72,42 @@ pub(super) fn preference(db: &Connection, scope: i64) -> Result<Preference> {
             |row| row.get(0),
         )
         .optional()?;
-    match mode.as_deref() {
-        Some("enabled") => Ok(Preference::Enabled),
-        Some("paused") => Ok(Preference::Paused),
-        None => Ok(Preference::Disabled),
-        _ => Err("Invalid stored monitor preference".into()),
+    stored_preference(mode.as_deref())
+}
+
+// One schema check and one bounded join under the caller's read transaction;
+// neither a missing optional table nor an empty catalogue creates state.
+pub(super) fn catalog(db: &Connection) -> Result<Vec<Scope>> {
+    let (column, join) = if has_preferences(db)? {
+        (
+            "CASE WHEN p.scope IS NULL THEN NULL ELSE coalesce(p.mode,'') END",
+            "LEFT JOIN monitor_preference p ON p.scope=s.id",
+        )
+    } else {
+        ("NULL", "")
+    };
+    let mut statement = db.prepare(&format!(
+        "SELECT s.*, {column} AS monitor_mode FROM ({SCOPES}) s
+        {join} ORDER BY s.id LIMIT ?"
+    ))?;
+    let mut rows = statement.query([MAX_SCOPES + 1])?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        if result.len() >= MAX_SCOPES as usize {
+            return Err("File index exceeds the supported scope limit".into());
+        }
+        let mut scope = scope_row(row)?;
+        if result
+            .last()
+            .is_some_and(|last: &Scope| last.id == scope.id)
+        {
+            return Err("Duplicate stored monitor preference".into());
+        }
+        let mode: Option<String> = row.get("monitor_mode")?;
+        scope.monitoring = stored_preference(mode.as_deref())?;
+        result.push(scope);
     }
+    Ok(result)
 }
 
 pub(super) fn configure(db: &mut Connection, settings: Settings) -> Result<Json> {
@@ -239,28 +282,18 @@ fn visible_hint(root: &Path, private_dir: &Path, event: &Change) -> bool {
 // a cancellation must not leave a partly prepared monitoring schema.
 fn prepare_monitor_indexes(
     db: &mut Connection,
+    scope: &Scope,
     cancel: &AtomicBool,
     stop: impl FnMut() -> bool + Send + 'static,
 ) -> Result<bool> {
     if cancel.load(Ordering::Acquire) {
         return Ok(false);
     }
-    let outcome = store::interruptible(db, stop, |db| {
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute_batch(
-            "CREATE INDEX IF NOT EXISTS file_monitor_parent ON entry(scope,parent,name);
-             CREATE INDEX IF NOT EXISTS file_monitor_identity ON entry(scope,file_id) WHERE file_id IS NOT NULL;
-             CREATE INDEX IF NOT EXISTS file_monitor_directory ON directory(scope,relative)",
-        )?;
-        if cancel.load(Ordering::Acquire) {
-            return Ok(false);
-        }
-        tx.commit()?;
-        Ok(true)
-    });
+    let outcome = store::interruptible(db, stop, |db| maintenance::prepare(db, scope, cancel));
     match outcome {
         Err(error)
             if cancel.load(Ordering::Acquire)
+                && db.is_autocommit()
                 && matches!(
                     error.downcast_ref::<rusqlite::Error>(),
                     Some(rusqlite::Error::SqliteFailure(code, _))
@@ -287,10 +320,12 @@ pub(super) fn watch(
     if scope.root_volume.is_none() || scope.root_file.is_none() {
         return Err("Monitoring requires an identified local root".into());
     }
-    // Prepared on the original connection before a notification arrives.
+    // Build the three optional monitor indexes together, with the selected
+    // scope still authorized and Stop able to interrupt a long SQLite build.
     store::enable_writer(db)?;
     let stopped = Arc::clone(cancel);
-    if !prepare_monitor_indexes(db, cancel, move || stopped.load(Ordering::Acquire))? {
+    let ready = prepare_monitor_indexes(db, &scope, cancel, move || stopped.load(Ordering::Acquire))?;
+    if !ready || cancel.load(Ordering::Acquire) {
         return Ok(json!({"scope":id,"stopped":true}));
     }
 
@@ -492,7 +527,7 @@ pub(super) fn watch(
 fn handle_batch(
     db: &mut Connection,
     private_dir: &Path,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
     scope: &mut Scope,
     activity: &mut Activity,
     first: ChangeBatch,
@@ -532,7 +567,13 @@ fn handle_batch(
         return gap(scope, activity, started);
     }
     activity.report("reconciling", scope, parents.len(), Duration::ZERO, None);
-    match reconcile::apply(db, scope, &events, &mut parents, private_dir, cancel) {
+    let stopped = Arc::clone(cancel);
+    let update = store::interruptible(
+        db,
+        move || stopped.load(Ordering::Acquire),
+        |db| reconcile::apply(db, scope, &events, &mut parents, private_dir, cancel),
+    );
+    match update {
         Ok(updated) => {
             *scope = updated;
             activity.ready(scope, parents.len(), started.elapsed());
@@ -602,14 +643,13 @@ mod tests {
         let path = fixture.0.join("index.sqlite3");
         let mut db = Connection::open(&path)?;
         store::enable_writer(&db)?;
+        let scope = maintenance::seed_scope(&db)?;
         db.execute_batch(
-            "CREATE TABLE entry(scope INTEGER,parent INTEGER,name TEXT,file_id TEXT);
-             CREATE TABLE directory(scope INTEGER,relative TEXT);
-             CREATE INDEX entry_name ON entry(scope,name);
-             CREATE INDEX file_monitor_directory ON directory(scope,relative);
-             INSERT INTO directory VALUES(1,'');
+            "CREATE INDEX file_monitor_directory ON directory(scope,relative);
+             INSERT INTO directory(id,scope,relative,path_key) VALUES(1,1,'','');
              WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<4096)
-             INSERT INTO entry SELECT 1,1,printf('file%04d',i),printf('id%04d',i) FROM n;",
+             INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,attributes,file_id)
+             SELECT 1,1,printf('file%04d',i),printf('file%04d',i),'',0,0,printf('id%04d',i) FROM n;",
         )?;
         let reader = Connection::open(&path)?;
         let before = entries(&reader)?;
@@ -649,7 +689,7 @@ mod tests {
         // This is a separate connection, observing the last committed
         // schema while the writer is inside its transaction.
         let concurrent_reader = Connection::open(&path)?;
-        let completed = prepare_monitor_indexes(&mut db, &cancel, move || {
+        let completed = prepare_monitor_indexes(&mut db, &scope, &cancel, move || {
             if checked.fetch_add(1, Ordering::Relaxed) + 1 >= threshold {
                 let old_schema = indexes(&concurrent_reader).is_ok_and(|v| v == expected_indexes);
                 let old_rows = concurrent_reader
@@ -674,22 +714,17 @@ mod tests {
         assert_eq!(entries(&db)?, before);
         cancel.store(false, Ordering::Release);
         let stopped = cancel.clone();
-        assert!(prepare_monitor_indexes(&mut db, &cancel, move || {
+        assert!(prepare_monitor_indexes(&mut db, &scope, &cancel, move || {
             stopped.load(Ordering::Acquire)
         })?);
-        assert_eq!(
-            indexes(&reader)?,
-            vec![
-                "entry_name",
-                "file_monitor_directory",
-                "file_monitor_identity",
-                "file_monitor_parent",
-            ]
-        );
+        let mut expected = before_indexes;
+        expected.extend(["file_monitor_identity".to_owned(), "file_monitor_parent".to_owned()]);
+        expected.sort();
+        assert_eq!(indexes(&reader)?, expected);
         assert_eq!(entries(&reader)?, before);
         assert!(db.is_autocommit());
         let stopped = cancel.clone();
-        assert!(prepare_monitor_indexes(&mut db, &cancel, move || {
+        assert!(prepare_monitor_indexes(&mut db, &scope, &cancel, move || {
             stopped.load(Ordering::Acquire)
         })?);
         assert_eq!(entries(&reader)?, before);
@@ -701,23 +736,27 @@ mod tests {
         let mut db = Connection::open_in_memory()?;
         // The last index cannot be created. The first two logically
         // succeeded but must not be published.
+        let scope = maintenance::seed_scope(&db)?;
         db.execute_batch(
-            "CREATE TABLE entry(scope INTEGER,parent INTEGER,name TEXT,file_id TEXT);
-             INSERT INTO entry VALUES(1,1,'file','identity');",
+            "ALTER TABLE directory RENAME TO fixture_parent;
+             INSERT INTO fixture_parent(id,scope,relative,path_key) VALUES(1,1,'','');
+             INSERT INTO entry(scope,parent,name,name_key,extension,is_directory,attributes,file_id)
+             VALUES(1,1,'file','file','',0,0,'identity');",
         )?;
+        let before = indexes(&db)?;
         let cancel = AtomicBool::new(false);
-        let result = prepare_monitor_indexes(&mut db, &cancel, || false);
+        let result = prepare_monitor_indexes(&mut db, &scope, &cancel, || false);
         assert!(matches!(
             result.err().and_then(|error| error.downcast::<rusqlite::Error>().ok()).as_deref(),
             Some(rusqlite::Error::SqliteFailure(code, _))
                 if code.code != rusqlite::ErrorCode::OperationInterrupted
         ));
         assert!(db.is_autocommit());
-        assert!(indexes(&db)?.is_empty());
+        assert_eq!(indexes(&db)?, before);
         assert_eq!(entries(&db)?.len(), 1);
         cancel.store(true, Ordering::Release);
-        assert!(!prepare_monitor_indexes(&mut db, &cancel, || false)?);
-        assert!(indexes(&db)?.is_empty());
+        assert!(!prepare_monitor_indexes(&mut db, &scope, &cancel, || false)?);
+        assert_eq!(indexes(&db)?, before);
         Ok(())
     }
 }

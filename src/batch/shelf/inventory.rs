@@ -554,12 +554,12 @@ fn observe(source: Source<'_>) -> Checked<(Receipt, Pin)> {
 }
 
 // Opening and hashing sources may involve up to sixteen 64 MiB inputs.
-// Do not hold the global inventory lock during multi-file Add/Import and
-// Check/Share. The snapshot is used solely to prepare evidence; a second
-// read of the owner's revision and lease authorizes the actual commit.
+// Never hold the global inventory lock during that work. The snapshot is
+// used solely to prepare evidence; a second read of the owner's revision
+// and lease authorizes the actual commit.
 type Observations = Vec<(Receipt, Pin)>;
 
-fn prepare(command: &Command, view: &mut View, time: u64) -> Checked<Observations> {
+fn prepare(command: &Command, view: &mut View, home: &Path, time: u64) -> Checked<Observations> {
     let mut observations = Vec::new();
     let mut add = |collection: &Collection, observed: (Receipt, Pin)| -> Checked<()> {
         collection.check_insert(&observed.0)?;
@@ -586,6 +586,20 @@ fn prepare(command: &Command, view: &mut View, time: u64) -> Checked<Observation
             for input in paths {
                 add(c, observe(Source::Dropped(Path::new(input)))?)?;
             }
+        }
+        Command::Media { id, job, .. } => {
+            let c = view.collection(id)?;
+            capacity(c, 1)?;
+            let publication = job.retained(home).map_err(|_| UNAVAILABLE)?;
+            let observed = observe(Source::Download(&publication))?;
+            add(c, observed)?;
+        }
+        Command::Indexed { id, selection, .. } => {
+            let c = view.collection(id)?;
+            capacity(c, 1)?;
+            let selected = selection.pin().map_err(|_| UNAVAILABLE)?;
+            let observed = observe(Source::Indexed(&selected))?;
+            add(c, observed)?;
         }
         Command::Import {
             id,
@@ -667,21 +681,10 @@ fn process_with_checkpoint(
     let (mut journal, mut data) = store::Journal::open(home)?;
     let mut time = now().ok_or(UNAVAILABLE)?;
     let (mut view, mut dirty, mut expired) = load(&mut data, owner, revision, time)?;
-    // Media and FIDX selections depend on separate revocable metadata.
-    // Keep their original locked path until separately qualifying the
-    // producer lease across an unlocked interval. The largest multi-file
-    // Add/Import and single-item Check/Share releases the inventory lease.
-    let prepare_outside = matches!(
-        command,
-        Command::Add { .. }
-            | Command::Import { .. }
-            | Command::Check { .. }
-            | Command::Share { .. }
-    );
-    let evidence = if prepare_outside {
+    let evidence = if requires_bytes {
         drop(journal);
         drop(data);
-        let prepared = prepare(&command, &mut view, time)?;
+        let prepared = prepare(&command, &mut view, home, time)?;
         checkpoint();
         drop(view);
         (journal, data) = store::Journal::open(home)?;
@@ -702,7 +705,6 @@ fn process_with_checkpoint(
     };
 
     let mutation = !matches!(command, Command::List { .. } | Command::Check { .. });
-    let mut locked_pins = Vec::new();
     match &command {
         Command::Thumbnail(key) => {
             let receipt = key.admit(&mut view, time).map_err(|_| UNAVAILABLE)?.clone();
@@ -716,29 +718,28 @@ fn process_with_checkpoint(
         Command::Create { name, .. } => {
             view.create(name, time)?;
         }
+        // Recheck the revocable selection AFTER the unlocked interval, with
+        // the refreshed inventory and the original source handles pinned.
         Command::Media { id, job, .. } => {
-            let collection = view.collection(id)?;
-            let publication = job.retained(home).map_err(|_| UNAVAILABLE)?;
-            let (receipt, pin) = observe(Source::Download(&publication))?;
-            if job.retained(home).map_err(|_| UNAVAILABLE)? != publication {
+            let (r, _) = evidence.first().ok_or(UNAVAILABLE)?;
+            let p = job.retained(home).map_err(|_| UNAVAILABLE)?;
+            if p.output != r.output || p.directory != r.directory || p.file != r.stamp.file
+                || p.bytes != r.stamp.bytes || p.sha256 != r.sha256
+            {
                 return Err(UNAVAILABLE);
             }
-            collection.insert(receipt)?;
-            locked_pins.push(pin);
+            view.collection(id)?.insert(r.clone())?;
         }
         Command::Indexed { id, selection, .. } => {
-            let collection = view.collection(id)?;
-            let selected = selection.pin().map_err(|_| UNAVAILABLE)?;
-            let (receipt, pin) = observe(Source::Indexed(&selected))?;
+            let (r, (folder, file)) = evidence.first().ok_or(UNAVAILABLE)?;
             let current = selection.pin().map_err(|_| UNAVAILABLE)?;
             if !current
-                .matches_shelf_handles(pin.0.index_handle().map_err(|_| UNAVAILABLE)?, &pin.1)
+                .matches_shelf_handles(folder.index_handle().map_err(|_| UNAVAILABLE)?, file)
                 .map_err(|_| UNAVAILABLE)?
             {
                 return Err(UNAVAILABLE);
             }
-            collection.insert(receipt)?;
-            locked_pins.push(pin);
+            view.collection(id)?.insert(r.clone())?;
         }
         Command::Add { id, .. } | Command::Import { id, .. } => {
             let collection = view.collection(id)?;
@@ -787,11 +788,7 @@ fn process_with_checkpoint(
 }
 
 fn execute() -> Checked<Vec<u8>> {
-    let mut input = Vec::new();
-    io::stdin()
-        .lock()
-        .take(MAX_INPUT as u64 + 1)
-        .read_to_end(&mut input)
+    let input = crate::studio_text_wire::document(io::stdin().lock(), MAX_INPUT)
         .map_err(|_| INVALID)?;
     if input.len() > MAX_INPUT {
         return Err(LIMIT);

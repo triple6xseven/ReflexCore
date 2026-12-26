@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -98,6 +98,16 @@ namespace ReflexCore.Vision
             }
         }
 
+        // Rechecking a completed observation cannot change its source or
+        // timestamp. Only another frame in the same client geometry can help.
+        internal bool CanVerifyOnNewer(VisionFrameInfo current, double limit)
+        {
+            return current != null && Capture != null && ReferenceEquals(Capture, current.Capture) &&
+                Sequence < current.Sequence && Captured100ns < current.Captured100ns &&
+                Generation == current.Generation && Width == current.Width && Height == current.Height &&
+                IsFresh(limit) && current.IsFresh(limit);
+        }
+
         internal bool IsFresh(double limit)
         {
             return limit >= 0 && !Double.IsInfinity(limit) && AgeMilliseconds <= limit;
@@ -121,6 +131,15 @@ namespace ReflexCore.Vision
         private bool retired;
 
         internal bool HasBorrower { get { return borrowed >= 0; } }
+        internal bool HasLatest { get { return latest >= 0 && !retired; } }
+
+        // A borrower keeps a local reference through its callback. Drop the
+        // session's references without changing its bytes or handing out its slot.
+        internal void Discard()
+        {
+            Array.Clear(slots, 0, slots.Length);
+            latest = -1;
+        }
         internal int RetainedBytes
         {
             get
@@ -171,7 +190,7 @@ namespace ReflexCore.Vision
         {
             int slot = borrowed;
             borrowed = -1;
-            if (slot >= 0 && (retired || (latest >= 0 && slots[slot].Length != slots[latest].Length)))
+            if (slot >= 0 && (retired || (latest >= 0 && slots[slot] != null && slots[slot].Length != slots[latest].Length)))
                 slots[slot] = null;
         }
 
@@ -182,8 +201,7 @@ namespace ReflexCore.Vision
         internal void Retire()
         {
             retired = true;
-            latest = -1;
-            for (int i = 0; i < slots.Length; i++) if (i != borrowed) slots[i] = null;
+            Discard();
         }
     }
 
@@ -209,6 +227,19 @@ namespace ReflexCore.Vision
         // Wake a subscriber without holding the capture gate or handing
         // pixels across threads. It must still acquire and verify the frame.
         internal event Action FrameReady;
+        // Packet listeners may need every heartbeat. Only presentation may
+        // coalesce unchanged status; the UI timer independently handles expiry.
+        internal event Action PreviewReady;
+
+        // Source buffers still owned by this session, not process RSS or a
+        // caller's in-flight borrow. No pixels or handles leave this property.
+        internal int RetainedPixelBytes
+        {
+            get
+            {
+                lock (gate) return frames.RetainedBytes;
+            }
+        }
 
         // The helper may resume after a resize or device reset, or end the
         // stream with that same status. Every resumable state needs liveness.
@@ -354,24 +385,33 @@ namespace ReflexCore.Vision
             return Borrow(afterSequence, true, copy);
         }
 
-        private bool Borrow(long afterSequence, bool preview, Action<VisionFrameInfo, byte[]> copy)
+        // A consumer may recheck pixels already on display after an idle
+        // heartbeat. Never expose a newer, unseen or retired frame here.
+        internal bool WithIdlePresentedFrame(VisionFrameInfo displayed, double maximumAge, Action<VisionFrameInfo, byte[]> copy)
+        {
+            return displayed != null && Borrow(0, false, copy, displayed, maximumAge);
+        }
+
+        private bool Borrow(long afterSequence, bool preview, Action<VisionFrameInfo, byte[]> copy,
+            VisionFrameInfo displayed = null, double maximumAge = 2000)
         {
             if (copy == null) throw new ArgumentNullException("copy");
             VisionFrameInfo captured;
             byte[] pixels;
             lock (gate)
             {
-                bool eligible = state == VisionCaptureState.Live ||
-                    (preview && state == VisionCaptureState.NoNewFrame);
-                if (disposed || frames.HasBorrower || info == null || !eligible ||
-                    info.Sequence <= afterSequence || !info.IsFresh(2000))
+                bool eligible = displayed == null
+                    ? state == VisionCaptureState.Live || (preview && state == VisionCaptureState.NoNewFrame)
+                    : state == VisionCaptureState.NoNewFrame && ReferenceEquals(displayed, info);
+                if (disposed || frames.HasBorrower || !frames.HasLatest || info == null || !eligible ||
+                    info.Sequence <= afterSequence || !info.IsFresh(maximumAge))
                     return false;
                 captured = info;
                 pixels = frames.BorrowLatest();
             }
             try
             {
-                if (!CanPresent(captured)) return false;
+                if (displayed == null ? !CanPresent(captured) : !IsCurrentFrame(captured, maximumAge)) return false;
                 copy(captured, pixels);
                 return true;
             }
@@ -470,11 +510,13 @@ namespace ReflexCore.Vision
                         }
                         else if (width != 0 || height != 0 || captured != 0 || sequence != lastSequence)
                             throw new InvalidDataException();
+                        bool wakePreview;
                         lock (gate)
                         {
                             if (disposed) return;
                             if (code == (uint)VisionCaptureState.Live)
                             {
+                                if (nextGeneration != generation) frames.Discard();
                                 frames.Publish(writing, spare);
                                 lastCapture = captured;
                                 info = new VisionFrameInfo(width, height, sequence, nextGeneration, captured, identity);
@@ -485,8 +527,15 @@ namespace ReflexCore.Vision
                             else if (nextGeneration != generation || code != (uint)VisionCaptureState.NoNewFrame)
                             {
                                 info = null;
-                                frames.Invalidate();
+                                frames.Discard();
                             }
+                            // The identity metadata is sufficient for a static
+                            // display. Past the maximum ordinary borrow age,
+                            // a healthy idle heartbeat no longer needs pixels.
+                            if (code == (uint)VisionCaptureState.NoNewFrame && frames.HasLatest && info != null && !info.IsFresh(2000))
+                                frames.Discard();
+                            wakePreview = code == (uint)VisionCaptureState.Live ||
+                                generation != nextGeneration || state != (VisionCaptureState)code;
                             generation = nextGeneration;
                             lastSequence = sequence;
                             checkedAt = Stopwatch.GetTimestamp();
@@ -498,7 +547,7 @@ namespace ReflexCore.Vision
                                 return;
                             }
                         }
-                        NotifyReader();
+                        NotifyReader(wakePreview);
                     }
                 }
             }
@@ -510,12 +559,14 @@ namespace ReflexCore.Vision
                 // Even an unexpected reader or subscriber failure must not
                 // leave frame ownership or reusable buffers behind.
                 FinishReader(false);
-                NotifyReader();
+                NotifyReader(true);
             }
         }
 
-        private void NotifyReader()
+        private void NotifyReader(bool wakePreview)
         {
+            var preview = PreviewReady;
+            if (wakePreview && preview != null) preview();
             var notify = FrameReady;
             if (notify != null) notify();
         }

@@ -69,14 +69,17 @@ try {
             '{"jsonrpc":"2.0","method":"notifications/initialized"}'
             '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_connection_evidence","arguments":{}}}'
             foreach($cwd in $work,$Scratch){
-                @{jsonrpc='2.0';id=3;method='tools/call';params=@{name='get_development_context';arguments=@{cwd=$cwd;branch=$branch}}}|ConvertTo-Json -Compress -Depth 6
+                @{jsonrpc='2.0';id=3;method='tools/call';params=@{name='get_development_context';arguments=@{cwd=$cwd;branch=$branch;preflight='yes'}}}|ConvertTo-Json -Compress -Depth 6
             }
         )
         $messages=@($req|powershell.exe -NoProfile -File "$package/tools/ReflexCore-Mcp.ps1" -DeveloperTools|ForEach-Object {$_|ConvertFrom-Json})
         $live=$messages[1].result.structuredContent.packet
+        $binding=$messages[2].result.structuredContent.packet.binding
         if($LASTEXITCODE -or $messages.Count -ne 4 -or $live.runtime_revision -cne $revision -or
            $live.runtime_composition -cne 'same_installation' -or !$live.developer_tools -or
-           $messages[2].result.structuredContent.packet.binding.head -cne $revision -or !$messages[3].result.isError){
+           $binding.head -cne $revision -or !$messages[3].result.isError -or $binding.preflight.runtime_head -or
+           $binding.preflight.plugin_state -cne 'matching_cache' -or
+           $binding.preflight.mcp_source_state -cne 'matching_loaded_source'){
             throw 'Unexpected developer scope'
         }
     }

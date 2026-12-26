@@ -1,5 +1,10 @@
 ## Unreleased
 
+- **Codex on an installed PC** keeps the developer preflight available even when Studio has no Git checkout. An explicitly enrolled workspace keeps its branch and directory checks when it becomes the default.
+- **Restart and recovery** keep a pending Stop visible while an existing worker exits. The queue checks terminal receipts against the task. Goal status reads a consistent sequence for one run and rejects partial, conflicting or substituted evidence.
+- **Media and search** share worker deadlines across the Studio views. A blocked request can be cancelled, and the next request can start cleanly. Monitor setup verifies the watched folder inside the transaction that creates its indexes. Stopping that operation rolls all three indexes back together.
+- **Vision** releases the session’s source buffers after a long idle period. An active callback can finish with its own frame. Idle notifications cannot make old pixels fresh. A resumed stream can reuse the same window and display a new scan.
+
 - **Strategy Games** adds a read-only window watcher and a detachable map. The map shows measured card slots, possible target cells, the proposed opening and per-scan Rust measurements. Experimental can recheck remaining stacks on an unfamiliar army with a compatible signed controller. [Windows measurements and reproduction](docs/BENCHMARKS.md#field-lab-on-windows).
 
 - **CS 1.6 practice** accepts a matching Beta add-on. Studio offers the matching download when the practice folder is missing or needs repair. Isolated startup reveals the launcher's dialog and accepts cancellation while waiting for the user. Builders can reuse a local archive cache after verifying every dependency against the pinned inventory.

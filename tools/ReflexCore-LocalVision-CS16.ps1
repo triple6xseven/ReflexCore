@@ -217,7 +217,7 @@ function Show-Gpu {
 }
 $runtimeRoot=Split-Path $PSScriptRoot -Parent
 $generateEndpoint=[uri]"$localEndpoint/api/generate"
-Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-SharedProvider.cs') -ReferencedAssemblies @('System.Core.dll','System.Net.Http.dll','System.Web.Extensions.dll')
+Add-Type -Path (Join-Path $PSScriptRoot 'ReflexCore-SharedProvider.cs') -ReferencedAssemblies @('System.Core.dll','System.Net.Http.dll','System.Runtime.Serialization.dll','System.Xml.dll','System.Web.Extensions.dll')
 function Get-OllamaModels {
     try { return [ReflexCore.SharedControl.SharedProvider]::Inspect($generateEndpoint,$true).models }
     catch { return @() }

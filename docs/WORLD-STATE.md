@@ -135,6 +135,8 @@ separate provenance and freshness. The planner should consume source-compatible
 observations via an explicitly qualified interface. Observation Foundation
 exposes no planning, admission, verification-of-mutation or execution authority.
 
+A UI result can arrive while the fixture is still owned and then lose its window during the independent disk read. At the final ownership check both UI properties inherit the loss or ambiguity; the separately witnessed disk finding remains independent. A report request dated before this last check is rejected, not assigned an apparent age of zero.
+
 ## Qualification
 
 `cargo test --locked world::tests` exercises the deterministic contract.

@@ -1,6 +1,7 @@
 """Windows fixture for the shared C# transport. No model or screen capture."""
 import base64
 import contextlib
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -56,6 +57,10 @@ class FixtureHandler(BaseHTTPRequestHandler):
                     answer = [answer]
                 self.reply(json.dumps({"done": True, "model": MODEL, "eval_duration": 2000000,
                                       "response": json.dumps(answer)}).encode())
+            elif self.server.case == "duplicate-done":
+                self.reply(b'{"model":"fixture:local","done":false,"done":true,"response":"ok"}')
+            elif self.server.case == "duplicate-model":
+                self.reply(b'{"model":"foreign","model":"fixture:local","done":true,"response":"ok"}')
             elif self.server.case == "redirect":
                 self.send_response(307)
                 self.send_header("Location", "/unexpected")
@@ -99,15 +104,15 @@ def endpoint(case):
         server.server_close()
 
 
-def fixture_client(server, env, timeout_ms=10000, cancel_ms=0, endpoint_host="127.0.0.1"):
+def fixture_client(server, env, timeout_ms=10000, cancel_ms=0, endpoint_host="127.0.0.1", body=None):
     script = r"""
 $ErrorActionPreference='Stop'
-Add-Type -Path './tools/ReflexCore-SharedProvider.cs' -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Web.Extensions.dll
+Add-Type -Path './tools/ReflexCore-SharedProvider.cs' -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Runtime.Serialization.dll,System.Xml.dll,System.Web.Extensions.dll
 $stop=[Threading.CancellationTokenSource]::new()
 if($env:FIXTURE_CANCEL_MS -ne '0'){$stop.CancelAfter([int]$env:FIXTURE_CANCEL_MS)}
 try{
  $result=[ReflexCore.SharedControl.SharedProvider]::Generate((Get-Location).Path,
-    'fixture:local','{"model":"fixture:local","images":["YQ=="],"stream":false}',[Uri]$env:FIXTURE_ENDPOINT,
+    'fixture:local',$env:FIXTURE_BODY,[Uri]$env:FIXTURE_ENDPOINT,
     [TimeSpan]::FromMilliseconds([int]$env:FIXTURE_TIMEOUT_MS),$stop.Token)
  if($result.response -cne 'ok'){throw 'Unexpected fixture result'}
  'complete'
@@ -118,6 +123,7 @@ finally{ $stop.Dispose() }
     settings = dict(
         env, FIXTURE_ENDPOINT=f"http://{endpoint_host}:{server.server_port}/api/generate",
         FIXTURE_TIMEOUT_MS=str(timeout_ms), FIXTURE_CANCEL_MS=str(cancel_ms),
+        FIXTURE_BODY=body or '{"model":"fixture:local","images":["YQ=="],"stream":false}',
     )
     run = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
@@ -154,7 +160,17 @@ def check_case(case):
         if case == "cancel":
             server.case = "stalled"
         host = "localhost" if case == "non-numeric" else "127.0.0.1"
-        result = fixture_client(server, env, timeout_ms, cancel_ms, host)
+        invalid_body = {
+            "foreign-request": '{"model":"foreign","stream":false}',
+            "duplicate-request": '{"model":"foreign","model":"fixture:local","stream":false}',
+            "streaming-request": '{"model":"fixture:local","stream":true}',
+        }.get(case)
+        result = fixture_client(server, env, timeout_ms, cancel_ms, host, invalid_body)
+        if invalid_body:
+            assert result.startswith("refused:"), (case, result)
+            assert not server.requests, (case, server.requests)
+            assert not (Path(directory) / "ReflexCore/neural-runtime/campaign-v2.sqlite").exists(), case
+            return
         if case == "complete":
             assert result == "complete" and ledger(env) is None, (case, result)
             assert server.requests == ["/api/tags", "/api/generate"], server.requests
@@ -181,7 +197,7 @@ def held_writer_case():
     # An unconfirmed request must reach the ledger without waiting for EOF.
     script = r"""
 $ErrorActionPreference='Stop'
-Add-Type -Path './tools/ReflexCore-SharedProvider.cs' -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Web.Extensions.dll
+Add-Type -Path './tools/ReflexCore-SharedProvider.cs' -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Runtime.Serialization.dll,System.Xml.dll,System.Web.Extensions.dll
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -307,10 +323,23 @@ def benchmark_case():
 
 
 if __name__ == "__main__":
+    provider_sha = hashlib.sha256((ROOT / "tools/ReflexCore-SharedProvider.cs").read_bytes()).hexdigest().upper()
+    template = (ROOT / "games/strategy/lab/controller.ps1.in").read_text(encoding="utf-8")
+    assert template.count(f"Pin $providerPath '{provider_sha}'") == 1, "provider source pin differs"
+    wire_fixture = r"""
+$ErrorActionPreference='Stop'
+Add-Type -Path './tools/ReflexCore-SharedProvider.cs','./tests/shared_provider_envelope.cs' -ReferencedAssemblies System.Core.dll,System.Net.Http.dll,System.Runtime.Serialization.dll,System.Xml.dll,System.Web.Extensions.dll
+[SharedProviderEnvelopeFixture]::Run()
+"""
+    run = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", wire_fixture],
+                         cwd=ROOT, capture_output=True, text=True, timeout=30, check=True)
+    assert run.stdout.strip() == "20", run.stdout
+    print("PASS: 20 offline provider envelope fixtures")
     held_writer_case()
     print("PASS: held writer cannot postpone unknown settlement")
     benchmark_case()
     print("PASS: fixed text benchmark under shared admission and Stop")
-    for fixture in ("complete", "redirect", "oversize", "stalled", "cancel", "wrong-model", "remote", "non-numeric", "contention"):
+    for fixture in ("complete", "redirect", "oversize", "stalled", "cancel", "wrong-model", "remote", "non-numeric", "contention",
+                    "foreign-request", "duplicate-request", "streaming-request", "duplicate-done", "duplicate-model"):
         check_case(fixture)
         print(f"PASS: {fixture}")

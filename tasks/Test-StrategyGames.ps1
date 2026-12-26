@@ -111,7 +111,46 @@ function New-VillageRequest {
     Send-Receipt $rush 'monitor'|Out-Null
     Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
     Send-Receipt $rush 'villageScore 3 100'|Out-Null
-    Send-Receipt $rush 'done'|Out-Null
+    $state=$event.GetField('VillageResult',$instance)
+    if($state.GetValue((Send-Receipt $rush 'done')).ToString() -cne 'FinalConfirmed'){
+        throw 'Verified final lost its terminal classification.'
+    }
+    # Reuse the same dispatch evidence. The score reader may finish with
+    # no final, be interrupted after release, or be stopped by the user.
+    foreach($ending in 'done','blocked 39','blocked 5'){
+        $passive=New-Request Here
+        $contract.GetProperty('NativeOnly',$instance).SetValue($passive,$true)
+        $contract.GetProperty('Assault',$instance).SetValue($passive,1)
+        foreach($part in 'phase 1','phase 2','phase 3','phase 4','onField 0','assault 1 3 8 25000 1'){
+            Send-Receipt $passive $part|Out-Null
+        }
+        foreach($row in 0..15){Send-Receipt $passive "line $row 0 0 1 $(if($row -eq 6){1}else{0})"|Out-Null}
+        foreach($part in 'estimate 1 3','order 1 8 5','monitor','meter 29'){
+            Send-Receipt $passive $part|Out-Null
+        }
+        Assert-Rejection {Send-Receipt $passive 'order 2 1 1'}
+        $ended=Send-Receipt $passive $ending
+        $text=$event.GetField('Text',$instance).GetValue($ended)
+        $receipt=$state.GetValue($ended).ToString()
+        switch($ending){
+            'done' {
+              if($receipt -cne 'FinalUnavailable' -or $text -notlike '*Final score unavailable*'){
+                  throw 'A live meter or dispatch cannot stand in for a final score.'
+              }
+            }
+            'blocked 39' {
+              if($receipt -cne 'None' -or $text -notlike '*Result observation*after control was released*'){
+                  throw 'Passive read failure was not distinguished from deployment.'
+              }
+            }
+            'blocked 5' {
+              if($receipt -cne 'None' -or $text -notlike '*stop or window change*'){
+                  throw 'Requested stop lost its terminal classification.'
+              }
+            }
+        }
+        Assert-Rejection {Send-Receipt $passive 'villageScore 3 100'}
+    }
     foreach($engine in 1,2,3){
         $test=New-Request Here
         Assert-Rejection {$contract.GetProperty('Engine',$instance).SetValue($test,$engine)}

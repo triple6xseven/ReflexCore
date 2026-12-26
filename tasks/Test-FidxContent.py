@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import stat
 import time
 from types import SimpleNamespace
 
@@ -174,6 +175,54 @@ def qualify(workspace, candidate, baseline):
                     "Unrelated snapshot corruption was not rejected by full validation")
     fixture.require(fixture.source_witness(workspace.source) == original,
                     "Content inspection modified a fixture source before the controlled changes")
+
+    # The current file is identical in bytes, identity, size and mtime.
+    # An attribute-only change still invalidates the indexed witness.
+    spare = workspace.source / "spare.md"
+    workspace.owned(spare)
+    before = fixture.entry_stat(spare)
+    spare_digest = fixture.sha256(spare)
+    fixture.require(fixture.identity(spare, False) == workspace.files[spare],
+                    "Attribute control lost its owned file")
+    os.chmod(fixture.long_path(spare), stat.S_IREAD)
+    try:
+        changed = fixture.entry_stat(spare)
+        fixture.require(changed.st_file_attributes != before.st_file_attributes
+                        and changed.st_mtime_ns == before.st_mtime_ns
+                        and changed.st_size == before.st_size
+                        and fixture.identity(spare, False) == workspace.files[spare]
+                        and fixture.sha256(spare) == spare_digest,
+                        "Attribute-only control changed another observation")
+        checks["unchanged_bytes_metadata_change"] = refused(
+            workspace, candidate, snapshot, dict(request, ids=[ids["alpha.txt"], ids["spare.md"]]))
+    finally:
+        fixture.require(fixture.identity(spare, False) == workspace.files[spare],
+                        "Attribute control no longer owns its file")
+        os.chmod(fixture.long_path(spare), stat.S_IREAD | stat.S_IWRITE)
+    fixture.require(fixture.entry_stat(spare).st_file_attributes == before.st_file_attributes,
+                    "Attribute control could not restore the witnessed original")
+    # Linking after the snapshot must not let an external alias inherit a
+    # row's authority. Even a mixed request must emit no partial result.
+    alias = workspace.outside / "late-alias.md"
+    workspace.hardlink(spare, alias)
+    try:
+        linked = fixture.entry_stat(spare)
+        fixture.require(linked.st_nlink == 2 and linked.st_size == before.st_size
+                        and linked.st_mtime_ns == before.st_mtime_ns
+                        and linked.st_file_attributes == before.st_file_attributes
+                        and fixture.sha256(alias) == spare_digest,
+                        "Alias control changed indexed metadata rather than link membership")
+        checks["late_hardlink_refused"] = refused(
+            workspace, candidate, snapshot, dict(request, ids=[ids["alpha.txt"], ids["spare.md"]]))
+        # Date filtering must not turn a changed selection into a valid skip.
+        checks["late_hardlink_date_skip_refused"] = refused(
+            workspace, candidate, snapshot, dict(request, ids=[ids["spare.md"]],
+                                                  modified_since_utc_ms=now // 1_000_000 + 86_400_000))
+    finally:
+        workspace.delete(alias)
+    result, _ = accepted(workspace, candidate, snapshot, request)
+    verify_files(result, wanted, 0)
+    checks["content_retry_after_restored_witness"] = True
 
     replaced = workspace.source / "alpha.txt"
     metadata = fixture.entry_stat(replaced)

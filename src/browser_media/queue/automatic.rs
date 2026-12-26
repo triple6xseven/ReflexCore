@@ -196,12 +196,8 @@ fn hex(value: &str, len: usize) -> bool {
 }
 
 pub(super) fn rule(reader: impl BufRead) -> Checked<Rule> {
-    let mut line = Vec::new();
-    reader
-        .take(REQUEST_LIMIT as u64 + 1)
-        .read_until(b'\n', &mut line)
-        .map_err(|_| REFUSED)?;
-    if line.len() > REQUEST_LIMIT || line.last() != Some(&b'\n') || line.first() != Some(&b'{') {
+    let line = crate::studio_text_wire::line(reader, REQUEST_LIMIT).map_err(|_| REFUSED)?;
+    if line.first() != Some(&b'{') {
         return Err(REFUSED);
     }
     let settings: Settings = serde_json::from_slice(&line).map_err(|_| REFUSED)?;
@@ -556,14 +552,18 @@ pub(crate) fn watch_page(
     let refused = || json!({"status":"refused","remaining":0});
     let start: Start = message(claim)?;
     let journal = Journal::open()?;
-    let Ok((id, ready)) = journal.with(true, |q| q.authorize(extension, &start)) else {
+    let Ok((id, ready)) = journal.write(|q| q.authorize(extension, &start)) else {
         return send(output, refused());
     };
     send(output, ready)?;
     for _ in 0..64 {
         let Ok(bytes) = read_frame(input) else { break };
         let image: Image = message(&bytes)?;
-        let Ok((status, remaining)) = journal.with(true, |q| q.accept(&id, &start, image)) else {
+        let Ok((status, remaining)) = journal.edit(|q| {
+            let reply = q.accept(&id, &start, image)?;
+            // Duplicate and paused observations neither spend a slot nor add a job.
+            Ok(journal::Edit::when(reply.0 == "accepted", reply))
+        }) else {
             return send(output, refused());
         };
         send(output, json!({"status":status, "remaining":remaining}))?;

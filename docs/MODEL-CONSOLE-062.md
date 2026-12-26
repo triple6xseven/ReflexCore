@@ -1,3 +1,9 @@
+## Managed state and status polling
+
+The console reads one bounded state record at a time (2 KiB for the timed lease, 4 KiB for queued stop requests). A missing record is normal. An unreadable or malformed record is not an empty queue: it is preserved, and a new Load will not replace unreadable ownership. **Stop All** still sets the local task-stop signal when provider bookkeeping fails; that signal is not confirmation of a model unload. A watcher will not renew a stored deadline beyond the supported four-hour window after a clock change.
+
+The Models panel's read-only residency poll uses loopback only, a 512 KiB byte limit and a single 1.8 s network deadline. A partial response after timeout is not a successful poll. These bounds do not shorten an authorized model generation or change its result.
+
 ### FIXED5 — lease verification and time handling
 
 The 1–240 minute selector starts a bounded lease. Success is returned only after `/api/ps` confirms the model is resident. The UI shows the exact model, local expiration clock and live countdown, separately from the short-lived loader process. If another client shortens Ollama's idle TTL, a low-cost empty-prompt reassertion can extend it within the original deadline. If the model disappears, do not auto-reload; report early unload. Events omit prompts and UI text. In Performance Lab, timestamps display computer-local time but UTC remains stored and sortable.

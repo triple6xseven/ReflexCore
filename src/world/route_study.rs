@@ -2,7 +2,7 @@
 //! identifiers, held action or held score. Studio joins earlier settlements.
 use crate::Result;
 use serde::Deserialize;
-use std::io::{self, BufRead, Read};
+use std::io::{self, Read};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,11 +69,8 @@ impl Study {
 fn review(input: impl Read) -> Result<String> {
     // NativeRequest keeps stdin open for cancellation. Consume just one
     // newline-terminated request, never wait for the owner to send EOF.
-    let mut line = Vec::new();
-    io::BufReader::new(input.take(1025)).read_until(b'\n', &mut line)?;
-    if line.len() > 1024 || line.last() != Some(&b'\n') {
-        return Err("Expected one bounded route study".into());
-    }
+    let line = crate::studio_text_wire::line(io::BufReader::new(input), 1024)
+        .map_err(|_| "Expected one bounded route study")?;
     serde_json::from_slice::<Study>(&line)?.choose()
 }
 

@@ -56,8 +56,14 @@ public static class Lifecycle
                 try { capture.WithLatest(1, (frame, bytes) => { throw new ArgumentException(); }); }
                 catch (ArgumentException) { threw = true; }
                 Check(threw && capture.WithLatest(1, (f, p) => Check(f.Sequence == 5 && p[0] == 5, "Latest pixels")), "Borrow was not released");
-                capture.Dispose();
-                Check(!capture.CanPresent(first) && capture.State == VisionCaptureState.Stopped, "Stopped frame");
+                Check(capture.WithLatest(1, (f,p) =>
+                {
+                    capture.Dispose();
+                    Check(capture.RetainedPixelBytes == 0 && p[0] == 5 && p[p.Length-1] == 5,
+                        "Stop kept slot references or modified the caller's borrow");
+                }), "Stop during borrow missing");
+                Check(!capture.CanPresent(first) && capture.State == VisionCaptureState.Stopped &&
+                    capture.RetainedPixelBytes == 0, "Stopped frame or retained storage");
                 return;
             }
 
@@ -75,7 +81,7 @@ public static class Lifecycle
             if (mode == "reset")
             {
                 Wait(() => capture.State == VisionCaptureState.DeviceReset, mode);
-                Check(!capture.CanPresent(first), "Stale reset frame");
+                Check(!capture.CanPresent(first) && capture.RetainedPixelBytes == 0, "Stale reset frame or retained storage");
                 step.Set();
                 Wait(() => capture.WithLatest(1, (f, p) => Check(f.Generation == 2 && p[0] == 3, "Reset frame")), mode);
                 Check(!capture.CanPresent(first), "Retired generation restored");
@@ -91,7 +97,53 @@ public static class Lifecycle
             var expected = mode == "lost" || mode == "clean-eof" || mode == "reset-eof" || mode == "geometry-eof"
                 ? VisionCaptureState.SourceLost : VisionCaptureState.ProtocolError;
             Wait(() => capture.State == expected, mode);
-            Check(!capture.CanPresent(first) && !capture.WithLatest(0, (f,p) => {}), "Fault left usable pixels");
+            Check(!capture.CanPresent(first) && !capture.WithLatest(0, (f,p) => {}) &&
+                capture.RetainedPixelBytes == 0, "Fault left usable or retained pixels");
+        }
+    }
+
+    static void CheckIdleStorage(string root, VisionWindowSource source)
+    {
+        string key = @"Local\ReflexVisionTest_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable("RV_NEXT", key);
+        Environment.SetEnvironmentVariable("RV_TEST", "idle-storage");
+        using (var step = new EventWaitHandle(false, EventResetMode.AutoReset, key))
+        using (var capture = new VisionFrameSession(root, source, 60))
+        {
+            int packets = 0, wakes = 0;
+            capture.FrameReady += () => Interlocked.Increment(ref packets);
+            capture.PreviewReady += () => Interlocked.Increment(ref wakes);
+            Action<int> send = index =>
+            {
+                step.Set();
+                Wait(() => Volatile.Read(ref packets) == index, "Idle-storage packet " + index);
+            };
+            send(1); send(2);
+            VisionFrameInfo displayed = null;
+            int bytes = VisionFrameInfo.PixelBytes(160, 96);
+            Check(capture.RetainedPixelBytes == 2 * bytes, "Warm ring");
+            Check(capture.WithLatest(1, (f,p) => displayed = f), "Missing live frame");
+            send(3);
+            Check(capture.WithIdlePresentedFrame(displayed, 650, (f,p) =>
+            {
+                send(4);
+                Check(p[0] == 2 && capture.RetainedPixelBytes == 2 * bytes, "Fresh idle evidence");
+                Wait(() => displayed.AgeMilliseconds > 2000, "Age did not advance");
+                send(5); send(6);
+                Check(capture.RetainedPixelBytes == 0 && p[0] == 2 && p[p.Length-1] == 2,
+                    "Retired storage kept or corrupted an in-flight borrow");
+            }), "Fresh idle borrow missing");
+            Check(Volatile.Read(ref wakes) == 3 && capture.CanPresent(displayed) &&
+                !capture.WithPendingPreview(0, (f,p) => {}) &&
+                !capture.WithIdlePresentedFrame(displayed, 60000, (f,p) => {}),
+                "Repeated heartbeat woke preview or revived released pixels");
+            send(7);
+            Check(capture.RetainedPixelBytes == bytes && Volatile.Read(ref wakes) == 4 &&
+                capture.WithLatest(2, (f,p) => Check(f.Sequence == 3 && p[0] == 7, "Wrong restored frame")),
+                "New sequence failed to rebuild the ring");
+            send(8);
+            Check(!capture.CanPresent(displayed) && capture.RetainedPixelBytes == 32 * 16 * 4 &&
+                Volatile.Read(ref wakes) == 5, "Previous geometry survived new live generation");
         }
     }
 
@@ -272,6 +324,63 @@ public static class Lifecycle
         }
     }
 
+    static void CheckIdleCorroboration(string root, VisionWindowSource source)
+    {
+        string key = @"Local\ReflexVisionTest_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable("RV_NEXT", key);
+        Environment.SetEnvironmentVariable("RV_TEST", "idle-ocr");
+        const int limit = 650;
+        using (var step = new EventWaitHandle(false, EventResetMode.AutoReset, key))
+        using (var view = new VisionPreview(root, source, 60, 160, limit, Dispatcher.CurrentDispatcher,
+            () => {}, (data, pixels) => {}))
+        {
+            int published = 0;
+            view.Session.FrameReady += () => Interlocked.Increment(ref published);
+            Action<int> send = index =>
+            {
+                step.Set();
+                Wait(() => Volatile.Read(ref published) == index, "OCR corroboration packet " + index);
+            };
+            send(1);
+            Check(view.Present(), "First image must be available to submit for OCR");
+            var first = view.Frame;
+            send(2);
+            Check(view.Present() && view.Frame.Sequence == 2, "Second image must already be on display");
+            var second = view.Frame;
+            Action<VisionFrameInfo, byte[]> unexpected = (f, p) => Check(false, "Unexpected idle borrow");
+            Check(!view.Session.WithIdlePresentedFrame(second, limit, unexpected), "Live path changed");
+
+            send(3);
+            Check(view.Session.State == VisionCaptureState.NoNewFrame, "Missing idle heartbeat");
+            Check(!view.Session.WithLatest(0, unexpected), "Heartbeat entered live-only path");
+            Check(!view.Session.WithIdlePresentedFrame(first, limit, unexpected), "Unshown pixels offered");
+            var other = new VisionFrameInfo(second.Width, second.Height, second.Sequence,
+                second.Generation, second.Captured100ns, new object());
+            Check(!view.Session.WithIdlePresentedFrame(other, limit, unexpected), "Foreign capture accepted");
+
+            int matched = 0;
+            Check(view.Session.WithIdlePresentedFrame(second, limit, (f, pixels) =>
+            {
+                Check(f == second && first.CanVerifyOnNewer(f, limit), "Changed frame identity or deadline");
+                Check(pixels[0] == 2 && pixels[1] == 0, "Corroboration did not use the shown pixels");
+                ++matched;
+            }) && matched == 1, "Fresh idle comparison unavailable");
+            Check(!first.CanVerifyOnNewer(other, limit), "Cross-source comparison");
+            var changed = new VisionFrameInfo(second.Width, second.Height, second.Sequence,
+                second.Generation + 1, second.Captured100ns, second.Capture);
+            var resized = new VisionFrameInfo(second.Width + 1, second.Height, second.Sequence,
+                second.Generation, second.Captured100ns, second.Capture);
+            var stale = new VisionFrameInfo(first.Width, first.Height, first.Sequence,
+                first.Generation, first.Captured100ns - 10000000, first.Capture);
+            Check(!first.CanVerifyOnNewer(changed, limit) && !first.CanVerifyOnNewer(resized, limit) &&
+                !stale.CanVerifyOnNewer(second, limit), "Reset, size change or expiry did not invalidate OCR");
+            Wait(() => !second.IsFresh(limit), "Idle frame deadline");
+            Check(!view.Session.WithIdlePresentedFrame(second, limit, unexpected), "Heartbeat renewed shown frame");
+            send(4);
+            Check(!view.Session.WithIdlePresentedFrame(second, 2000, unexpected), "Reset restored shown frame");
+        }
+    }
+
     static void CheckOraclePacket()
     {
         var frame = new VisionFrameInfo(2, 1, 7, 3, 11);
@@ -327,10 +436,12 @@ public static class Lifecycle
             }
             VisionFrameInfo prior = null;
             foreach (string mode in modes) Wire(root, source, mode, ref prior);
+            CheckIdleStorage(root, source);
             CheckDispatch(root, source);
             CheckPreview(root, source);
             CheckDelayedPreview(root, source, false);
             CheckDelayedPreview(root, source, true);
+            CheckIdleCorroboration(root, source);
             Check(!new VisionFrameInfo(160, 96, 1, 1, PacketFixture.Now() + 10000000).IsFresh(2000), "Future date");
             Check(!new VisionFrameInfo(160, 96, 0, 1, PacketFixture.Now()).IsFresh(2000), "Missing sequence");
         }
@@ -446,10 +557,10 @@ public static class SlotOwnership
         Send(slots, Small, 5, ref allocated);
         Check(allocated == 3 && slots.RetainedBytes <= 2 * Small, "same-size recovery allocated");
 
-        // EOF/Stop retires every idle array, but never changes a borrowed frame.
+        // EOF/Stop releases every session reference. The callback still owns its bytes.
         var borrowed = slots.BorrowLatest();
         slots.Retire();
-        Check(slots.RetainedBytes == Small && borrowed[0] == 5, "retire destroyed a borrower");
+        Check(slots.RetainedBytes == 0 && slots.HasBorrower && borrowed[0] == 5 && borrowed[Small-1] == 5, "retire destroyed a borrower");
         slots.Release();
         Check(slots.RetainedBytes == 0 && !slots.HasBorrower, "retired slot retained");
 
@@ -478,7 +589,7 @@ public static class SlotOwnership
         if (detached == null) detached = new byte[Small];
         detached[0] = 10;
         concurrent.Retire();
-        Check(concurrent.RetainedBytes == Small && pinned[0] == 8, "Stop with writer and borrower");
+        Check(concurrent.RetainedBytes == 0 && concurrent.HasBorrower && pinned[0] == 8 && pinned[Small-1] == 8, "Stop with writer and borrower");
         rejected = false;
         try { concurrent.Publish(pending, detached); }
         catch (InvalidOperationException) { rejected = true; }

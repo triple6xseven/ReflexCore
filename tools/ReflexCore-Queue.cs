@@ -25,6 +25,7 @@ namespace ReflexCore.Bridge
     }
     public sealed class HandoffMetrics
     {
+        internal HandoffMetrics Copy(){return (HandoffMetrics)MemberwiseClone();}
         public long? queue_wait_us {get; set;}
         public long? worker_startup_us {get; set;}
         public long check_us {get; set;}
@@ -37,6 +38,7 @@ namespace ReflexCore.Bridge
     }
     public sealed class HandoffSummary
     {
+        internal HandoffSummary Copy(){return (HandoffSummary)MemberwiseClone();}
         public bool ready { get; set; }
         public int present { get; set; }
         public int missing { get; set; }
@@ -83,6 +85,7 @@ namespace ReflexCore.Bridge
         public int verifier_version {get;set;}
         public string outcome {get;set;}
         public long? readback_us {get;set;}
+        internal SkillEvidence Copy(){return (SkillEvidence)MemberwiseClone();}
         internal static bool HasWireTypes(object raw)
         {
             var fields=raw as IDictionary<string,object>;
@@ -169,6 +172,14 @@ namespace ReflexCore.Bridge
     }
     public sealed class TaskReceipt
     {
+        // QueueEntry is a public mutable view. Never lend its canonical receipt to a caller.
+        internal TaskReceipt Copy(){
+            var copy=(TaskReceipt)MemberwiseClone();
+            if(handoff!=null)copy.handoff=handoff.Copy();
+            if(metrics!=null)copy.metrics=metrics.Copy();
+            if(skill!=null)copy.skill=skill.Copy();
+            return copy;
+        }
         public HandoffSummary handoff { get; set; }
         public string goal {get;set;}
         public string editor {get;set;}
@@ -186,6 +197,10 @@ namespace ReflexCore.Bridge
         public string verification { get; set; }
         public string reason { get; set; }
     }
+    // A caller can retry the same exact-ID decision. Contention says nothing about
+    // existence, eligibility or the result, and never authorizes a second submission.
+    internal sealed class QueueDecisionBusyException : Exception { }
+    internal enum QueueDecision { Ineligible, Applied, Busy }
     public sealed class McpSubmission
     {
         public string TaskId { get; private set; }
@@ -215,6 +230,13 @@ namespace ReflexCore.Bridge
         // when their pathname or metadata changes, rather than pinning a result
         // to an ID forever. Exact lookup always reads the bounded manifest anew.
         readonly Dictionary<string,RetainedRecord> terminalRecords=new Dictionary<string,RetainedRecord>(StringComparer.Ordinal);
+        readonly object projectionGate=new object();
+        // The supervisor owns this set. Only orphaned claims collected during
+        // recovery enter it; the current worker must never be recovered.
+        readonly HashSet<string> deferredRecovery=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly HashSet<string> recoveryWarned=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        internal bool HasDeferredRecovery {get{return deferredRecovery.Count!=0;}}
+
         static readonly Regex IdPattern=new Regex(@"\A[0-9]{17}-[0-9a-f]{32}\z");
         const int HistoryLimit=100;
         // Claims (including abandoned stages) are intentionally independent of
@@ -520,8 +542,12 @@ namespace ReflexCore.Bridge
         }
         public bool ApproveHandoff(string id,HandoffReview reviewed)
         {
-            if(!ValidId(id) || reviewed==null)return false;
-            return UnderDecisionLock(id,()=>{
+            return DecideHandoff(id,reviewed)==QueueDecision.Applied;
+        }
+        internal QueueDecision DecideHandoff(string id,HandoffReview reviewed)
+        {
+            if(!ValidId(id) || reviewed==null)return QueueDecision.Ineligible;
+            return Decide(id,()=>{
                 var current=ReviewHandoff(id);
                 return current!=null && current.Digest==reviewed.Digest &&
                     !File.Exists(Marker(id,"cancel")) && PublishApproval(id,current.Digest);
@@ -547,8 +573,11 @@ namespace ReflexCore.Bridge
              catch(UnauthorizedAccessException){return false;}
         }
         public bool ApproveComposition(string id,string reviewed){
-            if(!ValidId(id) || reviewed==null)return false;
-            return UnderDecisionLock(id,()=>{
+            return DecideComposition(id,reviewed)==QueueDecision.Applied;
+        }
+        internal QueueDecision DecideComposition(string id,string reviewed){
+            if(!ValidId(id) || reviewed==null)return QueueDecision.Ineligible;
+            return Decide(id,()=>{
                 if(ReviewComposition(id)!=reviewed)return false;
                 var value=new JavaScriptSerializer().Deserialize<CompositionInput>(reviewed);
                 if(!value.Valid())return false;
@@ -706,11 +735,28 @@ namespace ReflexCore.Bridge
         }
         public bool Request(string id,string command)
         {
+            return DecideRequest(id,command)==QueueDecision.Applied;
+        }
+        internal QueueDecision DecideRequest(string id,string command)
+        {
             string marker=Marker(id,command);
-            return UnderDecisionLock(id,()=>RequestLocked(id,command,marker));
+            return Decide(id,()=>RequestLocked(id,command,marker));
+        }
+        static QueueDecision Decide(string id,Func<bool> operation)
+        {
+            bool accepted;
+            if(!TryDecision(id,operation,out accepted))return QueueDecision.Busy;
+            return accepted?QueueDecision.Applied:QueueDecision.Ineligible;
         }
 
         internal QueueEntry ExactTask(string id)
+        {
+            return ValidId(id)?ReadDecision(id,()=>ExactTaskLocked(id)):null;
+        }
+
+        // A reservation already identifies the job. A busy decision lock only
+        // prevents reporting its current state, so keep the ID for recovery.
+        internal QueueEntry ObserveReservedTask(string id)
         {
             return ValidId(id)?UnderDecisionLock(id,()=>ExactTaskLocked(id)):null;
         }
@@ -718,7 +764,7 @@ namespace ReflexCore.Bridge
         internal bool? RequestMcpCancellation(string id)
         {
             if(!ValidId(id))return null;
-            return UnderDecisionLock<bool?>(id,()=>{
+            return ReadDecision<bool?>(id,()=>{
                 var row=ExactTaskLocked(id);
                 if(row==null || (row.Task!="handoff" && row.Task!="composition"))return null;
                 if(Terminal(row.State))return false;
@@ -793,9 +839,20 @@ namespace ReflexCore.Bridge
         // against publication of the terminal job, including when the worker just exited.
         static T UnderDecisionLock<T>(string id,Func<T> operation)
         {
+            T value;
+            return TryDecision(id,operation,out value)?value:default(T);
+        }
+        static T ReadDecision<T>(string id,Func<T> operation)
+        {
+            T value;
+            if(!TryDecision(id,operation,out value))throw new QueueDecisionBusyException();
+            return value;
+        }
+        static bool TryDecision<T>(string id,Func<T> operation,out T value)
+        {
             using(var mutex=new Mutex(false,@"Local\ReflexCoreQueueDecision-"+id)){
-                try { if(!mutex.WaitOne(50))return default(T); } catch(AbandonedMutexException) { }
-                try { return operation(); } finally { mutex.ReleaseMutex(); }
+                try { if(!mutex.WaitOne(50)){value=default(T);return false;} } catch(AbandonedMutexException) { }
+                try { value=operation();return true; } finally { mutex.ReleaseMutex(); }
             }
         }
         bool RequestLocked(string id,string command,string marker)
@@ -805,6 +862,7 @@ namespace ReflexCore.Bridge
                 string mode;
                 var kind=ReadKind(Path.Combine(bridge,"pending",name),out mode);
                 if(mode==null || kind=="composition" || kind=="handoff")return false;
+                if(File.Exists(Marker(id,"cancel")))return false;
             }
             if(!File.Exists(Path.Combine(bridge,"pending",name)) &&
                 !(command=="cancel" && File.Exists(Path.Combine(bridge,"running",name))))return false;
@@ -1058,6 +1116,28 @@ namespace ReflexCore.Bridge
             verified=confirmed;
             return state;
         }
+        // A launch which never obtained a Process has no worker receipt. Keep
+        // the failed claim until terminal publication succeeds. Order this
+        // against a scoped Stop just as we do for an exited worker.
+        internal string FinishUnstarted(string path)
+        {
+            string id=IdOf(path);
+            Func<string> publish=()=>{
+                if(ClaimAbsent(path)){
+                    // A previous move may have succeeded before cleanup threw.
+                    if(File.Exists(Path.Combine(history,id+".cancelled")))return "cancelled";
+                    if(File.Exists(Path.Combine(history,id+".failed")))return "failed";
+                    return "unavailable";
+                }
+                string state=Requested(path,"cancel")?"cancelled":"failed";
+                Finish(path,state);
+                return ClaimAbsent(path)?state:null;
+            };
+            try{return ValidId(id)?UnderDecisionLock(id,publish):publish();}
+            catch(IOException){return null;}
+            catch(UnauthorizedAccessException){return null;}
+        }
+
         public void Finish(string path,string state) { Finish(path,state,null); }
 #if REFLEX_QUEUE_COMMIT_FIXTURE
         public static Action<string> BeforeFixtureTerminalMove;
@@ -1102,6 +1182,7 @@ namespace ReflexCore.Bridge
             foreach(var file in RecentTerminals(dest).Skip(HistoryLimit)){
                 file.Delete();
                 string retired=IdOf(file.Name);
+                lock(projectionGate)terminalRecords.Remove(retired);
                 DeleteMarker(ResultLink(retired));
                 DeleteInterruptionEvidence(retired);
             }
@@ -1336,32 +1417,85 @@ namespace ReflexCore.Bridge
         internal void Recover(Func<string,string,string,string> inspect)
         {
             string running=Path.Combine(bridge,"running");
-            if(Directory.Exists(running))foreach(var path in Directory.GetFiles(running,"*.job")){
-                string id=IdOf(path);
-                if(ValidId(id)){
-                    try{RetainInterruptedComposition(path,id,inspect);}
-                    catch(IOException){DeferRecovery(id);continue;}
-                    catch(UnauthorizedAccessException){DeferRecovery(id);continue;}
-                }
-                Finish(path,"interrupted");
-            }
+            if(Directory.Exists(running))foreach(var path in Directory.GetFiles(running,"*.job"))
+                deferredRecovery.Add(path);
+            RetryDeferredRecovery(inspect);
+
+            // This cleanup happens at startup only, never on a deferred retry:
+            // a new review during the current tray session must remain valid.
             if(!Directory.Exists(requests))return;
             foreach(var path in Directory.GetFiles(requests)){
                 string id=IdOf(path);
                 if(!ValidId(id) || (Path.GetExtension(path)!=".cancel" && Path.GetExtension(path)!=".approve"))continue;
-                // Keep cancellation for a recovery deferred by an unavailable evidence file.
-                if(Path.GetExtension(path)==".cancel" && File.Exists(Path.Combine(running,id+".job")))continue;
+                // Keep both markers while an older worker or its evidence
+                // still owns the claim. It cannot be replayed from pending.
+                if(deferredRecovery.Contains(Path.Combine(running,id+".job")))continue;
                 if(!File.Exists(Path.Combine(bridge,"pending",id+".job")))File.Delete(path);
                 else if(Path.GetExtension(path)==".approve")File.Delete(path); // Fresh approval for each tray session.
             }
         }
-        void DeferRecovery(string id)
+
+        // The queued PowerShell worker holds this same lane from before its
+        // claim check until its script exits. Recover only while we own it;
+        // an older worker may have survived the previous tray's process.
+        // Return false when the scheduler should hold new claims.
+        internal bool RetryDeferredRecovery(Func<string,string,string,string> inspect)
         {
-            // The abandoned claim stays outside pending. A surviving worker observes the scoped stop.
-            try{Request(id,"cancel");}
-            catch(IOException){}
-            catch(UnauthorizedAccessException){}
-            System.Diagnostics.Trace.TraceWarning("Queue recovery deferred until evidence is accessible: {0}",id);
+            if(!HasDeferredRecovery)return true;
+            using(var lane=new Mutex(false,@"Local\ReflexCoreQueuedDesktop")){
+                bool held;
+                try{held=lane.WaitOne(0);}catch(AbandonedMutexException){held=true;}
+                if(!held){
+                    foreach(string path in deferredRecovery)StopDeferred(path);
+                    return false;
+                }
+                try{
+                    bool mayLaunch=true;
+                    foreach(string path in deferredRecovery.ToArray()){
+                        if(TryRecoverOrphan(path,inspect)){
+                            deferredRecovery.Remove(path);
+                            recoveryWarned.Remove(path);
+                        }else if(!StopDeferred(path))mayLaunch=false;
+                    }
+                    return mayLaunch;
+                }finally{lane.ReleaseMutex();}
+            }
+        }
+
+        bool TryRecoverOrphan(string path,Func<string,string,string,string> inspect)
+        {
+            try{
+                if(ClaimAbsent(path))return true;
+                string id=IdOf(path);
+                if(!ValidId(id)){Finish(path,"interrupted");return ClaimAbsent(path);}
+                bool finished;
+                return TryDecision(id,()=>{
+                    RetainInterruptedComposition(path,id,inspect);
+                    Finish(path,"interrupted");
+                    return ClaimAbsent(path);
+                },out finished) && finished;
+            }catch(IOException){return false;}
+             catch(UnauthorizedAccessException){return false;}
+        }
+
+        static bool ClaimAbsent(string path)
+        {
+            // File.Exists also returns false for access errors. Do not
+            // silently retire an inaccessible orphan from our retry set.
+            try{File.GetAttributes(path);return false;}
+            catch(FileNotFoundException){return true;}
+            catch(DirectoryNotFoundException){return true;}
+        }
+
+        bool StopDeferred(string path)
+        {
+            string id=IdOf(path);
+            if(recoveryWarned.Add(path))
+                System.Diagnostics.Trace.TraceWarning("Queue recovery deferred until worker and evidence are accessible: {0}",id);
+            if(!ValidId(id))return false;
+            try{return Requested(path,"cancel") || Request(id,"cancel");}
+            catch(IOException){return false;}
+            catch(UnauthorizedAccessException){return false;}
         }
         public void CancelPending()
         {
@@ -1393,7 +1527,7 @@ namespace ReflexCore.Bridge
             var path=Path.Combine(history,id+"."+state);
             if(!File.Exists(path))return false;
             File.Delete(path);
-            terminalRecords.Remove(id);
+            lock(projectionGate)terminalRecords.Remove(id);
             DeleteMarker(ResultLink(id));
             DeleteInterruptionEvidence(id);
             return true;
@@ -1438,6 +1572,10 @@ namespace ReflexCore.Bridge
         }
         public List<QueueEntry> Snapshot()
         {
+            lock(projectionGate)return SnapshotLocked();
+        }
+        List<QueueEntry> SnapshotLocked()
+        {
             var result=new List<QueueEntry>();
             var seen=new HashSet<string>(StringComparer.Ordinal);
             var activeIds=new HashSet<string>(StringComparer.Ordinal);
@@ -1479,8 +1617,8 @@ namespace ReflexCore.Bridge
                     if(label=="pending")label=ObservedState(label,path);
                     result.Add(new QueueEntry{Id=id,Task=kind,State=label,Progress=progress,SubmissionMode=mode,
                         ApprovalRecorded=label=="pending" && approved,Verification=receipt==null?"not_confirmed":receipt.verification,
-                        Reason=receipt==null?"":receipt.reason,Receipt=receipt});
-                    if(++shown==100)break;
+                        Reason=receipt==null?"":receipt.reason,Receipt=receipt==null?null:receipt.Copy()});
+                    if(++shown==HistoryLimit)break;
                 }
             }
             foreach(string id in terminalRecords.Keys.Where(key=>!retained.Contains(key)).ToArray())terminalRecords.Remove(id);

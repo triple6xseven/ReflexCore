@@ -1,46 +1,55 @@
 //! Execute one pinned plan. Keep observed effects and reporting failures separate.
-use super::{memory, Goal, Result};
+use super::{
+    journal::{log_event, Event},
+    memory, Goal, Result,
+};
 use crate::task_integrity::{self, Fault};
-use serde::Serialize;
-use std::{fs, io::Write, path::Path, time::Instant};
-
-const EVENT_DIR: &str = "data/agent/events";
-
-#[derive(Serialize)]
-struct Event {
-    schema: &'static str,
-    run_id: String,
-    phase: &'static str,
-    completed_skills: usize,
-    total_skills: usize,
-    elapsed_ms: u128,
-}
-
-fn log_event(event: &Event, number: usize) -> Result<()> {
-    let dir = std::env::current_dir()?.join(EVENT_DIR);
-    fs::create_dir_all(&dir)?;
-    publish_event(&dir, event, number)
-}
-
-fn publish_event(dir: &Path, event: &Event, number: usize) -> Result<()> {
-    let path = dir.join(format!("{}-{number:05}.json", event.run_id));
-    let mut stage = crate::local_files::StagedFile::create(path.with_extension("pending"))?;
-    stage.file.write_all(&serde_json::to_vec_pretty(event)?)?;
-    stage.file.sync_all()?;
-    stage.publish(&path)?;
-    Ok(())
-}
+use std::time::Instant;
 
 mod status;
+pub(super) use status::print_status;
 
-pub(super) fn print_status() -> Result<()> {
-    let directory = std::env::current_dir()?.join(EVENT_DIR);
-    if let Some(event) = status::latest(&directory)? {
-        println!("{}", serde_json::to_string_pretty(&event)?);
+pub(super) fn reject_unplanned(
+    run_id: &str,
+    started: Instant,
+    error: Box<dyn std::error::Error>,
+) -> Result<()> {
+    let outcome: Result<()> = Err(error);
+    let event = Event {
+        schema: "reflexcore.agent.event.v1",
+        run_id: run_id.to_owned(),
+        phase: task_integrity::fault_of(&outcome)
+            .expect("preparation fault")
+            .outcome(),
+        completed_skills: 0,
+        total_skills: 0,
+        elapsed_ms: started.elapsed().as_millis(),
+    };
+    // No action or plan exists. Do not write to a stopped/abandoned queue
+    // scope merely because a caller supplied a syntactically valid task ID.
+    let receipt = if task_integrity::check_cancel().is_ok() {
+        task_integrity::write_goal_receipt(run_id, &outcome, None)
     } else {
-        println!("[ReflexCore] No previous Goal Agent runs.");
+        Ok(())
+    };
+    let result = task_integrity::with_evidence(outcome, log_event(&event, 0), "Goal event");
+    task_integrity::with_evidence(result, receipt, "Goal receipt")
+}
+
+fn verify_after_action(observed: Result<bool>) -> Result<()> {
+    match observed {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(Fault::VerificationFailed.into()),
+        Err(error)
+            if matches!(
+                error.downcast_ref::<Fault>(),
+                Some(Fault::Cancelled | Fault::CancelledUnknown)
+            ) =>
+        {
+            Err(Fault::CancelledUnknown.into())
+        }
+        Err(_) => Err(Fault::EffectUnknown.into()),
     }
-    Ok(())
 }
 
 pub(super) fn execute(
@@ -51,19 +60,12 @@ pub(super) fn execute(
     run_id: &str,
 ) -> Result<()> {
     let started = Instant::now();
-    // Resolve every selected input before the first effect. A late refusal cannot
-    // leave the first half of a plan applied.
-    let flows = inputs.prepare(planned.iter().map(|&i| goal.skills[i].flow.as_str()))?;
-    if let Some(guard) = &goal.guard {
-        for input in &flows {
-            input.check_window(&guard.window)?;
-        }
-    }
     let total = planned.len();
     let mut event = Event {
         schema: "reflexcore.agent.event.v1",
         run_id: run_id.to_owned(),
-        phase: if total == 0 { "unverified" } else { "running" },
+        // Even a zero-edge plan still has to observe its guard before finishing.
+        phase: "running",
         completed_skills: 0,
         total_skills: total,
         elapsed_ms: 0,
@@ -78,6 +80,21 @@ pub(super) fn execute(
         event.completed_skills = completed;
         event.elapsed_ms = started.elapsed().as_millis();
         task_integrity::with_evidence(outcome, log_event(&event, number), "Goal event")
+    };
+    // Witness the attempt before preflight. All selected inputs must still be
+    // resolved before any action, even when a later input is refused.
+    let flows = match (|| -> Result<_> {
+        task_integrity::check_cancel()?;
+        let flows = inputs.prepare(planned.iter().map(|&i| goal.skills[i].flow.as_str()))?;
+        if let Some(guard) = &goal.guard {
+            for input in &flows {
+                input.check_window(&guard.window)?;
+            }
+        }
+        Ok(flows)
+    })() {
+        Ok(flows) => flows,
+        Err(error) => return record(1, 0, Err(error)),
     };
     let target = match goal
         .guard
@@ -107,18 +124,8 @@ pub(super) fn execute(
                 }
                 target.run_flow(input)?;
                 task_integrity::check_cancel().map_err(|_| Fault::CancelledUnknown)?;
-                let verify = |state: &str| -> Result<()> {
-                    match target.observe(&guard.states[state]) {
-                        Ok(true) => Ok(()),
-                        Ok(false) => Err(Fault::VerificationFailed.into()),
-                        Err(error)
-                            if matches!(error.downcast_ref::<Fault>(), Some(Fault::Cancelled)) =>
-                        {
-                            Err(Fault::CancelledUnknown.into())
-                        }
-                        Err(_) => Err(Fault::EffectUnknown.into()),
-                    }
-                };
+                let verify =
+                    |state: &str| verify_after_action(target.observe(&guard.states[state]));
                 verify(&skill.to)?;
                 if step + 1 == total {
                     verify(&goal.goal_state)?;
@@ -141,7 +148,7 @@ pub(super) fn execute(
 
     if total == 0 {
         let Some((target, guard)) = guarded else {
-            return Err(Fault::EffectUnknown.into());
+            return record(1, 0, Err(Fault::EffectUnknown.into()));
         };
         let observed = match target.observe(&guard.states[&goal.goal_state]) {
             Ok(true) => Ok(()),
@@ -157,35 +164,16 @@ pub(super) fn execute(
 mod tests {
     use super::*;
     #[test]
-    fn event_publication_preserves_the_first_complete_record() -> Result<()> {
-        let event = Event {
-            schema: "reflexcore.agent.event.v1",
-            run_id: "test".into(),
-            phase: "verified",
-            completed_skills: 1,
-            total_skills: 1,
-            elapsed_ms: 100,
-        };
-        let dir = std::env::temp_dir().join(task_integrity::run_id());
-        fs::create_dir(&dir)?;
-        let path = dir.join("test-00001.json");
-        publish_event(&dir, &event, 1)?;
-        let updated = Event {
-            phase: "running",
-            ..event
-        };
-        assert!(publish_event(&dir, &updated, 1).is_err());
-        assert!(!path.with_extension("pending").try_exists()?);
-        let saved = fs::read(&path)?;
-        fs::remove_file(path)?;
-        fs::remove_dir(dir)?;
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&saved)?,
-            serde_json::json!({
-                "schema": "reflexcore.agent.event.v1", "run_id": "test", "phase": "verified",
-                "completed_skills": 1, "total_skills": 1, "elapsed_ms": 100
-            })
-        );
-        Ok(())
+    fn post_dispatch_stop_keeps_both_the_cancellation_and_the_uncertain_effect() {
+        for stopped in [Fault::Cancelled, Fault::CancelledUnknown] {
+            let result = verify_after_action(Err(stopped.into()));
+            let fault = task_integrity::fault_of(&result).unwrap();
+            assert_eq!(fault.outcome(), "cancelled");
+            assert_eq!(fault.code(), "cancelled_effect_unknown");
+        }
+        let fault = |r| task_integrity::fault_of(&verify_after_action(r)).map(Fault::code);
+        assert_eq!(fault(Err(Fault::FocusLost.into())), Some("effect_unknown"));
+        assert_eq!(fault(Ok(false)), Some("verification_failed"));
+        assert_eq!(fault(Ok(true)), None);
     }
 }

@@ -1,6 +1,7 @@
+use crate::framed_session;
+use crate::parent_filter::ParentFilter;
+use crate::search_contract::{SearchPreview, Sort};
 use crate::store::{Row, Snapshot};
-use crate::windows_scan::fold;
-use crate::{framed_session, search_contract::SearchPreview};
 use memchr::memmem::Finder;
 use serde_json::{Value, json};
 use std::cmp::Ordering;
@@ -12,15 +13,6 @@ use std::{sync::atomic::AtomicBool, time::Instant};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const TOP_WINDOW: usize = 4_096;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Sort {
-    Name,
-    Size,
-    Modified,
-    Created,
-    Path,
-}
 
 #[derive(Clone, Copy)]
 struct Bounds {
@@ -44,7 +36,7 @@ struct Filter<'query> {
     substring: Option<Finder<'query>>,
     extension: Option<&'query str>,
     directory: Option<bool>,
-    parents: Option<Vec<bool>>,
+    parents: Option<ParentFilter<'query>>,
     size: Bounds,
     created: Bounds,
     modified: Bounds,
@@ -65,10 +57,9 @@ impl Filter<'_> {
         }
 
         let row = snapshot.metadata(index);
-        self.parents
-            .as_ref()
-            .is_none_or(|parents| parents[row.parent() as usize])
-            && self.directory.is_none_or(|dir| row.is_directory() == dir)
+        self.parents.as_ref().is_none_or(|parents| {
+            parents.accepts(row.parent() as usize, |i| snapshot.directory_key(i as u32))
+        }) && self.directory.is_none_or(|dir| row.is_directory() == dir)
             && (!self.size.active() || self.size.includes(row.size()))
             && (!self.created.active() || self.created.includes(row.created()))
             && (!self.modified.active() || self.modified.includes(row.modified()))
@@ -235,6 +226,15 @@ fn deep_ranked_page(
     offset: usize,
     limit: usize,
 ) -> io::Result<(Vec<usize>, usize)> {
+    if let Some(mut tail) =
+        crate::tail_window::TailWindow::for_page(matches.positions.len(), offset)
+    {
+        while let Some(index) = matches.next()? {
+            tail.push(|| rank(snapshot, index, sort, descending));
+        }
+        let (page, count) = tail.page(offset, limit);
+        return Ok((page.into_iter().map(|rank| rank.index).collect(), count));
+    }
     // Store just ordinal values. Select the requested window without sorting
     // either all preceding entries or the unused tail of the result.
     let mut ordinals = Vec::<u32>::new();
@@ -310,9 +310,8 @@ pub(crate) fn run(
     if generation != snapshot.generation() {
         return Err("Snapshot changed; refresh the results".into());
     }
-    let (offset, limit) = query.page()?;
-    let (offset, limit) = (offset as usize, limit as usize);
-    query.validate_text()?;
+    let query = query.plan()?;
+    let (offset, limit) = (query.offset as usize, query.limit as usize);
 
     let size = Bounds {
         low: query.min_bytes,
@@ -326,66 +325,35 @@ pub(crate) fn run(
         low: query.modified_after_ms,
         high: query.modified_before_ms,
     };
-    query.validate_ranges()?;
-    let directory = match query.kind.as_deref() {
-        None => None,
-        Some("file") => Some(false),
-        Some("directory") => Some(true),
-        _ => return Err("Unsupported file type filter".into()),
-    };
-    let sort = match query.sort.as_deref().unwrap_or("name") {
-        "name" => Sort::Name,
-        "size" => Sort::Size,
-        "modified" => Sort::Modified,
-        "created" => Sort::Created,
-        "path" => Sort::Path,
-        _ => return Err("Unsupported file search sort".into()),
-    };
-    let descending = query.descending.unwrap_or(false);
-
-    let name = query
-        .name
-        .as_deref()
-        .filter(|value| !value.is_empty())
-        .map(fold);
-    let extension = query
-        .extension
-        .as_deref()
-        .map(|ext| fold(ext.strip_prefix('.').unwrap_or(ext)));
-    let path = query
-        .path
-        .as_deref()
-        .filter(|value| !value.is_empty())
-        .map(|value| fold(&value.replace('/', "\\")));
-    let parents = path
-        .as_deref()
-        .map(|path| {
-            let finder = Finder::new(path);
-            (0..snapshot.directory_count())
-                .map(|index| {
-                    if index % 1_024 == 0 {
-                        framed_session::check(cancel, deadline)?;
-                    }
-                    Ok(finder
-                        .find(snapshot.directory_key(index as u32).as_bytes())
-                        .is_some())
-                })
-                .collect::<io::Result<Vec<_>>>()
-        })
-        .transpose()?;
-    let (positions, substring) = if parents
-        .as_ref()
-        .is_some_and(|list| !list.iter().any(|hit| *hit))
-    {
-        (0..0, None)
-    } else if let Some(exact) = name.as_deref().filter(|_| query.exact == Some(true)) {
+    let sort = query.sort;
+    let descending = query.descending;
+    let directory = query.directory;
+    let extension = query.extension.as_deref();
+    let name = query.name.as_deref();
+    let (mut positions, substring) = if let Some(exact) = name.filter(|_| query.exact) {
         (
             key_bound(snapshot, exact, false)..key_bound(snapshot, exact, true),
             None,
         )
     } else {
-        (0..snapshot.len(), name.as_deref().map(Finder::new))
+        (0..snapshot.len(), name.map(Finder::new))
     };
+    let parents = query
+        .path
+        .as_deref()
+        .map(|path| {
+            ParentFilter::build(
+                path,
+                positions.len(),
+                snapshot.directory_count(),
+                |i| snapshot.directory_key(i as u32),
+                || framed_session::check(cancel, deadline),
+            )
+        })
+        .transpose()?;
+    if matches!(parents, Some(ParentFilter::NoMatches)) {
+        positions = 0..0;
+    }
     let metadata = extension.is_some()
         || directory.is_some()
         || parents.is_some()
@@ -398,7 +366,7 @@ pub(crate) fn run(
         descending: descending && sort == Sort::Name,
         filter: Filter {
             substring,
-            extension: extension.as_deref(),
+            extension,
             directory,
             parents,
             size,
@@ -450,7 +418,7 @@ pub(crate) fn run(
     let page_elapsed = start.elapsed().as_secs_f64() * 1_000.0;
     let mut response = json!({
         "phase": "first_page",
-        "scope": query.scope,
+        "scope": snapshot.scope(),
         "generation": generation,
         "query_id": query_id,
         "offset": offset,

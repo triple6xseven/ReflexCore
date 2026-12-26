@@ -60,7 +60,9 @@ reading contents. The same task can be previewed from **Ask Reflex** with
 The ranking describes the saved snapshot. Refresh the folder if it changed.
 A previous-day snapshot, partial coverage, a known monitoring gap, equal
 maximum sizes, an unknown size on any matching log, and a changed top result
-cannot produce a selectable file. The search does not
+cannot produce a selectable file. If an indexed log has no modification
+time, even membership in the selected day is unknown: neither a match count
+nor a winner is reported. The search does not
 silently pick the next candidate. If the date changes before selection,
 search again. An explicit **Show in Explorer** uses the same protected
 selection path as filename search.
@@ -91,9 +93,10 @@ files and whether more files were outside the sample. This is keyword search.
 The source text stays local. Studio shows matching paths and keyword counts.
 
 The worker holds the selected scope and each parent by handle, verifies file
-identity and current metadata, and reads only the inspected object. It skips
-hard-link aliases, unsupported text and files whose identity or metadata has
-changed. Results record what was read during the request. A new search or
+identity, known creation and modification times, size, attributes and the
+single-link witness before and after reading, and reopens only the inspected
+object. It skips hard-link aliases, unsupported text and files whose identity
+or metadata is unavailable or has changed. Results record what was read during the request. A new search or
 changed index generation retires the previous display. The keyword rules
 limit each input keyword to 48 UTF-8 bytes and compare lowercase whole words,
 including source spellings that use more bytes than the query. These rules
@@ -102,7 +105,13 @@ This command reuses the saved metadata index and needs no new index or model.
 
 Combining an extension with a location uses an optional index over the selected scope and its directories. Earlier databases keep their existing search behavior until the next successful snapshot prepares the index. The first page and exact match count use the same snapshot generation.
 
-The SQLite and FIDX search backends share one [request definition](../src/file_intelligence/search_contract.rs) for paging, text and range limits. A one-shot SQLite query may omit the generation; a streaming preview must identify both its query and its snapshot generation. Stores and query plans remain separate. Both framed search workers now use the same [session transport](../src/file_intelligence/framed_session.rs); only the backend chooses which observation to query. SQLite opens and releases a read transaction for each request. FIDX keeps the exact immutable mapped snapshot for the lifetime of its experimental session. Both use a single admitted request, bounded first/terminal/error frames and one 12-second query-and-delivery deadline. EOF, an overlapping request or a partial output failure retires the session rather than publishing a misleading terminal result. Oversized optional previews remain suppressible in SQLite, and an oversized SQLite terminal produces a diagnostic; the FIDX witness still refuses oversized responses by retiring its standalone session. The legacy one-shot SQLite preview and both stores' persisted formats do not change.
+The SQLite and FIDX search backends share one [request definition](../src/file_intelligence/search_contract.rs) and a normalized filter plan for paging, bounded ranges, file kind, sort order and folded keys. Empty name or path means no filter; an explicit empty extension still selects extensionless entries. An unknown sort or kind cannot reach either executor. A one-shot SQLite query may omit the generation; a streaming preview must identify both its query and its snapshot generation. Each store still plans and publishes its own results. Both framed search workers now use the same [session transport](../src/file_intelligence/framed_session.rs); only the backend chooses which observation to query. SQLite opens and releases a read transaction for each request. FIDX keeps the exact immutable mapped snapshot for the lifetime of its experimental session. Both use a single admitted request, bounded first/terminal/error frames and one 12-second query-and-delivery deadline. EOF, an overlapping request or a partial output failure retires the session rather than publishing a misleading terminal result. Oversized optional previews remain suppressible in SQLite, and an oversized SQLite terminal produces a diagnostic; the FIDX witness still refuses oversized responses by retiring its standalone session. The legacy one-shot SQLite preview and both stores' persisted formats do not change.
+
+The experimental FIDX CLI also supports reading a known retained generation
+with `serve-pinned`. It validates the managed binding and file independently
+of directory-wide head discovery, and never reports that a requested generation
+is the latest. This does not switch the installed backend or change retention.
+
 
 Studio can show ordered results while the exact count is running. **Counting matches…** indicates that the current rows are available and the total is pending. A superseded search is cancelled. If counting fails after a page is shown, those cached rows remain visible and next-page navigation waits for a verified total.
 
@@ -182,6 +191,15 @@ The runtime applies the current user's filesystem permissions and avoids followi
 The index reports logical size per visible path, including accessible hard-link aliases. Volume capacity comes from a separate live Windows disk-space query. Physical allocation is unavailable in this version. Indexed sizes do not determine deletability or recoverable space. Growth compares two complete snapshots of the same identified scope and is unknown if that comparison is unavailable. Unsupported or corrupt databases fail closed and remain in place for recovery. The private index assumes the profile is protected from concurrent modification by other software. Scope removal removes active metadata without promising secure erasure of old database pages.
 
 No models, network service, privileged volume access or external MCP tools participate in the metadata workspace. The Skill Library registers scoped search, metadata inspection and storage summary. The development Agent workflow combines the same native search and inspection in an explicitly selected scope. Development acceptance uses generated files to check source preservation, search, storage readback, cancellation and restart.
+
+Opening an existing store never initializes it. The selected-scan initializer
+rechecks the application ID, format version and absence of schema objects under
+its write lock; a competing owner is not overwritten. Listing scopes reads the
+optional monitor modes in one bounded join rather than probing separately per
+scope. Starting Live Index builds its three helper indexes in one cancellable
+transaction, after checking the selected root binding and current permission
+again. A failed or interrupted build does not leave a partial set of indexes.
+Stopping a watcher also interrupts SQLite work inside batch reconciliation.
 
 The Studio worker publishes its first ordered page and computes the exact count in one SQLite read transaction. Both responses carry the request ID, scope, generation and page bounds. The legacy synchronous search operation and the registered snapshot skill keep their existing response contract. Closing the Studio request pipe interrupts either query phase. The worker limits native preview searches to 12 seconds and releases the snapshot on cancellation or delivery failure.
 

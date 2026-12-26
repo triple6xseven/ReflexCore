@@ -784,6 +784,69 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
     [Array]::Clear($px,0,$px.Length)
 }
 
+# Once commands end, observation can succeed, expire without a reading,
+# or lose the capture. None of these paths can send another command.
+& {
+    . ([scriptblock]::Create((Section 'function New-Observation{' 'function Reset-ResultCapture')))
+    $observe=Section 'function Wait-PrivateOutcome' 'function Read-PrivateDamage'
+    . ([scriptblock]::Create($observe.Replace('[ReflexCore.SharedControl.OraclePointer]::DisarmPointer()','$report.stops++')))
+    function Emit($line) {$report.receipts+=,$line}
+    function Check-Stop {
+        if($cancel.WaitOne(0)){$phase.state=5;throw 'Control stopped'}
+    }
+    function Confirm-FieldHud {return $false}
+    function Test-AssaultHud {return $false}
+    function Read-PrivateResult {
+        if($sample -eq 'confirmed'){return @{key=163;value=62;stars=1}}
+        $battle.clock.ElapsedMilliseconds=227000
+        return $null
+    }
+    function Confirm-Private {}
+    function Check-Peer {}
+    foreach($sample in 'confirmed','unreadable','stalled','stopped'){
+        $cancel=[Threading.ManualResetEvent]::new($sample -eq 'stopped')
+        try {
+            $phase=@{state=32}
+            $battle=@{experimental=1;sent=8;clock=@{ElapsedMilliseconds=0}}
+            $report=[pscustomobject]@{generation=3;width=960;height=540;polls=0;stops=0;receipts=@();fail=($sample -eq 'stalled')}
+            $report|Add-Member ScriptMethod Next {
+                param($id,$timeout)
+                if($id -ne 3 -or $this.stops -ne 1 -or ($this.fail -and $timeout -ne $(if($this.polls){450}else{800}))){
+                    throw 'Observation used a new or still armed stream.'
+                }
+                $this.polls++
+                return !$this.fail
+            }
+            $errorText=$null
+            try {Wait-PrivateOutcome} catch {$errorText=$_.Exception.Message}
+            $actual=($report.receipts -join ';')
+            if($report.stops -ne 1){throw 'Pointer was not released before observing.'}
+            switch($sample){
+                'confirmed' {
+                    if($errorText -or $phase.state -ne 39 -or $actual -cne 'monitor;villageScore 1 62'){
+                        throw 'Verified final lost its observation evidence.'
+                    }
+                }
+                'unreadable' {
+                    if($errorText -or $phase.state -ne 39 -or $actual -cne 'monitor'){
+                        throw 'Expired observation was confused with a failure or a score.'
+                    }
+                }
+                'stalled' {
+                    if($errorText -cne 'Capture stalled' -or $report.polls -ne 3 -or $phase.state -ne 39 -or $actual -cne 'monitor'){
+                        throw "Capture stalled outside the passive phase: $errorText"
+                    }
+                }
+                'stopped' {
+                    if($errorText -cne 'Control stopped' -or $report.polls -ne 0 -or $phase.state -ne 5 -or $actual -cne 'monitor'){
+                        throw 'A hard stop lost its priority during observation.'
+                    }
+                }
+            }
+        }finally{$cancel.Dispose()}
+    }
+}
+
 # No real capture, profile or pointer adapter is loaded in this test.
 & {
     . ([scriptblock]::Create((Section 'function Wait-ArmyFrame(' 'function Enter-PrivateArmy')))

@@ -12,6 +12,23 @@ fn protect(input: &[u8], encrypt: bool) -> Checked<Vec<u8>> {
     crate::local_dpapi::protect(input, encrypt, None, LIMIT).ok_or(ERROR)
 }
 
+/// Only Commit serializes and replaces queue.bin. Keep is useful when the
+/// decision depends on state observed under the same queue lease.
+pub(super) enum Edit<T> {
+    Keep(T),
+    Commit(T),
+}
+
+impl<T> Edit<T> {
+    pub fn when(dirty: bool, result: T) -> Self {
+        if dirty {
+            Self::Commit(result)
+        } else {
+            Self::Keep(result)
+        }
+    }
+}
+
 pub(super) struct Journal(scope::Directory);
 
 impl Journal {
@@ -59,20 +76,15 @@ impl Journal {
         }
     }
 
-    pub fn with<T>(
-        &self,
-        change: bool,
-        action: impl FnOnce(&mut Queue) -> Checked<T>,
-    ) -> Checked<T> {
-        self.update_if_changed(|queue| Ok((action(queue)?, change)))
+    pub fn read<T>(&self, action: impl FnOnce(&Queue) -> Checked<T>) -> Checked<T> {
+        self.edit(|queue| action(queue).map(Edit::Keep))
     }
 
-    // A worker can discover that there is no work only after reading the
-    // locked queue and claiming its lease. Do not republish history then.
-    pub fn update_if_changed<T>(
-        &self,
-        action: impl FnOnce(&mut Queue) -> Checked<(T, bool)>,
-    ) -> Checked<T> {
+    pub fn write<T>(&self, action: impl FnOnce(&mut Queue) -> Checked<T>) -> Checked<T> {
+        self.edit(|queue| action(queue).map(Edit::Commit))
+    }
+
+    pub fn edit<T>(&self, action: impl FnOnce(&mut Queue) -> Checked<Edit<T>>) -> Checked<T> {
         self.transaction(Duration::from_secs(3), action)
     }
 
@@ -127,13 +139,13 @@ impl Journal {
     // Let a concurrent status read finish, but skip optional feedback
     // rather than blocking a transfer for the normal three-second timeout.
     pub fn try_update(&self, action: impl FnOnce(&mut Queue) -> Checked<()>) -> Checked<()> {
-        self.transaction(Duration::from_millis(60), |queue| Ok((action(queue)?, true)))
+        self.transaction(Duration::from_millis(60), |q| action(q).map(Edit::Commit))
     }
 
     fn transaction<T>(
         &self,
         timeout: Duration,
-        action: impl FnOnce(&mut Queue) -> Checked<(T, bool)>,
+        action: impl FnOnce(&mut Queue) -> Checked<Edit<T>>,
     ) -> Checked<T> {
         let started = std::time::Instant::now();
         let _guard = loop {
@@ -166,8 +178,11 @@ impl Journal {
                 state
             }
         };
-        let (result, change) = action(&mut state)?;
-        if change {
+        let result = match action(&mut state)? {
+            Edit::Keep(value) => return Ok(value),
+            Edit::Commit(value) => value,
+        };
+        {
             let bytes = protect(&serde_json::to_vec(&state).map_err(|_| ERROR)?, true)?;
             let temp = self
                 .0

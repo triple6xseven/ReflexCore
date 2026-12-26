@@ -14,7 +14,8 @@ import time
 from types import SimpleNamespace
 
 
-fixture = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("Test-FileIntelligence.py"))))
+native = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("Measure-FileIntelligence-Native.py"))))
+fixture = native.fixture
 CANDIDATE_SHA256 = "abfdb4fc6e278af9204e04cb9673c8c15146285f39ced80e7e75c97ba8240083"
 ROWS, PREFIX_ROWS = 4_500, 4_000
 READ_ATTRIBUTES, DELETE = 0x80, 0x10000
@@ -177,22 +178,18 @@ def paused_writer(workspace, candidate, destination, env, prefix, *, previous=No
             workspace.files[stage] = local_id
 
 
-def independently_reopen(candidate, destination, env):
+def read_one(workspace, candidate, snapshot, generation, name):
+    with native.SnapshotSession(workspace, candidate, snapshot, workspace.profile) as session:
+        session.request(native.harness.query({"id": 19, "generation": generation}, 25, name=name, exact=True))
+        first, final, _, _ = native.harness.body_pair(session, session.started)
+        session.finish_readback()
+        return first, final
+
+
+def independently_reopen(workspace, candidate, destination):
     suffix = "X" * 176
-    query = line({"query_id": 25, "query": {"scope": 19, "generation": 4,
-                                          "name": f"00000-record-{suffix}.txt", "exact": True}})
-    read = run(candidate, "serve", destination, env, len(query).to_bytes(4, "little") + query)
-    fixture.require(read.returncode == 0, f"Independent reader did not open: {read.stderr!r}")
-    response = read.stdout
-    tails = []
-    for expected in (b"P", b"F"):
-        fixture.require(response[:1] == expected and len(response) >= 5, "Incorrect search frame")
-        count = int.from_bytes(response[1:5], "little")
-        fixture.require(0 < count <= len(response) - 5, "Truncated search frame")
-        tails.append(json.loads(response[5:5 + count]))
-        response = response[5 + count:]
-    first, final = tails
-    fixture.require(not response and final["total"] == 1 and first["rows"] == final["rows"]
+    first, final = read_one(workspace, candidate, destination, 4, f"00000-record-{suffix}.txt")
+    fixture.require(final["total"] == 1 and first["rows"] == final["rows"]
                     and first["generation"] == final["generation"] == 4
                     and first["scope"] == final["scope"] == 19 and final["query_id"] == 25
                     and [row["id"] for row in final["rows"]] == [1], "Recovered snapshot readback differs")
@@ -255,7 +252,7 @@ def qualify(workspace, candidate):
     if destination.exists():
         workspace.files[destination] = fixture.identity(destination, False)
     fixture.require(result.returncode == 0 and destination.exists(), f"Retry failed: {result.stderr!r}")
-    witness["reopened"] = independently_reopen(candidate, destination, env)
+    witness["reopened"] = independently_reopen(workspace, candidate, destination)
     witness["snapshot_sha256"] = fixture.sha256(destination)
     fixture.require(unknown.read_bytes() == unknown_bytes, "The unrelated stage changed during recovery")
     return witness

@@ -45,20 +45,27 @@ def isolated_environment(root):
 class SnapshotSession(harness.SearchSession):
     """Use the same framed reader against the separately owned experiment."""
 
-    def __init__(self, workspace, exe, snapshot, profile, mode="serve"):
+    def __init__(self, workspace, exe, snapshot, profile, mode="serve", *binding):
         self.workspace = workspace
         self.responses = Queue(maxsize=1)
         self.release = Semaphore(0)
         self.stopping = Event()
         self.started = time.perf_counter()
         self.child = subprocess.Popen(
-            [str(exe), mode, str(snapshot)], cwd=profile, env=isolated_environment(profile),
+            [str(exe), mode, str(snapshot), *map(str, binding)], cwd=profile, env=isolated_environment(profile),
             bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         workspace.active_workers.add(self.child)
         self.reader = Thread(target=self.collect, daemon=True)
         self.reader.start()
+
+    def finish_readback(self):
+        # EOF cancels outstanding work. Only close after reading every terminal
+        # body, then insist that there are no trailing or truncated frames.
+        self.close_input()
+        frame, _ = self.receive()
+        fixture.require(frame is None, "Unexpected frame after the last result")
 
 
 def counters(process):
@@ -375,6 +382,13 @@ def cases(rows, ranked_only=False):
         ("short_2", {"name": ".p"}, rows // 4 + 3, None, False),
         ("unicode_tie_desc", {"name": "réSUMÉ-ω.pdF", "exact": True, "descending": True}, 2,
          list(reversed(order)), False),
+        ("exact_path_tie_page", {"name": "réSUMÉ-ω.pdF", "exact": True,
+                                 "path": "δ-abgleich", "sort": "size", "descending": True,
+                                 "offset": 1}, 2, [order[0]], False),
+        ("exact_path_reject", {"name": "rare-record-0000000.PDF", "exact": True,
+                               "path": "δ-abgleich"}, 0, [], False),
+        ("exact_path_absent", {"name": "absent-generated-name", "exact": True,
+                               "path": "group-000"}, 0, [], False),
         ("nulls_last", {"path": "δ-abgleich", "sort": "size", "descending": True}, 4,
          [*reversed(order), "control-folder", "no-size.pdf"], False),
         ("nested_directory", {"path": "group-003/layer-0", "sort": "path"},

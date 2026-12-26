@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod guard;
 mod input;
 pub(crate) use input::{read_manifest, Inputs};
 use input::Prepared;
@@ -88,6 +89,43 @@ fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis())
+}
+
+// Both success and negative evidence must fit the actual UIA operation.
+// A malformed response from a mutation is uncertain, not safe to retry.
+fn assess_step_reply(action: &str, status: &str, verification: &str) -> (bool, Option<Fault>) {
+    match (status, verification) {
+        ("inspected", "not_applicable") if action == "inspect" => (true, None),
+        ("issued", "not_verified") if is_mutation(action) => (true, None),
+        ("issued", "verified") if matches!(action, "focus" | "select" | "toggle" | "set-value") => {
+            (true, None)
+        }
+        ("assertion_passed", "verified") if is_assertion(action) => (true, None),
+        ("assertion_failed", "failed") | ("assertion_error", "unknown") if is_assertion(action) => {
+            (false, None)
+        }
+        ("not_found" | "ambiguous" | "scan_incomplete", "not_applicable") => (false, None),
+        ("action_error", "not_applicable") => (false, Some(Fault::EffectUnknown)),
+        ("focus_lost", "not_applicable") => (false, Some(Fault::FocusLost)),
+        ("cancelled", "not_applicable") => (false, Some(Fault::Cancelled)),
+        _ => (
+            false,
+            Some(if is_mutation(action) {
+                Fault::EffectUnknown
+            } else {
+                Fault::Infrastructure
+            }),
+        ),
+    }
+}
+
+fn step_transport_fault(action: &str, error: &(dyn Error + 'static)) -> Fault {
+    match error.downcast_ref::<Fault>() {
+        Some(Fault::CancelledUnknown) if !is_mutation(action) => Fault::Cancelled,
+        Some(fault) => *fault,
+        None if is_mutation(action) => Fault::EffectUnknown,
+        None => Fault::Infrastructure,
+    }
 }
 
 fn is_assertion(action: &str) -> bool {
@@ -234,6 +272,30 @@ fn publish_last_report(
     Ok(())
 }
 
+fn failed_step(
+    status: &str,
+    pending: &PendingEffect,
+    index: usize,
+    issued_mutation: bool,
+    action_fault: Option<Fault>,
+) -> Fault {
+    let fault = action_fault.unwrap_or(match (status, pending) {
+        ("assertion_failed", PendingEffect::FixtureOutput) if index == 3 => {
+            Fault::VerificationFailed
+        }
+        ("assertion_failed", PendingEffect::None) if !issued_mutation => Fault::PreconditionFailed,
+        (_, PendingEffect::None) if issued_mutation => Fault::EffectUnknown,
+        _ => Fault::Infrastructure,
+    });
+    let fault =
+        if issued_mutation && matches!(fault, Fault::Infrastructure | Fault::PreconditionFailed) {
+            Fault::EffectUnknown
+        } else {
+            fault
+        };
+    pending.preserve_uncertainty(fault)
+}
+
 fn save_report(report: &FlowReport, owned_fixture: bool) -> Result<()> {
     fs::create_dir_all("data")?;
     let bytes = serde_json::to_vec_pretty(report)?;
@@ -296,6 +358,7 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
     } else { None };
     let mut pending = PendingEffect::None;
     let mut has_evidence = false;
+    let mut issued_mutation = false;
     for (index, step) in flow.steps.iter().enumerate() {
         let per_step = Instant::now();
         let mut adapter_us = 0;
@@ -326,23 +389,14 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
                 Ok(response) => {
                     if let Some(sample) = response.get("phases") { phases.push(sample.clone()); }
                     last_status = response["status"].as_str().unwrap_or("invalid_report").to_owned();
-                    last_verification = response["verification"].as_str().unwrap_or("not_applicable").to_owned();
-                    if last_status == "action_error" { action_fault = Some(Fault::EffectUnknown); }
-                    if last_status == "focus_lost" { action_fault = Some(Fault::FocusLost); }
-                    if last_status == "cancelled" { action_fault = Some(Fault::Cancelled); }
-                    succeeded = match step.action.as_str() {
-                        "inspect" => last_status == "inspected",
-                        "assert-name" | "assert-value" =>
-                            last_status == "assertion_passed" && last_verification == "verified",
-                        _ => last_status == "issued",
-                    };
+                    last_verification = response["verification"].as_str().unwrap_or("invalid_report").to_owned();
+                    (succeeded, action_fault) =
+                        assess_step_reply(&step.action, &last_status, &last_verification);
                 }
                 Err(error) => {
                     last_status = "worker_error".to_owned();
                     last_verification = "unknown".to_owned();
-                    action_fault = Some(error.downcast_ref::<Fault>().copied().unwrap_or(if is_mutation(&step.action) {
-                        Fault::EffectUnknown
-                    } else { Fault::Infrastructure }));
+                    action_fault = Some(step_transport_fault(&step.action, error.as_ref()));
                 }
             }
             if succeeded || action_fault.is_some() { break; }
@@ -358,6 +412,7 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
                 _ => false,
             };
             pending.observe(index, &step.action, &last_verification, trusted_fixture_step);
+            issued_mutation |= is_mutation(&step.action);
             has_evidence |= last_verification == "verified";
         }
         final_report.steps.push(StepReport {
@@ -375,12 +430,7 @@ fn execute_scoped_flow(flow: &Flow, target: Option<(&str, u32)>, trusted_fixture
         if !succeeded {
             final_report.session_close_us = session.take().map(|worker| worker.close());
             final_report.duration_ms = started.elapsed().as_millis();
-            let fault = action_fault.unwrap_or(match (last_status.as_str(), &pending) {
-                ("assertion_failed", PendingEffect::FixtureOutput) if index == 3 => Fault::VerificationFailed,
-                ("assertion_failed", PendingEffect::None) => Fault::PreconditionFailed,
-                _ => Fault::Infrastructure,
-            });
-            let fault = pending.preserve_uncertainty(fault);
+            let fault = failed_step(&last_status, &pending, index, issued_mutation, action_fault);
             final_report.outcome = match fault {
                 Fault::Cancelled | Fault::CancelledUnknown => "cancelled",
                 Fault::EffectUnknown => "completed_unverified",
@@ -795,11 +845,13 @@ pub(crate) fn verified_demo<'a>(background: bool, run: &'a str, composition: Opt
     Ok(evidence)
 }
 
+// This also verifies the admitted saved-text adapter. Keep it in the source
+// bound by admission::runtime_fingerprint, not in the Goal-only guard module.
 fn fixture_value_matches(reply: serde_json::Value) -> Result<bool> {
-    match reply["status"].as_str() {
-        Some("assertion_passed") if reply["verification"] == "verified" => Ok(true),
-        Some("assertion_failed") => Ok(false),
-        Some("cancelled") => Err(Fault::Cancelled.into()),
+    match (reply["status"].as_str(), reply["verification"].as_str()) {
+        (Some("assertion_passed"), Some("verified")) => Ok(true),
+        (Some("assertion_failed"), Some("failed")) => Ok(false),
+        (Some("cancelled"), _) => Err(Fault::Cancelled.into()),
         _ => Err(Fault::EffectUnknown.into()),
     }
 }
@@ -840,17 +892,26 @@ impl GoalWindow {
     }
 
     pub(crate) fn observe(&self, predicate: &ValuePredicate) -> Result<bool> {
-        let (hwnd, pid) = Self::resolve(&self.title)?;
-        if hwnd != self.hwnd || pid != self.pid {
-            return Err(Fault::FocusLost.into());
-        }
-        let args = [
-            format!("--hwnd={}", self.hwnd), "--action=assert-value".into(),
-            format!("--id={}", predicate.automation_id), format!("--value={}", predicate.equals),
-            "--timeout-ms=2000".into(),
-        ];
-        let reply = crate::uia_actions::execute_scoped(&args, &task_integrity::run_id(), 1, Some(self.pid), true)?;
-        fixture_value_matches(reply)
+        guard::witnessed_read(
+            || {
+                let (hwnd, pid) = Self::resolve(&self.title)?;
+                if hwnd != self.hwnd || pid != self.pid {
+                    return Err(Fault::FocusLost.into());
+                }
+                task_integrity::check_cancel()
+            },
+            || {
+                let args = [
+                    format!("--hwnd={}", self.hwnd), "--action=assert-value".into(),
+                    format!("--id={}", predicate.automation_id), format!("--value={}", predicate.equals),
+                    "--timeout-ms=2000".into(),
+                ];
+                let reply = crate::uia_actions::execute_scoped(
+                    &args, &task_integrity::run_id(), 1, Some(self.pid), true,
+                )?;
+                fixture_value_matches(reply)
+            },
+        )
     }
 
     pub(crate) fn run_flow(&self, input: &Prepared) -> Result<()> {
@@ -1040,6 +1101,136 @@ mod tests {
         publish_last_report(&path, |file| file.write_all(NEXT_REPORT)).unwrap();
         assert_eq!(fs::read(&path).unwrap(), NEXT_REPORT);
         fixture.assert_no_stage();
+    }
+
+    #[test]
+    fn cancellation_of_a_read_preserves_uncertainty_only_for_an_earlier_mutation() {
+        let read = step_transport_fault("assert-value", &Fault::CancelledUnknown);
+        let write = step_transport_fault("set-value", &Fault::CancelledUnknown);
+        assert_eq!(read.code(), Fault::Cancelled.code());
+        assert_eq!(write.code(), Fault::CancelledUnknown.code());
+        assert_eq!(PendingEffect::None.preserve_uncertainty(read).code(), Fault::Cancelled.code());
+        assert_eq!(PendingEffect::Unknown.preserve_uncertainty(read).code(), Fault::CancelledUnknown.code());
+    }
+
+    #[test]
+    fn later_failure_is_not_a_precondition_refusal_when_an_effect_already_occurred() {
+        let confirmed = PendingEffect::None;
+        assert_eq!(
+            failed_step("assertion_failed", &confirmed, 0, false, None).code(),
+            Fault::PreconditionFailed.code()
+        );
+        assert_eq!(
+            failed_step("assertion_failed", &confirmed, 1, true, None).code(),
+            Fault::EffectUnknown.code()
+        );
+        assert_eq!(
+            failed_step("not_found", &confirmed, 1, true, None).code(),
+            Fault::EffectUnknown.code()
+        );
+        assert_eq!(
+            failed_step(
+                "invalid_report",
+                &confirmed,
+                1,
+                true,
+                Some(Fault::Infrastructure)
+            )
+            .code(),
+            Fault::EffectUnknown.code()
+        );
+        assert_eq!(
+            failed_step(
+                "assertion_failed",
+                &PendingEffect::FixtureOutput,
+                3,
+                true,
+                None
+            )
+            .code(),
+            Fault::VerificationFailed.code()
+        );
+        assert_eq!(
+            failed_step("cancelled", &confirmed, 1, true, Some(Fault::Cancelled)).code(),
+            Fault::Cancelled.code()
+        );
+        assert_eq!(
+            failed_step(
+                "cancelled",
+                &PendingEffect::Unknown,
+                1,
+                true,
+                Some(Fault::Cancelled)
+            )
+            .code(),
+            Fault::CancelledUnknown.code()
+        );
+    }
+
+    #[test]
+    fn inconsistent_reply_cannot_authorize_success_or_retry() {
+        for (action, status, verification, reason) in [
+            ("inspect", "inspected", "verified", Fault::Infrastructure),
+            ("invoke", "issued", "verified", Fault::EffectUnknown),
+            ("set-value", "issued", "unknown", Fault::EffectUnknown),
+            (
+                "assert-value",
+                "assertion_failed",
+                "verified",
+                Fault::Infrastructure,
+            ),
+            (
+                "assert-name",
+                "assertion_passed",
+                "failed",
+                Fault::Infrastructure,
+            ),
+            (
+                "inspect",
+                "unexpected_status",
+                "not_applicable",
+                Fault::Infrastructure,
+            ),
+            (
+                "set-value",
+                "not_found",
+                "invalid_report",
+                Fault::EffectUnknown,
+            ),
+        ] {
+            let (success, fault) = assess_step_reply(action, status, verification);
+            assert!(!success, "{action}/{status}/{verification}");
+            assert_eq!(fault.unwrap().code(), reason.code());
+        }
+    }
+
+    #[test]
+    fn valid_reply_matrix_preserves_actual_worker_results() {
+        for (action, status, verification, success) in [
+            ("inspect", "inspected", "not_applicable", true),
+            ("invoke", "issued", "not_verified", true),
+            ("set-value", "issued", "verified", true),
+            ("set-value", "issued", "not_verified", true),
+            ("toggle", "issued", "verified", true),
+            ("select", "issued", "not_verified", true),
+            ("focus", "issued", "verified", true),
+            ("assert-value", "assertion_passed", "verified", true),
+            ("assert-name", "assertion_failed", "failed", false),
+            ("assert-value", "assertion_error", "unknown", false),
+            ("invoke", "not_found", "not_applicable", false),
+            ("inspect", "ambiguous", "not_applicable", false),
+            ("set-value", "scan_incomplete", "not_applicable", false),
+        ] {
+            let (succeeded, fault) = assess_step_reply(action, status, verification);
+            assert_eq!(success, succeeded, "{action}/{status}/{verification}");
+            assert!(fault.is_none());
+        }
+        let (_, fault) = assess_step_reply("invoke", "action_error", "not_applicable");
+        assert_eq!(fault.unwrap().code(), Fault::EffectUnknown.code());
+        let (_, fault) = assess_step_reply("set-value", "focus_lost", "not_applicable");
+        assert_eq!(fault.unwrap().code(), Fault::FocusLost.code());
+        let (_, fault) = assess_step_reply("assert-value", "cancelled", "not_applicable");
+        assert_eq!(fault.unwrap().code(), Fault::Cancelled.code());
     }
 
     #[test]

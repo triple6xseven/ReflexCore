@@ -802,6 +802,12 @@ namespace ReflexCore.Control
             return item;
         }
 
+        static string DecisionNotice(QueueDecision decision,string accepted,string changed)
+        {
+            if(decision==QueueDecision.Busy)return "The task is busy. Nothing was requested. Try again on this task.";
+            return decision==QueueDecision.Applied?accepted:changed;
+        }
+
         string StudioQueueCommand(string id,string command)
         {
             if(command=="approve"){
@@ -815,21 +821,21 @@ namespace ReflexCore.Control
                         if(MessageBox.Show(DialogOwner,review,"Approve folder check",MessageBoxButtons.OKCancel,
                             MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return "Approval cancelled.";
                         if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
-                        return queue.ApproveHandoff(id,check)?"Approved this folder check.":"The check changed. Review it again.";
+                        return DecisionNotice(queue.DecideHandoff(id,check),"Approved this folder check.","The check changed. Review it again.");
                     }
                     var reviewed=queue.ReviewComposition(id);
                     if(reviewed!=null){
                         if(MessageBox.Show(DialogOwner,CompositionReview(reviewed),"Approve composition",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)
                             return "Approval cancelled.";
                         if(!HasSupervisor())return "This installation's task supervisor is unavailable.";
-                        return queue.ApproveComposition(id,reviewed)?"Approved this composition.":"Request changed. Review it again.";
+                        return DecisionNotice(queue.DecideComposition(id,reviewed),"Approved this composition.","Request changed. Review it again.");
                     }
-                    return queue.Request(id,command)?"Request sent to the task supervisor.":
-                        "This request is unavailable or changed. Cancel an outdated request and submit it again.";
+                    return DecisionNotice(queue.DecideRequest(id,command),"Request sent to the task supervisor.",
+                        "This request is unavailable or changed. Cancel an outdated request and submit it again.");
                 }catch(IOException){return "Request unavailable or already approved.";}
                  catch(UnauthorizedAccessException){return "Request unavailable or already approved.";}
             }
-            if(command=="cancel")return queue.Request(id,command)?"Cancellation requested.":"The task status has changed.";
+            if(command=="cancel")return DecisionNotice(queue.DecideRequest(id,command),"Cancellation requested.","The task status has changed.");
             if(command=="report" || command=="continue"){
                 var row=queue.ExactTask(id);
                 var receipt=row==null || row.Task!="handoff"?null:row.Receipt;

@@ -16,6 +16,14 @@ Use the matched Studio and tray from one version. A runtime without the endpoint
 
 Pending and running manifests live in the project's private data/bridge directory. Each two-line manifest records RUN or REVIEW and one local tasks/ script basename. The existing Submit-ReflexJob.ps1 CLI remains compatible. Submission and claim use same-directory or same-volume renames. A Windows session mutex serializes queued workers, including a surviving worker from a previous tray process. Direct CLI programs and other applications do their own coordination.
 
+A short-lived decision lock belongs to one task. If Studio cannot acquire it,
+it reports **busy**, not a changed request. Nothing was approved or cancelled;
+retry explicitly on the same row. The tray retains a Stop from its hotkey or
+supervisor for the exact active claim and retries on a later tick, even when
+the worker exits before the receipt is published. Only a recorded cancellation
+starts the cleanup deadline. An already stopped pending task cannot accept a
+new approval. A later worker does not inherit the stop.
+
 ### Review a request
 
 In development builds, use **Queue & History → Approve selected**. Check the folder, checklist, checksum and report destination before confirming a handoff. A changed request needs a new review. Cancel an obsolete job and submit it again if the details cannot be verified.
@@ -28,7 +36,21 @@ An interrupted job may have produced a partial effect. Inspect its output before
 
 Cancellation of a pending job moves it to terminal history. A guarded Notepad job checks its claim, scoped cancellation and foreground between stages and before input. During HTTP inference the client polls at 150 ms and cancels an outstanding request. Model cleanup and receipt recording can take longer. Queued Rust workers check the running claim and the cancellation marker for that exact task. An invalid scope, a missing claim or a marker whose absence cannot be confirmed stops further dispatch. The UIA demo checks before dispatch, during worker supervision and between steps. An in-flight action can have an unknown effect. The tray first waits for cooperative cancellation, then starts taskkill asynchronously for eligible owned worker trees. Notepad is cooperative throughout. If cleanup times out while the worker is still active, the tray reports the timeout and holds the execution lane.
 
-The terminal manifest retains its original two header lines and can contain a third line with a bounded JSON receipt. The receipt uses schema `reflexcore.task.receipt.v1`, a task ID and run ID, a stage, outcome, verification state and reason code. A legacy two-line receipt remains readable. Recovery marks abandoned claims interrupted without replaying them. History retains up to 100 terminal manifests in order of terminal file write time, with a filename tie-breaker. The submission ID does not determine which result is removed. Historical entries use their existing write times. Studio caches terminal labels and receipts, and shows a running claim with a cancellation marker as **Stopping**. No model or separate scheduler service runs to poll this queue.
+The terminal manifest retains its original two header lines and can contain a third line with a bounded JSON receipt. The receipt uses schema `reflexcore.task.receipt.v1`, a task ID and run ID, a stage, outcome, verification state and reason code. A legacy two-line receipt remains readable. Recovery marks abandoned claims interrupted without replaying them. History retains up to 100 terminal manifests in order of terminal file write time, with a filename tie-breaker. The submission ID does not determine which result is removed. Historical entries use their existing write times. Studio reads each terminal manifest as one bounded record and caches its submission mode, task kind and receipt together. Its display cache follows the retained rows, invalidates a changed state, length or write time, and drops the entire record on deletion. Exact task decisions do not read this cache. Studio shows a running claim with a cancellation marker as **Stopping**. No model or separate scheduler service runs to poll this queue.
+
+A prior tray can exit while its PowerShell worker remains alive. At restart
+the new supervisor first attempts the same desktop lane as that worker.
+While the lane is held, it retains abandoned running manifests and their
+evidence, requests scoped Stop and holds new claims. It retries only the
+abandoned claims once a second while idle, including when a terminal write
+temporarily fails. New approvals are not cleared by retry. Once a surviving
+worker leaves the lane, a recovered claim remains interrupted; it is not
+replayed or promoted to verified completion.
+
+If a task cannot start, the tray retries its terminal publication before
+claiming a subsequent job. A recorded Stop before publication still wins over
+the failed launch. A process that did start but failed startup setup is handled
+by the normal Stop and worker-exit path, not archived while still running.
 
 Recovery of an approved composition keeps the attempt interrupted. Before the
 running manifest is rewritten, the queue saves a matching historical receipt in
