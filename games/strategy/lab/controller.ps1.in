@@ -148,7 +148,10 @@ try {
  Check-Peer -DetectIdle
  Emit 'phase 2'
  $phase.state=0
-Add-Type -ReferencedAssemblies $dll,System.Core -TypeDefinition @'
+# Each worker builds one in-memory assembly, with no cross-session cache.
+# Keep the three C# sources separate so imports stay local to each unit.
+function New-ControllerAssembly([string]$Studio,[string]$studioDll) {
+$hudSrc = @'
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1194,16 +1197,12 @@ public class ReadOnlyCapture {
  }
 }
 '@
-$report=New-Object ReadOnlyCapture
-
 $sharedFile=Join-Path $Studio 'tools\ReflexCore-SharedControl.cs'
 if((Get-FileHash $sharedFile).Hash -cne '93C94B4B95D4677650C6FE9DC1BA205C2B99EAE87B9107A26AB0BF7809C1C92D'){throw 'Shared Control identity changed'}
 $native=[IO.File]::ReadAllText($sharedFile)
 $end=$native.IndexOf('// In-memory, low-resolution visual change detector')
 if($end -lt 100){throw 'Native definitions changed'}
 $native=$native.Substring(0,$end)+"}"
-$pausePath="$profileAssets\DISARM"
-$stop=Join-Path $Studio 'data\bridge\global-stop.signal'
 
 $tapSrc=@'
 
@@ -1605,42 +1604,8 @@ namespace ReflexCore.SharedControl {
 }
 
 '@
-Add-Type -TypeDefinition ($native+"`n"+$tapSrc) -ReferencedAssemblies $dll,System.Web.Extensions,System.Net.Http,System.Core,System,System.Windows.Forms,System.Drawing
-[void][ReflexCore.SharedControl.OraclePointer]::Init($Studio,$stop,$pausePath)
-
-[ReflexCore.SharedControl.OraclePointer]::SetGrant($cancel,$inputGranted)
-[ReflexCore.SharedControl.OraclePointer]::Bind($src.MainWindowHandle,[int]$identity.pid,[long]$identity.birth)
-if($guestTouch){
- [ReflexCore.SharedControl.OraclePointer]::BindGuest($ad,[int]$argv[3],[int]($argv[5].Split(':')[1]),'@@package@@',$phase.focus,$phase.guest,$phase.guestWidth,$phase.guestHeight,($guestTouch -eq 2))
-}
-$mark=[ReflexCore.SharedControl.OraclePointer]::Mark()
-if($inputGranted -and $guestTouch -ne 2 -and $mark -ne $requestedMark){$phase.state=5;throw 'User activity before startup'}
-$geometry=[ReflexCore.SharedControl.OraclePointer]::Geometry()
-if($inputGranted){
- $phase.state=5
- $rest=[Diagnostics.Stopwatch]::StartNew()
- while(![ReflexCore.SharedControl.OraclePointer]::Idle($mark)){
-  if($rest.ElapsedMilliseconds -gt 3100 -or $cancel.WaitOne(65) -or [ReflexCore.SharedControl.OraclePointer]::Mark() -ne $mark){throw 'Controls busy'}
- }
- $phase.bound=$true
- Check-Stop
-}
-$phase.state=0
-
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-[void][Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
-[void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
-[void][Windows.Graphics.Imaging.BitmapDecoder,Windows.Foundation,ContentType=WindowsRuntime]
-[void][Windows.Graphics.Imaging.SoftwareBitmap,Windows.Foundation,ContentType=WindowsRuntime]
-[void][Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
-$await=@([System.WindowsRuntimeSystemExtensions].GetMethods()|Where-Object {$_.Name -ceq 'AsTask' -and $_.GetParameters().Length -eq 1 -and $_.IsGenericMethod -and $_.GetGenericArguments().Length -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*'})[0]
-function Await-OcrMessage($op,[type]$t){
- $pending=$await.MakeGenericMethod($t).Invoke($null,@($op))
- if(!$pending.Wait(6000)){throw "Timeout reading static example"}
- $pending.Result
-}
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+$regionSrc = @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -1763,6 +1728,56 @@ public static class RegionReader {
  }
 }
 '@
+ $units=[string[]]@($hudSrc,($native+[char]10+$tapSrc),$regionSrc)
+ $provider=[Microsoft.CSharp.CSharpCodeProvider]::new()
+ try {
+   $options=[CodeDom.Compiler.CompilerParameters]::new()
+   $options.GenerateInMemory=$true
+   $options.TreatWarningsAsErrors=$true
+   $options.ReferencedAssemblies.AddRange([string[]]@($studioDll,'System.Web.Extensions.dll',
+        'System.Net.Http.dll','System.Core.dll','System.dll','System.Windows.Forms.dll','System.Drawing.dll'))
+   $built=$provider.CompileAssemblyFromSource($options,$units)
+   if($built.Errors.Count -or !$built.CompiledAssembly){throw 'Controller helpers unavailable'}
+   $built.CompiledAssembly
+ } finally {$provider.Dispose()}
+}
+$null=New-ControllerAssembly $Studio $dll
+Check-Stop
+$report=New-Object ReadOnlyCapture
+
+[void][ReflexCore.SharedControl.OraclePointer]::Init($Studio,$stop,$pausePath)
+
+[ReflexCore.SharedControl.OraclePointer]::SetGrant($cancel,$inputGranted)
+[ReflexCore.SharedControl.OraclePointer]::Bind($src.MainWindowHandle,[int]$identity.pid,[long]$identity.birth)
+if($guestTouch){
+ [ReflexCore.SharedControl.OraclePointer]::BindGuest($ad,[int]$argv[3],[int]($argv[5].Split(':')[1]),'@@package@@',$phase.focus,$phase.guest,$phase.guestWidth,$phase.guestHeight,($guestTouch -eq 2))
+}
+$mark=[ReflexCore.SharedControl.OraclePointer]::Mark()
+if($inputGranted -and $guestTouch -ne 2 -and $mark -ne $requestedMark){$phase.state=5;throw 'User activity before startup'}
+$geometry=[ReflexCore.SharedControl.OraclePointer]::Geometry()
+if($inputGranted){
+ $phase.state=5
+ $rest=[Diagnostics.Stopwatch]::StartNew()
+ while(![ReflexCore.SharedControl.OraclePointer]::Idle($mark)){
+  if($rest.ElapsedMilliseconds -gt 3100 -or $cancel.WaitOne(65) -or [ReflexCore.SharedControl.OraclePointer]::Mark() -ne $mark){throw 'Controls busy'}
+ }
+ $phase.bound=$true
+ Check-Stop
+}
+$phase.state=0
+
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[void][Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+[void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+[void][Windows.Graphics.Imaging.BitmapDecoder,Windows.Foundation,ContentType=WindowsRuntime]
+[void][Windows.Graphics.Imaging.SoftwareBitmap,Windows.Foundation,ContentType=WindowsRuntime]
+[void][Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime]
+$await=@([System.WindowsRuntimeSystemExtensions].GetMethods()|Where-Object {$_.Name -ceq 'AsTask' -and $_.GetParameters().Length -eq 1 -and $_.IsGenericMethod -and $_.GetGenericArguments().Length -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*'})[0]
+function Await-OcrMessage($op,[type]$t){
+ $pending=$await.MakeGenericMethod($t).Invoke($null,@($op))
+ if(!$pending.Wait(6000)){throw "Timeout reading static example"}
+ $pending.Result
+}
 [void][Windows.Graphics.Imaging.BitmapPixelFormat,Windows.Foundation,ContentType=WindowsRuntime]
 [void][Windows.Storage.Streams.IBuffer,Windows.Storage.Streams,ContentType=WindowsRuntime]
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()

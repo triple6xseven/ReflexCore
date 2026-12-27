@@ -1,2 +1,3 @@
-# The reviewed controller verifies this source file by exact on-disk bytes.
+# The reviewed controller verifies these sources by exact on-disk bytes.
+tools/ReflexCore-SharedControl.cs text eol=lf
 tools/ReflexCore-SharedProvider.cs text eol=lf

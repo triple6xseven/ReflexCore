@@ -1797,4 +1797,17 @@ try{
     if([IO.File]::Exists($path)){[IO.File]::Delete($path)}
     [IO.Directory]::Delete($root,$false)
 }
+# Compile the actual worker helpers together. Never start, bind or arm them.
+& {
+    $tree=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+    $source=[IO.File]::ReadAllText((Join-Path $tree 'games/strategy/lab/controller.ps1.in'))
+    $at=$source.IndexOf('function New-ControllerAssembly(', [StringComparison]::Ordinal)
+    $end=$source.IndexOf('$null=New-ControllerAssembly ', [StringComparison]::Ordinal)
+    if($at -lt 0 -or $end -le $at){throw 'Missing controller compiler'}
+    . ([scriptblock]::Create($source.Substring($at,$end-$at)))
+    $combined=New-ControllerAssembly $tree $asm.Location
+    foreach($part in 'PracticeHud','ReadOnlyCapture','RegionReader','ReflexCore.SharedControl.OraclePointer'){
+        $null=$combined.GetType($part,$true)
+    }
+}
 'PASS: Strategy Games private protocol, complete field maps, score provenance and bounded local history.'
