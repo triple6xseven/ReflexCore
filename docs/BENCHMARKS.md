@@ -103,6 +103,19 @@ Run `powershell.exe -NoProfile -STA -File tasks/Test-OracleObservation.ps1 -Runt
 
 ### Game X private laboratory test
 
+#### Controller startup
+
+The [private worker](../games/strategy/lab/controller.ps1.in) builds its capture, input and image helpers once per request. Compiling all three sources together saved **579 ms** at the median in five interleaved pairs on one Ryzen 5 4600H laptop with 7.4 GiB usable RAM.
+
+| Helper compilation | Samples in run order (ms) | Median | p95¹ |
+|---|---|---:|---:|
+| [Three assemblies](https://github.com/triple6xseven/ReflexCore/commit/1d2f94875026dfdc02208f431debcbda9ba8118b) | 1467, 1385, 1534, 1380, 1500 | 1467 | 1534 |
+| One in-memory assembly | 903, 821, 827, 1104, 888 | 888 | 1104 |
+
+Each sample used a fresh Windows PowerShell 5.1 process on build 26300. Pairs alternated which path ran first. The timer covered helper compilation and the shared source check after loading Studio. All ten runs resolved the same four types and passed both window sizing checks. Peak working set of the PowerShell process rounded to 126 MiB in each run, excluding the compiler child. Two archived menu frames and a blank control kept their previous classifications.
+
+¹ Nearest-rank p95 is the maximum with five samples. Scheduling and filesystem caches can affect this small comparison. It excludes process launch, live capture, guest input and battle outcomes. The controller template SHA-256 prefixes were `89B97B4F7120` and `3D8108AFD714`. Both runs used Studio `EF9BEAAB9008` and identical C# bodies.
+
 #### A narrow window with an 18% result
 
 On [fa28402](https://github.com/triple6xseven/ReflexCore/commit/fa2840257b490a316672c8880f164325f30b9d3f), one supervised **Random village** request ran with Live view closed and no manual tactical input. Rust compared 14 candidates across three entries in 71.8 ms. The controller used all 17 main units, two balloons, one archer, one boost and one heal. It held the hero at an active boundary and kept the second archer back after the approach changed. The field ended in a loss at 18% and zero stars. Studio saw 18% during play and missed the final. This row remains ineligible.
