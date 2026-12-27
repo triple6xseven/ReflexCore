@@ -672,6 +672,18 @@ function Read-Outline($Request){
 }
 $hostPath=$env:PSModulePath
 $gameProfile=$asm.GetType('ReflexCore.Studio.GameXProfile',$true)
+$suffix=$gameProfile.GetMethod('InputSuffix',$static)
+foreach ($name in [Enum]::GetNames($action)) {
+    $goal=[Enum]::Parse($action,$name)
+    if ($suffix.Invoke($null,@($goal,0,$false)) -cne '') { throw 'Legacy input contract changed' }
+    Assert-Rejection { $suffix.Invoke($null,@($goal,2,$false)) }
+    Assert-Rejection { $suffix.Invoke($null,@($goal,3,$true)) }
+    foreach ($touch in 1,2) {
+        if ($name -cin 'Random','Here','Goblins') {
+            if ($suffix.Invoke($null,@($goal,$touch,$true)) -cne " T$touch") { throw 'Guest request lost its input mode' }
+        } else { Assert-Rejection { $suffix.Invoke($null,@($goal,$touch,$true)) } }
+    }
+}
 $worker=$gameProfile.GetMethod('WorkerStart',$static).Invoke($null,@($root,$null))
 if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or

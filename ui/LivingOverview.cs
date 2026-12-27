@@ -448,16 +448,9 @@ public sealed partial class StudioWindow
         tools.Children.Add(skills);
         Space(main,tools,12);
 
-        var useBackground=new Sw(actions?.Background?.Invoke()==true) { Content="Background mode",Padding=new Thickness(10,8,10,8) };
-        useBackground.Changed+=enabled =>
-        {
-            Dispatch(() => actions?.SetBackground?.Invoke(enabled));
-            UpdateBackgroundChoices();
-        };
-        backgroundSwitches.Add(useBackground);
         var inspector=StatusPanel("Task inspector","\uE8F1");
-        inspector.Children.Add(useBackground);
-        Space(inspector,Detail("Background mode keeps input available for supported folder and UI Automation tasks.",12),10);
+        inspector.Children.Add(BackgroundChoice());
+        Space(inspector,Detail("Keep your mouse free for supported folder, UI Automation and private simulator tasks. Strategy Games has a separate option to continue during desktop input.",12),10);
         inspector.Children.Add(Divider());
         inspector.Children.Add(Heading("Handoff verification",14));
         Space(inspector,Detail("Requires approval in Queue & History. The worker checks the folder against the selected checklist and verifies the report independently.",12),6);
@@ -469,11 +462,25 @@ public sealed partial class StudioWindow
         ConfigureScroll(agentWorkspace,page);
     }
 
+    Sw BackgroundChoice()
+    {
+        var toggle = new Sw(actions?.Background?.Invoke() == true) { Content = "Background mode", Padding = new Thickness(10,8,10,8) };
+        toggle.Changed += enabled =>
+        {
+            Dispatch(() => actions?.SetBackground?.Invoke(enabled));
+            // RefreshLiving skips pages without a queue, including Strategy Games.
+            UpdateBackgroundChoices();
+        };
+        backgroundSwitches.Add(toggle);
+        return toggle;
+    }
+
     void UpdateBackgroundChoices()
     {
         bool background = actions?.Background?.Invoke() == true;
         foreach (var toggle in backgroundSwitches) toggle.Put(background);
         foreach (var button in activeWindowButtons) button.IsEnabled = !background;
+        gameX?.RefreshInputChoices();
     }
 
     void RefreshLiving()

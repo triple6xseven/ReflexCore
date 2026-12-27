@@ -36,6 +36,7 @@ public sealed partial class StudioWindow
         if (gameX == null) return;
         if (!show) gameX.Leave();
         gameX.Panel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) UpdateBackgroundChoices();
         gameX.UpdateBridge();
     }
 
@@ -216,6 +217,8 @@ public sealed partial class StudioWindow
             };
             startBar.Children.Add(experimental);
             startBar.Children.Add(engine);
+            background = studio.BackgroundChoice();
+            AddInputChoices(startBar);
             review = studio.LivingButton("Review scans", () => OpenReview(false));
             review.Margin = live.Margin;
             review.ToolTip = "Try Auto-adjust on a saved field. Rust checks each split on the next view without game input.";
@@ -372,6 +375,7 @@ public sealed partial class StudioWindow
             if (random.Visibility != Visibility.Visible) experimental.Visibility = Visibility.Collapsed;
             here.IsEnabled = scout.IsEnabled && here.Visibility == Visibility.Visible;
             goblins.IsEnabled = scout.IsEnabled && goblins.Visibility == Visibility.Visible;
+            RefreshInputChoices();
             reload.IsEnabled = scout.IsEnabled && reload.Visibility == Visibility.Visible;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = studio.fieldWatch != null || studio.control != null || pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
@@ -611,10 +615,9 @@ public sealed partial class StudioWindow
             refresh.Content = available ? "Refresh windows" : "Recheck controller";
             refresh.ToolTip = available ? "List compatible game windows." : "Check the installed signed profile again on this PC.";
             windows.Visibility = training.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
-            inputHint.Text = available
-                ? "Uses card shortcuts and clicks hero portraits. Move the mouse or press Esc to take over."
-                : "Field lab is available below. Choose Watch window to test recognition without game input.";
             if (available) return;
+            guestCapable = false;
+            inputHint.Text = "Field lab is available below. Choose Watch window to test recognition without game input.";
             analysis.IsExpanded = false;
             lab.IsExpanded = true;
             scroll.ScrollToTop();
@@ -637,6 +640,7 @@ public sealed partial class StudioWindow
             try
             {
                 var found = await Task.Run(() => GameXProfile.Scan(studio.projectRoot));
+                guestCapable = found.GuestTouch;
                 ControllerDisplay(true);
                 target.Text = found.Villages ? "Village battle" : "Solo training";
                 here.Visibility = found.OpenField ? Visibility.Visible : Visibility.Collapsed;
@@ -809,6 +813,8 @@ public sealed partial class StudioWindow
             var bridge = studio.control?.Owns(id) == true ? studio.control : null;
             var action = operation.Action;
             bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
+            int touch = village && bridge == null && operation.Intent?.Bridge != true && background.On
+                ? (keepPlaying.On ? 2 : 1) : 0;
             bool current = action == GameXAction.Here;
             if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
             bool rapid = village && experimental.Visibility == Visibility.Visible && experimental.On;
@@ -891,7 +897,8 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(stop, "Stop");
             elapsed.Start();
             string final = null;
-            state.Text = input ? "Checking the window. Release the controls." : "Reading the selected window…";
+            if (input) inputHint.Text = InputHelp(touch);
+            state.Text = !input ? "Reading the selected window…" : touch == 2 ? "Checking the simulator. Your mouse is free." : "Checking the window. Release the controls.";
             screen.Text = "Checking…";
             outcome.Text = village ? "Reading the field" : "No new result";
             timing.Text = action == GameXAction.Play ? "Waiting for a reading." : "Local history is shown below.";
@@ -917,7 +924,7 @@ public sealed partial class StudioWindow
                     CheckLivePosition();
                 if (update.Kind == "phase" && update.Numbers[0] == 4)
                 {
-                    glow ??= studio.CaptureLight(source);
+                    if (touch == 0) glow ??= studio.CaptureLight(source);
                     if (action == GameXAction.Random && display != null)
                     {
                         watchFit = true;
@@ -1024,6 +1031,14 @@ public sealed partial class StudioWindow
             {
                 uint mark = operation.InputMark;
                 run.Token.ThrowIfCancellationRequested();
+                if (touch != 0 && (!guestCapable || !ArmBackgroundStop(touch)))
+                {
+                    issue = 5;
+                    final = guestCapable
+                        ? "Ctrl+F10 is in use. Free the stop shortcut before starting a background battle."
+                        : "This controller needs an update for background battles. No input sent.";
+                    return;
+                }
                 // A window can close and reopen while the page is already
                 // visible. Rebind only an unambiguous automatic selection.
                 if (!ControlWindow.Current(source))
@@ -1053,7 +1068,7 @@ public sealed partial class StudioWindow
                     }
                     source = found.Windows[0];
                 }
-                if (input)
+                if (input && touch == 0)
                 {
                     CheckLivePosition();
                     if ((bridge != null && (!bridge.Executing(id) || !studio.ControlAvailable() ||
@@ -1066,7 +1081,7 @@ public sealed partial class StudioWindow
                     }
                 }
                 var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, operation.Choice,
-                    operation.Native && mode < 2, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update)), assault, mode));
+                    operation.Native && mode < 2, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update)), assault, mode, touch));
                 run.Token.ThrowIfCancellationRequested();
                 if (result.Kind == "blocked")
                 {
@@ -1124,6 +1139,7 @@ public sealed partial class StudioWindow
             }
             finally
             {
+                ReleaseBackgroundStop();
                 ClearGlow();
                 elapsed.Stop();
                 RefreshZones(true);

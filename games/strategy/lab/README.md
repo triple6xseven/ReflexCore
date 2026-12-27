@@ -20,13 +20,27 @@ The [reference directory](reference/) contains six 8×8 landmark descriptors, se
 
 If the verified profile targets a different runtime, Studio identifies the component before it inspects window size. Use **Field lab → Watch window…** to check recognition. After a compatible signed update is installed, **Recheck controller** reads it from this PC. A missing runtime component calls for repairing Studio. Resizing the game cannot repair an incompatible package.
 
+## Background battles
+
+In **Strategy Games**, turn on **Background mode** and choose **Random village**, **Fight here** or **Random goblins**. This is the same setting as in Agent. The signed controller on this PC must support `GuestTouch/1`. A controller without that capability cannot start a background battle.
+
+| Selection | During this attempt |
+|---|---|
+| Background mode off | Uses the Windows mouse and supported shortcuts. Your input stops control. |
+| Background mode on | Touches go to the enrolled simulator only. Your desktop input still stops control. |
+| Background mode and **Keep playing** on | Work in another app or minimize Studio. Desktop typing and mouse movement no longer stop the attempt. |
+
+**Ctrl+F10** stops a background attempt from another app. If that shortcut is occupied, the attempt cannot start. **Stop** in Studio and the global stop remain available. **Keep playing** starts off and resets when Background mode is turned off. Leaving the Strategy Games page stops the run.
+
+Leave the emulator open at a stable size. It can sit behind another window. Set the zoom before starting and avoid interacting with the game during the attempt. The controller checks the enrolled app, process, display and current field. It maps the 960 × 540 reading to the guest display, without Windows card keys, wheel input or automatic window fitting. A lost display or failed touch stops dispatch. Practice, Reload and Bridge continue to use their existing foreground controls.
+
 ## Experimental attack
 
 With the current [controller source](controller.ps1.in) and a matching signed profile, **Live view** shows the opening count returned by Rust. Older controllers with no count show a dash. On an unfamiliar hand, a second pass requires an initial numeric stack and two more consistent positive readings. The controller checks again at dispatch and skips active, empty or unreadable cards. A separate receipt counts retries and immediate changes. A sent command alone cannot confirm use, damage or a final score.
 
 A signed `Reload/1` controller exposes **Reload game**. This command can resume one recognized inactivity dialog and requires two fresh home observations. It never advances to the battle menu. [Codex control](../../../docs/MCP.md#control-one-window) can request this test independently of permission to fight.
 
-In **Strategy Games**, switch on **Experimental**, then pick **Random village**, **Random goblins** or **Fight here**. The switch is off on launch and only appears with a signed `Assault/1` profile. A new ordinary match still costs in-game gold. The toggle itself sends no input. Esc, Stop and manual takeover still work.
+In **Strategy Games**, switch on **Experimental**, then pick **Random village**, **Random goblins** or **Fight here**. The switch is off on launch and only appears with a signed `Assault/1` profile. A new ordinary match still costs in-game gold. The toggle itself sends no input. Esc and Stop remain available. Desktop input stops a run unless **Keep playing** is active for a background battle.
 
 [The Rust planner](assault.rs) ranks visible entry clusters. If clear ground is scarce, it fits sloping sides of the visible boundary and samples nearby ground outside them. Studio marks these projections. Troops, siege, heroes and retries use only those candidates. A missed frame waits for the next view. A missing edge prompts a short rescan with a troop selected. No usable boundary, a lost field, a changed private session or loss of the input grant stops dispatch. Unknown layouts, low contrast or motion can still waste orders.
 

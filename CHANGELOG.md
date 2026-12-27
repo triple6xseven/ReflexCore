@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Strategy Games](games/strategy/lab/README.md#background-battles)** shares Background mode with Agent. With a matching signed controller, village battles can send touches directly to the enrolled simulator. **Keep playing** lets you work in another app during the attempt. **Ctrl+F10** stops background control.
+
 - **[Strategy Games](games/strategy/lab/README.md)** can recognize a scaled final percentage that previously left a finished attempt unscored. In Experimental, five newly active health bars can separate siege and heroes from the remaining spells on an unfamiliar army bar. The controller checks each hero again and retargets later charges using fresh movement. Requires a matching signed controller. [Read the evidence and limits](docs/BENCHMARKS.md#private-village-result-readback).
 
 - **[Strategy Games](games/strategy/lab/README.md)** shows the captured size in Field lab and hides the route on likely match and army menus. Live view rechecks its position when the game resizes during match setup. Recheck controller lists both incompatible components in one pass.
