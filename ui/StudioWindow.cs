@@ -101,7 +101,7 @@ public sealed partial class StudioWindow : Window
             ApplyBackdrop();
         };
         ContentRendered+=(_,_)=>{ stage.Text=readStage(); RefreshLiving(); UpdateLivingClock(); UpdateStatusPolling(); };
-        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){EndControl();mcpProbe?.Revoke();oracle?.Stop();gameX?.Stop();} mcpProbe?.Refresh(); UpdateStatusPolling(); RefreshBackground(); };
+        StateChanged+=(_,_)=>{ if(WindowState==WindowState.Minimized){EndControl();mcpProbe?.Revoke();oracle?.Stop();gameX?.OnMinimize();} mcpProbe?.Refresh(); UpdateStatusPolling(); RefreshBackground(); };
         IsVisibleChanged+=(_,_)=>{if(!IsVisible){EndControl();mcpProbe?.Revoke();oracle?.Stop();gameX?.Stop();}mcpProbe?.Refresh();UpdateStatusPolling();};
         SizeChanged+=(_,_)=>{
             SizeRail();

@@ -164,7 +164,27 @@ $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
 $gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
 $cardScan = Section 'public static ushort CardScan(' '  // Select one unspent card.'
 $words = Section 'public static int[] Shape(' 'public static int[] Match('
-Add-Type -TypeDefinition "using System; $hud public class ReadOnlyCapture { $field $cardScan } public class RegionReader { $gray } public class CaptionCheck { $words }"
+$touch = Section 'internal sealed class GuestTouch' 'public static class OraclePointer'
+$fixtureSource = "using System; using System.Diagnostics; using System.IO; $hud public class ReadOnlyCapture { $field $cardScan } public class RegionReader { $gray } public class CaptionCheck { $words } $touch" + @'
+public static class GuestFixture {
+ public static bool Accept(string[] lines,string activity) {
+   var guest=new GuestTouch(Path.GetFullPath("fixture"),1,2,"lab.sample",activity,78,1920,1080,true);
+   return guest.Matches(lines) && GuestTouch.Scale(480,960,1920)==961 && GuestTouch.Scale(493,540,1080)==987 &&
+          GuestTouch.Scale(953,960,1280)==1271 && GuestTouch.Scale(3,540,540)==3;
+ }
+}
+'@
+Add-Type -TypeDefinition $fixtureSource
+$current = '  init=1920x1080 213dpi cur=1920x1080 app=1920x1080'
+$screen = [string[]]@('78',$heading,$display,$current,$focus)
+if (![GuestFixture]::Accept($screen,$expected)) { throw 'Guest viewport or touch scaling failed' }
+foreach ($change in @(@(0,'81'),@(2,'Display: mDisplayId=1'),@(3,$current.Replace('cur=1920','cur=1280')),
+    @(3,$current.Replace('app=1920','app=1280')),@(4,$focus.Replace('View','Changed')),@(4,$display))) {
+    $wrong=$screen.Clone()
+    $wrong[$change[0]]=$change[1]
+    if ([GuestFixture]::Accept($wrong,$expected)) { throw 'Guest input accepted a changed target' }
+}
+if ([GuestFixture]::Accept(($screen+$focus),$expected)) { throw 'Duplicate guest focus accepted' }
 & {
     # Full-frame geometry, native text and client mapping now run against the
     # shared Studio transform in Test-StrategyViewport.ps1.

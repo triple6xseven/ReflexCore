@@ -5,15 +5,18 @@
 # GX1 Assault/1
 # GX1 Sectors/1
 # GX1 Reload/1
+# GX1 GuestTouch/1
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
 $script:stopBaselineUtc=[DateTime]::UtcNow
 $first=[Console]::ReadLine()
-if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random|Here|Goblins|Reload) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])$'){exit 2}
+if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random|Here|Goblins|Reload) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])(?: T([12]))?$'){exit 2}
 $token=$Matches[1];$action=$Matches[2]
 $identity=[pscustomobject]@{pid=[int]$Matches[3];window=[long]$Matches[4];birth=[long]$Matches[5]}
 $requestedMark=[uint32]$Matches[6];$requestedStage=[int]$Matches[7];$nativeOnly=$Matches[8] -ceq '1'
+$guestTouch=[int]$Matches[9]
+if($guestTouch -and $action -cnotin 'Random','Here','Goblins'){exit 2}
 $cancel=[Threading.EventWaitHandle]::OpenExisting('Local\ReflexCore.GameX.'+$token)
 if($action -ceq 'Reload' -and (!$nativeOnly -or $requestedStage)){exit 2}
 $inputGranted=$action -cin @('Find','Open','Again','Play','Reload')
@@ -106,7 +109,15 @@ function Confirm-Private {
    if($LASTEXITCODE -or $v.Count -ne 1){throw 'Private version changed'}
    $phase.guest=[int]$displayReport[0]
  }
- if(!(Test-CurrentDisplay $displayReport[1..($displayReport.Length-1)] '@@foreground@@')){throw 'Foreground activity changed'}
+ $phase.focus='@@foreground@@'
+ if(!(Test-CurrentDisplay $displayReport[1..($displayReport.Length-1)] $phase.focus)){throw 'Foreground activity changed'}
+ if($guestTouch){
+   $shape=@($displayReport -cmatch '^\s*init=\S+ .*?\bcur=\d+x\d+\b')
+   if($shape.Count -ne 1 -or $shape[0] -cnotmatch '\bcur=([1-9]\d{2,3})x([1-9]\d{2,3})\s+app=\1x\2\b'){throw 'Guest viewport unavailable'}
+   if($phase.guestWidth -and ($phase.guestWidth -ne [int]$Matches[1] -or $phase.guestHeight -ne [int]$Matches[2])){throw 'Guest size changed'}
+   $phase.guestWidth=[int]$Matches[1];$phase.guestHeight=[int]$Matches[2]
+   if($phase.bound){[ReflexCore.SharedControl.OraclePointer]::ConfirmGuest($phase.guest)}
+ }
  $phase.state=$was
 }
 try {
@@ -1197,6 +1208,78 @@ $stop=Join-Path $Studio 'data\bridge\global-stop.signal'
 $tapSrc=@'
 
 namespace ReflexCore.SharedControl {
+ // One touch, on the enrolled developer VM only. Inspect the live display
+ // and issue the touch on the same connection. Never queue another touch,
+ // redirect to a desktop window, or retry a command with an uncertain result.
+ internal sealed class GuestTouch {
+  readonly string tool,args,package;
+  readonly System.Text.RegularExpressions.Regex focus,shape;
+  internal readonly int Width,Height;
+  internal readonly bool KeepPlaying;
+  int pid;
+
+  internal static int Scale(int value,int source,int size) {
+    if(value<0 || value>=source || source<1 || source>4096 || size<1 || size>4096)throw new ArgumentOutOfRangeException();
+    return (2*value+1)*size/(2*source);
+  }
+  internal GuestTouch(string tool,int server,int port,string package,string activity,int pid,int width,int height,bool keep) {
+    if(!Path.IsPathRooted(tool) || server<1 || server>65535 || port<1 || port>65535 ||
+       !System.Text.RegularExpressions.Regex.IsMatch(package,@"\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+\z") ||
+       string.IsNullOrEmpty(activity) || width<480 || width>4096 || height<270 || height>2304 ||
+       Math.Abs(width*9-height*16)>32)throw new InvalidDataException();
+    this.tool=tool;this.package=package;
+    args="-H 127.0.0.1 -P "+server+" -s localhost:"+port+" shell -T";
+    Width=width;Height=height;KeepPlaying=keep;
+    focus=new System.Text.RegularExpressions.Regex(@"^\s*mCurrentFocus=Window\{[a-fA-F0-9]+ u0 "+activity+@"\}\s*$");
+    string size=width+"x"+height;
+    shape=new System.Text.RegularExpressions.Regex(@"^\s*init=\S+ .*?\bcur="+size+@"\s+app="+size+@"\b");
+    Confirm(pid,0);
+  }
+  internal void Confirm(int current,int used) {
+    // A single reconnect button can restart the already checked app.
+    if(current<=0 || (used>1 && current!=pid))throw new InvalidDataException();
+    pid=current;
+  }
+  internal bool Matches(string[] lines) {
+    if(lines.Length!=5 || lines[0]!=pid.ToString() ||
+       lines[1].TrimEnd()!="WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)" ||
+       !System.Text.RegularExpressions.Regex.IsMatch(lines[2],@"^\s*Display:\s+mDisplayId=0(?:\s|$)"))return false;
+    return shape.IsMatch(lines[3]) && focus.IsMatch(lines[4]) || shape.IsMatch(lines[4]) && focus.IsMatch(lines[3]);
+  }
+  static string Read(Process p,Stopwatch clock,Func<bool> stopped) {
+    var pending=p.StandardOutput.ReadLineAsync();
+    while(!pending.Wait(15))if(stopped() || clock.ElapsedMilliseconds>650)return null;
+    string line=pending.Result;
+    return line!=null && line.Length<=2048 ? line : null;
+  }
+  internal bool Send(int x,int y,Func<bool> confirm,Func<bool> stopped) {
+    if(x<=0 || y<=0 || x>=Width-1 || y>=Height-1 || stopped())return false;
+    var clock=Stopwatch.StartNew();
+    using(var p=new Process()){
+      p.StartInfo=new ProcessStartInfo(tool,args){UseShellExecute=false,CreateNoWindow=true,
+        RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
+      if(!p.Start())return false;
+      try{
+        p.BeginErrorReadLine();
+        p.StandardInput.NewLine="\n";
+        p.StandardInput.WriteLine("pidof "+package+"; dumpsys window displays | grep -E 'Display:|mCurrentFocus|init=.*cur=|WINDOW MANAGER '; echo GX_READY");
+        var lines=new string[5];
+        for(int i=0;i<lines.Length;i++){
+          lines[i]=Read(p,clock,stopped);
+          if(lines[i]==null)return false;
+        }
+        if(Read(p,clock,stopped)!="GX_READY" || !Matches(lines) || !confirm())return false;
+        p.StandardInput.WriteLine("input touchscreen -d 0 tap "+x+" "+y+" && echo GX_SENT");
+        p.StandardInput.Close();
+        if(Read(p,clock,stopped)!="GX_SENT")return false;
+        return p.WaitForExit(250) && p.ExitCode==0;
+      }finally{
+        if(!p.HasExited){p.Kill();p.WaitForExit(150);}
+      }
+    }
+  }
+ }
+
  public static class OraclePointer {
   [StructLayout(LayoutKind.Sequential)] struct Last {public uint cb,dw;}
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Last last);
@@ -1229,6 +1312,7 @@ namespace ReflexCore.SharedControl {
         || 100L*Math.Abs(w*9L-h*16L)>9L*w;
   }
   public static bool Fit(string geometry,uint mark,bool random,bool retry) {
+    if(guest!=null)return false;
     Native.RECT r;
     if(!Available(mark,geometry)||!Native.GetClientRect(target,out r))throw new Exception("View unavailable");
     if(fitted || !SameTarget() || !GetWindowRect(target,out beforeFit))return false;
@@ -1271,7 +1355,7 @@ namespace ReflexCore.SharedControl {
            File.Exists(pauseFile)||File.GetLastWriteTimeUtc(stopFile).Ticks>baseline;
   }
   public static bool Available(uint mark,string geometry) {
-    return !Stopping() && Idle(mark) && Native.GetForegroundWindow()==target && geometry!="" && geometry==Geometry();
+    return !Stopping() && Idle(mark) && (guest!=null || Native.GetForegroundWindow()==target) && geometry!="" && geometry==Geometry();
   }
   public static CancellationTokenSource ProviderStop(uint mark,string geometry) {
     var c=new CancellationTokenSource();
@@ -1316,6 +1400,7 @@ namespace ReflexCore.SharedControl {
     return last.dw;
   }
   public static bool Idle(uint mark){
+    if(guest!=null && guest.KeepPlaying)return Native.GetAsyncKeyState(27)>=0;
     if(Mark()!=mark || (ownLast.HasValue?ownLast.Value!=mark:unchecked((uint)Environment.TickCount-mark)<3000u))return false;
     foreach(int v in new[]{1,2,4,5,6,16,17,18,27,91,92})if(Native.GetAsyncKeyState(v)<0)return false;
     return true;
@@ -1332,13 +1417,18 @@ namespace ReflexCore.SharedControl {
     if(age<0||!(age<=500))return "expired";
     if(Stopping())return "stop";
     if(!Idle(mark))return "manual";
-    if(Native.GetForegroundWindow()!=target)return "foreground";
+    if(guest==null && Native.GetForegroundWindow()!=target)return "foreground";
     if(w<80||h<80||w>4096||h>4096||x<3||y<3||x>=w-3||y>=h-3)return "outside";
     Native.RECT r;
     if(viewport==null||w!=960||h!=540||!Native.GetClientRect(target,out r)||
        !viewport.TryClientPoint(r.right,r.bottom,x,y,out pt.x,out pt.y))return "aspect";
-    if(!Native.ClientToScreen(target,ref pt))return "mapping";
-    if(GetAncestor(WindowFromPoint(pt),2)!=target)return "covered";
+    if(guest==null){
+      if(!Native.ClientToScreen(target,ref pt))return "mapping";
+      if(GetAncestor(WindowFromPoint(pt),2)!=target)return "covered";
+    }else{
+      pt.x=GuestTouch.Scale(x,960,guest.Width);
+      pt.y=GuestTouch.Scale(y,540,guest.Height);
+    }
     using(var p=Process.GetProcessById(owner))if(p.HasExited||p.StartTime.ToUniversalTime().ToFileTimeUtc()!=created)return "identity";
     return "bound";
   }
@@ -1350,6 +1440,7 @@ namespace ReflexCore.SharedControl {
   }
   static int Absolute(int x,int span) {if(x<0||x>=span||span>65535)throw new Exception("Virtual desktop");return (int)(((long)x*65536+32768)/span);}
   internal static string Swipe(string geometry,uint mark,double age,int x,int y,int direction) {
+    if(guest!=null)return "wrong-scope";
     if(pointerClosed||owner==Process.GetCurrentProcess().Id||x!=277||y!=260||(direction!=1&&direction!=-1&&direction!=2&&direction!=-2)||!bound)return "wrong-scope";
     var timer=Stopwatch.StartNew();
     // A clipped title or neighbouring chapter needs a shorter scroll.
@@ -1385,6 +1476,7 @@ namespace ReflexCore.SharedControl {
   // A single wheel detent at the field center. Never click, hold a button
   // or continue against the initial sample. A fresh roster is required.
   public static string Wider(string geometry,uint mark,double age) {
+    if(guest!=null)return "wrong-scope";
     var timer=Stopwatch.StartNew();
     if(pointerClosed||!bound||owner==Process.GetCurrentProcess().Id)return "wrong-scope";
     Native.POINT pt, recheck;
@@ -1416,6 +1508,7 @@ namespace ReflexCore.SharedControl {
   // Select one unspent card. No modifiers, repeat or ability activation.
   // Never interpret a sensor value as an arbitrary Windows virtual key.
   public static string TroopKey(string geometry,uint mark,double age,int x,int y,int code) {
+    if(guest!=null)return "wrong-scope";
     ushort scan=CardScan(code);
     if(pointerClosed||!bound||owner==Process.GetCurrentProcess().Id||scan==0||
        x<20||x>940||y<464||y>=528)return "wrong-scope";
@@ -1440,11 +1533,28 @@ namespace ReflexCore.SharedControl {
     return "dispatched";
   }
   static int scrolls;
+  static GuestTouch guest;
+  public static void BindGuest(string tool,int server,int port,string package,string focus,int pid,int width,int height,bool keep){
+    if(!bound || guest!=null || used!=0 || Stopping())throw new InvalidOperationException();
+    guest=new GuestTouch(tool,server,port,package,focus,pid,width,height,keep);
+  }
+  public static void ConfirmGuest(int pid){if(guest!=null)guest.Confirm(pid,used);}
   internal static string Tap(string geometry,uint mark,double age,int w,int h,int x,int y,bool inert) {
     var s=Stopwatch.StartNew();
     if(pointerClosed||inert!=(owner==Process.GetCurrentProcess().Id)||!bound)return "wrong-scope";
     Native.POINT pt;
     string status=Check(geometry,mark,age,w,h,x,y,out pt);if(status!="bound")return status;
+    if(guest!=null){
+      if(inert || used>=TapBudget)return "consumed";
+      bool delivered=guest.Send(pt.x,pt.y,delegate{
+        Native.POINT next;
+        return Check(geometry,mark,age+s.Elapsed.TotalMilliseconds,w,h,x,y,out next)=="bound" &&
+               next.x==pt.x && next.y==pt.y && !Stopping() && Interlocked.Increment(ref used)<=TapBudget;
+      },Stopping);
+      if(!delivered){DisarmPointer();return "interrupted";}
+      ownLast=mark;
+      return "dispatched";
+    }
     int nx=Absolute(pt.x-GetSystemMetrics(76),GetSystemMetrics(78));
     int ny=Absolute(pt.y-GetSystemMetrics(77),GetSystemMetrics(79));
     Native.INPUT[] list={Move(nx,ny,0xc001),Move(0,0,2),Move(0,0,4)};
@@ -1500,8 +1610,11 @@ Add-Type -TypeDefinition ($native+"`n"+$tapSrc) -ReferencedAssemblies $dll,Syste
 
 [ReflexCore.SharedControl.OraclePointer]::SetGrant($cancel,$inputGranted)
 [ReflexCore.SharedControl.OraclePointer]::Bind($src.MainWindowHandle,[int]$identity.pid,[long]$identity.birth)
+if($guestTouch){
+ [ReflexCore.SharedControl.OraclePointer]::BindGuest($ad,[int]$argv[3],[int]($argv[5].Split(':')[1]),'@@package@@',$phase.focus,$phase.guest,$phase.guestWidth,$phase.guestHeight,($guestTouch -eq 2))
+}
 $mark=[ReflexCore.SharedControl.OraclePointer]::Mark()
-if($inputGranted -and $mark -ne $requestedMark){$phase.state=5;throw 'User activity before startup'}
+if($inputGranted -and $guestTouch -ne 2 -and $mark -ne $requestedMark){$phase.state=5;throw 'User activity before startup'}
 $geometry=[ReflexCore.SharedControl.OraclePointer]::Geometry()
 if($inputGranted){
  $phase.state=5
@@ -3009,7 +3122,7 @@ function Resume-Idle {
  $phase.resumed=$true
 }
 # Private simulator only. One fresh army, one search, no skip or automatic retry.
-# Every coordinate source is revalidated by the same foreground pointer owner.
+# Each coordinate is revalidated by the transport bound to this one request.
 function Confirm-VillageInput([string]$status) {
  if($status -cne 'dispatched'){$phase.state=5;throw 'Control released'}
  $script:mark=[ReflexCore.SharedControl.Solo]::After()
@@ -3489,7 +3602,7 @@ function Test-AirLine($view,[int]$stock) {
 function Read-NewVillage {
  $clock=$battle.clock
  $phase.state=30
- $stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=$true
+ $stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=!$guestTouch
  $note=-1;$waitingFor=30;$hits=0;$lastEntries=0;$misses=0;$lastIssue=-1000
  $study=@{start=-1;note=-1}
  while($clock.ElapsedMilliseconds -lt 24000){
@@ -3733,6 +3846,7 @@ function Test-CardKey($code) {
     ($code -in 1,2,3 -or ($code -ge 65 -and $code -le 90 -and 'QWERASDFGH'.IndexOf([char][int]$code) -ge 0))
 }
 function Read-CardKey($reading) {
+ if($guestTouch){return 0}
  if($env:REFLEX_GAME_X_KEYS -ceq '1' -and (Test-CardKey $reading.shortcut)){return [int]$reading.shortcut}
  return 0
 }
@@ -5156,7 +5270,7 @@ function Open-Assault {
     # Zoom against the owned field before selecting a card. Tiny animations
     # are not a reason to keep scrolling at the minimum scale.
     $battle.zoom=0
-    while($battle.zoom -lt 4){
+    while(!$guestTouch -and $battle.zoom -lt 4){
        $prior=$report.snapshot.Clone()
        Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::Wider($geometry,$script:mark,$report.Age()))
        $battle.zoom++

@@ -65,13 +65,21 @@ internal static class GameXProfile
         catch (FileNotFoundException) { return (Program, Digest); }
     }
 
-    static FileStream Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages, out bool openField, out bool campaign, out bool assaultMode, out bool sectors, out bool reload)
+    // Keep capabilities on the verified handle. Scan and Run can observe
+    // different selections if a controller is updated between the two.
+    sealed class ProfileFile : FileStream
+    {
+        internal bool GuestTouch;
+        internal ProfileFile(string path) : base(path, FileMode.Open, FileAccess.Read, FileShare.Read) { }
+    }
+
+    static ProfileFile Open(out string process, out string binary, out string[] exercises, out string profile, out bool villages, out bool openField, out bool campaign, out bool assaultMode, out bool sectors, out bool reload)
     {
         foreach (var path in new[] { Folder, Program })
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
         var chosen = Resolve();
         if ((File.GetAttributes(chosen.Path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
-        var file = new FileStream(chosen.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var file = new ProfileFile(chosen.Path);
         try
         {
             if (file.Length is < 128 or > 327680 || Hash(file) != chosen.Digest) throw new InvalidDataException();
@@ -90,6 +98,7 @@ internal static class GameXProfile
             assaultMode = campaign && reader.ReadLine() == "# GX1 Assault/1";
             sectors = assaultMode && reader.ReadLine() == "# GX1 Sectors/1";
             reload = sectors && reader.ReadLine() == "# GX1 Reload/1";
+            file.GuestTouch = reload && reader.ReadLine() == "# GX1 GuestTouch/1";
             return file;
         }
         catch { file.Dispose(); throw; }
@@ -166,7 +175,7 @@ internal static class GameXProfile
         return binary.Length < 256L * 1024 * 1024 && Hash(binary) == digest;
     }
 
-    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode, bool Sectors, bool Reload) Scan(string root)
+    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode, bool Sectors, bool Reload, bool GuestTouch) Scan(string root)
     {
         using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors, out var reload);
         CheckRuntime(file, root);
@@ -178,11 +187,22 @@ internal static class GameXProfile
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
                                        ArgumentException or IOException or UnauthorizedAccessException) { }
-        return (exercises, choices, profile, villages, openField, campaign, assaultMode, sectors, reload);
+        return (exercises, choices, profile, villages, openField, campaign, assaultMode, sectors, reload, file.GuestTouch);
+    }
+
+    // One request, one transport. An older worker rejects the longer line
+    // even if it is invoked by a newer client. No ambient setting enables it.
+    internal static string InputSuffix(GameXAction action, int touch, bool supported)
+    {
+        if (touch == 0) return "";
+        if (touch is not (1 or 2) || !supported ||
+            action is not (GameXAction.Random or GameXAction.Here or GameXAction.Goblins))
+            throw new InvalidDataException();
+        return touch == 2 ? " T2" : " T1";
     }
 
     internal static GameXUpdate Run(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
-        uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report, int assault = 0, int engine = 0)
+        uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report, int assault = 0, int engine = 0, int touch = 0)
     {
         cancel.ThrowIfCancellationRequested();
         using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors, out var reload);
@@ -206,7 +226,7 @@ internal static class GameXProfile
             {
                 update.Profile = profile;
                 report(update);
-            }, file, profile, assault, engine);
+            }, file, profile, assault, engine, InputSuffix(action, touch, file.GuestTouch));
         }
         finally { exclusive.ReleaseMutex(); }
     }
@@ -237,7 +257,7 @@ internal static class GameXProfile
     }
 
     static GameXUpdate Request(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
-        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report, FileStream verified, string profile, int assault, int engine)
+        uint mark, Guid id, CancellationToken cancel, Action<GameXUpdate> report, FileStream verified, string profile, int assault, int engine, string inputSuffix)
     {
         var token = id.ToString("N");
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ReflexCore.GameX." + token, out var created);
@@ -286,7 +306,7 @@ internal static class GameXProfile
             GameXUpdate terminal = null;
             linked.Token.ThrowIfCancellationRequested();
             child.StandardInput.WriteLine(FormattableString.Invariant(
-                $"GX1 {token} {action} {source.Pid} {source.Window.ToInt64()} {source.CreationFileTime} {mark} {exercise} {(nativeOnly ? 1 : 0)}"));
+                $"GX1 {token} {action} {source.Pid} {source.Window.ToInt64()} {source.CreationFileTime} {mark} {exercise} {(nativeOnly ? 1 : 0)}{inputSuffix}"));
             child.StandardInput.Close();
             var line = new StringBuilder(128);
             var pipe = child.StandardOutput.BaseStream;
