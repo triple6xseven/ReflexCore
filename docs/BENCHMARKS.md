@@ -1,5 +1,11 @@
 # Windows acceptance measurements
 
+## Private village result readback
+
+On 2026-12-27 a supervised **Random village** run in a private Game X simulation used Studio `ad675c2` and a 1323 × 744 client. A notice interrupted the first visit to Battle. After the operator dismissed it, Studio handled the next attempt from home through deployment. Experimental measured 13 cards, compared 40 openings across seven entries in 15.89 ms in Rust, and reported 28 orders with 20 immediate changes. The timing covers the opening search only. The final screen showed **51% and two stars**. The running controller stopped at a 47% in-battle reading and recorded no final. That run remains unscored.
+
+On three paired captures of that same final screen, the original reader returned no score on all three. The revised reader returned 51% and two stars on all three. Scaling to 960 × 539 left a 14 × 15 percent sign. The reader now checks its outline and inner glyph before aligning the digits. This comparison covers one result screen. It does not measure win rate or establish that a different deployment policy would have improved the score.
+
 ## Field lab on Windows
 
 On 26 December 2026, a Ryzen 5 4600H laptop with 7.4 GiB usable RAM ran the [Rust field reader](../games/strategy/lab/assault.rs) on the generated 960 × 540 BGRA scene supplied by [Studio](../ui/StrategySnapshot.cs). It contains a textured outline and four generated card slots. Both modes saw all four slots on all 60 measured reads. A blank frame cleared the prior plan. No model or game service ran as part of this measurement.

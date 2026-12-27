@@ -78,8 +78,8 @@ internal sealed class VillageContract
     internal int Assault { get; set; }
     internal int Engine { get; set; }
     bool estimated, targeting, switched, inventoried, checkedHand;
-    int issued, confirmed, edgeSource, visibleCount;
-    long slots;
+    int issued, confirmed, edgeSource, visibleCount, observedTroops;
+    long slots, singles;
     bool siege;
     static readonly string[] Orders = {
         "", "Main wave", "Siege", "Support hero", "Hero", "Hero", "Hero", "Escort",
@@ -89,6 +89,25 @@ internal sealed class VillageContract
 
     // History replays both routes. A live owner accepts only its requested route.
     internal VillageContract(GameXAction? request = null) => this.request = request;
+
+    // A measured hand may switch from numbered cards to support only once,
+    // after the inventory check. Five individual cards must have had one
+    // order each. No spell slot may already have been used as a troop.
+    bool CanTargetSupport(int troops)
+    {
+        if (!inventoried || troops is not (3 or 4) || visibleCount - troops - 5 is not (5 or 6)) return false;
+        int first = Orders.Length + troops;
+        return ((singles >> first) & 31) == 31 && (slots >> (first + 5)) == 0;
+    }
+
+    bool VisibleOrder(int[] v)
+    {
+        if (observedTroops == 0)
+            return !inventoried && (slots & (1L << 17)) == 0 &&
+                (v[0] >= Orders.Length || v[0] == 17 && issued > 0);
+        if (v[0] == 16) return v[1] <= 4 && v[2] == 0;
+        return v[0] >= 10 && v[0] < 10 + visibleCount - observedTroops - 5;
+    }
 
     // Roles 1..6 are lead, escort, cleanup, boost, heal and hero. An old
     // controller can only report the first three matching number keys.
@@ -162,6 +181,7 @@ internal sealed class VillageContract
                 5 => "Control released after a stop or window change.",
                 17 => "The enrolled emulator changed. Check the private profile.",
                 20 or 21 => "The private session is idle. Reconnect and verify the home screen.",
+                26 when navigation == 1 => "Battle card not confirmed. Close any notice over Battle, then try Random village again.",
                 26 => "Show Battle with Find a Match on the left, or open My Army. On a field, use Fight here.",
                 27 when Assault != 0 => "The army review changed. Show My Army with its green Attack button.",
                 27 => "Could not verify the current army and its leading stack.",
@@ -306,9 +326,11 @@ internal sealed class VillageContract
                 inventoried = true;
                 return Event($"Army check · {v[0]} before retry · {v[1]} left" +
                     (v[2] > 0 ? $" · {v[2]} unreadable" : ""));
-            case "sectors" when Assault != 0 && ready && !targeting && Args(4, 9999, 5) && v[2] > 0 &&
+            case "sectors" when Assault != 0 && ready && !targeting &&
+                    (Args(4, 9999, 5) || Args(4, 9999, 5, 4) && CanTargetSupport(v[3])) && v[2] > 0 &&
                     (Engine < 2 ? v[0] == 0 && v[1] == 0 : v[0] == Engine || v[0] is 1 or 4):
                 targeting = true;
+                if (v.Length == 4) observedTroops = v[3];
                 string method = v[0] switch
                 {
                     1 => "CLIP unavailable · Rust fallback",
@@ -317,18 +339,21 @@ internal sealed class VillageContract
                     4 => "CLIP timeout · Rust fallback",
                     _ => "Rust movement"
                 };
-                return Event($"{method} · Sector {v[2]}/5" + (v[1] > 0 ? $" · {v[1]} ms" : ""));
+                return Event((observedTroops > 0 ? "Five active bars · " : "") +
+                    $"{method} · Sector {v[2]}/5" + (v[1] > 0 ? $" · {v[1]} ms" : ""));
             case "hand" when Assault != 0 && ready && issued > 0 && inventoried && targeting && !checkedHand &&
-                Args(4, 6, 32767, 32767) && v[0] >= 3 && v[1] >= 5 && v[0] + v[1] >= 9 &&
+                Args(4, 6, 32767, 32767) && v[0] >= 3 && v[1] >= 5 &&
+                (visibleCount == 0 ? v[0] + v[1] >= 9 :
+                    v[0] == observedTroops && v[0] + v[1] + 5 == visibleCount) &&
                 (v[2] | v[3]) < (1 << (v[0] + v[1] + 5)) && (v[2] & v[3]) == 0:
                 checkedHand = true;
                 return Event(Hand(v[0], v[1], v[2], v[3]) + $"\n{issued} commands sent · {confirmed} immediate changes");
             case "order" when Assault != 0 && ready && !watching && !checkedHand && Args(Orders.Length + visibleCount - 1, 60, 60) &&
-                (visibleCount == 0 || !inventoried && (slots & (1L << 17)) == 0 &&
-                    (v[0] >= Orders.Length || v[0] == 17 && issued > 0)) &&
+                (visibleCount == 0 || VisibleOrder(v)) &&
                 v[0] > 0 && (slots & (1L << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1] &&
                 (v[0] != 17 || !inventoried && !targeting) && (v[0] != 18 || targeting && v[1] == 1):
                 slots |= 1L << v[0];
+                if (v[1] == 1) singles |= 1L << v[0];
                 issued += v[1];
                 confirmed += v[2];
                 string order = v[0] < Orders.Length ? Orders[v[0]] : $"Card {v[0] - Orders.Length + 1}/{visibleCount}";
