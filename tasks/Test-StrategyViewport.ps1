@@ -94,6 +94,14 @@ public static class ViewportFixture {
                 StrategyViewport.Resolve(Field(w,h,0,0,w,h),w,h,null)!=null)
                 throw new Exception("Unsupported small field "+w+"x"+h);
         }
+        var dialog=StrategyViewport.Resolve(Field(1280,719,0,0,1280,719),1280,719,null);
+        int dx,dy;
+        if (dialog==null || !dialog.TryReconnectPoint(1323,744,376,309,out dx,out dy) ||
+            dx!=(int)(376.5*1323/960) || dy!=(int)(309.5*744/540) ||
+            dialog.TryReconnectPoint(1323,744,369,309,out dx,out dy) ||
+            dialog.TryReconnectPoint(1323,744,376,318,out dx,out dy) ||
+            dialog.TryReconnectPoint(1323,745,376,309,out dx,out dy) ||
+            dialog.TryClientPoint(1323,744,376,309,out dx,out dy)) throw new Exception("Inactivity dialog mapping");
         if (StrategyViewport.Resolve(new byte[4*960*537],960,537,null)!=null ||
             StrategyViewport.Resolve(new byte[4*960*543],960,543,null)!=null ||
             StrategyViewport.Resolve(new byte[4*960*540-1],960,540,null)!=null ||

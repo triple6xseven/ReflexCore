@@ -913,6 +913,8 @@ public class ReadOnlyCapture {
  public ReflexCore.Studio.StrategyViewport View {get; private set;}
  public int SourceWidth { get { return View==null?0:View.Width; } }
  public int SourceHeight { get { return View==null?0:View.Height; } }
+ public bool IdleProbe;
+ public byte[] DialogGray {get; private set;}
  byte[] textPixels;
  static int ConvertEdge(object n,int span,int target) {
     int pos=Convert.ToInt32(n);
@@ -933,6 +935,11 @@ public class ReadOnlyCapture {
  void CopyFrame(byte[] pixels){
     if(snapshot==null)snapshot=new byte[960*540*4];
     View.Normalize(pixels,snapshot);
+    // Capture buffers are borrowed. Retain only the cropped text raster for
+    // this observation, never a reference into the ongoing WGC session.
+    DialogGray=IdleProbe && View.Width>960
+        ? RegionReader.Inactive(pixels,View.FrameWidth,View.FrameHeight,View.Left,View.Top,View.Width,View.Height)
+        : null;
  }
 
  public long captureTick;
@@ -1139,7 +1146,8 @@ public class ReadOnlyCapture {
   var wake=new AutoResetEvent(false);
   Action signal=delegate {try{wake.Set();}catch(ObjectDisposedException){}};
   var clock=Stopwatch.StartNew();
-  if(session==null)session=new VisionFrameSession(helper,source,fps,960);
+  if(session==null)session=new VisionFrameSession(helper,source,fps,
+      IdleProbe?ReflexCore.Studio.StrategyViewport.DialogLimit:960);
   object reader=null;
   var type=typeof(VisionFrameSession).Assembly.GetType("ReflexCore.Studio.WindowTextReader",true);
   var update=type.GetMethod("Update",flags);
@@ -1419,8 +1427,11 @@ namespace ReflexCore.SharedControl {
     if(guest==null && Native.GetForegroundWindow()!=target)return "foreground";
     if(w<80||h<80||w>4096||h>4096||x<3||y<3||x>=w-3||y>=h-3)return "outside";
     Native.RECT r;
-    if(viewport==null||w!=960||h!=540||!Native.GetClientRect(target,out r)||
-       !viewport.TryClientPoint(r.right,r.bottom,x,y,out pt.x,out pt.y))return "aspect";
+    if(viewport==null||w!=960||h!=540||!Native.GetClientRect(target,out r))return "aspect";
+    bool mapped=viewport.FrameWidth>960
+        ? viewport.TryReconnectPoint(r.right,r.bottom,x,y,out pt.x,out pt.y)
+        : viewport.TryClientPoint(r.right,r.bottom,x,y,out pt.x,out pt.y);
+    if(!mapped)return "aspect";
     if(guest==null){
       if(!Native.ClientToScreen(target,ref pt))return "mapping";
       if(GetAncestor(WindowFromPoint(pt),2)!=target)return "covered";
@@ -1629,6 +1640,19 @@ public static class RegionReader {
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
    if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||!ValidTextGrid(gridW,gridH)||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
+   return Raster(bgra,x,y,width,height,scale,threshold,gridW,gridH,960);
+ }
+ // Read before the field is resampled. Project both edges, including any
+ // measured black margins, with the same rounding as Read-LocalRegion.
+ public static byte[] Inactive(byte[] bgra,int pitch,int rows,int left,int top,int w,int h) {
+   if(pitch<961||pitch>1280||rows<1||rows>2160||bgra==null||bgra.Length<4*pitch*rows||
+      w<961||w>pitch||h<269||h>rows||left<0||top<0||left>pitch-w||top>rows-h)
+     throw new ArgumentException("Invalid dialog viewport");
+   int x=(int)Math.Round(327.0*w/960),y=(int)Math.Round(187.0*h/540);
+   int right=(int)Math.Round(633.0*w/960),bottom=(int)Math.Round(332.0*h/540);
+   return Raster(bgra,left+x,top+y,right-x,bottom-y,2,90,960,540,pitch);
+ }
+ static byte[] Raster(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH,int pitch) {
    int w=width*scale;
    byte[] o=new byte[w*height*scale];
    for(int j=0;j<height;j++) {
@@ -1638,7 +1662,7 @@ public static class RegionReader {
       int sy=gridH==540?j+y:(2*(j+y)+1)*540/(2*gridH);
       for(int i=0;i<width;i++){
         int sx=gridW==960?i+x:(2*(i+x)+1)*960/(2*gridW);
-        int p=4*(sy*960+sx);int a=bgra[p],b=bgra[p+1],c=bgra[p+2];
+        int p=4*(sy*pitch+sx);int a=bgra[p],b=bgra[p+1],c=bgra[p+2];
         int v=(2*Math.Min(a,Math.Min(b,c))+Math.Max(a,Math.Max(b,c)))/3;
         byte g=threshold==0?(byte)(b>125&&b>c+24&&b>a+43?0:255):(byte)(255-Math.Min(255,Math.Max(0,8*(v-threshold)+128)));
         for(int m=0;m<scale;m++)o[k++]=g;
@@ -1782,7 +1806,7 @@ function Await-OcrMessage($op,[type]$t){
 [void][Windows.Storage.Streams.IBuffer,Windows.Storage.Streams,ContentType=WindowsRuntime]
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$scale=3,[int]$cut=198,
-                          [int]$gridW=960,[int]$gridH=540){
+                          [int]$gridW=960,[int]$gridH=540,[byte[]]$gray=$null){
  # The vocabulary belongs to the requested field region, before projection.
  $practiceRow=$x -eq 0 -and $y -eq 76 -and $w -eq 490
  $matchRow=$y -eq 302
@@ -1794,7 +1818,8 @@ function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$
    $x=[int]($x*$gridW/960);$y=[int]($y*$gridH/540)
    $w=$right-$x;$h=$bottom-$y
  }
- $gray=[RegionReader]::Gray($pixels,$x,$y,$w,$h,$scale,$cut,$gridW,$gridH)
+ if($null -eq $gray){$gray=[RegionReader]::Gray($pixels,$x,$y,$w,$h,$scale,$cut,$gridW,$gridH)}
+ elseif($gray.Length -ne $w*$h*$scale*$scale){throw 'Mismatched dialog raster'}
  $bmp=[Windows.Graphics.Imaging.SoftwareBitmap]::new([Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8,[int]($w*$scale),[int]($h*$scale))
  try {
    $buffer=[System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer([byte[]]$gray)
@@ -1879,6 +1904,7 @@ function Match-Anchor($set,[string]$name,$center,[int]$radius=9){
 }
 function Start-FieldCapture([int]$count){
  [ReflexCore.SharedControl.OraclePointer]::SetViewport($null)
+ $report.IdleProbe=!$phase.peer
  $report.Watch($Studio,$helper,$src.Id,$identity.window,$identity.birth,$Fps,$count,$false,$cancel)
  if($report.View -and $report.probes.Count -eq $count){
     [ReflexCore.SharedControl.OraclePointer]::SetViewport($report.View)
@@ -3081,7 +3107,15 @@ function Read-IdleDialog {
  $px=$report.snapshot
  # Never interpret a lost connection, just a dark overlay, or a button on
  # another screen as permission to interact. Check all three lines.
+ if($null -ne $report.DialogGray){
+   $row=@(Read-LocalRegion $px 327 187 306 145 2 90 $report.SourceWidth $report.SourceHeight $report.DialogGray)
+   $point=Find-IdleButton $row
+   if($point){return $point}
+ }
  $row=@(Read-LocalRegion $px 327 187 306 145 4 90)
+ Find-IdleButton $row
+}
+function Find-IdleButton($row){
  $expected=@("anyone 358 227","there 413 227","due 515 253","inactivity 552 253","reload 358 305","game 399 305")
  foreach($term in $expected){
    $word,$x,$y=$term.Split(' ')

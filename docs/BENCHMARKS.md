@@ -1,5 +1,20 @@
 # Windows acceptance measurements
 
+## Background battle on Windows
+
+In one private Game X match on 27 December 2026, the game and Studio both showed **90% damage and one star**. Studio ran in the background for the final part of the match. The operator typed 7 in Windows Calculator and clicked 8 while the controller was active. Calculator showed 78 and the attempt continued. In a separate attempt, **Ctrl+F10** from Calculator stopped control before a match started.
+
+The 1323 × 744 client ran with Studio `1d2f9487`, a matching local controller, Experimental, [Background mode and Keep playing](../games/strategy/lab/README.md#background-battles). The operator had to reconnect manually after an earlier start stopped at GX-22. From the connected home screen the controller navigated to the match, selected a wide line and issued the orders. The session lasted 134.4 s.
+
+| What the controller measured | Reading |
+| --- | --- |
+| Rust opening search alone | 8 openings at 3 entries in 11.96 ms |
+| Commands and immediate visual changes | 33 sent, 24 changes |
+| Final check of the deployment bar | 4 troop and 5 spell slots empty, siege and 4 hero bars seen |
+| Hero abilities | 4 commands, no immediate change confirmed |
+
+These are observations from one match. Immediate changes do not prove which command caused them. The result gives no win-rate estimate. The local profile, input history and images stay private. The public installer alone cannot reproduce this setup.
+
 ## Private village result readback
 
 On 2026-12-27 a supervised **Random village** run in a private Game X simulation used Studio `ad675c2` and a 1323 × 744 client. A notice interrupted the first visit to Battle. After the operator dismissed it, Studio handled the next attempt from home through deployment. Experimental measured 13 cards, compared 40 openings across seven entries in 15.89 ms in Rust, and reported 28 orders with 20 immediate changes. The timing covers the opening search only. The final screen showed **51% and two stars**. The running controller stopped at a 47% in-battle reading and recorded no final. That run remains unscored.

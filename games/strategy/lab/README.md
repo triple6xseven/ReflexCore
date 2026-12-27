@@ -40,6 +40,8 @@ With the current [controller source](controller.ps1.in) and a matching signed pr
 
 A signed `Reload/1` controller exposes **Reload game**. This command can resume one recognized inactivity dialog and requires two fresh home observations. It never advances to the battle menu. [Codex control](../../../docs/MCP.md#control-one-window) can request this test independently of permission to fight.
 
+**GX-22** means the controller could not confirm the inactivity dialog. On a disconnected session, the current source reads the three lines before shrinking the image, at up to 1280 pixels across. All six labels must agree in a single pass on two fresh observations. A successful reconnect starts a new capture at the usual limit of 960 pixels. If GX-22 persists, reconnect manually and start from home.
+
 In **Strategy Games**, switch on **Experimental**, then pick **Random village**, **Random goblins** or **Fight here**. The switch is off on launch and only appears with a signed `Assault/1` profile. A new ordinary match still costs in-game gold. The toggle itself sends no input. Esc and Stop remain available. Desktop input stops a run unless **Keep playing** is active for a background battle.
 
 [The Rust planner](assault.rs) ranks visible entry clusters. If clear ground is scarce, it fits sloping sides of the visible boundary and samples nearby ground outside them. Studio marks these projections. Troops, siege, heroes and retries use only those candidates. A missed frame waits for the next view. A missing edge prompts a short rescan with a troop selected. No usable boundary, a lost field, a changed private session or loss of the input grant stops dispatch. Unknown layouts, low contrast or motion can still waste orders.

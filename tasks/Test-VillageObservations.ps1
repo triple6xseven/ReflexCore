@@ -186,6 +186,39 @@ foreach ($change in @(@(0,'81'),@(2,'Display: mDisplayId=1'),@(3,$current.Replac
 }
 if ([GuestFixture]::Accept(($screen+$focus),$expected)) { throw 'Duplicate guest focus accepted' }
 & {
+    # First pixel of the 1280 x 719 dialog in a padded stream. Do not copy
+    # the whole frame or include the margin when the client is taller.
+    $pixels=[byte[]]::new(4*1280*799)
+    $i=4*((40+249)*1280+436)
+    $pixels[$i]=$pixels[$i+1]=$pixels[$i+2]=255
+    $gray=[RegionReader]::Inactive($pixels,1280,799,0,40,1280,719)
+    if ($gray.Length -ne 4*408*193 -or $gray[0] -ne 0 -or $gray[4] -ne 255) { throw 'Native dialog crop' }
+    . ([scriptblock]::Create((Section 'function Read-IdleDialog {' 'function Resume-Idle {')))
+    . ([scriptblock]::Create((Section 'function Label-Center(' '$refAttack=Label-Center')))
+    $report=@{snapshot=@();SourceWidth=1280;SourceHeight=719;DialogGray=$gray}
+    $anchors=@('anyone 358 227','there 413 227','due 515 253','inactivity 552 253','reload 358 305','game 399 305')
+    function Read-LocalRegion($px,$x,$y,$w,$h,$scale,$cut,$gw,$gh,$raster) {
+        if ($raster -and ($gw -ne 1280 -or $gh -ne 719 -or $scale -ne 2 -or $cut -ne 90 -or
+            ![object]::ReferenceEquals($raster,$report.DialogGray))) { throw 'Different dialog frame' }
+        $words=if ($raster) {$nativeWords} else {$normalWords}
+        foreach ($a in $words) {
+            $word,$ax,$ay=$a.Split(' ')
+            [pscustomobject]@{label=$word;x=[int]$ax;y=[int]$ay;width=34;height=10}
+        }
+    }
+    $nativeWords=$anchors; $normalWords=@()
+    $hit=Read-IdleDialog
+    if ($hit.x -ne 375 -or $hit.y -ne 310) { throw 'Native label center' }
+    $normalWords=$anchors[0..3];$nativeWords=$anchors[2..5]
+    if (Read-IdleDialog) { throw 'Mixed disconnected labels across passes' }
+    $nativeWords=$anchors+$anchors[4]
+    if (Read-IdleDialog) { throw 'Duplicate reconnect button' }
+    $nativeWords=$anchors.Clone();$nativeWords[4]='reload 370 305'
+    if (Read-IdleDialog) { throw 'Shifted dialog label' }
+    $report.DialogGray=$null;$normalWords=$anchors
+    if (!(Read-IdleDialog)) { throw 'Original dialog lookup lost' }
+}
+& {
     # Full-frame geometry, native text and client mapping now run against the
     # shared Studio transform in Test-StrategyViewport.ps1.
     # Synthetic ink counts in 32 bins per word. No images or live OCR.
