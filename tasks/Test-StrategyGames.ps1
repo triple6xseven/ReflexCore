@@ -56,6 +56,17 @@ function New-VillageRequest {
     }
     return $req
 }
+& {
+    $menu=New-Request Random
+    $contract.GetProperty('NativeOnly',$instance).SetValue($menu,$true)
+    foreach($part in 'phase 1','phase 2','phase 3','phase 4','navigation 1'){
+        Send-Receipt $menu $part|Out-Null
+    }
+    $stop=Send-Receipt $menu 'blocked 26'
+    if($event.GetField('Text',$instance).GetValue($stop) -notlike '*notice over Battle*'){
+        throw 'Missing guidance for an interrupted Battle menu'
+    }
+}
 # An experimental hand can report a real opening count and one bounded
 # remainder pass. Repeated counts never inflate verified game results.
 & {
@@ -82,6 +93,37 @@ function New-VillageRequest {
     Assert-Rejection {Send-Receipt $req 'pocket 1 0 6'}
     Send-Receipt $req 'pocket 1 0 2'|Out-Null
     Send-Receipt $req 'monitor'|Out-Null
+}
+# Only a complete, newly observed formation can promote the remaining
+# slots to support. Generic slot orders cannot be replayed after the switch.
+& {
+    $front=New-Request Here
+    $contract.GetProperty('NativeOnly',$instance).SetValue($front,$true)
+    $contract.GetProperty('Assault',$instance).SetValue($front,1)
+    foreach($part in 'phase 1','phase 2','phase 3','phase 4','onField 0','assault 1 7 13 824 0 40'){
+        Send-Receipt $front $part|Out-Null
+    }
+    foreach($row in 0..15){Send-Receipt $front "line $row 0 0 1 $(if($row -eq 6){1}else{0})"|Out-Null}
+    Send-Receipt $front 'estimate 2 13'|Out-Null
+    foreach($slot in 19..26){Send-Receipt $front "order $slot 1 0"|Out-Null}
+    Assert-Rejection {Send-Receipt $front 'sectors 0 0 1 3'}
+    Send-Receipt $front 'pocket 0 0 0'|Out-Null
+    Assert-Rejection {Send-Receipt $front 'sectors 0 0 1 4'}
+    Assert-Rejection {Send-Receipt $front 'order 16 4 0'}
+    Send-Receipt $front 'sectors 0 0 1 3'|Out-Null
+    foreach($bad in 'order 27 1 0','order 15 1 0','order 16 5 0','order 16 1 1','hand 4 5 0 0'){
+        Assert-Rejection {Send-Receipt $front $bad}
+    }
+    Send-Receipt $front 'order 11 1 0'|Out-Null
+    Send-Receipt $front 'order 16 4 0'|Out-Null
+    Assert-Rejection {Send-Receipt $front 'order 16 4 0'}
+    Send-Receipt $front 'order 10 3 3'|Out-Null
+    $hand=Send-Receipt $front 'hand 3 5 8191 0'
+    if($event.GetField('Text',$instance).GetValue($hand) -notlike '*Troops 3/3*Spells 5/5*Heroes 4/4*'){
+        throw 'Lost observed formation summary'
+    }
+    Assert-Rejection {Send-Receipt $front 'order 12 1 0'}
+    Send-Receipt $front 'monitor'|Out-Null
 }
 # A single measured card is one slot. Its quantity is a different number.
 & {

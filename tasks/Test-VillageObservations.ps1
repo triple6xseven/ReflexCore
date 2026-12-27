@@ -395,6 +395,83 @@ $px = New-Object byte[] (960*540*4)
             throw "Single campaign stack was not isolated: $events"
         }
     }
+    # A previously unknown hand can reveal its formation in combat. Use
+    # the real colour/bar reader and an inert transport with numeric stock.
+    & {
+        $scriptText=$dispatch.Replace('$env:REFLEX_GAME_X_FRONT',"'1'").
+            Replace('$env:REFLEX_GAME_X_OPENINGS',"'1'")
+        foreach($var in '$x,534,$w','$cell[0],534,$cell[1]','$card[0],534,$card[1]','$c[0],534,$c[1]'){
+            $scriptText=$scriptText.Replace('[PracticeHud]::CardStock($report.snapshot,'+$var+')',
+                ('(Stock '+$var.Split(',')[0]+')'))
+        }
+        . ([scriptblock]::Create($scriptText))
+        $liveHand=@(0..12|ForEach-Object {,@((100+60*$_),56)})
+        $mode=1
+        $cutoffAt=70
+        function Stock($x){$state.count[[int](($x-100)/60)]}
+        function Paint([int]$k,[bool]$lit,[bool]$bar){
+            $x=$liveHand[$k][0]
+            foreach($y in 490..518){
+                foreach($u in ($x-13)..($x+13)){$px[4*(960*$y+$u)]=255*[int]$lit}
+            }
+            foreach($u in ($x-14)..($x+14)){$px[4*(960*452+$u)+1]=220*[int]$bar}
+        }
+        function Read-Survey($step){
+            if($step -eq 24){
+                return @{cards=@();visible=$liveHand;wide=$true;row=@(@(241,192),@(317,134));map=0..15
+                    aim=1..5;edge=0;us=824;routes=7}
+            }
+            if($step -notin 27,28){throw 'Unknown follow point'}
+            $state.scans++
+            return @{activity=@(25,10,5,4,0);aim=@(@((400+$state.scans),220),@(480,240),@(560,260),@(622,290),@(670,310))}
+        }
+        function Receive-AssaultFrame($delay){
+            if($delay -eq 350){$state.waits++}
+            if($delay -eq 100 -and $state.miss){Paint 6 $true $false}
+            return $true
+        }
+        function Observe-VillageDamage {if($state.progress){$battle.damage+=2}}
+        function Send-PrivateChoice($x,$y,$card){
+            $calls.Add([int]$x)
+            if($card){
+                $state.slot=[int](($x-100)/60)
+                if($state.active[$state.slot]){$state.abilities+=$state.slot}
+                return
+            }
+            $k=$state.slot
+            if($k -lt 8 -or $state.miss){
+                if($x -notin 241,317){throw 'Used a spell point without proof'}
+            }elseif($x -lt 400){throw 'A spell went to the troop boundary'}
+            if($k -in 3..7){
+                if($state.active[$k]){throw 'Deployed an actor twice'}
+                $state.active[$k]=$true
+                Paint $k $true $true
+            }else{
+                $state.count[$k]--
+                Paint $k ($state.count[$k] -gt 0) $false
+            }
+        }
+        foreach($sample in 0,1,2){
+            $events.Clear();$calls.Clear()
+            $state=@{count=@(2,6,8,-1,-1,-1,-1,-1,3,1,1,1,1);scans=0;waits=0;abilities=@();active=@{}
+                     progress=$sample -eq 1;miss=$sample -eq 2}
+            foreach($k in 0..12){Paint $k $true $false}
+            $battle=@{experimental=1;engine=0;stock=0;sent=0;zoom=0;damage=0}
+            Send-Assault
+            if($calls.Count -gt 70 -or ($state.count -contains 1)){throw 'Skipped a slot or exceeded tap budget'}
+            if($state.miss){
+                if($state.scans -or $state.abilities.Count -or $events -cnotcontains 'order 31 1 1'){
+                    throw 'One frame of green bars was treated as a formation'
+                }
+            }elseif($state.scans -ne 7 -or $state.waits -ne $(if($state.progress){18}else{54}) -or
+                ($state.abilities -join ',') -cne '6,5,4,7' -or
+                $events -cnotcontains 'sectors 0 0 1 3' -or $events -cnotcontains 'hand 3 5 8191 0' -or
+                $events -cnotcontains 'order 16 4 0' -or $events -cnotcontains 'order 10 3 3'){
+                throw "Measured support failed: $($state.scans) scans, $($state.waits) waits, $events"
+            }
+        }
+        [Array]::Clear($px,0,$px.Length)
+    }
     $liveHand=@()
     # A resumed field with exactly two leftover troops. The retry uses
     # another confirmed entry and never sends an extra hero or spell.
@@ -844,6 +921,22 @@ function Draw-Total([int]$value, [int]$offset=0, [int]$suffix=10, [int]$green=20
 foreach ($n in 0,1,7,10,16,18,29,30,46,50,78,99) {
     Draw-Total $n
     if ([PracticeHud]::FinalPercent($px) -ne $n) { throw "Centered score $n" }
+}
+# A downscaled full-width frame can grow the green sign by one pixel
+# on all four sides. The digits still occupy the central thirteen rows.
+$glyphs[14]=@($glyphs[10][0])+$glyphs[10]+$glyphs[10][-1]
+foreach($n in 16,51,78) {
+    Draw-Total $n 0 14
+    $prefix=0
+    foreach($d in [char[]][string]$n){$prefix+=$glyphs[[int]::Parse($d)].Count+1}
+    $sign=480-[int](($prefix+14)/2)+$prefix
+    foreach($y in 80,94){
+        $from=if($y -eq 80){81}else{93}
+        [Array]::Copy($px,4*(960*$from+$sign),$px,4*(960*$y+$sign),56)
+    }
+    if([PracticeHud]::FinalPercent($px) -ne $n){throw "Lost a full-width score $n"}
+    [Array]::Clear($px,4*(960*80+$sign),56)
+    if([PracticeHud]::FinalPercent($px) -ne -1){throw 'Accepted a sign without upper ink'}
 }
 # Independently project a condensed 4, a regular 5 and the percent sign
 # from a narrower source. A duplicate in the digits, not the sign, is decisive.
