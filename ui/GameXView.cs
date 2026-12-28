@@ -52,14 +52,14 @@ public sealed partial class StudioWindow
         {
             Content = "Experimental", Margin = new Thickness(3, 0, 0, 5), Padding = new Thickness(4),
             Visibility = Visibility.Collapsed,
-            ToolTip = "Send the whole army, siege and spells even with uncertain readings. Orders may miss. Only confirmed final scores inform this session. Esc stops control."
+            ToolTip = "Send the army, siege and spells even with uncertain readings. Orders may miss. A troop change and a final screen are required for learning. Esc stops control."
         };
         readonly ComboBox engine = new()
         {
             ItemsSource = new[] { "Default", "Rust only", "Force AI model", "Rust + forced AI" },
             SelectedIndex = 0, MinWidth = 154, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 0, 5), Visibility = Visibility.Collapsed,
-            ToolTip = "Experimental only. Default adapts the opening in this session. Rust only fixes a wide opening. AI modes use local CLIP to place spells. Rust takes over if CLIP is unavailable."
+            ToolTip = "Default compares openings. Rust only fixes a wide opening. AI modes use local CLIP to place spells. Rust takes over if CLIP is unavailable."
         };
         readonly Dictionary<(GameXAction Action, int Engine), AssaultMemory> assaults = new();
         readonly Expander training = new() { Header = "Practice" };
@@ -111,7 +111,7 @@ public sealed partial class StudioWindow
         readonly Queue<string> messages = new();
         readonly PracticeOwner owner = new(Path.GetDirectoryName(PracticeRecord.Location));
         CancellationTokenSource activeRun => owner.Active?.Stop;
-        internal bool HasControl => activeRun != null || owner.Armed;
+        internal bool HasControl => activeRun != null || owner.Armed || series != null;
         string profile;
         bool scanning;
         bool pendingObservation;
@@ -209,9 +209,10 @@ public sealed partial class StudioWindow
                     _ => "Experimental · Adaptive opening and live targeting. Review results in Watch & review."
                 };
             }
-            engine.SelectionChanged += (_, _) => ShowEngine();
+            engine.SelectionChanged += (_, _) => { ShowEngine(); RefreshTraining(); };
             experimental.Changed += on => {
                 engine.IsEnabled = on && experimental.IsEnabled;
+                RefreshTraining();
                 if (on) ShowEngine();
                 else if (activeRun == null) state.Text = "Standard · Check cards and counters before continuing.";
             };
@@ -247,6 +248,7 @@ public sealed partial class StudioWindow
             training.Expanded += (_, _) => analysis.IsExpanded = false;
             analysis.Expanded += (_, _) => training.IsExpanded = false;
             top.Children.Add(startBar);
+            AddTraining(top, reviewPanel);
             AddCodexControl(top);
             top.Children.Add(permission);
             AutomationProperties.SetName(state, "Practice status");
@@ -357,7 +359,7 @@ public sealed partial class StudioWindow
 
         void Buttons()
         {
-            bool free = !scanning && activeRun == null && !owner.Armed && studio.control == null;
+            bool free = !scanning && !HasControl && studio.control == null;
             if (!free && !ReferenceEquals(scroll.Content, content)) CloseStudy(false);
             lab.IsEnabled = free;
             free &= studio.fieldWatch == null;
@@ -376,6 +378,7 @@ public sealed partial class StudioWindow
             here.IsEnabled = scout.IsEnabled && here.Visibility == Visibility.Visible;
             goblins.IsEnabled = scout.IsEnabled && goblins.Visibility == Visibility.Visible;
             RefreshInputChoices();
+            RefreshTraining();
             reload.IsEnabled = scout.IsEnabled && reload.Visibility == Visibility.Visible;
             exercise.IsEnabled = windows.IsEnabled = refresh.IsEnabled = free;
             stop.IsEnabled = studio.fieldWatch != null || studio.control != null || pendingObservation || owner.Armed || activeRun != null && !activeRun.IsCancellationRequested;
@@ -617,6 +620,7 @@ public sealed partial class StudioWindow
             windows.Visibility = training.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
             if (available) return;
             guestCapable = false;
+            trainingCapable = false;
             inputHint.Text = "Field lab is available below. Choose Watch window to test recognition without game input.";
             analysis.IsExpanded = false;
             lab.IsExpanded = true;
@@ -641,6 +645,7 @@ public sealed partial class StudioWindow
             {
                 var found = await Task.Run(() => GameXProfile.Scan(studio.projectRoot));
                 guestCapable = found.GuestTouch;
+                trainingCapable = found.Training;
                 ControllerDisplay(true);
                 target.Text = found.Villages ? "Village battle" : "Solo training";
                 here.Visibility = found.OpenField ? Visibility.Visible : Visibility.Collapsed;
@@ -687,6 +692,7 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
+            series?.Stop();
             studio.stopFieldWatch?.Invoke();
             if (studio.control?.Game == true) studio.EndControl();
             ClearGlow();
@@ -805,7 +811,9 @@ public sealed partial class StudioWindow
             }
         }
 
-        async void Execute(PracticeRun operation)
+        async void Execute(PracticeRun operation) => await RunAttempt(operation, null);
+
+        async Task RunAttempt(PracticeRun operation, AssaultSeries course)
         {
             if (display?.Reviewing == true) display.Close();
             var run = operation.Stop;
@@ -822,9 +830,12 @@ public sealed partial class StudioWindow
             var key = (action, mode);
             if (rapid && (!assaults.TryGetValue(key, out var cached) || cached.Profile != operation.Profile))
                 assaults[key] = new AssaultMemory(operation.Profile);
-            var memory = rapid ? assaults[key] : null;
+            var sessionMemory = rapid ? assaults[key] : null;
+            var memory = CompareOpenings(sessionMemory, action, mode);
             int assault = mode == 1 ? 1 : memory?.Next ?? 0;
-            string Summary() => mode == 1 ? "Rust only · Fixed wide line · No neural model" : memory.Summary;
+            string Summary() => mode == 1 ? "Rust only · Fixed wide line · No neural model" :
+                (course == null ? "" : course.Summary + "\n") + memory.Summary;
+            string openingSummary = rapid ? Summary() : "";
             int[] scored = null;
             string orders = "";
             string villageScore = null;
@@ -887,7 +898,8 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(stop, "Stop");
             elapsed.Start();
             string final = null;
-            if (input) inputHint.Text = InputHelp(touch);
+            if (input) inputHint.Text = course == null ? InputHelp(touch) :
+                $"Training {course.Completed + 1}/{course.Limit} · Mouse and keyboard stay free · Ctrl+F10 stops the series";
             state.Text = !input ? "Reading the selected window…" : touch == 2 ? "Checking the simulator. Your mouse is free." : "Checking the window. Release the controls.";
             screen.Text = "Checking…";
             outcome.Text = village ? "Reading the field" : "No new result";
@@ -997,7 +1009,7 @@ public sealed partial class StudioWindow
                             break;
                         case "meter": outcome.Text = update.Text; break;
                     }
-                    if (rapid) earlier.Text = Summary();
+                    if (rapid) earlier.Text = openingSummary;
                     else if (update.Kind is "response" or "deployed" or "meter")
                         earlier.Text = record.ReserveStatus;
                     if (update.Kind is not ("meter" or "pulse" or "survey" or "scanInfo")) Note(update.Text);
@@ -1011,7 +1023,11 @@ public sealed partial class StudioWindow
             {
                 uint mark = operation.InputMark;
                 run.Token.ThrowIfCancellationRequested();
-                if (touch != 0 && (!guestCapable || !ArmBackgroundStop(touch)))
+                if (course != null && (course != series || course.Stopped || action != GameXAction.Random ||
+                    !trainingCapable || !guestCapable || !rapid || mode != 0 || !operation.Native || touch != 2 ||
+                    activeTouch != 2 || stopSource == null || stopSource.IsDisposed || operation.Profile != course.Profile))
+                    throw new InvalidOperationException();
+                if (course == null && touch != 0 && (!guestCapable || !ArmBackgroundStop(touch)))
                 {
                     issue = 5;
                     final = guestCapable
@@ -1023,7 +1039,7 @@ public sealed partial class StudioWindow
                 // visible. Rebind only an unambiguous automatic selection.
                 if (!ControlWindow.Current(source))
                 {
-                    if (bridge != null || operation.Intent?.Bridge == true)
+                    if (course != null || bridge != null || operation.Intent?.Bridge == true)
                     {
                         issue = 1;
                         final = "Authorized window changed. Refresh windows and allow a new request.";
@@ -1061,7 +1077,8 @@ public sealed partial class StudioWindow
                     }
                 }
                 var result = await Task.Run(() => GameXProfile.Run(studio.projectRoot, source, action, operation.Choice,
-                    operation.Native && mode < 2, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update)), assault, mode, touch));
+                    operation.Native && mode < 2, mark, id, operation.Profile, run.Token, update => studio.Dispatcher.Invoke(() => Observe(update)),
+                    assault, mode, touch, course?.Previous ?? -1));
                 run.Token.ThrowIfCancellationRequested();
                 if (result.Kind == "blocked")
                 {
@@ -1119,7 +1136,7 @@ public sealed partial class StudioWindow
             }
             finally
             {
-                ReleaseBackgroundStop();
+                if (course == null) ReleaseBackgroundStop();
                 ClearGlow();
                 elapsed.Stop();
                 RefreshZones(true);
@@ -1162,8 +1179,10 @@ public sealed partial class StudioWindow
                     {
                         bool confirmed = terminal == OperationalEvent.GameXFinished && settledScore &&
                             issue == 0 && !run.IsCancellationRequested && orders.Length != 0;
-                        if (confirmed) memory.Record(assault, scored[0], scored[1]);
                         RememberExperimental(experiment, run.IsCancellationRequested ? 5 : issue, confirmed ? scored : null);
+                        if (experiment.Lesson != null) Learn(experiment.Lesson, sessionMemory, memory);
+                        else if (confirmed && mode != 1) final += " No verified troop change. Opening excluded from learning.";
+                        course?.Complete(experiment.Lesson);
                         earlier.Text = Summary();
                     }
                     else if (record != null)

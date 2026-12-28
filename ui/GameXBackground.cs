@@ -42,9 +42,9 @@ public sealed partial class StudioWindow
                 "Uses the same Background mode as Agent. Village and goblin battles tap only the enrolled simulator. " +
                 "Keep the emulator open and unminimized. Practice, Reload and Bridge still use the foreground. Stop with Ctrl+F10.");
             AddChoice(keepPlaying, "Continue during desktop input",
-                "Works independently of Background mode. Only this battle uses simulator touch. " +
+                "Works independently of Background mode. Applies to a single battle or an explicit training series. " +
                 "You can type, click in other apps or minimize Studio. Leave the game open. Stop with Ctrl+F10, Esc or Stop.");
-            keepPlaying.Changed += _ => RefreshInputChoices();
+            keepPlaying.Changed += _ => { RefreshInputChoices(); RefreshTraining(); };
         }
 
         internal void RefreshInputChoices()
@@ -52,7 +52,7 @@ public sealed partial class StudioWindow
             if (random == null || background == null) return;
             bool visible = random.Visibility == Visibility.Visible;
             background.Visibility = keepPlaying.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-            bool free = activeRun == null && !owner.Armed && studio.control == null;
+            bool free = !HasControl && studio.control == null;
             background.IsEnabled = free && !scanning && studio.actions?.SetBackground != null;
             keepPlaying.IsEnabled = free && !scanning && guestCapable;
             if (!scanning && !guestCapable) keepPlaying.Put(false);

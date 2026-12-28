@@ -695,6 +695,17 @@ function Read-Outline($Request){
 $hostPath=$env:PSModulePath
 $gameProfile=$asm.GetType('ReflexCore.Studio.GameXProfile',$true)
 $suffix=$gameProfile.GetMethod('InputSuffix',$static)
+$carry=$gameProfile.GetMethod('TrainingSuffix',$static)
+$matchAction=[Enum]::Parse($action,'Random')
+if($carry.Invoke($null,@($matchAction,2,1,0,278,$true)) -cne ' R278' -or
+   $carry.Invoke($null,@($matchAction,0,0,0,-1,$false)) -cne ''){throw 'Training handoff'}
+foreach($argsRow in @(@(1,1,0,278,$true),@(2,0,0,278,$true),@(2,1,1,278,$true),@(2,1,0,278,$false),
+                      @(2,1,0,404,$true),@(2,1,0,77,$true),@(2,1,0,302,$true))){
+    Assert-Rejection { $carry.Invoke($null,(@($matchAction)+$argsRow)) }
+}
+foreach($other in 'Here','Play','Goblins','Reload'){
+    Assert-Rejection { $carry.Invoke($null,@([Enum]::Parse($action,$other),2,1,0,278,$true)) }
+}
 foreach ($name in [Enum]::GetNames($action)) {
     $goal=[Enum]::Parse($action,$name)
     if ($suffix.Invoke($null,@($goal,0,$false)) -cne '') { throw 'Legacy input contract changed' }
@@ -1014,6 +1025,69 @@ try{
         Assert-Rejection {$axSave.Invoke($ax,@($axPath))}
         if([IO.File]::ReadAllText($axPath) -cne 'interrupted'){throw 'Damaged Experimental history was overwritten'}
     } finally { if([IO.File]::Exists($axPath)){[IO.File]::Delete($axPath)} }
+    # A sequence of independent runs. Only matched troop changes and
+    # a confirmed score may advance a series or inform the next opening.
+    & {
+        $route=[Enum]::Parse($action,'Random')
+        $profile='A'*24
+        $learn=$asm.GetType('ReflexCore.Studio.AssaultLesson',$true)
+        $batch=$asm.GetType('ReflexCore.Studio.AssaultSeries',$true)
+        $memory=$asm.GetType('ReflexCore.Studio.AssaultMemory',$true)
+        $fresh=[Array]::CreateInstance($learn,1)
+        $path=[IO.Path]::Combine($root,'lesson-test')
+        function New-Series { $batch.GetConstructors($instance)[0].Invoke(@(5,$profile)) }
+        function Series-Value($who,$name){ $batch.GetProperty($name,$instance).GetValue($who) }
+        function Make-Lesson([Guid]$id,[int]$plan,[int]$damage,[int]$role=1,[int]$seen=1,[int]$issue=0){
+            $outcome=$axCtor.Invoke(@($id,[DateTime]::UtcNow,$profile,'abc1234',$route,0,$plan))
+            $event.GetField('Numbers',$instance).SetValue($axEvent,[int[]]@($role,1,$seen))
+            $null=$axObserve.Invoke($outcome,@($axEvent))
+            $null=$axFinish.Invoke($outcome,@($issue,[int[]]@([int]($damage -ge 50),$damage)))
+            $axType.GetProperty('Lesson',$instance).GetValue($outcome)
+        }
+        foreach($sample in @(@(16,1,0),@(10,1,0),@(1,0,0),@(1,1,5),@(19,1,0))){
+            if(Make-Lesson ([Guid]::NewGuid()) 1 77 $sample[0] $sample[1] $sample[2]){
+                throw "Unconfirmed attack entered the training set $sample"
+            }
+        }
+        $begin=$batch.GetMethod('Begin',$instance);$finish=$batch.GetMethod('Complete',$instance)
+        $save=$learn.GetMethod('Save',$instance);$recall=$learn.GetMethod('Recall',$static)
+        try{
+            $series=New-Series
+            foreach($plan in 1,2,1,2,2){
+                if(!(Series-Value $series Ready)){throw 'Stopped before limit'}
+                $choice=$recall.Invoke($null,@($path,$profile,$route,0,$fresh))
+                if($memory.GetProperty('Next',$instance).GetValue($choice) -ne $plan){throw 'Lost learned opening after reload'}
+                $id=[Guid]::NewGuid()
+                $begin.Invoke($series,@($id))
+                if(Series-Value $series Ready){throw 'Overlapping attempt'}
+                $value=if($plan -eq 1){33}else{81}
+                $lesson=Make-Lesson $id $plan $value
+                $save.Invoke($lesson,@($path))
+                $finish.Invoke($series,@($lesson))
+                $fresh.SetValue($lesson,0)
+                if((Series-Value $series Previous) -ne (101*[int]($value -ge 50)+$value)){throw 'Stale final carried forward'}
+            }
+            if((Series-Value $series Ready) -or (Series-Value $series Completed) -ne 5){throw 'Series exceeded bound'}
+            foreach($ctx in @(@($profile,$route,0,5),@(('B'*24),$route,0,0),@($profile,$axRoute,0,0),@($profile,$route,3,0))){
+                $choice=$recall.Invoke($null,@($path,$ctx[0],$ctx[1],$ctx[2],$fresh))
+                if($memory.GetProperty('Summary',$instance).GetValue($choice) -notlike "$($ctx[3]) final scores*"){
+                    throw 'Cross-profile, mode, route or duplicate score'
+                }
+            }
+            foreach($bad in 'stopped','wrong','missing'){
+                $series=New-Series
+                $begin.Invoke($series,@($id))
+                if($bad -eq 'stopped'){$batch.GetMethod('Stop',$instance).Invoke($series,@())}
+                $row=if($bad -eq 'wrong'){Make-Lesson ([Guid]::NewGuid()) 1 52}elseif($bad -eq 'stopped'){$lesson}else{$null}
+                $finish.Invoke($series,(,$row))
+                if((Series-Value $series Ready) -or (Series-Value $series Completed)){throw "Resumed after $bad"}
+            }
+            Assert-Rejection {$save.Invoke($lesson,@($path))}
+            [IO.File]::WriteAllText($path,'partial')
+            Assert-Rejection {$save.Invoke($lesson,@($path))}
+            if([IO.File]::ReadAllText($path) -cne 'partial'){throw 'Overwrote unrecognized lessons'}
+        }finally{if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}
+    }
     $vm=$asm.GetType('ReflexCore.Studio.VillageRecord',$true)
     $vr=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $vc=New-Request Random

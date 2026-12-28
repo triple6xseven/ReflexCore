@@ -8,6 +8,34 @@ function Section([string]$from, [string]$until) {
     $source.Substring($a, $b - $a)
 }
 
+& {
+    # Never attempt a search on an unmatched or stale final. Simulate
+    # only the final-to-home transition. There is no game or input.
+    $go=(Section 'function Leave-TrainingResult' 'function Wait-PrivateOutcome').Replace(
+        '[ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),1,480,460)',"'home'")
+    . ([scriptblock]::Create($go))
+    function Confirm-Private { $report.checked++ }
+    function Check-Peer { $report.peer++ }
+    function Check-Stop {}
+    function Confirm-VillageInput($operation){
+        if($operation -cne 'home' -or $report.seq -ne 2 -or $report.checked -ne 1 -or $report.peer -ne 1){throw 'Early return'}
+        $report.actions++
+    }
+    function Read-PrivateResult {return @{key=if($case -eq 'changed' -and $report.seq -eq 2){277}else{278}}}
+    function Confirm-ReturnButton {return $case -ne 'noButton'}
+    function New-Observation {
+        if($case -ne 'stale'){$report.seq++}
+        if($case -eq 'stream' -and $report.seq -eq 2){$report.generation++}
+    }
+    $cancel=[PSCustomObject]@{}
+    Add-Member -InputObject $cancel -MemberType ScriptMethod -Name WaitOne -Value {return $false}
+    foreach($case in 'changed','noButton','stale','stream','ok'){
+        $phase=@{};$report=@{seq=0;generation=1;SourceWidth=960;SourceHeight=540;actions=0;checked=0;peer=0}
+        $ok=$true
+        try{Leave-TrainingResult 278}catch{$ok=$false}
+        if($ok -ne ($case -eq 'ok') -or $report.actions -ne [int]$ok){throw "Unexpected return for $case"}
+    }
+}
 # A sparse field can still have a proven route. The camera must not
 # discard its third observation or change while a plan is available.
 . ([scriptblock]::Create((Section 'function Test-WiderField' 'function Read-NewVillage')))
@@ -44,10 +72,11 @@ if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
     function Check-Peer {}
     function Confirm-VillageInput($reply){if($reply -cne 'wheel'){throw 'Not a zoom'};$battle.steps++}
     function Receive-AssaultFrame($delay){return $true}
+    function Test-AssaultEntryBlocked($point){return $point[0] -eq 241}
     function Read-Survey($step){
         if($step -ne 25){throw 'Changed route while widening'}
-        if($battle.steps -eq $found){return @{row=,@(241,192)}}
-        return @{row=@()}
+        if($battle.steps -eq $found){return @{row=@(@(241,192),@(317,134))}}
+        return @{row=,@(241,192)}
     }
     $report=@{snapshot=[byte[]]::new(1)}
     Add-Member -InputObject $report -MemberType ScriptMethod -Name Difference -Value {return $this.motion}
@@ -56,7 +85,7 @@ if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
         $battle=@{clock=@{ElapsedMilliseconds=$elapsed};zoom=0;sent=$sent;steps=0}
         $result=Expand-AssaultField @{row=@()} 2
         if($battle.steps -ne $want -or $battle.zoom -ne $want -or
-           [bool]$result.row.Count -ne ($found -eq $want)){throw "Incorrect camera recovery $case"}
+           $result.row.Count -ne (2*[int]($found -eq $want))){throw "Incorrect camera recovery $case"}
     }
 }
 & {
@@ -283,7 +312,7 @@ $px = New-Object byte[] (960*540*4)
 # A blank badge should not lock out another slot. Exercise the actual
 # controller on an inert transport, including the zero-stock Here entry.
 & {
-    $dispatch=(Section 'function Send-AssaultGroup' 'function Start-PrivateVillage').Replace(
+    $dispatch=(Section 'function Read-AssaultOpening' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
     # The observed batch uses only existing frames. A press index is not

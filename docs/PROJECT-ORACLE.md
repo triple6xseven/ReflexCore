@@ -143,6 +143,12 @@ Build 34 ships the [public reference data](../games/strategy/lab/reference/), re
 
 Before sending troops, **Random village** compares up to six recent scans. **Live view** shows how many agree on the approach. For the matched 17-unit air line, agreement includes both ends of the line. The review takes at least 6.4 seconds from the first usable plan and allows up to 9.6 seconds for a narrow edge or uncertain lineup. Other groups get 2.4 to 4.6 seconds. All extra waiting ends at 19 seconds on the field. A new scan must confirm the approach. On a timed field **Fight here** skips the extra wait. On an untimed field it can widen the view and compare fresh approaches for at least 2.7 seconds when the scan budget permits.
 
+### Can it learn in the background?
+
+With a matching private controller that supports training, select **Experimental → Default**, turn on **Keep playing** and choose **Train on villages**. The series covers 3, 5 or 8 ordinary searches. Each costs in-game gold. **Ctrl+F10** stops the series from another app. A changed window, missing troop evidence or uncertain final ends the run. **Random village** still plays once.
+
+Open **Watch & review** to enable **Remember verified openings on this PC**. The selector compares damage and stars for wide and focused attacks. **Live view** shows their sample counts and next choice. [What counts as evidence](../games/strategy/lab/README.md#train-on-villages).
+
 ### How does an attempt qualify for comparison?
 
 Studio separates the last visible meter from the result panel. If Windows misses a small green number, the [reader](../games/strategy/lab/controller.ps1.in) checks the centered digits and percent sign independently. A score needs consistent stars, a complete return button and three agreeing observations on the same connection. An uncertain result stays out of timing comparisons. [One loss and the optical replay](BENCHMARKS.md#when-the-total-disappears-from-text-recognition) illustrate this distinction.
