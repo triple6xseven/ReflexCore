@@ -32,7 +32,9 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 **Ctrl+F10** stops either touch mode from another app. If that shortcut is occupied, the attempt cannot start. **Stop** in Studio and the global stop remain available. **Keep playing** starts off. Changing the shared setting leaves your selection alone. Leaving the Strategy Games page stops the run.
 
-Choose a window size before starting. If **My Army** is hard to read, the controller retries the small text regions on the same frame. It keeps both words of each tab together and requires the complete multiplier. For very small text, enlarge the emulator before retrying. Changing its size mid-battle can stop the attempt.
+For **Random village**, leave the emulator at its current size. The updated controller ignores blank startup frames and measures the visible field before reading the menus. It enlarges small text in memory and checks both title words together against the local background. This works independently of the input mode. Keep the window at that size during an attempt. A size change invalidates pending coordinates.
+
+The reader can measure a 16:9 field in a client as small as 480 × 270. At very small sizes the lettering can still be unreadable. The controller stops if it cannot tell the ordinary card from Ranked. Older controllers can still resize the window on a failed menu read until a matching signed update is installed.
 
 **GX-26** occurs before a match. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing.
 

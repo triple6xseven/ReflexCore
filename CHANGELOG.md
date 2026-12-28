@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Random village** waits for game content before measuring a dark window. On small menus, the reader enlarges the label inside the captured image. It can recover a faint **My Army** title using the tab's own background colour. These changes require a matching controller update.
+
 - **Random village** can read small **Find a Match** labels and retry a faint **My Army** title at the current window size. A compact label needs both words on the same line and a clear distinction between the two Battle cards.
 
 - Fixed a missed retry on large **Random village** menus. The reader keeps the window size and can recover a fading **Find a Match** caption before committing a tap. [My Army](games/strategy/lab/README.md#reading-my-army) now distinguishes an unclear number from a changed panel, a changed stack, conflicting reads and a stale frame.
