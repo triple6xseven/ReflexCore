@@ -2361,15 +2361,15 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  if($Editor){
    if($cta[4] -gt 100 -or $cta[5] -lt 1400){return $false}
  }elseif($cta[4] -lt 2300){return $false}
- if(Test-ArmyText $px $Editor $AnyArmy 3 960 540){return $true}
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
- # A larger client has already been reduced to 960 x 540. Retry at
- # another text scale on that raster, without stretching the window.
- $reduced=$w -gt 960 -or $h -gt 540
- if($reduced){$w=960;$h=540}
+ if(Test-ArmyText $px $Editor $AnyArmy 3 960 540){return $true}
+ # A 1323 x 744 client reaches the sensor as 960 x 539. WGC caps
+ # the width and truncates height before the viewport normalizes it.
+ $full=$w -ge 960 -or $h -gt 540
+ if($full){$w=960;$h=540}
  if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
  $compact=!$Editor -and [PracticeHud]::Compact($w,$h)
- if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact -Ink:$reduced){return $true}
+ if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact -Ink:$full){return $true}
  if($compact -and (Test-ArmyText $px $Editor $AnyArmy 4 960 540 -Smooth)){return $true}
  # A larger raster can join the two title words. Recheck the whole
  # panel at 2x on this frame, including the action and adjacent tab.
@@ -2380,7 +2380,12 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
  # pass cannot supply the missing half of an action.
  $titleCut=if($Smooth){188}elseif($Ink){[RegionReader]::WhiteInk}else{182}
  $active=@(Read-LocalRegion $px 163 52 122 40 $scale $titleCut $w $h -Smooth:$Smooth)
- if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
+ if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){
+   if($scale -ne 3 -or $report.SourceWidth -lt 960){return $false}
+   $active=@(Read-LocalRegion $px 163 52 122 40 3 145 960 540)
+   if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
+   $Ink=$true
+ }
  if(!$AnyArmy -or $Editor){
    # The second tab sits on a darker background than the action.
    # Both words must agree on one crop, even on a contrast retry.
@@ -2393,7 +2398,7 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
    }
    if(!$pair){return $false}
  }
- $buttons=if($Ink){[RegionReader]::WhiteInk,192}elseif($Smooth){192}elseif($Compact){204,182}else{182}
+ $buttons=if($Ink){[RegionReader]::WhiteInk,192,215}elseif($Smooth){192}elseif($Compact){204,182}else{182}
  foreach($cut in $buttons){
    $label=@(Read-LocalRegion $px 724 428 174 55 $scale $cut $w $h -Smooth:$Smooth)
    if($Editor){
@@ -3593,17 +3598,17 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  }
  # Only a smaller source needs reverse sampling. On a larger client
  # keep all contrast passes, including alternate bright frames.
- $reduced=$w -gt 960 -or $h -gt 540
- if($reduced){$w=960;$h=540}
+ $full=$w -ge 960 -or $h -gt 540
+ if($full){$w=960;$h=540}
  if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
  if($bright){
-   $zoom=if($reduced){3}else{4}
+   $zoom=if($full){2}else{4}
    $result=Test-OrdinaryText $px $zoom 960 540 ([RegionReader]::WhiteInk) 0
    if($null -ne $result){return $result}
  }
  # A downsampled white caption can lose its thinnest strokes. Keep
  # the left crop independent and finish before the frame expires.
- $cuts=if($bright){200,210,220}elseif($reduced){[RegionReader]::WhiteInk,170,140}else{182,170,140}
+ $cuts=if($bright){200,210,220}elseif($full){[RegionReader]::WhiteInk,170,140}else{182,170,140}
  foreach($cut in $cuts){
    $leftCut=if($bright -and $cut -eq 210){220}else{0}
    $result=Test-OrdinaryText $px 4 $w $h $cut $leftCut
@@ -3616,23 +3621,26 @@ function Test-OrdinaryText($px,$scale,$w,$h,$cut,$leftCut){
  # Identify the target on the left. Ranked may show another Find button
  # or a gray tournament status. Retry only missing text, never a contradiction.
  if(@($labels|Where-Object {$_.label -ceq 'ranked' -and $_.x -lt 236}).Count){return $false}
- if(!(Match-Anchor $labels 'find' @(86,366) 8) -or
-    !(Match-Anchor $labels 'ranked' @(307,332) 8) -or
-    !(Match-Anchor $labels 'battle' @(392,332) 8)){return $null}
- if(Match-Anchor $labels 'find' @(312,370) 8){return $true}
- # Narrow text can pull Find toward the centre of its button. Confirm
- # the complete right-hand caption without moving the left target.
- if((Match-Anchor $labels 'battle' @(122,332) 8) -and
-    (Match-Anchor $labels 'find' @(318,370) 8) -and
-    (Match-Anchor $labels 'match' @(372,370) 8)){return $true}
- # Confirm the disabled state independently. Require a second read of
- # the ordinary caption and action on this frame before accepting it.
- $muted=[RegionReader]::NeutralSurface($px,266,351,170,54)
- if($muted -lt 4600){return $null}
- if($cut -eq [RegionReader]::WhiteInk -and !(Match-Anchor $labels 'battle' @(122,332) 8)){
+ if(!(Match-Anchor $labels 'find' @(86,366) 8) -or !(Match-Anchor $labels 'ranked' @(307,332) 8)){return $null}
+ $heading=Match-Anchor $labels 'battle' @(392,332) 8
+ $ordinary=Match-Anchor $labels 'battle' @(122,332) 8
+ $right=Match-Anchor $labels 'find' @(312,370) 8
+ if($heading -and $right){return $true}
+ # A narrow caption needs both words. A disabled action needs a gray
+ # surface and an independent read of the ordinary card on this frame.
+ $narrow=(Match-Anchor $labels 'find' @(318,370) 8) -and (Match-Anchor $labels 'match' @(372,370) 8)
+ if($heading -and $ordinary -and $narrow){return $true}
+ if(!$right -and !$narrow -and [RegionReader]::NeutralSurface($px,266,351,170,54) -lt 4600){return $null}
+ if(!$heading){
+   # Recover a missing final word only from the same heading bounds.
+   if($cut -ne [RegionReader]::WhiteInk){return $null}
+   $last=@(Read-LocalRegion $px 346 306 90 45 4 $cut 960 540)
+   if(!(Match-Anchor $last 'battle' @(392,332) 8)){return $null}
+   $scale=4;$leftCut=$cut
+ }elseif($cut -eq [RegionReader]::WhiteInk -and !$ordinary){
    $scale=2;$leftCut=215
  }
- if(!$leftCut){$leftCut=if(Match-Anchor $labels 'battle' @(122,332) 8){$cut}else{210}}
+ if(!$leftCut){$leftCut=if($ordinary){$cut}else{210}}
  $left=@(Read-LocalRegion $px 20 302 200 89 $scale $leftCut $w $h)
  if($left.label -contains 'ranked'){return $false}
  if((Match-Anchor $left 'battle' @(122,332) 8) -and (Match-Anchor $left 'find' @(86,366) 8)){return $true}

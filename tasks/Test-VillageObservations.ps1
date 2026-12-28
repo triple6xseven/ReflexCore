@@ -767,6 +767,22 @@ $px = New-Object byte[] (960*540*4)
             return
         }
         if ($gw -eq 960) {
+            if ($capped) {
+                if ($gh -ne 540 -or $Smooth) { throw 'Reprojected capped menu' }
+                if ($cut -eq [RegionReader]::WhiteInk) {
+                    if ($y -eq 302 -and $scale -eq 4) {
+                        Word battle 122 332; Word find 86 366
+                        if ($w -eq 430) { Word ranked 307 332 }
+                    }
+                    if ($x -eq 346 -and $y -eq 306 -and !$missing) { Word battle 392 332 }
+                    if ($y -eq 48) { Word saved 452 78; Word recipes 502 78 }
+                    if ($y -eq 428) { Word attack 824 457 }
+                }
+                if ($y -eq 52 -and $scale -eq 3 -and $cut -eq 145) {
+                    Word my 200 79; Word army 238 78
+                }
+                return
+            }
             if ($fine -and $scale -eq 2 -and !$Smooth) {
                 if ($y -eq 52 -and $cut -eq [RegionReader]::WhiteInk) { Word my 200 79; Word army 238 78 }
                 if ($y -eq 48 -and $cut -eq [RegionReader]::WhiteInk) { Word saved 452 78; Word recipes 502 78 }
@@ -804,7 +820,7 @@ $px = New-Object byte[] (960*540*4)
         if ($y -eq 48 -and $cut -eq $tabCut) { Word saved 452 78; Word recipes 502 78 }
         if ($y -eq 428 -and !$missing) { Word attack 824 457 }
     }
-    $large=$false; $missing=$false; $conflict=$false; $muted=6000; $tabCut=0; $brightOnly=$false; $fine=$false
+    $large=$false; $missing=$false; $conflict=$false; $muted=6000; $tabCut=0; $brightOnly=$false; $fine=$false; $capped=$false
     if (!(Read-OrdinaryBattle) -or !(Read-ArmyPanel $px -AnyArmy)) { throw 'Compact panel missed' }
     $brightOnly=$true
     if ((Read-OrdinaryBattle) -or !(Read-OrdinaryBattle $true)) { throw 'Pale panel retry' }
@@ -843,6 +859,15 @@ $px = New-Object byte[] (960*540*4)
     if (!(Read-ArmyPanel $px)) { throw 'Small type did not recover at 2x' }
     $missing=$true
     if (Read-ArmyPanel $px) { throw 'Small type borrowed a different action' }
+    $fine=$false; $capped=$true; $muted=6000
+    foreach($size in @(@(1323,744),@(1600,900))) {
+        $report.SourceWidth=960
+        $report.SourceHeight=[math]::Floor(960*$size[1]/$size[0])
+        $missing=$false
+        if (!(Read-OrdinaryBattle) -or !(Read-ArmyPanel $px)) { throw 'Lost a capped caption' }
+        $missing=$true
+        if (Read-OrdinaryBattle) { throw 'Accepted a missing right-side heading' }
+    }
 }
 
 # Retry the loot label only on the active tab, retaining its original anchor.
