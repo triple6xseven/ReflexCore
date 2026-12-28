@@ -451,6 +451,38 @@ public sealed class PracticeHud {
     }
     return seen>=3?value:-1;
  }
+ // Check the actual post-selection frame. A line outside the proposed
+ // landing means that a clipped ridge or camera movement hid the edge
+ // during planning. Match the Rust reader's chroma test on both slopes.
+ static bool RedStroke(byte[] px,int x,int y) {
+    int p=4*(960*y+x);
+    int r=px[p+2],g=px[p+1],b=px[p],s=2*r-g-b;
+    if(r<60)return false;
+    int a=p-4*960*4,z=p+4*960*4;
+    int ra=px[a+2],ga=px[a+1],ba=px[a],rz=px[z+2],gz=px[z+1],bz=px[z];
+    if(s<=Math.Max(2*ra-ga-ba,2*rz-gz-bz)+34)return false;
+    return (r>=g+19 && r>=b+17 && s>=68) ||
+       (r-g>Math.Max(ra-ga,rz-gz)+26 && r-b>Math.Max(ra-ba,rz-bz)+26 && r>=(ra+rz)/2-12);
+ }
+ public static bool EntryBlocked(byte[] px,int x,int y) {
+    if(px==null || px.Length!=960*540*4 || x<192 || x>768 || y<54 || y>426)return true;
+    for(int slope=-1;slope<=1;slope+=2){
+       int outward=4*(y-240)-slope*3*(x-480)<0 ? -1 : 1;
+       for(int depth=-16;depth<=52;depth++){
+          int v=y+outward*depth;
+          if(v<24 || v>434 || !RedStroke(px,x,v))continue;
+          int hits=1;
+          for(int dx=-10;dx<=10;dx++){
+             if(dx==0)continue;
+             int j=v+slope*dx*3/4;
+             if(RedStroke(px,x+dx,j) || RedStroke(px,x+dx,j-1) || RedStroke(px,x+dx,j+1)){
+                if(++hits>=15)return true;
+             }
+          }
+       }
+    }
+    return false;
+ }
  // A review can suggest the third stack only when both the first and
  // third portraits have the expected *different* dominant colours. The
  // Rust reader separately checks all four roles and the spell before search.
@@ -1576,15 +1608,39 @@ namespace ReflexCore.SharedControl {
     return ownLast.HasValue?"dispatched":"incomplete";
   }
   static int zoomSteps;
+  [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", ExactSpelling=true)]
+  static extern IntPtr SendMessageTimeout(IntPtr window,uint message,IntPtr keys,IntPtr point,
+      uint flags,uint timeout,out IntPtr result);
+  // The emulator translates a wheel step into camera movement. In touch
+  // mode address only its own root window. Never fall back to SendInput,
+  // move the desktop cursor or use the window currently under the cursor.
+  static string GuestWheel(string geometry,uint mark,double age,Stopwatch timer) {
+    Native.RECT client;
+    Native.POINT screen=new Native.POINT(),ignored;
+    if(target==IntPtr.Zero || GetAncestor(target,2)!=target || !Native.GetClientRect(target,out client) ||
+       !viewport.TryClientPoint(client.right,client.bottom,480,240,out screen.x,out screen.y) ||
+       !Native.ClientToScreen(target,ref screen) || screen.x<short.MinValue || screen.x>short.MaxValue ||
+       screen.y<short.MinValue || screen.y>short.MaxValue)return "geometry";
+    var xy=new IntPtr((screen.y<<16)|(screen.x&65535));
+    var state=Check(geometry,mark,age+timer.Elapsed.TotalMilliseconds,960,540,480,240,out ignored);
+    if(state!="bound" || Stopping())return "interrupted";
+    if(Interlocked.Increment(ref zoomSteps)>4)return "limit";
+    IntPtr result;
+    const uint Wheel=0x020A, BlockAbortOnHangAndExit=0x23;
+    if(SendMessageTimeout(target,Wheel,new IntPtr(-120<<16),xy,BlockAbortOnHangAndExit,180,out result)==IntPtr.Zero)
+        return "unconfirmed";
+    ownLast=mark;
+    return "dispatched";
+  }
   // A single wheel detent at the field center. Never click, hold a button
   // or continue against the initial sample. A fresh roster is required.
   public static string Wider(string geometry,uint mark,double age) {
-    if(guest!=null)return "wrong-scope";
     var timer=Stopwatch.StartNew();
     if(pointerClosed||!bound||owner==Process.GetCurrentProcess().Id)return "wrong-scope";
     Native.POINT pt, recheck;
     var state=Check(geometry,mark,age,960,540,480,240,out pt);
     if(state!="bound")return state;
+    if(guest!=null)return GuestWheel(geometry,mark,age,timer);
     var move=Move(Absolute(pt.x-GetSystemMetrics(76),GetSystemMetrics(78)),
                   Absolute(pt.y-GetSystemMetrics(77),GetSystemMetrics(79)),0xc001);
     var wheel=Move(0,0,0x0800);
@@ -3627,7 +3683,12 @@ function Test-WiderField($reading,[int]$samples,[bool]$dense=$false,[bool]$inspe
  # A single measured approach can support a complete plan. Give the
  # observer its three views before changing the camera. A missing plan
  # on the following view still allows the normal bounded zoom recovery.
- if($reading.pitch -lt 29){return $false}
+ if($reading.pitch -lt 29){
+    # A cropped map can leave the divider intact even before the pitch
+    # reader locks. Require three HUD passes and no candidate to displace.
+    return $samples -ge 3 -and $reading.points -eq 0 -and !$reading.plan -and
+       [PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight) -ge 416
+ }
  # On a manually opened, untouched solo field, the initial camera can
  # show a single corner. Try one wider framing before binding a thin line.
  if($inspectEdge -and $reading.card -and $reading.points -eq 1 -and
@@ -3746,7 +3807,7 @@ function Test-AirLine($view,[int]$stock) {
 function Read-NewVillage {
  $clock=$battle.clock
  $phase.state=30
- $stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=!$guestTouch
+ $stable=0;$candidate=0;$lastCard=0;$zoom=0;$canWiden=$true
  $note=-1;$waitingFor=30;$hits=0;$lastEntries=0;$misses=0;$lastIssue=-1000
  $study=@{start=-1;note=-1}
  while($clock.ElapsedMilliseconds -lt 24000){
@@ -3799,7 +3860,8 @@ function Read-NewVillage {
        if($cancel.WaitOne(700)){Check-Stop}
        New-Observation
        $canWiden=$report.Difference($anchor,160,79,640,304,5,111) -gt 110
-       $hits=0;$stable=0;$misses=0
+       if($env:REFLEX_GAME_X_GROUND -ceq '1'){Emit ('framing '+$zoom+' '+[int]$canWiden)}
+       $hits=0;$stable=0;$misses=0;$candidate=0;$lastCard=0;$lastEntries=0
        $study.start=-1
        continue
    }
@@ -5414,21 +5476,32 @@ function Open-Assault {
     if(!$battle.clock){$battle.clock=[Diagnostics.Stopwatch]::StartNew()}
     $battle.nextPeer=$battle.clock.ElapsedMilliseconds+2500
     if(!(Receive-AssaultFrame 65)){continue}
-    # Zoom against the owned field before selecting a card. Tiny animations
-    # are not a reason to keep scrolling at the minimum scale.
+    # Keep a usable camera. Reframe only after looking for a deployment line.
     $battle.zoom=0
-    while(!$guestTouch -and $battle.zoom -lt 4){
-       $prior=$report.snapshot.Clone()
-       Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::Wider($geometry,$script:mark,$report.Age()))
-       $battle.zoom++
-       if(!(Receive-AssaultFrame 395)){throw 'Lost field during zoom'}
-       if($report.Difference($prior,160,79,640,304,5,111) -lt 300){break}
-    }
-    if(!(Receive-AssaultFrame 85)){throw 'Lost field after zoom'}
+    if(!(Receive-AssaultFrame 85)){throw 'Lost opening field'}
     if($action -ne 'Random'){Emit 'onField 0'}
     return
  }
  throw 'No private field'
+}
+function Expand-AssaultField($view,[int]$route) {
+ # A wheel delivery is not evidence that the game zoomed. A fresh row
+ # always supersedes the old one, even if the new reading is empty.
+ while(!$view.row.Count -and !$battle.sent -and $battle.zoom -lt 4 -and
+       $battle.clock.ElapsedMilliseconds -lt 20000){
+    Confirm-Private
+    Check-Peer
+    if(!(Receive-AssaultFrame 40)){throw 'Lost field before zoom'}
+    $prior=$report.snapshot.Clone()
+    Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::Wider($geometry,$script:mark,$report.Age()))
+    $battle.zoom++
+    if(!(Receive-AssaultFrame 410)){throw 'Lost field during zoom'}
+    $moved=$report.Difference($prior,160,79,640,304,5,111) -ge 300
+    if($env:REFLEX_GAME_X_GROUND -ceq '1'){Emit ('framing '+$battle.zoom+' '+[int]$moved)}
+    $view=Read-Survey (23+$route)
+    if(!$moved){break}
+ }
+ return $view
 }
 function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[bool]$retry=$false) {
  $view=$battle.opening
@@ -5461,21 +5534,25 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
  elseif($before -gt $count){$before=-1}
  $count=[math]::Min([int]$available,$count)
  Send-PrivateChoice $x ([math]::Max(472,[int](534-$w*0.72))) $true
- $sent=0;$observed=0;$previous=$before;$hit=-1;$misses=0
+ $sent=0;$observed=0;$previous=$before;$hit=-1
+ $ground=$role -eq 1 -or $role -in 7,8,9 -or ($role -ge 19 -and $slot -lt 3 -and $before -gt 1)
  $line=@{origin=$null;next=$null}
  $wait=85
  while($sent -lt $count){
     if(!(Receive-AssaultFrame $wait)){$battle.ended=$true;break}
     if($unit -and $sent){
        $now=[PracticeHud]::CardStock($report.snapshot,$x,534,$w)
+       if($ground -and $now -gt 0 -and $previous -eq $now){
+          # A delayed guest touch can outlive one capture. Never issue
+          # the same order while the counter is still catching up.
+          if(!(Receive-AssaultFrame 78)){$battle.ended=$true;break}
+          $now=[PracticeHud]::CardStock($report.snapshot,$x,534,$w)
+          if($now -eq $previous){Reject-AssaultEntry $hit $line}
+       }
        if($now -lt 1 -and $signal -gt 0 -and [PracticeHud]::CardSignal($report.snapshot,$x,$w) -eq 0){break}
        if($now -gt 0 -and $previous -eq $now+1){
           $battle.follow=$hit
           $battle.land=$point
-          $misses=0
-       }elseif($now -gt 0 -and $previous -eq $now){
-          $misses++
-          if($misses -ge 2){$battle.land=$null}
        }
        $previous=$now
     }elseif($spell -and $sent -and $signal -gt 0 -and [PracticeHud]::CardSignal($report.snapshot,$x,$w) -eq 0){
@@ -5493,7 +5570,12 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
        }
        $wait=185
     }else{
-       $hit=Get-AssaultEntry $line ($unit -and !$misses -and !$retry)
+       $hit=Get-AssaultEntry $line ($unit -and !$retry)
+       if($hit -lt 0){
+          if(!(Receive-AssaultFrame 85)){$battle.ended=$true;break}
+          $hit=Get-AssaultEntry $line ($unit -and !$retry)
+          if($hit -lt 0){break}
+       }
        $point=$view.row[$hit]
        $wait=if($null -ne $battle.land -or $retry){86}else{122}
     }
@@ -5503,6 +5585,12 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
  if(!$sent){return}
  if(!$battle.ended -and (Receive-AssaultFrame 126)){
     $after=[PracticeHud]::CardStock($report.snapshot,$x,534,$w)
+    if($ground -and $previous -gt 0 -and $after -eq $previous -and $hit -ge 0){
+       if(Receive-AssaultFrame 78){
+          $after=[PracticeHud]::CardStock($report.snapshot,$x,534,$w)
+          if($after -eq $previous){Reject-AssaultEntry $hit $line}
+       }else{$battle.ended=$true}
+    }
     $state=[PracticeHud]::CardSignal($report.snapshot,$x,$w)
     if($unit -and $hit -ge 0 -and (($previous -eq $after+1 -and $after -gt 0) -or
        ($previous -eq 1 -and $state -eq 0 -and $signal -gt 0))){
@@ -5526,9 +5614,16 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
  else{Emit "order $role $sent $observed"}
  if(!$battle.ended){Observe-VillageDamage}
 }
+function Reject-AssaultEntry([int]$index,$line) {
+ if($index -lt 0 -or $index -ge $battle.opening.row.Count){return}
+ $battle.failed=([int]$battle.failed -bor (1 -shl $index))
+ $line.origin=$null;$line.next=$null
+ if($index -eq $battle.follow){$battle.land=$null;$battle.follow=$null}
+}
 function Get-AssaultEntry($line,[bool]$spread) {
  $row=$battle.opening.row
  $n=$row.Count
+ if(!$n){return -1}
  if($null -eq $battle.land){
     $line.origin=$null
     $hit=$battle.probe%$n
@@ -5549,8 +5644,18 @@ function Get-AssaultEntry($line,[bool]$spread) {
        }
     }
  }
- $line.next=($hit+1)%$n
- return [int]$hit
+ for($j=0;$j -lt $n;$j++){
+    $site=($hit+$j)%$n
+    if(([int]$battle.failed -band (1 -shl $site)) -ne 0){continue}
+    $p=$row[$site]
+    if([PracticeHud]::EntryBlocked($report.snapshot,($p[0]+[int]$battle.panX),($p[1]+[int]$battle.panY))){
+       $battle.blocked=[int]$battle.blocked -bor (1 -shl $site)
+       continue
+    }
+    $line.next=($site+1)%$n
+    return [int]$site
+ }
+ return -1
 }
 # Read the hand once, take a second look only for a possible remainder.
 # Single-use cards need both a ready portrait and a missing live bar.
@@ -5888,6 +5993,7 @@ function Send-VisibleHand {
     $cap=[math]::Min(60,[math]::Max(1,[int]($left-1-2*$later)))
     $prior=$battle.sent
     Send-AssaultGroup (19+$i) $i $cap
+    if((!$battle.sent -and $battle.blocked) -or $battle.failed -eq ((1 -shl $battle.opening.row.Count)-1)){return}
     if($battle.sent -gt $prior){$queue+=,@((19+$i),$i,$battle.visibleLimit)}
     if($battle.sent -eq $prior+1){$singles=$singles -bor (1 -shl $i)}
     if(!$battle.ended -and $env:REFLEX_GAME_X_FRONT -ceq '1' -and $i -in 7,8 -and
@@ -5909,7 +6015,7 @@ function Send-Assault {
  $view=Read-Survey (23+$route)
  # A field can reveal the outline only after a troop card is chosen.
  # Never extend a missing edge with an arbitrary screen-space landing.
- if(!$view.row.Count){
+ if(!$view.row.Count -or ($view.edge -eq 1 -and $view.measured -eq $false)){
     $slot=if($view.wide){2}else{0}
     $hand=@(Get-VisibleHand $view)
     $cell=$view.cards[$slot]
@@ -5926,6 +6032,7 @@ function Send-Assault {
        $view=Read-Survey (23+$route)
        if($view.row.Count){break}
     }
+    if(!$view.row.Count){$view=Expand-AssaultField $view $route}
  }
  $battle.opening=$view
  $wide=$view.wide -eq $true
@@ -5958,7 +6065,7 @@ function Send-Assault {
  if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
  # A measured or projected line already has a ranked origin. A retry
  # rotates to another entry only after a missed landing.
- $battle.probe=0
+ $battle.probe=0;$battle.failed=0;$battle.blocked=0
  $firstProbe=$battle.probe
  if($flex){$count=$hand.Count}
  $plan='assault '+$route+' '+$view.row.Count+' '+$count+' '+$view.us+' '+$view.edge
@@ -5982,12 +6089,15 @@ function Send-Assault {
  foreach($part in $army){
     Send-AssaultGroup $part[0] $part[1] $part[2]
     if($battle.ended){return}
+    if(!$battle.sent -and $battle.blocked){$phase.state=30;throw 'No clear ground on the fresh frame'}
+    if(!$battle.land -and $battle.failed -eq ((1 -shl $view.row.Count)-1)){return}
     if($part[0] -eq 1 -and $battle.sent){
-       $changes=[math]::Max(0,[int]($battle.probe-$firstProbe-1))
+       $changes=[math]::Min(16,[math]::Max(0,[int]($battle.probe-$firstProbe-1)))
        Emit ('recovery '+$changes+' '+[int]($null -ne $battle.land))
     }
     if($part[0] -eq 6){Start-SectorVote}
  }
+ if(!$battle.sent){$phase.state=30;throw 'No opening landed'}
  Send-AssaultPocket $army
  if($battle.ended){return}
  Complete-SectorVote
@@ -6022,6 +6132,10 @@ function Start-PrivateVillage {
       Open-Assault
       Send-Assault
       Complete-AssaultPowers -Final
+      if(!$battle.sent -and $battle.blocked){$phase.state=30;throw 'No clear ground'}
+      if($env:REFLEX_GAME_X_GROUND -ceq '1' -and $battle.sent -and ($battle.failed -or $battle.blocked)){
+         Emit ('ground '+$battle.blocked+' '+$battle.failed)
+      }
       Wait-PrivateOutcome
       return
    }

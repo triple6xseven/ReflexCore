@@ -919,7 +919,7 @@ public sealed partial class StudioWindow
                 lastEvent = clock.ElapsedMilliseconds;
                 transfer?.Observe(update, lastEvent);
                 if (village && update.Kind == "search") searchStarted = lastEvent;
-                if (searchStarted >= 0 && update.Kind is "survey" or "scanInfo" or "approach" or "blocked" or "done")
+                if (searchStarted >= 0 && update.Kind is "survey" or "scanInfo" or "framing" or "approach" or "blocked" or "done")
                     searchStarted = -1;
                 if (rapid) experiment.Observe(update);
                 else record?.Observe(update, lastEvent);
@@ -942,7 +942,7 @@ public sealed partial class StudioWindow
                         (action == GameXAction.Goblins ? "Random goblins" : current ? "Current battlefield" : "Random village");
                     switch (update.Kind)
                     {
-                        case "campaign": case "navigation": case "army": case "onField": case "search": case "survey": case "reconnect": case "resumed":
+                        case "campaign": case "navigation": case "army": case "onField": case "search": case "survey": case "framing": case "reconnect": case "resumed":
                             steps.Text = update.Text;
                             break;
                         case "scanInfo":
@@ -956,7 +956,7 @@ public sealed partial class StudioWindow
                             plan.Text = update.Text;
                             studio.logs.Record(OperationalEvent.GameXRanked, id);
                             break;
-                        case "estimate": case "sectors": case "recovery": case "pocket":
+                        case "estimate": case "sectors": case "recovery": case "pocket": case "ground":
                             plan.Text += "\n" + update.Text;
                             break;
                         case "hand":

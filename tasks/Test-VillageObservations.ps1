@@ -35,6 +35,31 @@ foreach($viewIssue in 2,4,5){
 $view.pitch = 0
 if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
 & {
+    # Only an uncommitted opening may move the camera. The scoped
+    # transport can acknowledge a wheel the target did not consume.
+    $scriptText=(Section 'function Expand-AssaultField' 'function Send-AssaultGroup').Replace(
+       '[ReflexCore.SharedControl.OraclePointer]::Wider($geometry,$script:mark,$report.Age())',"'wheel'")
+    . ([scriptblock]::Create($scriptText))
+    function Confirm-Private {}
+    function Check-Peer {}
+    function Confirm-VillageInput($reply){if($reply -cne 'wheel'){throw 'Not a zoom'};$battle.steps++}
+    function Receive-AssaultFrame($delay){return $true}
+    function Read-Survey($step){
+        if($step -ne 25){throw 'Changed route while widening'}
+        if($battle.steps -eq $found){return @{row=,@(241,192)}}
+        return @{row=@()}
+    }
+    $report=@{snapshot=[byte[]]::new(1)}
+    Add-Member -InputObject $report -MemberType ScriptMethod -Name Difference -Value {return $this.motion}
+    foreach($case in @(@(0,0,500,2,2),@(0,0,12,2,1),@(0,0,500,8,4),@(1,0,500,2,0),@(0,20001,500,2,0))){
+        $sent,$elapsed,$report.motion,$found,$want=$case
+        $battle=@{clock=@{ElapsedMilliseconds=$elapsed};zoom=0;sent=$sent;steps=0}
+        $result=Expand-AssaultField @{row=@()} 2
+        if($battle.steps -ne $want -or $battle.zoom -ne $want -or
+           [bool]$result.row.Count -ne ($found -eq $want)){throw "Incorrect camera recovery $case"}
+    }
+}
+& {
     function Emit($line) { if($line -cnotmatch '^survey [1-6] [1-6]$'){throw 'Not a vote'} }
     $action='Random'
     $review=@{start=-1;note=-1}
@@ -314,6 +339,7 @@ $px = New-Object byte[] (960*540*4)
     }
     # Each successful drop moves the hero follow point, not the troop line.
     # The last alternate is outside both spreads even after several drops.
+    $report=@{snapshot=$px}
     $row=@(@(240,190),@(275,190),@(310,190),@(345,190),@(380,190),@(420,190))
     foreach($style in 1,2){
         $battle=@{opening=@{row=$row};experimental=$style;probe=0;land=$null}
@@ -329,6 +355,22 @@ $px = New-Object byte[] (960*540*4)
         }
         $battle.land=$null; $battle.probe=5
         if((Get-AssaultEntry $line $true) -ne 5 -or $null -ne $line.origin){throw 'Stale line after a failed landing'}
+        $battle.probe=0
+        foreach($slope in -1,1){
+            # A newly exposed diagonal outside the point vetoes that
+            # site on this frame. Once it clears it can be used again.
+            foreach($dx in -12..12){
+                $y=190+$slope*26+[int][Math]::Truncate($slope*$dx*3/4)
+                $px[4*(960*$y+240+$dx)+2]=206
+            }
+            $battle.probe=0
+            if((Get-AssaultEntry $line $true) -ne 1){throw 'Fresh red ridge was ignored'}
+            [Array]::Clear($px,0,$px.Length)
+            $battle.probe=0
+            if((Get-AssaultEntry $line $true) -ne 0){throw 'Temporary ridge became a permanent miss'}
+        }
+        foreach($i in 0..5){Reject-AssaultEntry $i $line}
+        if((Get-AssaultEntry $line $true) -ne -1){throw 'An exhausted line wrapped into rejected space'}
     }
     $model=0,30,0,20,1
     $motion=900,0,0,800,0
@@ -460,6 +502,7 @@ $px = New-Object byte[] (960*540*4)
         $battle=@{experimental=$mode;engine=0;stock=17;sent=0;zoom=0}
         Send-Assault
         if($events[0] -cne "assault $mode 2 4 824 1 7" -or $state.left -ne 0 -or $state.attempts -ne 4 -or
+           ($calls -join ',') -cne '169,241,317,317,169,317' -or
            $events -cnotcontains 'order 19 3 2' -or $events -cnotcontains 'order 17 1 1' -or
            $events -cnotcontains 'pocket 1 0 0'){throw "Unfamiliar hand did not clear its remainder: $events"}
         # Later noise must not turn a single unidentified portrait into

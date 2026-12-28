@@ -166,6 +166,11 @@ function New-VillageRequest {
     foreach($part in 'phase 1','phase 2','phase 3','phase 4','campaign 3 2','onField 0'){
         Send-Receipt $rush $part|Out-Null
     }
+    Assert-Rejection {Send-Receipt $rush 'framing 2 1'}
+    Send-Receipt $rush 'framing 1 1'|Out-Null
+    Assert-Rejection {Send-Receipt $rush 'framing 1 1'}
+    Send-Receipt $rush 'framing 2 0'|Out-Null
+    Assert-Rejection {Send-Receipt $rush 'framing 3 1'}
     Assert-Rejection {Send-Receipt $rush 'assault 2 3 8 25000 1'}
     Send-Receipt $rush 'assault 1 3 8 25000 1'|Out-Null
     foreach($row in 0..15){Send-Receipt $rush "line $row 0 0 1 $(if($row -eq 6){1}else{0})"|Out-Null}
@@ -199,6 +204,10 @@ function New-VillageRequest {
     }
     Assert-Rejection {Send-Receipt $rush 'hand 4 6 32767 0'}
     Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
+    Assert-Rejection {Send-Receipt $rush 'ground 8 0'}
+    $landing=Send-Receipt $rush 'ground 5 1'
+    if($event.GetField('Text',$instance).GetValue($landing) -notlike '*2 skipped*1 retired*'){throw 'Bad ground evidence'}
+    Assert-Rejection {Send-Receipt $rush 'ground 5 1'}
     Send-Receipt $rush 'monitor'|Out-Null
     Assert-Rejection {Send-Receipt $rush 'order 7 6 6'}
     Send-Receipt $rush 'villageScore 3 100'|Out-Null
@@ -699,6 +708,7 @@ foreach ($name in [Enum]::GetNames($action)) {
 }
 $worker=$gameProfile.GetMethod('WorkerStart',$static).Invoke($null,@($root,$null))
 if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
+    $worker.EnvironmentVariables['REFLEX_GAME_X_GROUND'] -cne '1' -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_POWER_READBACK'] -cne '1' -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or
     $worker.FileName -ine (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe')){
