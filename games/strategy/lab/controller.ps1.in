@@ -1621,7 +1621,10 @@ namespace ReflexCore.SharedControl {
   public static string Geometry() {
     Native.RECT r;var p=new Native.POINT();
     uint id;var thread=GetWindowThreadProcessId(target,out id);
-    if(!bound||thread==0||id!=owner||IsIconic(target)||!IsWindowVisible(target)||!Native.GetClientRect(target,out r)||!Native.ClientToScreen(target,ref p))return "";
+    if(!bound||thread==0||id!=owner||IsIconic(target)||!IsWindowVisible(target)||!Native.GetClientRect(target,out r))return "";
+    // Keep playing sends guest coordinates. A desktop translation alone
+    // cannot change them. All other modes still pin the screen origin.
+    if((guest==null || !guest.KeepPlaying) && !Native.ClientToScreen(target,ref p))return "";
     return string.Join(",",thread,r.right,r.bottom,p.x,p.y,GetDpiForWindow(target));
   }
   static string Check(string geometry,uint mark,double age,int w,int h,int x,int y,out Native.POINT pt) {
@@ -1699,12 +1702,13 @@ namespace ReflexCore.SharedControl {
     Native.RECT client;
     Native.POINT screen=new Native.POINT(),ignored;
     if(target==IntPtr.Zero || GetAncestor(target,2)!=target || !Native.GetClientRect(target,out client) ||
-       !viewport.TryClientPoint(client.right,client.bottom,480,240,out screen.x,out screen.y) ||
-       !Native.ClientToScreen(target,ref screen) || screen.x<short.MinValue || screen.x>short.MaxValue ||
-       screen.y<short.MinValue || screen.y>short.MaxValue)return "geometry";
-    var xy=new IntPtr((screen.y<<16)|(screen.x&65535));
+       !viewport.TryClientPoint(client.right,client.bottom,480,240,out screen.x,out screen.y))return "geometry";
     var state=Check(geometry,mark,age+timer.Elapsed.TotalMilliseconds,960,540,480,240,out ignored);
     if(state!="bound" || Stopping())return "interrupted";
+    // WM_MOUSEWHEEL is the exception. Project its center at dispatch time.
+    if(!Native.ClientToScreen(target,ref screen) || screen.x<short.MinValue || screen.x>short.MaxValue ||
+       screen.y<short.MinValue || screen.y>short.MaxValue)return "geometry";
+    var xy=new IntPtr((screen.y<<16)|(screen.x&65535));
     if(Interlocked.Increment(ref zoomSteps)>4)return "limit";
     IntPtr result;
     const uint Wheel=0x020A, BlockAbortOnHangAndExit=0x23;

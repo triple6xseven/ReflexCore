@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Keep playing** lets you move the emulator without stopping guest touch when the window size and DPI stay the same. Zoom follows the field center.
+
 - Game X can read final scores when resizing skips part of a digit. The reader also preserves faint edges on the two lines of **Return Home**. [Resized score checks](docs/BENCHMARKS.md#reading-a-resized-score).
 
 - **Train on villages** can compare wide and focused openings across 3, 5 or 8 private matches with a compatible training controller. **Remember verified openings** keeps results locally when enabled. The ordinary button still requests one match. [Setup and stop shortcut](games/strategy/lab/README.md#train-on-villages).

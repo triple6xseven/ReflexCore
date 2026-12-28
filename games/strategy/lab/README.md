@@ -28,7 +28,7 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 |---|---|
 | Both off | Uses the Windows mouse and supported shortcuts. Your input stops control. |
 | Only **Background mode** on | Touches go to the enrolled simulator only. Your desktop input still stops control. |
-| **Keep playing** on, with either Background setting | Touches go to the simulator. You can type, click in other apps or minimize Studio. |
+| **Keep playing** on, with either Background setting | Touches go to the simulator. You can type, click in other apps, move the emulator at the same size and DPI, or minimize Studio. |
 
 **Ctrl+F10** stops either touch mode from another app. If that shortcut is occupied, the attempt cannot start. **Stop** in Studio and the global stop remain available. **Keep playing** starts off. Changing the shared setting leaves your selection alone. Leaving the Strategy Games page stops the run.
 
@@ -54,7 +54,7 @@ In **Strategy Games**, switch on **Experimental**, then pick **Random village**,
 
 Before a ground order the controller checks the latest image for a red diagonal at or outside the proposed landing. It skips that site for the frame. Two fresh, unchanged positive troop counts after a tap retire the site for this battle. Spell targets can be inside the boundary. With `REFLEX_GAME_X_GROUND=1`, `framing` reports the step and whether the scene changed. `ground` reports two site masks for skipped and retired entries. Neither event confirms a deployment. Missing edges, a lost field, a changed session or loss of the input grant stop dispatch. Occlusion, motion or a delayed counter can still mislead the reader.
 
-In source after Build 34 the [shared viewport](../../../ui/StrategyViewport.cs) measures the client and any centered black bars on both sides of a 16:9 field. The minimum field is 480 × 270. The capture worker caps width at 960 pixels. Text keeps its capture resolution. Only the sensor image is mapped to 960 × 540. The controller projects cell centers back into the measured client, including padding. A controlled attempt remains bound to its starting geometry. Field lab can recover after a resize or minimize. The [viewport checks](../../../tasks/Test-StrategyViewport.ps1) cover both axes, corner points, text provenance and stale margins.
+In source after Build 34 the [shared viewport](../../../ui/StrategyViewport.cs) measures the client and any centered black bars on both sides of a 16:9 field. The minimum field is 480 × 270. The capture worker caps width at 960 pixels. Text keeps its capture resolution. Only the sensor image is mapped to 960 × 540. The controller projects cell centers back into the measured client, including padding. Resizing the emulator, minimizing it or changing its DPI stops control. Only **Keep playing** follows a change of position. Its zoom uses the current screen location of the field center. Field lab can recover after a resize or minimize. The [viewport checks](../../../tasks/Test-StrategyViewport.ps1) cover both axes, corner points, text provenance and stale margins.
 
 **Random village**, **Fight here** and **Random goblins** leave the emulator at its current size. If the game occupies the upper left of a larger 16:9 client, the reader measures the black bands on the right and bottom. It uses the same rectangle for text, the sensor and window input. A lone dark strip cannot shift a tap. For an unreadable menu, keep the full panel visible and try again after the image settles.
 
