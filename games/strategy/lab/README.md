@@ -34,13 +34,27 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 Choose a window size before starting. If **My Army** is hard to read, the controller retries the small text regions on the same frame. It keeps both words of each tab together and requires the complete multiplier. For very small text, enlarge the emulator before retrying. Changing its size mid-battle can stop the attempt.
 
-In ordinary mode, **Random village** and **Scan only** read the same troop counter. If a digit appears late, they can check up to four frames in total. Two consecutive readings must agree. A changed count, a different leading card slot or a lost panel stops the request. This retry never repeats a menu tap. In Experimental, Studio reads the available cards on the field.
+**GX-26** occurs before a match. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing. On large windows the reader retries the captions on the normalized image. A missed second frame discards both readings. The next pair shares the original menu deadline and a sent tap is never repeated.
 
 Leave the emulator open at a stable size. It can sit behind another window. Avoid interacting with the game during the attempt. The controller checks the enrolled app, process, display and current field. It maps the 960 × 540 reading to the guest display. A lost display or failed touch stops dispatch. Practice, Reload and Bridge continue to use their existing foreground controls.
 
 Experimental checks entries against the current red boundary. If selecting the first card reveals a line that blocks every entry across two frames, it reads a new route once before the first drop. The map shows the route used for that drop. A clear alternative keeps the current view.
 
 If no entry is clear, the controller can try up to four zoom steps in total before deployment. In touch mode the wheel message goes directly to the enrolled emulator window. It leaves the desktop pointer alone. A new frame must show movement before another step. Some emulators ignore window messages. If the view stays close, zoom out manually and use **Fight here**.
+
+### Reading My Army
+
+In ordinary mode, **Random village** and **Scan only** read the same troop counter. If a digit appears late, they can check up to four frames in total. Two consecutive readings must agree. On compact windows the reader compares the first stack against complete multipliers on the [surviving pixel grid](../../../docs/BENCHMARKS.md#compact-army-counts). Experimental reads the available cards on the field.
+
+| Message | What to check |
+|---|---|
+| GX-44 | Keep the army panel and green **Attack** button visible. |
+| GX-45 | The reader could not confirm the number twice. Enlarge the window before using **Scan only**. |
+| GX-46 | The leading stack or its count changed. Let the bar settle. |
+| GX-47 | The two readers disagree. Check the army or use Experimental for a different lineup. |
+| GX-48 | Capture did not deliver a fresh frame from the same view. Restore the emulator and retry. |
+
+These messages require an updated controller and Studio. Older controllers can report GX-27 for several of these cases. No attempt to read a count sends another tap.
 
 ## Experimental attack
 

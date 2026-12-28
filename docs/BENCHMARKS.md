@@ -17,6 +17,31 @@ These are observations from one match. Immediate changes do not prove which comm
 
 The subsequent [hero card check](../games/strategy/lab/README.md#hero-card-feedback) uses two fresh frames. In a synthetic four-card sequence, two portraits dimmed with health visible, one went blank and one lost its bar. The controller counted only the two matching transitions. Duplicate frames, stale frames and a single dim frame did not count. This fixture cannot establish an ability's effect in a match.
 
+## Large window menu readback
+
+On 28 December 2026 Windows OCR read generated menu controls at widths of 970, 1024, 1111, 1323, 1600 and 1920 pixels. Each width used bold Arial and Segoe UI at 14 and 16 pixels on a reference 960 × 540 layout. The text was drawn at client scale before nearest sampling. The comparison used the same controls for both readers, with no window capture or input.
+
+| Valid panels | `f65081aa` | With contrast retries |
+|---|---:|---:|
+| Ordinary Battle alongside a gray button | 13/24 | 23/24 |
+| Ordinary Battle alongside another Find button | 11/24 | 18/24 |
+| My Army | 11/24 | 20/24 |
+
+Both versions rejected all 96 generated wrong panels across these sizes and two controls at 882 and 960 pixels. Both recognized 18 of 24 valid controls at those two smaller sizes. Across the 72 large positives, a single local pass including the alternate contrast on a miss took 24.5 → 31.5 ms at the median and 136.0 → 193.1 ms at p95. This was an unisolated desktop run. The old reader often returned early. Eleven large cases still failed. These counts do not measure real match starts or identify the cause of an individual GX-26.
+
+## Compact army counts
+
+On 28 December 2026 the [first stack reader](../games/strategy/lab/controller.ps1.in) was compared with the direct reader in `f65081aa`. Generated labels used the existing digit library, three combinations of tint, spacing and glyph variants, nearest and bilinear sampling, and widths of 649, 667, 690, 712, 747, 796, 813, 824, 866, 886, 893, 923 and 947 pixels. Each width used every number from 0 to 99. The detector must reject an ambiguous label or a count outside 2–60.
+
+| First stack | Direct | Source grid |
+|---|---:|---:|
+| Correct in range | 3,176 | 4,556 |
+| Wrong in range | 105 | 0 |
+| Unreadable in range | 1,321 | 46 |
+| Out of range accepted, of 3,198 | 601 | 0 |
+
+The direct reader recovered 46 of 78 labels showing 17. The source grid recovered all 78. The generator and reader share digit shapes, so this measures resampling behavior. It cannot establish the cause of an earlier GX-27 or predict recognition on a new game font. The [regression cases](../tasks/Test-VillageObservations.ps1) exercise the reader and the two-frame confirmation separately.
+
 ## Private village result readback
 
 On 2026-12-27 a supervised **Random village** run in a private Game X simulation used Studio `ad675c2` and a 1323 × 744 client. A notice interrupted the first visit to Battle. After the operator dismissed it, Studio handled the next attempt from home through deployment. Experimental measured 13 cards, compared 40 openings across seven entries in 15.89 ms in Rust, and reported 28 orders with 20 immediate changes. The timing covers the opening search only. The final screen showed **51% and two stars**. The running controller stopped at a 47% in-battle reading and recorded no final. That run remains unscored.

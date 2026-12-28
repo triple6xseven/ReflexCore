@@ -435,6 +435,7 @@ internal sealed class GameXContract
                 throw new InvalidDataException();
             if (kind == "blocked" || phase == 4)
             {
+                if (phase != 4 && v.Length == 1 && v[0] >= 44) throw new InvalidDataException();
                 var status = village.Read(kind, v);
                 if (kind == "blocked" && phase == 2 && v[0] == 94)
                     status.Text = "The private reader did not start. Check the installed controller and runtime before scanning.";
@@ -618,6 +619,11 @@ internal sealed class GameXContract
                 v = score ?? Array.Empty<int>();
                 text = action != GameXAction.Reload ? "Complete" : phase == 5 ?
                     "Game reloaded. Home screen confirmed." : "Already connected. Home screen confirmed. No input sent.";
+                break;
+            case "blocked" when action == GameXAction.Check && phase == 4 && screen == null &&
+                    Args(48) && v[0] >= 44:
+                Complete = true;
+                text = VillageContract.ArmyIssue(v[0], true);
                 break;
             case "blocked" when Args(25) && (v[0] < 20 || v[0] <= 22 && screen == null && phase >= 4 ||
                     v[0] > 22 && screen == "practice" && action is GameXAction.Find or GameXAction.Open or GameXAction.Play):

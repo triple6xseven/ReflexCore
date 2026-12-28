@@ -93,6 +93,22 @@ internal sealed class VillageContract
     // History replays both routes. A live owner accepts only its requested route.
     internal VillageContract(GameXAction? request = null) => this.request = request;
 
+    // Only the ordinary pre-search review and Scan only can report these
+    // failures. No raw captions or images enter the local numeric history.
+    internal static string ArmyIssue(int code, bool hint)
+    {
+        var (reason, action) = code switch
+        {
+            44 => ("My Army changed", "Keep My Army and its green Attack button visible."),
+            45 => ("Troop count unclear", "Enlarge the window and use Scan only on My Army."),
+            46 => ("Leading troop or count changed", "Let the cards settle, then use Scan only."),
+            47 => ("Army readers disagree", "Check the leading stack or use Experimental for a different lineup."),
+            48 => ("No fresh army frame", "Keep the emulator open at a stable size and retry Scan only."),
+            _ => throw new InvalidDataException()
+        };
+        return hint ? $"{reason}. {action}" : reason;
+    }
+
     // A measured hand may switch from numbered cards to support only once,
     // after the inventory check. Five individual cards must have had one
     // order each. No spell slot may already have been used as a troop.
@@ -187,6 +203,9 @@ internal sealed class VillageContract
         bool Args(params int[] max) => v.Length == max.Length && !v.Where((n, i) => n < 0 || n > max[i]).Any();
         GameXUpdate Event(string text, VillageOutcome outcome = VillageOutcome.None) =>
             new() { Kind = kind, Text = text, Numbers = v, VillageResult = outcome };
+        if (kind == "blocked" && request == GameXAction.Random && Assault == 0 && !searching &&
+            !reconnecting && Args(48) && v[0] >= 44 && (stock == 0 || v[0] is 44 or 48))
+            return Event(ArmyIssue(v[0], true));
         if (kind == "blocked" && (Args(39) || request == GameXAction.Goblins && Args(43)))
         {
             if (v[0] == 0) v[0] = 94;
@@ -198,7 +217,8 @@ internal sealed class VillageContract
                 5 => "Control released after a stop or window change.",
                 17 => "The enrolled emulator changed. Check the private profile.",
                 20 or 21 => "The private session is idle. Reconnect and verify the home screen.",
-                26 when navigation == 1 => "Battle card not confirmed. Close any notice over Battle, then try Random village again.",
+                26 when navigation == 1 => "Find a Match not confirmed. Close any notice over Battle or open My Army and try Random village again.",
+                26 when navigation == 2 => "Find a Match sent. Keep My Army and its green Attack button visible, then try Random village again.",
                 26 => "Show Battle with Find a Match on the left, or open My Army. On a field, use Fight here.",
                 27 when Assault != 0 => "The army review changed. Show My Army with its green Attack button.",
                 27 => "Army or lead count unclear. Leave My Army open with all cards visible. Experimental can read other loadouts on the field.",

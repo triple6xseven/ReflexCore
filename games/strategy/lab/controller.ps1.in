@@ -607,10 +607,106 @@ public sealed class PracticeHud {
     }
     return crop;
  }
+ // A compact first stack can lose a column of a leading 1. Compare
+ // complete labels using only the source samples that actually survived.
+ static class StockGlyphs {
+    internal static readonly int[][] Keys;
+    static StockGlyphs() {
+       var templates=new System.Collections.Generic.List<int[]>();
+       foreach(var key in digits){
+          if(key[0]>9)continue;
+          int size=key.Length-1,width=(size*8+6)/13;
+          int[] columns=new int[width+1];
+          columns[0]=key[0];
+          for(int i=0;i<width;i++){
+             int src=key[1+(2*i+1)*size/(2*width)];
+             for(int row=0;row<8;row++)
+                if((src&(1<<(2+(2*row+1)*13/16)))!=0)columns[i+1]|=1<<row;
+          }
+          templates.Add(columns);
+       }
+       // The eight-row font has a second loop shape in the existing army fixture.
+       templates.Add(new int[]{8,126,191,223,153,255,251,114});
+       Keys=templates.ToArray();
+    }
+ }
+ static int ReadCompactStock(byte[] px,int w,int h) {
+    int[] known=new int[20], marks=new int[20];
+    int last=-1,faint=-1,bright=0,sign=0,arms=0,space=0;
+    for(int y=164;y<172;y++){
+       int row=(2*SourceRow(y,h)+1)*540/(2*h)-164;
+       if(row<0 || row>=8)continue;
+       int bit=1<<row;
+       // Both columns lie beyond the two widest digits. Estimate the local background.
+       int dark=On(px,454,y,55) && On(px,455,y,55)?100:55;
+       for(int x=429;x<456;x++){
+          int col=(2*((2*x+1)*w/1920)+1)*960/(2*w)-436;
+          bool on=On(px,x,y,200);
+          if(col<0){
+             if(row==0 || col< -7)continue;
+             int dx=col+4,dy=row-4;
+             if(Math.Abs(Math.Abs(dx)-Math.Abs(dy))<=1){
+                if(On(px,x,y,178)){
+                   sign++;
+                   if(dx!=0 && dy!=0)arms|=1<<((dx>0?1:0)+(dy>0?2:0));
+                }
+             }else if(!On(px,x,y,100))space++;
+             continue;
+          }
+          if(col>=known.Length)continue;
+          if(On(px,x,y,dark)){
+             faint=Math.Max(faint,col);
+             if(!on)continue;
+          }
+          if(on){
+             if((marks[col]&bit)==0)bright++;
+             marks[col]|=bit;
+             last=Math.Max(last,col);
+          }
+          known[col]|=bit;
+       }
+    }
+    if(arms!=15 || sign<14 || space<3 || bright<9 || last<2 || last>17)return -1;
+    // Include out-of-range candidates until after ambiguity testing. Otherwise
+    // a clipped 80 can look like a uniquely supported 60.
+    int result=-1;
+    for(int start=0;start<2 && (start==0 || marks[0]==0);start++)foreach(var key in StockGlyphs.Keys){
+       int pos=FitStock(key,start,known,marks);
+       if(pos<0)continue;
+       if(pos>last){
+          if(faint>pos)continue;
+          if(result>=0 && result!=key[0])return -1;
+          result=key[0];
+       }else if(key[0]>=1){
+          for(int gap=0;gap<=2;gap++){
+             if(gap>0 && marks[pos+gap-1]!=0)break;
+             foreach(var tail in StockGlyphs.Keys){
+                int n=key[0]*10+tail[0];
+                int end=FitStock(tail,pos+gap,known,marks);
+                if(end<=last || end<faint)continue;
+                if(result>=0 && result!=n)return -1;
+                result=n;
+             }
+          }
+       }
+    }
+    return result>=2 && result<=60?result:-1;
+ }
+ static int FitStock(int[] glyph,int x,int[] known,int[] marks){
+    int width=glyph.Length-1;
+    bool leading=false;
+    for(int i=0;i<width;i++,x++){
+       int bits=glyph[i+1];
+       if(x>=known.Length || (known[x]&bits)!=marks[x])return -1;
+       if(marks[x]!=0 && (i*2<width || width<=3))leading=true;
+    }
+    return leading?x:-1;
+ }
  public static int ArmyStock(byte[] px) {return ArmyStock(px,0,0);}
  public static int ArmyStock(byte[] px,int w,int h) {
     if(px==null || px.Length!=4*960*540)return -1;
     bool third=ThirdLead(px);
+    if(!third && Compact(w,h))return ReadCompactStock(px,w,h);
     int value=ReadStock(px,third,third?567:429,164);
     if(value>=0 || !third || !Compact(w,h))return value;
     // Keep the entire xNN label. Reuse the same stride and three-vote rule.
@@ -2243,22 +2339,26 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  }elseif($cta[4] -lt 2300){return $false}
  if(Test-ArmyText $px $Editor $AnyArmy 3 960 540){return $true}
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
+ # A larger client has already been reduced to 960 x 540. Retry at
+ # another text scale on that raster, without stretching the window.
+ $reduced=$w -gt 960 -or $h -gt 540
+ if($reduced){$w=960;$h=540}
  if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
  $compact=!$Editor -and [PracticeHud]::Compact($w,$h)
- if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact){return $true}
+ if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact -Reduced:$reduced){return $true}
  if(!$compact){return $false}
  return Test-ArmyText $px $Editor $AnyArmy 4 960 540 -Smooth
 }
-function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switch]$Smooth){
+function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switch]$Smooth,[switch]$Reduced){
  # Re-read the complete panel on one grid. A label from a different
  # pass cannot supply the missing half of an action.
- $titleCut=if($Smooth){188}else{182}
+ $titleCut=if($Smooth){188}elseif($Reduced){[RegionReader]::WhiteInk}else{182}
  $active=@(Read-LocalRegion $px 163 52 122 40 $scale $titleCut $w $h -Smooth:$Smooth)
  if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
  if(!$AnyArmy -or $Editor){
    # The second tab sits on a darker background than the action.
    # Both words must agree on one crop, even on a contrast retry.
-   $cuts=if($Smooth){153,169}elseif($Compact){169,192,135}elseif($scale -eq 3){182}else{192,135}
+   $cuts=if($Reduced){192,[RegionReader]::WhiteInk}elseif($Smooth){153,169}elseif($Compact){169,192,135}elseif($scale -eq 3){182}else{192,135}
    $pair=$false
    foreach($cut in $cuts){
       $adjacent=@(Read-LocalRegion $px 365 48 218 49 $scale $cut $w $h -Smooth:$Smooth)
@@ -2267,11 +2367,12 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
    }
    if(!$pair){return $false}
  }
- $buttons=if($Smooth){192}elseif($Compact){204,182}else{182}
+ $buttons=if($Reduced){[RegionReader]::WhiteInk,182}elseif($Smooth){192}elseif($Compact){204,182}else{182}
  foreach($cut in $buttons){
    $label=@(Read-LocalRegion $px 724 428 174 55 $scale $cut $w $h -Smooth:$Smooth)
-   if($Editor){return [bool](Match-Anchor $label 'battle' @(828,459) 6)}
-   if(Match-Anchor $label 'attack' @(824,457) 6){return $true}
+   if($Editor){
+      if(Match-Anchor $label 'battle' @(828,459) 6){return $true}
+   }elseif(Match-Anchor $label 'attack' @(824,457) 6){return $true}
  }
  return $false
 }
@@ -3464,6 +3565,10 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
    $result=Test-OrdinaryText $px 3 960 540 202 215
    if($null -ne $result){return $result}
  }
+ # Only a smaller source needs reverse sampling. On a larger client
+ # keep all contrast passes, including alternate bright frames.
+ $reduced=$w -gt 960 -or $h -gt 540
+ if($reduced){$w=960;$h=540}
  if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
  if($bright){
    $result=Test-OrdinaryText $px 3 $w $h 215 215
@@ -3471,7 +3576,7 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  }
  # A downsampled white caption can lose its thinnest strokes. Keep
  # the left crop independent and finish before the frame expires.
- $cuts=if($bright){200,210,220}else{182,170,140}
+ $cuts=if($bright){200,210,220}elseif($reduced){[RegionReader]::WhiteInk,170,140}else{182,170,140}
  foreach($cut in $cuts){
    $leftCut=if($bright -and $cut -eq 210){220}else{0}
    $result=Test-OrdinaryText $px 4 $w $h $cut $leftCut
@@ -3498,8 +3603,7 @@ function Test-OrdinaryText($px,$scale,$w,$h,$cut,$leftCut){
  if((Match-Anchor $left 'battle' @(122,332) 8) -and (Match-Anchor $left 'find' @(86,366) 8)){return $true}
  return $null
 }
-# A missing frame is never a reason to resize or repeat a click. Only
-# unreadable fresh frames count towards the single menu retry.
+# Keep the original stream and menu deadline even when a frame is late.
 function Wait-ArmyFrame($wait,[long]$generation) {
  $before=$report.seq
  while($wait.ElapsedMilliseconds -lt 16000){
@@ -3657,12 +3761,16 @@ function Enter-PrivateArmy {
      Check-Peer
      Confirm-Private
      New-Observation
-     if(!(Read-OrdinaryBattle $bright)){throw 'Menu changed'}
-     Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$false))
-     $matchSent=$true;$misses=0
-     Emit 'navigation 2'
-     if($cancel.WaitOne(500)){Check-Stop}
-     continue
+     # A fading caption can vanish on the confirmation frame. Discard
+     # the pair and let the existing deadline bound the next read.
+     if(Read-OrdinaryBattle $bright){
+       if($wait.ElapsedMilliseconds -ge 16000){throw 'Menu deadline'}
+       Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$false))
+       $matchSent=$true;$misses=0
+       Emit 'navigation 2'
+       if($cancel.WaitOne(500)){Check-Stop}
+       continue
+     }
     }
    }
    # A delayed caption is not a request to change the user's window.
@@ -5522,22 +5630,27 @@ function Read-OpenField {
 # multiplier. Only an unreadable count gets extra frames, never a new tap.
 function Confirm-ArmyReview([switch]$Search) {
    $generation=$report.generation
+   $previousState=$phase.state
    $stock=0;$previous=$false
    for($frame=0;$frame -lt 4;$frame++){
       if($frame){
          $before=$report.seq
+         $phase.state=48
          New-Observation
-         if($report.generation -ne $generation -or $report.seq -le $before -or
-            !(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
+         if($report.generation -ne $generation -or $report.seq -le $before){throw 'Army capture changed'}
+         $phase.state=44
+         if(!(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
       }
+      $phase.state=45
       $count=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
       if($count -lt 2 -or $count -gt 60){$previous=$false;continue}
       $lead=[PracticeHud]::ThirdLead($report.snapshot)
-      if($stock -and ($stock -ne $count -or $third -ne $lead)){throw 'Army changed'}
+      if($stock -and ($stock -ne $count -or $third -ne $lead)){$phase.state=46;throw 'Army changed'}
       if($previous){
          $battle.stock=$stock
          $seed=Read-Survey 0
-         if($seed.stock -ne $stock -or $seed.mixed -ne $lead){throw 'Stack mismatch'}
+         if($seed.stock -ne $stock -or $seed.mixed -ne $lead){$phase.state=47;throw 'Stack mismatch'}
+         $phase.state=$previousState
          return $lead
       }
       if($frame -eq 3){break}
@@ -5565,10 +5678,16 @@ function Open-NewField {
       $third=Confirm-ArmyReview -Search
       Emit ('army '+$battle.stock)
       $snapshot=$report.snapshot.Clone()
+      $generation=$report.generation
+      $before=$report.seq
+      $phase.state=48
       New-Observation
+      if($report.generation -ne $generation -or $report.seq -le $before){throw 'Army capture changed'}
+      $phase.state=44
       if($report.Difference($snapshot,426,160,63,64,1,55) -gt 25 -or
          ($third -and $report.Difference($snapshot,495,160,202,64,1,55) -gt 25) -or
          $report.Difference($snapshot,724,428,174,55,1,65) -gt 42){throw 'Review changed'}
+      $phase.state=27
    }
    $wait=[Diagnostics.Stopwatch]::StartNew()
    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
@@ -6474,7 +6593,7 @@ Emit 'done'
 }catch{
 
  $reason=$phase.state
- if($action -ceq 'Check' -and $reason -ge 26){$reason=0}
+ if($action -ceq 'Check' -and $reason -ge 26 -and $reason -notin 44,45,46,47,48){$reason=0}
  if($cancel.WaitOne(0)){$reason=5}
  Emit ("blocked "+$reason)
 }finally{
