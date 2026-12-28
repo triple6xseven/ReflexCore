@@ -26,7 +26,7 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 | Selection | During this attempt |
 |---|---|
-| Both off | Uses the Windows mouse and supported shortcuts. Your input stops control. |
+| Both off | **Random village** focuses the window and uses simulator taps if the controller supports them. Other foreground actions use Windows input. Your input stops control. |
 | Only **Background mode** on | Touches go to the enrolled simulator only. Your desktop input still stops control. |
 | **Keep playing** on, with either Background setting | Touches go to the simulator. You can type, click in other apps, move the emulator at the same size and DPI, or minimize Studio. |
 
@@ -34,7 +34,11 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 For **Random village**, leave the emulator at its current size. The updated controller ignores blank startup frames and measures the visible field before reading the menus. It enlarges small text in memory and checks both title words together against the local background. This works independently of the input mode. Keep the window at that size during an attempt. A size change invalidates pending coordinates.
 
-The reader can measure a 16:9 field in a client as small as 480 × 270. For fields up to 640 pixels wide, it can enlarge a narrow caption four times in memory and restore contrast around the letters. This reading requires **Find** and **Match** on the same line and both card headings. Tiny text can still be unreadable. The controller stops if it cannot tell the ordinary card from Ranked. Older controllers can still resize the window on a failed menu read until a matching signed update is installed.
+The reader can measure a 16:9 field in a client as small as 480 × 270. For fields up to 640 pixels wide, it can enlarge a narrow caption four times in memory and restore contrast around the letters. This reading requires **Find** and **Match** on the same line and both card headings. Tiny text can still be unreadable. The controller stops if it cannot tell the ordinary card from Ranked.
+
+On the earlier `GuestTouch/1` profile, pressing **Random village** in Studio keeps the window size even during a menu retry. Neither Agent's Background preference nor Keep playing changes. The worker receives a per-request contrast option for persistent Battle and My Army labels. The first four observations of a panel keep the original contrast. A different panel resets the count. Bridge requests and controllers without guest touch retain their original transport and can still resize the window.
+
+For a local Windows 34 component build, [the dependency list](../../../packaging/Get-Core34Dependencies.ps1) records the source revision of each native executable. This variant uses the previously qualified core and capture pair from [the stable build](https://github.com/triple6xseven/ReflexCore/commit/1d2f94875026dfdc02208f431debcbda9ba8118b). Its core retains the earlier frame extraction and floor scan. Build Studio, the standalone readers and the observer from the selected protected main. Verify the pair against the original build receipt, retain the component list with the installation, and run the unchanged profile and deployment checks before switching. If native inputs change, reassess compatibility. Roll back the complete installation together. The public installer still builds all native binaries from its own source.
 
 **GX-26** occurs before a match. At home the reader needs both **Battle** and **Build** visible. It can read their captions separately from the icons. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing.
 

@@ -13,12 +13,19 @@ $instance=[Reflection.BindingFlags]'Instance,NonPublic,Public'
 $static=[Reflection.BindingFlags]'Static,NonPublic,Public'
 & {
     $inputMode=$asm.GetType('ReflexCore.Studio.StudioWindow+GameXView',$true).GetMethod('BattleInput',$static)
-    foreach($shared in $false,$true){foreach($keep in $false,$true){
-        $want=if($keep){2}elseif($shared){1}else{0}
-        if($inputMode.Invoke($null,@($true,$false,$shared,$keep)) -ne $want -or
-           $inputMode.Invoke($null,@($false,$false,$shared,$keep)) -ne 0 -or
-           $inputMode.Invoke($null,@($true,$true,$shared,$keep)) -ne 0){throw 'Independent battle input modes'}
-    }}
+    foreach($route in [Enum]::GetValues($asm.GetType('ReflexCore.Studio.GameXAction',$true))){
+        foreach($mask in 0..15){
+            $bridge=[bool]($mask -band 1); $shared=[bool]($mask -band 2)
+            $keep=[bool]($mask -band 4); $guest=[bool]($mask -band 8)
+            $mode=$inputMode.Invoke($null,@($route,$bridge,$shared,$keep,$guest))
+            $local=!$bridge -and $route.ToString() -in 'Random','Here','Goblins'
+            $automatic=$guest -and $route.ToString() -eq 'Random'
+            $want=if(!$local){0}elseif($keep){2}elseif($shared -or $automatic){1}else{0}
+            if($mode.Item1 -ne $want -or $mode.Item2 -ne !($local -and ($keep -or $shared))){
+                throw "Unexpected transport or focus mode for $route / $mask"
+            }
+        }
+    }
 }
 # No process enumeration or sockets. Verify the same group membership
 # rules that the local controller uses at every fresh peer check.
@@ -754,6 +761,7 @@ foreach ($name in [Enum]::GetNames($action)) {
 }
 $worker=$gameProfile.GetMethod('WorkerStart',$static).Invoke($null,@($root,$null))
 if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
+    $worker.EnvironmentVariables.ContainsKey('REFLEX_GAME_X_MENU_CONTRAST') -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_GROUND'] -cne '1' -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_POWER_READBACK'] -cne '1' -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or

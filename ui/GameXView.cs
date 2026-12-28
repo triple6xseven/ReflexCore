@@ -821,8 +821,8 @@ public sealed partial class StudioWindow
             var bridge = studio.control?.Owns(id) == true ? studio.control : null;
             var action = operation.Action;
             bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
-            int touch = BattleInput(village, bridge != null || operation.Intent?.Bridge == true,
-                background.On, keepPlaying.On);
+            var (touch, focus) = BattleInput(action, bridge != null || operation.Intent?.Bridge == true,
+                background.On, keepPlaying.On, guestCapable);
             bool current = action == GameXAction.Here;
             if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
             bool rapid = village && experimental.Visibility == Visibility.Visible && experimental.On;
@@ -898,7 +898,7 @@ public sealed partial class StudioWindow
             AutomationProperties.SetName(stop, "Stop");
             elapsed.Start();
             string final = null;
-            if (input) inputHint.Text = course == null ? InputHelp(touch) :
+            if (input) inputHint.Text = course == null ? InputHelp(touch, focus) :
                 $"Training {course.Completed + 1}/{course.Limit} · Mouse and keyboard stay free · Ctrl+F10 stops the series";
             state.Text = !input ? "Reading the selected window…" : touch == 2 ? "Checking the simulator. Your mouse is free." : "Checking the window. Release the controls.";
             screen.Text = "Checking…";
@@ -925,7 +925,7 @@ public sealed partial class StudioWindow
                 if (input && (update.Kind == "resumed" || update.Kind == "phase" && update.Numbers[0] == 3))
                     CheckLivePosition();
                 // Sun follows a confirmed capture regardless of input mode.
-                // Guest touch never calls Focus or takes the Windows pointer.
+                // Foreground guest taps use focus, never the Windows pointer.
                 if (update.Kind == "phase" && update.Numbers[0] == 4)
                     glow ??= studio.CaptureLight(source);
                 lastEvent = clock.ElapsedMilliseconds;
@@ -1031,7 +1031,7 @@ public sealed partial class StudioWindow
                 {
                     issue = 5;
                     final = guestCapable
-                        ? "Ctrl+F10 is in use. Free the stop shortcut before starting a background battle."
+                        ? "Ctrl+F10 is in use. Free the stop shortcut before starting a battle."
                         : "This controller needs an update for background battles. No input sent.";
                     return;
                 }
@@ -1064,7 +1064,7 @@ public sealed partial class StudioWindow
                     }
                     source = found.Windows[0];
                 }
-                if (input && touch == 0)
+                if (input && focus)
                 {
                     CheckLivePosition();
                     if ((bridge != null && (!bridge.Executing(id) || !studio.ControlAvailable() ||

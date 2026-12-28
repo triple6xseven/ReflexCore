@@ -11,6 +11,7 @@ public sealed class StrategyViewport
 {
     public const int DialogLimit = VisionFrameInfo.MaxWidth;
     readonly StrategyGeometry geometry;
+    readonly StrategyMenuContrast captions = StrategyMenuContrast.ForWorker();
     object capture;
 
     StrategyViewport(StrategyGeometry geometry) => this.geometry = geometry;
@@ -32,7 +33,11 @@ public sealed class StrategyViewport
         return next == prior?.geometry ? prior : new StrategyViewport(next);
     }
 
-    public void Normalize(byte[] pixels, byte[] output) => geometry.Normalize(pixels, output);
+    public void Normalize(byte[] pixels, byte[] output)
+    {
+        geometry.Normalize(pixels, output);
+        captions?.Observe(output);
+    }
 
     // OCR keeps native glyphs, timing and generation. A different crop cannot
     // verify this reading because its capture identity is a different object.

@@ -26,6 +26,46 @@ using ReflexCore.Vision;
 using ReflexCore.Studio;
 
 public static class ViewportFixture {
+    public static void CheckCaptions() {
+        var image = Field(960,540,0,0,960,540);
+        var normalized = new byte[image.Length];
+        int mark = 4*(366*960+124);
+        for(int y=351; y<405; y++) for(int x=35; x<205; x++) {
+            int i = 4*(y*960+x);
+            image[i+2]=230;
+            image[i+4*231+2]=230;
+        }
+        image[mark]=image[mark+1]=image[mark+2]=140;
+        image[mark+3]=255;
+        int stock=4*(200*960+460);
+        image[stock]=image[stock+1]=image[stock+2]=140;
+        string option = "REFLEX_GAME_X_MENU_CONTRAST";
+        string before = Environment.GetEnvironmentVariable(option);
+        try {
+            foreach(bool enabled in new[]{false,true}) {
+                Environment.SetEnvironmentVariable(option,enabled?"1":null);
+                var view = StrategyViewport.Resolve(image,960,540,null);
+                for(int read=1;read<=6;++read) {
+                    view.Normalize(image,normalized);
+                    if(normalized[mark]!=(enabled && read>4?170:140) || normalized[mark+3]!=255 ||
+                       image[mark]!=140 || normalized[stock]!=140) throw new Exception("Caption copy scope");
+                }
+                view.Normalize(new byte[image.Length],normalized);
+                view.Normalize(image,normalized);
+                if(normalized[mark]!=140) throw new Exception("Retained old menu state");
+                var army = new byte[image.Length];
+                for(int y=59; y<90; y++) for(int x=865; x<896; x++) army[4*(y*960+x)+2]=230;
+                for(int y=428; y<483; y++) for(int x=724; x<898; x++) army[4*(y*960+x)+1]=200;
+                int label=4*(78*960+205);
+                army[label]=army[label+1]=army[label+2]=140;
+                for(int read=0;read<5;++read) view.Normalize(army,normalized);
+                if(normalized[label]!=(enabled?170:140)) throw new Exception("Army text retry");
+                for(int read=0;read<6;++read) view.Normalize(image,normalized);
+                if(normalized[mark]!=140) throw new Exception("Menu correction survived the army panel");
+            }
+        } finally { Environment.SetEnvironmentVariable(option,before); }
+    }
+
     static VisionFrameInfo Frame(int w, int h, object identity) {
         return (VisionFrameInfo)Activator.CreateInstance(typeof(VisionFrameInfo),
             BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { w, h, 11L, 3L, 7L, identity }, null);
@@ -146,4 +186,5 @@ foreach ($size in @(@(480,269),@(481,269),@(480,270),@(639,360),@(640,360),@(704
 [ViewportFixture]::Check(512,288,0,0,480,270)
 [ViewportFixture]::Check(1920,1080,0,0,720,405)
 [ViewportFixture]::Reject()
+[ViewportFixture]::CheckCaptions()
 'Shared viewport passed 30 cases including truncated heights, centred padding and top-left guest surfaces.'

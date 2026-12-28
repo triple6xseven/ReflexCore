@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Random village** can keep the current window size with an earlier signed guest controller. The button uses simulator coordinates without changing Agent settings. Studio gives persistent Battle and My Army captions a second reading at higher contrast.
+
 - **Random village** waits for game content before measuring a dark window. It now checks narrow black bands on the right and bottom, even when a bright border covers part of them. The reader can recover a faint **My Army** title using the tab's own background colour. These changes require a matching controller update.
 
 - On fields 480–639 pixels wide, **Random village** checks the first troop count against the pixels that survived scaling. A faint digit can rule out a reading but cannot confirm it. Tiny captions use a sharper image of the same frame.

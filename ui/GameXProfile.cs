@@ -267,6 +267,7 @@ internal static class GameXProfile
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_EXPERIMENTAL");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_ENGINE");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_SIEGE");
+        start.EnvironmentVariables.Remove(StrategyMenuContrast.Option);
         return start;
     }
 
@@ -277,6 +278,11 @@ internal static class GameXProfile
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\ReflexCore.GameX." + token, out var created);
         if (!created) throw new InvalidDataException();
         var start = WorkerStart(root, verified);
+        // The pre-series guest reader asks Studio for a 960-wide copy, then
+        // applies fixed OCR thresholds to it. Newer readers own their retries.
+        if (action == GameXAction.Random && inputSuffix.Length != 0 &&
+            verified is ProfileFile { GuestTouch: true, Training: false })
+            start.EnvironmentVariables[StrategyMenuContrast.Option] = "1";
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_AIR");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_FLIGHT");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_HUD");
