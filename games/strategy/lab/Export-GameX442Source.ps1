@@ -30,13 +30,13 @@ function Replace-Once([string]$body,[string]$from,[string]$to) {
 # contract. Import only menu readers and window handling. Do not copy
 # training, transport extensions or the newer survey protocol to the old host.
 $base=Read-ReviewedTemplate '1c522cfa469cebebbc235557e275193f3c8d10a9' '32115c843bc609fe0a08d5d66691fa640185741e'
-$menu=Read-ReviewedTemplate '849a32514dded8abed343caa32b3563b183b5519' 'dcaa508628d6e8a8e7c466468f0488cee192b0b5'
+$menu=Read-ReviewedTemplate 'a68df339649815cc65bc463623932735311b4ba4' '189d6d644b342063b5cde116c8c7139187ab4fd2'
 $result=$base
 foreach($bounds in @(
     @(' bool CheckSource(', ' void CopyFrame('),
     @(' public static byte[] Gray(', ($lf+"'@")),
     @('function Read-LocalRegion(', 'function Measure-Shape('),
-    @('function Reset-ResultCapture(', 'function Resolve-HomeBar('),
+    @('function Reset-ResultCapture(', 'function Observe-Menu'),
     @('function Read-OrdinaryBattle(', 'function Wait-ArmyFrame('),
     @('function Enter-PrivateArmy ', 'function Open-Survey '),
     @('if($action -ceq ''Check'' -and !$inputGranted -and (Read-ArmyPanel', 'if($action -cin @(''Random'',''Here'',''Goblins'')){'),
