@@ -10,6 +10,7 @@ namespace ReflexCore.Studio;
 public sealed class StrategyViewport
 {
     const int Columns = 960, Rows = 540;
+    public const int DialogLimit = VisionFrameInfo.MaxWidth;
     public int FrameWidth { get; }
     public int FrameHeight { get; }
     public int Left { get; }
@@ -143,10 +144,22 @@ public sealed class StrategyViewport
     // Map pixel centres directly from field to client. Rounding to a capture
     // pixel first introduces a second rounding error on large windows.
     public bool TryClientPoint(int clientWidth, int clientHeight, int x, int y, out int px, out int py)
+        => Project(clientWidth, clientHeight, Columns, x, y, out px, out py);
+
+    // Only the disconnected session uses the larger capture. Its one control
+    // still comes from the same measured field and normalized label box.
+    public bool TryReconnectPoint(int clientWidth, int clientHeight, int x, int y, out int px, out int py)
+    {
+        px = py = 0;
+        return x is >= 370 and <= 385 && y is >= 303 and <= 317 &&
+            Project(clientWidth, clientHeight, DialogLimit, x, y, out px, out py);
+    }
+
+    bool Project(int clientWidth, int clientHeight, int limit, int x, int y, out int px, out int py)
     {
         px = py = 0;
         if ((uint)x >= Columns || (uint)y >= Rows || !CanContain(clientWidth, clientHeight) ||
-            FrameWidth != Math.Min(clientWidth, Columns) ||
+            FrameWidth != Math.Min(clientWidth, limit) ||
             FrameHeight != (long)clientHeight * FrameWidth / clientWidth) return false;
         px = (int)(((2L * x + 1) * Width + 2L * Columns * Left) * clientWidth / (2L * Columns * FrameWidth));
         py = (int)(((2L * y + 1) * Height + 2L * Rows * Top) * clientHeight / (2L * Rows * FrameHeight));

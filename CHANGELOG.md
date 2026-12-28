@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Game X can read the inactivity dialog before scaling a large window down to the battle grid. The controller checks all six labels again before it can press Reload. [One background test](docs/BENCHMARKS.md#background-battle-on-windows) also verified the final score while Studio was minimized.
+
 - The private [Game X controller](docs/BENCHMARKS.md#controller-startup) compiles three Windows helpers together. The measured median for this startup step fell from 1,467 to 888 ms on one laptop. Each request still gets a fresh worker.
 
 - **[Strategy Games](games/strategy/lab/README.md#background-battles)** shares Background mode with Agent. With a matching signed controller, village battles can send touches directly to the enrolled simulator. **Keep playing** lets you work in another app during the attempt. **Ctrl+F10** stops background control.
