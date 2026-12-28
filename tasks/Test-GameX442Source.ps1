@@ -24,10 +24,12 @@ Add-Type -ReferencedAssemblies $dll,System.Core,System.Drawing -TypeDefinition (
     'using System; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging;
      using System.IO; using System.Runtime.InteropServices; ' + $pixel + $region + @'
 public static class Menu442Fixture {
-    public static void Check(int w,int h) {
+    public static void Check(int w,int h,int rim=0) {
         var image=new byte[w*h*4];
         if(RegionReader.Painted(image,w,h))throw new Exception("Startup frame");
         for(int y=0;y<496;y++)for(int x=0;x<882;x++)image[4*(y*w+x)+1]=200;
+        if(rim>0)for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+            if(x>=w-rim || y>=h-rim)image[4*(y*w+x)+2]=220;
         var view=GamePanel442.Resolve(image,w,h,null);
         if(view==null || view.Width!=882 || view.Height!=496 || !view.Padded ||
             GamePanel442.Resolve(image,w,h,view)!=view)throw new Exception("Guest viewport");
@@ -46,4 +48,5 @@ public static class Menu442Fixture {
 )
 [Menu442Fixture]::Check(960,540)
 [Menu442Fixture]::Check(920,518)
+[Menu442Fixture]::Check(912,513,14)
 $receipt

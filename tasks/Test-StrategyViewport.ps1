@@ -31,11 +31,13 @@ public static class ViewportFixture {
             BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { w, h, 11L, 3L, 7L, identity }, null);
     }
 
-    static byte[] Field(int w, int h, int left, int top, int width, int height) {
+    static byte[] Field(int w, int h, int left, int top, int width, int height, int rim=0) {
         var pixels = new byte[4*w*h];
         for (int y=top; y<top+height; ++y)
             for (int x=left; x<left+width; ++x)
                 pixels[4*(y*w+x)+1] = 170;
+        if (rim>0) for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+            if(x>=w-rim || y>=h-rim)pixels[4*(y*w+x)+2]=220;
         return pixels;
     }
 
@@ -43,9 +45,7 @@ public static class ViewportFixture {
         int w = Math.Min(960,cw), h = ch*w/cw;
         if (width==0) width=w;
         if (height==0) height=h;
-        var pixels = Field(w,h,left,top,width,height);
-        if (rim>0) for(int y=0;y<h;y++)for(int x=0;x<w;x++)
-            if(x>=w-rim || y>=h-rim)pixels[4*(y*w+x)+2]=220;
+        var pixels = Field(w,h,left,top,width,height,rim);
         var view = StrategyViewport.Resolve(pixels,w,h,null);
         if (view==null || view.Left!=left || view.Top!=top || view.Width!=width || view.Height!=height ||
             StrategyViewport.Resolve(pixels,w,h,view)!=view) throw new Exception("Crop "+cw+"x"+ch);
@@ -84,6 +84,16 @@ public static class ViewportFixture {
     }
 
     public static void Reject() {
+        // Two visible rows, eleven scan lines in total or an obscured edge
+        // cannot confirm a crop, even with a clear previous frame.
+        foreach (var size in new[] { new[] {912,513,15}, new[] {895,504,5}, new[] {904,509,14} }) {
+            int w=size[0], h=size[1];
+            var clear=StrategyViewport.Resolve(Field(w,h,0,0,882,496),w,h,null);
+            var image=Field(w,h,0,0,882,496,size[2]);
+            var first=StrategyViewport.Resolve(image,w,h,null);
+            if (clear==null || !clear.Padded || (first!=null && first.Padded) ||
+                StrategyViewport.Resolve(image,w,h,clear)!=null) throw new Exception("Insufficient band evidence");
+        }
         // A single trailing strip or an unrelated aspect ratio must
         // never cause an otherwise native window to be cropped.
         foreach (var size in new[] { new[] {882,540}, new[] {960,496}, new[] {870,496}, new[] {951,535} }) {
@@ -130,7 +140,10 @@ foreach ($size in @(@(480,269),@(481,269),@(480,270),@(639,360),@(640,360),@(704
 [ViewportFixture]::Check(960,540,0,0,882,496)
 [ViewportFixture]::Check(920,518,0,0,882,496,14)
 [ViewportFixture]::Check(894,503,0,0,882,496)
+[ViewportFixture]::Check(894,503,0,0,882,496,2)
+[ViewportFixture]::Check(898,505,0,0,882,496,6)
+[ViewportFixture]::Check(912,513,0,0,882,496,14)
 [ViewportFixture]::Check(512,288,0,0,480,270)
 [ViewportFixture]::Check(1920,1080,0,0,720,405)
 [ViewportFixture]::Reject()
-'Shared viewport passed 27 cases including truncated heights, centred padding and top-left guest surfaces.'
+'Shared viewport passed 30 cases including truncated heights, centred padding and top-left guest surfaces.'
