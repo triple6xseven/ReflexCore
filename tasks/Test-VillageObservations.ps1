@@ -763,6 +763,29 @@ $px = New-Object byte[] (960*540*4)
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
     }
+    & {
+        $bar=(Section 'function Resolve-HomeBar(' 'function Observe-Menu').Replace(
+            '[RegionReader]::Colors($px,8,445,93,91)', '@(2200,0,110)').Replace(
+            '[RegionReader]::Colors($px,859,444,93,92)', '@(2100,0,95)')
+        . ([scriptblock]::Create($bar))
+        . ([scriptblock]::Create((Section 'function Label-Center(' '$refAttack=Label-Center')))
+        function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh) {
+            $report.reads++
+            if($cut -ne $expectedInk){return}
+            if($y -ne 502 -or $h -ne 32 -or $scale -ne 4 -or $gw -ne $width -or $gh -ne $height){throw 'Wrong home caption grid'}
+            if($x -eq 13 -and $side -ne 'right'){Word battle 53 518}
+            if($x -eq 866 -and $side -ne 'left'){Word build 905 517}
+        }
+        foreach($size in @(@(480,270,[RegionReader]::SmallInk,6),@(960,540,[RegionReader]::LinearInk,4))){
+            $width,$height,$expectedInk,$limit=$size
+            foreach($side in 'both','left','right'){
+                $report=@{SourceWidth=$width;SourceHeight=$height;reads=0}
+                if([bool](Resolve-HomeBar $px) -ne ($side -eq 'both') -or $report.reads -gt $limit){
+                    throw "Home pair or read budget changed at $width ($side)"
+                }
+            }
+        }
+    }
     $nativeOnly=$false; $inkCount=500; $compactCase=''; $price=''; $smallGuest=$false; $faint=''
     function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
         if ($faint) {

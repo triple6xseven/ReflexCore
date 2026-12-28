@@ -2531,15 +2531,20 @@ function Resolve-HomeBar([byte[]]$px){
  $a=$null;$b=$null
  # Keep a good reading of either button across thresholds on this
  # same frame only. Neither label grants an action by itself.
- $cuts=if($native){185,156,130}else{182,222}
+ # Keep the original pass count. On the last read, isolate the caption
+ # from the icon and preserve grey strokes lost by a binary threshold.
+ if(!$native){$w=960;$h=540;$cuts=182,[RegionReader]::LinearInk}
+ elseif($w -le 640){$cuts=185,156,[RegionReader]::SmallInk}
+ else{$cuts=185,156,130}
  foreach($cut in $cuts){
+   $strip=$native -or $cut -eq [RegionReader]::LinearInk
    if(!$a){
-      $l=if($native){Read-LocalRegion $px 13 502 78 32 4 $cut $w $h}
+      $l=if($strip){Read-LocalRegion $px 13 502 78 32 4 $cut $w $h}
          else{Read-LocalRegion $px 5 474 110 64 4 $cut}
       $a=Match-Anchor @($l) 'battle' @(55,517) 11
    }
    if(!$b){
-      $r=if($native){Read-LocalRegion $px 866 502 80 32 4 $cut $w $h}
+      $r=if($strip){Read-LocalRegion $px 866 502 80 32 4 $cut $w $h}
          else{Read-LocalRegion $px 846 474 111 64 4 $cut}
       $b=Match-Anchor @($r) 'build' @(905,517) 11
    }

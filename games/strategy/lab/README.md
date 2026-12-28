@@ -36,7 +36,7 @@ For **Random village**, leave the emulator at its current size. The updated cont
 
 The reader can measure a 16:9 field in a client as small as 480 × 270. For fields up to 640 pixels wide, it can enlarge a narrow caption four times in memory and restore contrast around the letters. This reading requires **Find** and **Match** on the same line and both card headings. Tiny text can still be unreadable. The controller stops if it cannot tell the ordinary card from Ranked. Older controllers can still resize the window on a failed menu read until a matching signed update is installed.
 
-**GX-26** occurs before a match. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing.
+**GX-26** occurs before a match. At home the reader needs both **Battle** and **Build** visible. It can read their captions separately from the icons. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing.
 
 The current source keeps the window size. When the label is too faint for the usual check, the reader looks for **Find** and **Match** on one line and verifies both card headings. On large windows it can isolate the label above the price. A missed second frame discards both readings. The next pair shares the original menu deadline and a sent tap is never repeated. This behavior requires a matching controller update.
 
