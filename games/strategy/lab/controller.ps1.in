@@ -3595,7 +3595,7 @@ function Read-Survey([int]$step) {
  $phase.state=$priorState
  return $item
 }
-function Confirm-FieldHud {
+function Confirm-FieldHud([switch]$Searching) {
  if($report.Red(7,362,113,92) -lt 370){return $false}
  if($battle.openMeter){
     # The single-player view has no scouting clock. Both side controls
@@ -3607,7 +3607,12 @@ function Confirm-FieldHud {
        $report.Red(10,($bar-47),96,38) -ge 370 -and
        $report.Bright(820,($bar-55),133,35,190) -ge 140
  }
- return $report.Bright(352,3,259,92,181) -ge 95
+ if($report.Bright(352,3,259,92,181) -ge 95){return $true}
+ if(!$Searching -or !$battle.experimental){return $false}
+ # A timer-free search still needs both field controls above the bar.
+ $bar=[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)
+ return $bar -ge 416 -and $report.Red(10,($bar-47),96,38) -ge 370 -and
+        $report.Bright(820,($bar-55),133,35,190) -ge 140
 }
 function Read-Stack($item) {
  if(!$item.card -or $item.x -lt 20 -or $item.x -gt 940 -or $item.width -lt 25 -or $item.width -gt 86){return -1}
@@ -3738,11 +3743,7 @@ function Wait-PrivateSearch($wait) {
     if($now -ge 50000 -and ($seen -lt 3 -or $now-$last -gt 3000)){break}
     if(!$fresh){continue}
     if($report.seq -le $before){break}
-    # A scouting clock may be absent. The lower field and the action bar
-    # must still agree. Open-Assault rechecks both before any card choice.
-    $bar=if($battle.experimental){[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)}else{-1}
-    if((Confirm-FieldHud) -or ($bar -ge 416 -and $report.Red(10,($bar-47),96,38) -ge 370 -and
-       $report.Bright(820,($bar-55),133,35,190) -ge 140)){
+    if(Confirm-FieldHud -Searching){
        if($now -ge 50000){
           # A late field must also pass the ordinary, unstarted field
           # checks used by Fight here. Never search a second time.
@@ -5221,11 +5222,11 @@ function Confirm-ReturnButton([int]$cut,[int]$gridW=960,[int]$gridH=540){
  return $words[0].y -ge 445 -and $words[0].y -le 455 -and $words[1].y -ge 459 -and $words[1].y -le 470 -and
         $words[0].y+$words[0].height -le $words[1].y
 }
-function Read-PrivateResult {
+function Read-PrivateResult([switch]$ForReturn) {
  $panel=$report.Outcome()
  if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){return $null}
- $labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)
- if($labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){
+ if(!$ForReturn){$labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)}
+ if($ForReturn -or $labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){
    # Changing icons above the button can disrupt the wider OCR crop.
    # Both centered words must come from the same reading of the button.
    if(!(Confirm-ReturnButton 230)){
@@ -5258,13 +5259,8 @@ function Leave-TrainingResult([int]$expected) {
     $prior=$report.seq
     New-Observation
     if($report.generation -ne $generation -or $report.seq -le $prior){throw 'Result stream changed'}
-    $score=Read-PrivateResult
+    $score=Read-PrivateResult -ForReturn
     if(!$score -or $score.key -ne $expected){throw 'Training result changed'}
-    if(!(Confirm-ReturnButton 230)){
-       $w=$report.SourceWidth;$h=$report.SourceHeight
-       if($w -lt 768 -or $w -gt 960 -or $h -lt 430 -or $h -gt 540 -or
-          ($w -eq 960 -and $h -eq 540) -or !(Confirm-ReturnButton 198 $w $h)){throw 'Missing return button'}
-    }
  }
  Check-Stop
  Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),1,480,460))
@@ -5439,7 +5435,7 @@ function Open-NewField {
    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
    Emit 'search'
    Wait-PrivateSearch $wait
-   if(!$battle.ContainsKey('hudY')){
+   if(!$battle.experimental -and !$battle.ContainsKey('hudY')){
       $bar=[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)
       $battle.hudY=if($bar -gt 0){$bar-478}else{0}
    }
@@ -5464,9 +5460,9 @@ function Test-AssaultHud([int]$divider=-2) {
  $battle.hudSample=@{frame=$report.seq;stream=$report.generation;bar=$bar;deployed=$deployed}
  return $true
 }
-function Receive-AssaultFrame([int]$delay) {
+function Receive-AssaultFrame([int]$delay,[switch]$BeforeZoom) {
  Check-Stop
- if($battle.clock.ElapsedMilliseconds -ge $battle.nextPeer){
+ if($BeforeZoom -or $battle.clock.ElapsedMilliseconds -ge $battle.nextPeer){
     Confirm-Private
     Check-Peer
     $battle.nextPeer=$battle.clock.ElapsedMilliseconds+2500
@@ -5507,9 +5503,7 @@ function Open-Assault {
     if(!$battle.clock){$battle.clock=[Diagnostics.Stopwatch]::StartNew()}
     $battle.nextPeer=$battle.clock.ElapsedMilliseconds+2500
     if(!(Receive-AssaultFrame 65)){continue}
-    # Keep a usable camera. Reframe only after looking for a deployment line.
     $battle.zoom=0
-    if(!(Receive-AssaultFrame 85)){throw 'Lost opening field'}
     if($action -ne 'Random'){Emit 'onField 0'}
     return
  }
@@ -5518,11 +5512,9 @@ function Open-Assault {
 function Expand-AssaultField($view,[int]$route) {
  # A wheel delivery is not evidence that the game zoomed. A fresh row
  # always supersedes the old one, even if the new reading is empty.
- while(!$view.row.Count -and !$battle.sent -and $battle.zoom -lt 4 -and
+ while(!$view.row.Count -and !$battle.sent -and !$battle.cameraStill -and $battle.zoom -lt 4 -and
        $battle.clock.ElapsedMilliseconds -lt 20000){
-    Confirm-Private
-    Check-Peer
-    if(!(Receive-AssaultFrame 40)){throw 'Lost field before zoom'}
+    if(!(Receive-AssaultFrame 40 -BeforeZoom)){throw 'Lost field before zoom'}
     $prior=$report.snapshot.Clone()
     Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::Wider($geometry,$script:mark,$report.Age()))
     $battle.zoom++
@@ -5530,7 +5522,7 @@ function Expand-AssaultField($view,[int]$route) {
     $moved=$report.Difference($prior,160,79,640,304,5,111) -ge 300
     if($env:REFLEX_GAME_X_GROUND -ceq '1'){Emit ('framing '+$battle.zoom+' '+[int]$moved)}
     $view=Read-AssaultOpening $route
-    if(!$moved){break}
+    $battle.cameraStill=!$moved
  }
  return $view
 }
@@ -5544,31 +5536,43 @@ function Read-AssaultOpening([int]$route) {
  $view.row=@()
  return $view
 }
+function Assert-AssaultLine($view) {
+ if(!$view.row.Count -or $view.row.Count -gt 7 -or $view.aim.Count -ne 5 -or $view.map.Count -ne 16 -or
+    $view.edge -notin 0,1 -or $view.us -lt 1 -or $view.us -gt 500000){throw 'Incomplete field plan'}
+}
+function Publish-AssaultLine($view) {
+ $plan='assault '+$battle.experimental+' '+$view.row.Count+' '+$battle.openingCount+' '+$view.us+' '+$view.edge
+ if($env:REFLEX_GAME_X_OPENINGS -ceq '1' -and $view.routes -ge 1 -and $view.routes -le 4032){
+    $plan+=' '+[int]$view.routes
+ }
+ Emit $plan
+ foreach($line in $view.map){Emit ('line '+($line -join ' '))}
+ if($battle.estimate -eq 2){Emit ('estimate 2 '+$battle.openingCount)}
+ else{Emit ('estimate '+$battle.estimate+' '+[int]$battle.zoom)}
+}
 function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[bool]$retry=$false) {
  $view=$battle.opening
  if($battle.ended){return}
  $available=[ReflexCore.SharedControl.OraclePointer]::TapsLeft()-1
  if($retry){$available-=$battle.spellBudget}
  if($available -le 0){return}
- if(!(Receive-AssaultFrame 30)){$battle.ended=$true;return}
+ # Next already waits for a new frame. No fixed delay before each card.
+ if(!(Receive-AssaultFrame 0)){$battle.ended=$true;return}
  $card=$view.cards[$slot]
  $x=[int]$card[0];$w=[int]$card[1]
  $before=[PracticeHud]::CardStock($report.snapshot,$x,534,$w)
  $signal=[PracticeHud]::CardSignal($report.snapshot,$x,$w)
  $unit=$role -eq 1 -or $role -in 7,8,9 -or $role -ge 19
  $spell=$role -ge 10 -and $role -le 15
+ if($retry -and ($signal -ne 1 -or ($unit -and ($before -lt 1 -or $before -gt $count)))){return}
+ if(($battle.lit -or $role -ge 19) -and $signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1){return}
+ if(($role -ge 19 -or (!$unit -and !$spell -and $battle.partial)) -and $signal -eq 2 -and $battle.start[$slot] -eq 2){return}
  if($role -ge 19){
-    if($retry -and ($signal -ne 1 -or $before -lt 1 -or $before -gt $count)){return}
     if(!$retry){$battle.visibleLimit=if($before -in 1..60){$before}else{0}}
-    if(($signal -eq 2 -and $battle.start[$slot] -eq 2) -or
-       ($signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1)){return}
     # Reserve one choice and one landing per later slot. An uncertain
     # counter gets a single try, never the default army's stack size.
     $count=if($before -in 1..60){[math]::Min([int]$count,$before)}else{1}
  }
- if($battle.lit -and $signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1){return}
- if(!$unit -and !$spell -and $signal -eq 2 -and $battle.start[$slot] -eq 2 -and $battle.partial){return}
- if($retry -and ($signal -ne 1 -or ($unit -and ($before -lt 1 -or $before -gt $count)))){return}
  # In particular, a clipped x1 can look like 11. Never let a badge grow
  # a spell stack or displace another card's turn.
  if(($unit -or $spell) -and $before -ge 1 -and $before -le $count){$count=$before}
@@ -5615,11 +5619,28 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
        if($hit -lt 0){
           if(!(Receive-AssaultFrame 85)){$battle.ended=$true;break}
           $hit=Get-AssaultEntry $line ($unit -and !$retry)
+          if($hit -lt 0 -and !$battle.sent -and $battle.blocked){
+             # A first selection can reveal a different red perimeter.
+             # Reuse the selected hand, never the old row or its indices.
+             $phase.state=30
+             $fresh=Read-AssaultOpening $battle.experimental
+             if(!$fresh.row.Count){$fresh=Expand-AssaultField $fresh $battle.experimental}
+             Assert-AssaultLine $fresh
+             $fresh.cards=$view.cards
+             $view=$battle.opening=$fresh
+             $battle.probe=0;$battle.blocked=0
+             if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
+             if(!(Receive-AssaultFrame 0)){$battle.ended=$true;break}
+             $hit=Get-AssaultEntry $line $unit
+             if($hit -lt 0){throw 'No clear ground after selection'}
+             $phase.state=32
+          }
           if($hit -lt 0){break}
        }
        $point=$view.row[$hit]
        $wait=if($null -ne $battle.land -or $retry){86}else{122}
     }
+    if(!$battle.sent){Publish-AssaultLine $view}
     Send-PrivateChoice $point[0] $point[1] $false
     $battle.sent++;$sent++
  }
@@ -6082,9 +6103,8 @@ function Send-Assault {
  $siege=if($wide){4}else{3}
  $compact=$wide -and $view.cards.Count -eq 14
  $hand=@(Get-VisibleHand $view)
- if((!$hand.Count -and !$compact -and $view.cards.Count -ne $siege+11) -or !$view.row.Count -or $view.row.Count -gt 7 -or
-    $view.aim.Count -ne 5 -or $view.map.Count -ne 16 -or $view.edge -notin 0,1 -or
-    $view.us -lt 1 -or $view.us -gt 500000){throw 'Incomplete field plan'}
+ Assert-AssaultLine $view
+ if(!$hand.Count -and !$compact -and $view.cards.Count -ne $siege+11){throw 'Incomplete hand'}
  $main=if($wide){2}else{0}
  $full=if($wide){8}else{17}
  $matchesLayout=$view.known -and $view.cards.Count -eq $hand.Count -and $hand.Count -in 14,15
@@ -6109,21 +6129,14 @@ function Send-Assault {
  # A measured or projected line already has a ranked origin. A retry
  # rotates to another entry only after a missed landing.
  $battle.probe=0;$battle.failed=0;$battle.blocked=0
- $firstProbe=$battle.probe
- if($flex){$count=$hand.Count}
- $plan='assault '+$route+' '+$view.row.Count+' '+$count+' '+$view.us+' '+$view.edge
- if($env:REFLEX_GAME_X_OPENINGS -ceq '1' -and $view.routes -ge 1 -and $view.routes -le 4032){
-    $plan+=' '+[int]$view.routes
- }
- Emit $plan
- foreach($line in $view.map){Emit ('line '+($line -join ' '))}
+ # Publish only the line still valid when the first landing is ready.
+ $battle.openingCount=if($flex){$hand.Count}else{$count}
+ $battle.estimate=if($flex){2}else{[int](!$known)}
  $phase.state=32
  if($flex){
-    Emit ('estimate 2 '+$hand.Count)
     Send-VisibleHand
     return
  }
- Emit ('estimate '+[int](!$known)+' '+[int]$battle.zoom)
  $heroes=@(($siege+3),($siege+2),($siege+1),($siege+4))
  $army=@(@(1,$main,$count),@(2,$siege,1))
  for($i=0;$i -lt 4;$i++){$army+=,@((3+$i),$heroes[$i],1)}
@@ -6133,9 +6146,9 @@ function Send-Assault {
     Send-AssaultGroup $part[0] $part[1] $part[2]
     if($battle.ended){return}
     if(!$battle.sent -and $battle.blocked){$phase.state=30;throw 'No clear ground on the fresh frame'}
-    if(!$battle.land -and $battle.failed -eq ((1 -shl $view.row.Count)-1)){return}
+    if(!$battle.land -and $battle.failed -eq ((1 -shl $battle.opening.row.Count)-1)){return}
     if($part[0] -eq 1 -and $battle.sent){
-       $changes=[math]::Min(16,[math]::Max(0,[int]($battle.probe-$firstProbe-1)))
+       $changes=[math]::Min(16,[math]::Max(0,[int]($battle.probe-1)))
        Emit ('recovery '+$changes+' '+[int]($null -ne $battle.land))
     }
     if($part[0] -eq 6){Start-SectorVote}

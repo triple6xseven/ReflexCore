@@ -21,8 +21,10 @@ function Section([string]$from, [string]$until) {
         if($operation -cne 'home' -or $report.seq -ne 2 -or $report.checked -ne 1 -or $report.peer -ne 1){throw 'Early return'}
         $report.actions++
     }
-    function Read-PrivateResult {return @{key=if($case -eq 'changed' -and $report.seq -eq 2){277}else{278}}}
-    function Confirm-ReturnButton {return $case -ne 'noButton'}
+    function Read-PrivateResult([switch]$ForReturn){
+        if(!$ForReturn -or $case -eq 'noButton'){return}
+        return @{key=if($case -eq 'changed' -and $report.seq -eq 2){277}else{278}}
+    }
     function New-Observation {
         if($case -ne 'stale'){$report.seq++}
         if($case -eq 'stream' -and $report.seq -eq 2){$report.generation++}
@@ -71,7 +73,10 @@ if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
     function Confirm-Private {}
     function Check-Peer {}
     function Confirm-VillageInput($reply){if($reply -cne 'wheel'){throw 'Not a zoom'};$battle.steps++}
-    function Receive-AssaultFrame($delay){return $true}
+    function Receive-AssaultFrame($delay,[switch]$BeforeZoom){
+        if(($delay -eq 40) -ne [bool]$BeforeZoom){throw 'Missing or repeated pre-zoom check'}
+        return $true
+    }
     function Test-AssaultEntryBlocked($point){return $point[0] -eq 241}
     function Read-Survey($step){
         if($step -ne 25){throw 'Changed route while widening'}
@@ -503,6 +508,34 @@ $px = New-Object byte[] (960*540*4)
            @($calls[1,3,5]|Where-Object {$_ -notin 241,317}).Count){throw "Unexpected live hand $calls ($events)"}
         [Array]::Clear($px,0,$px.Length)
     }
+    # A border may appear only after choosing the first card. Rebuild
+    # the row before the first drop, without reselecting or replaying.
+    & {
+        . ([scriptblock]::Create($dispatch.Replace('[PracticeHud]::CardSignal($report.snapshot,$x,$w)','1')))
+        $survey=${function:Read-Survey}
+        function Read-Survey($step){
+            $view=& $survey $step
+            if($calls.Count){
+                if($calls.Count -ne 1 -or $battle.reread){throw 'Repeated a committed opening'}
+                $battle.reread=1
+                $view.row=,@(411,166);$view.us=981
+            }
+            return $view
+        }
+        function Test-AssaultEntryBlocked($point){return $calls.Count -and $point[0] -ne 411}
+        $cutoffAt=2
+        foreach($fixed in $false,$true){
+            $calls.Clear();$events.Clear()
+            if($fixed){$liveHand=@()}
+            $battle=@{experimental=$mode;engine=0;stock=0;sent=0;zoom=0}
+            Send-Assault
+            $expected=if($fixed){'160,411'}else{'169,411'}
+            if(($calls -join ',') -cne $expected -or $battle.sent -ne 1 -or $battle.blocked -or
+               (@($events -clike 'assault *') -join ',') -cnotmatch '^assault 2 1 (4|8) 981 1'){
+               throw "Late boundary stopped the first card or reported stale entries ($calls / $events)"
+            }
+        }
+    }
     # First landing misses once. Re-read all visible slots twice and
     # retry only the positive remainder, never the active health bar.
     & {
@@ -840,6 +873,10 @@ $px = New-Object byte[] (960*540*4)
         }
     }
     for($i=0;$i -lt 960;$i+=4){$px[(454*960+$i)*4+1]=180}
+    $battle=@{experimental=1}
+    if((Confirm-FieldHud) -or !(Confirm-FieldHud -Searching)){throw 'Timer-free search lost its bar fallback'}
+    $battle.experimental=0
+    if(Confirm-FieldHud -Searching){throw 'Timer-free fallback outside Experimental'}
     foreach($case in 'disconnect','next','no-end','no-label','practice','unreadable','started','solo'){
         $battle=@{}
         if((Confirm-OpenField) -ne ($case -eq 'solo')){throw "Incorrect solo admission for $case"}
@@ -1213,6 +1250,7 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
     $report|Add-Member ScriptMethod Outcome { @(4498,12331,317,643,779)+$this.stars }
     function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gridW,$gridH) {
         if ($y -eq 334) {
+            $report.wideReads++
             if ($hasHome) { [pscustomobject]@{label='home'} }
             [pscustomobject]@{label='return'}
         } elseif ($y -eq 431) {
@@ -1226,10 +1264,12 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
             [pscustomobject]@{label=$scaleFixtures[$cut];x=463;y=79;width=37;height=15}
         }
     }
+    $report|Add-Member NoteProperty wideReads 0
     $hasHome=$true
     $scaleFixtures=@{85='29%';80='29%'}
     $final=Read-PrivateResult
     if (!$final -or $final.value -ne 29 -or $final.stars -ne 0) { throw 'Zero-star result lost' }
+    if ((Read-PrivateResult -ForReturn) -or $report.wideReads -ne 1) { throw 'Wide labels used to navigate' }
     $scaleFixtures=@{95='29%';85='29%'}
     if (Read-PrivateResult) { throw 'Single scale accepted' }
     $scaleFixtures=@{85='28%';80='29%'}
@@ -1278,8 +1318,9 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
     if (Read-PrivateResult) { throw 'Joined different source grids' }
     $originalButton+=[pscustomobject]@{label='home';x=460;y=464;width=42;height=11}
     if ((Read-PrivateResult).value -ne 16) { throw 'Rejected a complete source grid button' }
+    if ((Read-PrivateResult -ForReturn).value -ne 16) { throw 'Missing compact return button' }
     $originalButton[1].y=454
-    if (Read-PrivateResult) { throw 'Overlapping words accepted' }
+    if ((Read-PrivateResult) -or (Read-PrivateResult -ForReturn)) { throw 'Overlapping words accepted' }
     [Array]::Clear($px,0,$px.Length)
 }
 
