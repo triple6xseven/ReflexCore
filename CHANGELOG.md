@@ -1,5 +1,7 @@
 ## Unreleased
 
+- [Experimental](games/strategy/lab/README.md#experimental-attack) can follow a small camera shift without moving the card bar. If a spell target leaves the usable area, the controller tries another ranked region.
+
 - **Random village** and **Scan only** can wait for a late troop count in **My Army**. A clear count still takes two frames. No extra tap is sent.
 
 - The Game X field reader reuses the red boundary within one frame. On [generated fields](docs/BENCHMARKS.md#landing-points-on-generated-fields), both readers returned the same ordered points. Timing gains varied by terrain.

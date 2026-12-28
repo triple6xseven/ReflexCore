@@ -317,7 +317,7 @@ $px = New-Object byte[] (960*540*4)
 # A blank badge should not lock out another slot. Exercise the actual
 # controller on an inert transport, including the zero-stock Here entry.
 & {
-    $dispatch=(Section 'function Read-AssaultOpening' 'function Start-PrivateVillage').Replace(
+    $dispatch=(Section 'function Set-AssaultAnchor' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
     # The observed batch uses only existing frames. A press index is not
@@ -1596,6 +1596,32 @@ function Assert-ViewStop([switch]$Dispatch) {
     $battle.line=$false
     $report.snapshot=$next=$capture
     Assert-ViewStop
+
+    # Experimental consumes fresh frames. The first displaced sample only
+    # nominates a shift. The held card and its numeric badge stay on the HUD.
+    . ([scriptblock]::Create((Section 'function Receive-AssaultFrame' 'function Open-Assault')))
+    . ([scriptblock]::Create((Section 'function Set-AssaultAnchor' 'function Assert-AssaultLine')))
+    . ([scriptblock]::Create((Section 'function Get-AssaultAim' 'function Send-AssaultGroup')))
+    $land=$land.Replace('Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::VillageCard($geometry,$script:mark,$report.Age(),$x,$y))','$report.card=@($x,$y)')
+    . ([scriptblock]::Create($land))
+    function Test-AssaultHud {return $true}
+    $battle=@{generation=3;experimental=1;engine=2;nextPeer=2500;sent=2;clock=@{ElapsedMilliseconds=0}}
+    $report.snapshot=$anchor;$report.seq=0
+    Add-Member -InputObject $report -MemberType ScriptMethod -Name Age -Value {return 8}
+    Set-AssaultAnchor
+    if(!(Receive-AssaultFrame 0) -or $report.seq -ne 2){throw 'Unconfirmed experimental shift'}
+    Send-PrivateChoice 433 225 $false
+    Send-PrivateChoice 212 497 $true
+    if(($report.land -join ',') -cne '452,214' -or ($report.card -join ',') -cne '212,497'){throw 'Shift moved hand or missed ground'}
+    $pair=New-Object byte[] 276484
+    [PracticeHud]::Pair($pair,0,$battle.initial,$capture,433,225,$battle.panX,$battle.panY)
+    if([Convert]::ToBase64String($pair,4,27648) -cne [Convert]::ToBase64String($pair,27652,27648)){throw 'Camera motion scored as activity'}
+    $battle.areas=@{aim=@(@(764,150),@(690,220),@(450,280),@(252,320),@(334,255))}
+    if(((Get-AssaultAim 0) -join ',') -cne '690,220'){throw 'Clipped spell target'}
+    $next=$anchor
+    if(!(Receive-AssaultFrame 0) -or $report.seq -ne 4 -or $battle.panX -or $battle.panY){throw 'Offsets accumulated'}
+    $next=$px
+    if(Receive-AssaultFrame 0){throw 'Reused coordinates after field loss'}
 }
 $originalKeys=$env:REFLEX_GAME_X_KEYS
 try {

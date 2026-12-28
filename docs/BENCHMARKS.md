@@ -37,6 +37,12 @@ The shapes come from the reader's own numeric library. This measures the effect 
 
 A separate Windows OCR check used 96 plain text samples across four system fonts and six widths. Both lines of the return button were recognized in 72 cases, up from 30. Correct totals rose from 8 to 24. **Only 17 of 96** samples yielded both a readable button and a correct number, up from 3. Neither reader returned an incorrect number on this set. This leaves 79 incomplete readings and does not establish that a live series will finish.
 
+### Camera motion during an Experimental opening
+
+The [controller](../games/strategy/lab/controller.ps1.in) was checked against [the earlier implementation](https://github.com/triple6xseven/ReflexCore/commit/209457f23d5a5f9f51ee430d9996d07a17967ebc) with the same seeded texture and a simulated destination. Both passed the two stationary cases. The new reader also passed 14 translated cases, two pans beyond its limit and four sequences with transient, changing or missing field evidence. In total, 22 of 22 met the expected coordinate or hold decision, up from 2 of 22. The card stayed fixed. The ordinary reader returned identical counts for 672 sector comparisons.
+
+The [regression test](../tasks/Test-VillageObservations.ps1) checks that the two visual model crops show the same patch after a pan. It also checks a clipped spell target and a return to the original camera position. These checks used generated pixels and no game input. They do not measure battle performance.
+
 ### Landing points on generated fields
 
 The [silhouette reader](../games/strategy/silhouette.rs) computes each smoothed sample in a 26 × 26 patch once. [Projected entries](../games/strategy/lab/assault.rs) reuse the same frame's red mask. Each entry keeps its 15-pixel clearance check, including the last pixel below the mask.

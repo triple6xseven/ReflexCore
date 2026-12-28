@@ -44,6 +44,10 @@ If no entry is clear, the controller can try up to four zoom steps in total befo
 
 ## Experimental attack
 
+The controller can follow a small camera pan within the game. It compares each view with the original field. Two fresh frames must agree before it moves a landing or spell target. Cards stay in place. If a spell target moves out of reach, the controller tries the other ranked regions. It skips that cast if all five are out of reach.
+
+The limit is 32 pixels horizontally and 22 vertically on the normalized 960 × 540 field. Tracking needs distinct landmarks in all four quarters at the start. With too little detail, the controller keeps the existing red boundary check without estimating a shift. Losing a previously tracked field stops further orders. A zoom change during deployment is outside this correction. [What the offline check covers](../../../docs/BENCHMARKS.md#camera-motion-during-an-experimental-opening).
+
 With the current [controller source](controller.ps1.in) and a matching signed profile, **Live view** shows the opening count returned by Rust. Older controllers with no count show a dash. On an unfamiliar hand, a second pass requires an initial numeric stack and two more consistent positive readings. The controller checks again at dispatch and skips active, empty or unreadable cards. A separate receipt counts retries and immediate changes. A sent command alone cannot confirm use, damage or a final score.
 
 A signed `Reload/1` controller exposes **Reload game**. This command can resume one recognized inactivity dialog and requires two fresh home observations. It never advances to the battle menu. [Codex control](../../../docs/MCP.md#control-one-window) can request this test independently of permission to fight.
