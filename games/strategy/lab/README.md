@@ -34,6 +34,8 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 Choose a window size before starting. If **My Army** is hard to read, the controller retries the small text regions on the same frame. It keeps both words of each tab together and requires the complete multiplier. For very small text, enlarge the emulator before retrying. Changing its size mid-battle can stop the attempt.
 
+In ordinary mode, **Random village** and **Scan only** read the same troop counter. If a digit appears late, they can check up to four frames in total. Two consecutive readings must agree. A changed count, a different leading card slot or a lost panel stops the request. This retry never repeats a menu tap. In Experimental, Studio reads the available cards on the field.
+
 Leave the emulator open at a stable size. It can sit behind another window. Avoid interacting with the game during the attempt. The controller checks the enrolled app, process, display and current field. It maps the 960 × 540 reading to the guest display. A lost display or failed touch stops dispatch. Practice, Reload and Bridge continue to use their existing foreground controls.
 
 Experimental checks entries against the current red boundary. If selecting the first card reveals a line that blocks every entry across two frames, it reads a new route once before the first drop. The map shows the route used for that drop. A clear alternative keeps the current view.
@@ -41,6 +43,10 @@ Experimental checks entries against the current red boundary. If selecting the f
 If no entry is clear, the controller can try up to four zoom steps in total before deployment. In touch mode the wheel message goes directly to the enrolled emulator window. It leaves the desktop pointer alone. A new frame must show movement before another step. Some emulators ignore window messages. If the view stays close, zoom out manually and use **Fight here**.
 
 ## Experimental attack
+
+The controller can follow a small camera pan within the game. It compares each view with the original field. Two fresh frames must agree before it moves a landing or spell target. Cards stay in place. If a spell target moves out of reach, the controller tries the other ranked regions. It skips that cast if all five are out of reach.
+
+The limit is 32 pixels horizontally and 22 vertically on the normalized 960 × 540 field. Tracking needs distinct landmarks in all four quarters at the start. With too little detail, the controller keeps the existing red boundary check without estimating a shift. Losing a previously tracked field stops further orders. A zoom change during deployment is outside this correction. [What the offline check covers](../../../docs/BENCHMARKS.md#camera-motion-during-an-experimental-opening).
 
 With the current [controller source](controller.ps1.in) and a matching signed profile, **Live view** shows the opening count returned by Rust. Older controllers with no count show a dash. On an unfamiliar hand, a second pass requires an initial numeric stack and two more consistent positive readings. The controller checks again at dispatch and skips active, empty or unreadable cards. A separate receipt counts retries and immediate changes. A sent command alone cannot confirm use, damage or a final score.
 
@@ -117,17 +123,19 @@ Studio requests this with `REFLEX_GAME_X_POWER_READBACK=1`. After the inventory 
 
 ## What runs
 
+- In the ordinary village flow the [field reader](field.rs) measures the perimeter, candidate sites and inventory dividers once per observation. The [forecast](../sensor.rs) uses that same frame. The next observation starts from new pixels, including the final check before deployment.
 - After a small camera translation, the air line needs two stable reads of the same shift across all four quadrants. Only field positions move. The HUD stays in screen coordinates. A clipped target, a zoom change or a new shift at dispatch stops input. The first accepted translation emits `reframe` in the current session.
 - A confirmed first healing charge can leave one more. A second charge needs a separate moving group beyond both estimated radii, a fresh counter and a new read after selection. The live `relief` event is separate from the first charge in local history.
 
 - On a narrow window the reader can check the return button on its original pixel grid within the current frame. The percentage check allows one column of horizontal adjustment for the sign if the far edge contains at most two green pixels. The number itself stays fixed.
 
 - If the projected number is unreadable on a narrow panel, two matching OCR scales on the original grid may establish the percentage. Neither the last live percentage nor a single source-scale result supplies a missing vote.
-- The final panel reader matches one or two centered digits and a percent sign across at least three green thresholds. Windows text recognition still handles three digits. Conflicting readings fail closed. The return button can be read in a tighter crop, with both words in one aligned observation. The controller still requires three matching frames and rechecks ownership before reporting a score.
+- The final panel reader checks the sampled digits and percent sign for one centered value from 0 to 100. It can also use green thresholds and Windows text recognition. Conflicting readings stop confirmation. It requires three matching result frames and rechecks ownership before reporting a score. A training handoff separately checks the previous score and both lines of the return button on two fresh frames.
 
 - A single ordinary search waits up to 50 seconds. Three recent loading observations can extend the read-only wait to 150 seconds total. A gap over three seconds ends the extension. A late field requires two ordinary opening checks across a private session check. Field time starts once on arrival. The 24-second scan, 110-second field input limit, 227-second outcome window and seven-minute overall timeout remain bounded. Fight here starts on the existing field and never opens a search.
 - The stop guard compares the signal timestamp with the script's UTC start time on every observation. A new stop, loss of control or a manual takeover still interrupts the attempt.
 
+- A [field scan](../../../docs/BENCHMARKS.md#landing-points-on-generated-fields) shares its original red pixels with projected entries. Short strokes still block landings within 15 pixels even when they do not form a complete side. Only the floor texture score uses a smoothed tile. The next frame gets its own mask.
 - [Silhouette](../silhouette.rs) checks the global extrema before proposing approaches. A single extreme needs 48 distinct supporting columns and four independent segments, each covering at least 32 of 36 columns with at most three pixels of perpendicular spread. These segments cannot move a support line. A complete plan on a sparse view suppresses automatic zoom. The owner still rechecks the HUD, card, route and inventory on a fresh capture.
 - The private simulator can select a troop, spell or ready hero by the visible label on its identified card. Two bound scans must agree on one supported label. The owner checks again before dispatch and requires a fresh selection response before placement. Missing, changed, ambiguous or unsupported labels use mouse selection only before dispatch. Ability activation always uses the separately guarded portrait tap.
 - The live event `shortcut role code` identifies lead, escort, cleanup, boost, heal or hero (roles 1 through 6). Codes are 1 through 3 or the uppercase ASCII value of a supported letter in `QWERASDFGH`. Matching troop digits still emit the shorter `shortcut role`. Each confirmed key belongs to one role for the attempt. Selection shares the existing input budget and never counts as deployment. No shortcut enters local history.

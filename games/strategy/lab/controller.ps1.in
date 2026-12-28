@@ -169,15 +169,20 @@ public sealed class PracticeHud {
  // Only approved field crops enter the local visual encoder. There is
  // no path, title, screen handle, prompt or input channel in the packet.
  public static void Pair(byte[] buffer,int area,byte[] before,byte[] after,int x,int y) {
+    Pair(buffer,area,before,after,x,y,0,0);
+ }
+ public static void Pair(byte[] buffer,int area,byte[] before,byte[] after,int x,int y,int dx,int dy) {
     if(buffer==null||buffer.Length!=276484||area<0||area>=5||
        before==null||after==null||before.Length!=960*540*4||after.Length!=before.Length||
-       x<192||x>768||y<84||y>360)throw new ArgumentException();
+       x<192||x>768||y<84||y>360||dx < -32||dx>32||dy < -22||dy>22)throw new ArgumentException();
     buffer[0]=86;buffer[1]=83;buffer[2]=67;buffer[3]=49; // VSC1
     int dst=4+area*2*96*96*3;
     y=Math.Max(108,y);
-    foreach(var frame in new[]{before,after}){
+    for(int pass=0;pass<2;pass++){
+       byte[] frame=pass==0?before:after;
+       int offset=pass==0?0:dy*960+dx;
        for(int v=y-48;v<y+48;v++){
-          int src=4*(960*v+x-48);
+          int src=4*(960*v+x-48+offset);
           for(int u=0;u<96;u++,src+=4){
              buffer[dst++]=frame[src+2];buffer[dst++]=frame[src+1];buffer[dst++]=frame[src];
           }
@@ -1221,10 +1226,16 @@ public class ReadOnlyCapture {
     return Stationary(first,now,0,0);
  }
  public static int[] Stationary(byte[] first,byte[] now,int panX,int panY){
+    return Landmarks(first,now,panX,panY,0);
+ }
+ static int[] Landmarks(byte[] first,byte[] now,int panX,int panY,int required){
     if(panX < -PanX || panX > PanX || panY < -PanY || panY > PanY)throw new ArgumentException();
     if(first==null || now==null || first.Length!=960*540*4 || now.Length!=first.Length)throw new ArgumentException();
     int[] seen=new int[4];
-    for(int y=86;y<=398;y+=16) for(int x=207;x<=751;x+=16){
+    int sectors=0,total=0;
+    // Alternate top and bottom rows. Only the motion check can finish
+    // early, the ordinary reader still gets the complete sector counts.
+    for(int row=86;row<246;row+=16)for(int y=row;y<=398;y+=160)for(int x=207;x<=751;x+=16){
       int anchor=(x+y*960)*4, lo=256,hi=0,edges=0;
       for(int j=-6;j<=6;j+=2) for(int i=-6;i<=6;i+=2){
         int p=anchor+(i+j*960)*4;
@@ -1236,7 +1247,9 @@ public class ReadOnlyCapture {
       if(hi-lo<85 || edges<7)continue;
       int quadrant=(x<480?0:1)+(y<240?0:2);
       bool match=false;
-      for(int dy=-1;dy<=1 && !match;dy++)for(int dx=-1;dx<=1;dx++){
+      // Try the exact offset first, then its eight neighbours.
+      for(int i0=0;i0<9;i0++){
+        int cell=(i0+4)%9,dx=cell%3-1,dy=cell/3-1;
         int offset=((dy+panY)*960+dx+panX)*4;
         int changed=0,error=0;
         for(int j=-6;j<=6 && changed<=11 && error<=2400;j+=2)for(int i=-6;i<=6;i+=2){
@@ -1247,15 +1260,19 @@ public class ReadOnlyCapture {
         }
         if(changed<=11 && error<=2400){match=true;break;}
       }
-      if(match)seen[quadrant]++;
+      if(match){
+         if(++seen[quadrant]==7)sectors++;
+         if(required>0 && ++total>=68 && sectors>=required)return seen;
+      }
     }
     return seen;
  }
- public static bool SameField(int[] sectors){
+ public static bool SameField(int[] sectors){return SameField(sectors,4);}
+ static bool SameField(int[] sectors,int required){
     if(sectors==null || sectors.Length!=4)return false;
-    int total=0;
-    for(int i=0;i<4;i++){if(sectors[i]<7)return false;total+=sectors[i];}
-    return total>=68;
+    int total=0,stable=0;
+    foreach(int n in sectors){total+=n;if(n>=7)stable++;}
+    return total>=68 && stable>=required;
  }
  // Recover only a translation of the original field. Widely spaced
  // patches nominate a displacement. All four sectors then have to pass
@@ -1296,6 +1313,32 @@ public class ReadOnlyCapture {
     int dx0=x0-PanX,dy0=y0-PanY;
     if(!SameField(Stationary(first,now,dx0,dy0)))return null;
     return new int[]{dx0,dy0};
+ }
+ // Track translations against the opening, never against the previous shift.
+ // A new offset needs two independent frames. A damaged quadrant can no
+ // longer vote, but the other three can retain an already confirmed offset.
+ public sealed class FieldMotion {
+    readonly byte[] first;
+    int[] candidate;
+    public int X {get; private set;}
+    public int Y {get; private set;}
+    FieldMotion(byte[] frame){first=frame;}
+    public static FieldMotion Begin(byte[] frame){
+       return SameField(Landmarks(frame,frame,0,0,4))?new FieldMotion(frame):null;
+    }
+    public bool Accept(byte[] frame,bool deployed){
+       int required=deployed?3:4;
+       if(SameField(Landmarks(first,frame,X,Y,required),required)){
+          candidate=null;
+          return true;
+       }
+       if(candidate!=null && SameField(Landmarks(first,frame,candidate[0],candidate[1],4))){
+          X=candidate[0];Y=candidate[1];candidate=null;
+          return true;
+       }
+       candidate=FieldShift(first,frame);
+       return false;
+    }
  }
  public static byte[] FieldView(byte[] frame,int dx,int dy){
     if(frame==null || frame.Length!=960*540*4 || dx < -PanX || dx > PanX || dy < -PanY || dy > PanY)
@@ -5475,6 +5518,34 @@ function Read-OpenField {
  }
  throw 'First troop count unreadable'
 }
+# Both callers have already read My Army. A label can appear before its
+# multiplier. Only an unreadable count gets extra frames, never a new tap.
+function Confirm-ArmyReview([switch]$Search) {
+   $generation=$report.generation
+   $stock=0;$previous=$false
+   for($frame=0;$frame -lt 4;$frame++){
+      if($frame){
+         $before=$report.seq
+         New-Observation
+         if($report.generation -ne $generation -or $report.seq -le $before -or
+            !(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
+      }
+      $count=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
+      if($count -lt 2 -or $count -gt 60){$previous=$false;continue}
+      $lead=[PracticeHud]::ThirdLead($report.snapshot)
+      if($stock -and ($stock -ne $count -or $third -ne $lead)){throw 'Army changed'}
+      if($previous){
+         $battle.stock=$stock
+         $seed=Read-Survey 0
+         if($seed.stock -ne $stock -or $seed.mixed -ne $lead){throw 'Stack mismatch'}
+         return $lead
+      }
+      if($frame -eq 3){break}
+      $stock=$count;$third=$lead;$previous=$true
+      if($Search){Confirm-Private;Check-Peer}
+   }
+   throw 'No stable army count'
+}
 function Open-NewField {
    Enter-PrivateArmy
    $phase.state=27
@@ -5491,18 +5562,7 @@ function Open-NewField {
          if($wait.ElapsedMilliseconds -gt 1400){throw 'Attack button lost'}
       }while($true)
    }else{
-      $third=[PracticeHud]::ThirdLead($report.snapshot)
-      $stock=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
-      if($stock -lt 2 -or $stock -gt 60){throw 'No stock'}
-      Confirm-Private
-      Check-Peer
-      New-Observation
-      if(!(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
-      $current=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
-      if($third -ne [PracticeHud]::ThirdLead($report.snapshot) -or $current -ne $stock){throw 'Army changed'}
-      $battle.stock=$stock
-      $seed=Read-Survey 0
-      if($seed.stock -ne $stock -or $seed.mixed -ne $third){throw 'Stack mismatch'}
+      $third=Confirm-ArmyReview -Search
       Emit ('army '+$battle.stock)
       $snapshot=$report.snapshot.Clone()
       New-Observation
@@ -5553,6 +5613,11 @@ function Receive-AssaultFrame([int]$delay,[switch]$BeforeZoom) {
     New-Observation
     if($report.generation -ne $battle.generation){$phase.state=34;throw 'New field stream'}
     if($report.seq -gt $before -and (Test-AssaultHud) -and $report.Age() -lt 130){
+       if($battle.motion){
+          if(!$battle.motion.Accept($report.snapshot,($battle.sent -gt 0))){$delay=55;continue}
+          $battle.panX=$battle.motion.X
+          $battle.panY=$battle.motion.Y
+       }
        if($battle.powers){Complete-AssaultPowers}
        return $true
     }
@@ -5605,7 +5670,16 @@ function Expand-AssaultField($view,[int]$route) {
  }
  return $view
 }
+function Set-AssaultAnchor {
+ $first=$report.snapshot.Clone()
+ $battle.motion=[ReadOnlyCapture+FieldMotion]::Begin($first)
+ if($battle.engine -ge 2){$battle.initial=$first}
+}
 function Read-AssaultOpening([int]$route) {
+ # A survey before the first drop can replace the whole route after a
+ # zoom. The new points are already in the current camera coordinates.
+ $battle.motion=$null
+ $battle.panX=$battle.panY=0
  # A proposed row can lie entirely behind a newly visible red ledge.
  # Keep the original ranking and indices whenever any point is usable.
  $view=Read-Survey (23+$route)
@@ -5628,6 +5702,16 @@ function Publish-AssaultLine($view) {
  foreach($line in $view.map){Emit ('line '+($line -join ' '))}
  if($battle.estimate -eq 2){Emit ('estimate 2 '+$battle.openingCount)}
  else{Emit ('estimate '+$battle.estimate+' '+[int]$battle.zoom)}
+}
+function Get-AssaultAim([int]$index,[bool]$inset=$false){
+ # After a pan, try another ranked region if the original one is clipped.
+ # Return plan coordinates. Dispatch applies the translation exactly once.
+ for($i=0;$i -lt 5;$i++){
+    $point=$battle.areas.aim[($index+$i)%5]
+    if($inset){$point=@([int]($point[0]*0.82+480*0.18),[int]($point[1]*0.82+240*0.18))}
+    $x=$point[0]+[int]$battle.panX
+    if($x -ge 192 -and $x -le 768){return ,$point}
+ }
 }
 function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[bool]$retry=$false) {
  $view=$battle.opening
@@ -5688,10 +5772,8 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
           if($battle.ended -or [PracticeHud]::CardSignal($report.snapshot,$x,$w) -eq 0){break}
        }
        $idx=($battle.leading+$offset+$sent)%5
-       $point=$battle.areas.aim[$idx]
-       if($role -in 11,13){
-          $point=@([int]($point[0]*0.82+480*0.18),[int]($point[1]*0.82+240*0.18))
-       }
+       $point=Get-AssaultAim $idx ($role -in 11,13)
+       if(!$point){break}
        $wait=185
     }else{
        $hit=Get-AssaultEntry $line ($unit -and !$retry)
@@ -5708,7 +5790,7 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
              $fresh.cards=$view.cards
              $view=$battle.opening=$fresh
              $battle.probe=0;$battle.blocked=0
-             if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
+             Set-AssaultAnchor
              if(!(Receive-AssaultFrame 0)){$battle.ended=$true;break}
              $hit=Get-AssaultEntry $line $unit
              if($hit -lt 0){throw 'No clear ground after selection'}
@@ -5862,7 +5944,8 @@ function Send-WingSpell {
  foreach($delay in 95,80,85){
     if(!(Receive-AssaultFrame $delay)){$battle.ended=$true;return}
     if([PracticeHud]::RightSpell($report.snapshot) -ne 2){continue}
-    $point=$battle.areas.aim[$battle.leading]
+    $point=Get-AssaultAim $battle.leading
+    if(!$point){return}
     Send-PrivateChoice $point[0] $point[1] $false
     $battle.sent++;$seen=0
     if((Receive-AssaultFrame 155) -and [PracticeHud]::RightSpell($report.snapshot) -eq 0){$seen=1}
@@ -5892,7 +5975,7 @@ function Start-SectorVote {
  $bytes=New-Object byte[] 276484
  for($j=0;$j -lt 5;$j++){
     $pt=$battle.areas.aim[$j]
-    [PracticeHud]::Pair($bytes,$j,$battle.initial,$report.snapshot,$pt[0],$pt[1])
+    [PracticeHud]::Pair($bytes,$j,$battle.initial,$report.snapshot,$pt[0],$pt[1],[int]$battle.panX,[int]$battle.panY)
  }
  Check-Stop
  $battle.inference=[Diagnostics.Stopwatch]::StartNew()
@@ -6204,7 +6287,7 @@ function Send-Assault {
  $battle.bars=0
  $battle.wing=!$flex -and $wide -and !$compact -and $view.known -and $view.cards[14][0] -in 898..922 -and [PracticeHud]::RightSpell($report.snapshot) -gt 0
  $battle.spellBudget=if($compact){17}else{21+2*[int]$battle.wing}
- if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
+ Set-AssaultAnchor
  # A measured or projected line already has a ranked origin. A retry
  # rotates to another entry only after a missed landing.
  $battle.probe=0;$battle.failed=0;$battle.blocked=0
@@ -6351,14 +6434,11 @@ if($action -ceq 'Reload'){
  throw 'Home not confirmed'
 }
 if($action -ceq 'Check' -and !$inputGranted -and (Read-ArmyPanel $report.snapshot)){
- $battle=@{lastFrame=0;stock=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)}
- if($battle.stock -lt 2){$phase.state=12;throw 'Unknown army'}
+ $battle=@{lastFrame=0;stock=0}
  try{
    Open-Survey
-   New-Observation
-   if(!(Read-ArmyPanel $report.snapshot) -or [PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight) -ne $battle.stock){throw 'Army changed'}
-   $seed=Read-Survey 0
-   if($seed.stock -ne $battle.stock -or $seed.mixed -ne [PracticeHud]::ThirdLead($report.snapshot)){throw 'Stack mismatch'}
+   $phase.state=12
+   $null=Confirm-ArmyReview
    Emit ('armyReady '+$battle.stock)
  }finally{Close-Survey}
  Emit 'done'

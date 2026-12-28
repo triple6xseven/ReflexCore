@@ -5,8 +5,8 @@
 #[allow(unused_imports)]
 #[path = "../lib.rs"]
 mod strategy;
-// Re-measure legal-looking ground in this private adapter. Do not reverse-map
-// the public observer's deliberately lossy diagram to mouse coordinates.
+// Experimental uses the same silhouette algorithm with a local floor mask.
+// Never reverse-map the public observer's lossy diagram to mouse coordinates.
 mod assault;
 #[path = "../silhouette.rs"]
 mod boundary;
@@ -822,7 +822,7 @@ impl Survey {
             return None;
         }
         let start = Instant::now();
-        let (ruler, card, pitch, single) = if let Some(bound) = self.solo {
+        let solo_card = if let Some(bound) = self.solo {
             let Some(card) = assault::single_troop(px).filter(|c| {
                 c.x.abs_diff(bound.x) <= 2
                     && c.width.abs_diff(bound.width) <= 3
@@ -836,19 +836,30 @@ impl Survey {
                     r#"{{{base},"tracked":0,"estimates":0,"compared":0,"capacity":false,"issue":2}}"#
                 ));
             };
+            Some(card)
+        } else {
+            None
+        };
+        let (frame, rim) = self.model.read_frame(source, px)?;
+        let (ruler, card, pitch, single) = if let Some(card) = solo_card {
             let left = card.x - card.width.div_ceil(2);
             let slot = [left as u16, (left + card.width) as u16];
             (None, card, card.width, Some(slot))
         } else {
-            let ruler = source.read_bar(px);
+            let ruler = strategy::ruler::Ruler::from_rails(&frame.rails);
             let pitch = ruler
                 .as_ref()
                 .map_or(0, |r| (usize::from(r.step_tenths) + 5) / 10);
             (ruler, locate(px, t, pitch, None), pitch, None)
         };
-        let mut rim = [0; 16];
-        let (sites, perimeter, edge, _) = boundary::entries(px, &mut rim);
-        let base = json_frame(seq, card, pitch, edge, sites.len(), selection(px, card));
+        let base = json_frame(
+            seq,
+            card,
+            pitch,
+            frame.rows as usize,
+            frame.sites.len(),
+            selection(px, card),
+        );
         let near_rail = |r: &strategy::ruler::Ruler| {
             r.rails.iter().any(|&x| {
                 let d = usize::from(x).abs_diff(card.x);
@@ -860,19 +871,19 @@ impl Survey {
         };
         let (e, forecast) = self
             .model
-            .forecast_inventory(source, px, single, |e| supported(e).then_some(stock))?;
+            .forecast_inventory(&frame, single, |e| supported(e).then_some(stock));
         let deck = ruler
             .as_ref()
             .map(|r| wing::Deck::read(px, r, card, self.roster.unwrap_or(31)))
             .unwrap_or_default();
         let radius = if deck.flags() & 24 != 0 {
-            wing::reach(&perimeter, &mut self.last_radius)
+            wing::reach(&frame.edge, &mut self.last_radius)
         } else {
             self.last_radius = None;
             0
         };
         let previous = std::mem::replace(&mut self.last_deck, deck);
-        let prior = std::mem::replace(&mut self.last_sites, sites);
+        let prior = std::mem::replace(&mut self.last_sites, frame.sites);
         // The fixed air formation assigns its own units. The optional
         // finite split runs last in the 12 ms forecast and may expire
         // even on a stable field. Do not make it an input to a different

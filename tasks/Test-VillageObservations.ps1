@@ -317,7 +317,7 @@ $px = New-Object byte[] (960*540*4)
 # A blank badge should not lock out another slot. Exercise the actual
 # controller on an inert transport, including the zero-stock Here entry.
 & {
-    $dispatch=(Section 'function Read-AssaultOpening' 'function Start-PrivateVillage').Replace(
+    $dispatch=(Section 'function Set-AssaultAnchor' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
     # The observed batch uses only existing frames. A press index is not
@@ -967,6 +967,7 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
     if ([PracticeHud]::ArmyStock($px,800,450) -ne -1) { throw 'Invented compact multiplier' }
     Draw-Ink 567 165 @(99,119,62,28,62,119,99)
     if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Third army slot' }
+    $wide = $px.Clone()
     Draw-Ink 574 164 @(67)
     if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Trailing multiplier stroke' }
     for ($y=164;$y -lt 172;$y++) { [Array]::Clear($px,4*(960*$y+574),48) }
@@ -980,6 +981,34 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
     Draw-Ink 429 165 @(99,119,62,28,62,119,99)
     Draw-Ink 436 164 $eight
     if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'First army slot' }
+
+    . ([scriptblock]::Create((Section 'function Confirm-ArmyReview' 'function Open-NewField')))
+    $blank = New-Object byte[] $px.Length
+    function Confirm-Private { $report.checks++ }
+    function Check-Peer { $report.peers++ }
+    function Read-ArmyPanel { return $case -ne 'lost' }
+    function New-Observation {
+        if ($case -ne 'stale') { $report.seq++ }
+        if ($case -eq 'changed') { $report.generation++ }
+        $report.snapshot = $px
+        if ($report.seq -eq 1 -and $case -in 'gap','switch') { $report.snapshot=$blank }
+        if ($case -eq 'switch' -and $report.seq -gt 1) { $report.snapshot=$wide }
+    }
+    function Read-Survey($step) {
+        if ($step -ne 0 -or $battle.stock -ne 8) { throw 'Wrong stock' }
+        $report.seeds++
+        return @{stock=8;mixed=$false}
+    }
+    foreach ($case in 'plain','late','gap','switch','lost','changed','stale') {
+        $battle=@{}; $report=@{generation=1;seq=0;snapshot=$px;checks=0;peers=0;seeds=0}
+        if ($case -eq 'late') { $report.snapshot=$blank }
+        $ok=$true
+        try { $null=Confirm-ArmyReview -Search:($case -ne 'late') } catch { $ok=$false }
+        $expected=@{plain=1;late=2;gap=3}
+        if ($ok -ne $expected.ContainsKey($case) -or $report.seeds -ne [int]$ok -or
+            ($ok -and $report.seq -ne $expected[$case]) -or $report.checks -ne $report.peers -or
+            (($case -eq 'late') -ne ($report.checks -eq 0))) { throw "Army review $case" }
+    }
 }
 foreach ($amount in 1,2) {
     [Array]::Clear($px,0,$px.Length)
@@ -1567,6 +1596,32 @@ function Assert-ViewStop([switch]$Dispatch) {
     $battle.line=$false
     $report.snapshot=$next=$capture
     Assert-ViewStop
+
+    # Experimental consumes fresh frames. The first displaced sample only
+    # nominates a shift. The held card and its numeric badge stay on the HUD.
+    . ([scriptblock]::Create((Section 'function Receive-AssaultFrame' 'function Open-Assault')))
+    . ([scriptblock]::Create((Section 'function Set-AssaultAnchor' 'function Assert-AssaultLine')))
+    . ([scriptblock]::Create((Section 'function Get-AssaultAim' 'function Send-AssaultGroup')))
+    $land=$land.Replace('Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::VillageCard($geometry,$script:mark,$report.Age(),$x,$y))','$report.card=@($x,$y)')
+    . ([scriptblock]::Create($land))
+    function Test-AssaultHud {return $true}
+    $battle=@{generation=3;experimental=1;engine=2;nextPeer=2500;sent=2;clock=@{ElapsedMilliseconds=0}}
+    $report.snapshot=$anchor;$report.seq=0
+    Add-Member -InputObject $report -MemberType ScriptMethod -Name Age -Value {return 8}
+    Set-AssaultAnchor
+    if(!(Receive-AssaultFrame 0) -or $report.seq -ne 2){throw 'Unconfirmed experimental shift'}
+    Send-PrivateChoice 433 225 $false
+    Send-PrivateChoice 212 497 $true
+    if(($report.land -join ',') -cne '452,214' -or ($report.card -join ',') -cne '212,497'){throw 'Shift moved hand or missed ground'}
+    $pair=New-Object byte[] 276484
+    [PracticeHud]::Pair($pair,0,$battle.initial,$capture,433,225,$battle.panX,$battle.panY)
+    if([Convert]::ToBase64String($pair,4,27648) -cne [Convert]::ToBase64String($pair,27652,27648)){throw 'Camera motion scored as activity'}
+    $battle.areas=@{aim=@(@(764,150),@(690,220),@(450,280),@(252,320),@(334,255))}
+    if(((Get-AssaultAim 0) -join ',') -cne '690,220'){throw 'Clipped spell target'}
+    $next=$anchor
+    if(!(Receive-AssaultFrame 0) -or $report.seq -ne 4 -or $battle.panX -or $battle.panY){throw 'Offsets accumulated'}
+    $next=$px
+    if(Receive-AssaultFrame 0){throw 'Reused coordinates after field loss'}
 }
 $originalKeys=$env:REFLEX_GAME_X_KEYS
 try {

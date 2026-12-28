@@ -11,7 +11,7 @@ struct Rim {
 type Site = [u16; 6];
 const DIM: usize = 960;
 const END: usize = 444;
-const RADIUS: usize = 15;
+pub(super) const RADIUS: usize = 15;
 
 fn project(x: usize, y: usize) -> [i32; 4] {
     let a = x as i32 * 3;
@@ -98,17 +98,24 @@ fn floor_score<const DIAGONALS: bool>(px: &[u8], u: usize, v: usize) -> (usize, 
             .map(|(x, y)| u16::from(x.abs_diff(y)))
             .sum::<u16>()
     };
-    let center = smooth(u, v);
+    // Adjacent samples share both slope endpoints. Smooth the patch once.
+    let mut tile = [[[0u8; 3]; 26]; 26];
+    for (dy, row) in tile.iter_mut().enumerate() {
+        for (dx, value) in row.iter_mut().enumerate() {
+            *value = smooth(u - 12 + dx, v - 12 + dy);
+        }
+    }
+    let center = tile[12][12];
     let mut total = 0;
     let mut good = 0;
     let mut sharp = false;
-    for j in v - 12..=v + 12 {
-        for i in u - 12..=u + 12 {
-            if i.abs_diff(u).pow(2) + j.abs_diff(v).pow(2) > 144 {
+    for j in 0usize..25 {
+        for i in 0usize..25 {
+            if i.abs_diff(12).pow(2) + j.abs_diff(12).pow(2) > 144 {
                 continue;
             }
-            let c = smooth(i, j);
-            let slope = variation(c, smooth(i + 1, j)).max(variation(c, smooth(i, j + 1)));
+            let c = tile[j][i];
+            let slope = variation(c, tile[j][i + 1]).max(variation(c, tile[j + 1][i]));
             let span = variation(c, center);
             good += usize::from(slope < 55 && span < 108);
             sharp |= slope >= 95 || span >= 140;
@@ -118,40 +125,67 @@ fn floor_score<const DIAGONALS: bool>(px: &[u8], u: usize, v: usize) -> (usize, 
     (good * 100 / total, sharp)
 }
 
-pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3]>, usize, usize) {
-    map.fill(0);
-    if px.len() != 4 * 960 * 540 {
-        return (vec![], vec![], 0, 0);
-    }
-    let img = px;
+type Reading = (Vec<Site>, Vec<[u16; 3]>, usize, usize);
+
+pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> Reading {
+    scan(px, map).0
+}
+
+// The projected approach needs the original thin strokes, including short
+// fragments that did not have enough votes to become part of the silhouette.
+pub(super) struct Ground<'a> {
+    pub(super) pixels: &'a [u8],
+    pub(super) red: Vec<u8>,
+}
+
+#[inline(always)]
+pub(super) fn stroke(img: &[u8], x: usize, y: usize) -> bool {
     let delta = |x: usize, y: usize| {
         let p = 4 * (y * 960 + x);
         let [b, g, r] = [img[p], img[p + 1], img[p + 2]].map(i32::from);
-        let score = 2 * r - b - g;
-        (score, r, g, b)
+        (2 * r - b - g, r, g, b)
     };
+    let (s, r, g, b) = delta(x, y);
+    if r < 60 {
+        return false;
+    }
+    let (up, ru, gu, bu) = delta(x, y - 4);
+    let (lo, rl, gl, bl) = delta(x, y + 4);
+    // Compare both channels with the two flanks on tinted terrain.
+    let visible = r >= g + 19 && r >= b + 17 && s >= 68;
+    let mixed = r - g > (ru - gu).max(rl - gl) + 26
+        && r - b > (ru - bu).max(rl - bl) + 26
+        && r >= (ru + rl) / 2 - 12;
+    s > up.max(lo) + 34 && (visible || mixed)
+}
+
+pub(super) fn scan<'a>(px: &'a [u8], map: &mut [u32; 16]) -> (Reading, Ground<'a>) {
+    map.fill(0);
+    if px.len() != 4 * 960 * 540 {
+        return (
+            Reading::default(),
+            Ground {
+                pixels: px,
+                red: Vec::new(),
+            },
+        );
+    }
     let mut red = vec![0u8; DIM * END];
     for y in 23..435 {
         for x in 121..839 {
-            let (s, r, g, b) = delta(x, y);
-            if r < 60 {
-                continue;
-            }
-            let (up, ru, gu, bu) = delta(x, y - 4);
-            let (lo, rl, gl, bl) = delta(x, y + 4);
-            // Tint can be mixed with blue snow or a dark textured floor. Local
-            // chroma contrast survives a shared color cast. A dark notch alone
-            // cannot pass: test red relative to *each* of the other components.
-            let visible = r >= g + 19 && r >= b + 17 && s >= 68;
-            let mixed = r - g > (ru - gu).max(rl - gl) + 26
-                && r - b > (ru - bu).max(rl - bl) + 26
-                && r >= (ru + rl) / 2 - 12;
-            if s > up.max(lo) + 34 && (visible || mixed) {
-                red[y * 960 + x] = 1;
+            if stroke(px, x, y) {
+                red[y * DIM + x] = 1;
             }
         }
     }
+    let ground = Ground { pixels: px, red };
+    (trace(&ground, map), ground)
+}
 
+#[inline(always)]
+fn trace(ground: &Ground<'_>, map: &mut [u32; 16]) -> Reading {
+    let px = ground.pixels;
+    let red = &ground.red;
     let mut outline = vec![false; DIM * END];
     let mut perimeter = Vec::new();
     for y in 40usize..434 {
@@ -274,6 +308,9 @@ pub(super) fn entries(px: &[u8], map: &mut [u32; 16]) -> (Vec<Site>, Vec<[u16; 3
             let mut margin = usize::MAX;
             let mut safe = true;
             'pad: for j in v - 19..=v + 19 {
+                if !red[j * DIM + u - 19..=j * DIM + u + 19].contains(&1) {
+                    continue;
+                }
                 for i in u - 19..=u + 19 {
                     let d2 = i.abs_diff(u).pow(2) + j.abs_diff(v).pow(2);
                     if red[j * DIM + i] != 0 {
