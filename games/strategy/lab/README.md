@@ -53,9 +53,9 @@ In ordinary mode, **Random village** and **Scan only** read the same troop count
 | Message | What to check |
 |---|---|
 | GX-44 | Keep the army panel and green **Attack** button visible. |
-| GX-45 | The reader could not confirm the number twice. Enlarge the window before using **Scan only**. |
+| GX-45 | The reader could not confirm the number twice. Wait for the first count to settle, then use **Scan only**. |
 | GX-46 | The leading stack or its count changed. Let the bar settle. |
-| GX-47 | The two readers disagree. Check the army or use Experimental for a different lineup. |
+| GX-47 | The field reader returned a different stack or lineup. Check the leading stack or use Experimental for a different lineup. |
 | GX-48 | Capture did not deliver a fresh frame from the same view. Restore the emulator and retry. |
 
 These messages require an updated controller and Studio. Older controllers can report GX-27 for several of these cases. No attempt to read a count sends another tap.

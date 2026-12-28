@@ -580,7 +580,10 @@ public sealed class PracticeHud {
  // Work only on the requested glyphs. Invert Normalize's nearest samples
  // before interpolating, so a repeated column cannot split a stroke.
  public static bool Compact(int w,int h) {
-    return w>=640 && w<=960 && h>=358 && h<=540 && (w!=960 || h!=540) &&
+    return w>=640 && CompactGrid(w,h);
+ }
+ static bool CompactGrid(int w,int h) {
+    return w>=480 && w<=960 && h>=269 && h<=540 && (w!=960 || h!=540) &&
            Math.Abs(9*w-16*h)<=32;
  }
  internal static byte[] Ink(byte[] px,int w,int h,int x0,int y0,int width,int height,int pitch){
@@ -639,9 +642,12 @@ public sealed class PracticeHud {
        int bit=1<<row;
        // Both columns lie beyond the two widest digits. Estimate the local background.
        int dark=On(px,454,y,55) && On(px,455,y,55)?100:55;
+       // On tiny grids, neighbouring strokes can contribute up to 3/4 of
+       // a bilinear sample. Leave that brightness range uncertain.
+       int solid=w<640?(3*255+dark)/4+1:200;
        for(int x=429;x<456;x++){
           int col=(2*((2*x+1)*w/1920)+1)*960/(2*w)-436;
-          bool on=On(px,x,y,200);
+          bool on=On(px,x,y,solid);
           if(col<0){
              if(row==0 || col< -7)continue;
              int dx=col+4,dy=row-4;
@@ -669,44 +675,49 @@ public sealed class PracticeHud {
     if(arms!=15 || sign<14 || space<3 || bright<9 || last<2 || last>17)return -1;
     // Include out-of-range candidates until after ambiguity testing. Otherwise
     // a clipped 80 can look like a uniquely supported 60.
+    // Below 640 a complete leading stroke or last digit can fade away.
+    // A weak match can veto a different count but cannot confirm one.
     int result=-1;
+    bool tiny=w<640,visible=false;
     for(int start=0;start<2 && (start==0 || marks[0]==0);start++)foreach(var key in StockGlyphs.Keys){
-       int pos=FitStock(key,start,known,marks);
-       if(pos<0)continue;
-       if(pos>last){
-          if(faint>pos)continue;
+       bool first;
+       int pos=FitStock(key,start,known,marks,out first);
+       if(pos<0 || (!first && !tiny))continue;
+       if(pos>last && faint<=pos){
           if(result>=0 && result!=key[0])return -1;
-          result=key[0];
-       }else if(key[0]>=1){
+          result=key[0];visible|=first;
+       }
+       if(key[0]>=1 && (pos<=last || tiny)){
           for(int gap=0;gap<=2;gap++){
              if(gap>0 && marks[pos+gap-1]!=0)break;
              foreach(var tail in StockGlyphs.Keys){
                 int n=key[0]*10+tail[0];
-                int end=FitStock(tail,pos+gap,known,marks);
-                if(end<=last || end<faint)continue;
+                bool second;
+                int end=FitStock(tail,pos+gap,known,marks,out second);
+                if(end<=last || end<faint || (!second && !tiny))continue;
                 if(result>=0 && result!=n)return -1;
-                result=n;
+                result=n;visible|=first && second;
              }
           }
        }
     }
-    return result>=2 && result<=60?result:-1;
+    return visible && result>=2 && result<=60?result:-1;
  }
- static int FitStock(int[] glyph,int x,int[] known,int[] marks){
+ static int FitStock(int[] glyph,int x,int[] known,int[] marks,out bool leading){
     int width=glyph.Length-1;
-    bool leading=false;
+    leading=false;
     for(int i=0;i<width;i++,x++){
        int bits=glyph[i+1];
        if(x>=known.Length || (known[x]&bits)!=marks[x])return -1;
        if(marks[x]!=0 && (i*2<width || width<=3))leading=true;
     }
-    return leading?x:-1;
+    return x;
  }
  public static int ArmyStock(byte[] px) {return ArmyStock(px,0,0);}
  public static int ArmyStock(byte[] px,int w,int h) {
     if(px==null || px.Length!=4*960*540)return -1;
     bool third=ThirdLead(px);
-    if(!third && Compact(w,h))return ReadCompactStock(px,w,h);
+    if(!third && CompactGrid(w,h))return ReadCompactStock(px,w,h);
     int value=ReadStock(px,third,third?567:429,164);
     if(value>=0 || !third || !Compact(w,h))return value;
     // Keep the entire xNN label. Reuse the same stride and three-vote rule.
@@ -2452,9 +2463,11 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  $ink=if($full -or $tiny){[RegionReader]::WhiteInk}else{0}
  if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact -Ink $ink){return $true}
  if($compact -and (Test-ArmyText $px $Editor $AnyArmy 4 960 540 -Smooth)){return $true}
- # A larger raster can join the two title words. Recheck the whole
- # panel at 2x on this frame, including the action and adjacent tab.
- if(Test-ArmyText $px $Editor $AnyArmy 2 960 540 -Ink ([RegionReader]::WhiteInk)){return $true}
+ # A tiny review needs both tabs legible on the same frame. Keep the
+ # native letter spacing. Elsewhere a 2x pass can separate joined words.
+ if($tiny -and !$AnyArmy){
+   if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Ink ([RegionReader]::SmallInk)){return $true}
+ }elseif(Test-ArmyText $px $Editor $AnyArmy 2 960 540 -Ink ([RegionReader]::WhiteInk)){return $true}
  if($compact -or $tiny){return Test-ArmyText $px $Editor $AnyArmy 3 $w $h -Ink ([RegionReader]::LinearInk)}
  return !$Editor -and $full -and (Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Ink ([RegionReader]::LinearInk))
 }

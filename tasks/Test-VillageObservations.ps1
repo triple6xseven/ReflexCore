@@ -1141,16 +1141,41 @@ $px = New-Object byte[] (960*540*4)
         $small[$mid+2] -ne 96 -or $small[$mid+64] -ne 96 -or $small[-1] -ne 0) { throw 'Small caption grid shifted' }
     [Array]::Clear($px,0,$px.Length)
 }
-function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
+function Draw-Ink([int]$x, [int]$y, [int[]]$columns, [byte]$level=245) {
     foreach ($column in $columns) {
         for ($row=0; $row -lt 16; $row++) {
             if ($column -band (1 -shl $row)) {
                 $p = 4 * (960 * ($y + $row) + $x)
-                $px[$p] = $px[$p+1] = $px[$p+2] = 245
+                $px[$p] = $px[$p+1] = $px[$p+2] = $level
             }
         }
         $x++
     }
+}
+# At half scale the same x8 used to read as 13 or disappear. The weaker
+# strokes in x61 below can resemble x12 if an entire digit is ignored.
+& {
+    foreach($label in @(
+        @{ w=480; h=270; ink=@(195,60,60,60,60,195,195,255,255,204,204,255,255) }
+        @{ w=512; h=288; ink=@(254,254,120,120,254,254,134,134,255,255,153,153,255) }
+    )){
+        [Array]::Clear($px,0,$px.Length)
+        Draw-Ink 429 164 $label.ink
+        if([PracticeHud]::ArmyStock($px,$label.w,$label.h) -ne 8){throw 'Tiny stack changed value'}
+    }
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 429 164 @(102,102,126,126,126,126,102,102,127,127,121,121,121,121,127,127,127,127) 80
+    Draw-Ink 429 164 @(102,102,120,120,126,126,102,102,127,127,121,121,120,120,127,127,126,126) 136
+    Draw-Ink 429 164 @(102,102,24,24,102,102,0,0,127,127,121,121,120,120)
+    if([PracticeHud]::ArmyStock($px,481,271) -ne -1){throw 'Ambiguous compact stock accepted'}
+    # Bilinear neighbours at intensity 200 used to close a gap in 58 and produce 56.
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 429 164 (@(255)*27) 60
+    Draw-Ink 429 164 @(230,230,126,126,126,126,230,255,255,249,249,121,121,0,0,96,255,255,255,255,255,255) 130
+    Draw-Ink 429 164 @(230,230,120,120,126,126,134,31,31,153,153,121,121,0,0,0,159,159,159,159,120,120) 180
+    Draw-Ink 429 164 @(102,102,120,120,126,126,6,31,31,25,25,97,97,0,0,0,31,31,25,25,96,96) 200
+    Draw-Ink 429 164 @(6,6,24,24,126,126,6,0,0,25,25,97,97,0,0,0,31,31,25,25)
+    if([PracticeHud]::ArmyStock($px,528,297) -notin @(-1,58)){throw 'Neighbouring strokes changed a count'}
 }
 # Whole x17 labels resampled through two client grids. In the first,
 # the missing column of the leading 1 used to produce 57. Smoothing
