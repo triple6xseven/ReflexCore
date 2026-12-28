@@ -1,5 +1,7 @@
 ## Unreleased
 
+- The ordinary [village reader](docs/BENCHMARKS.md#ordinary-village-reader) now scans the boundary and card dividers once per frame. The planner still checks its proposed opening on a fresh frame.
+
 - [Experimental](games/strategy/lab/README.md#experimental-attack) can follow a small camera shift without moving the card bar. If a spell target leaves the usable area, the controller tries another ranked region.
 
 - **Random village** and **Scan only** can wait for a late troop count in **My Army**. A clear count still takes two frames. No extra tap is sent.

@@ -202,21 +202,30 @@ impl Observer {
         pixels: &[u8],
         capacity: impl FnOnce(&super::Evidence) -> Option<u16>,
     ) -> Option<(super::Evidence, Option<super::outlook::Outlook>)> {
-        self.forecast_inventory(source, pixels, None, capacity)
+        let (frame, _) = self.read_frame(source, pixels)?;
+        Some(self.forecast_inventory(&frame, None, capacity))
+    }
+
+    // The local reader also needs the rim and the original inventory rails.
+    // Loan the measured frame to the forecast without sampling either twice.
+    pub(crate) fn read_frame(
+        &mut self,
+        source: Source,
+        pixels: &[u8],
+    ) -> Option<(Frame, [u32; 16])> {
+        let start = Instant::now();
+        self.extract(source, pixels, || {
+            start.elapsed().as_micros().min(u32::MAX as u128) as u32
+        })
     }
 
     pub(crate) fn forecast_inventory(
         &mut self,
-        source: Source,
-        pixels: &[u8],
+        frame: &Frame,
         solo: Option<[u16; 2]>,
         capacity: impl FnOnce(&super::Evidence) -> Option<u16>,
-    ) -> Option<(super::Evidence, Option<super::outlook::Outlook>)> {
-        let start = Instant::now();
-        let (frame, _) = self.extract(source, pixels, || {
-            start.elapsed().as_micros().min(u32::MAX as u128) as u32
-        })?;
-        Some(self.assess_inventory(&frame, super::FRAME_BUDGET, solo, capacity))
+    ) -> (super::Evidence, Option<super::outlook::Outlook>) {
+        self.assess_inventory(frame, super::FRAME_BUDGET, solo, capacity)
     }
 
     fn extract(
@@ -259,6 +268,7 @@ impl Observer {
 }
 #[cfg(test)]
 mod strip_test {
+    use super::super::ruler::Ruler;
     use super::*;
     #[test]
     fn strip_matches_whole_frame_projection_at_three_sizes() {
@@ -270,9 +280,19 @@ mod strip_test {
                     p[i..i + 8].fill(210);
                 }
             }
-            let a = rails(&p, w, h);
-            assert!(a.len() >= 7);
-            assert_eq!(a, pack(&normal(&p, w, h)).1);
+            let source = Source {
+                w,
+                h,
+                seq: 1,
+                epoch: 1,
+                stamp: 1,
+                age: 0,
+            };
+            let (frame, _) = Observer::default().read_frame(source, &p).unwrap();
+            assert!(frame.rails.len() >= 7);
+            assert_eq!(rails(&p, w, h), frame.rails);
+            let full = Ruler::from_rails(&frame.rails).unwrap();
+            assert_eq!(source.read_bar(&p), Some(full));
         }
     }
 }

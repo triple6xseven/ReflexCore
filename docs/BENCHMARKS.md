@@ -59,6 +59,19 @@ On 28 December 2026 both readers produced identical ordered sites, perimeter sam
 
 One Windows process compared [the baseline](https://github.com/triple6xseven/ReflexCore/commit/db33c1a088388e1a58d0d9851681f769e81cabcc) with the updated sensor using Rust 1.100.0 and `-O`. Each group used four generated frames, eight warmup pairs and 100 timed pairs with alternating order and nearest-rank percentiles. The harness projected entries when the reader found fewer than three measured sites. The bottom and mixed groups ran slightly slower at the median. The blank group had a higher p95. These timings exclude capture, route scoring, OCR and input. They measure a single host under variable load and cannot predict battle results.
 
+### Ordinary village reader
+
+The [field reader](../games/strategy/lab/field.rs) now shares one observation with its forecast. The [baseline](https://github.com/triple6xseven/ReflexCore/commit/8e00d19d5ce9ae40b4219fb512102ef8120b6f6f) scanned the same outline and card dividers twice. On 28 December 2026 both readers returned the same fields, excluding elapsed time, for all 384 paired requests. These included 138 proposed plans and 246 replies without a plan. The comparison covered eight generated sequences, including a missing bar, a partial outline and a card offset from its divider.
+
+| Generated field | Earlier p50 / p95 (ms) | Updated p50 / p95 (ms) |
+| --- | ---: | ---: |
+| 45 px card spacing | 41.115 / 44.048 | 30.431 / 32.722 |
+| 60 px card spacing | 40.358 / 47.028 | 30.464 / 33.898 |
+| 61 px card spacing | 40.125 / 41.701 | 30.248 / 33.362 |
+| No outline | 22.642 / 28.018 | 21.346 / 23.855 |
+
+Two Windows processes built with Rust 1.100.0 at optimization level 3 received identical 960 × 540 frames in alternating order. Each sequence used eight warmup pairs and 40 timed pairs with nearest-rank percentiles. Timings include pipe transfer, analysis and the response. Capture, OCR and input fall outside this measurement. Repeated frames exercise consistency on a single machine. They do not measure success on new layouts.
+
 ## Field lab on Windows
 
 On 26 December 2026, a Ryzen 5 4600H laptop with 7.4 GiB usable RAM ran the [Rust field reader](../games/strategy/lab/assault.rs) on the generated 960 × 540 BGRA scene supplied by [Studio](../ui/StrategySnapshot.cs). It contains a textured outline and four generated card slots. Both modes saw all four slots on all 60 measured reads. A blank frame cleared the prior plan. No model or game service ran as part of this measurement.
