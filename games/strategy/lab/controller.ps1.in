@@ -1039,13 +1039,9 @@ public static class CampaignMap {
 }
 public class ReadOnlyCapture {
 
- public List<double> ageMs = new List<double>();
- public long generation, seq, peak, ws, privateCommit, child, width, height, elapsedMs;
- public double cpuMs;
- public string state;
+ public long generation, seq, width, height;
  public bool disposed;
  public List<object> probes=new List<object>();
- private static bool stableScene(object s){return Get(s,"cue")==null && (string)Get(s,"boundary")=="compared";}
  private static object Get(object o,string name) {return o.GetType().GetProperty(name, BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public).GetValue(o,null);}
  public byte[] snapshot;
  // Resolve the measured content once per frame. The same rectangle is
@@ -1246,19 +1242,31 @@ public class ReadOnlyCapture {
  public int[] Outcome(){
     if(width!=960||height!=540||snapshot==null)return new int[0];
     int[] n=new int[8];
-    // Score both shape and colour at the normalized result panel, never the transient HUD.
-    for(int y=15;y<498;y++){for(int x=250;x<710;x++){
+    // All result readers require the green total and the return button.
+    // Reject gameplay frames before scanning the ribbon or scoring stars.
+    for(int y=76;y<=108;y++)for(int x=451;x<=511;x++){
+      int p=4*(y*960+x),g=snapshot[p+1];
+      if(g>132&&g>snapshot[p+2]+28&&g>snapshot[p]+45)n[2]++;
+    }
+    if(n[2]<50)return n;
+    for(int y=350;y<498;y++)for(int x=416;x<=545;x++){
+      int p=4*(y*960+x),g=snapshot[p+1];
+      if(g>160&&g>snapshot[p]+60&&g>snapshot[p+2]+22)n[0]++;
+    }
+    if(n[0]<1600)return n;
+    for(int y=115;y<=204;y++)for(int x=250;x<710;x++){
       int p=(y*960+x)*4;int r=snapshot[p+2],g=snapshot[p+1],b=snapshot[p];
-      if(y>=350&&y<=498&&x>=416&&x<=545&&g>160&&g>b+60&&g>r+22)n[0]++;
-      if(y>=115&&y<=204&&(x<420||x>540)&&r>185&&r>=g&&g>b+45)n[1]++;
-      if(y>=76&&y<=108&&x>=451&&x<=511&&g>132&&g>r+28&&g>b+45)n[2]++;
+      if((x<420||x>540)&&r>185&&r>=g&&g>b+45)n[1]++;
       if(y>=141&&y<=181&&x>=422&&x<=540&&g>195&&r>208&&g>b+50)n[3]++;
-      if(y>=282&&y<=420&&x>=377&&x<=580&&r>=200&&r>g+55&&r>b+55)n[4]++;
-    }}
+    }
+    for(int y=282;y<=420;y++)for(int x=377;x<=580;x++){
+      int p=4*(y*960+x),r=snapshot[p+2];
+      if(r>=200&&r>snapshot[p+1]+55&&r>snapshot[p]+55)n[4]++;
+    }
     for(int i=0;i<3;i++){
       double cx=386+94*i,cy=i==1?86:119;
       double scale=i==1?61:47;
-      int inside=0,on=0,off=0,outside=0;
+      int inside=0,on=0;
       for(int y=-46;y<=46;y+=2)for(int x=-46;x<=46;x+=2){
         double dist=Math.Sqrt(x*x+y*y)/46.0;
         if(dist>1.0)continue;
@@ -1269,7 +1277,6 @@ public class ReadOnlyCapture {
         int p=4*(py*960+px);
         bool white=snapshot[p]>=176&&snapshot[p+1]>=163&&snapshot[p+2]>=151&&snapshot[p+2]<snapshot[p]+25;
         if(dist<edge*0.89){inside++;if(white)on++;}
-        else if(dist>edge+0.20){outside++;if(!white)off++;}
       }
       n[i+5]=100*on/Math.Max(1,inside);
     }
@@ -1291,29 +1298,28 @@ public class ReadOnlyCapture {
   object reader=null;
   var type=typeof(VisionFrameSession).Assembly.GetType("ReflexCore.Studio.WindowTextReader",true);
   var update=type.GetMethod("Update",flags);
+  bool twoArgs=update.GetParameters().Length==2;
+  var unchanged=type.GetMethod("Unchanged",flags);
   long previousReading=seq;
   probes.Clear();
-  ageMs.Clear();
   var ready=typeof(VisionFrameSession).GetEvent("FrameReady", flags);
   System.Threading.Tasks.Task signaled=null;
   var active=type.GetField("pending",flags);
   try{
    reader=Activator.CreateInstance(type,flags,null,new object[]{root,Guid.NewGuid(),true,counter},null);
    var proc=(Process)typeof(VisionFrameSession).GetField("child",flags).GetValue(session);
-   child=proc.Id;
-   typeof(VisionFrameSession).GetEvent("FrameReady", flags).GetAddMethod(true).Invoke(session,new object[]{signal});
+   ready.GetAddMethod(true).Invoke(session,new object[]{signal});
    WaitHandle[] events={stop,wake};
    while(clock.ElapsedMilliseconds<12000 && probes.Count<frames){
     if(WaitHandle.WaitAny(events,900)==0)throw new OperationCanceledException();
-    state=session.State.ToString();
     if (session.State>VisionCaptureState.Starting || (session.State>=VisionCaptureState.SourceLost && session.State<=VisionCaptureState.AccessDenied))break;
     session.WithLatest(0,delegate(VisionFrameInfo f,byte[] pixels){
       if(f.Sequence<seq||f.Generation<generation||f.AgeMilliseconds>650)return;
       if(!CheckSource(f,pixels))return;
-      if(f.Sequence>seq)ageMs.Add(f.AgeMilliseconds);generation=f.Generation;seq=f.Sequence;
+      generation=f.Generation;seq=f.Sequence;
       var textFrame=View.CropForText(f,pixels,ref textPixels);
       var textImage=View.Padded?textPixels:pixels;
-      update.Invoke(reader,update.GetParameters().Length==2?new object[]{textFrame,textImage}:new object[]{textFrame,textImage,false});
+      update.Invoke(reader,twoArgs?new object[]{textFrame,textImage}:new object[]{textFrame,textImage,false});
       var next=(System.Threading.Tasks.Task)active.GetValue(reader);
       if(next != null && !Object.ReferenceEquals(next,signaled)){
         signaled=next;
@@ -1333,15 +1339,14 @@ public class ReadOnlyCapture {
         var hint=anchors.GetValue(i);
         string t=((string)Get(word,"text")).Trim().ToLowerInvariant().Trim('.','?',',',':','!');
         if(Array.IndexOf(lexicon,t)<0 && !Regex.IsMatch(t,@"^(?:x[0-9]{1,2}|(?:[0-9]{1,2}|100)%|[0-9]{1,2}:[0-9]{2})$"))continue;
-        bool stable=(bool)type.GetMethod("Unchanged",flags).Invoke(reader,new object[]{word,textFrame,textImage});
+        bool stable=(bool)unchanged.Invoke(reader,new object[]{word,textFrame,textImage});
         hits.Add(new {word=t,cell=Get(hint,"cell"),seen=Get(hint,"seen"),stable=stable,box=Bounds(word,textFrame)});
       }
-      CopyFrame(pixels);probes.Add(new {frame=evidence.Sequence,age=evidence.AgeMilliseconds,cue=Get(layout,"cue"),boundary=Get(layout,"boundary"),prepared=Get(r,"prepare_us"),ocr=Get(r,"recognize_us"),layout=Get(r,"reconcile_us"),labels=labels.Length,known=hits.ToArray()});
+      CopyFrame(pixels);probes.Add(new {age=evidence.AgeMilliseconds,cue=Get(layout,"cue"),known=hits.ToArray()});
     });
     proc.Refresh(); if(proc.HasExited) break;
-    peak=proc.PeakWorkingSet64;ws=proc.WorkingSet64;privateCommit=proc.PrivateMemorySize64;cpuMs=proc.TotalProcessorTime.TotalMilliseconds;
    }
-  } finally {elapsedMs=clock.ElapsedMilliseconds;ready.GetRemoveMethod(true).Invoke(session,new object[]{signal});if(reader!=null)((IDisposable)reader).Dispose();wake.Dispose();disposed=session.State==VisionCaptureState.Stopped;}
+  } finally {ready.GetRemoveMethod(true).Invoke(session,new object[]{signal});if(reader!=null)((IDisposable)reader).Dispose();wake.Dispose();disposed=session.State==VisionCaptureState.Stopped;}
  }
 }
 '@
@@ -1771,28 +1776,9 @@ namespace ReflexCore.SharedControl {
 }
 
 '@
-Add-Type -AssemblyName System.Drawing
 $regionSrc = @'
 using System;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 public static class RegionReader {
- public static byte[] Source(string path) {
-    using(var bitmap=new Bitmap(path)){
-      if(bitmap.Width!=972 || bitmap.Height!=578)throw new Exception("Image shape");
-      var r=bitmap.LockBits(new Rectangle(1,31,970,546),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
-      try {
-        byte[] line=new byte[970*4];byte[] o=new byte[960*540*4];
-        for(int y=0;y<540;y++){
-         Marshal.Copy(r.Scan0+(y*546/540)*r.Stride,line,0,line.Length);
-         for(int x=0;x<960;x++){int s=x*970/960;int k=(y*960+x)*4;
-         for(int i=0;i<4;i++){o[k+i]=line[4*s+i];}}
-        }
-        return o;
-      }finally{bitmap.UnlockBits(r);}
-    }
- }
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
    if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||!ValidTextGrid(gridW,gridH)||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
