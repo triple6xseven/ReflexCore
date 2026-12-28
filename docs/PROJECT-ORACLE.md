@@ -118,6 +118,7 @@ On a new PC, first try the included sample. For control, use a separately enroll
 | Field lab with no private controls | Use **Try sample**, **Open screenshot** or **Watch window…**. No account, private profile or model is needed for the sample. |
 | The controller expects a different runtime | Continue observing in **Field lab**. Ask the lab operator for a profile qualified for this exact build. Compatibility is checked before any army is scanned. |
 | Controls are available, but the army differs | A compatible **Experimental** controller can read 2–26 visible slots, work left to right and use an observed boundary. Unknown quantities get a single attempt. An active hero or an empty slot can be skipped. |
+| GX-30 or red entries | The current controller source tries a wider view before deployment when the field is clipped. Check the zoom steps in **Live view**. If the emulator ignores the wheel, zoom out and use **Fight here**. [How Experimental handles a missed tap](../games/strategy/lab/README.md#experimental-attack). |
 
 A controller can recover some missed deployments by checking a positive count on later frames. It cannot infer an unknown spell or ability from a slot number. An issued command, an observed change and a final score are separate events. See [the decision rules](../games/strategy/lab/README.md#experimental-attack).
 

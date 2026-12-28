@@ -649,6 +649,11 @@ fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
             else {
                 continue;
             };
+            // Votes anchor a real side, but a shorter outer ledge can still
+            // block it. Keep the candidate outside every observed parallel
+            // edge. The (3,4) normal has length five, so a horizontal shift
+            // of 15 pixels used to leave just nine pixels of normal distance.
+            let outside = side.iter().map(|r| depth(r)).max().unwrap() + 5 * 18;
             for r in &side {
                 if (depth(r) - support).abs() > 36 || !backed(support, r[0]) {
                     continue;
@@ -657,9 +662,9 @@ fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
                 if !(60..=420).contains(&y) {
                     continue;
                 }
-                for advance in [15, 21, 28, 36, 44] {
+                for advance in [30, 34, 39, 44, 50] {
                     let x = i32::from(r[column]) + sign * advance;
-                    if !(196..=764).contains(&x) || depth(r) + 3 * advance < support + 36 {
+                    if !(196..=764).contains(&x) || depth(r) + 3 * advance < outside {
                         continue;
                     }
                     // Veto shoulders that run into another visible section.
@@ -1356,6 +1361,24 @@ mod opening_geometry {
                 }));
                 eprintln!("measured={} variant={variant} mirror={mirror} selected={} eligible={} min-origin={}", all.len(), row.len(), reachable(row,row[0],limit), row.iter().map(|&p| reachable(row,p,limit)).min().unwrap());
             }
+        }
+    }
+
+    #[test]
+    fn projected_stays_outside_short_outer_ledges_on_both_sides() {
+        let px = vec![0; 960 * 540 * 4];
+        let mut rim: Vec<_> = (0..9u16)
+            .map(|i| [84 + i * 4, 350 - i * 5, 610 + i * 5])
+            .collect();
+        // A short extension falls below the five-row support threshold.
+        // It must still move the deployment line, including on the mirror.
+        rim.push([124, 286, 674]);
+        let row = projected(&px, &rim);
+        assert!(row.iter().any(|p| p[0] < 480));
+        assert!(row.iter().any(|p| p[0] > 480));
+        for [x, y] in row {
+            let depth = 3 * x.abs_diff(480) + 4 * y.abs_diff(240);
+            assert!(depth >= 3 * (480 - 286) + 4 * (240 - 124) + 5 * 18);
         }
     }
 

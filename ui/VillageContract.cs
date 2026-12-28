@@ -78,6 +78,8 @@ internal sealed class VillageContract
     internal int Assault { get; set; }
     internal int Engine { get; set; }
     bool estimated, targeting, switched, inventoried, checkedHand;
+    int zoomAttempts;
+    bool cameraStill, reportedGround;
     int issued, confirmed, edgeSource, visibleCount, observedTroops;
     string powerSummary = "";
     long slots, singles;
@@ -205,7 +207,9 @@ internal sealed class VillageContract
                 30 when scanIssue > 0 => SurveyReason(scanIssue) + " · Keep the field still and retry Fight here.",
                 30 when scannedRoutes > 0 => $"Compared {scannedRoutes:N0} routes. No stable formation yet. Retry Fight here.",
                 30 when scannedSites > 0 => $"Found {scannedSites} entries. Waiting for the same field and army across scans.",
-                30 => "No clear entry outside the red boundary. Zoom out to show the edges, then use Fight here.",
+                30 when cameraStill => "The camera did not move. Zoom out one step in the game and use Fight here.",
+                30 when zoomAttempts > 0 => $"No clear entry after {zoomAttempts} zoom steps. Show the outside edge and use Fight here.",
+                30 => "No clear entry outside the red boundary. Show the troop bar and the edges, then use Fight here.",
                 31 => "Cannot read the main troop count. Keep the full troop bar in view and retry Fight here.",
                 32 when armyFirst && spent == stock => "Hero readback stopped. Control released without retrying the order.",
                 32 => "The stack selection was not visible. No further input sent.",
@@ -227,7 +231,7 @@ internal sealed class VillageContract
         if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
         if (watching && kind is not ("meter" or "pulse" or "villageScore" or "done")) throw new InvalidDataException();
         if (Assault != 0 && (request == null || kind is not ("reconnect" or "resumed" or "campaign" or "navigation" or
-            "army" or "onField" or "search" or "assault" or "line" or "estimate" or "recovery" or "pocket" or "sectors" or "hand" or "order" or "meter" or "monitor" or "pulse" or "villageScore" or "done")))
+            "army" or "onField" or "search" or "assault" or "line" or "estimate" or "recovery" or "pocket" or "sectors" or "hand" or "order" or "meter" or "monitor" or "pulse" or "villageScore" or "done" or "framing" or "ground")))
             throw new InvalidDataException();
         if (kind == "reframe" && request != null && airLine && ready && !reframed && Args())
         {
@@ -274,6 +278,13 @@ internal sealed class VillageContract
             case "search" when !searching && (stock > 0 || Assault != 0 && request == GameXAction.Random) && Args():
                 searching = true;
                 return Event("Looking for a new village in the private simulation…");
+            case "framing" when request != null && searching && !ready && !cameraStill &&
+                Args(4, 1) && v[0] == zoomAttempts + 1:
+                zoomAttempts = v[0];
+                cameraStill = v[1] == 0;
+                scannedSites = scannedRoutes = scanIssue = 0;
+                return Event(cameraStill ? "No camera movement detected · Checking the current view" :
+                    $"Zoom step {zoomAttempts}/4 · Reading the new boundary");
             case "survey" when searching && !ready && Args(5) && v[0] > 0 && scannedSites > 0:
                 scanIssue = v[0];
                 return Event(SurveyReason(scanIssue));
@@ -363,7 +374,12 @@ internal sealed class VillageContract
                 (v[2] | v[3]) < (1 << (v[0] + v[1] + 5)) && (v[2] & v[3]) == 0:
                 checkedHand = true;
                 return Event(Hand(v[0], v[1], v[2], v[3]) + powerSummary + $"\n{issued} commands sent · {confirmed} immediate changes");
-            case "order" when Assault != 0 && ready && !watching && !checkedHand && ValidOrder(v) &&
+            case "ground" when Assault != 0 && ready && issued > 0 && !reportedGround && header[1] <= 7 &&
+                Args(127, 127) && (v[0] | v[1]) > 0 && (v[0] | v[1]) < (1 << header[1]):
+                reportedGround = true;
+                int Sites(int bits) => Enumerable.Range(0, header[1]).Count(i => (bits & (1 << i)) != 0);
+                return Event($"Entries · {Sites(v[0])} skipped near red · {Sites(v[1])} retired after unchanged counts");
+            case "order" when Assault != 0 && ready && !watching && !checkedHand && !reportedGround && ValidOrder(v) &&
                 (visibleCount == 0 || VisibleOrder(v)) &&
                 (slots & (1L << v[0])) == 0 && issued + v[1] <= 70 &&
                 (v[0] != 17 || !inventoried && !targeting) && (v[0] != 18 || targeting && v[1] == 1):
