@@ -50,6 +50,21 @@ public static class ViewportFixture {
                     if(normalized[mark]!=(enabled && read>4?170:140) || normalized[mark+3]!=255 ||
                        image[mark]!=140 || normalized[stock]!=140) throw new Exception("Caption copy scope");
                 }
+                var muted = (byte[])image.Clone();
+                for(int y=351; y<405; y++) for(int x=266; x<436; x++) {
+                    int i=4*(y*960+x);
+                    muted[i]=muted[i+1]=muted[i+2]=160;
+                }
+                int title=4*(332*960+307);
+                muted[title]=muted[title+1]=muted[title+2]=140;
+                view.Normalize(muted,normalized);
+                if(normalized[title]!=(enabled?170:140) || normalized[mark]!=(enabled?170:140))
+                    throw new Exception("Ranked title or ordinary action lost on retry");
+                for(int y=351; y<405; y++) for(int x=266; x<436; x++) {
+                    int i=4*(y*960+x);
+                    if(normalized[i]!=160 || normalized[i+1]!=160 || normalized[i+2]!=160)
+                        throw new Exception("Disabled Ranked surface altered");
+                }
                 view.Normalize(new byte[image.Length],normalized);
                 view.Normalize(image,normalized);
                 if(normalized[mark]!=140) throw new Exception("Retained old menu state");

@@ -19,7 +19,7 @@ internal sealed class StrategyMenuContrast
     internal void Observe(byte[] frame)
     {
         if (finished) return;
-        var panel = Identify(frame);
+        var panel = Identify(frame, out bool rankedGold);
         // A single Random request has no return to the cards after the
         // green army panel. Stop sampling before any field observations.
         if (last == Panel.Army && panel != Panel.Army) { finished = true; return; }
@@ -30,7 +30,10 @@ internal sealed class StrategyMenuContrast
         if (panel == Panel.None || ++observations <= 4) return;
         if (panel == Panel.Cards)
         {
-            Enhance(frame, 20, 302, 430, 87);
+            // The disabled Ranked surface is measured again after OCR.
+            // Keep it intact even if its title needs higher contrast.
+            Enhance(frame, 20, 302, 430, 49);
+            Enhance(frame, 20, 351, rankedGold ? 430 : 246, 38);
         }
         else
         {
@@ -42,23 +45,25 @@ internal sealed class StrategyMenuContrast
 
     // Sample the original surfaces, not the type. This only selects the
     // text bands. The worker must still recognize both cards or the panel.
-    static Panel Identify(byte[] frame)
+    static Panel Identify(byte[] frame, out bool rankedGold)
     {
-        int left = 0, right = 0, green = 0, red = 0;
+        int left = 0, right = 0, neutral = 0, green = 0, red = 0;
         for (int y = 0; y < 9; ++y)
         for (int x = 0; x < 17; ++x)
         {
             int p = 4 * (960 * (354 + y * 6) + 40 + x * 10);
             if (Gold(frame, p)) ++left;
             p += 4 * 231;
-            if (Gold(frame, p) || (frame[p] is >= 75 and <= 195 &&
-                Math.Abs(frame[p] - frame[p+1]) < 22 && Math.Abs(frame[p] - frame[p+2]) < 22)) ++right;
+            if (Gold(frame, p)) ++right;
+            else if (frame[p] is >= 75 and <= 195 &&
+                Math.Abs(frame[p] - frame[p+1]) < 22 && Math.Abs(frame[p] - frame[p+2]) < 22) ++neutral;
             p = 4 * (960 * (431 + y * 6) + 729 + x * 10);
             if (frame[p+1] > 152 && frame[p+1] > frame[p+2] + 14 && frame[p+1] > frame[p] + 62) ++green;
             p = 4 * (960 * (59 + (y * 30 + 4) / 8) + 865 + (x * 30 + 8) / 16);
             if (frame[p+2] > 142 && frame[p+2] > frame[p+1] + 60 && frame[p+2] > frame[p] + 60) ++red;
         }
-        bool cards = left >= 70 && right >= 70, army = green >= 40 && red >= 35;
+        rankedGold = right >= 70 && right > neutral;
+        bool cards = left >= 70 && right + neutral >= 70, army = green >= 40 && red >= 35;
         return cards == army ? Panel.None : cards ? Panel.Cards : Panel.Army;
     }
 
