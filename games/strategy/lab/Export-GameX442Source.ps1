@@ -30,7 +30,7 @@ function Replace-Once([string]$body,[string]$from,[string]$to) {
 # contract. Import only menu readers and window handling. Do not copy
 # training, transport extensions or the newer survey protocol to the old host.
 $base=Read-ReviewedTemplate '1c522cfa469cebebbc235557e275193f3c8d10a9' '32115c843bc609fe0a08d5d66691fa640185741e'
-$menu=Read-ReviewedTemplate '37827466c35c3c9505b6b400482ca2f963d6fa8f' '1efd8ce43b3ac70ab31590fdad0fb019805a23ef'
+$menu=Read-ReviewedTemplate '849a32514dded8abed343caa32b3563b183b5519' 'dcaa508628d6e8a8e7c466468f0488cee192b0b5'
 $result=$base
 foreach($bounds in @(
     @(' bool CheckSource(', ' void CopyFrame('),
