@@ -2401,8 +2401,11 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
  $titleCut=if($Smooth){188}elseif($Ink){$Ink}else{182}
  $active=@(Read-LocalRegion $px 163 52 122 40 $scale $titleCut $w $h -Smooth:$Smooth)
  if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){
-   if($scale -ne 3 -or $report.SourceWidth -lt 960){return $false}
-   $active=@(Read-LocalRegion $px 163 52 122 40 3 145 960 540)
+   if($report.SourceWidth -lt 960 -or $scale -notin 2,3){return $false}
+   # On a downsampled menu both words can lose the thin outer stroke.
+   # Keep the complete title together at the current scale.
+   $titleCut=if($scale -eq 2){125}else{145}
+   $active=@(Read-LocalRegion $px 163 52 122 40 $scale $titleCut 960 540)
    if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
    $Ink=[RegionReader]::WhiteInk
  }
@@ -2418,7 +2421,12 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
    }
    if(!$pair){return $false}
  }
- $buttons=if($Ink){$Ink,192,215}elseif($Smooth){192}elseif($Compact){204,182}else{182}
+ # A small guest in a larger client can lose the action at 4x. Reuse
+ # the normal contrast on the native 3x crop before giving up.
+ $buttons=if($Ink -eq [RegionReader]::LinearInk){$Ink,192,215,182}
+          elseif($Ink -and $scale -eq 2){$Ink,192,125}
+          elseif($Ink){$Ink,192,215}
+          elseif($Smooth){192}elseif($Compact){204,182}else{182}
  foreach($cut in $buttons){
    $label=@(Read-LocalRegion $px 724 428 174 55 $scale $cut $w $h -Smooth:$Smooth)
    if($Editor){
@@ -3608,8 +3616,14 @@ function Confirm-VillageInput([string]$status) {
 function Read-OrdinaryBattle([bool]$bright=$false) {
  $px=$report.snapshot
  $button=[RegionReader]::Colors($px,35,351,170,54,$true)
- if($button[0] -lt 4200 -or $button[2] -lt 300){return $false}
+ if($button[0] -lt 4200 -or $button[2] -lt 250){return $false}
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
+ # Small print may leave too few bright pixels for the usual single-word
+ # test. Only a complete, aligned pair on a compact native grid can qualify.
+ if($button[2] -lt 300){
+   if(![PracticeHud]::Compact($w,$h)){return $false}
+   return [bool](Test-OrdinaryText $px 2 $w $h ([RegionReader]::WhiteInk) 0 -PairOnly)
+ }
  # On alternate fresh frames, separate bright text from pale backgrounds.
  # Keep the same four-pass limit and never carry a word into another frame.
  if(!$bright){
@@ -3622,35 +3636,50 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  if($full){$w=960;$h=540}
  if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
  if($bright){
-   $zoom=if($full){2}else{4}
-   $result=Test-OrdinaryText $px $zoom 960 540 ([RegionReader]::WhiteInk) 0
+   $zoom=if($full){2}else{3}
+   $result=Test-OrdinaryText $px $zoom $w $h ([RegionReader]::WhiteInk) 0
    if($null -ne $result){return $result}
  }
  # A downsampled white caption can lose its thinnest strokes. Keep
  # the left crop independent and finish before the frame expires.
- $cuts=if($bright){[RegionReader]::LinearInk,210,220}elseif($full){[RegionReader]::WhiteInk,170,140}else{182,170,140}
+ $cuts=if($bright){[RegionReader]::LinearInk,210,220}elseif($full){[RegionReader]::WhiteInk,170,[RegionReader]::LinearInk}else{182,170,140}
  foreach($cut in $cuts){
    $leftCut=if($bright -and $cut -eq 210){220}else{0}
-   $scale=if($cut -eq [RegionReader]::LinearInk){3}else{4}
+   $scale=if($bright -and $cut -eq [RegionReader]::LinearInk){3}else{4}
    $result=Test-OrdinaryText $px $scale $w $h $cut $leftCut
    if($null -ne $result){return $result}
  }
  return $false
 }
-function Test-OrdinaryText($px,$scale,$w,$h,$cut,$leftCut){
+function Test-OrdinaryText($px,$scale,$w,$h,$cut,$leftCut,[switch]$PairOnly){
  $labels=@(Read-LocalRegion $px 20 302 430 87 $scale $cut $w $h)
  # Identify the target on the left. Ranked may show another Find button
  # or a gray tournament status. Retry only missing text, never a contradiction.
  if(@($labels|Where-Object {$_.label -ceq 'ranked' -and $_.x -lt 236}).Count){return $false}
- if(!(Match-Anchor $labels 'find' @(86,366) 8) -or !(Match-Anchor $labels 'ranked' @(307,332) 8)){return $null}
+ if(!(Match-Anchor $labels 'ranked' @(307,332) 8)){return $null}
  $heading=Match-Anchor $labels 'battle' @(392,332) 8
  $ordinary=Match-Anchor $labels 'battle' @(122,332) 8
  $right=Match-Anchor $labels 'find' @(312,370) 8
- if($heading -and $right){return $true}
+ $narrow=(Match-Anchor $labels 'find' @(318,370) 8) -and (Match-Anchor $labels 'match' @(372,370) 8)
+ if($PairOnly -or !(Match-Anchor $labels 'find' @(86,366) 8)){
+   if(!$ordinary -or !$heading){return $null}
+   if(!$narrow -and [RegionReader]::NeutralSurface($px,266,351,170,54) -lt 4600){return $null}
+   $first=Match-Anchor $labels 'find' @(90,366) 8
+   $last=Match-Anchor $labels 'match' @(143,366) 8
+   # A price below the button can join the first word on a capped
+   # capture. Require both words again inside the same price-free crop.
+   if(!$first -and $last -and $scale -eq 4 -and $cut -eq [RegionReader]::LinearInk){
+     $line=@(Read-LocalRegion $px 44 302 148 76 $scale $cut $w $h)
+     if($line.label -contains 'ranked'){return $false}
+     $first=Match-Anchor $line 'find' @(90,366) 8
+     $last=Match-Anchor $line 'match' @(143,366) 8
+   }
+   if(!$first -or !$last -or [math]::Abs($first.y+$first.height/2-$last.y-$last.height/2) -gt 4){return $null}
+   return $true
+ }
  # A narrow caption needs both words. A disabled action needs a gray
  # surface and an independent read of the ordinary card on this frame.
- $narrow=(Match-Anchor $labels 'find' @(318,370) 8) -and (Match-Anchor $labels 'match' @(372,370) 8)
- if($heading -and $ordinary -and $narrow){return $true}
+ if($heading -and $ordinary -and ($right -or $narrow)){return $true}
  if(!$right -and !$narrow -and [RegionReader]::NeutralSurface($px,266,351,170,54) -lt 4600){return $null}
  if(!$heading){
    # Recover a missing final word only from the same heading bounds.

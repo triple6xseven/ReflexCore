@@ -34,7 +34,9 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 Choose a window size before starting. If **My Army** is hard to read, the controller retries the small text regions on the same frame. It keeps both words of each tab together and requires the complete multiplier. For very small text, enlarge the emulator before retrying. Changing its size mid-battle can stop the attempt.
 
-**GX-26** occurs before a match. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing. On large windows the reader retries the captions on the normalized image. A missed second frame discards both readings. The next pair shares the original menu deadline and a sent tap is never repeated.
+**GX-26** occurs before a match. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing.
+
+The current source keeps the window size. When the label is too faint for the usual check, the reader looks for **Find** and **Match** on one line and verifies both card headings. On large windows it can isolate the label above the price. A missed second frame discards both readings. The next pair shares the original menu deadline and a sent tap is never repeated. This behavior requires a matching controller update.
 
 Leave the emulator open at a stable size. It can sit behind another window. Avoid interacting with the game during the attempt. The controller checks the enrolled app, process, display and current field. It maps the 960 × 540 reading to the guest display. A lost display or failed touch stops dispatch. Practice, Reload and Bridge continue to use their existing foreground controls.
 

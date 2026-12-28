@@ -747,7 +747,7 @@ $px = New-Object byte[] (960*540*4)
     [Array]::Clear($px,0,$px.Length)
     . ([scriptblock]::Create((Section 'function Match-Anchor' 'function Start-FieldCapture')))
     $menu = (Section 'function Read-OrdinaryBattle' 'function Wait-ArmyFrame').Replace(
-        '[RegionReader]::Colors($px,35,351,170,54,$true)', '@(6000,0,500)').Replace(
+        '[RegionReader]::Colors($px,35,351,170,54,$true)', '@(6000,0,$inkCount)').Replace(
         '[RegionReader]::NeutralSurface($px,266,351,170,54)', '$muted')
     $army = (Section 'function Read-ArmyPanel(' 'function Resolve-HomeBar').Replace(
         '[RegionReader]::Colors($px,865,59,31,31)', '@(0,0,120,0,0,200,600)').Replace(
@@ -758,11 +758,43 @@ $px = New-Object byte[] (960*540*4)
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
     }
-    $nativeOnly=$false
+    $nativeOnly=$false; $inkCount=500; $compactCase=''; $price=''; $smallGuest=$false
     function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
+        if ($price) {
+            if ($cut -ne [RegionReader]::LinearInk -or $scale -ne 4) { return }
+            if ($w -eq 430) {
+                Word battle 122 332; Word ranked 307 332; Word battle 392 332
+                Word match 143 366
+            } elseif ($x -eq 44 -and $w -eq 148 -and $h -eq 76) {
+                Word find 91 366
+                if ($price -ne 'partial') { Word match 143 366 }
+                if ($price -eq 'conflict') { Word ranked 67 332 }
+            }
+            return
+        }
+        if ($compactCase) {
+            if ($gw -ne 752 -or $gh -ne 423 -or $cut -ne [RegionReader]::WhiteInk -or $scale -ne 2) {
+                throw 'Expected a single native caption pass'
+            }
+            if ($compactCase -ne 'no-heading') { Word battle 122 332 }
+            if ($compactCase -eq 'ranked-left') { Word ranked 65 332 }
+            if ($compactCase -ne 'no-find') { Word find 95 366 }
+            if ($compactCase -eq 'duplicate') { Word find 94 366 }
+            if ($compactCase -eq 'other-row') { Word match 143 373 }
+            elseif ($compactCase -ne 'no-match') { Word match 143 366 }
+            Word ranked 307 332; Word battle 392 332
+            if ($compactCase -eq 'two-actions') { Word find 319 370; Word match 370 370 }
+            return
+        }
         if ($nativeOnly) {
+            if ($smallGuest -and $y -eq 428) {
+                if ($gw -eq 640 -and $gh -eq 360 -and $scale -eq 3 -and $cut -eq 182 -and !$missing) {
+                    Word attack 824 457
+                }
+                return
+            }
             if ($cut -ne [RegionReader]::LinearInk) { return }
-            if ($gw -ne 768 -or $gh -ne 432 -or $scale -ne 3 -or $Smooth) { throw 'Wrong native ink grid' }
+            if ($gw -ne $report.SourceWidth -or $gh -ne $report.SourceHeight -or $scale -ne 3 -or $Smooth) { throw 'Wrong native ink grid' }
             if ($y -eq 302) {
                 if ($conflict) { Word ranked 90 332 }
                 Word battle 122 332; Word find 86 366
@@ -887,6 +919,28 @@ $px = New-Object byte[] (960*540*4)
     if (!(Read-OrdinaryBattle $true) -or !(Read-ArmyPanel $px)) { throw 'Missed interpolated words' }
     $conflict=$true; $missing=$true
     if ((Read-OrdinaryBattle $true) -or (Read-ArmyPanel $px)) { throw 'Interpolated a different menu' }
+    $smallGuest=$true; $report.SourceWidth=640; $report.SourceHeight=360
+    if (Read-ArmyPanel $px) { throw 'Missing compact attack action' }
+    $missing=$false
+    if (!(Read-ArmyPanel $px)) { throw 'Lost a small action inside a large client' }
+    $report.SourceWidth=752; $report.SourceHeight=423
+    $inkCount=284; $muted=6000; $compactCase='one-action'
+    if (!(Read-OrdinaryBattle)) { throw 'Lost a narrow complete label' }
+    foreach ($compactCase in 'no-heading','no-find','no-match','duplicate','other-row','ranked-left') {
+        if (Read-OrdinaryBattle) { throw "Accepted an incomplete or conflicting label $compactCase" }
+    }
+    $muted=0; $compactCase='one-action'
+    if (Read-OrdinaryBattle) { throw 'Unidentified other card' }
+    $compactCase='two-actions'
+    if (!(Read-OrdinaryBattle)) { throw 'Lost the ordinary half of two full labels' }
+    $inkCount=150
+    if (Read-OrdinaryBattle) { throw 'Action surface missing' }
+    $report.SourceWidth=960; $report.SourceHeight=540; $inkCount=450; $muted=6000
+    $price='visible'
+    if (!(Read-OrdinaryBattle)) { throw 'Price obstructed the action caption' }
+    foreach ($price in 'partial','conflict') {
+        if (Read-OrdinaryBattle) { throw 'Accepted a mismatched price-free caption' }
+    }
 }
 
 # Retry the loot label only on the active tab, retaining its original anchor.
