@@ -732,6 +732,11 @@ $px = New-Object byte[] (960*540*4)
 # A retry must identify the entire menu on one grid. A label on a
 # different pass or a ranked action on the left cannot fill a gap.
 & {
+    $startup=[byte[]]::new(4*960*540)
+    $startup[2]=255
+    if([RegionReader]::Painted($startup,960,540)){throw 'Blank client locked the initial viewport'}
+    $startup[4*(270*960+480)+1]=110
+    if(![RegionReader]::Painted($startup,960,540)){throw 'First painted guest frame lost'}
     foreach($d in -5..5){
         foreach($offset in @($d,(-$d))){
             $at=4*(960*(75+$d)+880+$offset)
@@ -758,8 +763,21 @@ $px = New-Object byte[] (960*540*4)
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
     }
-    $nativeOnly=$false; $inkCount=500; $compactCase=''; $price=''; $smallGuest=$false
+    $nativeOnly=$false; $inkCount=500; $compactCase=''; $price=''; $smallGuest=$false; $faint=''
     function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
+        if ($faint) {
+            if ($scale -ne 4) { return }
+            if ($y -eq 52) {
+                if ($cut -eq [RegionReader]::WhiteInk) { Word my 200 79 }
+                elseif ($cut -eq [RegionReader]::TitleCut($pixels)) {
+                    if ($faint -ne 'split') { Word my 200 79 }
+                    Word army 238 78
+                }
+            }
+            if ($y -eq 48) { Word saved 452 78; Word recipes 502 78 }
+            if ($y -eq 428 -and $faint -ne 'no-action') { Word attack 824 457 }
+            return
+        }
         if ($price) {
             if ($cut -ne [RegionReader]::LinearInk -or $scale -ne 4) { return }
             if ($w -eq 430) {
@@ -914,6 +932,12 @@ $px = New-Object byte[] (960*540*4)
         $missing=$true
         if (Read-OrdinaryBattle) { throw 'Accepted a missing right-side heading' }
     }
+    $faint='title'
+    if (!(Read-ArmyPanel $px)) { throw 'Faint title missed on a reduced client' }
+    foreach($faint in 'split','no-action'){
+        if (Read-ArmyPanel $px -AnyArmy) { throw 'Borrowed a title word or accepted a missing action' }
+    }
+    $faint=''
     $nativeOnly=$true; $missing=$false
     $report.SourceWidth=768; $report.SourceHeight=432
     if (!(Read-OrdinaryBattle $true) -or !(Read-ArmyPanel $px)) { throw 'Missed interpolated words' }

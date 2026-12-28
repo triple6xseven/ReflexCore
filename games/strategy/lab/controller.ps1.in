@@ -1232,6 +1232,9 @@ public class ReadOnlyCapture {
                         ConvertEdge(Get(word,"right"),f.Width,960),ConvertEdge(Get(word,"bottom"),f.Height,540)};
  }
  bool CheckSource(VisionFrameInfo f,byte[] pixels){
+    // A black startup frame has the shape of the whole client. Wait for
+    // the guest to paint before locking its rectangle for the attempt.
+    if(View==null && !RegionReader.Painted(pixels,f.Width,f.Height))return false;
     var area=ReflexCore.Studio.StrategyViewport.Resolve(pixels,f.Width,f.Height,View);
     if(area==null)return false;
     if(View!=null && View!=area)throw new InvalidOperationException("Resized mid-observation");
@@ -2000,6 +2003,27 @@ public static class RegionReader {
    return raster;
  }
  public const int WhiteInk=-1, GreenInk=-2, LinearInk=-3;
+ public static bool Painted(byte[] pixels,int w,int h){
+    if(w<1 || w>1280 || h<1 || h>2160 || pixels==null || pixels.Length<4*w*h)return false;
+    for(int y=1;y<8;y++)for(int x=1;x<8;x++){
+       int i=4*((y*h/8)*w+x*w/8);
+       if(pixels[i]>16 || pixels[i+1]>16 || pixels[i+2]>16)return true;
+    }
+    return false;
+ }
+ // On a reduced title the fine gap between 'r' and 'm' can disappear.
+ // Estimate the tab colour on both sides and set the threshold one
+ // fifth of the way from that background to white.
+ public static int TitleCut(byte[] pixels){
+    if(pixels==null || pixels.Length!=4*960*540)throw new ArgumentException();
+    int total=0,count=0;
+    for(int y=68;y<88;y+=2)for(int x=171;x<=277;x+=106){
+       int p=4*(960*y+x),a=pixels[p],b=pixels[p+1],c=pixels[p+2];
+       total+=2*Math.Min(a,Math.Min(b,c))+Math.Max(a,Math.Max(b,c));
+       count+=3;
+    }
+    return Math.Min(145,(4*(total/count)+255)/5);
+ }
  public static byte[] Caption(byte[] pixels,int w,int h,int x,int y,int width,int height,int threshold){
     var crop=PracticeHud.Ink(pixels,w,h,x,y,width,height,width);
     return Raster(crop,0,0,width,height,4,threshold,960,540,width);
@@ -2387,24 +2411,33 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  if($full){$w=960;$h=540}
  if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
  $compact=!$Editor -and [PracticeHud]::Compact($w,$h)
- $ink=if($full){[RegionReader]::WhiteInk}else{0}
+ # A small, directly sampled title needs antialiased edges too. Use
+ # the real text grid even below the troop-counter calibration range.
+ $tiny=!$Editor -and $w -le 640 -and [math]::Abs(9*$w-16*$h) -le 32
+ $ink=if($full -or $tiny){[RegionReader]::WhiteInk}else{0}
  if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact -Ink $ink){return $true}
  if($compact -and (Test-ArmyText $px $Editor $AnyArmy 4 960 540 -Smooth)){return $true}
  # A larger raster can join the two title words. Recheck the whole
  # panel at 2x on this frame, including the action and adjacent tab.
  if(Test-ArmyText $px $Editor $AnyArmy 2 960 540 -Ink ([RegionReader]::WhiteInk)){return $true}
- return $compact -and (Test-ArmyText $px $Editor $AnyArmy 3 $w $h -Ink ([RegionReader]::LinearInk))
+ if($compact -or $tiny){return Test-ArmyText $px $Editor $AnyArmy 3 $w $h -Ink ([RegionReader]::LinearInk)}
+ return !$Editor -and $full -and (Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Ink ([RegionReader]::LinearInk))
 }
 function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switch]$Smooth,[int]$Ink=0){
  # Re-read the complete panel on one grid. A label from a different
  # pass cannot supply the missing half of an action.
  $titleCut=if($Smooth){188}elseif($Ink){$Ink}else{182}
  $active=@(Read-LocalRegion $px 163 52 122 40 $scale $titleCut $w $h -Smooth:$Smooth)
- if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){
-   if($report.SourceWidth -lt 960 -or $scale -notin 2,3){return $false}
+ $my=Match-Anchor $active 'my' @(200,79) 6
+ $army=Match-Anchor $active 'army' @(238,78) 6
+ if(!$my -or !$army){
+   if($report.SourceWidth -lt 960){return $false}
    # On a downsampled menu both words can lose the thin outer stroke.
    # Keep the complete title together at the current scale.
-   $titleCut=if($scale -eq 2){125}else{145}
+   if($scale -eq 4){
+      if($Editor -or $Ink -ne [RegionReader]::WhiteInk -or (!$my -and !$army)){return $false}
+      $titleCut=[RegionReader]::TitleCut($px)
+   }elseif($scale -eq 2){$titleCut=125}else{$titleCut=145}
    $active=@(Read-LocalRegion $px 163 52 122 40 $scale $titleCut 960 540)
    if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
    $Ink=[RegionReader]::WhiteInk
@@ -2412,7 +2445,7 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
  if(!$AnyArmy -or $Editor){
    # The second tab sits on a darker background than the action.
    # Both words must agree on one crop, even on a contrast retry.
-   $cuts=if($Ink){$Ink,192}elseif($Smooth){153,169}elseif($Compact){169,192,135}elseif($scale -eq 3){182}else{192,135}
+   $cuts=if($Compact){169,192,135}elseif($Ink){$Ink,192}elseif($Smooth){153,169}elseif($scale -eq 3){182}else{192,135}
    $pair=$false
    foreach($cut in $cuts){
       $adjacent=@(Read-LocalRegion $px 365 48 218 49 $scale $cut $w $h -Smooth:$Smooth)
@@ -3620,7 +3653,9 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
  # Small print may leave too few bright pixels for the usual single-word
  # test. Only a complete, aligned pair on a compact native grid can qualify.
+ $tiny=$w -le 640 -and [RegionReader]::ValidTextGrid($w,$h) -and [math]::Abs(9*$w-16*$h) -le 32
  if($button[2] -lt 300){
+   if($tiny){return [bool](Test-OrdinaryText $px 4 $w $h ([RegionReader]::LinearInk) 0 -PairOnly)}
    if(![PracticeHud]::Compact($w,$h)){return $false}
    return [bool](Test-OrdinaryText $px 2 $w $h ([RegionReader]::WhiteInk) 0 -PairOnly)
  }
@@ -3642,7 +3677,9 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  }
  # A downsampled white caption can lose its thinnest strokes. Keep
  # the left crop independent and finish before the frame expires.
- $cuts=if($bright){[RegionReader]::LinearInk,210,220}elseif($full){[RegionReader]::WhiteInk,170,[RegionReader]::LinearInk}else{182,170,140}
+ $cuts=if($bright){[RegionReader]::LinearInk,210,220}
+       elseif($full){[RegionReader]::WhiteInk,170,[RegionReader]::LinearInk}
+       elseif($tiny){182,170,[RegionReader]::LinearInk}else{182,170,140}
  foreach($cut in $cuts){
    $leftCut=if($bright -and $cut -eq 210){220}else{0}
    $scale=if($bright -and $cut -eq [RegionReader]::LinearInk){3}else{4}

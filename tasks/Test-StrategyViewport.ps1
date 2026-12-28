@@ -39,11 +39,13 @@ public static class ViewportFixture {
         return pixels;
     }
 
-    public static void Check(int cw, int ch, int left, int top, int width, int height) {
+    public static void Check(int cw, int ch, int left, int top, int width, int height, int rim=0) {
         int w = Math.Min(960,cw), h = ch*w/cw;
         if (width==0) width=w;
         if (height==0) height=h;
         var pixels = Field(w,h,left,top,width,height);
+        if (rim>0) for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+            if(x>=w-rim || y>=h-rim)pixels[4*(y*w+x)+2]=220;
         var view = StrategyViewport.Resolve(pixels,w,h,null);
         if (view==null || view.Left!=left || view.Top!=top || view.Width!=width || view.Height!=height ||
             StrategyViewport.Resolve(pixels,w,h,view)!=view) throw new Exception("Crop "+cw+"x"+ch);
@@ -84,7 +86,7 @@ public static class ViewportFixture {
     public static void Reject() {
         // A single trailing strip or an unrelated aspect ratio must
         // never cause an otherwise native window to be cropped.
-        foreach (var size in new[] { new[] {882,540}, new[] {960,496}, new[] {870,496} }) {
+        foreach (var size in new[] { new[] {882,540}, new[] {960,496}, new[] {870,496}, new[] {951,535} }) {
             var view=StrategyViewport.Resolve(Field(960,540,0,0,size[0],size[1]),960,540,null);
             if (view!=null && view.Padded) throw new Exception("Invented guest padding");
         }
@@ -126,6 +128,9 @@ foreach ($size in @(@(480,269),@(481,269),@(480,270),@(639,360),@(640,360),@(704
 [ViewportFixture]::Check(1024,768,0,90,960,540)
 [ViewportFixture]::Check(2560,1080,120,0,720,405)
 [ViewportFixture]::Check(960,540,0,0,882,496)
+[ViewportFixture]::Check(920,518,0,0,882,496,14)
+[ViewportFixture]::Check(894,503,0,0,882,496)
+[ViewportFixture]::Check(512,288,0,0,480,270)
 [ViewportFixture]::Check(1920,1080,0,0,720,405)
 [ViewportFixture]::Reject()
-'Shared viewport passed 24 cases including truncated heights, centred padding and top-left guest surfaces.'
+'Shared viewport passed 27 cases including truncated heights, centred padding and top-left guest surfaces.'

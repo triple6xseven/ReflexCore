@@ -32,7 +32,9 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 **Ctrl+F10** stops either touch mode from another app. If that shortcut is occupied, the attempt cannot start. **Stop** in Studio and the global stop remain available. **Keep playing** starts off. Changing the shared setting leaves your selection alone. Leaving the Strategy Games page stops the run.
 
-Choose a window size before starting. If **My Army** is hard to read, the controller retries the small text regions on the same frame. It keeps both words of each tab together and requires the complete multiplier. For very small text, enlarge the emulator before retrying. Changing its size mid-battle can stop the attempt.
+For **Random village**, leave the emulator at its current size. The updated controller ignores blank startup frames and measures the visible field before reading the menus. It enlarges small text in memory and checks both title words together against the local background. This works independently of the input mode. Keep the window at that size during an attempt. A size change invalidates pending coordinates.
+
+The reader can measure a 16:9 field in a client as small as 480 × 270. At very small sizes the lettering can still be unreadable. The controller stops if it cannot tell the ordinary card from Ranked. Older controllers can still resize the window on a failed menu read until a matching signed update is installed.
 
 **GX-26** occurs before a match. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing.
 
@@ -200,6 +202,18 @@ Studio requests this with `REFLEX_GAME_X_POWER_READBACK=1`. After the inventory 
 ### Current window check
 
 A developer emulator can include a previous window snapshot in its report after an app stops responding. The controller requests only the display section and requires one current foreground activity on the default display. A missing focus, a second focus or a second display stops the check. The package, version, private connection and operator controls still have to match. The [reader tests](../../../tasks/Test-VillageObservations.ps1) cover a historical snapshot and conflicting owners without a live device.
+
+## Check menu compatibility with Studio 442
+
+The [source exporter](Export-GameX442Source.ps1) combines the reviewed menu reader with the older controller protocol and the same [pixel geometry](../../../ui/StrategyGeometry.cs) used by Studio. It preserves the capture identity used by the older text reader. It leaves all private bindings unfilled. The 442 interface reports the existing army review status for uncertain, changed or stale counts.
+
+From a full Git checkout, run the following in Windows PowerShell with a trusted Studio 442 library and an empty scratch folder. The check writes one public template, compiles the pixel readers in memory and checks the location of **Attack** on the same generated 882 × 496 field in 960 × 540 and 920 × 518 windows.
+
+```powershell
+./tasks/Test-GameX442Source.ps1 -Assembly $studio442Dll -Scratch $scratch
+```
+
+The returned hash identifies the public template. This check leaves the installed controller unchanged. A live update still needs a signed controller that matches the installed runtime.
 
 ## Recover a reviewed revision
 
