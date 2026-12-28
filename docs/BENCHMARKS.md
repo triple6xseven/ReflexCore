@@ -23,11 +23,13 @@ On 28 December 2026 Windows OCR read generated menu controls at widths of 970, 1
 
 | Valid panels | `f65081aa` | With contrast retries |
 |---|---:|---:|
-| Ordinary Battle alongside a gray button | 13/24 | 23/24 |
-| Ordinary Battle alongside another Find button | 11/24 | 23/24 |
-| My Army | 11/24 | 20/24 |
+| Ordinary Battle alongside a gray button | 13/24 | 24/24 |
+| Ordinary Battle alongside another Find button | 11/24 | 24/24 |
+| My Army | 11/24 | 24/24 |
 
-Both versions rejected all 96 generated wrong panels across these sizes and two controls at 882 and 960 pixels. The two smaller sizes went from 18 to 19 of 24 valid controls recognized. Across the 72 large positives, a single local pass including the alternate contrast on a miss took 24.5 → 33.2 ms at the median and 136.0 → 159.1 ms at p95. This was an unisolated desktop run. The old reader often returned early. Six large cases still failed. These counts do not measure real match starts or identify the cause of an individual GX-26.
+Both versions rejected the same 96 generated wrong panels across these sizes and two controls at 882 and 960 pixels. The smaller sizes went from 18 to 24 of 24 valid controls recognized. Across the 72 large positives, a local read including the alternate contrast on a miss took 24.5 → 34.6 ms at p50 and 136.0 → 99.8 ms at p95 (nearest rank). This was an unisolated desktop run. The old reader often returned early.
+
+The table covers sizes used during development. Eight further sizes used for tuning gave 89/96 valid panels. On eight previously unseen widths (768, 832, 896, 1067, 1200, 1280, 1536 and 1680) the final reader recognized **80 of 96** valid controls. Seven misses came from the 768-pixel layout. The same two fonts were used throughout. Across all 24 widths the reader declined all 480 negative cases, including a missing heading and a plus in place of a faint close icon. These generated labels cannot predict live match starts or identify the cause of an individual GX-26.
 
 ## Compact army counts
 

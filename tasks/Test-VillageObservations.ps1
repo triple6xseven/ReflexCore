@@ -221,6 +221,8 @@ foreach ($bad in @(
 $hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
 $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
 $gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
+$buttonSource = Section 'public static bool ArmyCloseCross(' '$units=[string[]]@($hudSrc'
+$gray += $buttonSource.Substring(0,$buttonSource.LastIndexOf('}'))
 $cardScan = Section 'public static ushort CardScan(' '  // Select one unspent card.'
 $words = Section 'public static int[] Shape(' 'public static int[] Match('
 $touch = Section 'internal sealed class GuestTouch' 'public static class OraclePointer'
@@ -730,13 +732,26 @@ $px = New-Object byte[] (960*540*4)
 # A retry must identify the entire menu on one grid. A label on a
 # different pass or a ranked action on the left cannot fill a gap.
 & {
+    foreach($d in -5..5){
+        foreach($offset in @($d,(-$d))){
+            $at=4*(960*(75+$d)+880+$offset)
+            $px[$at]=$px[$at+1]=$px[$at+2]=185
+        }
+    }
+    if(![RegionReader]::ArmyCloseCross($px)){throw 'Faint diagonal close icon missed'}
+    foreach($d in 2..5){[Array]::Clear($px,4*(960*(75+$d)+880+$d),4)}
+    if([RegionReader]::ArmyCloseCross($px)){throw 'A partial cross passed'}
+    $strict=[RegionReader]::Colors($px,865,59,31,31)
+    $soft=[RegionReader]::Colors($px,865,59,31,31,$true)
+    if($strict[2] -ne 0 -or $soft[2] -ne 17 -or $soft[6] -ne 0){throw 'Caption changed an unrelated colour gate'}
+    [Array]::Clear($px,0,$px.Length)
     . ([scriptblock]::Create((Section 'function Match-Anchor' 'function Start-FieldCapture')))
     $menu = (Section 'function Read-OrdinaryBattle' 'function Wait-ArmyFrame').Replace(
-        '[RegionReader]::Colors($px,35,351,170,54)', '@(6000,0,500)').Replace(
+        '[RegionReader]::Colors($px,35,351,170,54,$true)', '@(6000,0,500)').Replace(
         '[RegionReader]::NeutralSurface($px,266,351,170,54)', '$muted')
     $army = (Section 'function Read-ArmyPanel(' 'function Resolve-HomeBar').Replace(
         '[RegionReader]::Colors($px,865,59,31,31)', '@(0,0,120,0,0,200,600)').Replace(
-        '[RegionReader]::Colors($px,724,428,174,55)', '@(0,0,300,0,2500,0)')
+        '[RegionReader]::Colors($px,724,428,174,55,!$Editor)', '@(0,0,300,0,2500,0)')
     . ([scriptblock]::Create($menu))
     . ([scriptblock]::Create($army))
     $report=@{snapshot=$px;SourceWidth=640;SourceHeight=360}
@@ -752,6 +767,12 @@ $px = New-Object byte[] (960*540*4)
             return
         }
         if ($gw -eq 960) {
+            if ($fine -and $scale -eq 2 -and !$Smooth) {
+                if ($y -eq 52 -and $cut -eq [RegionReader]::WhiteInk) { Word my 200 79; Word army 238 78 }
+                if ($y -eq 48 -and $cut -eq [RegionReader]::WhiteInk) { Word saved 452 78; Word recipes 502 78 }
+                if ($y -eq 428 -and $cut -eq 192 -and !$missing) { Word attack 824 457 }
+                return
+            }
             if ($large -and $scale -eq 4) {
                 if ($gh -ne 540 -or $Smooth) { throw 'Larger source was projected twice' }
                 if ($y -eq 302 -and $cut -eq 220) {
@@ -783,7 +804,7 @@ $px = New-Object byte[] (960*540*4)
         if ($y -eq 48 -and $cut -eq $tabCut) { Word saved 452 78; Word recipes 502 78 }
         if ($y -eq 428 -and !$missing) { Word attack 824 457 }
     }
-    $large=$false; $missing=$false; $conflict=$false; $muted=6000; $tabCut=0; $brightOnly=$false
+    $large=$false; $missing=$false; $conflict=$false; $muted=6000; $tabCut=0; $brightOnly=$false; $fine=$false
     if (!(Read-OrdinaryBattle) -or !(Read-ArmyPanel $px -AnyArmy)) { throw 'Compact panel missed' }
     $brightOnly=$true
     if ((Read-OrdinaryBattle) -or !(Read-OrdinaryBattle $true)) { throw 'Pale panel retry' }
@@ -818,6 +839,10 @@ $px = New-Object byte[] (960*540*4)
     if (!(Read-OrdinaryBattle $true)) { throw 'Narrow right-hand words lost the left Battle card' }
     $conflict=$true
     if (Read-OrdinaryBattle $true) { throw 'Right-hand caption hid a ranked left card' }
+    $fine=$true; $large=$false; $conflict=$false
+    if (!(Read-ArmyPanel $px)) { throw 'Small type did not recover at 2x' }
+    $missing=$true
+    if (Read-ArmyPanel $px) { throw 'Small type borrowed a different action' }
 }
 
 # Retry the loot label only on the active tab, retaining its original anchor.
