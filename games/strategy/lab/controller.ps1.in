@@ -5529,9 +5529,19 @@ function Expand-AssaultField($view,[int]$route) {
     if(!(Receive-AssaultFrame 410)){throw 'Lost field during zoom'}
     $moved=$report.Difference($prior,160,79,640,304,5,111) -ge 300
     if($env:REFLEX_GAME_X_GROUND -ceq '1'){Emit ('framing '+$battle.zoom+' '+[int]$moved)}
-    $view=Read-Survey (23+$route)
+    $view=Read-AssaultOpening $route
     if(!$moved){break}
  }
+ return $view
+}
+function Read-AssaultOpening([int]$route) {
+ # A proposed row can lie entirely behind a newly visible red ledge.
+ # Keep the original ranking and indices whenever any point is usable.
+ $view=Read-Survey (23+$route)
+ foreach($point in $view.row){
+    if(!(Test-AssaultEntryBlocked $point)){return $view}
+ }
+ $view.row=@()
  return $view
 }
 function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[bool]$retry=$false) {
@@ -5651,6 +5661,9 @@ function Reject-AssaultEntry([int]$index,$line) {
  $line.origin=$null;$line.next=$null
  if($index -eq $battle.follow){$battle.land=$null;$battle.follow=$null}
 }
+function Test-AssaultEntryBlocked($point) {
+ return [PracticeHud]::EntryBlocked($report.snapshot,($point[0]+[int]$battle.panX),($point[1]+[int]$battle.panY))
+}
 function Get-AssaultEntry($line,[bool]$spread) {
  $row=$battle.opening.row
  $n=$row.Count
@@ -5678,8 +5691,7 @@ function Get-AssaultEntry($line,[bool]$spread) {
  for($j=0;$j -lt $n;$j++){
     $site=($hit+$j)%$n
     if(([int]$battle.failed -band (1 -shl $site)) -ne 0){continue}
-    $p=$row[$site]
-    if([PracticeHud]::EntryBlocked($report.snapshot,($p[0]+[int]$battle.panX),($p[1]+[int]$battle.panY))){
+    if(Test-AssaultEntryBlocked $row[$site]){
        $battle.blocked=[int]$battle.blocked -bor (1 -shl $site)
        continue
     }
@@ -6043,7 +6055,7 @@ function Send-VisibleHand {
 function Send-Assault {
  $phase.state=30
  $route=[int]$battle.experimental
- $view=Read-Survey (23+$route)
+ $view=Read-AssaultOpening $route
  # A field can reveal the outline only after a troop card is chosen.
  # Never extend a missing edge with an arbitrary screen-space landing.
  if(!$view.row.Count -or ($view.edge -eq 1 -and $view.measured -eq $false)){
@@ -6060,7 +6072,7 @@ function Send-Assault {
     Send-PrivateChoice $cell[0] ([math]::Max(472,[int](534-$cell[1]*0.72))) $true
     foreach($delay in 145,220,350){
        if(!(Receive-AssaultFrame $delay)){throw 'Lost field before opening'}
-       $view=Read-Survey (23+$route)
+       $view=Read-AssaultOpening $route
        if($view.row.Count){break}
     }
     if(!$view.row.Count){$view=Expand-AssaultField $view $route}

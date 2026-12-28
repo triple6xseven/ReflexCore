@@ -72,10 +72,11 @@ if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
     function Check-Peer {}
     function Confirm-VillageInput($reply){if($reply -cne 'wheel'){throw 'Not a zoom'};$battle.steps++}
     function Receive-AssaultFrame($delay){return $true}
+    function Test-AssaultEntryBlocked($point){return $point[0] -eq 241}
     function Read-Survey($step){
         if($step -ne 25){throw 'Changed route while widening'}
-        if($battle.steps -eq $found){return @{row=,@(241,192)}}
-        return @{row=@()}
+        if($battle.steps -eq $found){return @{row=@(@(241,192),@(317,134))}}
+        return @{row=,@(241,192)}
     }
     $report=@{snapshot=[byte[]]::new(1)}
     Add-Member -InputObject $report -MemberType ScriptMethod -Name Difference -Value {return $this.motion}
@@ -84,7 +85,7 @@ if (Test-WiderField $view 4) { throw 'Zoomed with a missing ruler' }
         $battle=@{clock=@{ElapsedMilliseconds=$elapsed};zoom=0;sent=$sent;steps=0}
         $result=Expand-AssaultField @{row=@()} 2
         if($battle.steps -ne $want -or $battle.zoom -ne $want -or
-           [bool]$result.row.Count -ne ($found -eq $want)){throw "Incorrect camera recovery $case"}
+           $result.row.Count -ne (2*[int]($found -eq $want))){throw "Incorrect camera recovery $case"}
     }
 }
 & {
@@ -311,7 +312,7 @@ $px = New-Object byte[] (960*540*4)
 # A blank badge should not lock out another slot. Exercise the actual
 # controller on an inert transport, including the zero-stock Here entry.
 & {
-    $dispatch=(Section 'function Send-AssaultGroup' 'function Start-PrivateVillage').Replace(
+    $dispatch=(Section 'function Read-AssaultOpening' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
     # The observed batch uses only existing frames. A press index is not
