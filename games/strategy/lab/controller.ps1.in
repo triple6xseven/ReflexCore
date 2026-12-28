@@ -374,6 +374,75 @@ public sealed class PracticeHud {
  }
  // A final result has centered green ink. Require a complete suffix and
  // compare the entire number without consulting the live meter.
+ // A resized field can omit part of a stroke. Compare the samples that
+ // actually survived with the existing glyphs, without filling in pixels.
+ sealed class PanelDigits {
+    // The total occupies x=440..520, y=74..101. Allow one column or row
+    // of rounding on either side. Each bit represents a source row.
+    readonly int[] mask=new int[85],ink=new int[85];
+    int left=85,shift,end,result=-1;
+    bool Matches(int x,int[] glyph){
+       if(x<0 || x+glyph.Length-1>ink.Length)return false;
+       for(int i=1;i<glyph.Length;i++,x++)
+          if(ink[x]!=((glyph[i]<<shift)&mask[x]))return false;
+       return true;
+    }
+    void ReadDigits(int stop,int place,int tail){
+       // Read back from the gap before the percent sign. The only
+       // three-digit value is 100. Reject ties, prefixes and leading zeroes.
+       if(stop<2 || ink[stop-1]!=0)return;
+       foreach(var glyph in digits){
+          int n=glyph[0]*place+tail,x=stop-glyph.Length;
+          if(glyph[0]>9 || n>100 || !Matches(x,glyph))continue;
+          if(left<x){
+             if(place<100)ReadDigits(x,place*10,n);
+          }else if((place==1 || glyph[0]!=0) && Math.Abs(x+end-84)<=5){
+             result=result==-1 || result==n ? n : -2;
+          }
+       }
+    }
+    public int Read(byte[] px,int w,int h){
+       int right=-1,top=31,bottom=0;
+       for(int y=74;y<=101;y++){
+          int row=(2*SourceRow(y,h)+1)*540/(2*h)-72,bit=1<<row;
+          int prev=-1;
+          for(int x=440;x<=520;x++){
+             int col=(2*((2*x+1)*w/1920)+1)*960/(2*w)-438;
+             if((mask[col]&bit)!=0){
+                int pos=4*(960*y+x);
+                if(BitConverter.ToInt32(px,pos)!=BitConverter.ToInt32(px,pos-(col==prev?4:3840)))return -1;
+             }else{
+                bool green=On(px,x,y,-152);
+                if(green!=On(px,x,y,-168))return -1;
+                mask[col]|=bit;
+                if(green){
+                   ink[col]|=bit;
+                   left=Math.Min(left,col);right=Math.Max(right,col);
+                   top=Math.Min(top,row);bottom=Math.Max(bottom,row);
+                }
+             }
+             prev=col;
+          }
+       }
+       if(top<5 || top>12 || bottom<18 || bottom>24 || bottom-top<10 || bottom-top>13 ||
+          Math.Abs(left+right+1-84)>5)return -1;
+       var sign=Array.Find(digits,d=>d[0]==10);
+       // From 640 pixels wide at most one consecutive column can be absent.
+       for(shift=top-3;shift<=top-1;shift++)for(end=right+1;end<=right+2;end++){
+          int first=end-sign.Length+1;
+          if(Matches(first,sign))ReadDigits(first,1,0);
+       }
+       return result;
+    }
+ }
+ public static bool PanelGrid(int w,int h){return w==960 && h==540 || Compact(w,h);}
+ public static int FinalPercent(byte[] px,int w,int h){
+    if(px!=null && px.Length==960*540*4 && PanelGrid(w,h)){
+       int exact=new PanelDigits().Read(px,w,h);
+       if(exact!=-1)return exact<0?-1:exact;
+    }
+    return FinalPercent(px,w);
+ }
  public static int FinalPercent(byte[] px) {return FinalPercent(px,960);}
  // A 12-column sign can grow at both ends when Nearest maps two
  // adjacent columns onto one source pixel. Require the exact mapping
@@ -1552,7 +1621,10 @@ namespace ReflexCore.SharedControl {
   public static string Geometry() {
     Native.RECT r;var p=new Native.POINT();
     uint id;var thread=GetWindowThreadProcessId(target,out id);
-    if(!bound||thread==0||id!=owner||IsIconic(target)||!IsWindowVisible(target)||!Native.GetClientRect(target,out r)||!Native.ClientToScreen(target,ref p))return "";
+    if(!bound||thread==0||id!=owner||IsIconic(target)||!IsWindowVisible(target)||!Native.GetClientRect(target,out r))return "";
+    // Keep playing sends guest coordinates. A desktop translation alone
+    // cannot change them. All other modes still pin the screen origin.
+    if((guest==null || !guest.KeepPlaying) && !Native.ClientToScreen(target,ref p))return "";
     return string.Join(",",thread,r.right,r.bottom,p.x,p.y,GetDpiForWindow(target));
   }
   static string Check(string geometry,uint mark,double age,int w,int h,int x,int y,out Native.POINT pt) {
@@ -1630,12 +1702,13 @@ namespace ReflexCore.SharedControl {
     Native.RECT client;
     Native.POINT screen=new Native.POINT(),ignored;
     if(target==IntPtr.Zero || GetAncestor(target,2)!=target || !Native.GetClientRect(target,out client) ||
-       !viewport.TryClientPoint(client.right,client.bottom,480,240,out screen.x,out screen.y) ||
-       !Native.ClientToScreen(target,ref screen) || screen.x<short.MinValue || screen.x>short.MaxValue ||
-       screen.y<short.MinValue || screen.y>short.MaxValue)return "geometry";
-    var xy=new IntPtr((screen.y<<16)|(screen.x&65535));
+       !viewport.TryClientPoint(client.right,client.bottom,480,240,out screen.x,out screen.y))return "geometry";
     var state=Check(geometry,mark,age+timer.Elapsed.TotalMilliseconds,960,540,480,240,out ignored);
     if(state!="bound" || Stopping())return "interrupted";
+    // WM_MOUSEWHEEL is the exception. Project its center at dispatch time.
+    if(!Native.ClientToScreen(target,ref screen) || screen.x<short.MinValue || screen.x>short.MaxValue ||
+       screen.y<short.MinValue || screen.y>short.MaxValue)return "geometry";
+    var xy=new IntPtr((screen.y<<16)|(screen.x&65535));
     if(Interlocked.Increment(ref zoomSteps)>4)return "limit";
     IntPtr result;
     const uint Wheel=0x020A, BlockAbortOnHangAndExit=0x23;
@@ -1784,6 +1857,7 @@ public static class RegionReader {
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
    return Raster(bgra,x,y,width,height,scale,threshold,gridW,gridH,960);
  }
+ public const int WhiteInk=-1, GreenInk=-2;
  public static byte[] Caption(byte[] pixels,int w,int h,int x,int y,int width,int height,int threshold){
     var crop=PracticeHud.Ink(pixels,w,h,x,y,width,height,width);
     return Raster(crop,0,0,width,height,4,threshold,960,540,width);
@@ -1809,12 +1883,21 @@ public static class RegionReader {
       for(int i=0;i<width;i++){
         int sx=gridW==960?i+x:(2*(i+x)+1)*960/(2*gridW);
         int p=4*(sy*pitch+sx);int a=bgra[p],b=bgra[p+1],c=bgra[p+2];
-        int v=(2*Math.Min(a,Math.Min(b,c))+Math.Max(a,Math.Max(b,c)))/3;
-        byte g=threshold==0?(byte)(b>125&&b>c+24&&b>a+43?0:255):(byte)(255-Math.Min(255,Math.Max(0,8*(v-threshold)+128)));
+        // Small type needs its antialiased edges. Isolate neutral letters
+        // from the coloured button, or green digits from the background.
+        byte g;
+        if(threshold==WhiteInk)g=(byte)(255-Math.Min(a,Math.Min(b,c)));
+        else if(threshold==GreenInk)g=(byte)(255-Math.Max(0,Math.Min(255,2*(b-Math.Max(a,c)))));
+        else if(threshold==0)g=(byte)(b>125&&b>c+24&&b>a+43?0:255);
+        else {
+          int v=(2*Math.Min(a,Math.Min(b,c))+Math.Max(a,Math.Max(b,c)))/3;
+          g=(byte)(255-Math.Min(255,Math.Max(0,8*(v-threshold)+128)));
+        }
         for(int m=0;m<scale;m++)o[k++]=g;
       }
       for(int i=1;i<scale;i++){Buffer.BlockCopy(o,k-w,o,k,w);k+=w;}
    }
+   if(threshold==WhiteInk || threshold==GreenInk)return o;
    byte[] prev=new byte[w];Buffer.BlockCopy(o,0,prev,0,w);
    for(int j=w;j<o.Length-w;j+=w){
       int left=o[j];for(int i=1;i<w-1;i++){int k=j+i;int m=Math.Max(left,Math.Max(o[k+1],Math.Max(prev[i],o[k+w])));
@@ -5169,7 +5252,7 @@ function Read-VillageTotal([byte[]]$pixels){
  # The green glyph mask can lose the percent sign over a dark backdrop.
  # Try the compact score crop as well as the larger panel. If the green
  # mask fails, require agreement across distinct luminance scales.
- $glyph=[PracticeHud]::FinalPercent($pixels,$report.SourceWidth)
+ $glyph=[PracticeHud]::FinalPercent($pixels,$report.SourceWidth,$report.SourceHeight)
  $value=-1;$scale=0
  $boxes=@(@(425,74,105,27,4,0),@(409,72,153,52,4,0),@(431,73,97,32,4,0),
           @(431,73,97,32,3,95),@(411,75,134,25,4,105),
@@ -5180,6 +5263,11 @@ function Read-VillageTotal([byte[]]$pixels){
  $w=$report.SourceWidth;$h=$report.SourceHeight
  if($glyph -lt 0 -and $w -ge 768 -and $w -lt 960 -and $h -ge 430 -and $h -le 540){
     $boxes+=@(@(426,73,108,30,4,0,$w,$h),@(416,72,128,33,3,90,$w,$h),@(416,72,128,33,2,80,$w,$h))
+ }
+ if($glyph -lt 0 -and [PracticeHud]::PanelGrid($w,$h)){
+    # Keep the percent sign intact on the source grid. A second scale
+    # still has to agree, including with any earlier source reading.
+    $boxes+=@(@(416,72,128,33,2,[RegionReader]::GreenInk,$w,$h),@(416,72,128,33,3,[RegionReader]::GreenInk,$w,$h))
  }
  $native=$false
  foreach($box in $boxes){
@@ -5210,6 +5298,13 @@ function Confirm-ReturnButton([int]$cut,[int]$gridW=960,[int]$gridH=540){
  return $words[0].y -ge 445 -and $words[0].y -le 455 -and $words[1].y -ge 459 -and $words[1].y -le 470 -and
         $words[0].y+$words[0].height -le $words[1].y
 }
+function Test-ReturnLabel {
+ if(Confirm-ReturnButton 230){return $true}
+ $w=$report.SourceWidth;$h=$report.SourceHeight
+ if([PracticeHud]::PanelGrid($w,$h) -and (Confirm-ReturnButton ([RegionReader]::WhiteInk) $w $h)){return $true}
+ return $w -ge 768 -and $w -le 960 -and $h -ge 430 -and $h -le 540 -and
+        ($w -ne 960 -or $h -ne 540) -and (Confirm-ReturnButton 198 $w $h)
+}
 function Read-PrivateResult([switch]$ForReturn) {
  $panel=$report.Outcome()
  if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){return $null}
@@ -5217,11 +5312,7 @@ function Read-PrivateResult([switch]$ForReturn) {
  if($ForReturn -or $labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){
    # Changing icons above the button can disrupt the wider OCR crop.
    # Both centered words must come from the same reading of the button.
-   if(!(Confirm-ReturnButton 230)){
-     $w=$report.SourceWidth;$h=$report.SourceHeight
-     if($w -lt 768 -or $w -gt 960 -or $h -lt 430 -or $h -gt 540 -or ($w -eq 960 -and $h -eq 540) -or
-        !(Confirm-ReturnButton 198 $w $h)){return $null}
-   }
+   if(!(Test-ReturnLabel)){return $null}
  }
  $value=Read-VillageTotal $report.snapshot
  if($value -lt 0 -or $value -lt $battle.damage){return $null}
