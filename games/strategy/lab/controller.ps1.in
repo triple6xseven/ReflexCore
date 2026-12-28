@@ -1997,12 +1997,47 @@ public static class RegionReader {
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
    if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||!ValidTextGrid(gridW,gridH)||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
-   bool linear=threshold==LinearInk;
-   var raster=Raster(bgra,x,y,width,height,scale,linear?WhiteInk:threshold,gridW,gridH,960);
+   bool linear=threshold==LinearInk,small=threshold==SmallInk;
+   if(small && (scale!=4 || gridW>640))throw new ArgumentException("Invalid small caption grid");
+   var raster=Raster(bgra,x,y,width,height,scale,(linear||small)?WhiteInk:threshold,gridW,gridH,960);
    if(linear)Resample(raster,width*scale,scale);
+   if(small)SmallText(raster,width*scale);
    return raster;
  }
- public const int WhiteInk=-1, GreenInk=-2, LinearInk=-3;
+ public const int WhiteInk=-1, GreenInk=-2, LinearInk=-3, SmallInk=-4;
+ // Subpixel strokes on small buttons need the original grey levels.
+ // Four-tap cubic interpolation at quarter pixels, with twice the
+ // Catmull-Rom slope. Delay clipping until after both passes so fine
+ // gaps between letters survive. Only four source rows are needed.
+ static int Quarter(int a,int b,int c,int d){return (57*b+19*c-9*a-3*d+32)>>6;}
+ static int Half(int a,int b,int c,int d){return (5*(b+c)-a-d+4)>>3;}
+ static byte Contrast(int value){return (byte)Math.Min(255,Math.Max(0,2*value-96));}
+ static void SmallText(byte[] raster,int w){
+    int height=raster.Length/(4*w);
+    int[] rows=new int[4*w];
+    for(int y=-1;y<height+2;y++){
+       int offset=((y+1)&3)*w;
+       int src=Math.Max(0,Math.Min(y,height-1))*4*w;
+       for(int x=0;x<w;x+=4){
+          int a=raster[src+Math.Max(0,x-4)],b=raster[src+x];
+          int c=raster[src+Math.Min(w-4,x+4)],d=raster[src+Math.Min(w-4,x+8)];
+          rows[offset+x]=b;
+          rows[offset+x+1]=Quarter(a,b,c,d);
+          rows[offset+x+2]=Half(a,b,c,d);
+          rows[offset+x+3]=Quarter(d,c,b,a);
+       }
+       if(y<2)continue;
+       int dst=(y-2)*4*w;
+       int first=((y+2)&3)*w,second=((y+3)&3)*w,third=(y&3)*w;
+       for(int x=0;x<w;x++){
+          int a=rows[first+x],b=rows[second+x],c=rows[third+x],d=rows[offset+x];
+          raster[dst+x]=Contrast(b);
+          raster[dst+x+w]=Contrast(Quarter(a,b,c,d));
+          raster[dst+x+2*w]=Contrast(Half(a,b,c,d));
+          raster[dst+x+3*w]=Contrast(Quarter(d,c,b,a));
+       }
+    }
+ }
  public static bool Painted(byte[] pixels,int w,int h){
     if(w<1 || w>1280 || h<1 || h>2160 || pixels==null || pixels.Length<4*w*h)return false;
     for(int y=1;y<8;y++)for(int x=1;x<8;x++){
@@ -3655,7 +3690,10 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  # test. Only a complete, aligned pair on a compact native grid can qualify.
  $tiny=$w -le 640 -and [RegionReader]::ValidTextGrid($w,$h) -and [math]::Abs(9*$w-16*$h) -le 32
  if($button[2] -lt 300){
-   if($tiny){return [bool](Test-OrdinaryText $px 4 $w $h ([RegionReader]::LinearInk) 0 -PairOnly)}
+   if($tiny){
+     $cut=if($bright){[RegionReader]::LinearInk}else{[RegionReader]::SmallInk}
+     return [bool](Test-OrdinaryText $px 4 $w $h $cut 0 -PairOnly)
+   }
    if(![PracticeHud]::Compact($w,$h)){return $false}
    return [bool](Test-OrdinaryText $px 2 $w $h ([RegionReader]::WhiteInk) 0 -PairOnly)
  }
@@ -3679,11 +3717,11 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  # the left crop independent and finish before the frame expires.
  $cuts=if($bright){[RegionReader]::LinearInk,210,220}
        elseif($full){[RegionReader]::WhiteInk,170,[RegionReader]::LinearInk}
-       elseif($tiny){182,170,[RegionReader]::LinearInk}else{182,170,140}
+       elseif($tiny){[RegionReader]::SmallInk,170,[RegionReader]::LinearInk}else{182,170,140}
  foreach($cut in $cuts){
    $leftCut=if($bright -and $cut -eq 210){220}else{0}
    $scale=if($bright -and $cut -eq [RegionReader]::LinearInk){3}else{4}
-   $result=Test-OrdinaryText $px $scale $w $h $cut $leftCut
+   $result=Test-OrdinaryText $px $scale $w $h $cut $leftCut -PairOnly:($cut -eq [RegionReader]::SmallInk)
    if($null -ne $result){return $result}
  }
  return $false

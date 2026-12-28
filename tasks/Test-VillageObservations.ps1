@@ -791,7 +791,9 @@ $px = New-Object byte[] (960*540*4)
             return
         }
         if ($compactCase) {
-            if ($gw -ne 752 -or $gh -ne 423 -or $cut -ne [RegionReader]::WhiteInk -or $scale -ne 2) {
+            if ($gw -eq 480) {
+                if ($gh -ne 270 -or $scale -ne 4 -or $cut -ne $tinyCut) { throw 'Wrong small caption pass' }
+            } elseif ($gw -ne 752 -or $gh -ne 423 -or $cut -ne [RegionReader]::WhiteInk -or $scale -ne 2) {
                 throw 'Expected a single native caption pass'
             }
             if ($compactCase -ne 'no-heading') { Word battle 122 332 }
@@ -957,6 +959,15 @@ $px = New-Object byte[] (960*540*4)
     if (Read-OrdinaryBattle) { throw 'Unidentified other card' }
     $compactCase='two-actions'
     if (!(Read-OrdinaryBattle)) { throw 'Lost the ordinary half of two full labels' }
+    $report.SourceWidth=480; $report.SourceHeight=270
+    foreach($bright in $false,$true) {
+        $tinyCut=if($bright){[RegionReader]::LinearInk}else{[RegionReader]::SmallInk}
+        $compactCase='two-actions'
+        if (!(Read-OrdinaryBattle $bright)) { throw 'Small menu pair lost' }
+        foreach($compactCase in 'ranked-left','no-match','other-row') {
+            if (Read-OrdinaryBattle $bright) { throw 'Small menu needs both words on the ordinary card' }
+        }
+    }
     $inkCount=150
     if (Read-OrdinaryBattle) { throw 'Action surface missing' }
     $report.SourceWidth=960; $report.SourceHeight=540; $inkCount=450; $muted=6000
@@ -1117,6 +1128,17 @@ $px = New-Object byte[] (960*540*4)
     $linear=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::LinearInk,960,540)
     if($linear[0] -ne 207 -or $linear[1] -ne 223 -or $linear[24] -ne 223 -or
        $linear[25] -ne 234 -or $linear[3] -ne 255 -or $linear[-1] -ne 255){throw 'Caption sample drift'}
+    [Array]::Clear($px,0,$px.Length)
+    foreach($point in 7,15) {
+        $i=4*(960*$point+$point)
+        $px[$i]=$px[$i+1]=$px[$i+2]=255
+    }
+    $small=[RegionReader]::Gray($px,0,0,8,8,4,[RegionReader]::SmallInk,480,270)
+    $mid=12*32+12
+    # Halfway from an isolated black stroke to white, the 4-tap weights
+    # [-1,5,5,-1]/8 give round(3*255/8) = 96 on either axis.
+    if ($small.Length -ne 1024 -or $small[0] -ne 255 -or $small[$mid] -ne 0 -or
+        $small[$mid+2] -ne 96 -or $small[$mid+64] -ne 96 -or $small[-1] -ne 0) { throw 'Small caption grid shifted' }
     [Array]::Clear($px,0,$px.Length)
 }
 function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
