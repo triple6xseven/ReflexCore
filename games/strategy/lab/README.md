@@ -85,6 +85,12 @@ Open **Strategy Games → Watch & review** to check recent Experimental attempts
 
 In standard mode the wide formation can try a recognized siege slot after the main wave. The `siege` event distinguishes an unavailable card, sent order and visible transition. The controller does not tap the machine twice to release its payload.
 
+### Hero card feedback
+
+In Experimental, Live view separates ability presses from portraits that dimmed while the health bar stayed visible. The controller compares an 8 × 8 sample from the same slot with two fresh frames already needed for later orders. A blank portrait, missing bar or single flash is insufficient. A change tells you what happened to the card. It cannot establish which effect activated or how much damage it caused.
+
+Studio requests this with `REFLEX_GAME_X_POWER_READBACK=1`. After the inventory and sector checks, `order 16 4 2 9` means four presses and two visible changes, on the first and fourth press. The last number is a bit mask in press order. Studio checks the mask against both counts. Without evidence the original `order 16 4 0` remains valid. No extra tap, frame request or image file is required. History retains only the counts.
+
 ## What runs
 
 - After a small camera translation, the air line needs two stable reads of the same shift across all four quadrants. Only field positions move. The HUD stays in screen coordinates. A clipped target, a zoom change or a new shift at dispatch stops input. The first accepted translation emits `reframe` in the current session.

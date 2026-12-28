@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Experimental battles can now show how many hero cards dimmed while their health bars stayed visible. The controller checks later frames without pressing the card again. See [what the count means](games/strategy/lab/README.md#hero-card-feedback).
+
 - Game X can read the inactivity dialog before scaling a large window down to the battle grid. The controller checks all six labels again before it can press Reload. [One background test](docs/BENCHMARKS.md#background-battle-on-windows) also verified the final score while Studio was minimized.
 
 - The private [Game X controller](docs/BENCHMARKS.md#controller-startup) compiles three Windows helpers together. The measured median for this startup step fell from 1,467 to 888 ms on one laptop. Each request still gets a fresh worker.

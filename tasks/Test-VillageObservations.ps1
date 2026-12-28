@@ -261,6 +261,57 @@ $px = New-Object byte[] (960*540*4)
     $dispatch=(Section 'function Send-AssaultGroup' 'function Start-PrivateVillage').Replace(
         '[ReflexCore.SharedControl.OraclePointer]::TapsLeft()','(70-$calls.Count)')
     . ([scriptblock]::Create($dispatch))
+    # The observed batch uses only existing frames. A press index is not
+    # a hero identity. The third portrait loses its bar, the second is blank.
+    & {
+        . ([scriptblock]::Create($dispatch.Replace('$env:REFLEX_GAME_X_POWER_READBACK',"'1'")))
+        $report=@{snapshot=[byte[]]::new(4*960*540);captureTick=0L}
+        $battle=@{opening=@{cards=@(@(240,56),@(300,56),@(360,56),@(420,56))};observedTroops=3;lit=$true;sent=0}
+        $powerClicks=[System.Collections.Generic.List[int]]::new()
+        $messages=[System.Collections.Generic.List[string]]::new()
+        function Emit($line){$messages.Add($line)}
+        function Receive-AssaultFrame($delay){if($delay -ne 106){throw 'Extra read'};return $true}
+        function Send-PrivateChoice($x,$y,$card){if(!$card){throw 'Unexpected landing'};$powerClicks.Add([int]$x)}
+        function Draw-PowerCard([int]$x,[bool]$dim,[bool]$alive,[bool]$flat=$false){
+            $pixels=$report.snapshot
+            for($y=480;$y -lt 532;$y++){
+                $v=if($flat){70}elseif($y -lt 504){40}else{168}
+                for($u=$x-24;$u -le $x+24;$u++){
+                    $k=4*(960*$y+$u)
+                    $pixels[$k]=$v+60*[int](!$dim)
+                    $pixels[$k+1]=$v-30*[int](!$dim)
+                    $pixels[$k+2]=$v
+                }
+            }
+            foreach($u in ($x-13)..($x+13)){$pixels[4*(960*452+$u)+1]=220*[int]$alive}
+        }
+        foreach($x in 240,300,360,420){Draw-PowerCard $x $false $true}
+        Send-AssaultAbilities @(0,1,2,3)
+        if(($powerClicks -join ',') -cne '240,300,360,420' -or $messages.Count -or !$battle.powers){throw 'Receipt before evidence'}
+        $t=[Diagnostics.Stopwatch]::GetTimestamp()
+        $gap=[long]([Diagnostics.Stopwatch]::Frequency/10)
+        Draw-PowerCard 240 $true $true
+        Draw-PowerCard 300 $true $true $true
+        Draw-PowerCard 360 $true $false
+        $report.captureTick=$t+$gap
+        Complete-AssaultPowers
+        Complete-AssaultPowers
+        if($messages.Count -or $battle.powers.Dimmed){throw 'Repeated a frame'}
+        Draw-PowerCard 420 $true $true
+        $report.captureTick+=$gap
+        Complete-AssaultPowers
+        if($battle.powers.Mask -ne 1){throw 'Blank card, missing health or one dim frame counted'}
+        $report.captureTick+=$gap
+        Complete-AssaultPowers
+        Complete-AssaultPowers -Final
+        if(($messages -join ',') -cne 'order 16 4 2 9' -or $powerClicks.Count -ne 4 -or $battle.powers){throw "Wrong evidence: $messages"}
+        $expired=[PracticeHud+AbilityReadback]::new()
+        Draw-PowerCard 240 $false $true
+        $expired.SentAt($report.snapshot,240,56,$t)
+        Draw-PowerCard 240 $true $true
+        foreach($n in -1,1,7,19,20){$expired.Observe($report.snapshot,($t+$n*$gap))}
+        if($expired.Pending -or $expired.Dimmed){throw 'Combined stale or widely separated readings'}
+    }
     # Each successful drop moves the hero follow point, not the troop line.
     # The last alternate is outside both spreads even after several drops.
     $row=@(@(240,190),@(275,190),@(310,190),@(345,190),@(380,190),@(420,190))

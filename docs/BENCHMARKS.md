@@ -11,9 +11,11 @@ The 1323 × 744 client ran with Studio `1d2f9487`, a matching local controller, 
 | Rust opening search alone | 8 openings at 3 entries in 11.96 ms |
 | Commands and immediate visual changes | 33 sent, 24 changes |
 | Final check of the deployment bar | 4 troop and 5 spell slots empty, siege and 4 hero bars seen |
-| Hero abilities | 4 commands, no immediate change confirmed |
+| Hero abilities | 4 commands. This revision always reported zero observed changes for abilities. |
 
 These are observations from one match. Immediate changes do not prove which command caused them. The result gives no win-rate estimate. The local profile, input history and images stay private. The public installer alone cannot reproduce this setup.
+
+The subsequent [hero card check](../games/strategy/lab/README.md#hero-card-feedback) uses two fresh frames. In a synthetic four-card sequence, two portraits dimmed with health visible, one went blank and one lost its bar. The controller counted only the two matching transitions. Duplicate frames, stale frames and a single dim frame did not count. This fixture cannot establish an ability's effect in a match.
 
 ## Private village result readback
 

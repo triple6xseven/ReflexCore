@@ -115,11 +115,15 @@ function New-VillageRequest {
         Assert-Rejection {Send-Receipt $front $bad}
     }
     Send-Receipt $front 'order 11 1 0'|Out-Null
-    Send-Receipt $front 'order 16 4 0'|Out-Null
+    foreach($bad in 'order 16 4 2 1','order 16 1 1 2','order 16 2 0 0','order 16 5 1 1','order 14 2 1 1'){
+        Assert-Rejection {Send-Receipt $front $bad}
+    }
+    $receipt=Send-Receipt $front 'order 16 4 2 9'
+    if($event.GetField('Text',$instance).GetValue($receipt) -notlike '*2 dimmed with health visible*'){throw 'Lost power observation'}
     Assert-Rejection {Send-Receipt $front 'order 16 4 0'}
     Send-Receipt $front 'order 10 3 3'|Out-Null
     $hand=Send-Receipt $front 'hand 3 5 8191 0'
-    if($event.GetField('Text',$instance).GetValue($hand) -notlike '*Troops 3/3*Spells 5/5*Heroes 4/4*'){
+    if($event.GetField('Text',$instance).GetValue($hand) -notlike '*Troops 3/3*Spells 5/5*Heroes 4/4*2 dimmed with health visible*'){
         throw 'Lost observed formation summary'
     }
     Assert-Rejection {Send-Receipt $front 'order 12 1 0'}
@@ -686,6 +690,7 @@ foreach ($name in [Enum]::GetNames($action)) {
 }
 $worker=$gameProfile.GetMethod('WorkerStart',$static).Invoke($null,@($root,$null))
 if($worker.EnvironmentVariables.ContainsKey('PSModulePath') -or $env:PSModulePath -cne $hostPath -or
+    $worker.EnvironmentVariables['REFLEX_GAME_X_POWER_READBACK'] -cne '1' -or
     $worker.EnvironmentVariables['REFLEX_GAME_X_ROOT'] -cne $root -or $worker.UseShellExecute -or
     $worker.FileName -ine (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe')){
     throw 'The worker inherited a conflicting shell configuration or changed its parent.'
@@ -970,6 +975,8 @@ try{
         foreach($i in 0..24){
             $axId=if($i -eq 0){$firstId}else{[Guid]::NewGuid()}
             $ax=$axCtor.Invoke(@($axId,[DateTime]::UtcNow,('A'*24),'abc1234',$axRoute,0,1))
+            $numbers=if($i -eq 23){16,4,2,9}else{16,4,0}
+            $event.GetField('Numbers',$instance).SetValue($axEvent,[int[]]$numbers)
             $axObserve.Invoke($ax,@($axEvent))
             $exitCode=if($i -eq 24){5}else{0}
             $axFinish.Invoke($ax,@($exitCode,[int[]]@(3,100)))
@@ -979,6 +986,7 @@ try{
         $axSummary=$axType.GetMethod('Summary',$static).Invoke($null,@($outcomes,$outcomes))
         if($outcomes.Count -ne 24 -or [IO.File]::ReadAllText($axPath).Contains($firstId.ToString('N')) -or
            $axSummary -notmatch '23 final screens in 24 attempts' -or
+           $axSummary -notmatch 'Abilities 4 sent, 2 dimmed with health visible' -or
            $axSummary -notmatch '(?s)GX-05 . No final.*Abilities 4 sent, 0 observed.*100% . 3/3 stars'){
             throw 'Unexpected Experimental history, command count or score after a later stop'
         }
