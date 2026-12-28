@@ -100,7 +100,7 @@ internal sealed class VillageContract
         var (reason, action) = code switch
         {
             44 => ("My Army changed", "Keep My Army and its green Attack button visible."),
-            45 => ("Troop count unclear", "Enlarge the window and use Scan only on My Army."),
+            45 => ("Troop count unclear", "Wait for the first troop count to settle, then use Scan only on My Army."),
             46 => ("Leading troop or count changed", "Let the cards settle, then use Scan only."),
             47 => ("Army readers disagree", "Check the leading stack or use Experimental for a different lineup."),
             48 => ("No fresh army frame", "Keep the emulator open at a stable size and retry Scan only."),

@@ -34,9 +34,9 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 For **Random village**, leave the emulator at its current size. The updated controller ignores blank startup frames and measures the visible field before reading the menus. It enlarges small text in memory and checks both title words together against the local background. This works independently of the input mode. Keep the window at that size during an attempt. A size change invalidates pending coordinates.
 
-The reader can measure a 16:9 field in a client as small as 480 × 270. At very small sizes the lettering can still be unreadable. The controller stops if it cannot tell the ordinary card from Ranked. Older controllers can still resize the window on a failed menu read until a matching signed update is installed.
+The reader can measure a 16:9 field in a client as small as 480 × 270. For fields up to 640 pixels wide, it can enlarge a narrow caption four times in memory and restore contrast around the letters. This reading requires **Find** and **Match** on the same line and both card headings. Tiny text can still be unreadable. The controller stops if it cannot tell the ordinary card from Ranked. Older controllers can still resize the window on a failed menu read until a matching signed update is installed.
 
-**GX-26** occurs before a match. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing.
+**GX-26** occurs before a match. At home the reader needs both **Battle** and **Build** visible. It can read their captions separately from the icons. If Studio could not confirm **Find a Match**, close any notice on the left Battle card. If Studio sent that command, allow **My Army** to finish opening. You can start **Random village** from that panel with the green **Attack** button showing.
 
 The current source keeps the window size. When the label is too faint for the usual check, the reader looks for **Find** and **Match** on one line and verifies both card headings. On large windows it can isolate the label above the price. A missed second frame discards both readings. The next pair shares the original menu deadline and a sent tap is never repeated. This behavior requires a matching controller update.
 
@@ -53,9 +53,9 @@ In ordinary mode, **Random village** and **Scan only** read the same troop count
 | Message | What to check |
 |---|---|
 | GX-44 | Keep the army panel and green **Attack** button visible. |
-| GX-45 | The reader could not confirm the number twice. Enlarge the window before using **Scan only**. |
+| GX-45 | The reader could not confirm the number twice. Wait for the first count to settle, then use **Scan only**. |
 | GX-46 | The leading stack or its count changed. Let the bar settle. |
-| GX-47 | The two readers disagree. Check the army or use Experimental for a different lineup. |
+| GX-47 | The field reader returned a different stack or lineup. Check the leading stack or use Experimental for a different lineup. |
 | GX-48 | Capture did not deliver a fresh frame from the same view. Restore the emulator and retry. |
 
 These messages require an updated controller and Studio. Older controllers can report GX-27 for several of these cases. No attempt to read a count sends another tap.
@@ -207,7 +207,7 @@ A developer emulator can include a previous window snapshot in its report after 
 
 The [source exporter](Export-GameX442Source.ps1) combines the reviewed menu reader with the older controller protocol and the same [pixel geometry](../../../ui/StrategyGeometry.cs) used by Studio. It preserves the capture identity used by the older text reader. It leaves all private bindings unfilled. The 442 interface reports the existing army review status for uncertain, changed or stale counts.
 
-From a full Git checkout, run the following in Windows PowerShell with a trusted Studio 442 library and an empty scratch folder. The check writes one public template, compiles the pixel readers in memory and checks the location of **Attack** on the same generated 882 × 496 field in 960 × 540 and 920 × 518 windows.
+From a full Git checkout, run the following in Windows PowerShell with a trusted Studio 442 library and an empty scratch folder. The check writes one public template, compiles the pixel readers in memory and checks the location of **Attack** on the same generated 882 × 496 field in 960 × 540, 920 × 518 and 912 × 513 windows. The last case includes a bright 14-pixel rim.
 
 ```powershell
 ./tasks/Test-GameX442Source.ps1 -Assembly $studio442Dll -Scratch $scratch

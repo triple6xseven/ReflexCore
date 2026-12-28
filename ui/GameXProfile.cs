@@ -639,7 +639,7 @@ internal sealed class GameXContract
                     2 when action == GameXAction.Check => "Private session not confirmed. Check the emulator connection. For read-only analysis, choose Watch in Oracle.",
                     2 => "Open the private practice session and check the emulator connection.",
                     3 => "Screen not recognized. Close any open panels and use Scan only on the home screen or a supported practice field.",
-                    4 => "Cannot read the field. Keep the whole game visible and still. Centered black bars are supported. Try 960 × 540 for clearer labels.",
+                    4 => "Cannot read the field. Let the game finish loading and keep the window still. Studio measures the visible game area automatically.",
                     5 => "Control released after input or a window change.",
                     6 => "The model is busy or memory is low. No new plan was applied.",
                     7 => "Check the local model in Models. No compatible decision was returned.",

@@ -78,24 +78,32 @@ namespace ReflexCore.Studio
         static bool CornerField(byte[] pixels, int w, int h, out int width, out int height)
         {
             width = w; height = h;
-            // Look past the rim when there is room. For a nearly full
-            // guest, keep six measurable dark rows AND columns instead of
-            // assuming that the first 18 pixels belong to the rim.
-            const int samples = 6;
-            int inset = 18;
+            // If the first sample lands on the rim, move inward by up to three
+            // pixels. Keep twelve dark scan lines in total and at least three
+            // on each axis. A single strip is never enough to infer a crop.
+            const int samples = 6, maxRim = 18;
+            int inset = maxRim;
             while (inset >= 0 && (!Dark(pixels, w, w - inset - samples, h / 2) ||
                                   !Dark(pixels, w, w / 2, h - inset - samples))) --inset;
             if (inset < 0 || Margin(pixels, w, h, false, false, 0) != 0 ||
                 Margin(pixels, w, h, true, false, 0) != 0) return false;
             int minimumBand = inset + samples;
-            int bottom = Margin(pixels, w, h, true, true, h / 2, inset);
-            if (bottom < minimumBand) return false;
-            int expectedRight = w - (16 * (h - bottom) + 4) / 9;
-            if (expectedRight < minimumBand || expectedRight > w / 2) return false;
-            int right = Margin(pixels, w, h, false, true, expectedRight, inset);
-            if (right < minimumBand || !NativeShape(w - right, h - bottom)) return false;
-            width -= right; height -= bottom;
-            return true;
+            int last = Math.Min(maxRim, inset + samples / 2);
+            for (; inset <= last; ++inset)
+            {
+                int bottom = Margin(pixels, w, h, true, true, h / 2, inset);
+                if (bottom == inset) continue;
+                if (bottom < minimumBand) return false;
+                int expectedRight = w - (16 * (h - bottom) + 4) / 9;
+                if (expectedRight < minimumBand || expectedRight > w / 2) return false;
+                int right = Margin(pixels, w, h, false, true, expectedRight, inset);
+                if (right == inset) continue;
+                if (right < minimumBand || right + bottom - 2 * inset < 2 * samples ||
+                    !NativeShape(w - right, h - bottom)) return false;
+                width -= right; height -= bottom;
+                return true;
+            }
+            return false;
         }
 
         // Reuse the lookup tables, never the decision that black bands still exist.

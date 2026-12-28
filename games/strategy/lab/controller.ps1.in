@@ -580,7 +580,10 @@ public sealed class PracticeHud {
  // Work only on the requested glyphs. Invert Normalize's nearest samples
  // before interpolating, so a repeated column cannot split a stroke.
  public static bool Compact(int w,int h) {
-    return w>=640 && w<=960 && h>=358 && h<=540 && (w!=960 || h!=540) &&
+    return w>=640 && CompactGrid(w,h);
+ }
+ static bool CompactGrid(int w,int h) {
+    return w>=480 && w<=960 && h>=269 && h<=540 && (w!=960 || h!=540) &&
            Math.Abs(9*w-16*h)<=32;
  }
  internal static byte[] Ink(byte[] px,int w,int h,int x0,int y0,int width,int height,int pitch){
@@ -639,9 +642,12 @@ public sealed class PracticeHud {
        int bit=1<<row;
        // Both columns lie beyond the two widest digits. Estimate the local background.
        int dark=On(px,454,y,55) && On(px,455,y,55)?100:55;
+       // On tiny grids, neighbouring strokes can contribute up to 3/4 of
+       // a bilinear sample. Leave that brightness range uncertain.
+       int solid=w<640?(3*255+dark)/4+1:200;
        for(int x=429;x<456;x++){
           int col=(2*((2*x+1)*w/1920)+1)*960/(2*w)-436;
-          bool on=On(px,x,y,200);
+          bool on=On(px,x,y,solid);
           if(col<0){
              if(row==0 || col< -7)continue;
              int dx=col+4,dy=row-4;
@@ -669,44 +675,49 @@ public sealed class PracticeHud {
     if(arms!=15 || sign<14 || space<3 || bright<9 || last<2 || last>17)return -1;
     // Include out-of-range candidates until after ambiguity testing. Otherwise
     // a clipped 80 can look like a uniquely supported 60.
+    // Below 640 a complete leading stroke or last digit can fade away.
+    // A weak match can veto a different count but cannot confirm one.
     int result=-1;
+    bool tiny=w<640,visible=false;
     for(int start=0;start<2 && (start==0 || marks[0]==0);start++)foreach(var key in StockGlyphs.Keys){
-       int pos=FitStock(key,start,known,marks);
-       if(pos<0)continue;
-       if(pos>last){
-          if(faint>pos)continue;
+       bool first;
+       int pos=FitStock(key,start,known,marks,out first);
+       if(pos<0 || (!first && !tiny))continue;
+       if(pos>last && faint<=pos){
           if(result>=0 && result!=key[0])return -1;
-          result=key[0];
-       }else if(key[0]>=1){
+          result=key[0];visible|=first;
+       }
+       if(key[0]>=1 && (pos<=last || tiny)){
           for(int gap=0;gap<=2;gap++){
              if(gap>0 && marks[pos+gap-1]!=0)break;
              foreach(var tail in StockGlyphs.Keys){
                 int n=key[0]*10+tail[0];
-                int end=FitStock(tail,pos+gap,known,marks);
-                if(end<=last || end<faint)continue;
+                bool second;
+                int end=FitStock(tail,pos+gap,known,marks,out second);
+                if(end<=last || end<faint || (!second && !tiny))continue;
                 if(result>=0 && result!=n)return -1;
-                result=n;
+                result=n;visible|=first && second;
              }
           }
        }
     }
-    return result>=2 && result<=60?result:-1;
+    return visible && result>=2 && result<=60?result:-1;
  }
- static int FitStock(int[] glyph,int x,int[] known,int[] marks){
+ static int FitStock(int[] glyph,int x,int[] known,int[] marks,out bool leading){
     int width=glyph.Length-1;
-    bool leading=false;
+    leading=false;
     for(int i=0;i<width;i++,x++){
        int bits=glyph[i+1];
        if(x>=known.Length || (known[x]&bits)!=marks[x])return -1;
        if(marks[x]!=0 && (i*2<width || width<=3))leading=true;
     }
-    return leading?x:-1;
+    return x;
  }
  public static int ArmyStock(byte[] px) {return ArmyStock(px,0,0);}
  public static int ArmyStock(byte[] px,int w,int h) {
     if(px==null || px.Length!=4*960*540)return -1;
     bool third=ThirdLead(px);
-    if(!third && Compact(w,h))return ReadCompactStock(px,w,h);
+    if(!third && CompactGrid(w,h))return ReadCompactStock(px,w,h);
     int value=ReadStock(px,third,third?567:429,164);
     if(value>=0 || !third || !Compact(w,h))return value;
     // Keep the entire xNN label. Reuse the same stride and three-vote rule.
@@ -1997,12 +2008,47 @@ public static class RegionReader {
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
    if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||!ValidTextGrid(gridW,gridH)||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
-   bool linear=threshold==LinearInk;
-   var raster=Raster(bgra,x,y,width,height,scale,linear?WhiteInk:threshold,gridW,gridH,960);
+   bool linear=threshold==LinearInk,small=threshold==SmallInk;
+   if(small && (scale!=4 || gridW>640))throw new ArgumentException("Invalid small caption grid");
+   var raster=Raster(bgra,x,y,width,height,scale,(linear||small)?WhiteInk:threshold,gridW,gridH,960);
    if(linear)Resample(raster,width*scale,scale);
+   if(small)SmallText(raster,width*scale);
    return raster;
  }
- public const int WhiteInk=-1, GreenInk=-2, LinearInk=-3;
+ public const int WhiteInk=-1, GreenInk=-2, LinearInk=-3, SmallInk=-4;
+ // Subpixel strokes on small buttons need the original grey levels.
+ // Four-tap cubic interpolation at quarter pixels, with twice the
+ // Catmull-Rom slope. Delay clipping until after both passes so fine
+ // gaps between letters survive. Only four source rows are needed.
+ static int Quarter(int a,int b,int c,int d){return (57*b+19*c-9*a-3*d+32)>>6;}
+ static int Half(int a,int b,int c,int d){return (5*(b+c)-a-d+4)>>3;}
+ static byte Contrast(int value){return (byte)Math.Min(255,Math.Max(0,2*value-96));}
+ static void SmallText(byte[] raster,int w){
+    int height=raster.Length/(4*w);
+    int[] rows=new int[4*w];
+    for(int y=-1;y<height+2;y++){
+       int offset=((y+1)&3)*w;
+       int src=Math.Max(0,Math.Min(y,height-1))*4*w;
+       for(int x=0;x<w;x+=4){
+          int a=raster[src+Math.Max(0,x-4)],b=raster[src+x];
+          int c=raster[src+Math.Min(w-4,x+4)],d=raster[src+Math.Min(w-4,x+8)];
+          rows[offset+x]=b;
+          rows[offset+x+1]=Quarter(a,b,c,d);
+          rows[offset+x+2]=Half(a,b,c,d);
+          rows[offset+x+3]=Quarter(d,c,b,a);
+       }
+       if(y<2)continue;
+       int dst=(y-2)*4*w;
+       int first=((y+2)&3)*w,second=((y+3)&3)*w,third=(y&3)*w;
+       for(int x=0;x<w;x++){
+          int a=rows[first+x],b=rows[second+x],c=rows[third+x],d=rows[offset+x];
+          raster[dst+x]=Contrast(b);
+          raster[dst+x+w]=Contrast(Quarter(a,b,c,d));
+          raster[dst+x+2*w]=Contrast(Half(a,b,c,d));
+          raster[dst+x+3*w]=Contrast(Quarter(d,c,b,a));
+       }
+    }
+ }
  public static bool Painted(byte[] pixels,int w,int h){
     if(w<1 || w>1280 || h<1 || h>2160 || pixels==null || pixels.Length<4*w*h)return false;
     for(int y=1;y<8;y++)for(int x=1;x<8;x++){
@@ -2417,9 +2463,11 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  $ink=if($full -or $tiny){[RegionReader]::WhiteInk}else{0}
  if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact -Ink $ink){return $true}
  if($compact -and (Test-ArmyText $px $Editor $AnyArmy 4 960 540 -Smooth)){return $true}
- # A larger raster can join the two title words. Recheck the whole
- # panel at 2x on this frame, including the action and adjacent tab.
- if(Test-ArmyText $px $Editor $AnyArmy 2 960 540 -Ink ([RegionReader]::WhiteInk)){return $true}
+ # A tiny review needs both tabs legible on the same frame. Keep the
+ # native letter spacing. Elsewhere a 2x pass can separate joined words.
+ if($tiny -and !$AnyArmy){
+   if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Ink ([RegionReader]::SmallInk)){return $true}
+ }elseif(Test-ArmyText $px $Editor $AnyArmy 2 960 540 -Ink ([RegionReader]::WhiteInk)){return $true}
  if($compact -or $tiny){return Test-ArmyText $px $Editor $AnyArmy 3 $w $h -Ink ([RegionReader]::LinearInk)}
  return !$Editor -and $full -and (Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Ink ([RegionReader]::LinearInk))
 }
@@ -2483,15 +2531,20 @@ function Resolve-HomeBar([byte[]]$px){
  $a=$null;$b=$null
  # Keep a good reading of either button across thresholds on this
  # same frame only. Neither label grants an action by itself.
- $cuts=if($native){185,156,130}else{182,222}
+ # Keep the original pass count. On the last read, isolate the caption
+ # from the icon and preserve grey strokes lost by a binary threshold.
+ if(!$native){$w=960;$h=540;$cuts=182,[RegionReader]::LinearInk}
+ elseif($w -le 640){$cuts=185,156,[RegionReader]::SmallInk}
+ else{$cuts=185,156,130}
  foreach($cut in $cuts){
+   $strip=$native -or $cut -eq [RegionReader]::LinearInk
    if(!$a){
-      $l=if($native){Read-LocalRegion $px 13 502 78 32 4 $cut $w $h}
+      $l=if($strip){Read-LocalRegion $px 13 502 78 32 4 $cut $w $h}
          else{Read-LocalRegion $px 5 474 110 64 4 $cut}
       $a=Match-Anchor @($l) 'battle' @(55,517) 11
    }
    if(!$b){
-      $r=if($native){Read-LocalRegion $px 866 502 80 32 4 $cut $w $h}
+      $r=if($strip){Read-LocalRegion $px 866 502 80 32 4 $cut $w $h}
          else{Read-LocalRegion $px 846 474 111 64 4 $cut}
       $b=Match-Anchor @($r) 'build' @(905,517) 11
    }
@@ -3655,7 +3708,10 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  # test. Only a complete, aligned pair on a compact native grid can qualify.
  $tiny=$w -le 640 -and [RegionReader]::ValidTextGrid($w,$h) -and [math]::Abs(9*$w-16*$h) -le 32
  if($button[2] -lt 300){
-   if($tiny){return [bool](Test-OrdinaryText $px 4 $w $h ([RegionReader]::LinearInk) 0 -PairOnly)}
+   if($tiny){
+     $cut=if($bright){[RegionReader]::LinearInk}else{[RegionReader]::SmallInk}
+     return [bool](Test-OrdinaryText $px 4 $w $h $cut 0 -PairOnly)
+   }
    if(![PracticeHud]::Compact($w,$h)){return $false}
    return [bool](Test-OrdinaryText $px 2 $w $h ([RegionReader]::WhiteInk) 0 -PairOnly)
  }
@@ -3679,11 +3735,11 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  # the left crop independent and finish before the frame expires.
  $cuts=if($bright){[RegionReader]::LinearInk,210,220}
        elseif($full){[RegionReader]::WhiteInk,170,[RegionReader]::LinearInk}
-       elseif($tiny){182,170,[RegionReader]::LinearInk}else{182,170,140}
+       elseif($tiny){[RegionReader]::SmallInk,170,[RegionReader]::LinearInk}else{182,170,140}
  foreach($cut in $cuts){
    $leftCut=if($bright -and $cut -eq 210){220}else{0}
    $scale=if($bright -and $cut -eq [RegionReader]::LinearInk){3}else{4}
-   $result=Test-OrdinaryText $px $scale $w $h $cut $leftCut
+   $result=Test-OrdinaryText $px $scale $w $h $cut $leftCut -PairOnly:($cut -eq [RegionReader]::SmallInk)
    if($null -ne $result){return $result}
  }
  return $false

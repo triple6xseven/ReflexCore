@@ -763,6 +763,29 @@ $px = New-Object byte[] (960*540*4)
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
     }
+    & {
+        $bar=(Section 'function Resolve-HomeBar(' 'function Observe-Menu').Replace(
+            '[RegionReader]::Colors($px,8,445,93,91)', '@(2200,0,110)').Replace(
+            '[RegionReader]::Colors($px,859,444,93,92)', '@(2100,0,95)')
+        . ([scriptblock]::Create($bar))
+        . ([scriptblock]::Create((Section 'function Label-Center(' '$refAttack=Label-Center')))
+        function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh) {
+            $report.reads++
+            if($cut -ne $expectedInk){return}
+            if($y -ne 502 -or $h -ne 32 -or $scale -ne 4 -or $gw -ne $width -or $gh -ne $height){throw 'Wrong home caption grid'}
+            if($x -eq 13 -and $side -ne 'right'){Word battle 53 518}
+            if($x -eq 866 -and $side -ne 'left'){Word build 905 517}
+        }
+        foreach($size in @(@(480,270,[RegionReader]::SmallInk,6),@(960,540,[RegionReader]::LinearInk,4))){
+            $width,$height,$expectedInk,$limit=$size
+            foreach($side in 'both','left','right'){
+                $report=@{SourceWidth=$width;SourceHeight=$height;reads=0}
+                if([bool](Resolve-HomeBar $px) -ne ($side -eq 'both') -or $report.reads -gt $limit){
+                    throw "Home pair or read budget changed at $width ($side)"
+                }
+            }
+        }
+    }
     $nativeOnly=$false; $inkCount=500; $compactCase=''; $price=''; $smallGuest=$false; $faint=''
     function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
         if ($faint) {
@@ -791,7 +814,9 @@ $px = New-Object byte[] (960*540*4)
             return
         }
         if ($compactCase) {
-            if ($gw -ne 752 -or $gh -ne 423 -or $cut -ne [RegionReader]::WhiteInk -or $scale -ne 2) {
+            if ($gw -eq 480) {
+                if ($gh -ne 270 -or $scale -ne 4 -or $cut -ne $tinyCut) { throw 'Wrong small caption pass' }
+            } elseif ($gw -ne 752 -or $gh -ne 423 -or $cut -ne [RegionReader]::WhiteInk -or $scale -ne 2) {
                 throw 'Expected a single native caption pass'
             }
             if ($compactCase -ne 'no-heading') { Word battle 122 332 }
@@ -957,6 +982,15 @@ $px = New-Object byte[] (960*540*4)
     if (Read-OrdinaryBattle) { throw 'Unidentified other card' }
     $compactCase='two-actions'
     if (!(Read-OrdinaryBattle)) { throw 'Lost the ordinary half of two full labels' }
+    $report.SourceWidth=480; $report.SourceHeight=270
+    foreach($bright in $false,$true) {
+        $tinyCut=if($bright){[RegionReader]::LinearInk}else{[RegionReader]::SmallInk}
+        $compactCase='two-actions'
+        if (!(Read-OrdinaryBattle $bright)) { throw 'Small menu pair lost' }
+        foreach($compactCase in 'ranked-left','no-match','other-row') {
+            if (Read-OrdinaryBattle $bright) { throw 'Small menu needs both words on the ordinary card' }
+        }
+    }
     $inkCount=150
     if (Read-OrdinaryBattle) { throw 'Action surface missing' }
     $report.SourceWidth=960; $report.SourceHeight=540; $inkCount=450; $muted=6000
@@ -1118,17 +1152,53 @@ $px = New-Object byte[] (960*540*4)
     if($linear[0] -ne 207 -or $linear[1] -ne 223 -or $linear[24] -ne 223 -or
        $linear[25] -ne 234 -or $linear[3] -ne 255 -or $linear[-1] -ne 255){throw 'Caption sample drift'}
     [Array]::Clear($px,0,$px.Length)
+    foreach($point in 7,15) {
+        $i=4*(960*$point+$point)
+        $px[$i]=$px[$i+1]=$px[$i+2]=255
+    }
+    $small=[RegionReader]::Gray($px,0,0,8,8,4,[RegionReader]::SmallInk,480,270)
+    $mid=12*32+12
+    # Halfway from an isolated black stroke to white, the 4-tap weights
+    # [-1,5,5,-1]/8 give round(3*255/8) = 96 on either axis.
+    if ($small.Length -ne 1024 -or $small[0] -ne 255 -or $small[$mid] -ne 0 -or
+        $small[$mid+2] -ne 96 -or $small[$mid+64] -ne 96 -or $small[-1] -ne 0) { throw 'Small caption grid shifted' }
+    [Array]::Clear($px,0,$px.Length)
 }
-function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
+function Draw-Ink([int]$x, [int]$y, [int[]]$columns, [byte]$level=245) {
     foreach ($column in $columns) {
         for ($row=0; $row -lt 16; $row++) {
             if ($column -band (1 -shl $row)) {
                 $p = 4 * (960 * ($y + $row) + $x)
-                $px[$p] = $px[$p+1] = $px[$p+2] = 245
+                $px[$p] = $px[$p+1] = $px[$p+2] = $level
             }
         }
         $x++
     }
+}
+# At half scale the same x8 used to read as 13 or disappear. The weaker
+# strokes in x61 below can resemble x12 if an entire digit is ignored.
+& {
+    foreach($label in @(
+        @{ w=480; h=270; ink=@(195,60,60,60,60,195,195,255,255,204,204,255,255) }
+        @{ w=512; h=288; ink=@(254,254,120,120,254,254,134,134,255,255,153,153,255) }
+    )){
+        [Array]::Clear($px,0,$px.Length)
+        Draw-Ink 429 164 $label.ink
+        if([PracticeHud]::ArmyStock($px,$label.w,$label.h) -ne 8){throw 'Tiny stack changed value'}
+    }
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 429 164 @(102,102,126,126,126,126,102,102,127,127,121,121,121,121,127,127,127,127) 80
+    Draw-Ink 429 164 @(102,102,120,120,126,126,102,102,127,127,121,121,120,120,127,127,126,126) 136
+    Draw-Ink 429 164 @(102,102,24,24,102,102,0,0,127,127,121,121,120,120)
+    if([PracticeHud]::ArmyStock($px,481,271) -ne -1){throw 'Ambiguous compact stock accepted'}
+    # Bilinear neighbours at intensity 200 used to close a gap in 58 and produce 56.
+    [Array]::Clear($px,0,$px.Length)
+    Draw-Ink 429 164 (@(255)*27) 60
+    Draw-Ink 429 164 @(230,230,126,126,126,126,230,255,255,249,249,121,121,0,0,96,255,255,255,255,255,255) 130
+    Draw-Ink 429 164 @(230,230,120,120,126,126,134,31,31,153,153,121,121,0,0,0,159,159,159,159,120,120) 180
+    Draw-Ink 429 164 @(102,102,120,120,126,126,6,31,31,25,25,97,97,0,0,0,31,31,25,25,96,96) 200
+    Draw-Ink 429 164 @(6,6,24,24,126,126,6,0,0,25,25,97,97,0,0,0,31,31,25,25)
+    if([PracticeHud]::ArmyStock($px,528,297) -notin @(-1,58)){throw 'Neighbouring strokes changed a count'}
 }
 # Whole x17 labels resampled through two client grids. In the first,
 # the missing column of the leading 1 used to produce 57. Smoothing
