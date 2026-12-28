@@ -758,7 +758,7 @@ $px = New-Object byte[] (960*540*4)
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
     }
-    $nativeOnly=$false; $inkCount=500; $compactCase=''; $price=''
+    $nativeOnly=$false; $inkCount=500; $compactCase=''; $price=''; $smallGuest=$false
     function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
         if ($price) {
             if ($cut -ne [RegionReader]::LinearInk -or $scale -ne 4) { return }
@@ -787,8 +787,14 @@ $px = New-Object byte[] (960*540*4)
             return
         }
         if ($nativeOnly) {
+            if ($smallGuest -and $y -eq 428) {
+                if ($gw -eq 640 -and $gh -eq 360 -and $scale -eq 3 -and $cut -eq 182 -and !$missing) {
+                    Word attack 824 457
+                }
+                return
+            }
             if ($cut -ne [RegionReader]::LinearInk) { return }
-            if ($gw -ne 768 -or $gh -ne 432 -or $scale -ne 3 -or $Smooth) { throw 'Wrong native ink grid' }
+            if ($gw -ne $report.SourceWidth -or $gh -ne $report.SourceHeight -or $scale -ne 3 -or $Smooth) { throw 'Wrong native ink grid' }
             if ($y -eq 302) {
                 if ($conflict) { Word ranked 90 332 }
                 Word battle 122 332; Word find 86 366
@@ -913,6 +919,10 @@ $px = New-Object byte[] (960*540*4)
     if (!(Read-OrdinaryBattle $true) -or !(Read-ArmyPanel $px)) { throw 'Missed interpolated words' }
     $conflict=$true; $missing=$true
     if ((Read-OrdinaryBattle $true) -or (Read-ArmyPanel $px)) { throw 'Interpolated a different menu' }
+    $smallGuest=$true; $report.SourceWidth=640; $report.SourceHeight=360
+    if (Read-ArmyPanel $px) { throw 'Missing compact attack action' }
+    $missing=$false
+    if (!(Read-ArmyPanel $px)) { throw 'Lost a small action inside a large client' }
     $report.SourceWidth=752; $report.SourceHeight=423
     $inkCount=284; $muted=6000; $compactCase='one-action'
     if (!(Read-OrdinaryBattle)) { throw 'Lost a narrow complete label' }

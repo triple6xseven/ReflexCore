@@ -2421,7 +2421,12 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
    }
    if(!$pair){return $false}
  }
- $buttons=if($Ink -and $scale -eq 2){$Ink,192,125}elseif($Ink){$Ink,192,215}elseif($Smooth){192}elseif($Compact){204,182}else{182}
+ # A small guest in a larger client can lose the action at 4x. Reuse
+ # the normal contrast on the native 3x crop before giving up.
+ $buttons=if($Ink -eq [RegionReader]::LinearInk){$Ink,192,215,182}
+          elseif($Ink -and $scale -eq 2){$Ink,192,125}
+          elseif($Ink){$Ink,192,215}
+          elseif($Smooth){192}elseif($Compact){204,182}else{182}
  foreach($cut in $buttons){
    $label=@(Read-LocalRegion $px 724 428 174 55 $scale $cut $w $h -Smooth:$Smooth)
    if($Editor){
