@@ -22,15 +22,15 @@ If the verified profile targets a different runtime, Studio identifies the compo
 
 ## Background battles
 
-In **Strategy Games**, turn on **Background mode** and choose **Random village**, **Fight here** or **Random goblins**. This is the same setting as in Agent. The signed controller on this PC must support `GuestTouch/1`. A controller without that capability cannot start a background battle.
+In **Strategy Games**, choose how **Random village**, **Fight here** or **Random goblins** should handle desktop input. **Background mode** shares its setting with Agent. **Keep playing** works independently and applies only to battles. Both touch modes require a signed controller with `GuestTouch/1`.
 
 | Selection | During this attempt |
 |---|---|
-| Background mode off | Uses the Windows mouse and supported shortcuts. Your input stops control. |
-| Background mode on | Touches go to the enrolled simulator only. Your desktop input still stops control. |
-| Background mode and **Keep playing** on | Work in another app or minimize Studio. Desktop typing and mouse movement no longer stop the attempt. |
+| Both off | Uses the Windows mouse and supported shortcuts. Your input stops control. |
+| Only **Background mode** on | Touches go to the enrolled simulator only. Your desktop input still stops control. |
+| **Keep playing** on, with either Background setting | Touches go to the simulator. You can type, click in other apps or minimize Studio. |
 
-**Ctrl+F10** stops a background attempt from another app. If that shortcut is occupied, the attempt cannot start. **Stop** in Studio and the global stop remain available. **Keep playing** starts off and resets when Background mode is turned off. Leaving the Strategy Games page stops the run.
+**Ctrl+F10** stops either touch mode from another app. If that shortcut is occupied, the attempt cannot start. **Stop** in Studio and the global stop remain available. **Keep playing** starts off. Changing the shared setting leaves your selection alone. Leaving the Strategy Games page stops the run.
 
 Leave the emulator open at a stable size. It can sit behind another window. Set the zoom before starting and avoid interacting with the game during the attempt. The controller checks the enrolled app, process, display and current field. It maps the 960 × 540 reading to the guest display, without Windows card keys, wheel input or automatic window fitting. A lost display or failed touch stops dispatch. Practice, Reload and Bridge continue to use their existing foreground controls.
 
@@ -48,7 +48,9 @@ In **Strategy Games**, switch on **Experimental**, then pick **Random village**,
 
 In source after Build 34 the [shared viewport](../../../ui/StrategyViewport.cs) measures the client and any centered black bars on both sides of a 16:9 field. The minimum field is 480 × 270. The capture worker caps width at 960 pixels. Text keeps its capture resolution. Only the sensor image is mapped to 960 × 540. The controller projects cell centers back into the measured client, including padding. A controlled attempt remains bound to its starting geometry. Field lab can recover after a resize or minimize. The [viewport checks](../../../tasks/Test-StrategyViewport.ps1) cover both axes, corner points, text provenance and stale margins.
 
-In the controller source, **Random village** can temporarily fit a small or unusually shaped window to a 960 × 540 client (882 × 496 on a smaller work area). A readable window normally keeps its size. If three fresh menu readings fail, the controller can try one fit before the match, discard the old frames and check the new view. It keeps the original deadline and remembers which buttons it already pressed. A missing frame alone never triggers resizing. The controller restores the original position and size on exit only if the fitted window is unchanged. Maximized windows stay maximized. A menu that remains unreadable still stops the attempt.
+**Random village**, **Fight here** and **Random goblins** leave the emulator at its current size. If the game occupies the upper left of a larger 16:9 client, the reader measures the black bands on the right and bottom. It uses the same rectangle for text, the sensor and window input. A lone dark strip cannot shift a tap. For an unreadable menu, keep the full panel visible and try again after the image settles.
+
+On the four-card air roster with eight units in the third slot, the pre-battle reader checks the troop portraits independently of the spell order. The standard plan can deploy the wave and heroes without a boost. It uses a boost only when the battle bar confirms a unique matching card.
 
 A pair of large labelled home buttons can resemble cards. The Rust scan returns `home: true`, an empty map, zero entries and zero visible cards for that scene. The controller checks both captions separately before navigating. The [snapshot checks](../../../tasks/Test-StrategySnapshot.ps1) exercise the switch from field to home and back on a single reader.
 

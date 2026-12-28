@@ -11,6 +11,15 @@ $asm=[Reflection.Assembly]::LoadFrom([IO.Path]::GetFullPath($Assembly))
 & (Join-Path $PSScriptRoot 'Test-StrategyViewport.ps1') -Assembly $Assembly
 $instance=[Reflection.BindingFlags]'Instance,NonPublic,Public'
 $static=[Reflection.BindingFlags]'Static,NonPublic,Public'
+& {
+    $inputMode=$asm.GetType('ReflexCore.Studio.StudioWindow+GameXView',$true).GetMethod('BattleInput',$static)
+    foreach($shared in $false,$true){foreach($keep in $false,$true){
+        $want=if($keep){2}elseif($shared){1}else{0}
+        if($inputMode.Invoke($null,@($true,$false,$shared,$keep)) -ne $want -or
+           $inputMode.Invoke($null,@($false,$false,$shared,$keep)) -ne 0 -or
+           $inputMode.Invoke($null,@($true,$true,$shared,$keep)) -ne 0){throw 'Independent battle input modes'}
+    }}
+}
 # No process enumeration or sockets. Verify the same group membership
 # rules that the local controller uses at every fresh peer check.
 & {
@@ -1042,6 +1051,20 @@ try{
     foreach($bad in 'aid 3 1','hero 2 1 0','monitor'){Assert-Rejection {Send-Receipt $wide $bad}}
     Send-Receipt $wide 'meter 31'|Out-Null
     Send-Receipt $wide 'villageScore 0 33'|Out-Null
+    $varied=New-Request Here
+    $contract.GetProperty('NativeOnly',$instance).SetValue($varied,$true)
+    foreach($part in ($dialog[0..3]+@('onField 8','approach 2 7 28 800 0 8')+$dialog[7..22])){
+        Send-Receipt $varied $part | Out-Null
+    }
+    Assert-Rejection {Send-Receipt $varied 'flight 7 1 0 0 5 3'}
+    $line=Send-Receipt $varied 'flight 7 0 0 0 5 3'
+    if($event.GetField('Text',$instance).GetValue($line) -notmatch 'No boost'){throw 'Unobserved spell announced'}
+    foreach($part in 'deployed 8 0','siege 2','push 1 0 5','shortcut 6 69','vanguard 1 0','follow 1 1 0','aid 1 6'){
+        Send-Receipt $varied $part | Out-Null
+    }
+    foreach($part in 'tracking 3','aid 3 1','shortcut 4 65'){
+        Assert-Rejection {Send-Receipt $varied $part}
+    }
     # A full line reports its spread live and keeps the mode picker first.
     $row=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $front=New-Request Random

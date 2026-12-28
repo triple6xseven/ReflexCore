@@ -1250,20 +1250,17 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
 }
 
 & {
-    . ([scriptblock]::Create((Section 'function Reset-ResultCapture' 'function Read-ArmyPanel')))
-    $action='Random'; $inputGranted=$true; $phase=@{state=26;peer='test'}
-    $report=[pscustomobject]@{}
-    $report|Add-Member ScriptMethod Stop { throw 'Stopped a working stream without resizing' }
-    function Check-Stop {}
-    function Confirm-Private {}
-    function Check-Peer {}
-    function Fit-Window([switch]$Retry) { if (!$Retry) { throw 'Missing menu retry' }; $phase.state=5 }
-    Reset-ResultCapture $false
-    if ($phase.state -ne 26) { throw 'No-op resize lost menu state' }
+    . ([scriptblock]::Create((Section 'function Fit-Window {' ([char]10+'Fit-Window'+[char]10))))
+    $inputGranted=$true; $phase=@{state=26;peer='test'}
+    function Check-Stop {throw 'Entered the practice resize path'}
+    foreach($action in 'Random','Here','Goblins','Reload'){
+        Fit-Window
+        if ($phase.state -ne 26 -or $phase.fitted){throw 'Menu changed the window'}
+    }
 }
 
 # If an army panel takes time to settle after Find, keep the same
-# navigation state across the new stream. The original tap stays spent.
+# navigation state on the same stream. The original tap stays spent.
 & {
     $entry=(Section 'function Enter-PrivateArmy' 'function Open-Survey').Replace(
         '[ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$false)', "'ordinary'")
@@ -1284,12 +1281,9 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
     function Confirm-VillageInput($step) {
         if ($step -ne 'ordinary' -or ++$report.orders -gt 1) { throw 'Navigation repeated' }
     }
-    function Reset-ResultCapture($restore) {
-        if ($restore -or $report.generation -ne 1 -or $report.reads -ne 4) { throw 'Unexpected fit' }
-        $report.generation++
-    }
+    function Reset-ResultCapture($restore) { throw 'Changed stream for a slow caption' }
     Enter-PrivateArmy
-    if ($report.generation -ne 2 -or $report.orders -ne 1) { throw 'Lost menu transition' }
+    if ($report.generation -ne 1 -or $report.orders -ne 1) { throw 'Lost menu transition' }
 }
 
 # No real capture, profile or pointer adapter is loaded in this test.
@@ -1449,16 +1443,18 @@ try {
             if($card -or $y -ne 230){throw 'Unexpected selection or point'}
             $report.sent+=@($x)
         }
-        foreach($case in 'full','stale','old','short'){
+        foreach($case in 'full','no-boost','stale','old','short'){
             $phase=@{}
             $report=@{seq=1;sent=@()}
             $battle=@{left=0;confirmed=0;stock=8;line=$true;support=0;closed=@{};clock=[Diagnostics.Stopwatch]::StartNew()
                plan=@{deck=15;drops=@(0..7|ForEach-Object {,@((220+42*$_),230)})}}
             if($case -eq 'old'){$battle.stock=17;$battle.plan.deck=31}
+            if($case -eq 'no-boost'){$battle.plan.deck=7}
             $reason=Send-Support 8 @(514,230,8) 2 $(if($case -eq 'short'){8}else{12})
             $result="$reason $($battle.support) "+($report.sent -join ',')
             $expect=switch($case){
                 'full' {'0 6 220,262,346,388,472,514'}
+                'no-boost' {'0 6 220,262,346,388,472,514'}
                 'stale' {'6 2 220,262,346'}
                 'old' {'0 2 514,514'}
                 'short' {'1 0 '}

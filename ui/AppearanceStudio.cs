@@ -82,8 +82,8 @@ public sealed partial class StudioWindow
                 SystemParameters.HighContrast ? "High contrast keeps the Windows capture indicator." :
                 demo != null ? (pointerGlow.On ? "Preview on Studio · Move the pointer here. Ends in 4 seconds." :
                     "Preview on Studio · Cursor glow is off. Ends in 4 seconds.") :
-                advanced ? "Sun stays above Live strategy. Advanced glow follows the display. Theme animations control the drift." :
-                enabled ? "Light around the captured window. Turn on Advanced glow to light the screen edges." :
+                advanced ? "Sun lights the window and display. Theme animations control drift. Windows may show its own capture indicator." :
+                enabled ? "Sun lights the window. Windows may show its own capture indicator. Advanced glow also lights the display." :
                 "Only the Windows capture indicator is shown. Turn on Sun for window and cursor lighting.";
             preview.IsEnabled = enabled && !SystemParameters.HighContrast;
             preview.Content = demo == null ? "Preview 4s" : "Stop preview";

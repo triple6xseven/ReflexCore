@@ -1372,28 +1372,20 @@ namespace ReflexCore.SharedControl {
      using(var p=Process.GetProcessById(owner))
        return p.StartTime.ToUniversalTime().ToFileTimeUtc()==created && p.MainWindowHandle==target && !IsIconic(target) && !IsZoomed(target);
   }
-  // Keep the user's size when the menu can be read directly. Very small
-  // captions cannot recover their strokes by enlarging a captured bitmap.
-  public static bool NeedsFit(int w,int h,bool random,bool retry) {
-    if(!random)return w<480 && Math.Abs(w*9-h*16)<=32;
-    if(retry)return w!=960 || h!=540;
-    return w<768 || !ReflexCore.Studio.StrategyViewport.CanContain(w,h)
-        || 100L*Math.Abs(w*9L-h*16L)>9L*w;
+  // Only legacy practice can enlarge a window below the minimum width.
+  public static bool NeedsFit(int w,int h) {
+    return w<480 && Math.Abs(w*9-h*16)<=32;
   }
-  public static bool Fit(string geometry,uint mark,bool random,bool retry) {
+  public static bool Fit(string geometry,uint mark) {
     if(guest!=null)return false;
     Native.RECT r;
     if(!Available(mark,geometry)||!Native.GetClientRect(target,out r))throw new Exception("View unavailable");
     if(fitted || !SameTarget() || !GetWindowRect(target,out beforeFit))return false;
-    bool oversized=beforeFit.right-beforeFit.left>4096 || beforeFit.bottom-beforeFit.top>2160;
-    if(!NeedsFit(r.right,r.bottom,random,retry) && !(random && oversized))return false;
+    if(!NeedsFit(r.right,r.bottom))return false;
     var area=System.Windows.Forms.Screen.FromHandle(target).WorkingArea;
     int extraW=beforeFit.right-beforeFit.left-r.right,extraH=beforeFit.bottom-beforeFit.top-r.bottom;
     if(extraW<0 || extraH<0)return false;
-    int width=extraW+(random?960:970),height=extraH+(random?540:546);
-    if(random && (area.Width<width || area.Height<height)){
-       width=extraW+882;height=extraH+496;
-    }
+    int width=extraW+970,height=extraH+546;
     if(area.Width<width || area.Height<height ||
        (width==beforeFit.right-beforeFit.left && height==beforeFit.bottom-beforeFit.top))return false;
     int x=Math.Max(area.Left,Math.Min(area.Right-width,beforeFit.left));
@@ -2000,13 +1992,7 @@ function Reset-ResultCapture([bool]$restore){
  Check-Stop
  Confirm-Private
  Check-Peer
- # While fitting, no code consumes frames. Keep the stream when the
- # window is already at target size, maximized or cannot fit the work area.
- if($action -ceq 'Random'){
-   if($restore -or $phase.fitted){throw 'Unexpected menu fit'}
-   Fit-Window -Retry
-   if(!$phase.fitted){$phase.state=$previous;return}
- }
+ if($action -in 'Random','Here','Goblins','Reload'){throw 'Practice capture only'}
  $phase.state=5
  $report.Stop()
  if(!$report.disposed){throw 'Previous capture still active'}
@@ -2017,7 +2003,7 @@ function Reset-ResultCapture([bool]$restore){
    $script:geometry=[ReflexCore.SharedControl.OraclePointer]::Geometry()
    if($script:geometry -cne $phase.original){throw 'Unexpected restored geometry'}
    if($cancel.WaitOne(330)){Check-Stop}
- }elseif($action -cne 'Random'){Fit-Window}
+ }else{Fit-Window}
  Check-Stop
  $phase.state=4
  $script:report=New-Object ReadOnlyCapture
@@ -3452,14 +3438,9 @@ function Enter-PrivateArmy {
      continue
     }
    }
-   # One fresh stream before committing to a match. Keep the deadline
-   # and navigation flags so that a resize cannot replay either tap.
-   if(++$misses -eq 3 -and !$phase.fitted -and !$phase.menuRetried -and $action -ceq 'Random'){
-      $phase.menuRetried=$true
-      Reset-ResultCapture $false
-      $generation=$report.generation
-      continue
-   }
+   # A delayed caption is not a request to change the user's window.
+   # Keep the same stream and never repeat an accepted navigation tap.
+   $misses++
    if($cancel.WaitOne(280)){Check-Stop}
  }
  throw 'Open a private match'
@@ -3681,16 +3662,16 @@ function Test-EntryReview($study,$reading,[long]$now) {
  # sparse ground or uncertain portraits a short chance to improve.
  $ready=$n -ge 2 -and $agree*2 -gt $n -and $agree -ge 2
  $thin=$reading.drops.Count -and $reading.widths[0] -eq 1
- $missing=($reading.deck -in 15,31) -and !$reading.heroes
+ $missing=($reading.deck -in 15,31 -or ($reading.deck -eq 7 -and $reading.drops.Count)) -and !$reading.heroes
  if($ready -and !$missing -and (!$thin -or $agree -ge 3)){return $true}
  return $age -ge 2600 -or $now -ge 19000
 }
 function Test-HeroDeck {
- return $battle.plan.deck -eq 31 -or ($battle.line -and $battle.stock -eq 8 -and $battle.plan.deck -eq 15)
+ return $battle.plan.deck -eq 31 -or ($battle.line -and $battle.stock -eq 8 -and $battle.plan.deck -in 7,15)
 }
 function Test-AirLine($view,[int]$stock) {
  if(!$view.drops.Count){return $false}
- $valid=($stock -eq 17 -and $view.deck -eq 31) -or ($stock -eq 8 -and $view.deck -eq 15)
+ $valid=($stock -eq 17 -and $view.deck -eq 31) -or ($stock -eq 8 -and $view.deck -in 7,15)
  if(!$valid -or $view.reserve -ne 0 -or $view.drops.Count -ne $stock -or
     $view.widths.Count -ne 2 -or $view.widths[0] -lt $view.plan.Count -or $view.widths[0] -gt 9 -or
     $view.widths[1] -lt 0 -or $view.widths[1] -gt $view.widths[0]){throw 'Wrong air formation'}
@@ -4087,7 +4068,7 @@ function Send-Support([int]$step,$entry,[int]$limit,[int]$available) {
  # The wider air deck has a six-unit escort beside the eight-unit
  # column. Expand only this exact, twice-read stack after the lead is gone.
  $wideEscort=$step -eq 8 -and $battle.line -and $battle.stock -eq 8 -and
-    $battle.plan.deck -eq 15 -and !$battle.left -and $stock -eq 6
+    $battle.plan.deck -in 7,15 -and !$battle.left -and $stock -eq 6
  if($wideEscort){
     if($available -lt 9){return 1}
     $limit=6
@@ -6015,12 +5996,12 @@ function Close-Survey {
      $battle.worker.Dispose()
    }
 }
-function Fit-Window([switch]$Retry) {
- if($action -cnotin @('Here','Goblins','Reload') -and $inputGranted -and $phase.peer -and !$phase.fitted){
+function Fit-Window {
+ if($action -cnotin @('Random','Here','Goblins','Reload') -and $inputGranted -and $phase.peer -and !$phase.fitted){
    $phase.state=5
    Check-Stop
    $phase.original=$script:geometry
-   if([ReflexCore.SharedControl.OraclePointer]::Fit($script:geometry,$script:mark,($action -ceq 'Random'),[bool]$Retry)){
+   if([ReflexCore.SharedControl.OraclePointer]::Fit($script:geometry,$script:mark)){
      $phase.fitted=$true
      $script:geometry=[ReflexCore.SharedControl.OraclePointer]::Geometry()
      if($cancel.WaitOne(330)){Check-Stop}

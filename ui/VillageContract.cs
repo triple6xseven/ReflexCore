@@ -199,7 +199,7 @@ internal sealed class VillageContract
                 26 when navigation == 1 => "Battle card not confirmed. Close any notice over Battle, then try Random village again.",
                 26 => "Show Battle with Find a Match on the left, or open My Army. On a field, use Fight here.",
                 27 when Assault != 0 => "The army review changed. Show My Army with its green Attack button.",
-                27 => "Could not verify the current army and its leading stack.",
+                27 => "Army or lead count unclear. Leave My Army open with all cards visible. Experimental can read other loadouts on the field.",
                 28 => "The private village reader is missing or changed.",
                 29 => "Search timed out. If a fresh field appears, choose Fight here.",
                 30 when scanIssue > 0 => SurveyReason(scanIssue) + " · Keep the field still and retry Fight here.",
@@ -385,7 +385,7 @@ internal sealed class VillageContract
             case "flight" when ready && !watching && spent == 0 && changes == 0 && air == 0 &&
                 stock >= 8 && (Args(31, 1, 96, 96) ||
                     request != null && reserve == 0 && Args(31, 1, 96, 96, 9, 9) &&
-                    (stock == 17 && v[0] == 31 || stock == 8 && v[0] == 15) &&
+                    (stock == 17 && v[0] == 31 || stock == 8 && v[0] is 7 or 15) &&
                     v[4] <= stock && v[4] >= groups && v[4] <= header[1] && v[5] <= v[4]) &&
                 (v[0] & 7) == 7 && v[2] + v[3] <= 96 &&
                 ((v[0] & 8) != 0 || v[1] + v[2] + v[3] == 0):
@@ -395,7 +395,7 @@ internal sealed class VillageContract
                 airLine = v.Length == 6;
                 if (!airLine) return Event($"Air formation · {timing}");
                 string spread = v[4] == 1 ? "Only one clear landing" : $"Air line · {v[4]} landing points";
-                var boost = v[1] == 0 ? "Boost before balloons" : "Boost after balloons";
+                var boost = (air & 8) == 0 ? timing : v[1] == 0 ? "Boost before balloons" : "Boost after balloons";
                 return Event($"{spread} · {v[5]} possible first targets · {boost}");
             // Live card selection only. No stock or plan change until
             // the normal deployment / charge readback arrives.
@@ -413,7 +413,7 @@ internal sealed class VillageContract
             // The formation reuses the last confirmed entry. This event
             // asserts neither a rising damage meter nor a motion estimate.
             case "push" when request != null && ready && !watching && !assessed && spent == stock &&
-                changes == 0 && (air == 31 || airLine && air == 15) && ((tracking | reported) & 20) == 0 &&
+                changes == 0 && (air == 31 || airLine && air is 7 or 15) && ((tracking | reported) & 20) == 0 &&
                 Args(groups, 0, 5) && v[2] == (airLine ? 5 : 4) && v[0] == lastArmyEntry:
                 assessed = armyFirst = heroFirst = true;
                 vanguardLane = v[0];
@@ -647,7 +647,7 @@ internal sealed class VillageContract
                 relief.Zone = new Area(v);
                 return relief;
             case "aid" when ready && !watching && air != 0 &&
-                (Args(4, 2) || (airLine || request == null) && air == 15 && stock == 8 && spent == stock &&
+                (Args(4, 2) || (airLine || request == null) && air is 7 or 15 && stock == 8 && spent == stock &&
                     reserve == 0 && Args(1, 6) && v[0] == 1 ||
                     request != null && Args(4, 0, 6) && v[0] >= 3 && v[2] > 0 ||
                     Args(4, 1, 752, 405, 130, 17999, 18) && v[0] >= 3 && v[1] == 1 &&

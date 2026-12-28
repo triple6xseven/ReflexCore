@@ -13,16 +13,11 @@ $end = $controller.IndexOf('public static bool Fit(', [StringComparison]::Ordina
 if ($start -lt 0 -or $end -le $start) { throw 'Missing window sizing rule' }
 Add-Type -ReferencedAssemblies $dll,System.Core -TypeDefinition (
     'using System; public static class MenuSizeFixture {' + $controller.Substring($start,$end-$start) + '}')
-# A readable field can still need a larger menu for Random village.
-foreach ($size in @(@(400,225),@(480,269),@(481,269),@(640,360),@(900,900),@(5120,2880))) {
-    if (![MenuSizeFixture]::NeedsFit($size[0],$size[1],$true,$false)) { throw 'Unreadable menu size' }
+# Legacy practice can enlarge a tiny client. Never shrink a large one.
+if (![MenuSizeFixture]::NeedsFit(400,225)) { throw 'Missing tiny practice fit' }
+foreach ($size in @(@(480,269),@(640,360),@(882,496),@(970,546),@(1323,744),@(1920,1080),@(5120,2880))) {
+    if ([MenuSizeFixture]::NeedsFit($size[0],$size[1])) { throw 'Unnecessary resize' }
 }
-foreach ($size in @(@(768,431),@(882,496),@(970,546),@(1323,744),@(1920,1080))) {
-    if ([MenuSizeFixture]::NeedsFit($size[0],$size[1],$true,$false) -or
-        ![MenuSizeFixture]::NeedsFit($size[0],$size[1],$true,$true)) { throw 'Unnecessary or lost fit' }
-}
-if ([MenuSizeFixture]::NeedsFit(960,540,$true,$true) -or
-    [MenuSizeFixture]::NeedsFit(640,360,$false,$false)) { throw 'Repeated or unrelated resize' }
 Add-Type -ReferencedAssemblies $dll,System.Core -TypeDefinition @'
 using System;
 using System.IO;
@@ -87,6 +82,12 @@ public static class ViewportFixture {
     }
 
     public static void Reject() {
+        // A single trailing strip or an unrelated aspect ratio must
+        // never cause an otherwise native window to be cropped.
+        foreach (var size in new[] { new[] {882,540}, new[] {960,496}, new[] {870,496} }) {
+            var view=StrategyViewport.Resolve(Field(960,540,0,0,size[0],size[1]),960,540,null);
+            if (view!=null && view.Padded) throw new Exception("Invented guest padding");
+        }
         int[,] small = {{479,269},{480,268},{482,269},{640,269}};
         for (int i=0; i<small.GetLength(0); ++i) {
             int w=small[i,0], h=small[i,1];
@@ -124,5 +125,7 @@ foreach ($size in @(@(480,269),@(481,269),@(480,270),@(639,360),@(640,360),@(704
 [ViewportFixture]::Check(1280,800,0,30,960,540)
 [ViewportFixture]::Check(1024,768,0,90,960,540)
 [ViewportFixture]::Check(2560,1080,120,0,720,405)
+[ViewportFixture]::Check(960,540,0,0,882,496)
+[ViewportFixture]::Check(1920,1080,0,0,720,405)
 [ViewportFixture]::Reject()
-'Shared viewport passed at 22 client sizes including truncated heights, centred padding and a resized client.'
+'Shared viewport passed 24 cases including truncated heights, centred padding and top-left guest surfaces.'

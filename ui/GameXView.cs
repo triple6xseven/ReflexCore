@@ -813,8 +813,8 @@ public sealed partial class StudioWindow
             var bridge = studio.control?.Owns(id) == true ? studio.control : null;
             var action = operation.Action;
             bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
-            int touch = village && bridge == null && operation.Intent?.Bridge != true && background.On
-                ? (keepPlaying.On ? 2 : 1) : 0;
+            int touch = BattleInput(village, bridge != null || operation.Intent?.Bridge == true,
+                background.On, keepPlaying.On);
             bool current = action == GameXAction.Here;
             if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
             bool rapid = village && experimental.Visibility == Visibility.Visible && experimental.On;

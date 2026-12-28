@@ -146,34 +146,10 @@ internal sealed class OracleGlow : IDisposable
         return new DrawingImage(scene);
     }
 
-    // No solid border. Classic adds no desktop surfaces at all.
+    // Soft pools, never an outline. Use the same coordinates on each strip
+    // so the falloff remains continuous across the four window surfaces.
     internal static void Paint(DrawingContext dc, Rect rect, double scale)
-    {
-        var ink = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        void Stop(byte r, byte g, byte b, double offset) =>
-            ink.GradientStops.Add(new GradientStop(Color.FromRgb(r,g,b), offset));
-        Stop(114, 100, 255, 0);
-        Stop(168, 96, 255, .31);
-        Stop(222, 132, 255, .56);
-        Stop(251, 204, 175, .84);
-        Stop(255, 219, 118, 1);
-        ink.Freeze();
-        void Line(double width, double opacity)
-        {
-            dc.PushOpacity(opacity);
-            dc.DrawRoundedRectangle(null, new Pen(ink, width * scale), rect, 8 * scale, 8 * scale);
-            dc.Pop();
-        }
-        // Build a smooth falloff in physical pixels. Adjacent strokes overlap,
-        // so only add the missing opacity at each distance from the rim.
-        double previous = 0;
-        for (int d = Rim - 1; d >= 1; --d)
-        {
-            double opacity = .92 * Math.Exp(-d / 4.2) * (1 - Math.Pow((double)d / Rim, 3));
-            Line(d * 2, (opacity - previous) / (1 - previous));
-            previous = opacity;
-        }
-    }
+        => PaintPools(dc, rect, (Rim - 1) * scale, true);
 
     // A soft violet bloom around the real hardware pointer. Keep the
     // hotspot clear, with just a brief outward wash on a primary press.
@@ -235,6 +211,9 @@ internal sealed class OracleGlow : IDisposable
     // Paint in a single coordinate system. Each HWND clips just its edge.
     // Wide pools of light taper to zero before they reach the interior.
     static void PaintEdges(DrawingContext dc, Rect display, double depth)
+        => PaintPools(dc, display, depth, false);
+
+    static void PaintPools(DrawingContext dc, Rect display, double depth, bool window)
     {
         void Pool(double x, double y, double rx, double ry, byte r, byte g, byte b, byte strength)
         {
@@ -251,6 +230,22 @@ internal sealed class OracleGlow : IDisposable
                 rx * display.Width, ry * display.Height);
         }
         double side = depth / display.Width, edge = depth / display.Height;
+        if (window)
+        {
+            // Window light fades in both directions. Keep the warm pools
+            // separate from the violet corners, including on small windows.
+            Pool(.10, 0, .35, edge, 76, 104, 255, 162);
+            Pool(.50, 0, .37, edge * .86, 137, 65, 255, 161);
+            Pool(.93, 0, .36, edge, 187, 66, 255, 164);
+            Pool(0, .29, side, .58, 103, 70, 255, 160);
+            Pool(0, .83, side, .48, 169, 69, 255, 155);
+            Pool(1, .19, side, .48, 168, 70, 255, 152);
+            Pool(1, .72, side, .60, 127, 72, 255, 160);
+            Pool(.08, 1, .32, edge, 121, 72, 255, 155);
+            Pool(.50, 1, .35, edge, 255, 211, 78, 179);
+            Pool(.93, 1, .34, edge, 162, 68, 255, 155);
+            return;
+        }
         dc.PushClip(new RectangleGeometry(display));
         Pool(.10, 0, .36, edge, 94, 62, 255, 180);
         Pool(.56, 0, .39, edge * .82, 166, 40, 255, 144);
