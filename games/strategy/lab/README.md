@@ -203,6 +203,18 @@ Studio requests this with `REFLEX_GAME_X_POWER_READBACK=1`. After the inventory 
 
 A developer emulator can include a previous window snapshot in its report after an app stops responding. The controller requests only the display section and requires one current foreground activity on the default display. A missing focus, a second focus or a second display stops the check. The package, version, private connection and operator controls still have to match. The [reader tests](../../../tasks/Test-VillageObservations.ps1) cover a historical snapshot and conflicting owners without a live device.
 
+## Check menu compatibility with Studio 442
+
+The [source exporter](Export-GameX442Source.ps1) combines the reviewed menu reader with the older controller protocol and the same [pixel geometry](../../../ui/StrategyGeometry.cs) used by Studio. It preserves the capture identity used by the older text reader. It leaves all private bindings unfilled. The 442 interface reports the existing army review status for uncertain, changed or stale counts.
+
+From a full Git checkout, run the following in Windows PowerShell with a trusted Studio 442 library and an empty scratch folder. The check writes one public template, compiles the pixel readers in memory and checks the location of **Attack** on a generated 882 × 496 field inside a 960 × 540 client.
+
+```powershell
+./tasks/Test-GameX442Source.ps1 -Assembly $studio442Dll -Scratch $scratch
+```
+
+The returned hash identifies the public template. This check leaves the installed controller unchanged. A live update still needs a signed controller that matches the installed runtime.
+
 ## Recover a reviewed revision
 
 The private village sensor has no external dependencies. Compile `field.rs` with `rustc --edition 2021 -O field.rs` using the matching source tree. Its executable digest is the private `survey` binding. The renderer does not build or install it. A new sensor or controller requires a new signed enrollment.
