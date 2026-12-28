@@ -48,15 +48,15 @@ public sealed class StrategyViewport
 
     // Measure both margins independently. A title bar, a single dark edge,
     // a blank frame or a nonuniform surround is not evidence of a centred field.
-    static int Margin(byte[] pixels, int w, int h, bool horizontal, bool far, int expected)
+    static int Margin(byte[] pixels, int w, int h, bool horizontal, bool far, int expected, int inset = 0)
     {
         int length = horizontal ? w : h, depth = horizontal ? h : w;
-        for (int i = 0; i <= expected + 2; i++)
+        for (int i = inset; i <= expected + 2; i++)
         {
             int at = far ? depth - 1 - i : i, lit = 0;
             for (int j = 0; j < 32; ++j)
             {
-                int pos = (2 * j + 1) * length / 64;
+                int pos = inset + (2 * j + 1) * (length - 2 * inset) / 64;
                 int p = 4 * (horizontal ? at * w + pos : pos * w + at);
                 if (pixels[p] > 16 || pixels[p + 1] > 16 || pixels[p + 2] > 16) lit++;
             }
@@ -66,12 +66,44 @@ public sealed class StrategyViewport
         return -1;
     }
 
+    // A guest can keep its previous 16:9 surface at the top left of
+    // another 16:9 client. Check BOTH trailing bands well inside any
+    // decorative edge. A single dark strip cannot move the origin.
+    static bool CornerField(byte[] pixels, int w, int h, out int width, out int height)
+    {
+        width = w; height = h;
+        const int inset = 18, minimumBand = inset + 6;
+        if (w < 540 || h < 300) return false;
+        bool Dark(int x, int y)
+        {
+            int p = 4 * (y * w + x);
+            return pixels[p] <= 16 && pixels[p + 1] <= 16 && pixels[p + 2] <= 16;
+        }
+        if (!Dark(w - minimumBand, h / 2) || !Dark(w / 2, h - minimumBand) ||
+            Margin(pixels, w, h, false, false, 0) != 0 ||
+            Margin(pixels, w, h, true, false, 0) != 0) return false;
+        int bottom = Margin(pixels, w, h, true, true, h / 2, inset);
+        if (bottom < minimumBand) return false;
+        int expectedRight = w - (16 * (h - bottom) + 4) / 9;
+        if (expectedRight < minimumBand || expectedRight > w / 2) return false;
+        int right = Margin(pixels, w, h, false, true, expectedRight, inset);
+        if (right < minimumBand || !NativeShape(w - right, h - bottom)) return false;
+        width -= right; height -= bottom;
+        return true;
+    }
+
     // Reuse the lookup tables, never the decision that black bands still exist.
     public static StrategyViewport Resolve(byte[] pixels, int w, int h, StrategyViewport prior)
     {
         if (!CanContain(w, h) || pixels == null || pixels.Length < 4 * w * h) return null;
         int left = 0, top = 0, width = w, height = h;
-        if (!NativeShape(w, h))
+        if (NativeShape(w, h))
+        {
+            if (!CornerField(pixels, w, h, out width, out height) &&
+                prior != null && prior.Padded && prior.FrameWidth == w && prior.FrameHeight == h)
+                return null;
+        }
+        else
         {
             bool horizontal = 16 * h > 9 * w;
             int extra = horizontal ? h - (9 * w + 8) / 16 : w - (16 * h + 4) / 9;

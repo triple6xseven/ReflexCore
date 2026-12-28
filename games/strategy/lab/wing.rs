@@ -110,12 +110,14 @@ fn pale_fourth(parts: [u32; 9]) -> bool {
     red >= 8 && blue >= 12 && pale >= 24 && shade < 30
 }
 
+// The army panel binds the lead portrait, never the contents of the
+// spell bar. Donated spells and a different spell loadout can change
+// every spell position without changing any of these four troops.
 pub(super) fn wide_roster(px: &[u8]) -> bool {
     resembles(Cleanup, palette(px, 426, 160, 63))
         && resembles(Escort, palette(px, 495, 160, 63))
         && resembles(Lead, palette(px, 564, 160, 63))
         && pale_fourth(palette(px, 633, 160, 63))
-        && resembles(Boost, palette(px, 538, 282, 54))
 }
 
 // Use the independent army review when one exists. A mismatched review
@@ -684,16 +686,17 @@ impl Deck {
             }
         }
         if let Some([front, escort, cleanup]) = wide_troops(px, r) {
-            if front.x.abs_diff(lead.x) > 5 || allow & 15 != 15 {
+            if front.x.abs_diff(lead.x) > 5 || allow & 7 != 7 {
                 return Self::default();
             }
             let mut candidates = slots
                 .iter()
                 .filter(|s| s.x > front.x + 6 * pitch && kind(px, **s, Boost));
+            // Only a unique live portrait can grant boost support.
             let boost = candidates
                 .next()
                 .copied()
-                .filter(|_| candidates.next().is_none());
+                .filter(|_| allow & 8 != 0 && candidates.next().is_none());
             let mut deck = Self {
                 air: Some(Slot::bind(px, front)),
                 extra: [
@@ -702,7 +705,7 @@ impl Deck {
                     boost.map(|b| Slot::bind(px, b)),
                     None,
                 ],
-                heroes: boost.and_then(|_| wide_heroes(px, &slots, front, pitch)),
+                heroes: wide_heroes(px, &slots, front, pitch),
                 siege: slots
                     .iter()
                     .find(|c| {
@@ -808,7 +811,7 @@ impl Deck {
             .filter(|s| previous.siege.is_some_and(|p| s.agrees(&p)));
         if self.wide != previous.wide
             || (if self.wide {
-                self.flags() != 15
+                !self.wide_line()
             } else {
                 self.flags() != 31
             })
@@ -838,7 +841,7 @@ impl Deck {
         self.air.map_or(0, |s| s.shortcut(px))
     }
     pub(super) fn wide_line(&self) -> bool {
-        self.wide && self.flags() == 15
+        self.wide && matches!(self.flags(), 7 | 15)
     }
     pub(super) fn has_heroes(&self) -> bool {
         self.heroes.is_some()
@@ -1608,6 +1611,43 @@ mod tests {
             }
             assert_eq!(health_strip(&px, c), y == 484);
         }
+    }
+
+    #[test]
+    fn four_troops_bind_independently_of_the_spell_strip() {
+        let mut px = vec![0; super::super::BYTES];
+        // Synthetic colour bands, no game images or stored portraits.
+        for (i, colours) in [
+            [[225, 60, 30], [223, 40, 190], [68, 68, 68]],
+            [[216, 50, 20], [30, 190, 220], [70, 70, 70]],
+            [[30, 40, 220], [35, 40, 226], [64, 64, 64]],
+            [[240, 240, 240], [10, 30, 221], [226, 40, 30]],
+        ]
+        .iter()
+        .enumerate()
+        {
+            for y in 160..223 {
+                for j in 0..63 {
+                    let first = if i == 0 { 34 } else { 20 };
+                    let [r, g, b] = colours[if j < first {
+                        0
+                    } else if j < 40 {
+                        1
+                    } else {
+                        2
+                    }];
+                    let p = 4 * (y * W + 426 + i * 69 + j);
+                    px[p..p + 3].copy_from_slice(&[b, g, r]);
+                }
+            }
+        }
+        assert!(wide_roster(&px));
+        px[282 * W * 4..336 * W * 4].fill(240);
+        assert!(wide_roster(&px));
+        for y in 160..223 {
+            px[4 * (y * W + 633)..4 * (y * W + 696)].fill(0);
+        }
+        assert!(!wide_roster(&px));
     }
 
     #[test]

@@ -813,8 +813,8 @@ public sealed partial class StudioWindow
             var bridge = studio.control?.Owns(id) == true ? studio.control : null;
             var action = operation.Action;
             bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
-            int touch = village && bridge == null && operation.Intent?.Bridge != true && background.On
-                ? (keepPlaying.On ? 2 : 1) : 0;
+            int touch = BattleInput(village, bridge != null || operation.Intent?.Bridge == true,
+                background.On, keepPlaying.On);
             bool current = action == GameXAction.Here;
             if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
             bool rapid = village && experimental.Visibility == Visibility.Visible && experimental.On;
@@ -859,21 +859,11 @@ public sealed partial class StudioWindow
                 display.CheckPosition(source.Window);
             }
 
-            // A menu retry can resize the game without another phase event.
-            // Check during the fit's settling delay, keeping the clock at 1 Hz.
-            bool watchFit = false;
-            long shownSecond = 0;
             var elapsed = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             elapsed.Tick += (_, _) =>
             {
                 if (!run.IsCancellationRequested)
                 {
-                    if (watchFit)
-                    {
-                        CheckLivePosition();
-                        if (clock.ElapsedMilliseconds / 1000 == shownSecond) return;
-                    }
-                    shownSecond = clock.ElapsedMilliseconds / 1000;
                     if (forecast != null)
                     {
                         forecast.Expire(clock.ElapsedMilliseconds);
@@ -922,20 +912,10 @@ public sealed partial class StudioWindow
                 if (bridge != null) ReportControlStep(bridge, id, update);
                 if (input && (update.Kind == "resumed" || update.Kind == "phase" && update.Numbers[0] == 3))
                     CheckLivePosition();
+                // Sun follows a confirmed capture regardless of input mode.
+                // Guest touch never calls Focus or takes the Windows pointer.
                 if (update.Kind == "phase" && update.Numbers[0] == 4)
-                {
-                    if (touch == 0) glow ??= studio.CaptureLight(source);
-                    if (action == GameXAction.Random && display != null)
-                    {
-                        watchFit = true;
-                        elapsed.Interval = TimeSpan.FromMilliseconds(200);
-                    }
-                }
-                if (watchFit && update.Kind == "search")
-                {
-                    watchFit = false;
-                    elapsed.Interval = TimeSpan.FromSeconds(1);
-                }
+                    glow ??= studio.CaptureLight(source);
                 lastEvent = clock.ElapsedMilliseconds;
                 transfer?.Observe(update, lastEvent);
                 if (village && update.Kind == "search") searchStarted = lastEvent;

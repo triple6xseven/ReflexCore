@@ -748,6 +748,8 @@ impl Survey {
             if mixed && stock != 8 {
                 return None;
             }
+            // For a wide army, allow the live bar to look for one boost
+            // anywhere after the heroes. The panel only confirms troops.
             self.roster = Some(if mixed { 15 } else { wing::roster(px) });
             self.original = Some(thumb(px, if mixed { 564 } else { 426 }, 160, 63, 64));
             self.stock = stock;

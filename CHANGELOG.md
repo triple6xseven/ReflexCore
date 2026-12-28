@@ -1,5 +1,8 @@
 ## Unreleased
 
+- **Random village** keeps the emulator at its original size. The reader can locate the field when the game leaves black bars on the right and bottom. It retries hard-to-read labels in **My Army** and checks the four troop cards independently of the spell order.
+- **Keep playing** works with either setting of **Background mode**. It uses simulator touch for that battle and leaves the shared Agent preference alone. Press **Ctrl+F10** to stop. Sun now uses soft pools of light around the window. Windows controls its own capture indicator.
+
 - Experimental battles can now show how many hero cards dimmed while their health bars stayed visible. The controller checks later frames without pressing the card again. See [what the count means](games/strategy/lab/README.md#hero-card-feedback).
 
 - Game X can read the inactivity dialog before scaling a large window down to the battle grid. The controller checks all six labels again before it can press Reload. [One background test](docs/BENCHMARKS.md#background-battle-on-windows) also verified the final score while Studio was minimized.

@@ -96,6 +96,10 @@ static partial class OracleObservationFixture
         var sun = Draw("Paint", new Rect(20, 20, side - 40, side - 40), 1d);
         Require(Alpha(sun, 0, 0) == 0 && Alpha(sun, 0, -40) is > 100 and < 230 &&
             Alpha(sun, 0, -40) > Alpha(sun, 0, -47), "Sun acquired an opaque stroke or lost its falloff");
+        Require(Alpha(sun, 0, -40) > Alpha(sun, -17, -40) + 60 &&
+            Alpha(sun, 0, -40) > Alpha(sun, 18, -40) + 60 &&
+            Alpha(sun, 0, -34) > 20 && Alpha(sun, 0, -59) == 0,
+            "Sun became a continuous rectangular line instead of separate pools of light");
         foreach (var art in new[] { sun, edges, rest, down, fade })
             for (int i = 0; i < art.Length; i += 4)
             {
