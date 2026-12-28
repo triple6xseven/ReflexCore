@@ -1994,9 +1994,12 @@ public static class RegionReader {
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
    if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||!ValidTextGrid(gridW,gridH)||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
-   return Raster(bgra,x,y,width,height,scale,threshold,gridW,gridH,960);
+   bool linear=threshold==LinearInk;
+   var raster=Raster(bgra,x,y,width,height,scale,linear?WhiteInk:threshold,gridW,gridH,960);
+   if(linear)Resample(raster,width*scale,scale);
+   return raster;
  }
- public const int WhiteInk=-1, GreenInk=-2;
+ public const int WhiteInk=-1, GreenInk=-2, LinearInk=-3;
  public static byte[] Caption(byte[] pixels,int w,int h,int x,int y,int width,int height,int threshold){
     var crop=PracticeHud.Ink(pixels,w,h,x,y,width,height,width);
     return Raster(crop,0,0,width,height,4,threshold,960,540,width);
@@ -2010,6 +2013,21 @@ public static class RegionReader {
    int x=(int)Math.Round(327.0*w/960),y=(int)Math.Round(187.0*h/540);
    int right=(int)Math.Round(633.0*w/960),bottom=(int)Math.Round(332.0*h/540);
    return Raster(bgra,left+x,top+y,right-x,bottom-y,2,90,960,540,pitch);
+ }
+ // The regular raster already contains the original grey levels at
+ // multiples of scale. Interpolate just the gaps, in the same buffer.
+ static void Resample(byte[] g,int w,int scale){
+    if(scale==1)return;
+    for(int row=0; row<g.Length; row+=w){
+       for(int x=0;x<w-scale;x+=scale){
+          int start=g[row+x],end=g[row+x+scale];
+          for(int k=1;k<scale;k++)g[row+x+k]=(byte)((start*(scale-k)+end*k+scale/2)/scale);
+       }
+    }
+    int step=w*scale;
+    for(int i=0;i<g.Length-step;i+=step)
+       for(int k=1;k<scale;k++)
+          for(int x=0;x<w;x++)g[i+k*w+x]=(byte)((g[i+x]*(scale-k)+g[i+step+x]*k+scale/2)/scale);
  }
  static byte[] Raster(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH,int pitch) {
    int w=width*scale;
@@ -2369,27 +2387,29 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  if($full){$w=960;$h=540}
  if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
  $compact=!$Editor -and [PracticeHud]::Compact($w,$h)
- if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact -Ink:$full){return $true}
+ $ink=if($full){[RegionReader]::WhiteInk}else{0}
+ if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact -Ink $ink){return $true}
  if($compact -and (Test-ArmyText $px $Editor $AnyArmy 4 960 540 -Smooth)){return $true}
  # A larger raster can join the two title words. Recheck the whole
  # panel at 2x on this frame, including the action and adjacent tab.
- return Test-ArmyText $px $Editor $AnyArmy 2 960 540 -Ink
+ if(Test-ArmyText $px $Editor $AnyArmy 2 960 540 -Ink ([RegionReader]::WhiteInk)){return $true}
+ return $compact -and (Test-ArmyText $px $Editor $AnyArmy 3 $w $h -Ink ([RegionReader]::LinearInk))
 }
-function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switch]$Smooth,[switch]$Ink){
+function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switch]$Smooth,[int]$Ink=0){
  # Re-read the complete panel on one grid. A label from a different
  # pass cannot supply the missing half of an action.
- $titleCut=if($Smooth){188}elseif($Ink){[RegionReader]::WhiteInk}else{182}
+ $titleCut=if($Smooth){188}elseif($Ink){$Ink}else{182}
  $active=@(Read-LocalRegion $px 163 52 122 40 $scale $titleCut $w $h -Smooth:$Smooth)
  if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){
    if($scale -ne 3 -or $report.SourceWidth -lt 960){return $false}
    $active=@(Read-LocalRegion $px 163 52 122 40 3 145 960 540)
    if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
-   $Ink=$true
+   $Ink=[RegionReader]::WhiteInk
  }
  if(!$AnyArmy -or $Editor){
    # The second tab sits on a darker background than the action.
    # Both words must agree on one crop, even on a contrast retry.
-   $cuts=if($Ink){[RegionReader]::WhiteInk,192}elseif($Smooth){153,169}elseif($Compact){169,192,135}elseif($scale -eq 3){182}else{192,135}
+   $cuts=if($Ink){$Ink,192}elseif($Smooth){153,169}elseif($Compact){169,192,135}elseif($scale -eq 3){182}else{192,135}
    $pair=$false
    foreach($cut in $cuts){
       $adjacent=@(Read-LocalRegion $px 365 48 218 49 $scale $cut $w $h -Smooth:$Smooth)
@@ -2398,7 +2418,7 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
    }
    if(!$pair){return $false}
  }
- $buttons=if($Ink){[RegionReader]::WhiteInk,192,215}elseif($Smooth){192}elseif($Compact){204,182}else{182}
+ $buttons=if($Ink){$Ink,192,215}elseif($Smooth){192}elseif($Compact){204,182}else{182}
  foreach($cut in $buttons){
    $label=@(Read-LocalRegion $px 724 428 174 55 $scale $cut $w $h -Smooth:$Smooth)
    if($Editor){
@@ -3608,10 +3628,11 @@ function Read-OrdinaryBattle([bool]$bright=$false) {
  }
  # A downsampled white caption can lose its thinnest strokes. Keep
  # the left crop independent and finish before the frame expires.
- $cuts=if($bright){200,210,220}elseif($full){[RegionReader]::WhiteInk,170,140}else{182,170,140}
+ $cuts=if($bright){[RegionReader]::LinearInk,210,220}elseif($full){[RegionReader]::WhiteInk,170,140}else{182,170,140}
  foreach($cut in $cuts){
    $leftCut=if($bright -and $cut -eq 210){220}else{0}
-   $result=Test-OrdinaryText $px 4 $w $h $cut $leftCut
+   $scale=if($cut -eq [RegionReader]::LinearInk){3}else{4}
+   $result=Test-OrdinaryText $px $scale $w $h $cut $leftCut
    if($null -ne $result){return $result}
  }
  return $false

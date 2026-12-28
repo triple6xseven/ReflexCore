@@ -27,11 +27,13 @@ On 28 December 2026 Windows OCR read generated menu controls at six large widths
 | Ordinary Battle alongside another Find button | 13/24 | 24/24 |
 | My Army | 16/24 | 24/24 |
 
-On the same six sizes both readers rejected all 120 wrong panels. Controls at 882 and 960 pixels went from 18 to 24 of 24 valid panels. Across the 72 large positives, reading one panel including a contrast retry on a miss took 25.6 → 28.5 ms at p50 and 171.2 → 65.8 ms at p95 (nearest rank). Runs were on an unisolated desktop. Timing excludes image generation, capture, viewport conversion, navigation and input.
+On these six sizes both readers rejected all 120 wrong panels. Controls at 882 and 960 pixels went from 18 to 24 of 24 valid panels. Across the 72 large positives, reading one panel took 25.6 → 31.5 ms at p50 and 171.2 → 81.5 ms at p95 (nearest rank). This includes any contrast retry. The desktop was in use. Timing excludes image generation, capture, viewport conversion, navigation and input.
 
-These eight sizes were used for tuning. Sixteen other development widths gave 174/192 positives. On eight previously unseen widths (752, 816, 928, 1096, 1168, 1240, 1488 and 1808) the final reader recognized **85 of 96** valid controls. Eleven misses came from widths 752, 816 and 1096. Across all 32 widths, the reader declined all 640 negative cases, including a missing heading and a plus in place of a faint close icon. The same two fonts were used throughout.
+After testing the first 32 widths, we added linear interpolation on a missed caption. It fills gaps between samples in the text crop, leaving the field and the emulator window unchanged. Across those 32 widths this recovered **370 of 384** valid controls, up from 355 in `f9516c0c`. The reader declined all 640 negative cases, including a missing heading and a plus in place of a faint close icon.
 
-A separate run through the menu loop used five selected layouts with simulated input receipts. All 30 ordinary, interrupted-caption and direct-entry cases reached My Army. None of ten left-hand Ranked controls produced a search request. No case requested a resize. These are generated controls and inert actions. They cannot establish a live match start or identify the cause of an individual GX-26.
+On 12 additional widths (654, 710, 798, 854, 912, 988, 1036, 1132, 1228, 1538, 1648 and 1856), valid reads rose from **119/144 to 135/144**. Neither version accepted any of the 240 wrong panels. Nine misses remained at widths 654, 798, 1036, 1228 and 1648. All groups used the same two fonts.
+
+A separate menu loop used five selected layouts and simulated input receipts. Compared with `1d2f9487`, the number of ordinary, interrupted-caption and direct-entry cases reaching My Army rose from 10/30 to 30/30. Resize requests fell from 11 to zero across 40 cases. Neither version requested a search on ten left-hand Ranked panels. Generated controls cannot establish a live match start or identify the cause of an individual GX-26.
 
 ## Compact army counts
 

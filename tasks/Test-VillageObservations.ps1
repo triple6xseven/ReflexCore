@@ -758,7 +758,21 @@ $px = New-Object byte[] (960*540*4)
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
     }
+    $nativeOnly=$false
     function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
+        if ($nativeOnly) {
+            if ($cut -ne [RegionReader]::LinearInk) { return }
+            if ($gw -ne 768 -or $gh -ne 432 -or $scale -ne 3 -or $Smooth) { throw 'Wrong native ink grid' }
+            if ($y -eq 302) {
+                if ($conflict) { Word ranked 90 332 }
+                Word battle 122 332; Word find 86 366
+                if ($w -eq 430) { Word ranked 307 332; Word battle 392 332 }
+            }
+            if ($y -eq 52) { Word my 200 79; Word army 238 78 }
+            if ($y -eq 48) { Word saved 452 78; Word recipes 502 78 }
+            if ($y -eq 428 -and !$missing) { Word attack 824 457 }
+            return
+        }
         if ($Smooth -and $softOnly) {
             if ($gw -ne 960 -or $gh -ne 540 -or $scale -ne 4) { throw 'Wrong smoothed crop' }
             if ($y -eq 52) { Word my 200 79; Word army 238 78 }
@@ -868,6 +882,11 @@ $px = New-Object byte[] (960*540*4)
         $missing=$true
         if (Read-OrdinaryBattle) { throw 'Accepted a missing right-side heading' }
     }
+    $nativeOnly=$true; $missing=$false
+    $report.SourceWidth=768; $report.SourceHeight=432
+    if (!(Read-OrdinaryBattle $true) -or !(Read-ArmyPanel $px)) { throw 'Missed interpolated words' }
+    $conflict=$true; $missing=$true
+    if ((Read-OrdinaryBattle $true) -or (Read-ArmyPanel $px)) { throw 'Interpolated a different menu' }
 }
 
 # Retry the loot label only on the active tab, retaining its original anchor.
@@ -1017,6 +1036,9 @@ $px = New-Object byte[] (960*540*4)
     $white=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::WhiteInk,960,540)
     $green=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::GreenInk,960,540)
     if($white[25] -ne 207 -or $green[25] -ne 113 -or $green[27] -ne 255){throw 'Lost caption antialiasing'}
+    $linear=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::LinearInk,960,540)
+    if($linear[0] -ne 207 -or $linear[1] -ne 223 -or $linear[24] -ne 223 -or
+       $linear[25] -ne 234 -or $linear[3] -ne 255 -or $linear[-1] -ne 255){throw 'Caption sample drift'}
     [Array]::Clear($px,0,$px.Length)
 }
 function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
