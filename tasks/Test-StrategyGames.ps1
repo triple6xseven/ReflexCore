@@ -1924,5 +1924,20 @@ try{
     foreach($part in 'PracticeHud','ReadOnlyCapture','RegionReader','ReflexCore.SharedControl.OraclePointer'){
         $null=$combined.GetType($part,$true)
     }
+    # The cheapest two regions must admit the exact private result thresholds.
+    $reader=[Activator]::CreateInstance($combined.GetType('ReadOnlyCapture',$true))
+    $reader.width=960;$reader.height=540
+    $px=[byte[]]::new(4*960*540)
+    $reader.snapshot=$px
+    $px[4*(420*960+580)+2]=225
+    for($i=0;$i -lt 1600;$i++){$px[4*((350+[math]::Floor($i/100))*960+416+$i%100)+1]=190}
+    for($x=451;$x -lt 500;$x++){$px[4*(76*960+$x)+1]=158}
+    if($reader.Outcome()[4] -ne 0){throw 'Scanned the ribbon before the green total.'}
+    $px[4*(76*960+500)+1]=158
+    $px[4*(76*960+500)+2]=129 # Green exceeds red by 29 and blue by more than 45.
+    $signal=$reader.Outcome()
+    if($signal[0] -ne 1600 -or $signal[2] -ne 50 -or $signal[4] -ne 1){throw 'Dropped a borderline result.'}
+    $px[4*(350*960+416)+1]=0
+    if($reader.Outcome()[4] -ne 0){throw 'Scanned the ribbon without the return button.'}
 }
 'PASS: Strategy Games private protocol, complete field maps, score provenance and bounded local history.'

@@ -36,7 +36,9 @@ Choose a window size before starting. If **My Army** is hard to read, the contro
 
 Leave the emulator open at a stable size. It can sit behind another window. Avoid interacting with the game during the attempt. The controller checks the enrolled app, process, display and current field. It maps the 960 × 540 reading to the guest display. A lost display or failed touch stops dispatch. Practice, Reload and Bridge continue to use their existing foreground controls.
 
-Before deployment, Experimental checks the proposed entries against the current red boundary. If all are blocked or none are visible, the controller can try up to four zoom steps. One clear alternative is enough to keep the current view. In touch mode a wheel message goes directly to the enrolled emulator window. It never uses the pointer or scrolls the application under it. A new frame must show movement before another step. Some emulators ignore window messages. If the view stays close, zoom out manually and use **Fight here**.
+Experimental checks entries against the current red boundary. If selecting the first card reveals a line that blocks every entry across two frames, it reads a new route once before the first drop. The map shows the route used for that drop. A clear alternative keeps the current view.
+
+If no entry is clear, the controller can try up to four zoom steps in total before deployment. In touch mode the wheel message goes directly to the enrolled emulator window. It leaves the desktop pointer alone. A new frame must show movement before another step. Some emulators ignore window messages. If the view stays close, zoom out manually and use **Fight here**.
 
 ## Experimental attack
 

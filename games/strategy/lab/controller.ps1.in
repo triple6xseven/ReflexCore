@@ -475,14 +475,16 @@ public sealed class PracticeHud {
        int outward=4*(y-240)-slope*3*(x-480)<0 ? -1 : 1;
        for(int depth=-16;depth<=52;depth++){
           int v=y+outward*depth;
-          if(v<24 || v>434 || !RedStroke(px,x,v))continue;
-          int hits=1;
+          if(v<24 || v>434)continue;
+          // A flash can hide the centre. Seed on the same diagonal four
+          // pixels either side, still counting distinct columns just once.
+          if(!RedStroke(px,x,v) && !RedStroke(px,x-4,v-3*slope) && !RedStroke(px,x+4,v+3*slope))continue;
+          int hits=0;
           for(int dx=-10;dx<=10;dx++){
-             if(dx==0)continue;
              int j=v+slope*dx*3/4;
              if(RedStroke(px,x+dx,j) || RedStroke(px,x+dx,j-1) || RedStroke(px,x+dx,j+1)){
                 if(++hits>=15)return true;
-             }
+             }else if(hits+10-dx<15)break;
           }
        }
     }
@@ -1037,13 +1039,9 @@ public static class CampaignMap {
 }
 public class ReadOnlyCapture {
 
- public List<double> ageMs = new List<double>();
- public long generation, seq, peak, ws, privateCommit, child, width, height, elapsedMs;
- public double cpuMs;
- public string state;
+ public long generation, seq, width, height;
  public bool disposed;
  public List<object> probes=new List<object>();
- private static bool stableScene(object s){return Get(s,"cue")==null && (string)Get(s,"boundary")=="compared";}
  private static object Get(object o,string name) {return o.GetType().GetProperty(name, BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public).GetValue(o,null);}
  public byte[] snapshot;
  // Resolve the measured content once per frame. The same rectangle is
@@ -1244,19 +1242,31 @@ public class ReadOnlyCapture {
  public int[] Outcome(){
     if(width!=960||height!=540||snapshot==null)return new int[0];
     int[] n=new int[8];
-    // Score both shape and colour at the normalized result panel, never the transient HUD.
-    for(int y=15;y<498;y++){for(int x=250;x<710;x++){
+    // All result readers require the green total and the return button.
+    // Reject gameplay frames before scanning the ribbon or scoring stars.
+    for(int y=76;y<=108;y++)for(int x=451;x<=511;x++){
+      int p=4*(y*960+x),g=snapshot[p+1];
+      if(g>132&&g>snapshot[p+2]+28&&g>snapshot[p]+45)n[2]++;
+    }
+    if(n[2]<50)return n;
+    for(int y=350;y<498;y++)for(int x=416;x<=545;x++){
+      int p=4*(y*960+x),g=snapshot[p+1];
+      if(g>160&&g>snapshot[p]+60&&g>snapshot[p+2]+22)n[0]++;
+    }
+    if(n[0]<1600)return n;
+    for(int y=115;y<=204;y++)for(int x=250;x<710;x++){
       int p=(y*960+x)*4;int r=snapshot[p+2],g=snapshot[p+1],b=snapshot[p];
-      if(y>=350&&y<=498&&x>=416&&x<=545&&g>160&&g>b+60&&g>r+22)n[0]++;
-      if(y>=115&&y<=204&&(x<420||x>540)&&r>185&&r>=g&&g>b+45)n[1]++;
-      if(y>=76&&y<=108&&x>=451&&x<=511&&g>132&&g>r+28&&g>b+45)n[2]++;
+      if((x<420||x>540)&&r>185&&r>=g&&g>b+45)n[1]++;
       if(y>=141&&y<=181&&x>=422&&x<=540&&g>195&&r>208&&g>b+50)n[3]++;
-      if(y>=282&&y<=420&&x>=377&&x<=580&&r>=200&&r>g+55&&r>b+55)n[4]++;
-    }}
+    }
+    for(int y=282;y<=420;y++)for(int x=377;x<=580;x++){
+      int p=4*(y*960+x),r=snapshot[p+2];
+      if(r>=200&&r>snapshot[p+1]+55&&r>snapshot[p]+55)n[4]++;
+    }
     for(int i=0;i<3;i++){
       double cx=386+94*i,cy=i==1?86:119;
       double scale=i==1?61:47;
-      int inside=0,on=0,off=0,outside=0;
+      int inside=0,on=0;
       for(int y=-46;y<=46;y+=2)for(int x=-46;x<=46;x+=2){
         double dist=Math.Sqrt(x*x+y*y)/46.0;
         if(dist>1.0)continue;
@@ -1267,7 +1277,6 @@ public class ReadOnlyCapture {
         int p=4*(py*960+px);
         bool white=snapshot[p]>=176&&snapshot[p+1]>=163&&snapshot[p+2]>=151&&snapshot[p+2]<snapshot[p]+25;
         if(dist<edge*0.89){inside++;if(white)on++;}
-        else if(dist>edge+0.20){outside++;if(!white)off++;}
       }
       n[i+5]=100*on/Math.Max(1,inside);
     }
@@ -1289,29 +1298,28 @@ public class ReadOnlyCapture {
   object reader=null;
   var type=typeof(VisionFrameSession).Assembly.GetType("ReflexCore.Studio.WindowTextReader",true);
   var update=type.GetMethod("Update",flags);
+  bool twoArgs=update.GetParameters().Length==2;
+  var unchanged=type.GetMethod("Unchanged",flags);
   long previousReading=seq;
   probes.Clear();
-  ageMs.Clear();
   var ready=typeof(VisionFrameSession).GetEvent("FrameReady", flags);
   System.Threading.Tasks.Task signaled=null;
   var active=type.GetField("pending",flags);
   try{
    reader=Activator.CreateInstance(type,flags,null,new object[]{root,Guid.NewGuid(),true,counter},null);
    var proc=(Process)typeof(VisionFrameSession).GetField("child",flags).GetValue(session);
-   child=proc.Id;
-   typeof(VisionFrameSession).GetEvent("FrameReady", flags).GetAddMethod(true).Invoke(session,new object[]{signal});
+   ready.GetAddMethod(true).Invoke(session,new object[]{signal});
    WaitHandle[] events={stop,wake};
    while(clock.ElapsedMilliseconds<12000 && probes.Count<frames){
     if(WaitHandle.WaitAny(events,900)==0)throw new OperationCanceledException();
-    state=session.State.ToString();
     if (session.State>VisionCaptureState.Starting || (session.State>=VisionCaptureState.SourceLost && session.State<=VisionCaptureState.AccessDenied))break;
     session.WithLatest(0,delegate(VisionFrameInfo f,byte[] pixels){
       if(f.Sequence<seq||f.Generation<generation||f.AgeMilliseconds>650)return;
       if(!CheckSource(f,pixels))return;
-      if(f.Sequence>seq)ageMs.Add(f.AgeMilliseconds);generation=f.Generation;seq=f.Sequence;
+      generation=f.Generation;seq=f.Sequence;
       var textFrame=View.CropForText(f,pixels,ref textPixels);
       var textImage=View.Padded?textPixels:pixels;
-      update.Invoke(reader,update.GetParameters().Length==2?new object[]{textFrame,textImage}:new object[]{textFrame,textImage,false});
+      update.Invoke(reader,twoArgs?new object[]{textFrame,textImage}:new object[]{textFrame,textImage,false});
       var next=(System.Threading.Tasks.Task)active.GetValue(reader);
       if(next != null && !Object.ReferenceEquals(next,signaled)){
         signaled=next;
@@ -1331,15 +1339,14 @@ public class ReadOnlyCapture {
         var hint=anchors.GetValue(i);
         string t=((string)Get(word,"text")).Trim().ToLowerInvariant().Trim('.','?',',',':','!');
         if(Array.IndexOf(lexicon,t)<0 && !Regex.IsMatch(t,@"^(?:x[0-9]{1,2}|(?:[0-9]{1,2}|100)%|[0-9]{1,2}:[0-9]{2})$"))continue;
-        bool stable=(bool)type.GetMethod("Unchanged",flags).Invoke(reader,new object[]{word,textFrame,textImage});
+        bool stable=(bool)unchanged.Invoke(reader,new object[]{word,textFrame,textImage});
         hits.Add(new {word=t,cell=Get(hint,"cell"),seen=Get(hint,"seen"),stable=stable,box=Bounds(word,textFrame)});
       }
-      CopyFrame(pixels);probes.Add(new {frame=evidence.Sequence,age=evidence.AgeMilliseconds,cue=Get(layout,"cue"),boundary=Get(layout,"boundary"),prepared=Get(r,"prepare_us"),ocr=Get(r,"recognize_us"),layout=Get(r,"reconcile_us"),labels=labels.Length,known=hits.ToArray()});
+      CopyFrame(pixels);probes.Add(new {age=evidence.AgeMilliseconds,cue=Get(layout,"cue"),known=hits.ToArray()});
     });
     proc.Refresh(); if(proc.HasExited) break;
-    peak=proc.PeakWorkingSet64;ws=proc.WorkingSet64;privateCommit=proc.PrivateMemorySize64;cpuMs=proc.TotalProcessorTime.TotalMilliseconds;
    }
-  } finally {elapsedMs=clock.ElapsedMilliseconds;ready.GetRemoveMethod(true).Invoke(session,new object[]{signal});if(reader!=null)((IDisposable)reader).Dispose();wake.Dispose();disposed=session.State==VisionCaptureState.Stopped;}
+  } finally {ready.GetRemoveMethod(true).Invoke(session,new object[]{signal});if(reader!=null)((IDisposable)reader).Dispose();wake.Dispose();disposed=session.State==VisionCaptureState.Stopped;}
  }
 }
 '@
@@ -1769,28 +1776,9 @@ namespace ReflexCore.SharedControl {
 }
 
 '@
-Add-Type -AssemblyName System.Drawing
 $regionSrc = @'
 using System;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 public static class RegionReader {
- public static byte[] Source(string path) {
-    using(var bitmap=new Bitmap(path)){
-      if(bitmap.Width!=972 || bitmap.Height!=578)throw new Exception("Image shape");
-      var r=bitmap.LockBits(new Rectangle(1,31,970,546),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
-      try {
-        byte[] line=new byte[970*4];byte[] o=new byte[960*540*4];
-        for(int y=0;y<540;y++){
-         Marshal.Copy(r.Scan0+(y*546/540)*r.Stride,line,0,line.Length);
-         for(int x=0;x<960;x++){int s=x*970/960;int k=(y*960+x)*4;
-         for(int i=0;i<4;i++){o[k+i]=line[4*s+i];}}
-        }
-        return o;
-      }finally{bitmap.UnlockBits(r);}
-    }
- }
  public static byte[] Gray(byte[] bgra,int x,int y,int width,int height,int scale,int threshold,int gridW,int gridH) {
    if(bgra==null||bgra.Length!=4*960*540||scale<1||scale>4||!ValidTextGrid(gridW,gridH)||
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
@@ -3595,7 +3583,7 @@ function Read-Survey([int]$step) {
  $phase.state=$priorState
  return $item
 }
-function Confirm-FieldHud {
+function Confirm-FieldHud([switch]$Searching) {
  if($report.Red(7,362,113,92) -lt 370){return $false}
  if($battle.openMeter){
     # The single-player view has no scouting clock. Both side controls
@@ -3607,7 +3595,12 @@ function Confirm-FieldHud {
        $report.Red(10,($bar-47),96,38) -ge 370 -and
        $report.Bright(820,($bar-55),133,35,190) -ge 140
  }
- return $report.Bright(352,3,259,92,181) -ge 95
+ if($report.Bright(352,3,259,92,181) -ge 95){return $true}
+ if(!$Searching -or !$battle.experimental){return $false}
+ # A timer-free search still needs both field controls above the bar.
+ $bar=[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)
+ return $bar -ge 416 -and $report.Red(10,($bar-47),96,38) -ge 370 -and
+        $report.Bright(820,($bar-55),133,35,190) -ge 140
 }
 function Read-Stack($item) {
  if(!$item.card -or $item.x -lt 20 -or $item.x -gt 940 -or $item.width -lt 25 -or $item.width -gt 86){return -1}
@@ -3738,11 +3731,7 @@ function Wait-PrivateSearch($wait) {
     if($now -ge 50000 -and ($seen -lt 3 -or $now-$last -gt 3000)){break}
     if(!$fresh){continue}
     if($report.seq -le $before){break}
-    # A scouting clock may be absent. The lower field and the action bar
-    # must still agree. Open-Assault rechecks both before any card choice.
-    $bar=if($battle.experimental){[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)}else{-1}
-    if((Confirm-FieldHud) -or ($bar -ge 416 -and $report.Red(10,($bar-47),96,38) -ge 370 -and
-       $report.Bright(820,($bar-55),133,35,190) -ge 140)){
+    if(Confirm-FieldHud -Searching){
        if($now -ge 50000){
           # A late field must also pass the ordinary, unstarted field
           # checks used by Fight here. Never search a second time.
@@ -5221,11 +5210,11 @@ function Confirm-ReturnButton([int]$cut,[int]$gridW=960,[int]$gridH=540){
  return $words[0].y -ge 445 -and $words[0].y -le 455 -and $words[1].y -ge 459 -and $words[1].y -le 470 -and
         $words[0].y+$words[0].height -le $words[1].y
 }
-function Read-PrivateResult {
+function Read-PrivateResult([switch]$ForReturn) {
  $panel=$report.Outcome()
  if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){return $null}
- $labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)
- if($labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){
+ if(!$ForReturn){$labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)}
+ if($ForReturn -or $labels.label -notcontains 'home' -or $labels.label -notcontains 'return'){
    # Changing icons above the button can disrupt the wider OCR crop.
    # Both centered words must come from the same reading of the button.
    if(!(Confirm-ReturnButton 230)){
@@ -5258,13 +5247,8 @@ function Leave-TrainingResult([int]$expected) {
     $prior=$report.seq
     New-Observation
     if($report.generation -ne $generation -or $report.seq -le $prior){throw 'Result stream changed'}
-    $score=Read-PrivateResult
+    $score=Read-PrivateResult -ForReturn
     if(!$score -or $score.key -ne $expected){throw 'Training result changed'}
-    if(!(Confirm-ReturnButton 230)){
-       $w=$report.SourceWidth;$h=$report.SourceHeight
-       if($w -lt 768 -or $w -gt 960 -or $h -lt 430 -or $h -gt 540 -or
-          ($w -eq 960 -and $h -eq 540) -or !(Confirm-ReturnButton 198 $w $h)){throw 'Missing return button'}
-    }
  }
  Check-Stop
  Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),1,480,460))
@@ -5439,7 +5423,7 @@ function Open-NewField {
    Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$true))
    Emit 'search'
    Wait-PrivateSearch $wait
-   if(!$battle.ContainsKey('hudY')){
+   if(!$battle.experimental -and !$battle.ContainsKey('hudY')){
       $bar=[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)
       $battle.hudY=if($bar -gt 0){$bar-478}else{0}
    }
@@ -5464,9 +5448,9 @@ function Test-AssaultHud([int]$divider=-2) {
  $battle.hudSample=@{frame=$report.seq;stream=$report.generation;bar=$bar;deployed=$deployed}
  return $true
 }
-function Receive-AssaultFrame([int]$delay) {
+function Receive-AssaultFrame([int]$delay,[switch]$BeforeZoom) {
  Check-Stop
- if($battle.clock.ElapsedMilliseconds -ge $battle.nextPeer){
+ if($BeforeZoom -or $battle.clock.ElapsedMilliseconds -ge $battle.nextPeer){
     Confirm-Private
     Check-Peer
     $battle.nextPeer=$battle.clock.ElapsedMilliseconds+2500
@@ -5507,9 +5491,7 @@ function Open-Assault {
     if(!$battle.clock){$battle.clock=[Diagnostics.Stopwatch]::StartNew()}
     $battle.nextPeer=$battle.clock.ElapsedMilliseconds+2500
     if(!(Receive-AssaultFrame 65)){continue}
-    # Keep a usable camera. Reframe only after looking for a deployment line.
     $battle.zoom=0
-    if(!(Receive-AssaultFrame 85)){throw 'Lost opening field'}
     if($action -ne 'Random'){Emit 'onField 0'}
     return
  }
@@ -5518,11 +5500,9 @@ function Open-Assault {
 function Expand-AssaultField($view,[int]$route) {
  # A wheel delivery is not evidence that the game zoomed. A fresh row
  # always supersedes the old one, even if the new reading is empty.
- while(!$view.row.Count -and !$battle.sent -and $battle.zoom -lt 4 -and
+ while(!$view.row.Count -and !$battle.sent -and !$battle.cameraStill -and $battle.zoom -lt 4 -and
        $battle.clock.ElapsedMilliseconds -lt 20000){
-    Confirm-Private
-    Check-Peer
-    if(!(Receive-AssaultFrame 40)){throw 'Lost field before zoom'}
+    if(!(Receive-AssaultFrame 40 -BeforeZoom)){throw 'Lost field before zoom'}
     $prior=$report.snapshot.Clone()
     Confirm-VillageInput ([ReflexCore.SharedControl.OraclePointer]::Wider($geometry,$script:mark,$report.Age()))
     $battle.zoom++
@@ -5530,7 +5510,7 @@ function Expand-AssaultField($view,[int]$route) {
     $moved=$report.Difference($prior,160,79,640,304,5,111) -ge 300
     if($env:REFLEX_GAME_X_GROUND -ceq '1'){Emit ('framing '+$battle.zoom+' '+[int]$moved)}
     $view=Read-AssaultOpening $route
-    if(!$moved){break}
+    $battle.cameraStill=!$moved
  }
  return $view
 }
@@ -5544,31 +5524,43 @@ function Read-AssaultOpening([int]$route) {
  $view.row=@()
  return $view
 }
+function Assert-AssaultLine($view) {
+ if(!$view.row.Count -or $view.row.Count -gt 7 -or $view.aim.Count -ne 5 -or $view.map.Count -ne 16 -or
+    $view.edge -notin 0,1 -or $view.us -lt 1 -or $view.us -gt 500000){throw 'Incomplete field plan'}
+}
+function Publish-AssaultLine($view) {
+ $plan='assault '+$battle.experimental+' '+$view.row.Count+' '+$battle.openingCount+' '+$view.us+' '+$view.edge
+ if($env:REFLEX_GAME_X_OPENINGS -ceq '1' -and $view.routes -ge 1 -and $view.routes -le 4032){
+    $plan+=' '+[int]$view.routes
+ }
+ Emit $plan
+ foreach($line in $view.map){Emit ('line '+($line -join ' '))}
+ if($battle.estimate -eq 2){Emit ('estimate 2 '+$battle.openingCount)}
+ else{Emit ('estimate '+$battle.estimate+' '+[int]$battle.zoom)}
+}
 function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[bool]$retry=$false) {
  $view=$battle.opening
  if($battle.ended){return}
  $available=[ReflexCore.SharedControl.OraclePointer]::TapsLeft()-1
  if($retry){$available-=$battle.spellBudget}
  if($available -le 0){return}
- if(!(Receive-AssaultFrame 30)){$battle.ended=$true;return}
+ # Next already waits for a new frame. No fixed delay before each card.
+ if(!(Receive-AssaultFrame 0)){$battle.ended=$true;return}
  $card=$view.cards[$slot]
  $x=[int]$card[0];$w=[int]$card[1]
  $before=[PracticeHud]::CardStock($report.snapshot,$x,534,$w)
  $signal=[PracticeHud]::CardSignal($report.snapshot,$x,$w)
  $unit=$role -eq 1 -or $role -in 7,8,9 -or $role -ge 19
  $spell=$role -ge 10 -and $role -le 15
+ if($retry -and ($signal -ne 1 -or ($unit -and ($before -lt 1 -or $before -gt $count)))){return}
+ if(($battle.lit -or $role -ge 19) -and $signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1){return}
+ if(($role -ge 19 -or (!$unit -and !$spell -and $battle.partial)) -and $signal -eq 2 -and $battle.start[$slot] -eq 2){return}
  if($role -ge 19){
-    if($retry -and ($signal -ne 1 -or $before -lt 1 -or $before -gt $count)){return}
     if(!$retry){$battle.visibleLimit=if($before -in 1..60){$before}else{0}}
-    if(($signal -eq 2 -and $battle.start[$slot] -eq 2) -or
-       ($signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1)){return}
     # Reserve one choice and one landing per later slot. An uncertain
     # counter gets a single try, never the default army's stack size.
     $count=if($before -in 1..60){[math]::Min([int]$count,$before)}else{1}
  }
- if($battle.lit -and $signal -eq 0 -and $battle.start[$slot] -eq 0 -and $before -lt 1){return}
- if(!$unit -and !$spell -and $signal -eq 2 -and $battle.start[$slot] -eq 2 -and $battle.partial){return}
- if($retry -and ($signal -ne 1 -or ($unit -and ($before -lt 1 -or $before -gt $count)))){return}
  # In particular, a clipped x1 can look like 11. Never let a badge grow
  # a spell stack or displace another card's turn.
  if(($unit -or $spell) -and $before -ge 1 -and $before -le $count){$count=$before}
@@ -5615,11 +5607,28 @@ function Send-AssaultGroup([int]$role,[int]$slot,[int]$count,[int]$offset=0,[boo
        if($hit -lt 0){
           if(!(Receive-AssaultFrame 85)){$battle.ended=$true;break}
           $hit=Get-AssaultEntry $line ($unit -and !$retry)
+          if($hit -lt 0 -and !$battle.sent -and $battle.blocked){
+             # A first selection can reveal a different red perimeter.
+             # Reuse the selected hand, never the old row or its indices.
+             $phase.state=30
+             $fresh=Read-AssaultOpening $battle.experimental
+             if(!$fresh.row.Count){$fresh=Expand-AssaultField $fresh $battle.experimental}
+             Assert-AssaultLine $fresh
+             $fresh.cards=$view.cards
+             $view=$battle.opening=$fresh
+             $battle.probe=0;$battle.blocked=0
+             if($battle.engine -ge 2){$battle.initial=$report.snapshot.Clone()}
+             if(!(Receive-AssaultFrame 0)){$battle.ended=$true;break}
+             $hit=Get-AssaultEntry $line $unit
+             if($hit -lt 0){throw 'No clear ground after selection'}
+             $phase.state=32
+          }
           if($hit -lt 0){break}
        }
        $point=$view.row[$hit]
        $wait=if($null -ne $battle.land -or $retry){86}else{122}
     }
+    if(!$battle.sent){Publish-AssaultLine $view}
     Send-PrivateChoice $point[0] $point[1] $false
     $battle.sent++;$sent++
  }
@@ -6082,9 +6091,8 @@ function Send-Assault {
  $siege=if($wide){4}else{3}
  $compact=$wide -and $view.cards.Count -eq 14
  $hand=@(Get-VisibleHand $view)
- if((!$hand.Count -and !$compact -and $view.cards.Count -ne $siege+11) -or !$view.row.Count -or $view.row.Count -gt 7 -or
-    $view.aim.Count -ne 5 -or $view.map.Count -ne 16 -or $view.edge -notin 0,1 -or
-    $view.us -lt 1 -or $view.us -gt 500000){throw 'Incomplete field plan'}
+ Assert-AssaultLine $view
+ if(!$hand.Count -and !$compact -and $view.cards.Count -ne $siege+11){throw 'Incomplete hand'}
  $main=if($wide){2}else{0}
  $full=if($wide){8}else{17}
  $matchesLayout=$view.known -and $view.cards.Count -eq $hand.Count -and $hand.Count -in 14,15
@@ -6109,21 +6117,14 @@ function Send-Assault {
  # A measured or projected line already has a ranked origin. A retry
  # rotates to another entry only after a missed landing.
  $battle.probe=0;$battle.failed=0;$battle.blocked=0
- $firstProbe=$battle.probe
- if($flex){$count=$hand.Count}
- $plan='assault '+$route+' '+$view.row.Count+' '+$count+' '+$view.us+' '+$view.edge
- if($env:REFLEX_GAME_X_OPENINGS -ceq '1' -and $view.routes -ge 1 -and $view.routes -le 4032){
-    $plan+=' '+[int]$view.routes
- }
- Emit $plan
- foreach($line in $view.map){Emit ('line '+($line -join ' '))}
+ # Publish only the line still valid when the first landing is ready.
+ $battle.openingCount=if($flex){$hand.Count}else{$count}
+ $battle.estimate=if($flex){2}else{[int](!$known)}
  $phase.state=32
  if($flex){
-    Emit ('estimate 2 '+$hand.Count)
     Send-VisibleHand
     return
  }
- Emit ('estimate '+[int](!$known)+' '+[int]$battle.zoom)
  $heroes=@(($siege+3),($siege+2),($siege+1),($siege+4))
  $army=@(@(1,$main,$count),@(2,$siege,1))
  for($i=0;$i -lt 4;$i++){$army+=,@((3+$i),$heroes[$i],1)}
@@ -6133,9 +6134,9 @@ function Send-Assault {
     Send-AssaultGroup $part[0] $part[1] $part[2]
     if($battle.ended){return}
     if(!$battle.sent -and $battle.blocked){$phase.state=30;throw 'No clear ground on the fresh frame'}
-    if(!$battle.land -and $battle.failed -eq ((1 -shl $view.row.Count)-1)){return}
+    if(!$battle.land -and $battle.failed -eq ((1 -shl $battle.opening.row.Count)-1)){return}
     if($part[0] -eq 1 -and $battle.sent){
-       $changes=[math]::Min(16,[math]::Max(0,[int]($battle.probe-$firstProbe-1)))
+       $changes=[math]::Min(16,[math]::Max(0,[int]($battle.probe-1)))
        Emit ('recovery '+$changes+' '+[int]($null -ne $battle.land))
     }
     if($part[0] -eq 6){Start-SectorVote}
