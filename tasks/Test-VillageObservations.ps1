@@ -967,6 +967,7 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
     if ([PracticeHud]::ArmyStock($px,800,450) -ne -1) { throw 'Invented compact multiplier' }
     Draw-Ink 567 165 @(99,119,62,28,62,119,99)
     if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Third army slot' }
+    $wide = $px.Clone()
     Draw-Ink 574 164 @(67)
     if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Trailing multiplier stroke' }
     for ($y=164;$y -lt 172;$y++) { [Array]::Clear($px,4*(960*$y+574),48) }
@@ -980,6 +981,34 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
     Draw-Ink 429 165 @(99,119,62,28,62,119,99)
     Draw-Ink 436 164 $eight
     if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'First army slot' }
+
+    . ([scriptblock]::Create((Section 'function Confirm-ArmyReview' 'function Open-NewField')))
+    $blank = New-Object byte[] $px.Length
+    function Confirm-Private { $report.checks++ }
+    function Check-Peer { $report.peers++ }
+    function Read-ArmyPanel { return $case -ne 'lost' }
+    function New-Observation {
+        if ($case -ne 'stale') { $report.seq++ }
+        if ($case -eq 'changed') { $report.generation++ }
+        $report.snapshot = $px
+        if ($report.seq -eq 1 -and $case -in 'gap','switch') { $report.snapshot=$blank }
+        if ($case -eq 'switch' -and $report.seq -gt 1) { $report.snapshot=$wide }
+    }
+    function Read-Survey($step) {
+        if ($step -ne 0 -or $battle.stock -ne 8) { throw 'Wrong stock' }
+        $report.seeds++
+        return @{stock=8;mixed=$false}
+    }
+    foreach ($case in 'plain','late','gap','switch','lost','changed','stale') {
+        $battle=@{}; $report=@{generation=1;seq=0;snapshot=$px;checks=0;peers=0;seeds=0}
+        if ($case -eq 'late') { $report.snapshot=$blank }
+        $ok=$true
+        try { $null=Confirm-ArmyReview -Search:($case -ne 'late') } catch { $ok=$false }
+        $expected=@{plain=1;late=2;gap=3}
+        if ($ok -ne $expected.ContainsKey($case) -or $report.seeds -ne [int]$ok -or
+            ($ok -and $report.seq -ne $expected[$case]) -or $report.checks -ne $report.peers -or
+            (($case -eq 'late') -ne ($report.checks -eq 0))) { throw "Army review $case" }
+    }
 }
 foreach ($amount in 1,2) {
     [Array]::Clear($px,0,$px.Length)

@@ -5475,6 +5475,34 @@ function Read-OpenField {
  }
  throw 'First troop count unreadable'
 }
+# Both callers have already read My Army. A label can appear before its
+# multiplier. Only an unreadable count gets extra frames, never a new tap.
+function Confirm-ArmyReview([switch]$Search) {
+   $generation=$report.generation
+   $stock=0;$previous=$false
+   for($frame=0;$frame -lt 4;$frame++){
+      if($frame){
+         $before=$report.seq
+         New-Observation
+         if($report.generation -ne $generation -or $report.seq -le $before -or
+            !(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
+      }
+      $count=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
+      if($count -lt 2 -or $count -gt 60){$previous=$false;continue}
+      $lead=[PracticeHud]::ThirdLead($report.snapshot)
+      if($stock -and ($stock -ne $count -or $third -ne $lead)){throw 'Army changed'}
+      if($previous){
+         $battle.stock=$stock
+         $seed=Read-Survey 0
+         if($seed.stock -ne $stock -or $seed.mixed -ne $lead){throw 'Stack mismatch'}
+         return $lead
+      }
+      if($frame -eq 3){break}
+      $stock=$count;$third=$lead;$previous=$true
+      if($Search){Confirm-Private;Check-Peer}
+   }
+   throw 'No stable army count'
+}
 function Open-NewField {
    Enter-PrivateArmy
    $phase.state=27
@@ -5491,18 +5519,7 @@ function Open-NewField {
          if($wait.ElapsedMilliseconds -gt 1400){throw 'Attack button lost'}
       }while($true)
    }else{
-      $third=[PracticeHud]::ThirdLead($report.snapshot)
-      $stock=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
-      if($stock -lt 2 -or $stock -gt 60){throw 'No stock'}
-      Confirm-Private
-      Check-Peer
-      New-Observation
-      if(!(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
-      $current=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
-      if($third -ne [PracticeHud]::ThirdLead($report.snapshot) -or $current -ne $stock){throw 'Army changed'}
-      $battle.stock=$stock
-      $seed=Read-Survey 0
-      if($seed.stock -ne $stock -or $seed.mixed -ne $third){throw 'Stack mismatch'}
+      $third=Confirm-ArmyReview -Search
       Emit ('army '+$battle.stock)
       $snapshot=$report.snapshot.Clone()
       New-Observation
@@ -6351,14 +6368,11 @@ if($action -ceq 'Reload'){
  throw 'Home not confirmed'
 }
 if($action -ceq 'Check' -and !$inputGranted -and (Read-ArmyPanel $report.snapshot)){
- $battle=@{lastFrame=0;stock=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)}
- if($battle.stock -lt 2){$phase.state=12;throw 'Unknown army'}
+ $battle=@{lastFrame=0;stock=0}
  try{
    Open-Survey
-   New-Observation
-   if(!(Read-ArmyPanel $report.snapshot) -or [PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight) -ne $battle.stock){throw 'Army changed'}
-   $seed=Read-Survey 0
-   if($seed.stock -ne $battle.stock -or $seed.mixed -ne [PracticeHud]::ThirdLead($report.snapshot)){throw 'Stack mismatch'}
+   $phase.state=12
+   $null=Confirm-ArmyReview
    Emit ('armyReady '+$battle.stock)
  }finally{Close-Survey}
  Emit 'done'

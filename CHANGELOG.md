@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Random village** and **Scan only** can wait for a late troop count in **My Army**. A clear count still takes two frames. No extra tap is sent.
+
 - The Game X field reader reuses the red boundary within one frame. On [generated fields](docs/BENCHMARKS.md#landing-points-on-generated-fields), both readers returned the same ordered points. Timing gains varied by terrain.
 
 - **Keep playing** lets you move the emulator without stopping guest touch when the window size and DPI stay the same. Zoom follows the field center.

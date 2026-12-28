@@ -34,6 +34,8 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 Choose a window size before starting. If **My Army** is hard to read, the controller retries the small text regions on the same frame. It keeps both words of each tab together and requires the complete multiplier. For very small text, enlarge the emulator before retrying. Changing its size mid-battle can stop the attempt.
 
+In ordinary mode, **Random village** and **Scan only** read the same troop counter. If a digit appears late, they can check up to four frames in total. Two consecutive readings must agree. A changed count, a different leading card slot or a lost panel stops the request. This retry never repeats a menu tap. In Experimental, Studio reads the available cards on the field.
+
 Leave the emulator open at a stable size. It can sit behind another window. Avoid interacting with the game during the attempt. The controller checks the enrolled app, process, display and current field. It maps the 960 × 540 reading to the guest display. A lost display or failed touch stops dispatch. Practice, Reload and Bridge continue to use their existing foreground controls.
 
 Experimental checks entries against the current red boundary. If selecting the first card reveals a line that blocks every entry across two frames, it reads a new route once before the first drop. The map shows the route used for that drop. A clear alternative keeps the current view.
