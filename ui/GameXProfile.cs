@@ -69,7 +69,7 @@ internal static class GameXProfile
     // different selections if a controller is updated between the two.
     sealed class ProfileFile : FileStream
     {
-        internal bool GuestTouch;
+        internal bool GuestTouch, Training;
         internal ProfileFile(string path) : base(path, FileMode.Open, FileAccess.Read, FileShare.Read) { }
     }
 
@@ -99,6 +99,7 @@ internal static class GameXProfile
             sectors = assaultMode && reader.ReadLine() == "# GX1 Sectors/1";
             reload = sectors && reader.ReadLine() == "# GX1 Reload/1";
             file.GuestTouch = reload && reader.ReadLine() == "# GX1 GuestTouch/1";
+            file.Training = file.GuestTouch && reader.ReadLine() == "# GX1 Training/1";
             return file;
         }
         catch { file.Dispose(); throw; }
@@ -175,7 +176,7 @@ internal static class GameXProfile
         return binary.Length < 256L * 1024 * 1024 && Hash(binary) == digest;
     }
 
-    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode, bool Sectors, bool Reload, bool GuestTouch) Scan(string root)
+    internal static (string[] Exercises, List<VisionWindowSource> Windows, string Profile, bool Villages, bool OpenField, bool Campaign, bool AssaultMode, bool Sectors, bool Reload, bool GuestTouch, bool Training) Scan(string root)
     {
         using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors, out var reload);
         CheckRuntime(file, root);
@@ -187,7 +188,7 @@ internal static class GameXProfile
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
                                        ArgumentException or IOException or UnauthorizedAccessException) { }
-        return (exercises, choices, profile, villages, openField, campaign, assaultMode, sectors, reload, file.GuestTouch);
+        return (exercises, choices, profile, villages, openField, campaign, assaultMode, sectors, reload, file.GuestTouch, file.Training);
     }
 
     // One request, one transport. An older worker rejects the longer line
@@ -201,8 +202,18 @@ internal static class GameXProfile
         return touch == 2 ? " T2" : " T1";
     }
 
+    internal static string TrainingSuffix(GameXAction action, int touch, int assault, int engine, int previous, bool supported)
+    {
+        if (previous == -1) return "";
+        if (!supported || action != GameXAction.Random || touch != 2 || assault is not (1 or 2) ||
+            engine != 0 || !VillageContract.ValidScore(previous / 101, previous % 101))
+            throw new InvalidDataException();
+        return " R" + previous.ToString(CultureInfo.InvariantCulture);
+    }
+
     internal static GameXUpdate Run(string root, VisionWindowSource source, GameXAction action, int exercise, bool nativeOnly,
-        uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report, int assault = 0, int engine = 0, int touch = 0)
+        uint mark, Guid id, string expectedProfile, CancellationToken cancel, Action<GameXUpdate> report, int assault = 0,
+        int engine = 0, int touch = 0, int previous = -1)
     {
         cancel.ThrowIfCancellationRequested();
         using var file = Open(out var name, out var digest, out var exercises, out var profile, out var villages, out var openField, out var campaign, out var assaultMode, out var sectors, out var reload);
@@ -226,7 +237,8 @@ internal static class GameXProfile
             {
                 update.Profile = profile;
                 report(update);
-            }, file, profile, assault, engine, InputSuffix(action, touch, file.GuestTouch));
+            }, file, profile, assault, engine, InputSuffix(action, touch, file.GuestTouch) +
+                TrainingSuffix(action, touch, assault, engine, previous, file.Training));
         }
         finally { exclusive.ReleaseMutex(); }
     }

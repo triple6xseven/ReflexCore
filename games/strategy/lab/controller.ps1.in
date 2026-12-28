@@ -6,16 +6,21 @@
 # GX1 Sectors/1
 # GX1 Reload/1
 # GX1 GuestTouch/1
+# GX1 Training/1
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
 $script:stopBaselineUtc=[DateTime]::UtcNow
 $first=[Console]::ReadLine()
-if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random|Here|Goblins|Reload) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])(?: T([12]))?$'){exit 2}
+if(!$first -or $first.Length -gt 144 -or $first -cnotmatch '^GX1 ([a-f0-9]{32}) (Check|Find|Open|Again|Plan|Play|Random|Here|Goblins|Reload) ([1-9][0-9]{0,8}) ([1-9][0-9]{0,17}) ([1-9][0-9]{16,17}) ([0-9]{1,10}) ([012]) ([01])(?: T([12])(?: R(0|[1-9][0-9]{0,2}))?)?$'){exit 2}
 $token=$Matches[1];$action=$Matches[2]
 $identity=[pscustomobject]@{pid=[int]$Matches[3];window=[long]$Matches[4];birth=[long]$Matches[5]}
 $requestedMark=[uint32]$Matches[6];$requestedStage=[int]$Matches[7];$nativeOnly=$Matches[8] -ceq '1'
 $guestTouch=[int]$Matches[9]
+$previousFinal=if($Matches.ContainsKey(10)){[int]$Matches[10]}else{-1}
+if($previousFinal -ge 0 -and ($previousFinal -gt 403 -or $action -cne 'Random' -or
+   $guestTouch -ne 2 -or !$nativeOnly -or $env:REFLEX_GAME_X_EXPERIMENTAL -cnotin '1','2' -or
+   $env:REFLEX_GAME_X_ENGINE -cne '0')){exit 2}
 if($guestTouch -and $action -cnotin 'Random','Here','Goblins'){exit 2}
 $cancel=[Threading.EventWaitHandle]::OpenExisting('Local\ReflexCore.GameX.'+$token)
 if($action -ceq 'Reload' -and (!$nativeOnly -or $requestedStage)){exit 2}
@@ -5239,6 +5244,32 @@ function Read-PrivateResult {
     ($stars -ge 2 -and $value -lt 50) -or ($stars -gt 0 -and $value -eq 0)){return $null}
  return @{key=101*$stars+$value;stars=$stars;value=$value}
 }
+function Leave-TrainingResult([int]$expected) {
+ # The previous worker released input on the final screen. This worker
+ # can return home once, only from the same score and centred button.
+ $phase.state=26
+ $generation=$report.generation
+ foreach($pass in 1,2){
+    if($pass -eq 2){
+       if($cancel.WaitOne(130)){Check-Stop}
+       Confirm-Private
+       Check-Peer
+    }
+    $prior=$report.seq
+    New-Observation
+    if($report.generation -ne $generation -or $report.seq -le $prior){throw 'Result stream changed'}
+    $score=Read-PrivateResult
+    if(!$score -or $score.key -ne $expected){throw 'Training result changed'}
+    if(!(Confirm-ReturnButton 230)){
+       $w=$report.SourceWidth;$h=$report.SourceHeight
+       if($w -lt 768 -or $w -gt 960 -or $h -lt 430 -or $h -gt 540 -or
+          ($w -eq 960 -and $h -eq 540) -or !(Confirm-ReturnButton 198 $w $h)){throw 'Missing return button'}
+    }
+ }
+ Check-Stop
+ Confirm-VillageInput ([ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),1,480,460))
+ if($cancel.WaitOne(550)){Check-Stop}
+}
 function Wait-PrivateOutcome {
  [ReflexCore.SharedControl.OraclePointer]::DisarmPointer()
  if(($battle.experimental -and !$battle.sent) -or (!$battle.experimental -and $battle.confirmed -eq $battle.stock)){
@@ -6129,6 +6160,7 @@ function Start-PrivateVillage {
    if($env:REFLEX_GAME_X_EXPERIMENTAL -cin '1','2'){
       $battle.experimental=[int]$env:REFLEX_GAME_X_EXPERIMENTAL
       $battle.engine=$assaultEngine
+      if($previousFinal -ge 0){Leave-TrainingResult $previousFinal}
       Open-Assault
       Send-Assault
       Complete-AssaultPowers -Final
@@ -6183,6 +6215,7 @@ Check-Stop
 if($report.width -ne 960 -or $report.height -ne 540){throw 'Restore original geometry'}
 Emit 'phase 4'
 if(!$phase.peer){
+ if($previousFinal -ge 0){$phase.state=21;throw 'Training session ended'}
  if($action -ceq 'Here'){$phase.state=38;throw 'No connected field'}
  Resume-Idle
  Fit-Window

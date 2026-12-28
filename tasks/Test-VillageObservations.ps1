@@ -8,6 +8,34 @@ function Section([string]$from, [string]$until) {
     $source.Substring($a, $b - $a)
 }
 
+& {
+    # Never attempt a search on an unmatched or stale final. Simulate
+    # only the final-to-home transition. There is no game or input.
+    $go=(Section 'function Leave-TrainingResult' 'function Wait-PrivateOutcome').Replace(
+        '[ReflexCore.SharedControl.Solo]::Menu($geometry,$script:mark,$report.Age(),1,480,460)',"'home'")
+    . ([scriptblock]::Create($go))
+    function Confirm-Private { $report.checked++ }
+    function Check-Peer { $report.peer++ }
+    function Check-Stop {}
+    function Confirm-VillageInput($operation){
+        if($operation -cne 'home' -or $report.seq -ne 2 -or $report.checked -ne 1 -or $report.peer -ne 1){throw 'Early return'}
+        $report.actions++
+    }
+    function Read-PrivateResult {return @{key=if($case -eq 'changed' -and $report.seq -eq 2){277}else{278}}}
+    function Confirm-ReturnButton {return $case -ne 'noButton'}
+    function New-Observation {
+        if($case -ne 'stale'){$report.seq++}
+        if($case -eq 'stream' -and $report.seq -eq 2){$report.generation++}
+    }
+    $cancel=[PSCustomObject]@{}
+    Add-Member -InputObject $cancel -MemberType ScriptMethod -Name WaitOne -Value {return $false}
+    foreach($case in 'changed','noButton','stale','stream','ok'){
+        $phase=@{};$report=@{seq=0;generation=1;SourceWidth=960;SourceHeight=540;actions=0;checked=0;peer=0}
+        $ok=$true
+        try{Leave-TrainingResult 278}catch{$ok=$false}
+        if($ok -ne ($case -eq 'ok') -or $report.actions -ne [int]$ok){throw "Unexpected return for $case"}
+    }
+}
 # A sparse field can still have a proven route. The camera must not
 # discard its third observation or change while a plan is available.
 . ([scriptblock]::Create((Section 'function Test-WiderField' 'function Read-NewVillage')))

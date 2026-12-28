@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Train on villages** can compare wide and focused openings across 3, 5 or 8 private matches with a compatible training controller. **Remember verified openings** keeps results locally when enabled. The ordinary button still requests one match. [Setup and stop shortcut](games/strategy/lab/README.md#train-on-villages).
+
 - Game X checks the latest field before deploying, skips entries near a red line and changes sites after two unchanged troop counts. A compatible controller can try to zoom out in the background without moving the desktop pointer. [Camera and entry checks](games/strategy/lab/README.md#experimental-attack).
 
 - **Random village** keeps the emulator at its original size. The reader can locate the field when the game leaves black bars on the right and bottom. It retries hard-to-read labels in **My Army** and checks the four troop cards independently of the spell order.

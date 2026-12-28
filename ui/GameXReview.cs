@@ -49,7 +49,7 @@ public sealed partial class StudioWindow
                     AssaultResult.Summary(recentResults, Array.Empty<AssaultResult>());
             }
             experimentalHistory.Text = saveWarning + (saveResults.On ?
-                "Saving up to 24 attempts locally. No screenshots. Learning stays in this session." :
+                "Saving up to 24 attempts locally. This display log is separate from opening lessons." :
                 "Saving is off. This session and previously saved results are shown.") +
                 (text.Length == 0 ? "" : "\n" + text);
         }

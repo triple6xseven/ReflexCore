@@ -2,7 +2,7 @@
 
 [Studio](../../../ui/GameXView.cs) · [Request ownership](../../../ui/PracticeOwner.cs) · [Profile verification](../../../ui/GameXProfile.cs) · [Controller](controller.ps1.in) · [Field reader](field.rs) · [Practice contour](contour.rs.in) · [Reference data](reference/) · [Scout](../lib.rs)
 
-Studio owns the selected window, cancellation, one-attempt permission and bounded local history. This directory makes the target-specific logic reviewable. The signed target profile stays on the operator's machine. No service, game client, credentials, private endpoint, image templates, account history or signing capability are included.
+Studio owns the selected window, cancellation and bounded local history. Each worker owns one attempt. This directory makes the target-specific logic reviewable. The signed target profile stays on the operator's machine. No service, game client, credentials, private endpoint, image templates, account history or signing capability are included.
 
 ## Try the field reader without a game
 
@@ -74,10 +74,10 @@ The signed `Sectors/1` profile adds the **Experimental engine** selector.
 
 | Mode | Opening | First spell target |
 | --- | --- | --- |
-| Default | Session history | Rust movement |
+| Default | Verified openings | Rust movement |
 | Rust only | Fixed wide line | Rust movement |
-| Force AI model | Session history | Local CLIP visual change |
-| Rust + forced AI | Session history | Normalized movement and CLIP scores |
+| Force AI model | Verified openings | Local CLIP visual change |
+| Rust + forced AI | Verified openings | Normalized movement and CLIP scores |
 
 Both AI modes ask the installed [image encoder](../../../src/vision/sectors.rs) to compare five pairs of 96 × 96 crops through a local pipe. The model receives no pointer control. If the package is missing or the four-second budget expires, Live view reports the Rust fallback. No screenshot is written. Later spells follow fresh motion.
 
@@ -85,7 +85,19 @@ The `assault` header identifies the opening, landing count, planned first stack,
 
 After the last spell, `hand` reports the number of troop slots (three or four), the number of visible spell slots (five or six), a bit mask of dim stacks or observed health bars, and a disjoint mask of uncertain readings. Slots run left to right, starting at bit zero. Studio labels troop, hero and spell slots T, H and S, numbered from one within each group. The siege card sits between troops and heroes. The clipped wing spell has its own receipt. A dim stack requires two matching readings. An earlier bar can still count after an ability dims the portrait. A bright card may have charges left. No extra orders follow this readback. The observations cannot prove an ability took effect.
 
-Only final scores inform [the session selector](../../../ui/AssaultMemory.cs). It compares wide and focused openings per route, profile and mode over at most 16 finals in memory. Scores can reflect map difficulty. Experimental orders do not enter normal village history, train model weights or start another match.
+The [opening selector](../../../ui/AssaultMemory.cs) compares wide and focused openings per route, profile and engine over at most 16 verified finals. An attempt needs an observed troop change and a complete final screen. Unlabelled cards qualify only after the five actor bars identify the troop group. A lost battle counts. A spell, a live damage meter, a stop or a missing score cannot teach the selector.
+
+Each result earns the final damage percentage plus 25 points per star. The selector tries each opening twice and favors the higher mean at a gap of at least six points. It revisits an absent style after five consecutive uses of the other one. Map difficulty, army changes and missing results can bias those means. This is a local choice between two tactics. Neural weights stay unchanged.
+
+### Train on villages
+
+The current source requires a separately enrolled controller with `Training/1` for repeated searches. **Random village** always requests one ordinary match. Only the local **Train on villages** button starts a series.
+
+1. Select the simulator window. Enable **Experimental**, **Default** and **Keep playing**.
+2. To keep learning across restarts, enable **Watch & review → Remember verified openings on this PC**. This option starts off. It controls reading and saving up to 64 [opening lessons](../../../ui/AssaultLearning.cs) in `opening-lessons.v1`. Each holds a random run ID, profile digest, route, engine, opening, troop changes and final score. Turning it off leaves saved lessons on disk.
+3. Choose 3, 5 or 8 matches and click **Train on villages**. Each search spends the game's displayed gold. You can minimize Studio and use the desktop. Keep the emulator open. **Ctrl+F10** stops the full series. **Stop**, Esc and leaving the page also cancel it.
+
+Each worker settles and releases control before the next request. Only an ordinary Experimental search in default mode with `T2` accepts the optional `R` suffix, which carries the previous score as 101 × stars + damage. Before tapping Return Home once, the new worker checks the same window, session, score and centered button on two fresh frames. A mismatch stops the series. The last result stays visible. Closing Studio cannot schedule or resume a series.
 
 Open **Strategy Games → Watch & review** to check recent Experimental attempts. The five latest entries show the route, result, requested engine, any Rust fallback, plan, Studio revision and command counts. An ability command can have zero observed changes. A stop or missing final stays unscored. The total counts up to 24 distinct attempts.
 

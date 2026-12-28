@@ -18,6 +18,8 @@ internal sealed class AssaultResult
     readonly GameXAction route;
     readonly int engine, plan;
     int sent, observed, abilities, abilityChanges, issue, method = -1, stars = -1, damage = -1;
+    int troopChanges, firstThree, fourth;
+    internal AssaultLesson Lesson { get; private set; }
     bool finished;
 
     internal AssaultResult(Guid id, DateTime utc, string profile, string revision, GameXAction route, int engine, int plan)
@@ -36,10 +38,19 @@ internal sealed class AssaultResult
     {
         if (finished) throw new InvalidDataException();
         var v = update.Numbers;
-        if (update.Kind == "sectors") method = v[0];
+        if (update.Kind == "sectors")
+        {
+            method = v[0];
+            // An unlabelled row becomes usable only when the controller
+            // separately verified the five consecutive actor bars.
+            if (v.Length == 4 && v[3] is 3 or 4) troopChanges = firstThree + (v[3] == 4 ? fourth : 0);
+        }
         if (update.Kind != "order") return;
         sent += v[1];
         observed += v[2];
+        if (v[0] is 1 or 7 or 8 or 9) troopChanges += v[2];
+        if (v[0] is 19 or 20 or 21) firstThree += v[2];
+        if (v[0] == 22) fourth += v[2];
         if (v[0] == 16) { abilities = v[1]; abilityChanges = v[2]; }
     }
 
@@ -49,7 +60,11 @@ internal sealed class AssaultResult
         finished = true;
         issue = code;
         if (code == 0 && sent > 0 && final?.Length == 2 && VillageContract.ValidScore(final[0], final[1]))
+        {
             (stars, damage) = (final[0], final[1]);
+            if (engine != 1 && troopChanges > 0)
+                Lesson = new AssaultLesson(id, profile, route, engine, plan, troopChanges, stars, damage);
+        }
     }
 
     static string Encode(AssaultResult r) => FormattableString.Invariant(

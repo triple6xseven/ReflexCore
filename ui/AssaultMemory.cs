@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace ReflexCore.Studio;
 
-// A session belongs to one signed profile and route. A dispatch count, an
+// A comparison belongs to one signed profile, route and engine. A dispatch count, an
 // intermediate meter, a disconnect or a stopped request never earns a reward.
 internal sealed class AssaultMemory
 {
@@ -41,5 +41,16 @@ internal sealed class AssaultMemory
         }
     }
 
-    internal string Summary => $"This session · {recent.Count} final scores · Next {(Next == 1 ? "wide line" : "focused push")}";
+    internal string Summary
+    {
+        get
+        {
+            string Show(int plan)
+            {
+                var uses = recent.Where(r => r.Plan == plan).ToArray();
+                return uses.Length == 0 ? "—" : $"{uses.Average(r => r.Score):0.#} pts ({uses.Length})";
+            }
+            return $"{recent.Count} final scores · Wide {Show(1)} · Focused {Show(2)} · Next {(Next == 1 ? "wide line" : "focused push")}";
+        }
+    }
 }
