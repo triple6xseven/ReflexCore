@@ -36,6 +36,8 @@ public static class Menu442Fixture {
         var field=new byte[960*540*4];
         view.Normalize(image,field);
         if(RegionReader.Colors(field,724,428,174,55,true)[4]!=174*55)throw new Exception("Menu bounds");
+        if(RegionReader.Gray(field,10,151,215,44,4,RegionReader.SmallInk,480,270).Length!=215*44*16)
+            throw new Exception("Small caption grid");
         int x1,y1;
         if(!view.TryClientPoint(w,h,824,457,out x1,out y1) ||
             x1!=(int)(824.5*882/960) || y1!=(int)(457.5*496/540) ||
