@@ -23,6 +23,20 @@ On 2026-12-27 a supervised **Random village** run in a private Game X simulation
 
 On three paired captures of that same final screen, the original reader returned no score on all three. The revised reader returned 51% and two stars on all three. Scaling to 960 × 539 left a 14 × 15 percent sign. The reader now checks its outline and inner glyph before aligning the digits. This comparison covers one result screen. It does not measure win rate or establish that a different deployment policy would have improved the score.
 
+### Reading a resized score
+
+On 2026-12-28 the [controller](../games/strategy/lab/controller.ps1.in) was checked against the reader in `3e489927`. A 960 × 540 reference panel was sampled at pixel centres at widths of 641, 743, 827, 881 and 939 pixels. Heights were rounded to 16:9. The test used the second digit shape where available, a one-pixel shift left and down, and every whole percentage from 0 to 100. The normalized panel went through the C# score reader without Windows OCR.
+
+| Generated cases | Earlier reader | Updated reader |
+| --- | ---: | ---: |
+| Correct totals | 266 / 505 | 505 / 505 |
+| Incorrect totals | 0 / 505 | 0 / 505 |
+| Accepted a missing, cut or filled percent sign | 0 / 1,515 | 0 / 1,515 |
+
+The shapes come from the reader's own numeric library. This measures the effect of resizing on known shapes. Different fonts, moving overlays and real battle outcomes need separate evidence. [The regression check](../tasks/Test-VillageObservations.ps1) covers the lost baseline at 832 × 468 and requires a complete sign.
+
+A separate Windows OCR check used 96 plain text samples across four system fonts and six widths. Both lines of the return button were recognized in 72 cases, up from 30. Correct totals rose from 8 to 24. **Only 17 of 96** samples yielded both a readable button and a correct number, up from 3. Neither reader returned an incorrect number on this set. This leaves 79 incomplete readings and does not establish that a live series will finish.
+
 ## Field lab on Windows
 
 On 26 December 2026, a Ryzen 5 4600H laptop with 7.4 GiB usable RAM ran the [Rust field reader](../games/strategy/lab/assault.rs) on the generated 960 × 540 BGRA scene supplied by [Studio](../ui/StrategySnapshot.cs). It contains a textured outline and four generated card slots. Both modes saw all four slots on all 60 measured reads. A blank frame cleared the prior plan. No model or game service ran as part of this measurement.

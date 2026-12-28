@@ -933,6 +933,10 @@ $px = New-Object byte[] (960*540*4)
     foreach ($size in @(@(479,269),@(480,268),@(482,269),@(640,269))) {
         if ([RegionReader]::ValidTextGrid($size[0],$size[1])) { throw 'Invalid native text grid' }
     }
+    $px[0]=48;$px[1]=212;$px[2]=141
+    $white=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::WhiteInk,960,540)
+    $green=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::GreenInk,960,540)
+    if($white[25] -ne 207 -or $green[25] -ne 113 -or $green[27] -ne 255){throw 'Lost caption antialiasing'}
     [Array]::Clear($px,0,$px.Length)
 }
 function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
@@ -1163,6 +1167,26 @@ foreach ($n in 0,1,7,10,16,18,29,30,46,50,78,99) {
     Draw-Total $n
     if ([PracticeHud]::FinalPercent($px) -ne $n) { throw "Centered score $n" }
 }
+# At 832 x 468 the last row of the sign disappears. Sample both axes
+# at pixel centres, including the second projection used by the reader.
+& {
+    foreach($n in 0,16,56,100){
+        Draw-Total $n
+        $image=$px.Clone()
+        foreach($y in 74..101){
+            $v=[math]::Floor(($y+0.5)*468/540)
+            $row=[math]::Floor(($v+0.5)*540/468)
+            foreach($x in 440..520){
+                $u=[math]::Floor(($x+0.5)*832/960)
+                $col=[math]::Floor(($u+0.5)*960/832)
+                [Array]::Copy($image,[int](4*($row*960+$col)),$px,4*($y*960+$x),4)
+            }
+        }
+        if([PracticeHud]::FinalPercent($px,832,468) -ne $n){throw "Resized final score $n"}
+    }
+    foreach($y in 74..101){[Array]::Clear($px,4*($y*960+490),4*31)}
+    if([PracticeHud]::FinalPercent($px,832,468) -ne -1){throw 'Accepted a clipped percent sign'}
+}
 # A downscaled full-width frame can grow the green sign by one pixel
 # on all four sides. The digits still occupy the central thirteen rows.
 $glyphs[14]=@($glyphs[10][0])+$glyphs[10]+$glyphs[10][-1]
@@ -1257,6 +1281,7 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
             if ($hasHome) { [pscustomobject]@{label='home'} }
             [pscustomobject]@{label='return'}
         } elseif ($y -eq 431) {
+            if ($gridW -eq 704 -and $gridH -eq 396 -and $cut -eq [RegionReader]::WhiteInk) { return $originalButton }
             if ($gridW -eq 882 -and $gridH -eq 496 -and $cut -eq 198) { return $originalButton }
             if ($button) { $button }
         } elseif ($gridW -eq 882 -and $gridH -eq 496) {
@@ -1322,8 +1347,12 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
     $originalButton+=[pscustomobject]@{label='home';x=460;y=464;width=42;height=11}
     if ((Read-PrivateResult).value -ne 16) { throw 'Rejected a complete source grid button' }
     if ((Read-PrivateResult -ForReturn).value -ne 16) { throw 'Missing compact return button' }
+    $report.SourceWidth=704;$report.SourceHeight=396
+    if ((Read-PrivateResult -ForReturn).value -ne 16) { throw 'Lost small native return button' }
     $originalButton[1].y=454
     if ((Read-PrivateResult) -or (Read-PrivateResult -ForReturn)) { throw 'Overlapping words accepted' }
+    $report.SourceWidth=882;$report.SourceHeight=496
+    if ((Read-PrivateResult) -or (Read-PrivateResult -ForReturn)) { throw 'Overlapping source labels accepted' }
     [Array]::Clear($px,0,$px.Length)
 }
 

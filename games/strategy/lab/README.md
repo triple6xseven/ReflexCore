@@ -101,6 +101,8 @@ The current source requires a separately enrolled controller with `Training/1` f
 
 Each worker settles and releases control before the next request. Only an ordinary Experimental search in default mode with `T2` accepts the optional `R` suffix, which carries the previous score as 101 × stars + damage. Before tapping Return Home once, the new worker checks the same window, session, score and centered button on two fresh frames. A mismatch stops the series. The last result stays visible. Closing Studio cannot schedule or resume a series.
 
+On a smaller window, resizing can skip a row of the percent sign or repeat a column in a digit. The [score reader](../../../docs/BENCHMARKS.md#reading-a-resized-score) compares the surviving samples with its digit references. If the series stops at a hard-to-read result, keep the full game area visible and try a larger window before starting another run.
+
 Open **Strategy Games → Watch & review** to check recent Experimental attempts. The five latest entries show the route, result, requested engine, any Rust fallback, plan, Studio revision and command counts. An ability command can have zero observed changes. A stop or missing final stays unscored. The total counts up to 24 distinct attempts.
 
 **Save new Experimental results on this PC** is off at startup. Turn it on before a run to keep a local [result history](../../../ui/AssaultResult.cs) across restarts. It stores only new attempts in `experimental-results.v1` under the local ReflexCore data folder, including an attempt ID, time and a controller profile digest. No screenshots, names or coordinates are stored. Turning saving off leaves the saved rows available for review. Saved results never feed the session selector.
