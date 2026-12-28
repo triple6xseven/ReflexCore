@@ -393,13 +393,16 @@ $px = New-Object byte[] (960*540*4)
         foreach($slope in -1,1){
             # A newly exposed diagonal outside the point vetoes that
             # site on this frame. Once it clears it can be used again.
-            foreach($dx in -12..12){
-                $y=190+$slope*26+[int][Math]::Truncate($slope*$dx*3/4)
-                $px[4*(960*$y+240+$dx)+2]=206
+            foreach($gap in 0,6,7){
+                foreach($dx in -12..12){
+                    if($dx -ge -3 -and $dx -lt $gap-3){continue}
+                    $y=190+$slope*26+[int][Math]::Truncate($slope*$dx*3/4)
+                    $px[4*(960*$y+240+$dx)+2]=206
+                }
+                $battle.probe=0
+                if((Get-AssaultEntry $line $true) -ne [int]($gap -le 6)){throw "Wrong boundary vote with $gap columns missing"}
+                [Array]::Clear($px,0,$px.Length)
             }
-            $battle.probe=0
-            if((Get-AssaultEntry $line $true) -ne 1){throw 'Fresh red ridge was ignored'}
-            [Array]::Clear($px,0,$px.Length)
             $battle.probe=0
             if((Get-AssaultEntry $line $true) -ne 0){throw 'Temporary ridge became a permanent miss'}
         }

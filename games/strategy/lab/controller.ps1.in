@@ -475,14 +475,16 @@ public sealed class PracticeHud {
        int outward=4*(y-240)-slope*3*(x-480)<0 ? -1 : 1;
        for(int depth=-16;depth<=52;depth++){
           int v=y+outward*depth;
-          if(v<24 || v>434 || !RedStroke(px,x,v))continue;
-          int hits=1;
+          if(v<24 || v>434)continue;
+          // A flash can hide the centre. Seed on the same diagonal four
+          // pixels either side, still counting distinct columns just once.
+          if(!RedStroke(px,x,v) && !RedStroke(px,x-4,v-3*slope) && !RedStroke(px,x+4,v+3*slope))continue;
+          int hits=0;
           for(int dx=-10;dx<=10;dx++){
-             if(dx==0)continue;
              int j=v+slope*dx*3/4;
              if(RedStroke(px,x+dx,j) || RedStroke(px,x+dx,j-1) || RedStroke(px,x+dx,j+1)){
                 if(++hits>=15)return true;
-             }
+             }else if(hits+10-dx<15)break;
           }
        }
     }
