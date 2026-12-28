@@ -3593,6 +3593,11 @@ function Test-OrdinaryText($px,$scale,$w,$h,$cut,$leftCut){
     !(Match-Anchor $labels 'ranked' @(307,332) 8) -or
     !(Match-Anchor $labels 'battle' @(392,332) 8)){return $null}
  if(Match-Anchor $labels 'find' @(312,370) 8){return $true}
+ # Narrow text can pull Find toward the centre of its button. Confirm
+ # the complete right-hand caption without moving the left target.
+ if((Match-Anchor $labels 'battle' @(122,332) 8) -and
+    (Match-Anchor $labels 'find' @(318,370) 8) -and
+    (Match-Anchor $labels 'match' @(372,370) 8)){return $true}
  # Confirm the disabled state independently. Require a second read of
  # the ordinary caption and action on this frame before accepting it.
  $muted=[RegionReader]::NeutralSurface($px,266,351,170,54)

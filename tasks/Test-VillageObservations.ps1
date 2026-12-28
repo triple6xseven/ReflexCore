@@ -758,6 +758,8 @@ $px = New-Object byte[] (960*540*4)
                     if ($conflict) { Word ranked 90 332 }
                     Word battle 122 332; Word find 86 366
                     if ($w -eq 430) { Word ranked 307 332; Word battle 392 332 }
+                    if ($right) { Word find 323 370 }
+                    if ($right -eq 2) { Word match 372 370 }
                 }
                 if ($y -eq 52) { Word my 200 79; Word army 238 78 }
                 if ($y -eq 48 -and $cut -eq [RegionReader]::WhiteInk) { Word saved 452 78; Word recipes 502 78 }
@@ -800,7 +802,7 @@ $px = New-Object byte[] (960*540*4)
     if ((Read-OrdinaryBattle) -or (Read-OrdinaryBattle $true)) { throw 'Ranked label ignored on retry' }
     $conflict=$false; $muted=0
     if (Read-OrdinaryBattle) { throw 'Unconfirmed tournament state' }
-    $large=$true; $muted=6000
+    $large=$true; $muted=6000; $right=0
     foreach($width in 961,1323,1920) {
         $report.SourceWidth=$width; $report.SourceHeight=[int]($width*9/16)
         if ((Read-OrdinaryBattle) -or !(Read-OrdinaryBattle $true) -or !(Read-ArmyPanel $px)) {
@@ -810,6 +812,12 @@ $px = New-Object byte[] (960*540*4)
         if ((Read-OrdinaryBattle $true) -or (Read-ArmyPanel $px)) { throw 'Mixed or ranked large menu' }
         $conflict=$false; $missing=$false
     }
+    $muted=0; $right=1
+    if (Read-OrdinaryBattle $true) { throw 'Offset right Find without Match' }
+    $right=2
+    if (!(Read-OrdinaryBattle $true)) { throw 'Narrow right-hand words lost the left Battle card' }
+    $conflict=$true
+    if (Read-OrdinaryBattle $true) { throw 'Right-hand caption hid a ranked left card' }
 }
 
 # Retry the loot label only on the active tab, retaining its original anchor.
