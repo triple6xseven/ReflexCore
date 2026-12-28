@@ -79,6 +79,7 @@ internal sealed class VillageContract
     internal int Engine { get; set; }
     bool estimated, targeting, switched, inventoried, checkedHand;
     int issued, confirmed, edgeSource, visibleCount, observedTroops;
+    string powerSummary = "";
     long slots, singles;
     bool siege;
     static readonly string[] Orders = {
@@ -105,8 +106,22 @@ internal sealed class VillageContract
         if (observedTroops == 0)
             return !inventoried && (slots & (1L << 17)) == 0 &&
                 (v[0] >= Orders.Length || v[0] == 17 && issued > 0);
-        if (v[0] == 16) return v[1] <= 4 && v[2] == 0;
+        if (v[0] == 16) return true; // Validated for both hand layouts by ValidOrder.
         return v[0] >= 10 && v[0] < 10 + visibleCount - observedTroops - 5;
+    }
+
+    bool ValidOrder(int[] v)
+    {
+        if (v.Length is not (3 or 4) || v[0] < 1 || v[0] >= Orders.Length + visibleCount ||
+            v[1] is < 1 or > 60 || v[2] < 0 || v[2] > v[1]) return false;
+        if (v[0] != 16) return v.Length == 3;
+        if (v[1] > 4) return false;
+        if (v.Length == 3) return v[2] == 0; // Older controllers report presses only.
+        // Mask bits are press ordinals in this batch, never character identities.
+        if (!inventoried || !targeting || v[3] <= 0 || v[3] >= (1 << v[1])) return false;
+        int seen = 0;
+        for (int mask = v[3]; mask != 0; mask &= mask - 1) seen++;
+        return seen == v[2];
     }
 
     // Roles 1..6 are lead, escort, cleanup, boost, heal and hero. An old
@@ -347,15 +362,21 @@ internal sealed class VillageContract
                     v[0] == observedTroops && v[0] + v[1] + 5 == visibleCount) &&
                 (v[2] | v[3]) < (1 << (v[0] + v[1] + 5)) && (v[2] & v[3]) == 0:
                 checkedHand = true;
-                return Event(Hand(v[0], v[1], v[2], v[3]) + $"\n{issued} commands sent · {confirmed} immediate changes");
-            case "order" when Assault != 0 && ready && !watching && !checkedHand && Args(Orders.Length + visibleCount - 1, 60, 60) &&
+                return Event(Hand(v[0], v[1], v[2], v[3]) + powerSummary + $"\n{issued} commands sent · {confirmed} immediate changes");
+            case "order" when Assault != 0 && ready && !watching && !checkedHand && ValidOrder(v) &&
                 (visibleCount == 0 || VisibleOrder(v)) &&
-                v[0] > 0 && (slots & (1L << v[0])) == 0 && v[1] > 0 && issued + v[1] <= 70 && v[2] <= v[1] &&
+                (slots & (1L << v[0])) == 0 && issued + v[1] <= 70 &&
                 (v[0] != 17 || !inventoried && !targeting) && (v[0] != 18 || targeting && v[1] == 1):
                 slots |= 1L << v[0];
                 if (v[1] == 1) singles |= 1L << v[0];
                 issued += v[1];
                 confirmed += v[2];
+                if (v[0] == 16)
+                {
+                    powerSummary = $"\nAbilities · {v[1]} sent · " +
+                        (v[2] == 0 ? "No confirmed change" : $"{v[2]} dimmed with health visible");
+                    return Event(powerSummary.TrimStart());
+                }
                 string order = v[0] < Orders.Length ? Orders[v[0]] : $"Card {v[0] - Orders.Length + 1}/{visibleCount}";
                 return Event($"{order} · {v[1]} sent · {v[2]} observed  |  Total {issued} sent · {confirmed} observed");
             case "siege" when request != null && ready && !watching && airLine && spent == stock && !siege && Args(2):

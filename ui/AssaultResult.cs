@@ -102,7 +102,8 @@ internal sealed class AssaultResult
         if (method is 1 or 4) mode += method == 4 ? " (Rust after timeout)" : " (Rust fallback)";
         else if (method < 0 && engine >= 2) mode += " (no target reading)";
         string score = stars >= 0 ? $"{damage}% · {stars}/3 stars" : issue > 0 ? $"GX-{issue:00} · No final" : "No final";
-        string ability = abilities == 0 ? "" : $" · Abilities {abilities} sent, {abilityChanges} observed";
+        string ability = abilities == 0 ? "" : $" · Abilities {abilities} sent, " +
+            (abilityChanges == 0 ? "0 observed" : $"{abilityChanges} dimmed with health visible");
         return $"{started.ToLocalTime():dd MMM HH:mm:ss} · {route} · {score} · {mode} · {(plan == 1 ? "wide" : "focused")} · {revision}\n" +
             $"{sent} sent, {observed} immediate changes{ability}";
     }

@@ -551,15 +551,77 @@ public sealed class PracticeHud {
         total++;
     }
     if(colorful*10<total)return 0;
+    return CardBar(px,x,w)?2:1;
+ }
+ static bool CardBar(byte[] px,int x,int w) {
+    int half=w/4;
     for(int y=534-w*3/2-13;y<534-w;y++){
         int run=0;
         for(int i=x-half;i<=x+half;i++){
             int p=4*(960*y+i),b=px[p],g=px[p+1],r=px[p+2];
             if(g>120&&g-r>36&&g-b>40)run++;else run=0;
-            if(run>=Math.Max(9,w/4))return 2;
+            if(run>=Math.Max(9,w/4))return true;
         }
     }
-    return 1;
+    return false;
+ }
+ // Match the interior 8x8 sample and dim-with-health test in field.rs and
+ // vanguard.rs. This records a visible change, never its cause or effect.
+ public sealed class AbilityReadback {
+    sealed class Sample {
+        public int x,w,bit;
+        public long sent,first;
+        public readonly byte[] portrait=new byte[128];
+    }
+    readonly System.Collections.Generic.List<Sample> pending=new System.Collections.Generic.List<Sample>(4);
+    public int Sent {get; private set;}
+    public int Dimmed {get; private set;}
+    public int Mask {get; private set;}
+    public bool Pending {get{return pending.Count>0;}}
+
+    static bool Portrait(byte[] px,Sample slot,bool before){
+        int size=slot.w-2,low=255,high=0,muted=0,error=0;
+        for(int i=0;i<64;i++){
+            int u=slot.x-size/2+(18+i%8*9)*size/100;
+            int v=534-size+(19+i/8*9)*size/100;
+            int p=4*(960*v+u);
+            int b=px[p]/2+px[p+4]/2,g=px[p+1]/2+px[p+5]/2,r=px[p+2]/2+px[p+6]/2;
+            int gray=(b+2*g+r)/4;
+            int span=Math.Max(b,Math.Max(g,r))-Math.Min(b,Math.Min(g,r));
+            if(before){
+                slot.portrait[i]=(byte)gray;
+                slot.portrait[64+i]=(byte)span;
+            }else{
+                if(slot.portrait[64+i]>48&&span<22)muted++;
+                low=Math.Min(low,gray);high=Math.Max(high,gray);
+                error+=Math.Abs(slot.portrait[i]-gray);
+            }
+        }
+        return muted>=16 && high-low>85 && error<64*40;
+    }
+    // Send-PrivateChoice is synchronous. The snapshot still belongs to
+    // the frame immediately before that one successful dispatch.
+    public void SentAt(byte[] px,int x,int w,long tick){
+        Sent++;
+        if(Sent>4 || tick<=0 || x-w/2<0 || x+w/2>=960 || CardSignal(px,x,w)!=2)return;
+        var slot=new Sample{x=x,w=w,sent=tick,bit=1<<(Sent-1)};
+        Portrait(px,slot,true);
+        pending.Add(slot);
+    }
+    public void Observe(byte[] px,long tick){
+        if(px==null || px.Length!=960*540*4)return;
+        for(int i=pending.Count-1;i>=0;i--){
+            Sample s=pending[i];
+            if(tick<=s.sent || tick<=s.first)continue;
+            if(tick-s.sent>Stopwatch.Frequency*18/10 || !CardBar(px,s.x,s.w)){
+                pending.RemoveAt(i);continue;
+            }
+            if(!Portrait(px,s,false)){s.first=0;continue;}
+            if(s.first==0 || tick-s.first>Stopwatch.Frequency*45/100){s.first=tick;continue;}
+            if(tick-s.first<Stopwatch.Frequency/25)continue;
+            Mask|=s.bit;Dimmed++;pending.RemoveAt(i);
+        }
+    }
  }
  public static int CardStock(byte[] px,int cx,int bottom,int width) {
     if(cx<20||cx>940||width<24||width>90||bottom<510||bottom>=540)return -1;
@@ -5289,7 +5351,10 @@ function Receive-AssaultFrame([int]$delay) {
     $before=$report.seq
     New-Observation
     if($report.generation -ne $battle.generation){$phase.state=34;throw 'New field stream'}
-    if($report.seq -gt $before -and (Test-AssaultHud) -and $report.Age() -lt 130){return $true}
+    if($report.seq -gt $before -and (Test-AssaultHud) -and $report.Age() -lt 130){
+       if($battle.powers){Complete-AssaultPowers}
+       return $true
+    }
     $delay=65
  }
  return $false
@@ -5633,22 +5698,40 @@ function Select-AssaultSector([int[]]$scores,[int[]]$motion,[int]$mode) {
  }
  return $best
 }
+# Settle from frames already needed by the next orders. Never delay or retry a tap.
+function Complete-AssaultPowers([switch]$Final) {
+ $read=$battle.powers
+ if(!$read){return}
+ if(!$Final){
+    $read.Observe($report.snapshot,$report.captureTick)
+    if($read.Pending){return}
+ }
+ $battle.powers=$null
+ $message="order 16 $($read.Sent) $($read.Dimmed)"
+ if($read.Mask){$message+=' '+$read.Mask}
+ Emit $message
+}
 function Send-AssaultAbilities([int[]]$heroes) {
  $sent=0
+ $read=if($env:REFLEX_GAME_X_POWER_READBACK -ceq '1'){[PracticeHud+AbilityReadback]::new()}
  foreach($index in $heroes){
     if($battle.ended -or [ReflexCore.SharedControl.OraclePointer]::TapsLeft() -le 0){break}
     if(!(Receive-AssaultFrame 106)){$battle.ended=$true;break}
+    if($read -and $read.Pending){$read.Observe($report.snapshot,$report.captureTick)}
     $card=$battle.opening.cards[$index]
     $signal=[PracticeHud]::CardSignal($report.snapshot,$card[0],$card[1])
     if($battle.observedTroops -and $signal -ne 2){continue}
     if($battle.lit -and $signal -eq 0){continue}
     if($signal -eq 2){$battle.bars=$battle.bars -bor (1 -shl $index)}
     Send-PrivateChoice $card[0] ([math]::Max(472,[int](534-$card[1]*0.72))) $true
+    if($read){$read.SentAt($report.snapshot,$card[0],$card[1],[Diagnostics.Stopwatch]::GetTimestamp())}
     $sent++
     $battle.sent++
  }
- # Activating a hero has no stack decrement. A key press is not proof.
- if($sent){Emit "order 16 $sent 0"}
+ if(!$sent){return}
+ if(!$read){Emit "order 16 $sent 0";return}
+ $battle.powers=$read
+ if(!$read.Pending -or $battle.ended){Complete-AssaultPowers -Final}
 }
 # A quick counter change can lag the next order. Keep the final slot
 # readback independent of both the send tally and the mid-wave retry.
@@ -5673,6 +5756,7 @@ function Read-AssaultHand([int]$siege) {
     }else{$unclear=$unclear -bor $bit}
  }
  $spells=$cells.Count-$siege-5
+ Complete-AssaultPowers -Final
  Emit "hand $siege $spells $seen $unclear"
 }
 # Read each observed card, including a different spell count or a short
@@ -5904,6 +5988,7 @@ function Start-PrivateVillage {
       $battle.engine=$assaultEngine
       Open-Assault
       Send-Assault
+      Complete-AssaultPowers -Final
       Wait-PrivateOutcome
       return
    }
