@@ -32,6 +32,8 @@ In **Strategy Games**, choose how **Random village**, **Fight here** or **Random
 
 **Ctrl+F10** stops either touch mode from another app. If that shortcut is occupied, the attempt cannot start. **Stop** in Studio and the global stop remain available. **Keep playing** starts off. Changing the shared setting leaves your selection alone. Leaving the Strategy Games page stops the run.
 
+Choose a window size before starting. If **My Army** is hard to read, the controller retries the small text regions on the same frame. It keeps both words of each tab together and requires the complete multiplier. For very small text, enlarge the emulator before retrying. Changing its size mid-battle can stop the attempt.
+
 Leave the emulator open at a stable size. It can sit behind another window. Set the zoom before starting and avoid interacting with the game during the attempt. The controller checks the enrolled app, process, display and current field. It maps the 960 × 540 reading to the guest display, without Windows card keys, wheel input or automatic window fitting. A lost display or failed touch stops dispatch. Practice, Reload and Bridge continue to use their existing foreground controls.
 
 ## Experimental attack

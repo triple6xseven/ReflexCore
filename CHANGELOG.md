@@ -1,6 +1,6 @@
 ## Unreleased
 
-- **Random village** keeps the emulator at its original size. The reader can locate the field when the game leaves black bars on the right and bottom. It checks the four troop cards independently of the spell order.
+- **Random village** keeps the emulator at its original size. The reader can locate the field when the game leaves black bars on the right and bottom. It retries hard-to-read labels in **My Army** and checks the four troop cards independently of the spell order.
 - **Keep playing** works with either setting of **Background mode**. It uses simulator touch for that battle and leaves the shared Agent preference alone. Press **Ctrl+F10** to stop. Sun now uses soft pools of light around the window. Windows controls its own capture indicator.
 
 - Experimental battles can now show how many hero cards dimmed while their health bars stayed visible. The controller checks later frames without pressing the card again. See [what the count means](games/strategy/lab/README.md#hero-card-feedback).

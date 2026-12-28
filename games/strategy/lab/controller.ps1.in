@@ -464,29 +464,68 @@ public sealed class PracticeHud {
     }
     return warm>=235 && blue>=160;
  }
- public static int ArmyStock(byte[] px) {
+ // Work only on the requested glyphs. Invert Normalize's nearest samples
+ // before interpolating, so a repeated column cannot split a stroke.
+ public static bool Compact(int w,int h) {
+    return w>=640 && w<=960 && h>=358 && h<=540 && (w!=960 || h!=540) &&
+           Math.Abs(9*w-16*h)<=32;
+ }
+ internal static byte[] Ink(byte[] px,int w,int h,int x0,int y0,int width,int height,int pitch){
+    if(px==null || px.Length!=4*960*540 || !Compact(w,h) || width<1 || height<1 ||
+       width>218 || height>55 || x0<2 || y0<2 || x0>958-width || y0>538-height ||
+       pitch<width || pitch>960)throw new ArgumentException("Invalid caption crop");
+    var crop=new byte[4*pitch*height];
+    for(int y=0;y<height;y++){
+       double fy=(y0+y+.5)*h/540-.5;
+       int iy=(int)fy;
+       int a=(2*iy+1)*540/(2*h)*960,b=(2*iy+3)*540/(2*h)*960;
+       fy-=iy;
+       for(int x=0;x<width;x++){
+          double fx=(x0+x+.5)*w/960-.5;
+          int ix=(int)fx;
+          int l=(2*ix+1)*960/(2*w),r=(2*ix+3)*960/(2*w);
+          fx-=ix;
+          for(int k=0;k<3;k++){
+             double u=px[4*(a+l)+k]*(1-fx)+px[4*(a+r)+k]*fx;
+             double v=px[4*(b+l)+k]*(1-fx)+px[4*(b+r)+k]*fx;
+             crop[4*(y*pitch+x)+k]=(byte)Math.Round(u*(1-fy)+v*fy);
+          }
+       }
+    }
+    return crop;
+ }
+ public static int ArmyStock(byte[] px) {return ArmyStock(px,0,0);}
+ public static int ArmyStock(byte[] px,int w,int h) {
+    if(px==null || px.Length!=4*960*540)return -1;
     bool third=ThirdLead(px);
-    int dx=third?138:0;
+    int value=ReadStock(px,third,third?567:429,164);
+    if(value>=0 || !third || !Compact(w,h))return value;
+    // Keep the entire xNN label. Reuse the same stride and three-vote rule.
+    var crop=Ink(px,w,h,567,164,27,8,960);
+    return ReadStock(crop,true,0,0);
+ }
+ static int ReadStock(byte[] px,bool third,int crossLeft,int top) {
     // Relative to the independently recognized My Army panel. Refuse a
     // moved card or an absent multiplier even if a number is visible.
     int votes=0,value=-1;
     foreach(int cut in new[]{178,187,198,212}){
        int cross=0;
        for(int j=0;j<7;j++)for(int i=0;i<7;i++){
-          if(Math.Min(Math.Abs(i-j),Math.Abs(i+j-6))<=1 && On(px,429+dx+i,165+j,cut))cross++;
+          if(Math.Min(Math.Abs(i-j),Math.Abs(i+j-6))<=1 && On(px,crossLeft+i,top+1+j,cut))cross++;
        }
        if(cross<14)continue;
        // The last tip of the scaled third multiplier reaches column
        // 574. Keep the left edge fixed and scan the full number to
        // the right so a real leading digit cannot be cropped away.
-       int left=third?575:436;
+       int left=crossLeft+(third?8:7);
        int right=left;
-       for(int x=left;x<456+dx;x++){
-          int hit=0;for(int y=164;y<172;y++)if(On(px,x,y,cut))hit++;
+       for(int x=left;x<crossLeft+27;x++){
+          int hit=0;for(int y=top;y<top+8;y++)if(On(px,x,y,cut))hit++;
           if(hit>0)right=x;
-          if(x-right>=2 && x>=445+dx)break;
+          if(x-right>=2 && x>=crossLeft+16)break;
        }
-       int[] f=Digits(px,left,164,right-left+1,8,cut);
+       if(right-left+1<3)continue;
+       int[] f=ReadRun(px,left,top,right-left+1,8,cut,6);
        if(third && f[0]!=8)continue;
        if(f[0]<2||f[0]>60||f[1]>24||f[2]<2)continue;
        if(value!=-1&&value!=f[0])return -1;
@@ -1696,6 +1735,10 @@ public static class RegionReader {
       x<0||y<0||width<8||height<8||x+width>gridW||y+height>gridH)throw new Exception("Invalid region");
    return Raster(bgra,x,y,width,height,scale,threshold,gridW,gridH,960);
  }
+ public static byte[] Caption(byte[] pixels,int w,int h,int x,int y,int width,int height,int threshold){
+    var crop=PracticeHud.Ink(pixels,w,h,x,y,width,height,width);
+    return Raster(crop,0,0,width,height,4,threshold,960,540,width);
+ }
  // Read before the field is resampled. Project both edges, including any
  // measured black margins, with the same rounding as Read-LocalRegion.
  public static byte[] Inactive(byte[] bgra,int pitch,int rows,int left,int top,int w,int h) {
@@ -1860,7 +1903,7 @@ function Await-OcrMessage($op,[type]$t){
 [void][Windows.Storage.Streams.IBuffer,Windows.Storage.Streams,ContentType=WindowsRuntime]
 $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$scale=3,[int]$cut=198,
-                          [int]$gridW=960,[int]$gridH=540,[byte[]]$gray=$null){
+                          [int]$gridW=960,[int]$gridH=540,[byte[]]$gray=$null,[switch]$Smooth){
  # The vocabulary belongs to the requested field region, before projection.
  $practiceRow=$x -eq 0 -and $y -eq 76 -and $w -eq 490
  $matchRow=$y -eq 302
@@ -1872,6 +1915,7 @@ function Read-LocalRegion([byte[]]$pixels,[int]$x,[int]$y,[int]$w,[int]$h,[int]$
    $x=[int]($x*$gridW/960);$y=[int]($y*$gridH/540)
    $w=$right-$x;$h=$bottom-$y
  }
+ if($Smooth){$gray=[RegionReader]::Caption($pixels,$report.SourceWidth,$report.SourceHeight,$x,$y,$w,$h,$cut)}
  if($null -eq $gray){$gray=[RegionReader]::Gray($pixels,$x,$y,$w,$h,$scale,$cut,$gridW,$gridH)}
  elseif($gray.Length -ne $w*$h*$scale*$scale){throw 'Mismatched dialog raster'}
  $bmp=[Windows.Graphics.Imaging.SoftwareBitmap]::new([Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8,[int]($w*$scale),[int]($h*$scale))
@@ -2025,28 +2069,36 @@ function Read-ArmyPanel([byte[]]$px,[switch]$Editor,[switch]$AnyArmy){
  if(Test-ArmyText $px $Editor $AnyArmy 3 960 540){return $true}
  $w=[int]$report.SourceWidth;$h=[int]$report.SourceHeight
  if(![RegionReader]::ValidTextGrid($w,$h)){return $false}
- return Test-ArmyText $px $Editor $AnyArmy 4 $w $h
+ $compact=!$Editor -and [PracticeHud]::Compact($w,$h)
+ if(Test-ArmyText $px $Editor $AnyArmy 4 $w $h -Compact:$compact){return $true}
+ if(!$compact){return $false}
+ return Test-ArmyText $px $Editor $AnyArmy 4 960 540 -Smooth
 }
-function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h){
+function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switch]$Smooth){
  # Re-read the complete panel on one grid. A label from a different
  # pass cannot supply the missing half of an action.
- $active=@(Read-LocalRegion $px 163 52 122 40 $scale 182 $w $h)
+ $titleCut=if($Smooth){188}else{182}
+ $active=@(Read-LocalRegion $px 163 52 122 40 $scale $titleCut $w $h -Smooth:$Smooth)
  if(!(Match-Anchor $active 'my' @(200,79) 6) -or !(Match-Anchor $active 'army' @(238,78) 6)){return $false}
  if(!$AnyArmy -or $Editor){
    # The second tab sits on a darker background than the action.
    # Both words must agree on one crop, even on a contrast retry.
-   $cuts=if($scale -eq 3){182}else{192,135}
+   $cuts=if($Smooth){153,169}elseif($Compact){169,192,135}elseif($scale -eq 3){182}else{192,135}
    $pair=$false
    foreach($cut in $cuts){
-      $adjacent=@(Read-LocalRegion $px 365 48 218 49 $scale $cut $w $h)
+      $adjacent=@(Read-LocalRegion $px 365 48 218 49 $scale $cut $w $h -Smooth:$Smooth)
       $pair=(Match-Anchor $adjacent 'saved' @(452,78) 6) -and (Match-Anchor $adjacent 'recipes' @(502,78) 6)
       if($pair){break}
    }
    if(!$pair){return $false}
  }
- $label=@(Read-LocalRegion $px 724 428 174 55 $scale 182 $w $h)
- if($Editor){return [bool](Match-Anchor $label 'battle' @(828,459) 6)}
- return [bool](Match-Anchor $label 'attack' @(824,457) 6)
+ $buttons=if($Smooth){192}elseif($Compact){204,182}else{182}
+ foreach($cut in $buttons){
+   $label=@(Read-LocalRegion $px 724 428 174 55 $scale $cut $w $h -Smooth:$Smooth)
+   if($Editor){return [bool](Match-Anchor $label 'battle' @(828,459) 6)}
+   if(Match-Anchor $label 'attack' @(824,457) 6){return $true}
+ }
+ return $false
 }
 # V19 moved both controls. Never read a dimmed background as the active home.
 function Resolve-HomeBar([byte[]]$px){
@@ -5272,13 +5324,13 @@ function Open-NewField {
       }while($true)
    }else{
       $third=[PracticeHud]::ThirdLead($report.snapshot)
-      $stock=[PracticeHud]::ArmyStock($report.snapshot)
+      $stock=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
       if($stock -lt 2 -or $stock -gt 60){throw 'No stock'}
       Confirm-Private
       Check-Peer
       New-Observation
       if(!(Read-ArmyPanel $report.snapshot)){throw 'Army panel changed'}
-      $current=[PracticeHud]::ArmyStock($report.snapshot)
+      $current=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)
       if($third -ne [PracticeHud]::ThirdLead($report.snapshot) -or $current -ne $stock){throw 'Army changed'}
       $battle.stock=$stock
       $seed=Read-Survey 0
@@ -6048,12 +6100,12 @@ if($action -ceq 'Reload'){
  throw 'Home not confirmed'
 }
 if($action -ceq 'Check' -and !$inputGranted -and (Read-ArmyPanel $report.snapshot)){
- $battle=@{lastFrame=0;stock=[PracticeHud]::ArmyStock($report.snapshot)}
+ $battle=@{lastFrame=0;stock=[PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight)}
  if($battle.stock -lt 2){$phase.state=12;throw 'Unknown army'}
  try{
    Open-Survey
    New-Observation
-   if(!(Read-ArmyPanel $report.snapshot) -or [PracticeHud]::ArmyStock($report.snapshot) -ne $battle.stock){throw 'Army changed'}
+   if(!(Read-ArmyPanel $report.snapshot) -or [PracticeHud]::ArmyStock($report.snapshot,$report.SourceWidth,$report.SourceHeight) -ne $battle.stock){throw 'Army changed'}
    $seed=Read-Survey 0
    if($seed.stock -ne $battle.stock -or $seed.mixed -ne [PracticeHud]::ThirdLead($report.snapshot)){throw 'Stack mismatch'}
    Emit ('armyReady '+$battle.stock)

@@ -635,7 +635,14 @@ $px = New-Object byte[] (960*540*4)
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
     }
-    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh) {
+    function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
+        if ($Smooth -and $softOnly) {
+            if ($gw -ne 960 -or $gh -ne 540 -or $scale -ne 4) { throw 'Wrong smoothed crop' }
+            if ($y -eq 52) { Word my 200 79; Word army 238 78 }
+            if ($y -eq 48 -and $cut -eq 169) { Word saved 452 78; Word recipes 502 78 }
+            if ($y -eq 428 -and !$missing) { Word attack 824 457 }
+            return
+        }
         if ($gw -eq 960) {
             if ($conflict) { Word ranked 90 332 }
             if ($y -eq 302) { Word find 86 366 }
@@ -664,6 +671,11 @@ $px = New-Object byte[] (960*540*4)
     if (!(Read-ArmyPanel $px)) { throw 'Faint adjacent tab missed' }
     $missing=$true
     if ((Read-OrdinaryBattle) -or (Read-ArmyPanel $px -AnyArmy)) { throw 'Mixed passes' }
+    $softOnly=$true; $tabCut=0
+    if (Read-ArmyPanel $px) { throw 'Missing smoothed action accepted' }
+    $missing=$false
+    if (!(Read-ArmyPanel $px)) { throw 'Smoothed panel missed' }
+    $softOnly=$false
     $missing=$false; $conflict=$true
     if ((Read-OrdinaryBattle) -or (Read-OrdinaryBattle $true)) { throw 'Ranked label ignored on retry' }
     $conflict=$false; $muted=0
@@ -795,6 +807,13 @@ $px = New-Object byte[] (960*540*4)
     $expected=[RegionReader]::Gray($original,377,396,32,16,4,198,960,540)
     $actual=[RegionReader]::Gray($px,377,396,32,16,4,198,882,496)
     if (![Linq.Enumerable]::SequenceEqual($expected,$actual)) { throw 'Repeated rows in original grid' }
+    $copy=$px.Clone()
+    $caption=[RegionReader]::Caption($px,882,496,410,431,32,16,182)
+    if ($caption.Length -ne 8192 -or $caption -notcontains 0 -or $caption -notcontains 255 -or
+        ![Linq.Enumerable]::SequenceEqual($px,$copy)) { throw 'Compact crop damaged the source' }
+    foreach ($size in @(@(480,270),@(960,540),@(800,500),@(961,541))) {
+        if ([PracticeHud]::Compact($size[0],$size[1])) { throw 'Ineligible caption retry' }
+    }
     foreach ($width in 480,481) {
         $corner=[RegionReader]::Gray($px,($width-8),261,8,8,4,198,$width,269)
         if ($corner.Length -ne 1024) { throw 'Truncated native text grid' }
@@ -828,6 +847,8 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
     }
     Draw-Ink 575 164 $eight
     if ([PracticeHud]::ArmyStock($px) -ne -1) { throw 'No army multiplier' }
+    # Smoothing a crop may not invent the multiplication sign.
+    if ([PracticeHud]::ArmyStock($px,800,450) -ne -1) { throw 'Invented compact multiplier' }
     Draw-Ink 567 165 @(99,119,62,28,62,119,99)
     if ([PracticeHud]::ArmyStock($px) -ne 8) { throw 'Third army slot' }
     Draw-Ink 574 164 @(67)
@@ -835,6 +856,10 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
     for ($y=164;$y -lt 172;$y++) { [Array]::Clear($px,4*(960*$y+574),48) }
     Draw-Ink 575 164 (@(3,255,255) + $eight)
     if ([PracticeHud]::ArmyStock($px) -ne -1) { throw 'Truncated two-digit stock' }
+    foreach ($cw in 480,640,720,800,882) {
+        $ch=[int]($cw*9/16)
+        if ([PracticeHud]::ArmyStock($px,$cw,$ch) -ne -1) { throw 'Compact retry lost a leading 1' }
+    }
     [Array]::Clear($px,0,$px.Length)
     Draw-Ink 429 165 @(99,119,62,28,62,119,99)
     Draw-Ink 436 164 $eight
@@ -1250,7 +1275,7 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
 }
 
 & {
-    . ([scriptblock]::Create((Section 'function Fit-Window {' ([char]10+'Fit-Window'+[char]10))))
+    . ([scriptblock]::Create((Section 'function Fit-Window {' ([char]10+'Fit-Window'))))
     $inputGranted=$true; $phase=@{state=26;peer='test'}
     function Check-Stop {throw 'Entered the practice resize path'}
     foreach($action in 'Random','Here','Goblins','Reload'){
