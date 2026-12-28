@@ -572,42 +572,33 @@ fn targets(px: &[u8], perimeter: &[[u16; 3]]) -> Vec<Point> {
     result
 }
 
-// A short red fragment may be too small to contribute to a fitted side,
-// but it is still evidence against a clear landing disk. Use the same
-// local chroma and 15px clearance as the silhouette sensor; color alone
-// (including a uniformly tinted floor) is not sufficient for this veto.
-fn projected_clearance(px: &[u8], x: usize, y: usize) -> bool {
-    let delta = |u, v| {
-        let [b, g, r] = pixel(px, u, v).map(i32::from);
-        (2 * r - b - g, r, g, b)
-    };
-    for v in y - 15..=y + 15 {
-        for u in x - 15..=x + 15 {
-            if u.abs_diff(x).pow(2) + v.abs_diff(y).pow(2) > 225 {
-                continue;
-            }
-            let (s, r, g, b) = delta(u, v);
-            if r < 60 {
-                continue;
-            }
-            let (up, ru, gu, bu) = delta(u, v - 4);
-            let (lo, rl, gl, bl) = delta(u, v + 4);
-            let visible = r >= g + 19 && r >= b + 17 && s >= 68;
-            let mixed = r - g > (ru - gu).max(rl - gl) + 26
-                && r - b > (ru - bu).max(rl - bl) + 26
-                && r >= (ru + rl) / 2 - 12;
-            if s > up.max(lo) + 34 && (visible || mixed) {
+// A fragment too short for the silhouette still blocks its landing disk.
+impl boundary::Ground<'_> {
+    fn clear(&self, x: usize, y: usize) -> bool {
+        use super::boundary::RADIUS;
+        if self.red.is_empty() || !(196..=764).contains(&x) || !(60..=420).contains(&y) {
+            return false;
+        }
+        // The bottommost disk touches one pixel beyond the silhouette pass.
+        if y == 420 && boundary::stroke(self.pixels, x, y + RADIUS) {
+            return false;
+        }
+        for row in y - RADIUS..=y + RADIUS {
+            let span = (RADIUS * RADIUS - row.abs_diff(y).pow(2)).isqrt();
+            let at = row * super::W + x;
+            if self.red[at - span..=at + span].contains(&1) {
                 return false;
             }
         }
+        true
     }
-    true
 }
 
 // The standard sensor already checks red clearance and the outer half-plane.
 // Where a narrow or textured strip fails its floor test, fit the *visible*
 // isometric sides. A partial inner court or a bare screen corner is not a side.
-fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
+fn projected(ground: &boundary::Ground<'_>, rim: &[[u16; 3]]) -> Vec<Point> {
+    let px = ground.pixels;
     let mut ranked = Vec::new();
     for (column, sign) in [(1, -1i32), (2, 1)] {
         for slope in [-1, 1] {
@@ -690,7 +681,7 @@ fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
                             }
                         }
                     }
-                    if smooth >= 29 && middle >= 6 && projected_clearance(px, x, y) {
+                    if smooth >= 29 && middle >= 6 && ground.clear(x, y) {
                         ranked.push((3 * smooth + 4 * middle - advance, [x as u16, r[0]]));
                     }
                 }
@@ -710,7 +701,11 @@ fn projected(px: &[u8], rim: &[[u16; 3]]) -> Vec<Point> {
     out
 }
 
-fn entry_points(px: &[u8], sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> (u8, Vec<Point>) {
+fn entry_points(
+    ground: &boundary::Ground<'_>,
+    sites: &[strategy::Site],
+    perimeter: &[[u16; 3]],
+) -> (u8, Vec<Point>) {
     let points: Vec<_> = sites
         .iter()
         .filter(|s| (195..=765).contains(&s[0]) && (58..=422).contains(&s[1]))
@@ -719,7 +714,7 @@ fn entry_points(px: &[u8], sites: &[strategy::Site], perimeter: &[[u16; 3]]) -> 
     if !points.is_empty() {
         return (0, points);
     }
-    let points = projected(px, perimeter);
+    let points = projected(ground, perimeter);
     (if points.is_empty() { 2 } else { 1 }, points)
 }
 
@@ -1015,8 +1010,8 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
         );
     }
     let mut edge = [0; 16];
-    let (sites, perimeter, _, _) = boundary::entries(px, &mut edge);
-    let (mut kind, points) = entry_points(px, &sites, &perimeter);
+    let ((sites, perimeter, _, _), ground) = boundary::scan(px, &mut edge);
+    let (mut kind, points) = entry_points(&ground, &sites, &perimeter);
     let measured = kind == 0;
     let peaks = targets(px, &perimeter);
     let (mut row, aim, routes) = route(&points, &peaks, variant == 1);
@@ -1024,7 +1019,7 @@ pub(super) fn read(source: Source, px: &[u8], stock: u16, variant: u8) -> (Strin
     // A single measured point can sit on an unplayable strip of scenery.
     // Keep it first. Offer a few alternatives only along supported sides.
     if measured && row.len() < 3 {
-        let options = projected(px, &perimeter);
+        let options = projected(&ground, &perimeter);
         let before = row.len();
         while row.len() < 5 {
             let nearest = |p| row.iter().map(|&q| distance(p, q)).min().unwrap();
@@ -1103,13 +1098,18 @@ fn follows_an_advancing_wave_without_rewriting_the_entry() {
     }
 }
 
+#[cfg(test)]
+fn terrain(px: &[u8]) -> boundary::Ground<'_> {
+    boundary::scan(px, &mut [0; 16]).1
+}
+
 #[test]
 fn retry_points_stay_beyond_a_supported_rim_and_avoid_textured_buildings() {
     let mut px = vec![0u8; 960 * 540 * 4];
     let rim: Vec<_> = (0..20u16)
         .map(|i| [90 + 3 * i, 302 - 4 * i, 658 + 4 * i])
         .collect();
-    let (kind, all) = entry_points(&px, &[], &rim);
+    let (kind, all) = entry_points(&terrain(&px), &[], &rim);
     assert_eq!(kind, 1);
     assert!(all.len() >= 4);
     for wide in [true, false] {
@@ -1126,13 +1126,16 @@ fn retry_points_stay_beyond_a_supported_rim_and_avoid_textured_buildings() {
             px[i..i + 3].fill(if x % 4 < 2 { 255 } else { 0 });
         }
     }
-    let right = projected(&px, &rim);
+    let right = projected(&terrain(&px), &rim);
     assert!(!right.is_empty() && right.iter().all(|p| p[0] > 480));
     for r in [&rim[..4], &[], &[[230, 268, 702]][..]] {
-        assert_eq!(entry_points(&px, &[], r), (2, vec![]));
+        assert_eq!(entry_points(&terrain(&px), &[], r), (2, vec![]));
     }
     let good = [[211, 108, 243, 108, 98, 20]];
-    assert_eq!(entry_points(&px, &good, &rim), (0, vec![[211, 108]]));
+    assert_eq!(
+        entry_points(&terrain(&px), &good, &rim),
+        (0, vec![[211, 108]])
+    );
 }
 
 #[test]
@@ -1335,8 +1338,8 @@ mod opening_geometry {
                     px[i..i + 3].copy_from_slice(&color);
                 }
             }
-            let (sites, rim, _, _) = boundary::entries(&px, &mut [0; 16]);
-            let (kind, all) = entry_points(&px, &sites, &rim);
+            let ((sites, rim, _, _), ground) = boundary::scan(&px, &mut [0; 16]);
+            let (kind, all) = entry_points(&ground, &sites, &rim);
             assert_eq!(kind, 0);
             assert!(all.len() >= 3);
             for (variant, limit, cap) in [(1, 175, 7), (2, 94, 3)] {
@@ -1373,7 +1376,7 @@ mod opening_geometry {
         // A short extension falls below the five-row support threshold.
         // It must still move the deployment line, including on the mirror.
         rim.push([124, 286, 674]);
-        let row = projected(&px, &rim);
+        let row = projected(&terrain(&px), &rim);
         assert!(row.iter().any(|p| p[0] < 480));
         assert!(row.iter().any(|p| p[0] > 480));
         for [x, y] in row {
@@ -1392,7 +1395,7 @@ mod opening_geometry {
             [156, 254, 600],
             [180, 222, 600],
         ];
-        assert_eq!(entry_points(&px, &[], &disconnected), (2, vec![]));
+        assert_eq!(entry_points(&terrain(&px), &[], &disconnected), (2, vec![]));
         let mut connected: Vec<_> = (0..5u16)
             .map(|i| [84 + i * 4, 350 - i * 5, 610 + i * 5])
             .collect();
@@ -1404,7 +1407,7 @@ mod opening_geometry {
                 .map(|&[y, l, r]| [y, 960 - r, 960 - l])
                 .collect(),
         ] {
-            let out = projected(&px, &rim);
+            let out = projected(&terrain(&px), &rim);
             assert!(!out.is_empty());
             assert!(out.iter().all(|p| p[1] < 180));
         }
@@ -1413,7 +1416,7 @@ mod opening_geometry {
         let mut nested = disconnected.to_vec();
         nested.extend((0..5u16).map(|i| [188 + i * 4, 292 - i * 5, 600]));
         nested.sort_unstable_by_key(|r| r[0]);
-        assert!(projected(&px, &nested).iter().all(|p| p[0] > 480));
+        assert!(projected(&terrain(&px), &nested).iter().all(|p| p[0] > 480));
         // Independent source image: three disconnected red strokes, then
         // connect exactly the same synthetic sides as positive control.
         for broken in [true, false] {
@@ -1434,9 +1437,9 @@ mod opening_geometry {
                     }
                 }
             }
-            let (sites, rim, _, _) = boundary::entries(&px, &mut [0; 16]);
+            let ((sites, rim, _, _), ground) = boundary::scan(&px, &mut [0; 16]);
             assert!(sites.is_empty() && !rim.is_empty());
-            let (kind, all) = entry_points(&px, &sites, &rim);
+            let (kind, all) = entry_points(&ground, &sites, &rim);
             assert_eq!(kind, if broken { 2 } else { 1 }, "rim={rim:?} all={all:?}");
         }
     }
@@ -1469,9 +1472,9 @@ fn projection_keeps_a_clear_disk_around_short_red_fragments() {
             }
         }
     }
-    let (sites, rim, _, _) = boundary::entries(&px, &mut [0; 16]);
+    let ((sites, rim, _, _), ground) = boundary::scan(&px, &mut [0; 16]);
     assert!(sites.is_empty() && !rim.is_empty());
-    let clean = projected(&px, &rim);
+    let clean = projected(&ground, &rim);
     assert!(!clean.is_empty());
     eprintln!("clean projected: {}", clean.len());
     for [x, y] in [[735u16, 144u16], [225, 144]] {
@@ -1480,10 +1483,10 @@ fn projection_keeps_a_clear_disk_around_short_red_fragments() {
             let i = (usize::from(y) * 960 + usize::from(u)) * 4;
             changed[i..i + 3].copy_from_slice(&[10, 70, 200]);
         }
-        let (measured, observed, _, _) = boundary::entries(&changed, &mut [0; 16]);
+        let ((measured, observed, _, _), updated) = boundary::scan(&changed, &mut [0; 16]);
         assert!(measured.is_empty());
         assert_eq!(observed, rim); // short obstacle is not an isometric side
-        let proposals = projected(&changed, &observed);
+        let proposals = projected(&updated, &observed);
         assert!(!proposals.is_empty());
         eprintln!("short fragment [{x},{y}], remaining={} ", proposals.len());
         for p in &proposals {
@@ -1504,13 +1507,22 @@ fn projection_clearance_is_a_local_chroma_veto_not_a_color_mask() {
     for p in px.chunks_exact_mut(4) {
         p[..3].copy_from_slice(&[10, 70, 200]);
     }
-    assert!(projected_clearance(&px, 480, 240)); // uniformly tinted floor
+    assert!(terrain(&px).clear(480, 240)); // uniformly tinted floor
     for p in px.chunks_exact_mut(4) {
         p[..3].fill(0);
     }
     px[(240 * 960 + 480) * 4..(240 * 960 + 480) * 4 + 3].fill(255);
-    assert!(projected_clearance(&px, 480, 240)); // achromatic highlight
+    assert!(terrain(&px).clear(480, 240)); // achromatic highlight
     px[(240 * 960 + 495) * 4..(240 * 960 + 495) * 4 + 3].copy_from_slice(&[10, 70, 200]);
-    assert!(!projected_clearance(&px, 480, 240)); // exact disk boundary included
-    assert!(projected_clearance(&px, 479, 240)); // outside disk, no broad veto
+    let ground = terrain(&px);
+    assert!(!ground.clear(480, 240)); // exact disk boundary included
+    assert!(ground.clear(479, 240)); // outside disk, no broad veto
+
+    // A disk at the last accepted center extends one row below the mask.
+    let at = (435 * 960 + 480) * 4;
+    px[at..at + 3].copy_from_slice(&[10, 70, 200]);
+    let bottom = terrain(&px);
+    assert!(!bottom.clear(480, 420));
+    assert!(bottom.clear(480, 419));
+    assert!(bottom.clear(481, 420));
 }

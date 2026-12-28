@@ -1,5 +1,7 @@
 ## Unreleased
 
+- The Game X field reader reuses the red boundary within one frame. On [generated fields](docs/BENCHMARKS.md#landing-points-on-generated-fields), both readers returned the same ordered points. Timing gains varied by terrain.
+
 - **Keep playing** lets you move the emulator without stopping guest touch when the window size and DPI stay the same. Zoom follows the field center.
 
 - Game X can read final scores when resizing skips part of a digit. The reader also preserves faint edges on the two lines of **Return Home**. [Resized score checks](docs/BENCHMARKS.md#reading-a-resized-score).

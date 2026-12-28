@@ -37,6 +37,22 @@ The shapes come from the reader's own numeric library. This measures the effect 
 
 A separate Windows OCR check used 96 plain text samples across four system fonts and six widths. Both lines of the return button were recognized in 72 cases, up from 30. Correct totals rose from 8 to 24. **Only 17 of 96** samples yielded both a readable button and a correct number, up from 3. Neither reader returned an incorrect number on this set. This leaves 79 incomplete readings and does not establish that a live series will finish.
 
+### Landing points on generated fields
+
+The [silhouette reader](../games/strategy/silhouette.rs) computes each smoothed sample in a 26 × 26 patch once. [Projected entries](../games/strategy/lab/assault.rs) reuse the same frame's red mask. Each entry keeps its 15-pixel clearance check, including the last pixel below the mask.
+
+On 28 December 2026 both readers produced identical ordered sites, perimeter samples, map cells and projected points on 168 generated 960 × 540 fields. There were 28 fields with measured sites, 70 with only projected sites and 70 with no site. All 51,744 paired disk checks agreed.
+
+| Generated terrain | Earlier p50 / p95 (ms) | Updated p50 / p95 (ms) |
+| --- | ---: | ---: |
+| Measured sides | 9.784 / 33.545 | 7.295 / 23.421 |
+| Projected sides | 2.305 / 4.332 | 1.739 / 4.294 |
+| Bottom edge | 3.018 / 4.322 | 3.040 / 4.260 |
+| Mixed textures | 4.798 / 8.340 | 4.844 / 6.613 |
+| No outline | 1.503 / 2.004 | 1.390 / 2.088 |
+
+One Windows process compared [the baseline](https://github.com/triple6xseven/ReflexCore/commit/db33c1a088388e1a58d0d9851681f769e81cabcc) with the updated sensor using Rust 1.100.0 and `-O`. Each group used four generated frames, eight warmup pairs and 100 timed pairs with alternating order and nearest-rank percentiles. The harness projected entries when the reader found fewer than three measured sites. The bottom and mixed groups ran slightly slower at the median. The blank group had a higher p95. These timings exclude capture, route scoring, OCR and input. They measure a single host under variable load and cannot predict battle results.
+
 ## Field lab on Windows
 
 On 26 December 2026, a Ryzen 5 4600H laptop with 7.4 GiB usable RAM ran the [Rust field reader](../games/strategy/lab/assault.rs) on the generated 960 × 540 BGRA scene supplied by [Studio](../ui/StrategySnapshot.cs). It contains a textured outline and four generated card slots. Both modes saw all four slots on all 60 measured reads. A blank frame cleared the prior plan. No model or game service ran as part of this measurement.
