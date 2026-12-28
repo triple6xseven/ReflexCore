@@ -207,7 +207,7 @@ A developer emulator can include a previous window snapshot in its report after 
 
 The [source exporter](Export-GameX442Source.ps1) combines the reviewed menu reader with the older controller protocol and the same [pixel geometry](../../../ui/StrategyGeometry.cs) used by Studio. It preserves the capture identity used by the older text reader. It leaves all private bindings unfilled. The 442 interface reports the existing army review status for uncertain, changed or stale counts.
 
-From a full Git checkout, run the following in Windows PowerShell with a trusted Studio 442 library and an empty scratch folder. The check writes one public template, compiles the pixel readers in memory and checks the location of **Attack** on a generated 882 × 496 field inside a 960 × 540 client.
+From a full Git checkout, run the following in Windows PowerShell with a trusted Studio 442 library and an empty scratch folder. The check writes one public template, compiles the pixel readers in memory and checks the location of **Attack** on the same generated 882 × 496 field in 960 × 540 and 920 × 518 windows.
 
 ```powershell
 ./tasks/Test-GameX442Source.ps1 -Assembly $studio442Dll -Scratch $scratch

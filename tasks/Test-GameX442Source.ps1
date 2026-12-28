@@ -24,25 +24,26 @@ Add-Type -ReferencedAssemblies $dll,System.Core,System.Drawing -TypeDefinition (
     'using System; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging;
      using System.IO; using System.Runtime.InteropServices; ' + $pixel + $region + @'
 public static class Menu442Fixture {
-    public static void Check() {
-        var image=new byte[960*540*4];
-        if(RegionReader.Painted(image,960,540))throw new Exception("Startup frame");
-        for(int y=0;y<496;y++)for(int x=0;x<882;x++)image[4*(y*960+x)+1]=200;
-        var view=GamePanel442.Resolve(image,960,540,null);
+    public static void Check(int w,int h) {
+        var image=new byte[w*h*4];
+        if(RegionReader.Painted(image,w,h))throw new Exception("Startup frame");
+        for(int y=0;y<496;y++)for(int x=0;x<882;x++)image[4*(y*w+x)+1]=200;
+        var view=GamePanel442.Resolve(image,w,h,null);
         if(view==null || view.Width!=882 || view.Height!=496 || !view.Padded ||
-            GamePanel442.Resolve(image,960,540,view)!=view)throw new Exception("Guest viewport");
-        var field=new byte[image.Length];
+            GamePanel442.Resolve(image,w,h,view)!=view)throw new Exception("Guest viewport");
+        var field=new byte[960*540*4];
         view.Normalize(image,field);
         if(RegionReader.Colors(field,724,428,174,55,true)[4]!=174*55)throw new Exception("Menu bounds");
         int x1,y1;
-        if(!view.TryClientPoint(960,540,824,457,out x1,out y1) ||
+        if(!view.TryClientPoint(w,h,824,457,out x1,out y1) ||
             x1!=(int)(824.5*882/960) || y1!=(int)(457.5*496/540) ||
-            view.TryClientPoint(960,550,824,457,out x1,out y1))throw new Exception("Projection");
+            view.TryClientPoint(w,h+10,824,457,out x1,out y1))throw new Exception("Projection");
         Array.Clear(image,0,image.Length);
-        if(GamePanel442.Resolve(image,960,540,view)!=null)throw new Exception("Stale guest crop");
+        if(GamePanel442.Resolve(image,w,h,view)!=null)throw new Exception("Stale guest crop");
     }
 }
 '@
 )
-[Menu442Fixture]::Check()
+[Menu442Fixture]::Check(960,540)
+[Menu442Fixture]::Check(920,518)
 $receipt

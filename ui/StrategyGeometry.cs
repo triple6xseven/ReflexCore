@@ -78,11 +78,16 @@ namespace ReflexCore.Studio
         static bool CornerField(byte[] pixels, int w, int h, out int width, out int height)
         {
             width = w; height = h;
-            const int inset = 18, minimumBand = inset + 6;
-            if (w < 540 || h < 300) return false;
-            if (!Dark(pixels, w, w - minimumBand, h / 2) || !Dark(pixels, w, w / 2, h - minimumBand) ||
-                Margin(pixels, w, h, false, false, 0) != 0 ||
+            // Look past the rim when there is room. For a nearly full
+            // guest, keep six measurable dark rows AND columns instead of
+            // assuming that the first 18 pixels belong to the rim.
+            const int samples = 6;
+            int inset = 18;
+            while (inset >= 0 && (!Dark(pixels, w, w - inset - samples, h / 2) ||
+                                  !Dark(pixels, w, w / 2, h - inset - samples))) --inset;
+            if (inset < 0 || Margin(pixels, w, h, false, false, 0) != 0 ||
                 Margin(pixels, w, h, true, false, 0) != 0) return false;
+            int minimumBand = inset + samples;
             int bottom = Margin(pixels, w, h, true, true, h / 2, inset);
             if (bottom < minimumBand) return false;
             int expectedRight = w - (16 * (h - bottom) + 4) / 9;
