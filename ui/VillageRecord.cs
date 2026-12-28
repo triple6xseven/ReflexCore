@@ -17,7 +17,7 @@ internal sealed class VillageRecord
     readonly string profile;
     readonly List<string> frames = new();
     int scanEntries = -1, scanRoutes;
-    int exit, stock, deployed, observed = -1, stars = -1, final = -1, combinations;
+    int exit, navigation, stock, deployed, observed = -1, stars = -1, final = -1, combinations;
     bool opened, unclear, campaign;
     int deck, timing, groups;
     readonly int[] charges = { -1, -1, -1, -1 };
@@ -193,6 +193,7 @@ internal sealed class VillageRecord
         if (update.Kind == "approach") foreach (var row in update.Map) Add("line", row);
         switch (update.Kind)
         {
+            case "navigation": navigation = update.Numbers[0]; break;
             case "campaign": campaign = true; break;
             case "army": case "onField":
                 opened = update.Kind == "onField";
@@ -335,6 +336,8 @@ internal sealed class VillageRecord
             string plan = r.combinations > 0 ? $"{r.combinations:N0} candidates · Confirmed drop {r.deployed}/{r.stock}" :
                 r.exit switch
                 {
+                    26 when r.navigation == 1 => "Find a Match not confirmed",
+                    26 when r.navigation == 2 => "My Army not confirmed after Find a Match",
                     26 => "Battle menu not confirmed",
                     27 => "Army not confirmed",
                     28 => "Field reader unavailable",
@@ -344,6 +347,7 @@ internal sealed class VillageRecord
                     41 => "No available marker",
                     42 => "Map selection not confirmed",
                     43 => "Solo field not visible",
+                    >= 44 and <= 48 => VillageContract.ArmyIssue(r.exit, false),
                     94 => "Controller stopped",
                     _ => "No plan"
                 };

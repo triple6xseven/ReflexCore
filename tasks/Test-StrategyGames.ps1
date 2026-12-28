@@ -76,6 +76,41 @@ function New-VillageRequest {
         throw 'Missing guidance for an interrupted Battle menu'
     }
 }
+# These reasons identify a failed army review. A status never authorizes
+# another search, and a field or experimental request cannot emit one.
+& {
+    function Start-Review([string]$route,[int]$rapid=0){
+        $check=New-Request $route
+        $contract.GetProperty('NativeOnly',$instance).SetValue($check,$true)
+        if($rapid){$contract.GetProperty('Assault',$instance).SetValue($check,$rapid)}
+        foreach($part in 'phase 1','phase 2','phase 3','phase 4'){Send-Receipt $check $part|Out-Null}
+        return $check
+    }
+    $messages=@('My Army changed','Troop count unclear','Leading troop or count changed','Army readers disagree','No fresh army frame')
+    foreach($code in 44..48){
+        foreach($route in 'Random','Check'){
+            $check=Start-Review $route
+            $stop=Send-Receipt $check "blocked $code"
+            if(!$event.GetField('Text',$instance).GetValue($stop).StartsWith($messages[$code-44])){throw "Army guidance $route $code"}
+            Assert-Rejection { Send-Receipt $check 'search' }
+        }
+        Assert-Rejection { Send-Receipt (Start-Review Here) "blocked $code" }
+        Assert-Rejection { Send-Receipt (Start-Review Random 1) "blocked $code" }
+        Assert-Rejection { Send-Receipt (New-VillageRequest) "blocked $code" }
+    }
+    $check=Start-Review Random
+    Send-Receipt $check 'navigation 2'|Out-Null
+    $stop=Send-Receipt $check 'blocked 26'
+    if ($event.GetField('Text',$instance).GetValue($stop) -notlike 'Find a Match sent.*My Army*'){
+        throw 'Missing guidance after Find a Match'
+    }
+    $check=Start-Review Random
+    Send-Receipt $check 'army 17'|Out-Null
+    Assert-Rejection { Send-Receipt $check 'blocked 45' }
+    Send-Receipt $check 'blocked 48'|Out-Null
+    Assert-Rejection { Send-Receipt (Start-Review Check) 'blocked 49' }
+    Assert-Rejection { Send-Receipt (Start-Review Random) 'blocked 44 1' }
+}
 # An experimental hand can report a real opening count and one bounded
 # remainder pass. Repeated counts never inflate verified game results.
 & {
@@ -1089,6 +1124,18 @@ try{
         }finally{if([IO.File]::Exists($path)){[IO.File]::Delete($path)}}
     }
     $vm=$asm.GetType('ReflexCore.Studio.VillageRecord',$true)
+    & {
+        $file=[IO.Path]::Combine($root,'army-review.txt')
+        $vr=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
+        $vc=New-Request Random
+        $contract.GetProperty('NativeOnly',$instance).SetValue($vc,$true)
+        foreach($part in 'phase 1','phase 2','phase 3','phase 4'){ Send-Receipt $vc $part|Out-Null }
+        $vm.GetMethod('Observe',$instance).Invoke($vr,@((Send-Receipt $vc 'navigation 2'),[long]120))
+        $vm.GetMethod('Save',$instance).Invoke($vr,@($file,45))
+        $summary=$vm.GetMethod('Summary',$static).Invoke($null,@($file))
+        if($summary -notmatch 'Troop count unclear.*GX-45'){throw 'Missing army issue in private history'}
+        [IO.File]::Delete($file)
+    }
     $vr=$vm.GetConstructors($instance)[0].Invoke(@([Guid]::NewGuid(),[DateTime]::UtcNow,('F'*24)))
     $vc=New-Request Random
     $contract.GetProperty('NativeOnly',$instance).SetValue($vc,$true)

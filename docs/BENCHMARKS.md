@@ -17,6 +17,37 @@ These are observations from one match. Immediate changes do not prove which comm
 
 The subsequent [hero card check](../games/strategy/lab/README.md#hero-card-feedback) uses two fresh frames. In a synthetic four-card sequence, two portraits dimmed with health visible, one went blank and one lost its bar. The controller counted only the two matching transitions. Duplicate frames, stale frames and a single dim frame did not count. This fixture cannot establish an ability's effect in a match.
 
+## Large window menu readback
+
+On 28 December 2026 Windows OCR read generated menu controls at six large widths (970, 1024, 1111, 1323, 1600 and 1920 pixels). Bold Arial and Segoe UI at 14 and 16 pixels were drawn at client scale. The fixture applied the [capture helper’s integer sampling rule](../src/bin/reflex-vision-capture/wgc.rs) with a 960-pixel cap, then called the compiled [Studio viewport](../ui/StrategyViewport.cs). For example, 1323 × 744 reaches the reader as 960 × 539 before normalization. Directly sampling from the original client gave different results and is excluded here.
+
+| Valid panels | `f65081aa` | With contrast and title retries |
+|---|---:|---:|
+| Ordinary Battle alongside a gray button | 18/24 | 24/24 |
+| Ordinary Battle alongside another Find button | 13/24 | 24/24 |
+| My Army | 16/24 | 24/24 |
+
+On these six sizes both readers rejected all 120 wrong panels. Controls at 882 and 960 pixels went from 18 to 24 of 24 valid panels. Across the 72 large positives, reading one panel took 25.6 → 31.5 ms at p50 and 171.2 → 81.5 ms at p95 (nearest rank). This includes any contrast retry. The desktop was in use. Timing excludes image generation, capture, viewport conversion, navigation and input.
+
+After testing the first 32 widths, we added linear interpolation on a missed caption. It fills gaps between samples in the text crop, leaving the field and the emulator window unchanged. Across those 32 widths this recovered **370 of 384** valid controls, up from 355 in `f9516c0c`. The reader declined all 640 negative cases, including a missing heading and a plus in place of a faint close icon.
+
+On 12 additional widths (654, 710, 798, 854, 912, 988, 1036, 1132, 1228, 1538, 1648 and 1856), valid reads rose from **119/144 to 135/144**. Neither version accepted any of the 240 wrong panels. Nine misses remained at widths 654, 798, 1036, 1228 and 1648. All groups used the same two fonts.
+
+A separate menu loop used five selected layouts and simulated input receipts. Compared with `1d2f9487`, the number of ordinary, interrupted-caption and direct-entry cases reaching My Army rose from 10/30 to 30/30. Resize requests fell from 11 to zero across 40 cases. Neither version requested a search on ten left-hand Ranked panels. Generated controls cannot establish a live match start or identify the cause of an individual GX-26.
+
+## Compact army counts
+
+On 28 December 2026 the [first stack reader](../games/strategy/lab/controller.ps1.in) was compared with the direct reader in `f65081aa`. Generated labels used the existing digit library, three combinations of tint, spacing and glyph variants, nearest and bilinear sampling, and widths of 649, 667, 690, 712, 747, 796, 813, 824, 866, 886, 893, 923 and 947 pixels. Each width used every number from 0 to 99. The detector must reject an ambiguous label or a count outside 2–60.
+
+| First stack | Direct | Source grid |
+|---|---:|---:|
+| Correct in range | 3,176 | 4,556 |
+| Wrong in range | 105 | 0 |
+| Unreadable in range | 1,321 | 46 |
+| Out of range accepted, of 3,198 | 601 | 0 |
+
+The direct reader recovered 46 of 78 labels showing 17. The source grid recovered all 78. The generator and reader share digit shapes, so this measures resampling behavior. It cannot establish the cause of an earlier GX-27 or predict recognition on a new game font. The [regression cases](../tasks/Test-VillageObservations.ps1) exercise the reader and the two-frame confirmation separately.
+
 ## Private village result readback
 
 On 2026-12-27 a supervised **Random village** run in a private Game X simulation used Studio `ad675c2` and a 1323 × 744 client. A notice interrupted the first visit to Battle. After the operator dismissed it, Studio handled the next attempt from home through deployment. Experimental measured 13 cards, compared 40 openings across seven entries in 15.89 ms in Rust, and reported 28 orders with 20 immediate changes. The timing covers the opening search only. The final screen showed **51% and two stars**. The running controller stopped at a 47% in-battle reading and recorded no final. That run remains unscored.

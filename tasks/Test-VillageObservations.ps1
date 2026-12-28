@@ -221,6 +221,8 @@ foreach ($bad in @(
 $hud = Section 'public sealed class PracticeHud' 'public class ReadOnlyCapture'
 $field = Section 'public static int[] Stationary(' 'public int[] Outcome('
 $gray = Section 'public static byte[] Gray(' 'public static int[] Shape('
+$buttonSource = Section 'public static bool ArmyCloseCross(' '$units=[string[]]@($hudSrc'
+$gray += $buttonSource.Substring(0,$buttonSource.LastIndexOf('}'))
 $cardScan = Section 'public static ushort CardScan(' '  // Select one unspent card.'
 $words = Section 'public static int[] Shape(' 'public static int[] Match('
 $touch = Section 'internal sealed class GuestTouch' 'public static class OraclePointer'
@@ -730,20 +732,47 @@ $px = New-Object byte[] (960*540*4)
 # A retry must identify the entire menu on one grid. A label on a
 # different pass or a ranked action on the left cannot fill a gap.
 & {
+    foreach($d in -5..5){
+        foreach($offset in @($d,(-$d))){
+            $at=4*(960*(75+$d)+880+$offset)
+            $px[$at]=$px[$at+1]=$px[$at+2]=185
+        }
+    }
+    if(![RegionReader]::ArmyCloseCross($px)){throw 'Faint diagonal close icon missed'}
+    foreach($d in 2..5){[Array]::Clear($px,4*(960*(75+$d)+880+$d),4)}
+    if([RegionReader]::ArmyCloseCross($px)){throw 'A partial cross passed'}
+    $strict=[RegionReader]::Colors($px,865,59,31,31)
+    $soft=[RegionReader]::Colors($px,865,59,31,31,$true)
+    if($strict[2] -ne 0 -or $soft[2] -ne 17 -or $soft[6] -ne 0){throw 'Caption changed an unrelated colour gate'}
+    [Array]::Clear($px,0,$px.Length)
     . ([scriptblock]::Create((Section 'function Match-Anchor' 'function Start-FieldCapture')))
     $menu = (Section 'function Read-OrdinaryBattle' 'function Wait-ArmyFrame').Replace(
-        '[RegionReader]::Colors($px,35,351,170,54)', '@(6000,0,500)').Replace(
+        '[RegionReader]::Colors($px,35,351,170,54,$true)', '@(6000,0,500)').Replace(
         '[RegionReader]::NeutralSurface($px,266,351,170,54)', '$muted')
     $army = (Section 'function Read-ArmyPanel(' 'function Resolve-HomeBar').Replace(
         '[RegionReader]::Colors($px,865,59,31,31)', '@(0,0,120,0,0,200,600)').Replace(
-        '[RegionReader]::Colors($px,724,428,174,55)', '@(0,0,300,0,2500,0)')
+        '[RegionReader]::Colors($px,724,428,174,55,!$Editor)', '@(0,0,300,0,2500,0)')
     . ([scriptblock]::Create($menu))
     . ([scriptblock]::Create($army))
     $report=@{snapshot=$px;SourceWidth=640;SourceHeight=360}
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
     }
+    $nativeOnly=$false
     function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
+        if ($nativeOnly) {
+            if ($cut -ne [RegionReader]::LinearInk) { return }
+            if ($gw -ne 768 -or $gh -ne 432 -or $scale -ne 3 -or $Smooth) { throw 'Wrong native ink grid' }
+            if ($y -eq 302) {
+                if ($conflict) { Word ranked 90 332 }
+                Word battle 122 332; Word find 86 366
+                if ($w -eq 430) { Word ranked 307 332; Word battle 392 332 }
+            }
+            if ($y -eq 52) { Word my 200 79; Word army 238 78 }
+            if ($y -eq 48) { Word saved 452 78; Word recipes 502 78 }
+            if ($y -eq 428 -and !$missing) { Word attack 824 457 }
+            return
+        }
         if ($Smooth -and $softOnly) {
             if ($gw -ne 960 -or $gh -ne 540 -or $scale -ne 4) { throw 'Wrong smoothed crop' }
             if ($y -eq 52) { Word my 200 79; Word army 238 78 }
@@ -752,6 +781,42 @@ $px = New-Object byte[] (960*540*4)
             return
         }
         if ($gw -eq 960) {
+            if ($capped) {
+                if ($gh -ne 540 -or $Smooth) { throw 'Reprojected capped menu' }
+                if ($cut -eq [RegionReader]::WhiteInk) {
+                    if ($y -eq 302 -and $scale -eq 4) {
+                        Word battle 122 332; Word find 86 366
+                        if ($w -eq 430) { Word ranked 307 332 }
+                    }
+                    if ($x -eq 346 -and $y -eq 306 -and !$missing) { Word battle 392 332 }
+                    if ($y -eq 48) { Word saved 452 78; Word recipes 502 78 }
+                    if ($y -eq 428) { Word attack 824 457 }
+                }
+                if ($y -eq 52 -and $scale -eq 3 -and $cut -eq 145) {
+                    Word my 200 79; Word army 238 78
+                }
+                return
+            }
+            if ($fine -and $scale -eq 2 -and !$Smooth) {
+                if ($y -eq 52 -and $cut -eq [RegionReader]::WhiteInk) { Word my 200 79; Word army 238 78 }
+                if ($y -eq 48 -and $cut -eq [RegionReader]::WhiteInk) { Word saved 452 78; Word recipes 502 78 }
+                if ($y -eq 428 -and $cut -eq 192 -and !$missing) { Word attack 824 457 }
+                return
+            }
+            if ($large -and $scale -eq 4) {
+                if ($gh -ne 540 -or $Smooth) { throw 'Larger source was projected twice' }
+                if ($y -eq 302 -and $cut -eq 220) {
+                    if ($conflict) { Word ranked 90 332 }
+                    Word battle 122 332; Word find 86 366
+                    if ($w -eq 430) { Word ranked 307 332; Word battle 392 332 }
+                    if ($right) { Word find 323 370 }
+                    if ($right -eq 2) { Word match 372 370 }
+                }
+                if ($y -eq 52) { Word my 200 79; Word army 238 78 }
+                if ($y -eq 48 -and $cut -eq [RegionReader]::WhiteInk) { Word saved 452 78; Word recipes 502 78 }
+                if ($y -eq 428 -and !$missing) { Word attack 824 457 }
+                return
+            }
             if ($conflict) { Word ranked 90 332 }
             if ($y -eq 302) { Word find 86 366 }
             if ($y -eq 428) { Word attack 824 457 }
@@ -769,7 +834,7 @@ $px = New-Object byte[] (960*540*4)
         if ($y -eq 48 -and $cut -eq $tabCut) { Word saved 452 78; Word recipes 502 78 }
         if ($y -eq 428 -and !$missing) { Word attack 824 457 }
     }
-    $missing=$false; $conflict=$false; $muted=6000; $tabCut=0; $brightOnly=$false
+    $large=$false; $missing=$false; $conflict=$false; $muted=6000; $tabCut=0; $brightOnly=$false; $fine=$false; $capped=$false
     if (!(Read-OrdinaryBattle) -or !(Read-ArmyPanel $px -AnyArmy)) { throw 'Compact panel missed' }
     $brightOnly=$true
     if ((Read-OrdinaryBattle) -or !(Read-OrdinaryBattle $true)) { throw 'Pale panel retry' }
@@ -788,6 +853,40 @@ $px = New-Object byte[] (960*540*4)
     if ((Read-OrdinaryBattle) -or (Read-OrdinaryBattle $true)) { throw 'Ranked label ignored on retry' }
     $conflict=$false; $muted=0
     if (Read-OrdinaryBattle) { throw 'Unconfirmed tournament state' }
+    $large=$true; $muted=6000; $right=0
+    foreach($width in 961,1323,1920) {
+        $report.SourceWidth=$width; $report.SourceHeight=[int]($width*9/16)
+        if ((Read-OrdinaryBattle) -or !(Read-OrdinaryBattle $true) -or !(Read-ArmyPanel $px)) {
+            throw "Large window lost its caption retries at $width"
+        }
+        $conflict=$true; $missing=$true
+        if ((Read-OrdinaryBattle $true) -or (Read-ArmyPanel $px)) { throw 'Mixed or ranked large menu' }
+        $conflict=$false; $missing=$false
+    }
+    $muted=0; $right=1
+    if (Read-OrdinaryBattle $true) { throw 'Offset right Find without Match' }
+    $right=2
+    if (!(Read-OrdinaryBattle $true)) { throw 'Narrow right-hand words lost the left Battle card' }
+    $conflict=$true
+    if (Read-OrdinaryBattle $true) { throw 'Right-hand caption hid a ranked left card' }
+    $fine=$true; $large=$false; $conflict=$false
+    if (!(Read-ArmyPanel $px)) { throw 'Small type did not recover at 2x' }
+    $missing=$true
+    if (Read-ArmyPanel $px) { throw 'Small type borrowed a different action' }
+    $fine=$false; $capped=$true; $muted=6000
+    foreach($size in @(@(1323,744),@(1600,900))) {
+        $report.SourceWidth=960
+        $report.SourceHeight=[math]::Floor(960*$size[1]/$size[0])
+        $missing=$false
+        if (!(Read-OrdinaryBattle) -or !(Read-ArmyPanel $px)) { throw 'Lost a capped caption' }
+        $missing=$true
+        if (Read-OrdinaryBattle) { throw 'Accepted a missing right-side heading' }
+    }
+    $nativeOnly=$true; $missing=$false
+    $report.SourceWidth=768; $report.SourceHeight=432
+    if (!(Read-OrdinaryBattle $true) -or !(Read-ArmyPanel $px)) { throw 'Missed interpolated words' }
+    $conflict=$true; $missing=$true
+    if ((Read-OrdinaryBattle $true) -or (Read-ArmyPanel $px)) { throw 'Interpolated a different menu' }
 }
 
 # Retry the loot label only on the active tab, retaining its original anchor.
@@ -937,6 +1036,9 @@ $px = New-Object byte[] (960*540*4)
     $white=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::WhiteInk,960,540)
     $green=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::GreenInk,960,540)
     if($white[25] -ne 207 -or $green[25] -ne 113 -or $green[27] -ne 255){throw 'Lost caption antialiasing'}
+    $linear=[RegionReader]::Gray($px,0,0,8,8,3,[RegionReader]::LinearInk,960,540)
+    if($linear[0] -ne 207 -or $linear[1] -ne 223 -or $linear[24] -ne 223 -or
+       $linear[25] -ne 234 -or $linear[3] -ne 255 -or $linear[-1] -ne 255){throw 'Caption sample drift'}
     [Array]::Clear($px,0,$px.Length)
 }
 function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
@@ -948,6 +1050,24 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
             }
         }
         $x++
+    }
+}
+# Whole x17 labels resampled through two client grids. In the first,
+# the missing column of the leading 1 used to produce 57. Smoothing
+# the second label independently can drop the 1 and return 7.
+& {
+    foreach($label in @(
+        @{ w=640; h=360; ink=@(226,124,124,28,238,238,226,255,255,127,1,1,241,31,31,31) }
+        @{ w=832; h=468; ink=@(198,254,254,56,124,254,198,0,255,0,0,1,241,249,63,15,3,3) }
+    )){
+        [Array]::Clear($px,0,$px.Length)
+        Draw-Ink 429 164 $label.ink
+        if([PracticeHud]::ArmyStock($px,$label.w,$label.h) -ne 17){throw 'Lost first stack tens digit'}
+        Draw-Ink 453 164 @(255,255)
+        if([PracticeHud]::ArmyStock($px,$label.w,$label.h) -ne -1){throw 'Accepted extra count ink'}
+        [Array]::Clear($px,0,$px.Length)
+        Draw-Ink 436 164 $label.ink[7..($label.ink.Count-1)]
+        if([PracticeHud]::ArmyStock($px,$label.w,$label.h) -ne -1){throw 'Read count without multiplier'}
     }
 }
 # At default scale the multiplier of the third troop ends one pixel
@@ -993,19 +1113,24 @@ function Draw-Ink([int]$x, [int]$y, [int[]]$columns) {
         $report.snapshot = $px
         if ($report.seq -eq 1 -and $case -in 'gap','switch') { $report.snapshot=$blank }
         if ($case -eq 'switch' -and $report.seq -gt 1) { $report.snapshot=$wide }
+        if ($case -eq 'absent') { $report.snapshot=$blank }
     }
     function Read-Survey($step) {
         if ($step -ne 0 -or $battle.stock -ne 8) { throw 'Wrong stock' }
         $report.seeds++
-        return @{stock=8;mixed=$false}
+        return @{stock=8;mixed=($case -eq 'disagree')}
     }
-    foreach ($case in 'plain','late','gap','switch','lost','changed','stale') {
+    $failure=@{switch=46;lost=44;changed=48;stale=48;absent=45;disagree=47}
+    foreach ($case in 'plain','late','gap','switch','lost','changed','stale','absent','disagree') {
         $battle=@{}; $report=@{generation=1;seq=0;snapshot=$px;checks=0;peers=0;seeds=0}
+        $phase=@{state=27}
         if ($case -eq 'late') { $report.snapshot=$blank }
         $ok=$true
         try { $null=Confirm-ArmyReview -Search:($case -ne 'late') } catch { $ok=$false }
         $expected=@{plain=1;late=2;gap=3}
-        if ($ok -ne $expected.ContainsKey($case) -or $report.seeds -ne [int]$ok -or
+        $reason=if($ok){27}else{$failure[$case]}
+        if ($ok -ne $expected.ContainsKey($case) -or $phase.state -ne $reason -or
+            $report.seeds -ne [int]($ok -or $case -eq 'disagree') -or
             ($ok -and $report.seq -ne $expected[$case]) -or $report.checks -ne $report.peers -or
             (($case -eq 'late') -ne ($report.checks -eq 0))) { throw "Army review $case" }
     }
@@ -1464,7 +1589,7 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
     $entry=(Section 'function Enter-PrivateArmy' 'function Open-Survey').Replace(
         '[ReflexCore.SharedControl.Solo]::Ordinary($geometry,$script:mark,$report.Age(),$false)', "'ordinary'")
     . ([scriptblock]::Create($entry))
-    $action='Random'; $phase=@{}; $battle=@{}; $report=@{generation=1;reads=0;orders=0}
+    $action='Random'; $phase=@{}; $battle=@{}; $report=@{generation=1;reads=0;orders=0;labels=0}
     $cancel=[pscustomobject]@{}
     $cancel|Add-Member ScriptMethod WaitOne { return $false }
     function Check-Peer {}
@@ -1476,9 +1601,10 @@ if ([PracticeHud]::FinalPercent($px) -ne -1) { throw 'Accepted a number without 
         if ($id -ne $report.generation -or ++$report.reads -gt 9) { throw 'Menu did not recover' }
     }
     function Read-ArmyPanel($pixels,[switch]$Editor,[switch]$AnyArmy) { return $report.reads -ge 8 }
-    function Read-OrdinaryBattle { return $true }
+    # Miss the second read. Only a new, complete pair may send Find.
+    function Read-OrdinaryBattle { return (++$report.labels -ne 2) }
     function Confirm-VillageInput($step) {
-        if ($step -ne 'ordinary' -or ++$report.orders -gt 1) { throw 'Navigation repeated' }
+        if ($report.labels -ne 4 -or $step -ne 'ordinary' -or ++$report.orders -gt 1) { throw 'Unconfirmed or repeated navigation' }
     }
     function Reset-ResultCapture($restore) { throw 'Changed stream for a slow caption' }
     Enter-PrivateArmy
