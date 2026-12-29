@@ -90,6 +90,12 @@ internal sealed class ReplayOutput
         catch (Exception) { return false; }
     }
 
+    internal bool CurrentSample()
+    {
+        try { return SameRevision(Remember(path)); }
+        catch (Exception) { return false; }
+    }
+
     // Keep file identities and bytes private. The temporal receipt only sees
     // presence, byte equality and whether two reads identify the same revision.
     internal ReplayOutput Observe(CancellationToken cancel, Action<int> afterChunk = null)
@@ -99,6 +105,8 @@ internal sealed class ReplayOutput
     }
 
     internal bool Present => digest != null;
+    internal bool MatchesDigest(string expected) =>
+        Present && BitConverter.ToString(digest).Replace("-", "") == expected;
     internal bool SameBytes(ReplayOutput other) =>
         Present && other?.digest != null && digest.SequenceEqual(other.digest);
     internal bool SameRevision(ReplayOutput other) =>

@@ -43,6 +43,7 @@ public sealed partial class StudioWindow
             lastProgress = now;
             status = line;
             if (message != null) message.Text = line;
+            if (Exporting && panel != null) transferState.Text = line;
             if (toast != null) notice.Text = $"ReflexReplay  ·  {Name}\n{line}{Footer}";
         }
 
@@ -50,6 +51,7 @@ public sealed partial class StudioWindow
         {
             if (disposed) return;
             status = line;
+            if (Busy && Exporting && panel != null) transferState.Text = line;
             Refresh();
             hide.Stop();
             if (toast == null)
@@ -254,7 +256,7 @@ public sealed partial class StudioWindow
             };
             panel.Resources.MergedDictionaries.Add(studio.Resources);
             panel.SetResourceReference(BackgroundProperty, "LivingPanel");
-            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; ForgetView(); Stop(); ForgetFiles(); };
+            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; Stop(); ForgetView(); ClearTransfer(true); ForgetFiles(); };
             panel.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { PausePreview(); Stop(); } };
             root.Children.Add(Heading("ReflexReplay", 22));
             Space(root, Detail("Record one window. Replay once. Move the mouse or press Esc to stop playback."), 4);
@@ -279,6 +281,7 @@ public sealed partial class StudioWindow
             {
                 if (updating || Busy) return;
                 ForgetView();
+                ClearTransfer(false);
                 bindings[library.Active] = windows.SelectedItem as VisionWindowSource;
                 Refresh();
             };
@@ -320,6 +323,7 @@ public sealed partial class StudioWindow
             checkHint = Detail("", 12);
             Space(root, checkHint, 3);
             Space(root, FilePanel(), 12);
+            Space(root, ExportPanel(), 8);
 
             var card = new StackPanel { Margin = new Thickness(14) };
             facts = Heading("", 15);
@@ -392,7 +396,7 @@ public sealed partial class StudioWindow
                 var current = bindings[library.Active];
                 var list = ObservationWindows.Choices();
                 var match = list.FirstOrDefault(c => c.SameWindow(current));
-                if (match == null) ForgetView();
+                if (match == null) { ForgetView(); ClearTransfer(false); }
                 windows.ItemsSource = list;
                 windows.SelectedItem = bindings[library.Active] = match;
                 if (list.Count == 0 && !blocked) status = "No visible app windows. Open one and refresh.";
@@ -404,6 +408,7 @@ public sealed partial class StudioWindow
         void ShowSlot()
         {
             if (panel == null) return;
+            ClearTransfer(true);
             updating = true;
             try
             {
@@ -431,6 +436,7 @@ public sealed partial class StudioWindow
             message.Text = status;
             bool available = !Busy && !blocked && fileJob == null;
             RefreshFiles();
+            RefreshTransfer(available);
             keysPanel.IsEnabled = setup.IsEnabled = speed.IsEnabled = available;
             var saved = library.Selected.Take;
             var selected = bindings[library.Active] != null;

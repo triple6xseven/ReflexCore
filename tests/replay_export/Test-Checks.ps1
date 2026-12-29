@@ -1,0 +1,85 @@
+# Windows PowerShell 5.1. No input, live windows or registration needed.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Assembly,
+    [Parameter(Mandatory)][string]$ScratchParent
+)
+$ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Use Windows PowerShell 5.1.' }
+$parent = (Resolve-Path -LiteralPath $ScratchParent).ProviderPath
+$base = [IO.Path]::GetFullPath($env:LOCALAPPDATA).TrimEnd('\') + '\'
+if (!$parent.StartsWith($base, [StringComparison]::OrdinalIgnoreCase) -or
+    ((Get-Item -LiteralPath $parent).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Provide an existing local scratch directory under LocalAppData.'
+}
+$root = Join-Path $parent ('witness-' + [guid]::NewGuid().ToString('N'))
+$paths = Join-Path $parent ('files-' + [guid]::NewGuid().ToString('N'))
+Write-Output "Temporary evidence reads $root and $paths. Retire on exit."
+$dll = (Resolve-Path -LiteralPath $Assembly).ProviderPath
+$studio = [Reflection.Assembly]::LoadFrom($dll)
+Add-Type -Path "$PSScriptRoot/BindingCases.cs" -ReferencedAssemblies 'System.Drawing.dll'
+Add-Type -Path "$PSScriptRoot/EvidenceCases.cs"
+$binding = [ReplayExportBindingCases]::Run($studio)
+$witness = [ReplayEvidenceCases]::Run($studio, $root)
+$lesson = $studio.GetType('ReflexCore.Studio.ReplayFileLesson', $true)
+$mode = $studio.GetType('ReflexCore.Studio.ReplayFileLessonMode', $true)
+$learn = $lesson.GetMethod('LearnAsync', [Reflection.BindingFlags]'Static,NonPublic')
+$check = $lesson.GetMethod('CheckAsync', [Reflection.BindingFlags]'Instance,NonPublic')
+$files = New-Object 'Collections.Generic.List[string]'
+$utf8 = New-Object Text.UTF8Encoding($false)
+$none = [Threading.CancellationToken]::None
+$script:checks = 0
+function New-ExportExample([string]$Name,[string]$Content) {
+    $path = Join-Path $paths $Name
+    $writer = [IO.File]::Open($path, 'CreateNew', 'Write', 'None')
+    try {
+        $files.Add($path)
+        $data = $utf8.GetBytes($Content)
+        $writer.Write($data,0,$data.Length)
+    } finally { $writer.Dispose() }
+    return $path
+}
+function Test-ExportCheck($Reference, $Path, [string]$Expected, $Token=$none) {
+    $result = $check.Invoke($Reference, @($Path.PSObject.BaseObject,$Token)).GetAwaiter().GetResult().ToString()
+    if ($result -cne $Expected) { throw "Expected $Expected, received $result" }
+    $script:checks++
+}
+[void][IO.Directory]::CreateDirectory($paths)
+try {
+    $example = New-ExportExample 'reference.csv' "id,`"city, state`",part`r`n1,`"WA, DC`",A"
+    $identical = New-ExportExample 'copy.csv' "id,`"city, state`",part`r`n1,`"WA, DC`",A"
+    $next = New-ExportExample 'weekly.csv' "$([char]0xfeff)id,`"city, state`",part`n2,`"SAN,`nCA`",`"new `"`"part`"`"`"`n3,LA,B"
+    $bad = New-ExportExample 'missing.csv' "id,`"city, state`",part`n2,NY"
+    $moved = New-ExportExample 'columns.csv' "id,part,`"city, state`"`n1,Z,Chicago"
+    $cut = New-ExportExample 'cut.csv' "id,`"city, state`",part`n2,LA,`"incomplete"
+    $empty = New-ExportExample 'empty.csv' ''
+    $csv = $learn.Invoke($null, @($example.PSObject.BaseObject,[Enum]::Parse($mode,'CsvShape'),$none)).GetAwaiter().GetResult()
+    Test-ExportCheck $csv $example 'Refused'
+    Test-ExportCheck $csv $next 'Confirmed'
+    foreach ($p in @($bad,$moved,$cut)) { Test-ExportCheck $csv $p 'Mismatch' }
+    Test-ExportCheck $csv $empty 'Refused'
+    Test-ExportCheck $csv ($next + ':stream') 'Refused'
+    Test-ExportCheck $csv ($next + '.bak') 'Refused'
+    $exact = $learn.Invoke($null, @($example.PSObject.BaseObject,[Enum]::Parse($mode,'ExactBytes'),$none)).GetAwaiter().GetResult()
+    Test-ExportCheck $exact $identical 'Confirmed'
+    Test-ExportCheck $exact $next 'Mismatch'
+    Test-ExportCheck $exact ($next + '.absent') 'Unknown'
+    $handle = [IO.File]::Open($identical,'Open','ReadWrite','None')
+    try { Test-ExportCheck $exact $identical 'Unknown' } finally { $handle.Dispose() }
+    $stop = New-Object Threading.CancellationTokenSource
+    try { $stop.CancelAfter(35); Test-ExportCheck $exact $identical 'Cancelled' $stop.Token }
+    finally { $stop.Dispose() }
+    # Replacing a file between reads must never credit a stable lesson.
+    $task = $check.Invoke($exact,@($identical.PSObject.BaseObject,$none))
+    Start-Sleep -Milliseconds 400
+    [IO.File]::WriteAllText($identical,'changed',$utf8)
+    if ($task.GetAwaiter().GetResult().ToString() -cne 'Unknown') { throw 'Unstable result credited.' }
+    $script:checks++
+} finally {
+    foreach ($path in $files) { [IO.File]::Delete($path) }
+    [IO.Directory]::Delete($paths,$false)
+}
+[pscustomobject]@{
+    AssemblySha256 = (Get-FileHash -LiteralPath $dll).Hash
+    BindingAssertions = $binding; WitnessAssertions = $witness; ExportChecks = $script:checks
+}

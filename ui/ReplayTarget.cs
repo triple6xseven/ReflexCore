@@ -73,12 +73,14 @@ internal sealed class ReplayTarget : IDisposable
             ? value.Substring(0, tail) + "]" : value;
     }
 
-    int Surface(Point p)
+    int Surface(Point p) => SurfaceAt(Window, process.Id, p);
+
+    internal static int SurfaceAt(IntPtr window, int processId, Point p)
     {
         var child = WindowFromPoint(p);
-        if (child == IntPtr.Zero || GetAncestor(child, 2) != Window) return 0;
+        if (child == IntPtr.Zero || GetAncestor(child, 2) != window) return 0;
         GetWindowThreadProcessId(child, out uint pid);
-        if (pid != process.Id) return 0;
+        if (pid != processId) return 0;
         // A relative point must still land on the same kind of control.
         int hash = 17;
         foreach (char c in ClassName(child)) hash = unchecked(hash * 31 + c);
@@ -139,7 +141,21 @@ internal sealed class ReplayTarget : IDisposable
         catch (Exception) { return false; }
     });
 
-    internal bool Send(ReplayStep step, ReplayTake take)
+    internal bool Send(ReplayStep step, ReplayTake take) => SendCore(step, take, false);
+
+    // The local button centre comes from this window's second observation.
+    // Never replay a coordinate or an app identity from the demonstration.
+    internal bool ExportOnce(ReplayExportObservation seen)
+    {
+        if (seen == null || !seen.Fresh || !seen.IsFor(source) || Held ||
+            seen.Width != Width || seen.Height != Height || ReplayExportBinding.Digest(Name) == null)
+            return false;
+        var local = new ReplayTake { Width = Width, Height = Height, App = App };
+        var step = new ReplayStep { X = seen.X, Y = seen.Y, Surface = seen.Surface, Op = ReplayOp.Press };
+        return SendCore(step, local, true);
+    }
+
+    bool SendCore(ReplayStep step, ReplayTake take, bool completeClick)
     {
         if (!Foreground || take.App != App || !Measure(true) || !take.Fits(Width, Height) ||
             (!Held && Mouse.AnyButton)) return false;
@@ -162,9 +178,16 @@ internal sealed class ReplayTarget : IDisposable
             case ReplayOp.Wheel when !Held: command.Flags = 0x800; command.Data = step.Wheel; break;
             default: return false;
         }
-        var batch = command.Flags == 0 ? new[] { move } : new[] { move, command };
+        var batch = completeClick ? new[] { move, command, new MouseInput { Flags = 4 } } :
+            command.Flags == 0 ? new[] { move } : new[] { move, command };
         for (int i = 0; i < batch.Length; ++i) batch[i].DataBlock.Extra = (UIntPtr)ReplayTag;
-        if (SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(MouseInput))) != batch.Length) return false;
+        uint sent = SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(MouseInput)));
+        if (completeClick)
+        {
+            Held = sent == 2; // Dispose releases only our own outstanding down.
+            return sent == batch.Length;
+        }
+        if (sent != batch.Length) return false;
         if (step.Op == ReplayOp.Press) Held = true;
         if (step.Op == ReplayOp.Release) Held = false;
         return true;

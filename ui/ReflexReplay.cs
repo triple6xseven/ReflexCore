@@ -202,7 +202,7 @@ public sealed partial class StudioWindow
             if (Busy || choosingOutput || fileJob != null || blocked || disposed) return;
             var current = library.Selected.Take;
             if (selected == null) { Say("Choose the exact window first."); return; }
-            if (mode != Record && current == null) { Say("Record a demonstration first."); return; }
+            if (mode < (int)ExportMode.Teach && mode != Record && current == null) { Say("Record a demonstration first."); return; }
             if (mode == Compare && expected == null) { Say("Remember the expected view first."); return; }
             if (studio.control != null || studio.gameX?.HasControl == true)
             { Say("Another session controls the pointer."); return; }
@@ -211,7 +211,7 @@ public sealed partial class StudioWindow
                 PausePreview();
                 role = mode;
                 target = new ReplayTarget(selected);
-                if (mode != Record && current.App != target.App)
+                if (!Exporting && mode != Record && current.App != target.App)
                 { Finish("Choose a window of the recorded app."); return; }
                 var gate = new Mutex(true, @"Local\ReflexCore.SupervisedPractice", out var owns);
                 if (!owns) { gate.Dispose(); Finish("Another session controls the pointer."); return; }
@@ -243,6 +243,14 @@ public sealed partial class StudioWindow
                     if (readyAt < 0) readyAt = now;
                     if (now - readyAt < 240) return; // Let the activation click and shortcut settle.
                     if (!target.Measure(false)) { Finish("Window unavailable."); return; }
+                    if (Exporting)
+                    {
+                        if (!Mouse.Listen(source.Handle, true))
+                        { Finish("Mouse input is already in use. No action sent."); return; }
+                        listening = true;
+                        ArmExport();
+                        return;
+                    }
                     if (role == Record)
                         take = new ReplayTake { Width = target.Width, Height = target.Height, App = target.App };
                     else
@@ -277,6 +285,7 @@ public sealed partial class StudioWindow
                 }
                 if (!target.Foreground) { LeaveWindow(); return; }
                 if (!target.Measure(true)) { Finish("Window moved or resized. Start again in its new position."); return; }
+                if (Exporting) { AdvanceExport(now); return; }
                 if (Listening)
                 {
                     if (now >= ReplayTake.MaxTime || take.Steps.Count == ReplayTake.Limit)
@@ -414,6 +423,11 @@ public sealed partial class StudioWindow
         void Observe(int buttons, int wheel, bool motion)
         {
             if (!Busy || !listening || (!motion && buttons == 0)) return;
+            if (export?.Mode == ExportMode.Teach)
+            {
+                if (export.Demonstrate(buttons, (int)clock.ElapsedMilliseconds)) CompleteExport();
+                return;
+            }
             if (Mouse.StopKey || role != Record) { Stop(); return; }
             if (!target.Foreground) { LeaveWindow(); return; }
             if (buttons == 0 && !held) return; // Never collect idle pointer paths.
@@ -502,6 +516,7 @@ public sealed partial class StudioWindow
         internal void Stop()
         {
             CancelFiles();
+            if (choosingOutput && !Busy) ClearTransfer(false);
             if (Busy) Finish(dispatched ? "Sent once. Result check stopped." : "Stopped. Pointer released.");
         }
 
@@ -512,6 +527,7 @@ public sealed partial class StudioWindow
             if (listening) Mouse.Listen(source.Handle, false);
             if (escape) UnregisterHotKey(source.Handle, EscapeId);
             listening = held = escape = false;
+            ReleaseExport();
             target?.Dispose();
             recordingWindow = null;
             target = null;
@@ -530,7 +546,8 @@ public sealed partial class StudioWindow
 
         void Finish(string message, OperationalEvent result = OperationalEvent.ReplayStopped)
         {
-            bool report = role != Remember && !dispatched;
+            bool report = role != Remember && !Exporting && !dispatched;
+            if (Exporting && panel != null) transferState.Text = message;
             Release();
             // Report the transition only. Names, gestures and UI messages stay private.
             if (report) studio.logs.Record(result);
@@ -541,6 +558,7 @@ public sealed partial class StudioWindow
         {
             if (disposed) return;
             disposed = true;
+            ClearTransfer(true);
             ForgetFiles();
             ForgetView();
             PausePreview();
