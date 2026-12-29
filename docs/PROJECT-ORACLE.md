@@ -87,7 +87,7 @@ The [reader](../ui/FieldWatch.cs) requests up to three frames per second, keeps 
 
 ### Changing the window size
 
-**Source updates after Build 34.** Field lab reads the client area inside the window. It accepts a 16:9 field from 480 × 270, including centered fields with matching black bars above and below or on both sides. The caption shows the window size, the cropped field size when padding is present and the 960 × 540 analysis grid. A distorted image or a minimized source clears the map. Restore the source to resume automatically. If you see **Home village**, open the field to see an army and entry points.
+**Field sizing in Build 35.** Field lab reads the client area inside the window. It accepts a 16:9 field from 480 × 270, including centered fields with matching black bars above and below or on both sides. The caption shows the window size, the cropped field size when padding is present and the 960 × 540 analysis grid. A distorted image or a minimized source clears the map. Restore the source to resume automatically. If you see **Home village**, open the field to see an army and entry points.
 
 The [controller source](../games/strategy/lab/controller.ps1.in) uses the same [viewport](../ui/StrategyViewport.cs) for the sensor, text boxes and client points. With a compatible touch controller, press **Random village** directly at the current size. [Studio](../ui/GameXBackground.cs) keeps foreground takeover enabled by default and sends taps in simulator coordinates. The [older menu reader](../ui/StrategyMenuContrast.cs) can recover faint captions on repeated frames. Larger windows can still help with small counts. A size change during an attempt invalidates the plan. **Controller update needed** is a version check that runs before sizing.
 
@@ -133,7 +133,7 @@ powershell.exe -NoProfile -File .\tasks\Test-VillageObservations.ps1
 
 In one test the saved stack says 17, while the bar shows four cards and the second slot is spent. The expected order is **1 → 3 → 4** in either mode. A second case starts with three units. One missed placement leaves one unit. Later reads confirm the remainder before a fourth command. A pass checks the decisions against those inputs. It cannot confirm deployment on another PC.
 
-Build 34 ships the [public reference data](../games/strategy/lab/reference/), readers and controller source. Keep private calibration, target bindings, keys and signed updates with the lab operator. Moving a Git checkout to a different PC does not enroll that PC.
+Build 35 ships the [public reference data](../games/strategy/lab/reference/), readers and controller source. Keep private calibration, target bindings, keys and signed updates with the lab operator. Moving a Git checkout to a different PC does not enroll that PC.
 
 ### Run a private attempt
 

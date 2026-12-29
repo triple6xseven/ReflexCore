@@ -1,6 +1,6 @@
 # Local team play on Dust II
 
-**[Download the CS 1.6 add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-CS16-Integration-Setup-win-x64.exe)** · [Matching Build 34 setup guide](CS16-QUICK-START.md) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+**[Download the CS 1.6 add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-CS16-Integration-Setup-win-x64.exe)** · [Matching Build 35 setup guide](CS16-QUICK-START.md) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
 This guide covers the optional practice server. Use the matching add-on for the installed Studio version. If discovery is empty, join the running server with the connection command shown in Studio. [Check feature availability](FEATURES.md).
 
@@ -154,7 +154,7 @@ Both changes passed the AMX Mod X 1.10.0.5488 compiler. Their effect on ordinary
 
 ## Windows CS 1.6 Add-on
 
-The separate add-on installer creates a managed practice copy of Valve HLDS for Windows Beta 1 Build 34. See the [download and quick setup](CS16-QUICK-START.md).
+The separate add-on installer creates a managed practice copy of Valve HLDS for Windows Beta 1 Build 35. See the [download and quick setup](CS16-QUICK-START.md).
 
 1. Install the matching ReflexCore Windows package and have Counter-Strike 1.6 installed on this PC.
 2. Open **CS 1.6 Add-on Setup**, choose the Counter-Strike 1.6 folder, and click **Install add-on**. Setup finds ReflexCore and prepares the practice server automatically.

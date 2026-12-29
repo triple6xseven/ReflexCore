@@ -1,10 +1,10 @@
 # Play Counter-Strike 1.6 with ReflexCore
 
-**[Download CS 1.6 Add-on][addon]** · [Matching Build 34 Setup][studio] · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+**[Download CS 1.6 Add-on][addon]** · [Matching Build 35 Setup][studio] · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
 **Already have Studio?** Open **CS 1.6 & Control → Integration & Setup → Download matching add-on**. Use the add-on built for the exact Studio package in `VERSION.txt`. If a practice folder was emptied, run the matching installer again and check the integration status before starting the server. Keep your own game files.
 
-Use the **Build 34** installer and add-on together. You need your own compatible game client. The add-on prepares a separate local server for practice with a Reflex teammate. [Inspect the add-on inventory](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/CS16-INTEGRATION-INVENTORY.json).
+Use the **Build 35** installer and add-on together. You need your own compatible game client. The add-on prepares a separate local server for practice with a Reflex teammate. [Inspect the add-on inventory](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/CS16-INTEGRATION-INVENTORY.json).
 
 1. Check both downloads against the checksums above, then install **ReflexCore for Windows**.
 2. Run **CS 1.6 Add-on Setup**, choose your Counter-Strike 1.6 folder, and click **Install add-on**. Setup prepares the practice server automatically.
@@ -46,11 +46,15 @@ In the add-on wizard, select **ReflexCore Valve Server** under your Windows Loca
 
 </details>
 
+## Build 35 package
+
+The embedded inventory and eight managed assets match the [published inventory](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/CS16-INTEGRATION-INVENTORY.json). The gameplay check below applies to the earlier build.
+
 ## What the Build 34 check covered
 
 We restored one empty managed directory from the matching add-on with a verified local copy of the server dependencies. Studio reached server readiness on loopback under Sandboxie and released the port on stop. A separate test with an independently installed local client confirmed admission and team assignment, hold, follow, free movement and a rifle purchase through the server log. This check covers one Windows 11 PC. It does not certify external LAN discovery, every game client or fresh dependency downloads.
 
-[studio]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe
-[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-CS16-Integration-Setup-win-x64.exe
+[studio]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-Setup-win-x64.exe
+[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-CS16-Integration-Setup-win-x64.exe
 [steamcmd]: https://developer.valvesoftware.com/wiki/SteamCMD
 [steamcmd-zip]: https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip

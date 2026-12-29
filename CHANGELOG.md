@@ -1,5 +1,9 @@
 ## Unreleased
 
+## 0.7.1 Beta 1 Build 35
+
+[Windows Setup and matching add-on](docs/WINDOWS-DOWNLOADS.md) · [Package checks](docs/WINDOWS-DOWNLOADS.md#build-35)
+
 - **Reload game** preserves more detail in small inactivity prompts on larger windows with the earlier guest controller. The game window stays at its current size.
 
 - **ReflexReplay** can check the visible result of a recorded task and compare a new export with a sample file. **Remember view** and **Play + check** keep the reference in memory until the panel closes or the selection changes. Studio rechecks each result over at least 1.25 seconds to catch short-lived confirmations and early rewrites. The observer never repeats input.

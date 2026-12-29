@@ -53,7 +53,7 @@ In Studio, enable **MCP** and turn on **Logs → Enable logging** and **Share ac
 
 The tool returns a fresh time-stamped packet from the verified running Studio process. It contains at most 32 recent event codes since opt-in, the last accepted Delta counts and the last observed Media Hunter queue counts and Batch totals. Batch distinguishes preview from conversion. A passed preview means ready, while a passed conversion means verified. Observation times can be older than the packet. A missing observation means unknown. A closed Studio, disabled sharing or an unverifiable connection returns unavailable. Turning sharing off clears this session's shared observations.
 
-In source after Build 34, [ReflexReplay](REFLEXREPLAY.md) uses the same event stream. `ReplayRecording` and `ReplaySaved` describe capture. `ReplayPlaying` and `ReplayDispatched` describe delivery. `ReplayStopped` means the operation ended early. Only `ReplayWorked` and `ReplayMissed` represent user feedback. A rating can arrive later. Never attribute it to the latest run solely by order. The packet excludes preset identifiers, positions, individual gestures and window details.
+In Build 35, [ReflexReplay](REFLEXREPLAY.md) uses the same event stream. `ReplayRecording` and `ReplaySaved` describe capture. `ReplayPlaying` and `ReplayDispatched` describe delivery. `ReplayStopped` means the operation ended early. Only `ReplayWorked` and `ReplayMissed` represent user feedback. A rating can arrive later. Never attribute it to the latest run solely by order. The packet excludes preset identifiers, positions, individual gestures and window details.
 
 This local read does not start Studio, subscribe to events, run a comparison or start a download. File paths, URLs, names, browser contents, pairing codes and free-form log messages are excluded. Review individual changes in Studio.
 
@@ -153,7 +153,7 @@ The client has no permission to set a window handle, supply an endpoint, run a s
 
 ## Local Codex plugin
 
-Build 34 includes the ReflexCore plugin catalog with release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control, studio-activity, studio-composition, shared-window and [reflex-desktop](REFLEX-DESKTOP.md).
+Build 35 includes the ReflexCore plugin catalog with release-check, offline-lab-evidence, reflex-continue, reflex-continue-prompt, reflex-resume, reflex-validate, tip-top, studio-control, studio-activity, studio-composition, shared-window and [reflex-desktop](REFLEX-DESKTOP.md).
 
 Choose [Connect Codex…](CODEX-INTEGRATION.md#connect-from-studio) in Studio to install the skills and register the local MCP server. Restart Codex after a change. Check `get_connection_evidence` to confirm the loaded runtime, queue and plugin cache. Setup alone leaves the Codex profile untouched.
 

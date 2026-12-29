@@ -2,11 +2,11 @@
 
 **[Download ReflexCore for Windows][setup]** · [Add-ons](#add-ons) · [Quick start](#your-first-task) · [Release notes][release] · [SHA-256][hashes]
 
-**Windows 11 x64 · 0.7.1 Beta 1 · Build 34**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
+**Windows 11 x64 · 0.7.1 Beta 1 · Build 35**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
 
 Find files, automatically collect images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
 
-[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Build 34](CHANGELOG.md#071-beta-1-build-34)
+[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Build 35](CHANGELOG.md#071-beta-1-build-35)
 
 ## Add-ons
 
@@ -14,7 +14,7 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 |---|---|---|
 | Auto-collect images with **Media Hunter** | [Included in Windows Setup][setup] | [Connect Chrome](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Start auto collection](docs/CHROME-LOCAL-PAGE.md#start-auto-collection) |
 | Resume work in **Codex** | [Connect from Studio](docs/CODEX-INTEGRATION.md#connect-from-studio) · [Manual skills ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
-| Try the **CS 1.6** sandbox | [Build 34 add-on EXE][addon] | [Start a private server][cs16] |
+| Try the **CS 1.6** sandbox | [Build 35 add-on EXE][addon] | [Start a private server][cs16] |
 | Inspect a **Game X** field | [Included in Windows Setup][setup] | [Try the sample, then watch a window](docs/PROJECT-ORACLE.md#strategy-games) |
 
 **Media Hunter is an automatic image collector for Chrome.** Set your filters, approve a folder and choose **Watch this page**. As you scroll, it finds matching images, queues downloads and verifies the files without asking about each one. Try the **4K UHD wallpaper** preset or set your own dimensions, shape and file size. [Set up the included extension](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
@@ -39,11 +39,13 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 - **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-[Beta 1 · Build 34][release] packages [`1e3bdd3`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
+[Beta 1 · Build 35][release] packages [`434148d`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
 
-**In development after Build 34** · [ReflexReplay](docs/REFLEXREPLAY.md) records mouse gestures in one window, previews the path and plays it on a shortcut. With **Play + check**, you can [catch an incomplete export](docs/BENCHMARKS.md#checking-a-desktop-export) even when the app says it saved every row. [Windows check timings](docs/BENCHMARKS.md#windows-process-and-server-checks) cover two changes to the game adapters.
+### New in Build 35
 
-### New in Build 34
+[ReflexReplay](docs/REFLEXREPLAY.md) records mouse gestures in one window, previews the path and plays it on a shortcut. With **Play + check**, you can [catch an incomplete export](docs/BENCHMARKS.md#checking-a-desktop-export) even when the app says it saved every row. [Windows check timings](docs/BENCHMARKS.md#windows-process-and-server-checks) cover two changes to the game adapters.
+
+### Explore Studio
 
 - **[Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window)** watches a window you select. Follow changing numbers with **Small counters** and inspect repeated readings in **World State**. Basic observation works without a model.
 - **[Shelf and Batch](docs/STUDIO.md#convert-webp-images)** let you preview a WebP conversion in Agent before saving a PNG. **Connect Chrome** is now on Overview.
@@ -116,14 +118,14 @@ Beta 1 is intended for supervised use with supported workflows. General unattend
 
 ReflexCore source is [MIT-licensed](LICENSE). See separate [asset attribution](docs/COMPANION-ASSET-LICENSE.md) and [game dependency notices](docs/CS16-INTEGRATION-DEPENDENCIES.md) for third-party components.
 
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe
-[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-CS16-Integration-Setup-win-x64.exe
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-Setup-win-x64.exe
+[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-CS16-Integration-Setup-win-x64.exe
 [cs16]: docs/CS16-QUICK-START.md
 [portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt
-[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.35
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/SHA256SUMS.txt
+[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/434148d0a2570ddee9ce2c4dcf37060c89a9291d
 [developer]: docs/CODEX-INTEGRATION.md
-[developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/Reflex-Intelligence-Bridge-0.7.0.zip
+[developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/Reflex-Intelligence-Bridge-0.7.0.zip
 [wiki]: https://github.com/triple6xseven/ReflexCore/wiki
 [sponsor]: https://github.com/sponsors/triple6xseven
