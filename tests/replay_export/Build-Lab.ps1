@@ -10,6 +10,9 @@ $csc = Join-Path $Matches[2] "$($Matches[1])/Roslyn/bincore/csc.dll"
 $refs = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8'
 $assemblies = 'mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','PresentationCore','PresentationFramework','WindowsBase','System.Xaml','System.Web.Extensions','UIAutomationClient','UIAutomationTypes'
 $references = $assemblies | ForEach-Object { "-reference:$refs/$_.dll" }
-& $dotnet $csc -nologo -noconfig -nostdlib+ -langversion:latest -deterministic+ -optimize+ -target:winexe -platform:x64 -warnaserror+ @references "-out:$root/ReplayLab.exe" "-win32manifest:$PSScriptRoot/fixtures/app.manifest" "$PSScriptRoot/ReplayLab.cs"
+$options = '-nologo','-noconfig','-nostdlib+','-langversion:latest','-deterministic+','-optimize+','-target:winexe','-platform:x64','-warnaserror+',"-pathmap:$PSScriptRoot=/_/tests/replay_export"
+& $dotnet $csc @options @references "-out:$root/ReplayLab.exe" "-win32manifest:$PSScriptRoot/fixtures/app.manifest" "$PSScriptRoot/ReplayLab.cs" "$PSScriptRoot/ReplayStudy.cs"
 if ($LASTEXITCODE) { throw 'Lab compilation failed.' }
+& $dotnet $csc @options @references "-out:$root/ReplayAssessment.exe" "$PSScriptRoot/ReplayAssessment.cs"
+if ($LASTEXITCODE) { throw 'Independent assessor compilation failed.' }
 Get-FileHash -LiteralPath "$root/ReplayLab.exe"

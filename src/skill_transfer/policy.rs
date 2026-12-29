@@ -536,6 +536,17 @@ pub fn fit(parent: Option<&CapsuleV1>, corpus: &CorpusV1) -> TransferResult<Caps
     fit_checked(parent, checked)
 }
 
+// Qualified batches and their immutable prior can only be constructed by
+// the isolated two-adapter experiment. The public JSON fitter retains its
+// original fixture allowlist. Production has no desktop fitting entry point.
+#[cfg(test)]
+pub(super) fn fit_desktop(
+    parent: Option<&super::desktop::fit::QualifiedPrior>,
+    batch: &super::desktop::fit::QualifiedTraining,
+) -> TransferResult<CapsuleV1> {
+    fit_checked(parent.map(|p| p.capsule()), FitInput::new(batch.corpus())?)
+}
+
 // Only the sealed owned admission child may call this without the legacy
 // raw import allowlist; it already checked actual fixture issuer and split.
 // Own the exact freshly fitted capsule together with its validated table.

@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$StudioRoot,
     [Parameter(Mandatory)][string]$ScratchParent,
     [ValidateSet('Forms','Wpf')][string]$Adapter='Forms',
+    [ValidateSet('Manual','Qualify','Panel')][string]$Run='Manual',
     [string]$Assembly,
     [switch]$Interactive
 )
@@ -35,15 +36,30 @@ $exe=Join-Path $bin ('Replay'+$Adapter+'Fixture.exe')
 $runner=Join-Path $bin 'ReplayLab.exe'
 $ids=[ordered]@{
     purpose='Visible owned Replay qualification. Close both windows before removing disposable presets and fixture output.'
-    scratch=$dir; free_before=$before; adapter=$Adapter
+    scratch=$dir; free_before=$before; adapter=$Adapter; mode=$Run
     studio=(Get-FileHash $dll).Hash; capture=(Get-FileHash $capture).Hash
     fixture=(Get-FileHash $exe).Hash; host=(Get-FileHash $runner).Hash
+    forms=(Get-FileHash (Join-Path $bin 'ReplayFormsFixture.exe')).Hash
+    wpf=(Get-FileHash (Join-Path $bin 'ReplayWpfFixture.exe')).Hash
+    assessor=(Get-FileHash (Join-Path $bin 'ReplayAssessment.exe')).Hash
 }
 $record=Join-Path $dir 'session.json'
 $ids|ConvertTo-Json|Set-Content -LiteralPath $record -Encoding UTF8
 $fixtureDir=Join-Path $dir 'fixture'
 $session=Join-Path $dir 'replay'
 function Quote-Argument([string]$Value) { '"' + $Value.TrimEnd('\') + '"' }
+$arguments = @('--interactive',(Quote-Argument $dll),(Quote-Argument $root),(Quote-Argument $session))
+if ($Run -ne 'Manual') {
+    if ($Adapter -ne 'Forms') { throw 'Show the study lesson in Forms.' }
+    $plan = Join-Path $dir 'plan'
+    $locked = if ($Run -eq 'Panel') { & "$here/New-Panel.ps1" -OutputDirectory $plan }
+              else { & "$here/New-Qualification.ps1" -OutputDirectory $plan }
+    $ids.manifest = $locked.ManifestSha256
+    $ids.freeze = $locked.FreezeSha256
+    $arguments[0] = '--study'
+    $arguments += @((Quote-Argument $locked.Manifest),$ids.manifest)
+    Write-Output "Mode $Run. Manifest $($ids.manifest). Freeze $($ids.freeze)."
+}
 $fixture=Start-Process -FilePath $exe -WorkingDirectory $dir -ArgumentList @('--root',(Quote-Argument $fixtureDir)) -WindowStyle Normal -PassThru
 $ids.fixture_pid=$fixture.Id
 $ids|ConvertTo-Json|Set-Content -LiteralPath $record -Encoding UTF8
@@ -59,9 +75,12 @@ while (!(Test-FixtureStartup)) {
     if ($fixture.HasExited -or $start.ElapsedMilliseconds -gt 10000) { throw 'Fixture did not become ready.' }
     Start-Sleep -Milliseconds 80
 }
-$desk=Start-Process -FilePath $runner -WorkingDirectory $dir -ArgumentList @('--interactive',(Quote-Argument $dll),(Quote-Argument $root),(Quote-Argument $session)) -WindowStyle Normal -PassThru
+$desk=Start-Process -FilePath $runner -WorkingDirectory $dir -ArgumentList $arguments -WindowStyle Normal -PassThru
 $ids.desk_pid=$desk.Id
 $ids.free_after_build=$drive.AvailableFreeSpace
 $ids|ConvertTo-Json|Set-Content -LiteralPath $record -Encoding UTF8
 if ($desk.WaitForExit(2000)) { throw "Replay panel did not open. Inspect the local scratch directory." }
 Write-Output "Select the Replay Export $Adapter window in the ReflexReplay panel. Stop with Esc. Close both windows after checking the result."
+if ($Run -ne 'Manual') {
+    Write-Output 'Teach Export once. Each group button starts a separate foreground test process and explicitly allows at most one export per case. Esc stops the run.'
+}

@@ -60,7 +60,8 @@ internal sealed partial class ReplayLab
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Length != 4 || args[0] != "--interactive") return 2;
+        bool study = args.Length == 6 && args[0] == "--study";
+        if (!study && (args.Length != 4 || args[0] != "--interactive")) return 2;
         if (!File.Exists(args[1]) || !Directory.Exists(args[2]) || Directory.Exists(args[3])) return 2;
         var dir = Directory.CreateDirectory(args[3]).FullName;
         try
@@ -69,6 +70,7 @@ internal sealed partial class ReplayLab
             var host = new ReplayLab(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), dir);
             app.MainWindow = host.shell;
             host.Open();
+            if (study) host.OfferStudy(args[4], args[5]);
             return app.Run();
         }
         catch (Exception ex)
