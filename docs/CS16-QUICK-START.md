@@ -4,7 +4,7 @@
 
 **Already have Studio?** Open **CS 1.6 & Control → Integration & Setup → Download matching add-on**. Use the add-on built for the exact Studio package in `VERSION.txt`. If a practice folder was emptied, run the matching installer again and check the integration status before starting the server. Keep your own game files.
 
-Use the **Build 35** installer and add-on together. You need your own compatible game client. The add-on prepares a separate local server for practice with a Reflex teammate. [Inspect the add-on inventory](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/CS16-INTEGRATION-INVENTORY.json).
+Use the **Build 35** installer and add-on together. You need your own compatible game client. The add-on prepares a separate local server for practice with a Reflex teammate. Initial automatic setup requires internet access and at least 1,350 MiB of free staging space (1,050 MiB when reusing the pinned server folder). SteamCMD retrieves the dedicated server; Setup obtains and checks AMX Mod X, Metamod-P and YaPB from their pinned official releases. You do not need to fetch those four archives manually for the ordinary setup. The game client itself is not included. [Inspect the add-on inventory](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/CS16-INTEGRATION-INVENTORY.json).
 
 1. Check both downloads against the checksums above, then install **ReflexCore for Windows**.
 2. Run **CS 1.6 Add-on Setup**, choose your Counter-Strike 1.6 folder, and click **Install add-on**. Setup prepares the practice server automatically.
@@ -48,7 +48,7 @@ In the add-on wizard, select **ReflexCore Valve Server** under your Windows Loca
 
 ## Build 35 package
 
-The embedded inventory and eight managed assets match the [published inventory](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/CS16-INTEGRATION-INVENTORY.json). The gameplay check below applies to the earlier build.
+The embedded inventory and eight managed assets match the [published inventory](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/CS16-INTEGRATION-INVENTORY.json). On 29 December 2026 all four dependency archives were independently downloaded and matched their pinned hashes; the SteamCMD bootstrap was reachable. These are package and dependency checks, not a fresh server acquisition or gameplay test. The gameplay check below applies to the earlier build.
 
 ## What the Build 34 check covered
 

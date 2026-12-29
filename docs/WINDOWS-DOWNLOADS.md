@@ -4,6 +4,21 @@
 
 Windows 11 x64 · Beta 1 · Build 35 · Unsigned prerelease. Compare the checksum before running Setup. Basic tasks work offline without Chrome or a model.
 
+## What ships and what you need
+
+For a normal Windows 11 x64 installation, the single Setup EXE is enough to open Studio, run supported local file tasks, use ReflexReplay, inspect the bundled Strategy Games sample and open the built-in Companion. You do not need a developer toolchain, game, model or Codex account for those tasks. Setup includes the native binaries, .NET Framework 4.8 redistributable, Godot renderer, four approved VRM files, Chrome extension, MCP launcher and Bridge 0.7.0 skills. The Framework is already present on supported Windows 11 systems.
+
+| Optional workflow | Separately needed | What is already included |
+|---|---|---|
+| Media Hunter | Google Chrome and explicit extension/host pairing | Unpacked extension and native worker; no manual ZIP |
+| Codex/MCP | A configured Codex installation and its normal account/service access; Git and internet access to fetch the source for the optional development checkout | MCP tools and 12 Bridge skills; the separate ZIP is for manual skill installation, not an additional requirement |
+| Local model tasks | Ollama plus a compatible model, sufficient available memory | Studio model controls; no model weights or Ollama installer |
+| Companion | No separate Godot or VRoid installation for the bundled models | Renderer and four approved avatars; source/custom-avatar registration is separate |
+| CS 1.6 practice | Matching Build 35 add-on, a compatible user-owned client, internet for initial server/dependency retrieval or a compatible pinned HLDS folder | Reflex-specific lobby, movement module, routes and installation scripts in the add-on; no Valve client, engine or map binaries in the distributable |
+| Game X | No game/model for the sample; an authorized visible window for observation; separate matching signed profile for private simulation input | Public read-only field reader and sample; no private profiles or third-party game clients |
+
+Use the exact links on this page or the Build 35 prerelease page. GitHub's generic **Latest release** link may omit prereleases. The [Preview 4 portable ZIP](#download-and-open) is historical, not a portable Build 35.
+
 ## Add-ons
 
 | Add-on | Download | First step |
@@ -88,7 +103,7 @@ See the [external input checks and attribution notes](COMPANION-ASSET-LICENSE.md
 
 [Build 35](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.35) packages [434148d](https://github.com/triple6xseven/ReflexCore/tree/434148d0a2570ddee9ce2c4dcf37060c89a9291d). [Windows runtime checks](https://github.com/triple6xseven/ReflexCore/actions/runs/52454906364) and [Setup checks](https://github.com/triple6xseven/ReflexCore/actions/runs/52458342969) passed for this revision. Setup checks covered a fresh installation, upgrade from Build 1, rollback, repair and removal.
 
-The unsigned installer is **287,828,992 bytes**. A separate inspection matched 1,143 entries to Git and 237 to pinned inputs or dependency notices. Another 13 entries contain binaries, configuration and package metadata. All five public downloads matched the reviewed SHA-256 digests. The CS 1.6 inventory and eight managed assets were checked separately. No live match was part of this package check.
+The unsigned installer is **287,828,992 bytes**. A separate inspection matched 1,143 entries to Git and 237 to pinned inputs or dependency notices. Another 13 entries contain binaries, configuration and package metadata. All five public downloads matched the reviewed SHA-256 digests. Independent read-only inspection also matched the add-on's embedded `payload.json` to the published inventory, its eight managed assets to their listed hashes, and all 12 bundled Bridge skill files to the manual ZIP. On 29 December 2026 the four pinned AMX Mod X, Metamod-P and YaPB archives downloaded from their official URLs and matched the inventory; the SteamCMD bootstrap was reachable without launching it. This does not establish a fresh Valve server acquisition, or a live match on Build 35.
 
 #### Build 34
 
@@ -182,7 +197,7 @@ Current packaging requires a clean tracked tree and records the source commit in
 
 The [upgrade check](../tasks/Test-SetupUpgrade.ps1) invokes the embedded transactions on generated folders with shortcuts and autostart off. It checks a new install, an Agent folder inspection, cancellation, rollback, upgrade from the published Beta 1 Setup, missing-file repair by reinstall, retained data and complete removal. The wizard, Chrome permission prompt and a normal Windows 11 desktop require separate checks.
 
-For a local build with approved inputs, run [Build-WindowsRelease.ps1](../packaging/Build-WindowsRelease.ps1) in Windows PowerShell 5.1 on Windows x64 with the Rust MSVC and .NET build tools. Pass `-SetupOnly` with `-Godot`, `-AvatarDirectory`, `-Net48` and an empty `-OutputDirectory`. The optional `-GodotNoticeDirectory` accepts the two pinned Godot 4.7.2 notice files for offline builds.
+For a local build with approved inputs, run [Build-WindowsRelease.ps1](../packaging/Build-WindowsRelease.ps1) in Windows PowerShell 5.1 on Windows x64 with the Rust MSVC and .NET build tools. Pass `-SetupOnly` with `-Godot`, `-AvatarDirectory`, `-Net48` and an empty `-OutputDirectory`. The optional `-GodotNoticeDirectory` accepts the two pinned Godot 4.7.2 notice files for offline builds, named `LICENSE-GODOT.txt` and `THIRD-PARTY.txt`. The builder verifies the exact hashes before producing a package.
 
 Current source takes its version from Studio and defaults to Windows package 1. For example, Beta 1 produces `0.7.1-beta.1-windows.1`. To increment the package number, pass a matching version such as `-Version 0.7.1-beta.1-windows.2`. To rebuild Preview 6, use its [original source](https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa). Only the published checksum identifies the downloadable installer.
 

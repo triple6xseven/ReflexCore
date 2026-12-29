@@ -4,9 +4,13 @@ Open **Companion & Widgets** in Studio. **Preview 3D** starts the renderer and a
 
 With the 3D avatar visible, drag the body to move it. Release after a quick movement to throw it when physics is enabled. Stroke across the head for a pet reaction. Double-click the avatar to greet it. Right-click the avatar to open its menu. **Left-click through** passes left clicks to the desktop while preserving the right-click menu. **Classic telemetry widget** controls the independent Live Status widget. Taskbar mode stands on the work area. Window edges and Free roam use exposed window edges within reach, or a stable magic platform when enabled.
 
-## Windows setup
+## Windows Setup users
 
-Install Godot 4.7.2 for Windows from the [official release](https://github.com/godotengine/godot/releases/tag/4.7.2-stable). Use the standalone Windows executable. The renderer uses Godot Compatibility and GDScript. The tray and Studio retain their .NET Framework 4.8 build. VRoid Studio can author replacement models. Running the widget does not require VRoid Studio, a Python process or Ollama.
+[Windows Build 35 Setup](WINDOWS-DOWNLOADS.md#download-and-open) already includes the standalone Godot 4.7.2 renderer at `runtime/Godot.exe`, its notices, and the four approved Original/ZXC avatar variants in `data/companion3d`. Open **Companion & Widgets → Preview 3D**. No separate Godot, VRoid Studio, Python or Ollama installation is required for these bundled models. If a packaged renderer or avatar file is missing, verify and repair using the same managed Setup instead of registering a second renderer.
+
+## Source checkout or custom renderer setup
+
+For a source-only checkout without the packaged renderer, install Godot 4.7.2 for Windows from the [official release](https://github.com/godotengine/godot/releases/tag/4.7.2-stable). Use the standalone Windows executable. The renderer uses Godot Compatibility and GDScript. The tray and Studio retain their .NET Framework 4.8 build. VRoid Studio can author replacement models. Running the widget does not require VRoid Studio, a Python process or Ollama.
 
 From the project directory, register the local renderer and avatar files.
 

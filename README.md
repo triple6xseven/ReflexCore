@@ -6,6 +6,8 @@
 
 Find files, automatically collect images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
 
+For basic local workflows, download only the Windows Setup. It includes Studio, the native runtime, the Companion renderer and the optional Chrome/Bridge files. [See exactly what is included and which features need separate software](docs/WINDOWS-DOWNLOADS.md#what-ships-and-what-you-need).
+
 [Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Build 35](CHANGELOG.md#071-beta-1-build-35)
 
 ## Add-ons
