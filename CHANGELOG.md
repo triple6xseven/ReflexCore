@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Studio can show a conflicting final panel separately from the live meter. The new reader needs a matching signed controller. Conflicting scores stay out of learning.
+
+- **Fight here** reads the remaining cards on supported controllers without requiring Experimental. A joined battle no longer teaches Studio an opening from damage already dealt. The controller source now checks the visible ends of the troop bar when hero icons cover its middle. That last change requires a matching signed update.
+
+- **Random village** uses the live cards on older guest controllers that tied army recognition to a particular spell. The menu reader retries the green Attack label separately from the tabs. Live view clears the waiting message once a field is found.
+
 - **Random village** can keep the current window size with an earlier signed guest controller. The button uses simulator coordinates without changing Agent settings. Studio gives persistent Battle and My Army captions a second reading at higher contrast.
 
 - **Random village** waits for game content before measuring a dark window. It now checks narrow black bands on the right and bottom, even when a bright border covers part of them. The reader can recover a faint **My Army** title using the tab's own background colour. These changes require a matching controller update.

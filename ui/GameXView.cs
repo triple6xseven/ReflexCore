@@ -52,7 +52,7 @@ public sealed partial class StudioWindow
         {
             Content = "Experimental", Margin = new Thickness(3, 0, 0, 5), Padding = new Thickness(4),
             Visibility = Visibility.Collapsed,
-            ToolTip = "Send the army, siege and spells even with uncertain readings. Orders may miss. A troop change and a final screen are required for learning. Esc stops control."
+            ToolTip = "Use live cards for all village battles and choose the engine. Uncertain orders may miss. Fight here never teaches an opening from someone else's damage. Esc stops control."
         };
         readonly ComboBox engine = new()
         {
@@ -148,14 +148,14 @@ public sealed partial class StudioWindow
             random = studio.LivingButton("Random village", () => Start(GameXAction.Random), true);
             random.Margin = new Thickness(0, 0, 8, 5);
             random.Visibility = Visibility.Collapsed;
-            random.ToolTip = "Start one ordinary private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Compares fresh routes before sending the army, then heroes at the same entry.";
+            random.ToolTip = "Start one private match from home, Battle or My Army. Uses the current army and displayed in-game gold. Older controllers read the cards on the field. Orders may miss.";
             AutomationProperties.SetAutomationId(random, "Random village");
             AutomationProperties.SetHelpText(random, (string)random.ToolTip);
             startBar.Children.Add(random);
             here = studio.LivingButton("Fight here", () => Start(GameXAction.Here));
             here.Margin = random.Margin;
             here.Visibility = Visibility.Collapsed;
-            here.ToolTip = "Fight on an open private field, including single player. Experimental can resume with a partial army. No timer needed.";
+            here.ToolTip = "Use the remaining cards on this field, including during battle. No new search. The card reader can miss orders.";
             AutomationProperties.SetAutomationId(here, "Fight here");
             AutomationProperties.SetHelpText(here, (string)here.ToolTip);
             startBar.Children.Add(here);
@@ -212,9 +212,10 @@ public sealed partial class StudioWindow
             engine.SelectionChanged += (_, _) => { ShowEngine(); RefreshTraining(); };
             experimental.Changed += on => {
                 engine.IsEnabled = on && experimental.IsEnabled;
+                RefreshInputChoices();
                 RefreshTraining();
                 if (on) ShowEngine();
-                else if (activeRun == null) state.Text = "Standard · Check cards and counters before continuing.";
+                else if (activeRun == null) state.Text = "Default · Fight here uses the current field.";
             };
             startBar.Children.Add(experimental);
             startBar.Children.Add(engine);
@@ -488,13 +489,15 @@ public sealed partial class StudioWindow
             {
                 screen.Text = "Waiting for a field";
                 steps.Text = "The map shows the red boundary, targets and selected entries once a plan is ready.";
-                plan.Text = "Rust checks the leading stack. A matched air army can add balloons, archers and spells.";
+                plan.Text = experimental.Visibility == Visibility.Visible
+                    ? "Fight here reads the remaining cards. Random village starts a new match."
+                    : "Rust checks the leading stack. A matched air army can add balloons, archers and spells.";
             }
             state.Text = windows.SelectedItem == null ? "Choose a game window." :
                 goblins.Visibility == Visibility.Visible ?
                     "Random goblins picks one visible Single Player target. Fight here uses the open field. Random village costs in-game gold." :
                 privateMode && here.Visibility == Visibility.Visible ?
-                    "Random village uses in-game gold. Fight here also works on an open single-player map at 0%." :
+                    "Random village uses in-game gold. Fight here also works on a fresh single-player map." :
                 privateMode ? "Random village starts one match from home or My Army using in-game gold." :
                 exercise.SelectedIndex > 0 ? $"Selected {NameOf(exercise.SelectedIndex)}. Choose Scan & Battle." :
                 "Auto-detect uses the open training field or finds a supported practice.";
@@ -821,12 +824,15 @@ public sealed partial class StudioWindow
             var bridge = studio.control?.Owns(id) == true ? studio.control : null;
             var action = operation.Action;
             bool village = action is GameXAction.Random or GameXAction.Here or GameXAction.Goblins;
-            var (touch, focus) = BattleInput(action, bridge != null || operation.Intent?.Bridge == true,
-                background.On, keepPlaying.On, guestCapable);
+            bool remote = bridge != null || operation.Bridge;
+            var (touch, focus) = BattleInput(action, remote, background.On, keepPlaying.On, guestCapable);
             bool current = action == GameXAction.Here;
             if (village) { training.IsExpanded = analysis.IsExpanded = false; scroll.ScrollToTop(); }
-            bool rapid = village && experimental.Visibility == Visibility.Visible && experimental.On;
-            int mode = rapid && engine.Visibility == Visibility.Visible ? engine.SelectedIndex : 0;
+            int cardEngine = BattleEngine(action, !remote && course == null,
+                experimental.Visibility == Visibility.Visible, guestCapable, trainingCapable, experimental.On,
+                engine.Visibility == Visibility.Visible ? engine.SelectedIndex : 0);
+            bool rapid = cardEngine >= 0;
+            int mode = rapid ? cardEngine : 0;
             var key = (action, mode);
             if (rapid && (!assaults.TryGetValue(key, out var cached) || cached.Profile != operation.Profile))
                 assaults[key] = new AssaultMemory(operation.Profile);
@@ -839,11 +845,12 @@ public sealed partial class StudioWindow
             int[] scored = null;
             string orders = "";
             string villageScore = null;
+            string panelScore = null;
             bool settledScore = false;
             var source = windows.SelectedItem as VisionWindowSource;
             bool input = action is not (GameXAction.Check or GameXAction.Plan);
             var attempt = operation.Attempt;
-            bool adapted = operation.Native && operation.Intent?.Bridge != true && !fast.On &&
+            bool adapted = operation.Native && !remote && !fast.On &&
                 action is (GameXAction.Plan or GameXAction.Play);
             var forecast = action is GameXAction.Plan or GameXAction.Play ?
                 new PracticeForecast(attempt, operation.Native, recent, readings, requests) : null;
@@ -908,7 +915,7 @@ public sealed partial class StudioWindow
             summary.Text = "";
             DrawField();
             ResetChoices();
-            presentation.Begin(bridge != null || operation.Intent?.Bridge == true, !input);
+            presentation.Begin(remote, !input);
             display?.Present(presentation);
             bool hasPlan = false, fullMap = false;
             lastScreen = null;
@@ -932,7 +939,10 @@ public sealed partial class StudioWindow
                 transfer?.Observe(update, lastEvent);
                 if (village && update.Kind == "search") searchStarted = lastEvent;
                 if (searchStarted >= 0 && update.Kind is "survey" or "scanInfo" or "framing" or "approach" or "blocked" or "done")
+                {
+                    timing.Text = $"Search  ·  {(lastEvent - searchStarted) / 1000.0:0.0}s";
                     searchStarted = -1;
+                }
                 if (rapid) experiment.Observe(update);
                 else record?.Observe(update, lastEvent);
                 if (update.Kind is "board" or "outline" or "approach") lastScan = lastEvent;
@@ -945,12 +955,13 @@ public sealed partial class StudioWindow
                 if (village && update.Kind != "phase")
                 {
                     if (update.Kind == "villageScore") { villageScore = update.Text; scored = update.Numbers; return; }
+                    if (update.Kind == "panelScore") { panelScore = update.Text; return; }
                     var v = update.Numbers;
                     presentation.Observe(update);
                     display?.Present(presentation);
                     state.Text = update.Text;
                     lastScreen = "private";
-                    screen.Text = (rapid ? "Experimental · " : "") +
+                    screen.Text = (rapid ? experimental.On ? "Experimental · " : "Live cards · " : "") +
                         (action == GameXAction.Goblins ? "Random goblins" : current ? "Current battlefield" : "Random village");
                     switch (update.Kind)
                     {
@@ -1039,7 +1050,7 @@ public sealed partial class StudioWindow
                 // visible. Rebind only an unambiguous automatic selection.
                 if (!ControlWindow.Current(source))
                 {
-                    if (course != null || bridge != null || operation.Intent?.Bridge == true)
+                    if (course != null || remote)
                     {
                         issue = 1;
                         final = "Authorized window changed. Refresh windows and allow a new request.";
@@ -1085,7 +1096,7 @@ public sealed partial class StudioWindow
                     issue = result.Numbers[0];
                     transferBlocked = true;
                     final = action == GameXAction.Check || village ? $"GX-{issue:00} · {result.Text}" : result.Text;
-                    recoverScan = bridge == null && result.ReaderUnavailable;
+                    recoverScan = !remote && result.ReaderUnavailable;
                     if (village && issue == 39) terminal = OperationalEvent.GameXObservationInterrupted;
                 }
                 else
@@ -1096,6 +1107,8 @@ public sealed partial class StudioWindow
                         outcome.Text = villageScore;
                         settledScore = true;
                     }
+                    else if (result.VillageResult == VillageOutcome.FinalUnavailable && panelScore != null)
+                        outcome.Text = panelScore;
                     if (result.Numbers.Length > 0)
                     {
                         operation.FinishReading(result);
@@ -1181,6 +1194,7 @@ public sealed partial class StudioWindow
                             issue == 0 && !run.IsCancellationRequested && orders.Length != 0;
                         RememberExperimental(experiment, run.IsCancellationRequested ? 5 : issue, confirmed ? scored : null);
                         if (experiment.Lesson != null) Learn(experiment.Lesson, sessionMemory, memory);
+                        else if (confirmed && current) final += " Joined field. Score excluded from opening lessons.";
                         else if (confirmed && mode != 1) final += " No verified troop change. Opening excluded from learning.";
                         course?.Complete(experiment.Lesson);
                         earlier.Text = Summary();

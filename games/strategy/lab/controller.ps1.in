@@ -313,8 +313,8 @@ public sealed class PracticeHud {
  public static int BarDivider(byte[] px) {return BarDivider(px,false,540);}
  public static int BarDivider(byte[] px,bool heroes) {return BarDivider(px,heroes,540);}
  static int SourceRow(int y,int height) {return (2*y+1)*height/1080;}
- // Only after binding a complete line and starting the hero wave can
- // equipment obscure its middle. Keep all four outer blocks, visible
+ // Hero equipment can cover the middle during a wave or when joining
+ // a battle already in progress. Keep all four outer blocks, visible
  // fragments in the middle and a unique row at the original height.
  public static int BarDivider(byte[] px,bool heroes,int sourceHeight) {
     if(px==null || px.Length!=960*540*4)return -1;
@@ -491,7 +491,11 @@ public sealed class PracticeHud {
     if(px==null || px.Length!=960*540*4)return -1;
     int seen=0,value=-1;
     byte[] band=null;
-    foreach(int cut in new[]{-144,-152,-160,-168,-176,-184}){
+    // At full capture width, the fringe of a scaled green digit can
+    // close its upper gap. Read the core only if the usual cuts were
+    // inconclusive. Keep the same shape, margin and conflict checks.
+    foreach(int cut in new[]{-144,-152,-160,-168,-176,-184,-192,-194,-196}){
+       if(cut==-192 && (seen>=3 || sourceWidth!=960))break;
        int left=521,right=-1,top=102,bottom=-1,suffix=-1;
        for(int x=440;x<=520;x++){
           for(int y=74;y<=101;y++)if(On(px,x,y,cut)){
@@ -2507,7 +2511,10 @@ function Test-ArmyText($px,$Editor,$AnyArmy,$scale,$w,$h,[switch]$Compact,[switc
  $buttons=if($Ink -eq [RegionReader]::LinearInk){$Ink,192,215,182}
           elseif($Ink -and $scale -eq 2){$Ink,192,125}
           elseif($Ink){$Ink,192,215}
-          elseif($Smooth){192}elseif($Compact){204,182}else{182}
+          elseif($Smooth){192}elseif($Compact){204,182}
+          # A bright pulse can join the white letters to the green button.
+          # Retry just that word on this frame before re-reading every tab.
+          elseif(!$Editor -and $scale -eq 3){182,202}else{182}
  foreach($cut in $buttons){
    $label=@(Read-LocalRegion $px 724 428 174 55 $scale $cut $w $h -Smooth:$Smooth)
    if($Editor){
@@ -5642,7 +5649,7 @@ function Test-ReturnLabel {
  return $w -ge 768 -and $w -le 960 -and $h -ge 430 -and $h -le 540 -and
         ($w -ne 960 -or $h -ne 540) -and (Confirm-ReturnButton 198 $w $h)
 }
-function Read-PrivateResult([switch]$ForReturn) {
+function Read-PrivateResult([switch]$ForReturn,[switch]$ReviewMeter) {
  $panel=$report.Outcome()
  if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){return $null}
  if(!$ForReturn){$labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)}
@@ -5652,7 +5659,14 @@ function Read-PrivateResult([switch]$ForReturn) {
    if(!(Test-ReturnLabel)){return $null}
  }
  $value=Read-VillageTotal $report.snapshot
- if($value -lt 0 -or $value -lt $battle.damage){return $null}
+ if($value -lt 0){return $null}
+ if($value -lt $battle.damage){
+    # A misread live digit can set a high-water mark above the real total.
+    # Only a complete panel with a separately bound button and whole glyphs
+    # may report the conflict. It cannot authorize return or teach a route.
+    if(!$ReviewMeter -or $ForReturn -or !(Test-ReturnLabel) -or
+       [PracticeHud]::FinalPercent($report.snapshot,$report.SourceWidth,$report.SourceHeight) -ne $value){return $null}
+ }
  $stars=0;$gap=$false
  foreach($v in $panel[5..7]){
    if($v -ge 60 -and !$gap){$stars++}elseif($v -le 24){$gap=$true}else{return $null}
@@ -5693,6 +5707,7 @@ function Wait-PrivateOutcome {
  # Check-Stop and Check-Peer still report their own stop/identity codes.
  $phase.state=39
  $pulse=0;$nextPulse=$battle.clock.ElapsedMilliseconds+4000
+ $review=$battle.experimental -and $env:REFLEX_GAME_X_PANEL -ceq '1'
  $miss=0;$confirmed=0;$last=-1
  while($battle.clock.ElapsedMilliseconds -lt 227000){
    if($cancel.WaitOne(370)){Check-Stop}
@@ -5713,14 +5728,16 @@ function Wait-PrivateOutcome {
    }
    $battle.lastPct=-1
    if(++$miss -gt 32){break}
-   $result=Read-PrivateResult
+   $result=Read-PrivateResult -ReviewMeter:$review
    if(!$result){$confirmed=0;$last=-1;continue}
    if($result.key -eq $last){$confirmed++}else{$confirmed=1}
    $last=$result.key
    if($confirmed -ge 3){
      Confirm-Private
      Check-Peer
-     Emit ('villageScore '+$result.stars+' '+$result.value)
+     if($review -and $result.value -lt $battle.damage){
+        Emit ('panelScore '+$result.stars+' '+$result.value+' '+$battle.damage)
+     }else{Emit ('villageScore '+$result.stars+' '+$result.value)}
      return
    }
  }
@@ -5887,19 +5904,24 @@ function Open-NewField {
 # Experimental has one command list per invocation. Missing numbers and a
 # changing scene are expected. Losing ownership of the field is different:
 # never apply a queued landing to a menu, result or replacement window.
-function Test-AssaultHud([int]$divider=-2) {
+function Test-AssaultHud([int]$divider=-2,[switch]$PartialBar) {
  if($report.generation -ne $battle.generation){return $false}
  $bar=[int]$battle.bar
  $deployed=$battle.sent -gt 0
  # Receiving and dispatching consume the same immutable sample. A new
  # sequence, stream, divider position or deployment phase needs a new check.
  $prior=$battle.hudSample
- if($prior -and $prior.frame -eq $report.seq -and $prior.stream -eq $report.generation -and
+ if(!$PartialBar -and $prior -and $prior.frame -eq $report.seq -and $prior.stream -eq $report.generation -and
     $prior.bar -eq $bar -and $prior.deployed -eq $deployed){return $true}
  if($report.Red(7,362,113,92) -lt 370 -or $report.Red(10,($bar-47),96,38) -lt 370){return $false}
  if($divider -eq -2){$divider=[PracticeHud]::BarDivider($report.snapshot,$deployed,[int]$report.SourceHeight)}
+ if($PartialBar){
+    if($action -cne 'Here' -or $deployed -or $bar -lt 416){return $false}
+    if($divider -lt 416){$divider=[PracticeHud]::BarDivider($report.snapshot,$true,[int]$report.SourceHeight)}
+    if($divider -ne $bar -or $report.Age() -ge 130){return $false}
+ }
  if($divider -gt 0 -and [math]::Abs($divider-$bar) -gt 3){return $false}
- if($divider -le 0 -and $report.Bright(820,($bar-55),133,35,190) -lt 140 -and
+ if(($PartialBar -or $divider -le 0) -and $report.Bright(820,($bar-55),133,35,190) -lt 140 -and
     $report.Bright(352,3,259,92,181) -lt 95){return $false}
  $battle.hudSample=@{frame=$report.seq;stream=$report.generation;bar=$bar;deployed=$deployed}
  return $true
@@ -5944,14 +5966,21 @@ function Open-Assault {
     New-Observation
     if($battle.generation -ne $report.generation){throw 'New field stream'}
     $bar=[PracticeHud]::BarDivider($report.snapshot,$false,[int]$report.SourceHeight)
+    # Fight here may join after hero equipment covers the middle of the bar.
+    # Require two fresh views with the same outer rails and live HUD.
+    $partialBar=$action -ceq 'Here' -and $bar -lt 416
+    if($partialBar){$bar=[PracticeHud]::BarDivider($report.snapshot,$true,[int]$report.SourceHeight)}
     if($bar -lt 416){continue}
     $battle.bar=$bar
-    if(!(Test-AssaultHud $bar) -or (Read-IdleDialog)){continue}
+    $first=$report.seq
+    if(!(Test-AssaultHud $bar -PartialBar:$partialBar) -or (Read-IdleDialog)){continue}
     $battle.hudY=$bar-478
     $battle.openMeter=$action -ne 'Random' -and $report.Bright(820,($bar-55),133,35,190) -ge 140
     if(!$battle.clock){$battle.clock=[Diagnostics.Stopwatch]::StartNew()}
     $battle.nextPeer=$battle.clock.ElapsedMilliseconds+2500
     if(!(Receive-AssaultFrame 65)){continue}
+    if($partialBar -and ($report.seq -le $first -or !(Test-AssaultHud -PartialBar) -or
+       $measure.ElapsedMilliseconds -ge 3600)){continue}
     $battle.zoom=0
     if($action -ne 'Random'){Emit 'onField 0'}
     return
@@ -6206,7 +6235,12 @@ function Read-AssaultPocket($queue) {
        continue
     }
     $left=[PracticeHud]::CardStock($report.snapshot,$cell[0],534,$cell[1])
-    if($signal -eq 1 -and $left -ge 1 -and $left -le [int]$part[2]){,@($id,$part[1],$left)}
+    # An unreadable opening count set the limit to zero forever. A single
+    # remaining troop can still be confirmed after the selected card settles.
+    # The next frame and the dispatch must independently read x1 again.
+    $limit=[int]$part[2]
+    if(!$limit -and $id -in 19,20,21 -and $part[1] -eq ($id-19)){$limit=1}
+    if($signal -eq 1 -and $left -ge 1 -and $left -le $limit){,@($id,$part[1],$left)}
     else{$battle.unknown++}
  }
 }
@@ -6708,7 +6742,7 @@ if($report.width -ne 960 -or $report.height -ne 540){throw 'Restore original geo
 Emit 'phase 4'
 if(!$phase.peer){
  if($previousFinal -ge 0){$phase.state=21;throw 'Training session ended'}
- if($action -ceq 'Here'){$phase.state=38;throw 'No connected field'}
+ if($action -ceq 'Here'){$phase.state=2;throw 'No connected field'}
  Resume-Idle
  Fit-Window
  Emit 'resumed'

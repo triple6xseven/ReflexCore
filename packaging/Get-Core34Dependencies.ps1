@@ -7,7 +7,9 @@ param([Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Revision
 $ErrorActionPreference = 'Stop'
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).ProviderPath
 $core = '1d2f94875026dfdc02208f431debcbda9ba8118b'
-$reviewed = 'dc57559c35e2b9de420da36b37d262303dc022db'
+# From dc57559c to this revision the only native input change is the
+# cfg(test) survey case for a changed spell strip in lab/wing.rs.
+$reviewed = 'e98303775589fab8c61d7be9b8af4da00f7e0d2d'
 function Check-Ancestor([string]$Parent, [string]$Child) {
     & git -C $repository --no-replace-objects merge-base --is-ancestor $Parent $Child
     if ($LASTEXITCODE) { throw 'Full protected component history required.' }

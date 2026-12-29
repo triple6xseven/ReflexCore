@@ -37,9 +37,16 @@ internal sealed class StrategyMenuContrast
         }
         else
         {
-            Enhance(frame, 163, 52, 122, 40);
-            Enhance(frame, 365, 48, 218, 49);
-            Enhance(frame, 724, 428, 174, 55);
+            // The action has white letters over animated lime, unlike the
+            // dark tabs. Lifting its midtones merges the word into the fill.
+            SeparateAttackInk(frame);
+            // Give the original tab lettering a complete confirmation pair
+            // with the improved action first. Each read uses one fresh frame.
+            if (observations > 8)
+            {
+                Enhance(frame, 163, 52, 122, 40);
+                Enhance(frame, 365, 48, 218, 49);
+            }
         }
     }
 
@@ -69,6 +76,24 @@ internal sealed class StrategyMenuContrast
 
     static bool Gold(byte[] pixels, int p) => pixels[p+2] > 172 &&
         pixels[p+1] > pixels[p] + 32 && pixels[p+2] > pixels[p+1] + 19;
+
+    // The guest reader compares this button across reads using a summed
+    // RGB difference > 65. Keep the retry's own contribution at most 60,
+    // preserve hue, and leave black outlines and white strokes unchanged.
+    static void SeparateAttackInk(byte[] frame)
+    {
+        for (int y = 438; y < 476; ++y)
+        {
+            int first = 4 * (y * 960 + 766);
+            for (int i = first; i < first + 4 * 120; i += 4)
+            {
+                int low = Math.Min(frame[i], Math.Min(frame[i+1], frame[i+2]));
+                if (low <= 80) continue;
+                int drop = Math.Min(20, Math.Min(low - 80, 255 - low));
+                for (int c = i; c < i + 3; ++c) frame[c] -= (byte)drop;
+            }
+        }
+    }
 
     // A monotone highlight stretch. Dark outlines stay dark. Saturated
     // backgrounds get no lift. Never write alpha or substitute glyphs.

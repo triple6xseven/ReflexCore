@@ -286,6 +286,7 @@ internal static class GameXProfile
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_AIR");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_FLIGHT");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_HUD");
+        start.EnvironmentVariables.Remove("REFLEX_GAME_X_PANEL");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_TACTICS");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_VANGUARD");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_FINISH");
@@ -306,6 +307,7 @@ internal static class GameXProfile
             if (assault != 0)
             {
                 start.EnvironmentVariables["REFLEX_GAME_X_EXPERIMENTAL"] = assault.ToString(CultureInfo.InvariantCulture);
+                start.EnvironmentVariables["REFLEX_GAME_X_PANEL"] = "1";
                 start.EnvironmentVariables["REFLEX_GAME_X_ENGINE"] = engine.ToString(CultureInfo.InvariantCulture);
             }
             string examples = assault == 0 ? VillageRecord.MatchedAirRuns(VillageRecord.Location, profile, action == GameXAction.Goblins) : "";
