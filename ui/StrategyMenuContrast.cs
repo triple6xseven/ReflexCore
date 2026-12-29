@@ -8,6 +8,8 @@ namespace ReflexCore.Studio;
 internal sealed class StrategyMenuContrast
 {
     internal const string Option = "REFLEX_GAME_X_MENU_CONTRAST";
+    internal const string Reload = "reload";
+    internal static bool ForReload => Environment.GetEnvironmentVariable(Option) == Reload;
     internal static StrategyMenuContrast ForWorker() =>
         Environment.GetEnvironmentVariable(Option) == "1" ? new StrategyMenuContrast() : null;
 

@@ -280,9 +280,13 @@ internal static class GameXProfile
         var start = WorkerStart(root, verified);
         // The pre-series guest reader asks Studio for a 960-wide copy, then
         // applies fixed OCR thresholds to it. Newer readers own their retries.
-        if (action == GameXAction.Random && inputSuffix.Length != 0 &&
-            verified is ProfileFile { GuestTouch: true, Training: false })
-            start.EnvironmentVariables[StrategyMenuContrast.Option] = "1";
+        if (verified is ProfileFile { GuestTouch: true, Training: false })
+        {
+            if (action == GameXAction.Random && inputSuffix.Length != 0)
+                start.EnvironmentVariables[StrategyMenuContrast.Option] = "1";
+            else if (action == GameXAction.Reload)
+                start.EnvironmentVariables[StrategyMenuContrast.Option] = StrategyMenuContrast.Reload;
+        }
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_AIR");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_FLIGHT");
         start.EnvironmentVariables.Remove("REFLEX_GAME_X_HUD");
@@ -666,7 +670,8 @@ internal sealed class GameXContract
                     19 => "Could not read the battle controls and damage together. Keep the field visible, then use Scan only.",
                     20 => "Session idle. Find practice or Scan & Battle can reconnect once. No input sent.",
                     21 => "Could not confirm the reconnected session. Check the game before retrying.",
-                    22 => "Connection absent. Restore the private session, then scan again.",
+                    22 when action == GameXAction.Reload => "Could not confirm the inactivity prompt. Check the game window and connection.",
+                    22 => "Session offline. If the inactivity prompt is visible, use Reload game and wait for Home.",
                     23 => "No list movement confirmed. Move the pointer over the list, scroll a little and wait for the rows to settle before retrying.",
                     24 => "Exercise not found in the visible rows. Move closer in Practice and try again.",
                     25 => "The list changed before selection. Let it settle and try again.",

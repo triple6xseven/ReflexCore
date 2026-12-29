@@ -207,7 +207,7 @@ namespace ReflexCore.Vision
 
     // One reader and one synchronous borrower. A third slot is allocated only
     // when the reader laps the borrower. Never overwrite a buffer still in use.
-    public sealed class VisionFrameSession : IDisposable
+    public sealed partial class VisionFrameSession : IDisposable
     {
         private readonly object gate = new object();
         private readonly VisionWindowSource source;
@@ -328,10 +328,15 @@ namespace ReflexCore.Vision
             }
         }
 
+        // A linked desktop adapter can request more source detail before
+        // the stream opens. The standalone reader has no such policy.
+        static partial void ConfigureCaptureWidth(ref int width);
+
         public VisionFrameSession(string project, VisionWindowSource source, int fps, int width = 640)
         {
             if (source == null) throw new ArgumentNullException("source");
             if (fps < 1 || fps > 60) throw new ArgumentOutOfRangeException("fps");
+            ConfigureCaptureWidth(ref width);
             if (width < 160 || width > VisionFrameInfo.MaxWidth) throw new ArgumentOutOfRangeException("width");
             this.source = source;
             RequestedFps = fps;
