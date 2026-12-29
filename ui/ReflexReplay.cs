@@ -163,6 +163,7 @@ public sealed partial class StudioWindow
 
         void Shortcut(int id)
         {
+            if (fileJob != null) return;
             if (Busy)
             {
                 if (id == Record && Listening) SaveRecording();
@@ -198,7 +199,7 @@ public sealed partial class StudioWindow
 
         void Begin(int mode, VisionWindowSource selected)
         {
-            if (Busy || choosingOutput || blocked || disposed) return;
+            if (Busy || choosingOutput || fileJob != null || blocked || disposed) return;
             var current = library.Selected.Take;
             if (selected == null) { Say("Choose the exact window first."); return; }
             if (mode != Record && current == null) { Say("Record a demonstration first."); return; }
@@ -500,6 +501,7 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
+            CancelFiles();
             if (Busy) Finish(dispatched ? "Sent once. Result check stopped." : "Stopped. Pointer released.");
         }
 
@@ -539,6 +541,7 @@ public sealed partial class StudioWindow
         {
             if (disposed) return;
             disposed = true;
+            ForgetFiles();
             ForgetView();
             PausePreview();
             Release();

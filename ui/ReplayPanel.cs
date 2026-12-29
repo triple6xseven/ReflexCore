@@ -254,7 +254,7 @@ public sealed partial class StudioWindow
             };
             panel.Resources.MergedDictionaries.Add(studio.Resources);
             panel.SetResourceReference(BackgroundProperty, "LivingPanel");
-            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; ForgetView(); Stop(); };
+            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; ForgetView(); Stop(); ForgetFiles(); };
             panel.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { PausePreview(); Stop(); } };
             root.Children.Add(Heading("ReflexReplay", 22));
             Space(root, Detail("Record one window. Replay once. Move the mouse or press Esc to stop playback."), 4);
@@ -319,6 +319,7 @@ public sealed partial class StudioWindow
             Space(root, checks, 12);
             checkHint = Detail("", 12);
             Space(root, checkHint, 3);
+            Space(root, FilePanel(), 12);
 
             var card = new StackPanel { Margin = new Thickness(14) };
             facts = Heading("", 15);
@@ -428,7 +429,8 @@ public sealed partial class StudioWindow
         {
             if (panel == null) return;
             message.Text = status;
-            bool available = !Busy && !blocked;
+            bool available = !Busy && !blocked && fileJob == null;
+            RefreshFiles();
             keysPanel.IsEnabled = setup.IsEnabled = speed.IsEnabled = available;
             var saved = library.Selected.Take;
             var selected = bindings[library.Active] != null;
@@ -447,7 +449,7 @@ public sealed partial class StudioWindow
                   : " Move your sample aside and reset the window. Replay checks for a new file at the same path.");
             record.Content = Listening ? "Save" : saved != null ? "Re-record" : "Record";
             record.IsEnabled = Listening || available && selected;
-            stop.IsEnabled = Busy;
+            stop.IsEnabled = Busy || fileJob != null;
             undo.IsEnabled = available && library.Selected.Previous != null;
             facts.Text = saved == null ? "No recording yet" :
                 $"{saved.GestureText}  ·  {saved.Duration / 1000.0:0.0}s  ·  {saved.Width} × {saved.Height}";
