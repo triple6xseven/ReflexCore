@@ -76,13 +76,13 @@ The broader architecture follows **observation → World State → decision → 
 | [Install or update Build 35](docs/WINDOWS-DOWNLOADS.md#build-35) | The [Windows Setup job](https://github.com/triple6xseven/ReflexCore/actions/runs/52458342969/job/162280931974) passed fresh install, upgrade, repair, rollback and removal on the [release revision][windows-source]. |
 | [Catch an incomplete export](docs/BENCHMARKS.md#checking-a-desktop-export) | In a Windows test app, the screen said “Saved 3/3” while the file held two rows. ReflexReplay matched the screen and rejected the file. With three rows on disk but “Saved 2/3” on screen, the two checks returned the opposite results. |
 | [Measure native session overhead](docs/BENCHMARKS.md#reference-laptop-results) | On an owned four-action Windows Forms fixture, median latency moved from 1,090.35 ms to 877.42 ms, with 30 measured runs per mode and zero model calls. This is a fixture measurement on one laptop. |
-| [Recover a development task](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report) | Bridge 0.4.2 recovered one task in two fresh sessions. One operator also reported less repeated context after more than two weeks of use; that is a field report, not a measured token saving. |
+| [Recover a development task](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report) | Bridge 0.4.2 recovered one task in two fresh sessions. After more than two weeks of hands-on use, I found myself repeating less context. I did not measure token savings. |
 
 See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, negative results, and measurement boundaries.
 
 ## Automated QA for game and desktop developers
 
-Build 35 can replay a recorded interaction in one Windows window and check the visible result and an exported file separately. [Make your first recording](docs/REFLEXREPLAY.md#make-your-first-recording) or inspect the [three recorded export cases](docs/BENCHMARKS.md#checking-a-desktop-export). The next step is to test repeatable smoke scenarios with developers on their own apps and game builds; those pilots are planned, not customer deployments. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
+Build 35 can replay a recorded interaction in one Windows window and check the visible result and an exported file separately. [Make your first recording](docs/REFLEXREPLAY.md#make-your-first-recording) or inspect the [three recorded export cases](docs/BENCHMARKS.md#checking-a-desktop-export). Next, I want to test repeatable smoke scenarios with developers on their own apps and game builds. These pilots are planned, not customer deployments. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
 
 [Project Oracle](docs/PROJECT-ORACLE.md) observes one authorized window. It tracks changes in **World State**, reads [small counters](docs/BENCHMARKS.md#small-counters) and can ask a local model to [match a field to a goal](docs/PROJECT-ORACLE.md#find-a-field). The viewer is read-only.
 
@@ -102,7 +102,7 @@ The practice study counted groups of positions on two exercises. The public fiel
 
 ## Counter-Strike as an experimental environment
 
-The CS 1.6 sandbox lets us test observation, decisions and verification in a private match. Local startup and direct join work on the operator's installed setup. Choose **Start local teammate → Join Studio server**. You can [connect directly][cs16] even when the game browser omits the match. The teammate uses a deterministic controller. [Compatibility and optional features](docs/CS16-LOCAL-TEAM.md)
+The CS 1.6 sandbox lets us test observation, decisions and verification in a private match. Local startup and direct join work on the tested installation. Choose **Start local teammate → Join Studio server**. You can [connect directly][cs16] even when the game browser omits the match. The teammate uses a deterministic controller. [Compatibility and optional features](docs/CS16-LOCAL-TEAM.md)
 
 [Watch an existing local teammate demonstration](https://youtu.be/zH8WdD5n7SI). The video also shows the Companion and Studio.
 

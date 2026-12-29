@@ -42,7 +42,7 @@ The [Skill Transfer pilot](SKILL-TRANSFER.md) is a source-only extension of the 
 
 ## Developer QA
 
-Automated regression testing for game studios and Windows software teams is the first commercialization hypothesis. The proposed tool exercises local builds owned or explicitly authorized by the developer. It checks menus, loading, rendered UI and limited level progression, then reports failures with the build identity, test conditions, reproduction steps and an independently verified result. An external visual check can complement engine assertions and accessibility checks when the problem is visible only in the rendered output.
+The first use case I want to test with other developers is regression testing for games and Windows apps. In the proposed pilot, developers would use ReflexCore on local builds they own or have permission to test. The goal is to check menus, loading, rendered UI and limited level progression, and report failures with build identity, test conditions, reproduction steps and an independently verified result. An external visual check can complement engine assertions and accessibility checks when the problem is visible only in the rendered output.
 
 The starting evidence is narrow. On one owned WPF fixture, ReflexVision and World State detected an obscured Ready marker in three of three attempts, with zero discrepancy reports across six visible Ready or Waiting controls. UI Automation returned Ready with and without the cover. This demonstrates a case where rendered evidence adds information. [WPF discrepancy qualification](REFLEXVISION.md#rendered-state-discrepancy-qualification) · [Measurement boundaries](BENCHMARKS.md#wpf-rendered-state-discrepancy)
 

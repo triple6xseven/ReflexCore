@@ -1,6 +1,6 @@
 # ReflexCore technical overview
 
-ReflexCore is a local-first AI agent runtime for Windows. It focuses on tasks where a user needs to know what actually changed. The Windows beta pairs a native Rust runtime with a desktop control surface for supervised workflows, such as checking a handoff folder or reviewing a file operation. The research program extends that execution model toward reusable skills, structured world state and adaptive decision-making.
+ReflexCore is a local-first AI agent runtime for Windows. My goal is to make it possible to verify what actually changed, rather than relying on a success message. The Windows beta pairs a native Rust runtime with a desktop control surface for supervised workflows, such as checking a handoff folder or reviewing a file operation. The research program extends that execution model toward reusable skills, structured world state and adaptive decision-making.
 
 - **Try the Windows beta** on Windows 11 x64. Start the basic Agent demo without an AI model and inspect its outcome in the queue. Optional Ollama features and the CS 1.6 add-on have separate requirements. [Downloads and setup](WINDOWS-DOWNLOADS.md)
 - **Evaluate development progress** using the catalogue for availability, the measurement records for qualification, and the roadmap for research milestones. [Capability catalogue](FEATURES.md) · [Selected engineering evidence](EVIDENCE-OVERVIEW.md) · [Roadmap](ROADMAP.md)
