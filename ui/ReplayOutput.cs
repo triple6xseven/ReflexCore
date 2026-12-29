@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Threading;
 using System.Threading.Tasks;
 using static ReflexCore.Studio.OrdinaryFile;
 
@@ -30,7 +31,8 @@ internal sealed class ReplayOutput
         a.Volume == b.Volume && a.IndexLow == b.IndexLow && a.IndexHigh == b.IndexHigh &&
         a.CreatedLow == b.CreatedLow && a.CreatedHigh == b.CreatedHigh;
 
-    static ReplayOutput Read(string path, ReplayOutput sample, bool onlyAbsent)
+    static ReplayOutput Read(string path, ReplayOutput sample, bool onlyAbsent,
+        CancellationToken cancel = default, Action<int> afterChunk = null)
     {
         var parent = Path.GetDirectoryName(path);
         return WithFolder(parent, false, dir =>
@@ -46,7 +48,25 @@ internal sealed class ReplayOutput
                 throw new InvalidDataException();
             using var input = new FileStream(handle, FileAccess.Read);
             using var sha = SHA256.Create();
-            var bytes = sha.ComputeHash(input);
+            byte[] bytes;
+            if (!cancel.CanBeCanceled && afterChunk == null) bytes = sha.ComputeHash(input);
+            else
+            {
+                var chunk = new byte[65536];
+                int count;
+                while (true)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    count = input.Read(chunk, 0, chunk.Length);
+                    if (count == 0) break;
+                    if (input.Position > Limit) throw new InvalidDataException();
+                    afterChunk?.Invoke(count);
+                    cancel.ThrowIfCancellationRequested();
+                    sha.TransformBlock(chunk, 0, count, chunk, 0);
+                }
+                sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                bytes = sha.Hash;
+            }
             var end = Validate(handle, false);
             if (!Same(id, end) || input.Position != id.SizeLow || id.SizeHigh != end.SizeHigh || id.SizeLow != end.SizeLow ||
                 id.WrittenLow != end.WrittenLow || id.WrittenHigh != end.WrittenHigh) throw new IOException();
@@ -69,6 +89,21 @@ internal sealed class ReplayOutput
         try { return Read(path, this, true).digest == null; }
         catch (Exception) { return false; }
     }
+
+    // Keep file identities and bytes private. The temporal receipt only sees
+    // presence, byte equality and whether two reads identify the same revision.
+    internal ReplayOutput Observe(CancellationToken cancel, Action<int> afterChunk = null)
+    {
+        cancel.ThrowIfCancellationRequested();
+        return Read(path, this, false, cancel, afterChunk);
+    }
+
+    internal bool Present => digest != null;
+    internal bool SameBytes(ReplayOutput other) =>
+        Present && other?.digest != null && digest.SequenceEqual(other.digest);
+    internal bool SameRevision(ReplayOutput other) =>
+        SameBytes(other) && Same(file, other.file) &&
+        file.WrittenLow == other.file.WrittenLow && file.WrittenHigh == other.file.WrittenHigh;
 
     internal enum Result { Pending, Matched, Different, Unknown }
 
@@ -95,12 +130,10 @@ internal sealed class ReplayOutput
                 if (!read.IsCompleted) return Result.Pending;
                 var file = read.Result;
                 read = null;
-                bool stable = file?.digest != null && previous?.digest != null && Same(file.file, previous.file) &&
-                    file.file.WrittenLow == previous.file.WrittenLow && file.file.WrittenHigh == previous.file.WrittenHigh &&
-                    file.digest.SequenceEqual(previous.digest);
+                bool stable = file?.SameRevision(previous) == true;
                 if (stable)
                 {
-                    if (file.digest.SequenceEqual(sample.digest)) return result = Result.Matched;
+                    if (sample.SameBytes(file)) return result = Result.Matched;
                     if (clock.ElapsedMilliseconds >= 4000) return result = Result.Different;
                 }
                 previous = file;

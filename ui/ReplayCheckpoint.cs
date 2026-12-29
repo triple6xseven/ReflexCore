@@ -3,6 +3,8 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace ReflexCore.Studio;
 
@@ -110,6 +112,33 @@ internal sealed class ReplayView
     }
 }
 
+// A capture helper can take up to 500 ms to exit. Reserve a slot before
+// launch and keep it through retirement. Stop and reopen detach immediately.
+// Two slots allow the result collector to follow a retiring preflight.
+internal sealed class ReplayCaptureLease : IDisposable
+{
+    static readonly SemaphoreSlim slots = new(2, 2);
+    IDisposable owned;
+
+    internal ReplayCaptureLease(Func<IDisposable> open)
+    {
+        if (!slots.Wait(0)) throw new IOException("Previous export captures are still closing.");
+        try { owned = open() ?? throw new InvalidOperationException(); }
+        catch { slots.Release(); throw; }
+    }
+
+    public void Dispose()
+    {
+        var retiring = Interlocked.Exchange(ref owned, null);
+        if (retiring == null) return;
+        Task.Run(() =>
+        {
+            try { retiring.Dispose(); }
+            finally { slots.Release(); }
+        });
+    }
+}
+
 // Game X's three fresh terminal readings, applied to a visible postcondition.
 // A new collector starts after the last gesture. It has no input interface.
 internal sealed class ReplayCheckpoint : IDisposable
@@ -120,16 +149,56 @@ internal sealed class ReplayCheckpoint : IDisposable
     readonly RectangleF button;
     readonly Stopwatch clock = Stopwatch.StartNew();
     VisionFrameSession session;
+    ReplayCaptureLease captureLease;
     long seq, generation, barrier, lastCapture, lastRead;
     int remaining = 32, restarts;
     int baselineCount;
+    readonly bool export;
+    readonly ReplayEvidenceReceipt evidence;
+    VisionFrameInfo latest;
+    bool closed, captureEnded;
+    internal long LastCapture100ns => latest?.Captured100ns ?? 0;
+    internal long SourceGeneration => latest?.Generation ?? 0;
+    internal long LastSequence => latest?.Sequence ?? 0;
+
+    // Right before dispatch, remeasure the latest real frame, including a
+    // newly arrived frame of this source. A heartbeat never adds a reading.
+    internal bool IsCurrent
+    {
+        get
+        {
+            if (!export || closed || captureEnded || !Matched || latest == null ||
+                !session.IsCurrentFrame(latest, 650)) return false;
+            bool same = false;
+            session.WithPendingPreview(0, (frame, pixels) =>
+            {
+                if (frame.Generation != latest.Generation || frame.Sequence < latest.Sequence ||
+                    frame.Sequence > latest.Sequence + 1 || !frame.IsFresh(650)) return;
+                same = View.Matches(new ReplayView(frame.Width, frame.Height, pixels, button));
+                if (same) latest = frame;
+            });
+            return same && session.IsCurrentFrame(latest, 650);
+        }
+    }
     readonly ResultFrames result;
     internal int Count => expected == null ? baselineCount : result.Count;
     internal ReplayView View { get; private set; }
     internal bool Matched { get; private set; }
 
     internal ReplayCheckpoint(string root, VisionWindowSource source, ReplayView expected = null, RectangleF button = default)
+        : this(root, source, expected, button, false, null) { }
+
+    internal static ReplayCheckpoint ForExportBaseline(string root, VisionWindowSource source, RectangleF button) =>
+        new ReplayCheckpoint(root, source, null, button, true, null);
+
+    internal static ReplayCheckpoint ForExportResult(string root, VisionWindowSource source, ReplayView expected,
+        ReplayEvidenceReceipt receipt) => new ReplayCheckpoint(root, source, expected, expected.Button, true, receipt);
+
+    ReplayCheckpoint(string root, VisionWindowSource source, ReplayView expected, RectangleF button,
+        bool export, ReplayEvidenceReceipt evidence)
     {
+        this.export = export;
+        this.evidence = evidence;
         this.root = root;
         this.source = source;
         this.expected = expected;
@@ -140,10 +209,22 @@ internal sealed class ReplayCheckpoint : IDisposable
 
     void Open()
     {
-        session?.Dispose();
+        CloseSession();
         seq = generation = 0;
         barrier = VisionFrameInfo.Now100ns();
-        session = new VisionFrameSession(root, source, 10, 320);
+        if (export)
+        {
+            latest = null;
+            View = null;
+            Matched = false;
+            baselineCount = 0;
+        }
+        if (export)
+        {
+            captureLease = new ReplayCaptureLease(() => session = new VisionFrameSession(root, source, 5, 320));
+            evidence?.OpenSource(barrier);
+        }
+        else session = new VisionFrameSession(root, source, 10, 320);
         lastRead = clock.ElapsedMilliseconds;
     }
 
@@ -151,6 +232,7 @@ internal sealed class ReplayCheckpoint : IDisposable
     // and require a later QPC sample. Never count a heartbeat as a frame.
     internal bool Step()
     {
+        if (export) return StepExport();
         long now = clock.ElapsedMilliseconds;
         if (now >= 5500) return true;
         var state = session.State;
@@ -188,5 +270,92 @@ internal sealed class ReplayCheckpoint : IDisposable
         return Matched;
     }
 
-    public void Dispose() => session.Dispose();
+    bool StepExport()
+    {
+        if (closed || captureEnded) return true;
+        long now = clock.ElapsedMilliseconds;
+        var state = session.State;
+        if (generation != 0 && session.Generation != generation) return EndCapture("GenerationChanged");
+        if (state is not (VisionCaptureState.Starting or VisionCaptureState.Live or VisionCaptureState.NoNewFrame))
+            return EndCapture(state.ToString());
+        if (now >= 5500 || (evidence != null &&
+            VisionFrameInfo.Now100ns() - evidence.Started100ns >= ReplayEvidenceReceipt.Horizon)) return true;
+        if (remaining <= 0) return EndCapture("ScreenReadLimit");
+        if (state == VisionCaptureState.Starting) return false;
+        if (state == VisionCaptureState.NoNewFrame && restarts < 2 && now - lastRead >= 850 &&
+            PendingReadback.Next(now, remaining, false, true) == PendingReadback.Intent.AlternateCheck)
+        {
+            restarts++;
+            Open();
+            return false;
+        }
+        session.WithPendingPreview(seq, (frame, pixels) =>
+        {
+            remaining--;
+            long received = VisionFrameInfo.Now100ns();
+            bool valid = frame.IsFresh(650) && frame.Captured100ns > barrier && frame.Captured100ns > lastCapture &&
+                frame.Sequence > seq && (generation == 0 || frame.Generation == generation);
+            bool gap = seq != 0 && (frame.Sequence != seq + 1 ||
+                frame.Captured100ns - lastCapture > ReplayEvidenceReceipt.Fresh);
+            if (!valid)
+            {
+                if (frame.Generation != generation && generation != 0)
+                {
+                    captureEnded = true;
+                    Matched = false;
+                    evidence?.RejectFrame("GenerationChanged", received);
+                }
+                else
+                {
+                    seq = Math.Max(seq, frame.Sequence);
+                    baselineCount = 0;
+                    Matched = false;
+                    latest = null;
+                    evidence?.RejectFrame("InvalidOrStaleFrame", received);
+                }
+                return;
+            }
+            var view = new ReplayView(frame.Width, frame.Height, pixels, button);
+            seq = frame.Sequence;
+            generation = frame.Generation;
+            lastCapture = frame.Captured100ns;
+            lastRead = clock.ElapsedMilliseconds;
+            latest = frame;
+            if (evidence != null)
+                evidence.Frame(generation, seq, lastCapture, received, expected.Matches(view));
+            else
+            {
+                if (!gap && View != null && View.Matches(view)) baselineCount++;
+                else baselineCount = 1;
+                View = view;
+                Matched = baselineCount >= 3;
+            }
+        });
+        return captureEnded || Matched;
+    }
+
+    bool EndCapture(string reason)
+    {
+        captureEnded = true;
+        Matched = false;
+        evidence?.ScreenGap(reason, VisionFrameInfo.Now100ns());
+        return true;
+    }
+
+    void CloseSession()
+    {
+        if (export)
+        {
+            session = null;
+            captureLease?.Dispose();
+            captureLease = null;
+        }
+        else session?.Dispose();
+    }
+
+    public void Dispose()
+    {
+        closed = true;
+        CloseSession();
+    }
 }
