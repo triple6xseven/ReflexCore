@@ -36,6 +36,42 @@ fn valid(args: &[&str], input: Option<&Value>) -> Value {
 }
 
 #[test]
+fn desktop_inspection_is_bounded_and_never_admits_a_training_example() {
+    let attempt = "1".repeat(32);
+    let session = "2".repeat(32);
+    let mut document = json!({
+        "schema":"reflexcore.desktop-export.acquisition.v1",
+        "manifest_sha256":"a".repeat(64), "collector_sha256":"b".repeat(64),
+        "studio_sha256":"c".repeat(64), "forms_sha256":"d".repeat(64),
+        "wpf_sha256":"e".repeat(64),
+        "rows":[{
+            "id":"refused-local-1","seed":987,"attempt_id":attempt,"session_id":session,
+            "trial":1,"started_100ns":0,"ended_100ns":0,"dispatched":0,"interventions":0,
+            "stop":"Refused","screen_reads":0,"file_reads":0,"opens":0,"events":[],
+            "truth":{"fixture":"forms","seed":987,"layout":"duplicate","effect":"both",
+                "attempt_id":attempt,"session_id":session,"trial":1,"challenge":"observe",
+                "screen":"unknown","bytes":"absent","producer":"none","settled":false,
+                "accepted_export":0,"accepted_preview":0}
+        }]
+    });
+    let summary = valid(&["inspect-desktop"], Some(&document));
+    assert_eq!(summary["refused"], 1);
+    assert_eq!(summary["dispatched"], 0);
+    assert_eq!(summary["training_admitted"], false);
+    assert_eq!(summary["active_in_core"], false);
+    assert!(!summary.to_string().contains("refused-local-1"));
+    for rejected in ["fit", "validate-corpus"] {
+        assert!(!invoke(&[rejected], Some(&document)).status.success());
+    }
+    document["rows"][0]["truth"]["private_text"] = json!("never-echo-this");
+    let invalid = invoke(&["inspect-desktop"], Some(&document));
+    assert!(!invalid.status.success());
+    for stream in [&invalid.stdout, &invalid.stderr] {
+        assert!(!String::from_utf8_lossy(stream).contains("never-echo-this"));
+    }
+}
+
+#[test]
 fn fits_then_reloads_the_same_parent_and_target_capsule() {
     let contract = valid(&["contract"], None);
     assert_eq!(contract["active_in_core"], false);
