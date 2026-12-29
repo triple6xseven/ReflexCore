@@ -1,0 +1,80 @@
+// Load the real Studio window and Replay panel with a disposable library.
+// No tray, settings writes, model, install or MCP registration.
+using System;
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Interop;
+using Forms = System.Windows.Forms;
+
+internal sealed partial class ReplayLab
+{
+    const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    readonly string scratch;
+    readonly Window shell;
+    readonly object desk;
+    readonly Assembly studio;
+
+    internal static object Get(object owner, string name) =>
+        owner.GetType().GetField(name, Instance).GetValue(owner);
+    internal static object Call(object owner, string name, params object[] args) =>
+        owner.GetType().GetMethod(name, Instance).Invoke(owner, args);
+
+    ReplayLab(string assembly, string root, string scratch)
+    {
+        this.scratch = scratch;
+        studio = Assembly.LoadFrom(assembly);
+        var pages = new Forms.TabControl();
+        for (int i = 0; i < 6; ++i) pages.TabPages.Add("Lab " + i);
+        var window = studio.GetType("ReflexCore.Studio.StudioWindow", true);
+        shell = (Window)Activator.CreateInstance(window, pages, "Nord", new Action<string>(_ => {}),
+            new Action(() => {}), new Func<string>(() => "Lab"), root);
+        shell.Title = "ReflexCore Studio · Isolated Replay lab";
+        shell.WindowStartupLocation = WindowStartupLocation.Manual;
+        var work = SystemParameters.WorkArea;
+        shell.Left = work.Left + Math.Max(0, work.Width - 885);
+        shell.Top = work.Top + 25;
+        shell.Width = 845;
+        shell.Height = Math.Min(890, work.Height - 50);
+        var hwnd = new WindowInteropHelper(shell).EnsureHandle();
+        // This is the normal constructor, with only the library location changed.
+        var type = window.GetNestedType("ReplayDesk", BindingFlags.NonPublic);
+        desk = Activator.CreateInstance(type, Instance, null, new object[] {
+            shell, hwnd, Path.Combine(scratch, "presets") }, null);
+        window.GetField("replay", Instance).SetValue(shell, desk);
+    }
+
+    void Open()
+    {
+        shell.Show();
+        Call(shell, "ShowReplay");
+        var panel = (Window)Get(desk, "panel");
+        // Give assistive clients an addressable top-level test window. No
+        // change to the panel's commands, recording hook or foreground rules.
+        panel.Owner = null;
+        panel.ShowInTaskbar = true;
+        panel.Activate();
+        panel.Closed += (_, _) => { if (shell.IsVisible) shell.Dispatcher.BeginInvoke(new Action(shell.Close)); };
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Length != 4 || args[0] != "--interactive") return 2;
+        if (!File.Exists(args[1]) || !Directory.Exists(args[2]) || Directory.Exists(args[3])) return 2;
+        var dir = Directory.CreateDirectory(args[3]).FullName;
+        try
+        {
+            var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+            var host = new ReplayLab(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), dir);
+            app.MainWindow = host.shell;
+            host.Open();
+            return app.Run();
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(Path.Combine(dir, "failure.txt"), ex.GetBaseException().ToString());
+            return 3;
+        }
+    }
+}

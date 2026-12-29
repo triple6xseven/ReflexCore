@@ -1,0 +1,67 @@
+# Windows PowerShell 5.1. Opt in to two visible test windows. No global
+# registration, user preset library or automated actions in interactive mode.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$StudioRoot,
+    [Parameter(Mandatory)][string]$ScratchParent,
+    [ValidateSet('Forms','Wpf')][string]$Adapter='Forms',
+    [string]$Assembly,
+    [switch]$Interactive
+)
+$ErrorActionPreference = 'Stop'
+if (!$Interactive -or ![Environment]::UserInteractive -or $PSVersionTable.PSEdition -ne 'Desktop') {
+    throw 'Use -Interactive from Windows PowerShell on a test desktop.'
+}
+$root = (Resolve-Path -LiteralPath $StudioRoot).ProviderPath
+if (!$Assembly) { $Assembly = Join-Path $root 'ui/bin/Release/net48/ReflexCore.Studio.dll' }
+$dll = (Resolve-Path -LiteralPath $Assembly).ProviderPath
+$capture = Join-Path $root 'target/release/reflex-vision-capture.exe'
+$here = Join-Path $PSScriptRoot '../tests/replay_export'
+$parent = (Resolve-Path -LiteralPath $ScratchParent).ProviderPath
+if ($parent.StartsWith('\\') -or ((Get-Item -LiteralPath $parent).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+    [IO.Path]::GetFileName($dll) -cne 'ReflexCore.Studio.dll' -or !(Test-Path -LiteralPath $capture -PathType Leaf)) {
+    throw 'Use a local build and a disposable local workspace.'
+}
+$dir = Join-Path $parent ('interactive-' + [guid]::NewGuid().ToString('N'))
+$drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($dir))
+$before = $drive.AvailableFreeSpace
+Write-Output "Owned interactive Replay scratch $dir - free $before"
+[void][IO.Directory]::CreateDirectory($dir)
+$env:TMP=$env:TEMP=$dir
+$bin = Join-Path $dir 'bin'
+& "$here/fixtures/Build-Fixtures.ps1" -OutputDirectory $bin | Out-Null
+& "$here/Build-Lab.ps1" -OutputDirectory $bin | Out-Null
+$exe=Join-Path $bin ('Replay'+$Adapter+'Fixture.exe')
+$runner=Join-Path $bin 'ReplayLab.exe'
+$ids=[ordered]@{
+    purpose='Visible owned Replay qualification. Close both windows before removing disposable presets and fixture output.'
+    scratch=$dir; free_before=$before; adapter=$Adapter
+    studio=(Get-FileHash $dll).Hash; capture=(Get-FileHash $capture).Hash
+    fixture=(Get-FileHash $exe).Hash; host=(Get-FileHash $runner).Hash
+}
+$record=Join-Path $dir 'session.json'
+$ids|ConvertTo-Json|Set-Content -LiteralPath $record -Encoding UTF8
+$fixtureDir=Join-Path $dir 'fixture'
+$session=Join-Path $dir 'replay'
+function Quote-Argument([string]$Value) { '"' + $Value.TrimEnd('\') + '"' }
+$fixture=Start-Process -FilePath $exe -WorkingDirectory $dir -ArgumentList @('--root',(Quote-Argument $fixtureDir)) -WindowStyle Normal -PassThru
+$ids.fixture_pid=$fixture.Id
+$ids|ConvertTo-Json|Set-Content -LiteralPath $record -Encoding UTF8
+$ready=Join-Path $fixtureDir 'ack.txt'
+$start=[Diagnostics.Stopwatch]::StartNew()
+function Test-FixtureStartup {
+    if (!(Test-Path -LiteralPath $ready -PathType Leaf)) { return $false }
+    $stream=[IO.File]::Open($ready,'Open','Read','ReadWrite')
+    try { return ([IO.StreamReader]::new($stream)).ReadLine() -ceq '0 ok' }
+    finally { $stream.Dispose() }
+}
+while (!(Test-FixtureStartup)) {
+    if ($fixture.HasExited -or $start.ElapsedMilliseconds -gt 10000) { throw 'Fixture did not become ready.' }
+    Start-Sleep -Milliseconds 80
+}
+$desk=Start-Process -FilePath $runner -WorkingDirectory $dir -ArgumentList @('--interactive',(Quote-Argument $dll),(Quote-Argument $root),(Quote-Argument $session)) -WindowStyle Normal -PassThru
+$ids.desk_pid=$desk.Id
+$ids.free_after_build=$drive.AvailableFreeSpace
+$ids|ConvertTo-Json|Set-Content -LiteralPath $record -Encoding UTF8
+if ($desk.WaitForExit(2000)) { throw "Replay panel did not open. Inspect the local scratch directory." }
+Write-Output "Select the Replay Export $Adapter window in the ReflexReplay panel. Stop with Esc. Close both windows after checking the result."
