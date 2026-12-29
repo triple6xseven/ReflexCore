@@ -17,7 +17,9 @@ public sealed partial class StudioWindow
         TextBlock message, notice, facts, hint, feedback, keyStatus;
         ComboBox slot, windows, speed;
         TextBox name;
-        Button record, play, stop, undo, worked, missed;
+        Button record, play, stop, undo, worked, missed, remember, compare, forget, fileCheck;
+        bool choosingOutput;
+        TextBlock checkHint;
         ReplayTrace trace;
         FrameworkElement setup, keysPanel;
         bool updating;
@@ -198,6 +200,40 @@ public sealed partial class StudioWindow
             finally { desk.panel?.Close(); }
         }
 
+        void ForgetView()
+        {
+            expected = null;
+            output = null;
+        }
+
+        async void ChooseOutput()
+        {
+            if (Busy || choosingOutput || expected == null) return;
+            if (output != null) { output = null; Say("File check removed."); return; }
+            var sample = expected;
+            choosingOutput = true;
+            try
+            {
+                var dialog = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Choose a correct sample output · Local file up to 4 MiB",
+                    CheckFileExists = true, CheckPathExists = true, Multiselect = false,
+                    RestoreDirectory = true, DereferenceLinks = false, AddExtension = false
+                };
+                if (dialog.ShowDialog(panel) != true) return;
+                string path = dialog.FileName;
+                var proof = await System.Threading.Tasks.Task.Run(() => ReplayOutput.Remember(path));
+                if (disposed || sample != expected || Busy) return;
+                output = proof;
+                Say("Sample remembered. Move it aside before Play + check.");
+            }
+            catch (Exception)
+            {
+                if (!disposed && sample == expected) Say("Choose a nonempty local file up to 4 MiB, without links.");
+            }
+            finally { choosingOutput = false; }
+        }
+
         internal void Show()
         {
             if (disposed) return;
@@ -218,7 +254,7 @@ public sealed partial class StudioWindow
             };
             panel.Resources.MergedDictionaries.Add(studio.Resources);
             panel.SetResourceReference(BackgroundProperty, "LivingPanel");
-            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; Stop(); };
+            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; ForgetView(); Stop(); };
             panel.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { PausePreview(); Stop(); } };
             root.Children.Add(Heading("ReflexReplay", 22));
             Space(root, Detail("Record one window. Replay once. Move the mouse or press Esc to stop playback."), 4);
@@ -242,6 +278,7 @@ public sealed partial class StudioWindow
             windows.SelectionChanged += (_, _) =>
             {
                 if (updating || Busy) return;
+                ForgetView();
                 bindings[library.Active] = windows.SelectedItem as VisionWindowSource;
                 Refresh();
             };
@@ -266,7 +303,22 @@ public sealed partial class StudioWindow
             message = Detail("", 13);
             message.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
             Space(root, message, 8);
-            Space(root, Detail("Switch to your target within 10 seconds. Left clicks, drags and vertical scroll only. Returning to Studio saves complete gestures. No typing or screenshots.", 12), 5);
+            Space(root, Detail("Switch to the target within 10 seconds. Record left clicks, drags and scrolling. Return to Studio to save.", 12), 5);
+            var checks = new WrapPanel();
+            remember = Button("Remember view", () => Begin(Remember, bindings[library.Active]));
+            compare = Button("Play + check", () => Begin(Compare, bindings[library.Active]));
+            fileCheck = Button("Check file…", ChooseOutput);
+            fileCheck.ToolTip = "Pick a sample export, then move it aside. Play + check looks for the same path and content.";
+            forget = Button("Forget view", () => { ForgetView(); Say("Expected view and file check cleared."); });
+            remember.ToolTip = "Switch to the selected window showing the result you expect. Keep it still for three readings.";
+            compare.ToolTip = "Reset the target first. Play once and compare the selected window with the remembered view.";
+            checks.Children.Add(remember);
+            checks.Children.Add(compare);
+            checks.Children.Add(fileCheck);
+            checks.Children.Add(forget);
+            Space(root, checks, 12);
+            checkHint = Detail("", 12);
+            Space(root, checkHint, 3);
 
             var card = new StackPanel { Margin = new Thickness(14) };
             facts = Heading("", 15);
@@ -339,6 +391,7 @@ public sealed partial class StudioWindow
                 var current = bindings[library.Active];
                 var list = ObservationWindows.Choices();
                 var match = list.FirstOrDefault(c => c.SameWindow(current));
+                if (match == null) ForgetView();
                 windows.ItemsSource = list;
                 windows.SelectedItem = bindings[library.Active] = match;
                 if (list.Count == 0 && !blocked) status = "No visible app windows. Open one and refresh.";
@@ -380,6 +433,18 @@ public sealed partial class StudioWindow
             var saved = library.Selected.Take;
             var selected = bindings[library.Active] != null;
             play.IsEnabled = available && selected && saved != null;
+            remember.IsEnabled = play.IsEnabled;
+            compare.IsEnabled = play.IsEnabled && expected != null;
+            forget.Visibility = expected == null ? Visibility.Collapsed : Visibility.Visible;
+            forget.IsEnabled = available;
+            fileCheck.Visibility = forget.Visibility;
+            fileCheck.IsEnabled = available;
+            fileCheck.Content = output == null ? "Check file…" : "Remove file check";
+            checkHint.Text = expected == null
+                ? "Optional visual check. Remember the final view of the selected window. Only tile fingerprints stay in memory while this panel is open."
+                : (expected.Button.IsEmpty ? "Full view." : "Excludes the last pushbutton to ignore hover.") +
+                  (output == null ? " Reset the window before Play + check. Add a file check for an export."
+                  : " Move your sample aside and reset the window. Replay checks for a new file at the same path.");
             record.Content = Listening ? "Save" : saved != null ? "Re-record" : "Record";
             record.IsEnabled = Listening || available && selected;
             stop.IsEnabled = Busy;
@@ -419,6 +484,7 @@ public sealed partial class StudioWindow
             if (Busy || s.Previous == null) return;
             void Swap() => (s.Take, s.Previous) = (s.Previous, s.Take);
             if (!Commit(Swap, Swap)) return;
+            ForgetView();
             bindings[library.Active] = null;
             pending = null;
             ShowSlot();

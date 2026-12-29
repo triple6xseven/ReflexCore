@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **ReflexReplay** can check the visible result of a recorded task and compare a new export with a sample file. **Remember view** and **Play + check** keep the reference in memory until the panel closes or the selection changes. The observer never repeats input.
+
 - Studio can show a conflicting final panel separately from the live meter. The new reader needs a matching signed controller. Conflicting scores stay out of learning.
 
 - **Fight here** reads the remaining cards on supported controllers without requiring Experimental. A joined battle no longer teaches Studio an opening from damage already dealt. The controller source now checks the visible ends of the troop bar when hero icons cover its middle. That last change requires a matching signed update.

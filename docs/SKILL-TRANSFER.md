@@ -70,6 +70,14 @@ The [Project Oracle study](PROJECT-ORACLE.md) separates actions sent, observed e
 
 For additional **future** private-lab evidence, explicitly opt in when launching Studio from a developer shell (`$env:REFLEX_TRANSFER_OBSERVE = '1'`). The existing approved controller and Stop rules are unchanged. Studio only collects the already contract-validated generic event classes in memory, then publishes after the owner has settled the run. The separate `%LOCALAPPDATA%/ReflexCore/private-transfer-gamex-v1/` directory retains at most 64 immutable records of at most 64 KiB each; the collector refuses instead of deleting or overwriting records, and is off by default. No screenshots, coordinates, actual action details, scores, profile fingerprints or account identifiers are exported. The first four accepted local setup phases are required; receipt time is not capture or effect time. Inspect the chosen report with `inspect-gamex`; `trainable_decisions=0` is intentional until both decision identity and independent effect witnesses exist. This observer is not the denominator of every requested Game X attempt.
 
+## Desktop result checks
+
+[ReflexReplay](REFLEXREPLAY.md#check-a-result-after-playback) applies the three-reading rule used by the Game X result reader to desktop quality assurance. The adapter checks whether a previously requested effect has settled. It never imports a game recording, screen position, account identity or input permission.
+
+The managed [observer](../ui/ReplayCheckpoint.cs) implements the unresolved subset of the Rust [fixed policy](../src/skill_transfer/policy.rs). It can wait, read again, reopen the same idle capture or stop. Only the replay transport can send a gesture. A fresh capture after the last gesture prevents pre-action frames from confirming it. Each phase has a 5.5 second deadline, at most 32 distinct frame reads and at most two capture restarts. A separate [file reader](../ui/ReplayOutput.cs) can compare a newly created file against an operator-selected example. An unchanged view, ambiguous match or missing file cannot cause a retry of the original action.
+
+This transfers a deterministic verification rule. It does not activate a trained policy, promote a demonstration to the skill registry, or use live game observations as training labels.
+
 ## Integration path
 
 1. Establish an effect-level record with bounded observation scope, source/build/version identity, selected intent and independent witness, preserving unknown and cancelled attempts and interventions. Keep private raw observations, paths, game assets and credentials outside Git; typed public evidence is separately allowlisted.

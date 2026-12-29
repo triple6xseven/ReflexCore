@@ -14,6 +14,21 @@ For a safe first target, open the [offline exercise](diagrams/reflex-replay.html
 
 **Recording starts on request.** ReflexReplay cannot reconstruct earlier activity. It stores no typed text, screenshots, window titles, clipboard data or idle mouse paths. It captures positions and timing inside the selected client, including where you click. Avoid accounts, purchases and irreversible actions.
 
+## Check a result after playback
+
+Use **Play + check** to catch regressions in a repeatable desktop task, such as exporting a fixed report. **Play once** and its shortcut keep their existing behaviour.
+
+1. Record the steps. Leave the correct result visible and still in the selected window. Choose **Remember view**, switch to that window and wait for three readings.
+2. For a repeatable export, choose **Check file…** and select the correct sample. Move the sample aside yourself so the next run can create the same filename. Replay only reads the chosen path. It will stop before input if the path is occupied.
+3. Reset the application to a visibly different starting state. Select **Play + check**, then switch to the same window. Replay checks the starting view, sends the take once and looks for three fresh matching frames. An uncertain result never triggers another click.
+4. Read the visual and file results separately. An app can display the right confirmation while writing an incomplete file. A file can match even when a clock, animation or focus highlight changes the window. **Worked** and **Missed** remain your decisions.
+
+Use a nonempty, deterministic file on a fixed local drive, up to 4 MiB. Linked files, cloud placeholders and changing paths are unsuitable. A new file needs two matching reads of the same file identity and contents. A match establishes byte equality at the selected path. Replay cannot identify which program wrote it.
+
+The visual check compares quantized pixels in the client at up to 320 pixels wide. Use static views with a clear change. A countdown, blinking caret or an elapsed time such as the one in the offline exercise can prevent a match. If the last click landed on a recognized small pushbutton, Studio explicitly excludes that button's area to ignore hover. Use a separate result indicator. A screen match alone cannot verify disk state.
+
+The reference lives only in this open panel. **Forget view**, changing the preset or window, replacing the recording, or closing the panel discards the visual fingerprints and any file reference. These checks do not save screenshots, upload data, or teach a model automatically.
+
 ## Optional shortcuts
 
 Turn on **Global shortcuts** and select **Apply**. Use **Customize** to change the function keys or assign a shortcut to select each of the five presets. F1 through F11 are available where Windows allows them. An assigned preset key only changes the selection.
@@ -43,5 +58,6 @@ When you choose to [share Studio activity](MCP.md#read-current-studio-activity),
 
 - [Replay transport](../ui/ReflexReplay.cs) owns the shortcut registrations, elapsed clock, cancellation and one playback at a time.
 - [Windows target](../ui/ReplayTarget.cs) verifies the foreground client and control class. It releases a pending button on exit.
+- [Visual check](../ui/ReplayCheckpoint.cs) applies a bounded [pending-effect policy](SKILL-TRANSFER.md#desktop-result-checks) to fresh window frames. The optional [output check](../ui/ReplayOutput.cs) reads only the operator-selected file.
 - [Panel](../ui/ReplayPanel.cs) draws a rehearsal and reports the active preset through the same notice window as the Codex limit note.
 - [Storage checks](../tasks/Test-ReflexReplay.ps1) exercise the local library. Studio's UI smoke opens an isolated preview. Neither test sends input to a third-party app.

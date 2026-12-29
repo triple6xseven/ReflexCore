@@ -25,7 +25,7 @@ public sealed partial class StudioWindow
     sealed partial class ReplayDesk : IDisposable
     {
         const int BaseId = 0x5400, EscapeId = BaseId + 10;
-        const int Record = 0, Play = 1, Next = 2;
+        const int Record = 0, Play = 1, Next = 2, Remember = 3, Compare = 4;
         readonly StudioWindow studio;
         readonly HwndSource source;
         readonly ReplayStore store;
@@ -37,6 +37,14 @@ public sealed partial class StudioWindow
         ReplayLibrary library;
         ReplayTake take, pending;
         ReplayTarget target;
+        ReplayCheckpoint checkpoint;
+        ReplayView expected;
+        ReplayOutput output;
+        ReplayOutput.Watch outputWatch;
+        bool visualMatch;
+        System.Threading.Tasks.Task<bool> buttonRole;
+        IntPtr buttonHandle;
+        bool dispatched;
         VisionWindowSource recordingWindow;
         Mutex lease;
         DateTime since;
@@ -183,28 +191,30 @@ public sealed partial class StudioWindow
             if (Busy || blocked || (uint)slot >= ReplayLibrary.Count) return;
             int old = library.Active;
             if (slot != old && !Commit(() => library.Active = slot, () => library.Active = old)) return;
+            if (slot != old) ForgetView();
             ShowSlot();
             Say(library.Selected.Take == null ? "Empty preset selected." : "Preset selected.");
         }
 
         void Begin(int mode, VisionWindowSource selected)
         {
-            if (Busy || blocked || disposed) return;
+            if (Busy || choosingOutput || blocked || disposed) return;
             var current = library.Selected.Take;
             if (selected == null) { Say("Choose the exact window first."); return; }
-            if (mode == Play && current == null) { Say("Record a demonstration first."); return; }
+            if (mode != Record && current == null) { Say("Record a demonstration first."); return; }
+            if (mode == Compare && expected == null) { Say("Remember the expected view first."); return; }
             if (studio.control != null || studio.gameX?.HasControl == true)
             { Say("Another session controls the pointer."); return; }
             try
             {
                 PausePreview();
+                role = mode;
                 target = new ReplayTarget(selected);
-                if (mode == Play && current.App != target.App)
+                if (mode != Record && current.App != target.App)
                 { Finish("Choose a window of the recorded app."); return; }
                 var gate = new Mutex(true, @"Local\ReflexCore.SupervisedPractice", out var owns);
                 if (!owns) { gate.Dispose(); Finish("Another session controls the pointer."); return; }
                 lease = gate;
-                role = mode;
                 take = current;
                 since = DateTime.UtcNow;
                 next = 0; first = readyAt = -1; lastProgress = -1000;
@@ -239,12 +249,26 @@ public sealed partial class StudioWindow
                         take.Validate();
                         if (!take.Fits(target.Width, target.Height))
                         { Finish($"Restore the recorded aspect ratio ({take.Width} × {take.Height})."); return; }
-                        pending = null;
+                        if (role != Remember) pending = null;
                         pace = RequestedPace(take);
                     }
                     if (!Mouse.Listen(source.Handle, true))
                     { Finish("Mouse input is already in use. Recording and playback stopped."); return; }
                     listening = true;
+                    if (role is Remember or Compare)
+                    {
+                        if (role == Remember) ForgetView();
+                        if (role == Remember || !expected.Button.IsEmpty)
+                            target.LastButton(take, out buttonHandle);
+                        if (buttonHandle != IntPtr.Zero)
+                            buttonRole = ReplayTarget.IsPushButton(buttonHandle, target.Source.Pid);
+                        else if (role == Compare && !expected.Button.IsEmpty)
+                        { Finish("Button layout changed. No input sent. Remember the view again."); return; }
+                        else checkpoint = new ReplayCheckpoint(studio.projectRoot, target.Source);
+                        Say(role == Remember ? "Reading the expected view…" : "Checking the starting view…");
+                        clock.Restart();
+                        return;
+                    }
                     studio.logs.Record(role == Record ? OperationalEvent.ReplayRecording : OperationalEvent.ReplayPlaying);
                     clock.Restart();
                     Say(role == Record ? "Recording · Click, drag or scroll." : $"Playing once at {ReplayTake.Rate(pace)}%.");
@@ -260,6 +284,19 @@ public sealed partial class StudioWindow
                     return;
                 }
                 if (Mouse.Modified || (!target.Held && Mouse.AnyButton)) { Stop(); return; }
+                if (buttonRole != null)
+                {
+                    if (!buttonRole.IsCompleted && now < 1500) return;
+                    var area = target.LastButton(take, out var child);
+                    if (!buttonRole.IsCompleted || !buttonRole.Result || child != buttonHandle)
+                    { area = default; buttonHandle = IntPtr.Zero; }
+                    buttonRole = null;
+                    if (role == Compare && area != expected.Button)
+                    { Finish("Button layout changed. No input sent. Remember the view again."); return; }
+                    checkpoint = new ReplayCheckpoint(studio.projectRoot, target.Source, button: area);
+                }
+                if (dispatched) { CheckResult(now); return; }
+                if (checkpoint != null) { CheckView(now); return; }
                 var step = take.Steps[next];
                 int due = step.Ms * 100 / ReplayTake.Rate(pace);
                 if (now < due) return;
@@ -276,6 +313,18 @@ public sealed partial class StudioWindow
                     {
                         pending = take;
                         ratedPace = pace;
+                        if (role == Compare)
+                        {
+                            dispatched = true;
+                            studio.logs.Record(OperationalEvent.ReplayDispatched);
+                            if (output != null) outputWatch = new ReplayOutput.Watch(output);
+                            try { checkpoint = new ReplayCheckpoint(studio.projectRoot, target.Source, expected); }
+                            catch (Exception) when (outputWatch != null) { /* File evidence is independent. */ }
+                            lastProgress = -1000;
+                            clock.Restart();
+                            Say("Sent once. Checking the result…");
+                            return;
+                        }
                         Finish($"Sent {take.GestureText} at {ReplayTake.Rate(pace)}%. Did it work?", OperationalEvent.ReplayDispatched);
                         return;
                     }
@@ -283,13 +332,87 @@ public sealed partial class StudioWindow
                 }
                 if (now - lastProgress >= 120) Progress($"Playing · {next}/{take.Steps.Count} steps · {ReplayTake.Rate(pace)}%", now);
             }
-            catch (Exception) { Finish("Stopped. Could not confirm the window."); }
+            catch (Exception) { Finish(dispatched ? "Sent once. Result unavailable." : "Stopped. Could not confirm the window."); }
+        }
+
+        // Once dispatched the only transitions are further observations
+        // or a terminal message. Neither witness can restart the gesture.
+        void CheckResult(int now)
+        {
+            var file = outputWatch?.Poll();
+            if (checkpoint != null)
+            {
+                bool done;
+                try { done = checkpoint.Step(); }
+                catch (Exception) { done = true; }
+                if (done)
+                {
+                    visualMatch = checkpoint.Matched && (buttonHandle == IntPtr.Zero ||
+                        (target.LastButton(take, out var child) == expected.Button && child == buttonHandle));
+                    checkpoint.Dispose();
+                    checkpoint = null;
+                }
+            }
+            if (checkpoint != null || file == ReplayOutput.Result.Pending)
+            {
+                if (now - lastProgress >= 250)
+                    Progress(checkpoint == null ? "Sent once. Checking file contents…" :
+                        $"Checking result  ·  {checkpoint.Count}/3 frames", now);
+                return;
+            }
+            if (!target.Foreground || !target.Measure(true) || Mouse.StopKey) { Stop(); return; }
+            if (file == null)
+            {
+                Finish(visualMatch ? "Visual match · 3 fresh frames. Check the task result." :
+                    "Sent once. No stable visual match. Check the window.");
+                return;
+            }
+            string result = file switch
+            {
+                ReplayOutput.Result.Matched => "New file matches byte for byte.",
+                ReplayOutput.Result.Different => "New file differs from the sample.",
+                _ => "Could not confirm a new file."
+            };
+            Finish(visualMatch ? $"Visual match · {result}" : $"No visual match · {result}");
+        }
+
+        void CheckView(int now)
+        {
+            if (!checkpoint.Step())
+            {
+                if (now - lastProgress >= 250)
+                {
+                    string phase = role == Remember ? "Remembering view" : "Checking start";
+                    Progress($"{phase}  ·  {checkpoint.Count}/3 frames", now);
+                }
+                return;
+            }
+            if (!target.Foreground || !target.Measure(true) || Mouse.StopKey) { Stop(); return; }
+            bool sameButton = buttonHandle == IntPtr.Zero || (checkpoint.View is ReplayView view &&
+                target.LastButton(take, out var child) == view.Button && child == buttonHandle);
+            if (!checkpoint.Matched || !sameButton) { Finish("Could not read a stable view. No input sent."); return; }
+            if (role == Remember)
+            {
+                expected = checkpoint.View;
+                Finish("Expected view ready. Reset the app, then choose Play + check.");
+                return;
+            }
+            if (!expected.DistinctFrom(checkpoint.View))
+            { Finish("Too close to the expected view. No input sent."); return; }
+            if (output != null && !output.IsAbsent())
+            { Finish("Output path occupied or unavailable. No input sent."); return; }
+            checkpoint.Dispose();
+            checkpoint = null;
+            studio.logs.Record(OperationalEvent.ReplayPlaying);
+            Say($"Playing once at {ReplayTake.Rate(pace)}%.");
+            lastProgress = -1000;
+            clock.Restart();
         }
 
         void Observe(int buttons, int wheel, bool motion)
         {
             if (!Busy || !listening || (!motion && buttons == 0)) return;
-            if (Mouse.StopKey || role == Play) { Stop(); return; }
+            if (Mouse.StopKey || role != Record) { Stop(); return; }
             if (!target.Foreground) { LeaveWindow(); return; }
             if (buttons == 0 && !held) return; // Never collect idle pointer paths.
             if (Mouse.Modified || (buttons & ~0x403) != 0)
@@ -335,7 +458,7 @@ public sealed partial class StudioWindow
         void LeaveWindow()
         {
             if (Listening && !held && take.Steps.Count > 0) SaveRecording();
-            else Finish("Left the selected window. Stopped.");
+            else Finish(dispatched ? "Sent once. Left the window before verification." : "Left the selected window. Stopped.");
         }
 
         void SaveRecording()
@@ -356,6 +479,7 @@ public sealed partial class StudioWindow
                 return;
             }
             studio.logs.Record(OperationalEvent.ReplaySaved);
+            ForgetView();
             bindings[library.Active] = recorded;
             pending = null;
             ShowSlot();
@@ -375,7 +499,7 @@ public sealed partial class StudioWindow
 
         internal void Stop()
         {
-            if (Busy) Finish("Stopped. Pointer released.");
+            if (Busy) Finish(dispatched ? "Sent once. Result check stopped." : "Stopped. Pointer released.");
         }
 
         void Release()
@@ -389,6 +513,13 @@ public sealed partial class StudioWindow
             recordingWindow = null;
             target = null;
             take = null;
+            checkpoint?.Dispose();
+            checkpoint = null;
+            outputWatch = null;
+            visualMatch = false;
+            dispatched = false;
+            buttonRole = null;
+            buttonHandle = IntPtr.Zero;
             lease?.ReleaseMutex();
             lease?.Dispose();
             lease = null;
@@ -396,9 +527,10 @@ public sealed partial class StudioWindow
 
         void Finish(string message, OperationalEvent result = OperationalEvent.ReplayStopped)
         {
+            bool report = role != Remember && !dispatched;
             Release();
             // Report the transition only. Names, gestures and UI messages stay private.
-            studio.logs.Record(result);
+            if (report) studio.logs.Record(result);
             Say(message);
         }
 
@@ -406,6 +538,7 @@ public sealed partial class StudioWindow
         {
             if (disposed) return;
             disposed = true;
+            ForgetView();
             PausePreview();
             Release();
             Bind(false, library.Keys);
