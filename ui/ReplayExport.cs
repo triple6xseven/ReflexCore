@@ -119,6 +119,8 @@ internal sealed class ReplayExportAttempt : IDisposable
     ReplayExportObservation anchor, pressed;
     Task<ReplayExportObservation> observing;
     Task<bool> validFile;
+    Task<bool> preflight;
+    uint inputMark;
     ReplayTake recording;
     int seenAt;
     bool closed;
@@ -169,7 +171,7 @@ internal sealed class ReplayExportAttempt : IDisposable
                 return false;
             }
             return End(Receipt.StopReason, Channels + (Receipt.SampledOverlap ?
-                "  ·  Matched during the same interval. File author unknown." : "  ·  Joint result not established."));
+                "  ·  Matching frame between matching file reads. File author unknown." : "  ·  Joint result not established."));
         }
         if (now >= (Mode == ExportMode.Teach ? 30000 : 9000)) return Reject("The observation expired.");
         if (FixtureDigest == null || Generation <= 0) return Reject("Choose an owned Replay fixture.");
@@ -177,6 +179,15 @@ internal sealed class ReplayExportAttempt : IDisposable
             !sample.MatchesDigest(ReplayExportBinding.ReportDigest))) return Reject("Select a correct local report sample.");
         if (Mode == ExportMode.Send && (lesson == null || preview == null || goal == null || Attempted))
             return Reject("Teach the action, bind a result and preview this window first.");
+
+        if (preflight != null)
+        {
+            if (ControlWindow.InputMark() != inputMark) return Cancel("Input changed before export.");
+            if (!anchor.Fresh || !baseline.IsCurrent) return Reject("Preflight expired. Preview again.");
+            if (!preflight.IsCompleted) return false;
+            if (!preflight.GetAwaiter().GetResult()) return Reject("Output is occupied or unavailable.");
+            return Dispatch(anchor);
+        }
 
         if (recording != null && pressed != null)
             return now - seenAt > 1500 ? Reject("Release the button promptly.") : false;
@@ -193,7 +204,6 @@ internal sealed class ReplayExportAttempt : IDisposable
             if (Mode == ExportMode.Send && (!preview.Button.SameTarget(anchor) || !goal.Anchor.SameTarget(anchor)))
                 return Reject("Target changed. Preview the current layout again.");
             if (Mode == ExportMode.Result) validFile = Task.Run(() => sample.CurrentSample());
-            if (Mode == ExportMode.Send) validFile = Task.Run(() => goal.Sample.IsAbsent());
             baseline = ReplayCheckpoint.ForExportBaseline(root, target.Source, default);
             Status = "Checking three fresh frames of report 042…";
             return false;
@@ -244,7 +254,11 @@ internal sealed class ReplayExportAttempt : IDisposable
                 if (!preview.Button.SameTarget(fresh) || !goal.Anchor.SameTarget(fresh) ||
                     !preview.Start.Matches(baseline.View) || !goal.Result.DistinctFrom(baseline.View))
                     return Reject("The preview or starting view changed.");
-                return Dispatch(fresh);
+                // The path check may encounter a busy filesystem. Keep the
+                // dispatcher available for Stop, even during the final check.
+                inputMark = ControlWindow.InputMark();
+                preflight = Task.Run(() => goal.Sample.IsAbsent(), stop.Token);
+                return false;
             default: return Reject("Unknown operation.");
         }
     }
@@ -252,7 +266,7 @@ internal sealed class ReplayExportAttempt : IDisposable
     internal bool Demonstrate(int buttons, int now)
     {
         if (closed || Finished != 0 || Mode != ExportMode.Teach) return true;
-        if (buttons == 0) return false;
+        if (buttons == 0 && pressed == null) return false;
         if (recording == null || Mouse.StopKey || Mouse.Modified || !target.Foreground)
             return Reject("Wait until Ready, then demonstrate one click.");
         if (buttons == 1 && pressed == null && anchor.Fresh)
@@ -265,8 +279,16 @@ internal sealed class ReplayExportAttempt : IDisposable
             seenAt = now;
             return false;
         }
-        if (buttons != 2 || pressed == null || now < seenAt || now - seenAt > 1500)
+        if ((buttons != 0 && buttons != 2) || pressed == null || now < seenAt || now - seenAt > 1500)
             return Reject("Use one plain left click on Export.");
+        if (buttons == 0)
+        {
+            var move = target.Sample(ReplayOp.Move, now - seenAt, 0);
+            if (move == null || move.Surface != pressed.Surface || !pressed.Button.Contains(move.X, move.Y) ||
+                recording.Steps.Count >= ReplayTake.Limit - 1) return Reject("Keep the click inside Export.");
+            recording.Steps.Add(move);
+            return false;
+        }
         var up = target.Sample(ReplayOp.Release, now - seenAt, 0);
         if (up == null) return Reject("The selected window changed.");
         recording.Steps.Add(up);
@@ -279,13 +301,13 @@ internal sealed class ReplayExportAttempt : IDisposable
     {
         // Never retry after entering the transport. Every other transition
         // after this call is read-only, including cancellation and failure.
-        if (Attempted || stop.IsCancellationRequested || !goal.Sample.IsAbsent() ||
+        if (Attempted || stop.IsCancellationRequested || ControlWindow.InputMark() != inputMark ||
             !baseline.IsCurrent || !ControlWindow.Current(target.Source) || !fresh.Fresh ||
             Mouse.AnyButton || Mouse.Modified || Mouse.StopKey)
             return Reject("The preview expired or the output is occupied.");
         Attempted = true;
         Intent = "ExportOnce";
-        if (!target.ExportOnce(fresh))
+        if (!target.ExportOnce(fresh, inputMark))
             return End("UncertainDelivery", "Delivery not established. Check the fixture. No retry.");
         SentAt = VisionFrameInfo.Now100ns();
         baseline.Dispose();

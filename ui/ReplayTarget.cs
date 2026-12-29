@@ -145,17 +145,17 @@ internal sealed class ReplayTarget : IDisposable
 
     // The local button centre comes from this window's second observation.
     // Never replay a coordinate or an app identity from the demonstration.
-    internal bool ExportOnce(ReplayExportObservation seen)
+    internal bool ExportOnce(ReplayExportObservation seen, uint inputMark)
     {
         if (seen == null || !seen.Fresh || !seen.IsFor(source) || Held ||
             seen.Width != Width || seen.Height != Height || ReplayExportBinding.Digest(Name) == null)
             return false;
         var local = new ReplayTake { Width = Width, Height = Height, App = App };
         var step = new ReplayStep { X = seen.X, Y = seen.Y, Surface = seen.Surface, Op = ReplayOp.Press };
-        return SendCore(step, local, true);
+        return SendCore(step, local, true, inputMark);
     }
 
-    bool SendCore(ReplayStep step, ReplayTake take, bool completeClick)
+    bool SendCore(ReplayStep step, ReplayTake take, bool completeClick, uint inputMark = 0)
     {
         if (!Foreground || take.App != App || !Measure(true) || !take.Fits(Width, Height) ||
             (!Held && Mouse.AnyButton)) return false;
@@ -181,6 +181,8 @@ internal sealed class ReplayTarget : IDisposable
         var batch = completeClick ? new[] { move, command, new MouseInput { Flags = 4 } } :
             command.Flags == 0 ? new[] { move } : new[] { move, command };
         for (int i = 0; i < batch.Length; ++i) batch[i].DataBlock.Extra = (UIntPtr)ReplayTag;
+        if (completeClick && (ControlWindow.InputMark() != inputMark || Mouse.StopKey ||
+            Mouse.Modified || Mouse.AnyButton || !Foreground)) return false;
         uint sent = SendInput((uint)batch.Length, batch, Marshal.SizeOf(typeof(MouseInput)));
         if (completeClick)
         {
