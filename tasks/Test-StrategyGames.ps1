@@ -13,6 +13,21 @@ $instance=[Reflection.BindingFlags]'Instance,NonPublic,Public'
 $static=[Reflection.BindingFlags]'Static,NonPublic,Public'
 & {
     $inputMode=$asm.GetType('ReflexCore.Studio.StudioWindow+GameXView',$true).GetMethod('BattleInput',$static)
+    $selectEngine=$inputMode.DeclaringType.GetMethod('BattleEngine',$static)
+    $ownerType=$asm.GetType('ReflexCore.Studio.PracticeOwner',$true)
+    foreach($name in 'Here','Random'){
+        $actionValue=[Enum]::Parse($asm.GetType('ReflexCore.Studio.GameXAction',$true),$name)
+        foreach($bridge in $false,$true){
+            $owner=$ownerType.GetConstructors($instance)[0].Invoke(@($env:TEMP))
+            $run=if($bridge){$ownerType.GetMethod('BeginControl',$instance).Invoke($owner,@([guid]::NewGuid(),$actionValue,0,'test',[uint32]0))}
+                 else{$ownerType.GetMethod('Begin',$instance).Invoke($owner,@($actionValue,0,$true,'test',[uint32]0))}
+            try{
+                $remote=$run.GetType().GetField('Bridge',$instance).GetValue($run)
+                $picked=$selectEngine.Invoke($null,@($actionValue,!$remote,$true,$true,$false,$false,3))
+                if($remote -ne $bridge -or $picked -ne $(if($bridge){-1}else{0})){throw "Lost caller identity for $name"}
+            }finally{$run.Dispose()}
+        }
+    }
     foreach($route in [Enum]::GetValues($asm.GetType('ReflexCore.Studio.GameXAction',$true))){
         foreach($mask in 0..15){
             $bridge=[bool]($mask -band 1); $shared=[bool]($mask -band 2)
@@ -24,6 +39,19 @@ $static=[Reflection.BindingFlags]'Static,NonPublic,Public'
             if($mode.Item1 -ne $want -or $mode.Item2 -ne !($local -and ($keep -or $shared))){
                 throw "Unexpected transport or focus mode for $route / $mask"
             }
+        }
+        # A local button can read live cards without inheriting a stale forced AI choice.
+        foreach($mask in 0..31){
+            $direct=[bool]($mask -band 1); $cards=[bool]($mask -band 2)
+            $guest=[bool]($mask -band 4); $series=[bool]($mask -band 8); $custom=[bool]($mask -band 16)
+            $engine=$selectEngine.Invoke($null,@($route,$direct,$cards,$guest,$series,$custom,3))
+            $want=-1
+            if($cards -and $route.ToString() -in 'Random','Here','Goblins'){
+                if($custom){$want=3}
+                elseif($direct -and $route.ToString() -eq 'Here'){$want=0}
+                elseif($direct -and $route.ToString() -eq 'Random' -and $guest -and !$series){$want=0}
+            }
+            if($engine -ne $want){throw "Unexpected live deck for $route / $mask"}
         }
     }
 }
@@ -110,6 +138,28 @@ function New-VillageRequest {
     $stop=Send-Receipt $check 'blocked 26'
     if ($event.GetField('Text',$instance).GetValue($stop) -notlike 'Find a Match sent.*My Army*'){
         throw 'Missing guidance after Find a Match'
+    }
+    $check=Start-Review Here 1
+    Assert-Rejection { Send-Receipt $check 'search' }
+    $stop=Send-Receipt $check 'blocked 38'
+    if ($event.GetField('Text',$instance).GetValue($stop) -notlike '*partial army*'){throw 'Gave a fresh-field hint for an ongoing battle'}
+    $check=Start-Review Random 1
+    foreach($part in 'navigation 1','navigation 2','search'){Send-Receipt $check $part|Out-Null}
+    Assert-Rejection { Send-Receipt $check 'search' }
+    $check=Start-Review Random
+    Send-Receipt $check 'army 8'|Out-Null
+    $stop=Send-Receipt $check 'blocked 27'
+    if($event.GetField('Text',$instance).GetValue($stop) -notlike 'Lead count confirmed (8)*'){throw 'Lost the confirmed lead count'}
+    $resultType=$asm.GetType('ReflexCore.Studio.AssaultResult',$true)
+    $order=[Activator]::CreateInstance($event,$true)
+    $event.GetField('Kind',$instance).SetValue($order,'order')
+    $event.GetField('Numbers',$instance).SetValue($order,[int[]]@(1,4,3))
+    foreach($route in 'Here','Random'){
+        $result=$resultType.GetConstructors($instance)[0].Invoke(@([guid]::NewGuid(),[DateTime]::UtcNow,('A'*24),'abc1234',[Enum]::Parse($action,$route),0,1))
+        $resultType.GetMethod('Observe',$instance).Invoke($result,@($order))
+        $resultType.GetMethod('Finish',$instance).Invoke($result,@(0,[int[]]@(3,100)))
+        $lesson=$resultType.GetProperty('Lesson',$instance).GetValue($result)
+        if(($null -ne $lesson) -ne ($route -eq 'Random')){throw "Incorrect credit for $route"}
     }
     $check=Start-Review Random
     Send-Receipt $check 'army 17'|Out-Null

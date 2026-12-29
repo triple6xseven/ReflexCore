@@ -137,6 +137,10 @@ Build 34 ships the [public reference data](../games/strategy/lab/reference/), re
 
 ### Run a private attempt
 
+**In the development source**, the local **Fight here** button uses the cards still on the field when the controller supports live cards. Leave the troop bar and the red battle button visible. Earlier guest controllers also use live cards for **Random village** if they lack training series support. Studio labels this path **Live cards**. It can miss orders. A joined battle is excluded from opening lessons.
+
+On controller 0063, equipment icons can hide the middle of the troop bar after heroes deploy. The updated controller source checks the outer sections across two fresh frames. This requires a matching signed profile. The multi-scan timings below apply to the standard planner.
+
 **Watch window** works independently of the signed control profile. The following actions require a separately enrolled private lab with the matching controller, capture binary and runtime. A missing or mismatched profile leaves the read-only lab available. Installing Studio alone does not enroll a game.
 
 **Random village** requests one ordinary match in the private simulator. Studio times the search separately. With the updated private profile it can keep waiting while the loading screen remains visible. If the search times out and an untouched field opens later, use **Fight here** to check that field without starting another search. Move the pointer or press Esc to take over.

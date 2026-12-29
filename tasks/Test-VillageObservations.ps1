@@ -714,6 +714,19 @@ $px = New-Object byte[] (960*540*4)
     $calls.Clear()
     Send-AssaultPocket $queue
     if($calls.Count){throw 'Retried an empty stack'}
+    # The initial x2 may be unreadable. A later x1 in a leading troop
+    # slot can still be used once. Never infer a stack or an actor tap.
+    $events.Clear()
+    $state.left=2
+    Send-AssaultPocket (,@(19,0,0))
+    $state.left=1
+    Send-AssaultPocket (,@(23,4,0))
+    if($calls.Count){throw 'Guessed a count or retried a support slot'}
+    $events.Clear()
+    Send-AssaultPocket (,@(19,0,0))
+    if($calls.Count -ne 2 -or $state.left -ne 0 -or ($events -join ',') -cne 'order 17 1 1,pocket 1 0 0'){
+        throw "Missed a verified last troop after an unreadable opening ($calls / $events)"
+    }
     # Do not mistake the adjacent card's selection border for a wing spell.
     for($y=456;$y -lt 527;$y++){
         foreach($x in (@(940)+(946..959))){
@@ -762,6 +775,18 @@ $px = New-Object byte[] (960*540*4)
     $report=@{snapshot=$px;SourceWidth=640;SourceHeight=360}
     function Word($name,$cx,$cy) {
         [pscustomobject]@{label=$name;x=$cx-5;y=$cy-4;width=10;height=8}
+    }
+    & {
+        function Read-LocalRegion($pixels,$x,$y,$w,$h,$scale,$cut,$gw,$gh,[switch]$Smooth) {
+            if ($scale -ne 3 -or $Smooth) { throw 'Unexpected change of text grid' }
+            if ($y -eq 52) { Word my 200 79; Word army 238 78 }
+            if ($y -eq 48) { Word saved 452 78; Word recipes 502 78 }
+            if ($y -eq 428 -and $cut -eq 202) { Word $caption 824 457 }
+        }
+        $caption='attack'
+        if (!(Test-ArmyText $px $false $false 3 960 540)) { throw 'Missed a bright Attack label' }
+        $caption='battle'
+        if (Test-ArmyText $px $false $true 3 960 540) { throw 'Accepted grey Battle as Attack' }
     }
     & {
         $bar=(Section 'function Resolve-HomeBar(' 'function Observe-Menu').Replace(
@@ -1445,6 +1470,60 @@ if ([PracticeHud]::BarDivider($px) -ne -1) { throw 'Missing outer segment' }
     if(Test-AssaultHud){throw 'Different stream'}
     $battle.generation++
     if(Test-AssaultHud 465){throw 'Previous frame in another stream'}
+}
+
+# Experimental Fight here can join a battle with the middle of the bar
+# obscured. A cached HUD check alone cannot confirm the second divider.
+& {
+    . ([scriptblock]::Create((Section 'function Test-AssaultHud' 'function Receive-AssaultFrame')))
+    . ([scriptblock]::Create((Section 'function Open-Assault' 'function Expand-AssaultField')))
+    function Confirm-Private {}
+    function Check-Peer {}
+    function Open-NewField {}
+    function Enter-Campaign {}
+    function Read-IdleDialog {return $false}
+    function Emit($line) {$report.receipt=$line}
+    function New-Observation {if(++$report.reads -gt 1){throw 'End of samples'}}
+    function Receive-AssaultFrame($delay) {
+        if($delay -ne 65){throw 'Unexpected opening interval'}
+        if($case -ne 'repeat'){$report.seq++}
+        $battle.hudSample=@{frame=$report.seq;stream=2;bar=455;deployed=$false}
+        switch($case){
+            'full'    {$report.snapshot=$full}
+            'missing' {$report.snapshot=$blank}
+            'shift'   {$report.snapshot=$shift}
+            'stale'   {$report.ageMs=130}
+            'dark'    {$report.meter=139}
+            'no-red'  {$report.button=369}
+        }
+        return $true
+    }
+    $blank=New-Object byte[] $px.Length
+    $full=$blank.Clone()
+    for($i=0;$i -lt 960;$i+=4){$full[(454*960+$i)*4+1]=180}
+    $partial=$full.Clone()
+    [Array]::Clear($partial,4*(454*960+328),4*92)
+    $shift=$blank.Clone()
+    [Array]::Copy($partial,454*3840,$shift,456*3840,3840)
+    foreach($case in 'partial','full','clock','repeat','missing','shift','stale','dark','no-red','Random','Goblins'){
+        $action=if($case -in 'Random','Goblins'){$case}else{'Here'}
+        $phase=@{};$battle=@{experimental=1}
+        $report=[pscustomobject]@{snapshot=$partial;SourceHeight=540;seq=7;generation=2;reads=0;receipt=''
+            ageMs=129;button=370;meter=140;timer=94}
+        if($case -eq 'clock'){$report.meter=0;$report.timer=95}
+        $report|Add-Member ScriptMethod Age {return $this.ageMs}
+        $report|Add-Member ScriptMethod Red {return $this.button}
+        $report|Add-Member ScriptMethod Bright {param($x) if($x -eq 820){return $this.meter};return $this.timer}
+        $expected=$case -in 'partial','full','clock'
+        try {Open-Assault}
+        catch {
+            if($expected -or $_.Exception.Message -cne 'End of samples' -or $report.receipt){throw}
+            continue
+        }
+        if(!$expected -or $report.receipt -cne 'onField 0' -or $battle.bar -ne 455 -or $report.seq -ne 8){
+            throw "Incorrect partial divider admission for $case"
+        }
+    }
 }
 
 # A tiny green total can be unreadable by the OS text reader. Check

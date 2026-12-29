@@ -73,8 +73,23 @@ public static class ViewportFixture {
                 for(int y=428; y<483; y++) for(int x=724; x<898; x++) army[4*(y*960+x)+1]=200;
                 int label=4*(78*960+205);
                 army[label]=army[label+1]=army[label+2]=140;
-                for(int read=0;read<5;++read) view.Normalize(army,normalized);
-                if(normalized[label]!=(enabled?170:140)) throw new Exception("Army text retry");
+                int button=4*(458*960+824);
+                army[button]=160; army[button+1]=250; army[button+2]=192; army[button+3]=255;
+                for(int c=4;c<8;c++) army[button+c]=255;
+                for(int read=0;read<4;++read) view.Normalize(army,normalized);
+                if(normalized[button]!=160) throw new Exception("Attack changed before retry");
+                view.Normalize(army,normalized);
+                if(normalized[label]!=140) throw new Exception("Tab lettering changed with Attack");
+                if(normalized[button]!=(enabled?140:160) || normalized[button+3]!=255 ||
+                   normalized[button+4]!=255 || army[button]!=160) throw new Exception("Attack ink retry");
+                for(int y=428; y<483; ++y) for(int x=724; x<898; ++x) {
+                    int i=4*(960*y+x), delta=0;
+                    for(int c=i;c<i+3;c++) delta+=Math.Abs(army[c]-normalized[c]);
+                    if(delta>65) throw new Exception("Contrast alone can trip army review");
+                }
+                for(int read=0;read<4;++read) view.Normalize(army,normalized);
+                if(normalized[label]!=(enabled?170:140) || normalized[button]!=(enabled?140:160))
+                    throw new Exception("Army tab retry lost Attack");
                 for(int read=0;read<6;++read) view.Normalize(image,normalized);
                 if(normalized[mark]!=140) throw new Exception("Menu correction survived the army panel");
             }

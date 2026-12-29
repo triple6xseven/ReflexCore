@@ -61,7 +61,27 @@ public sealed partial class StudioWindow
             var input = BattleInput(GameXAction.Random, false, visible && background.On, visible && keepPlaying.On, visible && guestCapable);
             inputHint.Text = visible && (background.On || keepPlaying.On) && !guestCapable
                 ? "Update the signed controller for background battles, or turn off Background mode to use the mouse."
-                : InputHelp(input.Touch, input.Focus);
+                : InputHelp(input.Touch, input.Focus) + CardHint();
+        }
+
+        string CardHint()
+        {
+            if (experimental.Visibility != Visibility.Visible || experimental.On) return "";
+            string buttons = guestCapable && !trainingCapable ? "Random village and Fight here use" : "Fight here uses";
+            return $" {buttons} the cards visible in battle. Orders can miss.";
+        }
+
+        // -1 keeps the ordinary planner. 0 is the default live-card engine.
+        // Choose once before starting the worker. A partial hand cannot be
+        // interpreted as a fresh opening. Pre-series guest readers also tie
+        // their ordinary army review to one specific spell in the third slot.
+        internal static int BattleEngine(GameXAction action, bool direct, bool cards, bool guest,
+            bool training, bool custom, int engine)
+        {
+            if (!cards || action is not (GameXAction.Random or GameXAction.Here or GameXAction.Goblins)) return -1;
+            if (custom) return engine;
+            if (direct && (action == GameXAction.Here || action == GameXAction.Random && guest && !training)) return 0;
+            return -1;
         }
 
         // The signed GuestTouch path works in game coordinates and never fits

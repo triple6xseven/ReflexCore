@@ -1615,6 +1615,8 @@ mod tests {
 
     #[test]
     fn four_troops_bind_independently_of_the_spell_strip() {
+        use super::super::{thumb, Source, Survey, H};
+
         let mut px = vec![0; super::super::BYTES];
         // Synthetic colour bands, no game images or stored portraits.
         for (i, colours) in [
@@ -1643,7 +1645,22 @@ mod tests {
         }
         assert!(wide_roster(&px));
         px[282 * W * 4..336 * W * 4].fill(240);
-        assert!(wide_roster(&px));
+        // The controller needs the mixed reply and the third troop as its field reference.
+        let source = Source {
+            w: W,
+            h: H,
+            epoch: 1,
+            seq: 1,
+            stamp: 1,
+            age: 0,
+        };
+        let mut survey = Survey::default();
+        assert_eq!(
+            survey.sample(0, source, 8, &px).as_deref(),
+            Some(r#"{"seq":1,"stock":8,"mixed":true}"#)
+        );
+        assert_eq!(survey.original, Some(thumb(&px, 564, 160, 63, 64)));
+        assert!(Survey::default().sample(0, source, 7, &px).is_none());
         for y in 160..223 {
             px[4 * (y * W + 633)..4 * (y * W + 696)].fill(0);
         }

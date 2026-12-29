@@ -14,6 +14,7 @@ internal sealed class PracticeRun : IDisposable
     internal readonly GameXAction Action;
     internal readonly int Choice;
     internal readonly bool Native;
+    internal readonly bool Bridge;
     internal readonly string Profile;
     internal readonly uint InputMark;
     internal readonly CancellationTokenSource Stop = new();
@@ -28,6 +29,7 @@ internal sealed class PracticeRun : IDisposable
         Action = action;
         Choice = choice;
         Native = native;
+        Bridge = bridge;
         Profile = profile;
         InputMark = mark;
         if (action != GameXAction.Play) return;

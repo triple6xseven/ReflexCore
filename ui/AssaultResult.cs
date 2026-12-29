@@ -62,7 +62,9 @@ internal sealed class AssaultResult
         if (code == 0 && sent > 0 && final?.Length == 2 && VillageContract.ValidScore(final[0], final[1]))
         {
             (stars, damage) = (final[0], final[1]);
-            if (engine != 1 && troopChanges > 0)
+            // Fight here can join after damage has already been dealt. The
+            // final score describes the whole battle, not our opening.
+            if (route != GameXAction.Here && engine != 1 && troopChanges > 0)
                 Lesson = new AssaultLesson(id, profile, route, engine, plan, troopChanges, stars, damage);
         }
     }

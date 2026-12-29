@@ -221,6 +221,8 @@ internal sealed class VillageContract
                 26 when navigation == 2 => "Find a Match sent. Keep My Army and its green Attack button visible, then try Random village again.",
                 26 => "Show Battle with Find a Match on the left, or open My Army. On a field, use Fight here.",
                 27 when Assault != 0 => "The army review changed. Show My Army with its green Attack button.",
+                27 when request == GameXAction.Random && !searching && stock > 0 =>
+                    $"Lead count confirmed ({stock}). Keep My Army and its green Attack button visible, then retry.",
                 27 => "Army or lead count unclear. Leave My Army open with all cards visible. Experimental can read other loadouts on the field.",
                 28 => "The private village reader is missing or changed.",
                 29 => "Search timed out. If a fresh field appears, choose Fight here.",
@@ -239,6 +241,9 @@ internal sealed class VillageContract
                 35 => "Control window expired. Check the battle in the simulator.",
                 36 => "The simulator did not confirm the requested menu.",
                 37 => "The private field reader stopped before the next observation.",
+                38 when Assault != 0 && request == GameXAction.Here =>
+                    "A partial army is OK. Show the troop bar and red battle button. Hero icons can obscure the bar on older controllers.",
+                38 when Assault != 0 => "Could not see the battle controls. Keep the troop bar and the field visible.",
                 38 => "Open a fresh private field with the full troop bar and either Next or 0% damage. No timer needed for single player.",
                 39 => "Result observation was interrupted after control was released. No final score confirmed.",
                 40 => "Open home or Single Player. Random goblins cannot enter an ordinary match.",
@@ -290,7 +295,7 @@ internal sealed class VillageContract
                 !searching && Args(60) && (v[0] >= 2 || Assault != 0 && v[0] == 0):
                 stock = v[0];
                 searching = true;
-                if (Assault != 0) return Event("Experimental · Reading the current field");
+                if (Assault != 0) return Event("Reading the available cards on this field");
                 return Event($"Current field  ·  {stock} units in the leading stack");
             case "army" when !searching && request is (null or GameXAction.Random) && !campaign && stock == 0 && Args(60) && v[0] >= 2:
                 stock = v[0];
@@ -347,7 +352,7 @@ internal sealed class VillageContract
                 if (Assault != 0)
                 {
                     var route = edgeSource switch { 0 => "Observed edge", 1 => "Projected edge", _ => "Estimated edge" };
-                    board.Text = $"Experimental · {(Assault == 1 ? "Wide line" : "Focused push")} · {route}";
+                    board.Text = $"Live cards · {(Assault == 1 ? "Wide line" : "Focused push")} · {route}";
                 }
                 diagram = null;
                 return board;
@@ -748,7 +753,7 @@ internal sealed class VillageContract
                 return Event("GX-34 · Field changed after the reserve. Input off · Watching for the result");
             case "monitor" when Assault != 0 && issued > 0 && !watching && Args():
                 watching = true;
-                return Event($"Experimental · {issued} sent · {confirmed} immediate changes · Watching for the result");
+                return Event($"{issued} sent · {confirmed} immediate changes · Watching for the result");
             case "monitor" when spent > 0 && !watching && Args():
                 watching = true;
                 return Event("Control released  ·  Watching for the result");
@@ -767,7 +772,7 @@ internal sealed class VillageContract
                 return Event($"Final screen  ·  {v[1]}%  ·  {v[0]}/3 stars");
             case "done" when watching && Args():
                 if (final) return Event("Private battle ended. Final screen confirmed.", VillageOutcome.FinalConfirmed);
-                return Event(Assault != 0 ? "Experimental attack ended. Final score unavailable." :
+                return Event(Assault != 0 ? "Attack ended. Final score unavailable." :
                     "Private deployment observed. No final score confirmed.", VillageOutcome.FinalUnavailable);
             default: throw new InvalidDataException();
         }
