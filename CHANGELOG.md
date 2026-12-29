@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **[Compare exports](docs/REFLEXREPLAY.md#compare-exports-from-different-apps)** checks up to 12 other local files against one example. Compare exact contents or the ordered columns of a recurring UTF-8 CSV. The check is read-only and the example expires when Replay closes.
+- **[Export transfer lab](tests/replay_export/README.md)** uses one demonstrated click and a new preview per layout in two dedicated Windows test apps. A short-lived confirmation and a later file match no longer count as joint evidence in the lab. Ordinary gesture playback keeps its existing behavior.
+- **[Desktop observation study](docs/SKILL-TRANSFER.md#owned-desktop-study)** adds read-only receipt inspection and a separate test-only comparison of four observation policies on frozen captures.
+
 ## 0.7.1 Beta 1 Build 35
 
 [Windows Setup and matching add-on](docs/WINDOWS-DOWNLOADS.md) · [Package checks](docs/WINDOWS-DOWNLOADS.md#build-35)

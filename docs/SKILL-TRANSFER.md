@@ -78,6 +78,22 @@ The managed [observer](../ui/ReplayCheckpoint.cs) implements the unresolved subs
 
 This transfers a deterministic verification rule. It does not activate a trained policy, promote a demonstration to the skill registry, or use live game observations as training labels.
 
+## Owned desktop study
+
+The [source-only exercise](../tests/replay_export/README.md) separates three questions.
+
+| Question | Evidence |
+| --- | --- |
+| Can the UI find the right action in another layout? | One demonstrated Export in WinForms. A fresh, target-specific result binding and preview precede a single dispatch in WinForms or WPF. Each app journals accepted actions. |
+| Did the result persist across samples? | A bounded [screen and file receipt](../ui/ReplayEvidence.cs) tracks generation, sequence, capture and delivery times. A [separate process](../tests/replay_export/ReplayAssessment.cs) compares the app journal with the actual output, including a different writer with identical bytes. |
+| Does experience improve which observation to request? | The [test-only Rust study](../src/skill_transfer/desktop/fit.rs) fits the existing bounded table and replays observation choices on the same captured cases for every policy. A policy cannot press Export or set an outcome. |
+
+The [manifest](../tests/replay_export/New-Panel.ps1) fixes 48 source and 16 target training starts, 48 source retention cases and 48 target holdout cases. Each split uses a fresh process. Training and evaluation use separate seeds and layouts. Evaluation introduces new fault mechanisms. The [wire contract](../tests/replay_export/desktop_wire.md) describes which deliveries each policy may see. The CLI command `reflexcore learning transfer inspect-desktop` reads one acquisition document on standard input and only reports structural inspection. Admission requires the independently pinned issuer, manifest, complete receipts and exact builds in the opt-in test.
+
+The four comparisons use the existing fixed policy, the frozen source table, a target-only table and a source table adapted on those **same** target rows. The alternating reference is a separate diagnostic. Each arm gets the same 22 time slots. Scoring counts an independently confirmed effect separately from detecting a mismatch. A matching file written by a different producer cannot earn a successful export. All starts, refusals and cancellations remain visible. Model comparisons use projections of real measurements. They cannot establish how fast a live agent would run that policy.
+
+The predeclared gate requires at least two additional resolutions over **each** of the frozen and target-only tables, changed parameters and decisions, no paired losses or new unsupported claims, and preserved source performance and safety. The recipe and prior stay local. Even a passing result would only support this panel. There is no automatic production activation.
+
 ## Integration path
 
 1. Establish an effect-level record with bounded observation scope, source/build/version identity, selected intent and independent witness, preserving unknown and cancelled attempts and interventions. Keep private raw observations, paths, game assets and credentials outside Git; typed public evidence is separately allowlisted.
