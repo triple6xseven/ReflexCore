@@ -10,7 +10,11 @@ On 29 December 2026 a Windows test app delayed its export by 900 ms. We recorded
 | Saved 3/3 | 2 | Match | Different |
 | Saved 2/3 | 3 | No match | Identical |
 
-Two further attempts sent no input. One started at the expected view and one had an occupied output path. An earlier 95% visual threshold missed a changed digit. Strict matching then rejected a correct export because of button hover. The reader now checks every sampled tile outside the recognized pushbutton over three fresh frames. These are controlled cases in one desktop app. They do not measure accuracy across apps or demonstrate model training.
+Two further attempts sent no input. One started at the expected view and one had an occupied output path. An earlier 95% visual threshold missed a changed digit. Strict matching then rejected a correct export because of button hover. The reader now checks every sampled tile outside the recognized pushbutton. These are controlled cases in one desktop app. They do not measure accuracy across apps or demonstrate model training.
+
+In a separate Windows file test, the original watcher reported a match at 378 ms. A second write at 1,089 ms left an incorrect file. With 1.25 seconds between matching reads, the same test detected the wrong contents at 4,079 ms after a rewrite at 1,096 ms. These are individual observations. Writes after the last check remain possible.
+
+We repeated the three table cases with the Studio file picker, the revised watcher and at least three matching screen samples spanning 1.25 seconds for a visual match. All three outcomes agreed with the original table. The test application logged one export per run and produced files of 30, 20 and 30 bytes against the 30-byte reference.
 
 ## Background battle on Windows
 

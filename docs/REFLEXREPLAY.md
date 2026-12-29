@@ -20,10 +20,10 @@ Use **Play + check** to catch regressions in a repeatable desktop task, such as 
 
 1. Record the steps. Leave the correct result visible and still in the selected window. Choose **Remember view**, switch to that window and wait for three readings.
 2. For a repeatable export, choose **Check file…** and select the correct sample. Move the sample aside yourself so the next run can create the same filename. Replay only reads the chosen path. It will stop before input if the path is occupied.
-3. Reset the application to a visibly different starting state. Select **Play + check**, then switch to the same window. Replay checks the starting view, sends the take once and looks for three fresh matching frames. An uncertain result never triggers another click.
+3. Reset the application to a visibly different starting state. Select **Play + check**, then switch to the same window. Replay checks the starting view and sends the take once. It then looks for at least three fresh matching frames spanning 1.25 seconds. A mismatch starts the count over. An uncertain result never triggers another click.
 4. Read the visual and file results separately. An app can display the right confirmation while writing an incomplete file. A file can match even when a clock, animation or focus highlight changes the window. **Worked** and **Missed** remain your decisions.
 
-Use a nonempty, deterministic file on a fixed local drive, up to 4 MiB. Linked files, cloud placeholders and changing paths are unsuitable. A new file needs two matching reads of the same file identity and contents. A match establishes byte equality at the selected path. Replay cannot identify which program wrote it.
+Use a nonempty, deterministic file on a fixed local drive, up to 4 MiB. Linked files, cloud placeholders and changing paths are unsuitable. Replay compares the file identity, last write time and contents across two reads at least 1.25 seconds apart. A match establishes byte equality at the selected path during those reads. Replay cannot identify which program wrote the file or predict later changes.
 
 The visual check compares quantized pixels in the client at up to 320 pixels wide. Use static views with a clear change. A countdown, blinking caret or an elapsed time such as the one in the offline exercise can prevent a match. If the last click landed on a recognized small pushbutton, Studio explicitly excludes that button's area to ignore hover. Use a separate result indicator. A screen match alone cannot verify disk state.
 

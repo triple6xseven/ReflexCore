@@ -12,12 +12,31 @@ internal static class PendingReadback
 {
     internal enum Intent { Wait, Reobserve, AlternateCheck, Stop }
 
+    // A window can report success before its export is finished. Apply the
+    // same minimum observation span to visual results and output files.
+    internal const int SettleMs = 1250;
+
     internal static Intent Next(long pendingMs, int readsLeft, bool freshPending, bool alternate)
     {
         if (pendingMs is < 0 or > 120000 || readsLeft is <= 0 or > 32) return Intent.Stop;
         if (freshPending && pendingMs < 1000) return Intent.Wait;
         if (alternate && pendingMs >= 2000) return Intent.AlternateCheck;
         return Intent.Reobserve;
+    }
+}
+
+// Measure the span on the capture clock. Repeated polls, a paused UI thread
+// and old frames arriving together cannot make a short flash last longer.
+internal sealed class ResultFrames
+{
+    long first;
+    internal int Count { get; private set; }
+    internal bool Add(long captured100ns, bool match)
+    {
+        if (!match) { Count = 0; return false; }
+        if (Count == 0) first = captured100ns;
+        if (Count < 3) Count++;
+        return Count == 3 && captured100ns - first >= PendingReadback.SettleMs * 10000L;
     }
 }
 
@@ -103,9 +122,11 @@ internal sealed class ReplayCheckpoint : IDisposable
     VisionFrameSession session;
     long seq, generation, barrier, lastCapture, lastRead;
     int remaining = 32, restarts;
-    internal int Count { get; private set; }
+    int baselineCount;
+    readonly ResultFrames result;
+    internal int Count => expected == null ? baselineCount : result.Count;
     internal ReplayView View { get; private set; }
-    internal bool Matched => Count == 3;
+    internal bool Matched { get; private set; }
 
     internal ReplayCheckpoint(string root, VisionWindowSource source, ReplayView expected = null, RectangleF button = default)
     {
@@ -113,6 +134,7 @@ internal sealed class ReplayCheckpoint : IDisposable
         this.source = source;
         this.expected = expected;
         this.button = expected?.Button ?? button;
+        if (expected != null) result = new ResultFrames();
         Open();
     }
 
@@ -146,16 +168,22 @@ internal sealed class ReplayCheckpoint : IDisposable
             if (generation != 0 && frame.Generation != generation) throw new IOException();
             generation = frame.Generation;
             seq = frame.Sequence;
+            // Spread the 32 result reads across the whole deadline. Teaching
+            // and the preflight still take the first three fresh frames.
             if (!frame.IsFresh(650) || frame.Captured100ns <= barrier ||
-                frame.Captured100ns - lastCapture < 900000) return;
+                frame.Captured100ns - lastCapture < (expected == null ? 900000 : 1700000)) return;
             lastCapture = frame.Captured100ns;
             lastRead = clock.ElapsedMilliseconds;
             remaining--;
             var view = new ReplayView(frame.Width, frame.Height, pixels, button);
             if (expected != null)
-                Count = expected.Matches(view) ? Count + 1 : 0;
-            else if (View != null && View.Matches(view)) Count++;
-            else { View = view; Count = 1; }
+                Matched = result.Add(frame.Captured100ns, expected.Matches(view));
+            else
+            {
+                if (View != null && View.Matches(view)) baselineCount++;
+                else { View = view; baselineCount = 1; }
+                Matched = baselineCount == 3;
+            }
         });
         return Matched;
     }

@@ -72,8 +72,8 @@ internal sealed class ReplayOutput
 
     internal enum Result { Pending, Matched, Different, Unknown }
 
-    // One bounded, asynchronous read at a time. Two observations must
-    // agree on the new file and its bytes. Missing or busy stays unknown.
+    // One bounded, asynchronous read at a time. Space the two reads after
+    // the first finishes, not from dispatch. Restart after any rewrite.
     internal sealed class Watch
     {
         readonly ReplayOutput sample;
@@ -95,14 +95,19 @@ internal sealed class ReplayOutput
                 if (!read.IsCompleted) return Result.Pending;
                 var file = read.Result;
                 read = null;
-                if (file?.digest != null && previous?.digest != null && Same(file.file, previous.file) &&
-                    file.digest.SequenceEqual(previous.digest))
+                bool stable = file?.digest != null && previous?.digest != null && Same(file.file, previous.file) &&
+                    file.file.WrittenLow == previous.file.WrittenLow && file.file.WrittenHigh == previous.file.WrittenHigh &&
+                    file.digest.SequenceEqual(previous.digest);
+                if (stable)
                 {
                     if (file.digest.SequenceEqual(sample.digest)) return result = Result.Matched;
                     if (clock.ElapsedMilliseconds >= 4000) return result = Result.Different;
                 }
                 previous = file;
-                next = clock.ElapsedMilliseconds + 260;
+                // A differing pair may still be a partial export. Give the
+                // writer until the existing four-second mismatch threshold.
+                next = stable ? 4000 : clock.ElapsedMilliseconds +
+                    (file?.digest == null ? 260 : PendingReadback.SettleMs);
             }
             if (clock.ElapsedMilliseconds < next) return Result.Pending;
             if (++reads > 20) return result = Result.Unknown;
