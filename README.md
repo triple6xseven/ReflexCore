@@ -8,7 +8,7 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 
 For basic local workflows, download only the Windows Setup. It includes Studio, the native runtime, the Companion renderer and the optional Chrome/Bridge files. [See exactly what is included and which features need separate software](docs/WINDOWS-DOWNLOADS.md#what-ships-and-what-you-need).
 
-[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Build 35](CHANGELOG.md#071-beta-1-build-35)
+[Verify Build 35](docs/WINDOWS-DOWNLOADS.md#build-35) · [See a wrong export caught on disk](docs/BENCHMARKS.md#checking-a-desktop-export) · [What's new in Build 35](CHANGELOG.md#071-beta-1-build-35)
 
 ## Add-ons
 
@@ -31,7 +31,7 @@ For basic local workflows, download only the Windows Setup. It includes Studio, 
 
 *Studio development screenshot from the gallery added in `eeab92d`. Layout can vary by build.* [Screenshot gallery](docs/SCREENSHOTS.md)
 
-## What you can do with the Windows preview
+## What you can do in Build 35
 
 - **Inspect a folder** for empty files or exact duplicates. For an example that runs through the queue, try **Overview → Quick tasks → Run Agent Demo**, then look in **Queue & History**. [Studio guide](docs/STUDIO.md)
 - **[Media Hunter](docs/CHROME-LOCAL-PAGE.md#start-auto-collection)** watches one visible Chrome page for PNG, JPEG and static WebP images. Edit live filters, skip identical copies, set queue priorities and track progress in the widget. Each approval covers up to 16 distinct same-origin links for 30 minutes.
@@ -71,14 +71,18 @@ The broader architecture follows **observation → World State → decision → 
 
 ## Selected engineering evidence
 
-- **Desktop execution.** On an owned four-action Windows Forms fixture at `f013ada`, median latency was 1,090.35 ms with disposable workers and 877.42 ms with a session worker, 30 measured runs per mode on one laptop. This CPU-only test used zero model calls. [Measured results](docs/BENCHMARKS.md#reference-laptop-results) · [Native session method and runner](docs/BENCHMARKS.md#native-uia-execution-sessions)
-- **Development recovery.** Bridge 0.4.2 resumed a verified task in two fresh Codex sessions. After more than two weeks of use, one operator reports quicker responses, less repeated context and consistent task focus across Codex accounts on the same PC. [Field report and separate recovery measurements](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report)
+| What to check | Result and scope |
+|---|---|
+| [Install or update Build 35](docs/WINDOWS-DOWNLOADS.md#build-35) | The [Windows Setup job](https://github.com/triple6xseven/ReflexCore/actions/runs/52458342969/job/162280931974) passed fresh install, upgrade, repair, rollback and removal on the [release revision][windows-source]. |
+| [Catch an incomplete export](docs/BENCHMARKS.md#checking-a-desktop-export) | In a Windows test app, the screen said “Saved 3/3” while the file held two rows. ReflexReplay matched the screen and rejected the file. With three rows on disk but “Saved 2/3” on screen, the two checks returned the opposite results. |
+| [Measure native session overhead](docs/BENCHMARKS.md#reference-laptop-results) | On an owned four-action Windows Forms fixture, median latency moved from 1,090.35 ms to 877.42 ms, with 30 measured runs per mode and zero model calls. This is a fixture measurement on one laptop. |
+| [Recover a development task](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report) | Bridge 0.4.2 recovered one task in two fresh sessions. One operator also reported less repeated context after more than two weeks of use; that is a field report, not a measured token saving. |
 
 See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, negative results, and measurement boundaries.
 
 ## Automated QA for game and desktop developers
 
-Automated quality assurance is ReflexCore's first commercialization priority. The planned tool would exercise authorized game builds and Windows apps from the outside, check rendered UI and level progression, and collect reproducible evidence for suspected regressions or softlocks. Initial pilots will focus on a few repeatable smoke tests with explicit pass criteria and independent verification. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
+Build 35 can replay a recorded interaction in one Windows window and check the visible result and an exported file separately. [Make your first recording](docs/REFLEXREPLAY.md#make-your-first-recording) or inspect the [three recorded export cases](docs/BENCHMARKS.md#checking-a-desktop-export). The next step is to test repeatable smoke scenarios with developers on their own apps and game builds; those pilots are planned, not customer deployments. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
 
 [Project Oracle](docs/PROJECT-ORACLE.md) observes one authorized window. It tracks changes in **World State**, reads [small counters](docs/BENCHMARKS.md#small-counters) and can ask a local model to [match a field to a goal](docs/PROJECT-ORACLE.md#find-a-field). The viewer is read-only.
 
