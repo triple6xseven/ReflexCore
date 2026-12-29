@@ -4,7 +4,7 @@ See the [engineering evidence overview](EVIDENCE-OVERVIEW.md) for selected resul
 
 ## Field report
 
-On 12 December 2026, the ReflexCore operator reported more than two weeks of Tip-Top use in ongoing development. Compared with asking Codex to reread the previous discussion, the operator noticed faster useful responses, less repeated context, apparent token savings and closer adherence to the original task. The workflow also continued to recover the intended task across different Codex accounts on the same PC. This account-switching observation comes from one operator using an existing local setup. Cross-device recovery and the behavior of other setups remain untested.
+By 12 December 2026, I had used Tip-Top for more than two weeks in my development work. Compared with asking Codex to reread earlier discussion, I repeated less context, got a useful response sooner and found it easier to stay on the original task. It felt like I was using fewer tokens, but I did not measure them. I also recovered my task after switching Codex accounts on the same PC. Cross-device recovery and other setups remain untested.
 
 The [source-built recovery fixture](#source-built-fast-resume) measures two specific costs. Batching reduced the median local read time across three pairs from 7.54 to 4.51 seconds. Compact discovery saved 1,036 UTF-8 bytes per response in a separate check with identical prompt text and fingerprint. The published 0.4.2 functional check used two fresh sessions. Neither test timed a model response or counted billed tokens. A controlled comparison of end-to-end speed, cost and task quality remains open.
 
