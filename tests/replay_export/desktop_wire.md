@@ -1,6 +1,8 @@
 # Owned desktop export study wire v1
 
-The opt-in research harness writes a frozen manifest before acquisition. A separately built assessor consumes the owned app's session/trial journal and reads the resulting bytes. The shipping CLI only inspects the structure of the acquisition document. Only the test target accepts the two documents and six independently measured SHA-256 pins. These pins identify this controlled local run. A supplied hash does not establish a file's origin.
+The opt-in research harness writes a frozen manifest before acquisition. A separately built assessor consumes the owned app's session/trial journal and reads the resulting bytes. The CLI only inspects the structure of the acquisition document. Only the test target accepts the two documents and six independently measured SHA-256 pins. These pins identify this controlled local run. A supplied hash does not establish a file's origin.
+
+The split also reserves full fault mechanisms. Training uses screen-only, file-only and neither. Evaluation reserves late overwrite, disappearing banners, non-overlap, missing or locked files and another writer. Ordinary success, cancellation and occupied-path controls may recur on different layouts. The alternating screen/file demonstrator is a separate diagnostic reference on the same recorded inputs. Its results cannot substitute for a fitted candidate.
 
 The following fragments describe field spellings; they are not measured samples or a fitted dataset. Both documents are JSON in UTF-8 without a BOM. Hash each complete file as written. Hash strings use 64 lowercase hex digits. Times are local QPC converted to 100 ns units.
 

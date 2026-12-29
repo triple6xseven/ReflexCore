@@ -216,6 +216,9 @@ public sealed partial class StudioWindow
                 var gate = new Mutex(true, @"Local\ReflexCore.SupervisedPractice", out var owns);
                 if (!owns) { gate.Dispose(); Finish("Another session controls the pointer."); return; }
                 lease = gate;
+                // Begin the receipt with the lease, including the quiet
+                // foreground interval. No capture or input is armed here.
+                if (Exporting) PrepareExport();
                 take = current;
                 since = DateTime.UtcNow;
                 next = 0; first = readyAt = -1; lastProgress = -1000;
@@ -248,7 +251,8 @@ public sealed partial class StudioWindow
                         if (!Mouse.Listen(source.Handle, true))
                         { Finish("Mouse input is already in use. No action sent."); return; }
                         listening = true;
-                        ArmExport();
+                        clock.Restart();
+                        Say("Checking report 042 and the selected window…");
                         return;
                     }
                     if (role == Record)

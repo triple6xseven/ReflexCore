@@ -70,9 +70,10 @@ foreach ($group in $sizes.Keys) {
             $scenario = $fields[2]
         }
         $cases.Add([ordered]@{
-            id = ('{0}-{1:d2}' -f $group, ($i + 1)); group = $group
+            id = ('run2-{0}-{1:d2}' -f $group, ($i + 1)); group = $group
             layout = $layout; effect = $effect; scenario = $scenario
-            seed = (7919 + 401 * $cases.Count) % 65536
+            # Disjoint from every seed allocated before interruption recovery.
+            seed = 3402 + 367 * $cases.Count
         })
     }
 }
@@ -99,6 +100,7 @@ $freeze = [ordered]@{
     observation_slots = 22
     slot_ms = 250
     full_capture_and_independent_truth_required = $true
+    resumption = 'Charge interruptions. Only an explicit fresh handoff can start the NEXT case. No retry or substitution.'
     diagnostic_reference = 'Observer alternates screen then file on the same captured rows. Report separately. Never a replacement for a fitted candidate.'
     paired_gate = 'At least two additional resolutions versus each of frozen and scratch, a different permitted intent on a shared prefix, no losses or new unsupported confirmations/mismatches or interventions, no safety or source retention regression versus fixed, and zero unsupported adapted confirmations on either panel.'
     data_use = 'Fits finish before scoring any holdout or retention projection. Include all starts. No rerun or selection of losses. A passing result is a limited paired-panel signal.'

@@ -59,6 +59,8 @@ internal sealed partial class ReplayLab
     uint InputMark() => (uint)Method("ControlWindow", "InputMark");
     bool Busy => (bool)Property(desk, "Busy");
     bool stopped, running;
+    string interruption;
+    TaskCompletionSource<bool> resume;
     string folder, planHash;
     Process fixture;
     int command, trial;
@@ -91,9 +93,19 @@ internal sealed partial class ReplayLab
         string Prompt() => "Run " + groups[index].Key + " · " + groups[index].Count() +
             " attempts in a new " + Adapter(groups[index].Key) + " fixture · Esc stops";
         next.Content = Prompt();
-        panel.Closed += (_, _) => { stopped = true; if (running) Call(desk, "Stop"); };
+        panel.Closed += (_, _) => {
+            stopped = true;
+            if (running) Call(desk, "Stop");
+            resume?.TrySetResult(false);
+        };
         next.Click += async (_, _) =>
         {
+            if (running && resume != null && !Busy && !stopped)
+            {
+                next.IsEnabled = false;
+                resume.TrySetResult(true);
+                return;
+            }
             if (running || stopped || Busy || index == groups.Length) return;
             if (Get(desk, "lesson") == null)
             {
@@ -194,17 +206,53 @@ internal sealed partial class ReplayLab
         object selected = picker.Items.Cast<object>().Single(w => (int)Property(w, "Pid") == fixture.Id &&
             (IntPtr)Property(w, "Window") == fixture.MainWindowHandle);
         picker.SelectedItem = selected;
-        if (!await (Task<bool>)Method("ControlWindow", "Focus", selected, mark, CancellationToken.None))
+        await Handoff(selected);
+    }
+
+    async Task Handoff(object selected)
+    {
+        if (stopped || fixture.HasExited || selected == null || (int)Property(selected, "Pid") != fixture.Id ||
+            (IntPtr)Property(selected, "Window") != fixture.MainWindowHandle ||
+            !await (Task<bool>)Method("ControlWindow", "Focus", selected, mark, CancellationToken.None))
             throw new OperationCanceledException("No foreground handoff.");
         Check();
     }
 
+    string LostControl()
+    {
+        if (stopped || fixture.HasExited) return "Closed";
+        if ((bool)StudioType("ControlWindow").GetProperty("Escape", Static).GetValue(null)) return "Escape";
+        if (InputMark() != mark) return "Input";
+        object item = ((ComboBox)Get(desk, "windows")).SelectedItem;
+        if (item == null || (int)Property(item, "Pid") != fixture.Id ||
+            !(bool)Method("ControlWindow", "Foreground", item)) return "Focus";
+        return null;
+    }
+
     void Check()
     {
-        if (stopped || fixture.HasExited || InputMark() != mark ||
-            (bool)StudioType("ControlWindow").GetProperty("Escape", Static).GetValue(null) ||
-            !(bool)Method("ControlWindow", "Foreground", ((ComboBox)Get(desk, "windows")).SelectedItem))
-            throw new OperationCanceledException("Input, stop or window change.");
+        string reason = LostControl();
+        if (reason != null) throw new OperationCanceledException(reason);
+    }
+
+    // The operator may grant a fresh foreground handoff only after the
+    // previous case and its independent assessment have both been saved.
+    // No resumption inside an attempt and no automatic reacquisition.
+    async Task ResumeNext()
+    {
+        if (stopped || fixture.HasExited) throw new OperationCanceledException("Fixture or panel closed.");
+        object selected = ((ComboBox)Get(desk, "windows")).SelectedItem;
+        Call(desk, "ClearTransfer", false);
+        resume = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        next.Content = "Paused · " + interruption + " · Continue at case " + (rows.Count + 1) + " (no retry)";
+        next.IsEnabled = true;
+        bool granted = await resume.Task;
+        resume = null;
+        if (!granted || Busy || Get(desk, "lesson") == null ||
+            selected != ((ComboBox)Get(desk, "windows")).SelectedItem) throw new OperationCanceledException();
+        mark = InputMark();
+        await Handoff(selected);
+        interruption = null;
     }
 
     async Task Collect(string group, Assignment[] cases)
@@ -212,23 +260,33 @@ internal sealed partial class ReplayLab
         folder = Path.Combine(scratch, group);
         command = trial = 0;
         await SelectOwned(Adapter(group));
-        var host = Process.GetCurrentProcess();
+        using var host = Process.GetCurrentProcess();
         var start = Stopwatch.StartNew();
+        var paused = new Stopwatch();
+        int pauses = 0;
         TimeSpan cpu = host.TotalProcessorTime;
         foreach (var c in cases)
         {
+            interruption ??= LostControl();
+            if (interruption != null)
+            {
+                paused.Start();
+                await ResumeNext();
+                paused.Stop();
+                pauses++;
+            }
             next.Content = group + " · case " + (rows.Count + 1) + " · Esc stops";
             Check();
             await RecordCase(c);
         }
         host.Refresh(); fixture.Refresh();
         Save(folder + ".metrics.json", new { group, count = cases.Length, elapsed_ms = start.ElapsedMilliseconds,
+            pauses, paused_ms = paused.ElapsedMilliseconds,
             host_cpu_ms = (host.TotalProcessorTime - cpu).TotalMilliseconds, fixture_cpu_ms = fixture.TotalProcessorTime.TotalMilliseconds,
             host_peak_rss_bytes = host.PeakWorkingSet64, fixture_peak_rss_bytes = fixture.PeakWorkingSet64,
             host_peak_private_commit_bytes = host.PeakPagedMemorySize64,
             fixture_peak_private_commit_bytes = fixture.PeakPagedMemorySize64,
             host_final_private_bytes = host.PrivateMemorySize64, fixture_final_private_bytes = fixture.PrivateMemorySize64 });
-        host.Dispose();
         await Command("close");
         if (!await Task.Run(() => fixture.WaitForExit(5000))) throw new TimeoutException("Fixture did not retire.");
         fixture.Dispose();
@@ -259,7 +317,12 @@ internal sealed partial class ReplayLab
                 observedSend = true;
                 mark = InputMark(); // One Studio-tagged input batch has returned.
             }
-            Check();
+            interruption = LostControl();
+            if (interruption != null)
+            {
+                Call(desk, "Stop");
+                break;
+            }
             if (timer.ElapsedMilliseconds >= 18000) throw new TimeoutException();
             if (!observedSend && challenge == "cancel-before")
             {
@@ -283,10 +346,12 @@ internal sealed partial class ReplayLab
                 }
             }
         }
-        Check();
+        interruption ??= LostControl();
         var record = Get(desk, "lastExport");
         if (record == null || Property(record, "Mode").ToString() != name)
             throw new InvalidOperationException("Attempt never armed. Check the visible panel.");
+        if (Property(record, "Reason").ToString() == "Cancelled" && !actual.StartsWith("cancel-", StringComparison.Ordinal))
+            interruption ??= "Stop";
         return record;
     }
 
@@ -316,7 +381,7 @@ internal sealed partial class ReplayLab
             object sample = await Task.Run(() => Method("ReplayOutput", "Remember", Output));
             desk.GetType().GetField("pickedResult", Instance).SetValue(desk, sample);
             record = await Phase("Result");
-            if (Get(desk, "localGoal") == null)
+            if (interruption != null || Get(desk, "localGoal") == null)
                 actual = "setup-failed";
         }
         await Command(reset);
@@ -324,7 +389,7 @@ internal sealed partial class ReplayLab
         if (actual != "setup-failed")
         {
             record = await Phase("Preview");
-            if (Get(desk, "proposal") != null)
+            if (interruption == null && Get(desk, "proposal") != null)
             {
                 if (!actionable || c.scenario == "already")
                     throw new InvalidDataException("Unexpected valid preview on a negative fixture.");
@@ -337,12 +402,10 @@ internal sealed partial class ReplayLab
         string reason = (string)Property(record, "Reason");
         string attempt = ((Guid)Property(record, "AttemptId")).ToString("N");
         long sent = (long)Property(record, "Sent100ns");
-        if (reason == "Cancelled" && !actual.StartsWith("cancel-", StringComparison.Ordinal))
-            stopped = true;
-        if (actual == "cancel-during") await Task.Delay(1600); // Allow the fixture to settle independently.
+        if (reason == "Cancelled" && sent > 0) await Task.Delay(3000); // Read-only settlement, no further input.
         if (c.scenario == "foreign-writer" && sent == 0) actual = "setup-failed";
         Save(Path.Combine(folder, attempt + ".attempt.json"), new {
-            c.id, c.seed, c.scenario, elapsed_ms = elapsed.ElapsedMilliseconds,
+            c.id, c.seed, c.scenario, interruption, elapsed_ms = elapsed.ElapsedMilliseconds,
             attempt, stage = Property(record, "Mode").ToString(), reason, record
         });
         await Assess("--assess", attempt, (long)Property(record, "Started100ns"));

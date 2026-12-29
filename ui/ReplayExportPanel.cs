@@ -123,14 +123,12 @@ public sealed partial class StudioWindow
             Begin((int)mode, selected);
         }
 
-        void ArmExport()
+        void PrepareExport()
         {
             var mode = (ExportMode)role;
             export = new ReplayExportAttempt(studio.projectRoot, target, mode, permission, lesson, localGoal, proposal, pickedResult);
             if (mode == ExportMode.Send) proposal = null;
             pickedResult = null;
-            clock.Restart();
-            Say("Checking report 042 and the selected window…");
         }
 
         void AdvanceExport(int now)
