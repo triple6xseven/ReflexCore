@@ -357,6 +357,7 @@ public sealed partial class StudioWindow
             {
                 if (now - lastProgress >= 250)
                     Progress(checkpoint == null ? "Sent once. Checking file contents…" :
+                        checkpoint.Count == 3 ? "Checking that the result holds…" :
                         $"Checking result  ·  {checkpoint.Count}/3 frames", now);
                 return;
             }

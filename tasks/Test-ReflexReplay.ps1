@@ -46,6 +46,14 @@ function Assert-Rejected([scriptblock]$Probe) {
         }
     }
 
+    # Three frames of a short-lived success banner do not establish a result.
+    # A mismatch restarts the span and a late first frame cannot borrow time.
+    $tracker = New-ReplayObject ResultFrames
+    foreach($ms in 1100,1300,1500,1700,1800,2160,3000,3049,3050){
+        $accepted = Invoke-ReplayMember $tracker Add @(([long]$ms * 10000),($ms -ne 1700))
+        if($accepted -ne ($ms -eq 3050)){throw "Unstable view result at $ms ms"}
+    }
+
     Add-Type -AssemblyName System.Drawing
     $pixels = New-Object byte[] (120*80*4)
     $mask = [Drawing.RectangleF]::Empty
@@ -91,12 +99,20 @@ try {
     function Confirm-ReplayFile([string]$Text,[string]$Expected) {
         $watch = New-ReplayObject 'ReplayOutput+Watch' @($proof)
         if((Invoke-ReplayMember $watch Poll).ToString() -cne 'Pending'){throw 'One read confirmed an export'}
-        [IO.File]::WriteAllText($export,$Text)
+        # Both exports briefly contain the expected bytes.
+        [IO.File]::WriteAllText($export,'record-A')
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $changed = $false
         $until = [DateTime]::UtcNow.AddSeconds(7)
         do {
             Start-Sleep -Milliseconds 50
+            if(!$changed -and $Expected -eq 'Different' -and $timer.ElapsedMilliseconds -ge 950) {
+                [IO.File]::WriteAllText($export,$Text)
+                $changed = $true
+            }
             $result = (Invoke-ReplayMember $watch Poll).ToString()
         } while ($result -eq 'Pending' -and [DateTime]::UtcNow -lt $until)
+        if($timer.ElapsedMilliseconds -lt 1250){throw 'File matched before the observation span'}
         if($result -cne $Expected -or [IO.File]::ReadAllText($export) -cne $Text){throw "Output readback: $result"}
     }
     Confirm-ReplayFile 'record-A' 'Matched'
