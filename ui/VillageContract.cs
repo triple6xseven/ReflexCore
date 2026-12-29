@@ -129,6 +129,11 @@ internal sealed class VillageContract
         return v[0] >= 10 && v[0] < 10 + visibleCount - observedTroops - 5;
     }
 
+    // A legacy three-number packet reports presses only. A zero also
+    // covers missing readback on newer controllers, never a proven miss.
+    internal static string AbilityEvidence(int changes) =>
+        changes == 0 ? "effect unverified" : $"{changes} dimmed with health visible";
+
     bool ValidOrder(int[] v)
     {
         if (v.Length is not (3 or 4) || v[0] < 1 || v[0] >= Orders.Length + visibleCount ||
@@ -421,8 +426,7 @@ internal sealed class VillageContract
                 confirmed += v[2];
                 if (v[0] == 16)
                 {
-                    powerSummary = $"\nAbilities · {v[1]} sent · " +
-                        (v[2] == 0 ? "No confirmed change" : $"{v[2]} dimmed with health visible");
+                    powerSummary = $"\nAbilities · {v[1]} sent · {AbilityEvidence(v[2])}";
                     return Event(powerSummary.TrimStart());
                 }
                 string order = v[0] < Orders.Length ? Orders[v[0]] : $"Card {v[0] - Orders.Length + 1}/{visibleCount}";

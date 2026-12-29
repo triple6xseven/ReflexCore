@@ -252,31 +252,43 @@ if ([GuestFixture]::Accept(($screen+$focus),$expected)) { throw 'Duplicate guest
     $pixels=[byte[]]::new(4*1280*799)
     $i=4*((40+249)*1280+436)
     $pixels[$i]=$pixels[$i+1]=$pixels[$i+2]=255
-    $gray=[RegionReader]::Inactive($pixels,1280,799,0,40,1280,719)
+    $crop=[RegionReader+IdleText]::new($pixels,1280,799,0,40,1280,719)
+    $pixels[$i]=$pixels[$i+1]=$pixels[$i+2]=0
+    $gray=$crop.Render(2)
     if ($gray.Length -ne 4*408*193 -or $gray[0] -ne 0 -or $gray[4] -ne 255) { throw 'Native dialog crop' }
+    $fine=$crop.Render(3)
+    if ($fine.Length -ne 9*408*193 -or $fine[0] -ne 0 -or $fine[1] -ne 85 -or $fine[2] -ne 170 -or
+        $fine[3] -ne 255 -or $fine[3*408] -ne 85) { throw 'Disconnected text lost its source samples' }
+    $small=[byte[]]::new(4*882*496)
+    $at=4*([int](187*496/540)*882+[int](327*882/960))
+    $small[$at]=$small[$at+1]=$small[$at+2]=100
+    $compact=[RegionReader+IdleText]::new($small,882,496,0,0,882,496)
+    if ($compact.Render(2)[0] -ne 155 -or $compact.Render(3)[0] -ne 155) { throw 'Small dialog ink clipped' }
     . ([scriptblock]::Create((Section 'function Read-IdleDialog {' 'function Resume-Idle {')))
     . ([scriptblock]::Create((Section 'function Label-Center(' '$refAttack=Label-Center')))
-    $report=@{snapshot=@();SourceWidth=1280;SourceHeight=719;DialogGray=$gray}
+    $report=@{snapshot=@();SourceWidth=1280;SourceHeight=719;DialogText=$crop}
     $anchors=@('anyone 358 227','there 413 227','due 515 253','inactivity 552 253','reload 358 305','game 399 305')
     function Read-LocalRegion($px,$x,$y,$w,$h,$scale,$cut,$gw,$gh,$raster) {
-        if ($raster -and ($gw -ne 1280 -or $gh -ne 719 -or $scale -ne 2 -or $cut -ne 90 -or
-            ![object]::ReferenceEquals($raster,$report.DialogGray))) { throw 'Different dialog frame' }
-        $words=if ($raster) {$nativeWords} else {$normalWords}
+        if ($null -ne $raster -and ($gw -ne 1280 -or $gh -ne 719 -or $scale -notin 2,3 -or $cut -ne 90 -or
+            $raster.Length -ne 408*193*$scale*$scale -or $raster[0] -ne 0)) { throw 'Different dialog frame' }
+        $words=if ($scale -eq 3) {$smoothWords} elseif ($scale -eq 2) {$nativeWords} else {$normalWords}
         foreach ($a in $words) {
             $word,$ax,$ay=$a.Split(' ')
             [pscustomobject]@{label=$word;x=[int]$ax;y=[int]$ay;width=34;height=10}
         }
     }
-    $nativeWords=$anchors; $normalWords=@()
+    $smoothWords=$anchors; $nativeWords=@(); $normalWords=@()
+    if (!(Read-IdleDialog)) { throw 'Interpolated dialog labels lost' }
+    $smoothWords=@(); $nativeWords=$anchors
     $hit=Read-IdleDialog
     if ($hit.x -ne 375 -or $hit.y -ne 310) { throw 'Native label center' }
-    $normalWords=$anchors[0..3];$nativeWords=$anchors[2..5]
+    $normalWords=$anchors[0..3];$nativeWords=$anchors[2..5];$smoothWords=$anchors[0..4]
     if (Read-IdleDialog) { throw 'Mixed disconnected labels across passes' }
     $nativeWords=$anchors+$anchors[4]
     if (Read-IdleDialog) { throw 'Duplicate reconnect button' }
     $nativeWords=$anchors.Clone();$nativeWords[4]='reload 370 305'
     if (Read-IdleDialog) { throw 'Shifted dialog label' }
-    $report.DialogGray=$null;$normalWords=$anchors
+    $report.DialogText=$null;$normalWords=$anchors
     if (!(Read-IdleDialog)) { throw 'Original dialog lookup lost' }
 }
 & {

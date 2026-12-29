@@ -1235,7 +1235,7 @@ public class ReadOnlyCapture {
  public int SourceWidth { get { return View==null?0:View.Width; } }
  public int SourceHeight { get { return View==null?0:View.Height; } }
  public bool IdleProbe;
- public byte[] DialogGray {get; private set;}
+ public RegionReader.IdleText DialogText {get; private set;}
  byte[] textPixels;
  static int ConvertEdge(object n,int span,int target) {
     int pos=Convert.ToInt32(n);
@@ -1259,10 +1259,10 @@ public class ReadOnlyCapture {
  void CopyFrame(byte[] pixels){
     if(snapshot==null)snapshot=new byte[960*540*4];
     View.Normalize(pixels,snapshot);
-    // Capture buffers are borrowed. Retain only the cropped text raster for
-    // this observation, never a reference into the ongoing WGC session.
-    DialogGray=IdleProbe && View.Width>960
-        ? RegionReader.Inactive(pixels,View.FrameWidth,View.FrameHeight,View.Left,View.Top,View.Width,View.Height)
+    // Keep only a copy of the label area while disconnected. Neither OCR
+    // pass can change the snapshot used to detect a panel transition.
+    DialogText=IdleProbe
+        ? new RegionReader.IdleText(pixels,View.FrameWidth,View.FrameHeight,View.Left,View.Top,View.Width,View.Height)
         : null;
  }
 
@@ -2080,13 +2080,30 @@ public static class RegionReader {
  }
  // Read before the field is resampled. Project both edges, including any
  // measured black margins, with the same rounding as Read-LocalRegion.
- public static byte[] Inactive(byte[] bgra,int pitch,int rows,int left,int top,int w,int h) {
-   if(pitch<961||pitch>1280||rows<1||rows>2160||bgra==null||bgra.Length<4*pitch*rows||
-      w<961||w>pitch||h<269||h>rows||left<0||top<0||left>pitch-w||top>rows-h)
-     throw new ArgumentException("Invalid dialog viewport");
-   int x=(int)Math.Round(327.0*w/960),y=(int)Math.Round(187.0*h/540);
-   int right=(int)Math.Round(633.0*w/960),bottom=(int)Math.Round(332.0*h/540);
-   return Raster(bgra,left+x,top+y,right-x,bottom-y,2,90,960,540,pitch);
+ public sealed class IdleText {
+   readonly byte[] pixels;
+   readonly int width,height;
+   readonly bool large;
+   public IdleText(byte[] bgra,int pitch,int rows,int left,int top,int w,int h) {
+     if(pitch<480||pitch>1280||rows<269||rows>2160||bgra==null||bgra.Length<4*pitch*rows||
+        w<480||w>pitch||h<269||h>rows||left<0||top<0||left>pitch-w||top>rows-h)
+       throw new ArgumentException("Invalid dialog viewport");
+     int x=(int)Math.Round(327.0*w/960),y=(int)Math.Round(187.0*h/540);
+     width=(int)Math.Round(633.0*w/960)-x;
+     height=(int)Math.Round(332.0*h/540)-y;
+     large=w>960;
+     pixels=new byte[4*width*height];
+     for(int row=0;row<height;row++)
+       Buffer.BlockCopy(bgra,4*((top+y+row)*pitch+left+x),pixels,4*row*width,4*width);
+   }
+   public byte[] Render(int scale) {
+     if(scale!=2 && scale!=3)throw new ArgumentOutOfRangeException("scale");
+     // Preserve antialiased strokes first. Keep the older large-window
+     // threshold as a separate fallback. Never combine words across reads.
+     var text=Raster(pixels,0,0,width,height,scale,scale==2 && large?90:WhiteInk,960,540,width);
+     if(scale==3)Resample(text,width*scale,scale);
+     return text;
+   }
  }
  // The regular raster already contains the original grey levels at
  // multiples of scale. Interpolate just the gaps, in the same buffer.
@@ -3635,10 +3652,13 @@ function Read-IdleDialog {
  $px=$report.snapshot
  # Never interpret a lost connection, just a dark overlay, or a button on
  # another screen as permission to interact. Check all three lines.
- if($null -ne $report.DialogGray){
-   $row=@(Read-LocalRegion $px 327 187 306 145 2 90 $report.SourceWidth $report.SourceHeight $report.DialogGray)
-   $point=Find-IdleButton $row
-   if($point){return $point}
+ if($null -ne $report.DialogText){
+   foreach($scale in 3,2){
+     $raster=$report.DialogText.Render($scale)
+     $row=@(Read-LocalRegion $px 327 187 306 145 $scale 90 $report.SourceWidth $report.SourceHeight $raster)
+     $point=Find-IdleButton $row
+     if($point){return $point}
+   }
  }
  $row=@(Read-LocalRegion $px 327 187 306 145 4 90)
  Find-IdleButton $row
