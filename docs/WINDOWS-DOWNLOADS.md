@@ -1,23 +1,39 @@
 # Getting started on Windows
 
-**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) · [Add-ons](#add-ons) · [Installation](#download-and-open)
+**[Download ReflexCore for Windows](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-Setup-win-x64.exe)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/SHA256SUMS.txt) · [Add-ons](#add-ons) · [Installation](#download-and-open)
 
-Windows 11 x64 · Beta 1 · Build 34 · Unsigned prerelease. Compare the checksum before running Setup. Basic tasks work offline without Chrome or a model.
+Windows 11 x64 · Beta 1 · Build 35 · Unsigned prerelease. Compare the checksum before running Setup. Basic tasks work offline without Chrome or a model.
+
+## What ships and what you need
+
+For a normal Windows 11 x64 installation, the single Setup EXE is enough to open Studio, run supported local file tasks, use ReflexReplay, inspect the bundled Strategy Games sample and open the built-in Companion. You do not need a developer toolchain, game, model or Codex account for those tasks. Setup includes the native binaries, .NET Framework 4.8 redistributable, Godot renderer, four approved VRM files, Chrome extension, MCP launcher and Bridge 0.7.0 skills. The Framework is already present on supported Windows 11 systems.
+
+| Optional workflow | Separately needed | What is already included |
+|---|---|---|
+| Media Hunter | Google Chrome and explicit extension/host pairing | Unpacked extension and native worker; no manual ZIP |
+| Codex/MCP | A configured Codex installation and its normal account/service access; Git and internet access to fetch the source for the optional development checkout | MCP tools and 12 Bridge skills; the separate ZIP is for manual skill installation, not an additional requirement |
+| Local model tasks | Ollama plus a compatible model, sufficient available memory | Studio model controls; no model weights or Ollama installer |
+| Companion | No separate Godot or VRoid installation for the bundled models | Renderer and four approved avatars; source/custom-avatar registration is separate |
+| CS 1.6 practice | Matching Build 35 add-on, a compatible user-owned client, internet for initial server/dependency retrieval or a compatible pinned HLDS folder | Reflex-specific lobby, movement module, routes and installation scripts in the add-on; no Valve client, engine or map binaries in the distributable |
+| Game X | No game/model for the sample; an authorized visible window for observation; separate matching signed profile for private simulation input | Public read-only field reader and sample; no private profiles or third-party game clients |
+
+Use the exact links on this page or the Build 35 prerelease page. GitHub's generic **Latest release** link may omit prereleases. The [Preview 4 portable ZIP](#download-and-open) is historical, not a portable Build 35.
 
 ## Add-ons
 
 | Add-on | Download | First step |
 |---|---|---|
-| Media Hunter for Chrome · automatic image collection | [Included in Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe) | [Connect Chrome](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Set filters and start a watch](CHROME-LOCAL-PAGE.md#start-auto-collection). Already have Beta 1 or Preview 6? Skip the download. |
-| Intelligence Bridge for Codex | [Manual skills ZIP 0.7.0](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/Reflex-Intelligence-Bridge-0.7.0.zip) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) | [Connect from Studio](CODEX-INTEGRATION.md#connect-from-studio) for the plugin, MCP server and optional source checkout. Skip the ZIP when using Studio. |
-| CS 1.6 practice | [Windows add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-CS16-Integration-Setup-win-x64.exe) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) | [Follow the Build 34 guide](CS16-QUICK-START.md). Requires the game. |
+| Media Hunter for Chrome · automatic image collection | [Included in Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-Setup-win-x64.exe) | [Connect Chrome](CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Set filters and start a watch](CHROME-LOCAL-PAGE.md#start-auto-collection). Already have Beta 1 or Preview 6? Skip the download. |
+| Intelligence Bridge for Codex | [Manual skills ZIP 0.7.0](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/Reflex-Intelligence-Bridge-0.7.0.zip) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/SHA256SUMS.txt) | [Connect from Studio](CODEX-INTEGRATION.md#connect-from-studio) for the plugin, MCP server and optional source checkout. Skip the ZIP when using Studio. |
+| CS 1.6 practice | [Windows add-on](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-CS16-Integration-Setup-win-x64.exe) · [Checksums](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/SHA256SUMS.txt) | [Follow the Build 35 guide](CS16-QUICK-START.md). Requires the game. |
 
 ## Check a newer build
 
-Check `VERSION.txt` for `0.7.1-beta.1-windows.34` and `SOURCE-REVISION.txt` for [1e3bdd3](https://github.com/triple6xseven/ReflexCore/tree/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f). Build 34 includes all three entry points below.
+Check `VERSION.txt` for `0.7.1-beta.1-windows.35` and `SOURCE-REVISION.txt` for [434148d](https://github.com/triple6xseven/ReflexCore/tree/434148d0a2570ddee9ce2c4dcf37060c89a9291d). Build 35 includes these entry points.
 
 | Goal | Start in Studio | What you need |
 |---|---|---|
+| Check an export after playback | **Overview → ReflexReplay** | Record a preset and use [Remember view and Check file](REFLEXREPLAY.md#check-a-result-after-playback). Start with a disposable example. |
 | Inspect a Game X field | **Strategy Games → Try sample** or **Watch window…** | The sample runs locally. Window observation needs a visible 16:9 window you own. Sending input requires a [matching private profile](PROJECT-ORACLE.md#what-is-a-controller-profile). [Measurements](BENCHMARKS.md#field-lab-on-windows) |
 | Restore a CS 1.6 practice server | **CS 1.6 & Control → Integration & Setup → Download matching add-on** | Your own game and an add-on for this exact Studio build. [Setup](CS16-QUICK-START.md) |
 | Continue development on a new PC | **MCP settings → Connect Codex… → Set up a development workspace** | Codex, Git and an internet connection to fetch the source at the installed revision. [Codex setup](CODEX-INTEGRATION.md) |
@@ -26,9 +42,9 @@ Check `VERSION.txt` for `0.7.1-beta.1-windows.34` and `SOURCE-REVISION.txt` for 
 
 Use a writable folder and an interactive desktop. Studio requires .NET Framework 4.8 or a newer compatible Framework, included with Windows 11.
 
-1. Download [Windows Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe) and [SHA256SUMS.txt](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) from the [release page](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34). Compare the hash of the EXE with that file. GitHub's automatic source archives contain build inputs.
+1. Download [Windows Beta 1 Setup](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-Setup-win-x64.exe) and [SHA256SUMS.txt](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/SHA256SUMS.txt) from the [release page](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.35). Compare the hash of the EXE with that file. GitHub's automatic source archives contain build inputs.
 2. Run **ReflexCore-Setup-win-x64.exe**. For a first installation, accept `%LOCALAPPDATA%\Programs\ReflexCore` or choose a writable location with **Browse**. To update a managed installation, close Studio, the tray, widgets and any jobs, then select its existing directory. Desktop and Start menu shortcuts are selected by default. **Start with Windows** is off.
-3. Open Studio. Check the title bar for **0.7.1 Beta 1**. The installation folder contains `VERSION.txt` with package version `0.7.1-beta.1-windows.34`. Try a [folder check](#first-tasks-in-beta-1) or choose **Overview → Quick tasks → Run Agent Demo**. For the demo, read the outcome in **Queue & History**.
+3. Open Studio. Check the title bar for **0.7.1 Beta 1**. The installation folder contains `VERSION.txt` with package version `0.7.1-beta.1-windows.35`. Try a [folder check](#first-tasks-in-beta-1) or choose **Overview → Quick tasks → Run Agent Demo**. For the demo, read the outcome in **Queue & History**.
 4. Use **Cancel Selected** for a pending task. Use **Stop task** or **Ctrl+Alt+P** to request a stop. Check the queue afterward for the recorded outcome.
 
 To verify the download, open PowerShell in its folder and compare the output with the published SHA-256.
@@ -37,7 +53,7 @@ To verify the download, open PowerShell in its folder and compare the output wit
 Get-FileHash -Algorithm SHA256 .\ReflexCore-Setup-win-x64.exe
 ```
 
-**Build 34 Setup SHA-256** `affcc83b2e9214981a91184ee03674f8e7b9619edd588de903604742853965c4`
+**Build 35 Setup SHA-256** `40b56b62bb6604983e03765053f0c1810262fd6957540edc5cdccd21507bf433`
 
 If the digest differs, stop and download a fresh copy from the release page. This is an unsigned prerelease. Windows may show a reputation warning. Keep Windows security protections enabled.
 
@@ -69,7 +85,7 @@ Neither the browser extension nor the developer plugin activates during Setup. O
 - Use the bundled Windows x64 runtime for the Agent demo, queue approvals, file checks and supported deterministic desktop workflows. Setup and the portable archive include the app runtime. Use an interactive desktop for foreground tasks.
 - Add a compatible Windows x86 CS 1.6 client and the matching add-on for the practice match. Automatic SteamCMD setup needs network access and at least 1,350 MiB of free staging space. Reusing the pinned server folder needs at least 1,050 MiB. [CS 1.6 setup and repair](CS16-QUICK-START.md)
 - Install Ollama separately for optional local model features. In **Models**, refresh the local inventory first. The pinned development experiments use installed Ollama GGUF entries. The small `qwen3-vl:2b-instruct` model has been exercised in developer workloads. Memory availability, context and image dimensions affect whether a model run can start. [Model controls](MODEL-CONSOLE-062.md) [Development measurements](BENCHMARKS.md)
-- Development builds carry their own `SOURCE-REVISION.txt`. The current Setup and CS 1.6 add-on share the exact Build 34 revision. Preview 4 remains available for its historical portable package.
+- Development builds carry their own `SOURCE-REVISION.txt`. The current Setup and CS 1.6 add-on share the exact Build 35 revision. Preview 4 remains available for its historical portable package.
 
 ## Troubleshooting and removal
 
@@ -82,6 +98,12 @@ To remove a managed installation, exit Studio and the tray and open **Settings �
 See the [external input checks and attribution notes](COMPANION-ASSET-LICENSE.md#windows-package-inputs) for source builds.
 
 ### Windows Beta 1
+
+#### Build 35
+
+[Build 35](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.35) packages [434148d](https://github.com/triple6xseven/ReflexCore/tree/434148d0a2570ddee9ce2c4dcf37060c89a9291d). [Windows runtime checks](https://github.com/triple6xseven/ReflexCore/actions/runs/52454906364) and [Setup checks](https://github.com/triple6xseven/ReflexCore/actions/runs/52458342969) passed for this revision. Setup checks covered a fresh installation, upgrade from Build 1, rollback, repair and removal.
+
+The unsigned installer is **287,828,992 bytes**. A separate inspection matched 1,143 entries to Git and 237 to pinned inputs or dependency notices. Another 13 entries contain binaries, configuration and package metadata. All five public downloads matched the reviewed SHA-256 digests. Independent read-only inspection also matched the add-on's embedded `payload.json` to the published inventory, its eight managed assets to their listed hashes, and all 12 bundled Bridge skill files to the manual ZIP. On 29 December 2026 the four pinned AMX Mod X, Metamod-P and YaPB archives downloaded from their official URLs and matched the inventory; the SteamCMD bootstrap was reachable without launching it. This does not establish a fresh Valve server acquisition, or a live match on Build 35.
 
 #### Build 34
 
@@ -175,7 +197,7 @@ Current packaging requires a clean tracked tree and records the source commit in
 
 The [upgrade check](../tasks/Test-SetupUpgrade.ps1) invokes the embedded transactions on generated folders with shortcuts and autostart off. It checks a new install, an Agent folder inspection, cancellation, rollback, upgrade from the published Beta 1 Setup, missing-file repair by reinstall, retained data and complete removal. The wizard, Chrome permission prompt and a normal Windows 11 desktop require separate checks.
 
-For a local build with approved inputs, run [Build-WindowsRelease.ps1](../packaging/Build-WindowsRelease.ps1) in Windows PowerShell 5.1 on Windows x64 with the Rust MSVC and .NET build tools. Pass `-SetupOnly` with `-Godot`, `-AvatarDirectory`, `-Net48` and an empty `-OutputDirectory`. The optional `-GodotNoticeDirectory` accepts the two pinned Godot 4.7.2 notice files for offline builds.
+For a local build with approved inputs, run [Build-WindowsRelease.ps1](../packaging/Build-WindowsRelease.ps1) in Windows PowerShell 5.1 on Windows x64 with the Rust MSVC and .NET build tools. Pass `-SetupOnly` with `-Godot`, `-AvatarDirectory`, `-Net48` and an empty `-OutputDirectory`. The optional `-GodotNoticeDirectory` accepts the two pinned Godot 4.7.2 notice files for offline builds, named `LICENSE-GODOT.txt` and `THIRD-PARTY.txt`. The builder verifies the exact hashes before producing a package.
 
 Current source takes its version from Studio and defaults to Windows package 1. For example, Beta 1 produces `0.7.1-beta.1-windows.1`. To increment the package number, pass a matching version such as `-Version 0.7.1-beta.1-windows.2`. To rebuild Preview 6, use its [original source](https://github.com/triple6xseven/ReflexCore/tree/8af05c8d6ebaf815d3a35ff1a6571cb22d38c5fa). Only the published checksum identifies the downloadable installer.
 

@@ -1,6 +1,6 @@
 # ReflexReplay
 
-**Available in source after Build 34.** Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**.
+**Included in [Windows Build 35](WINDOWS-DOWNLOADS.md).** Open **Overview → ReflexReplay** or **Skill Flow → ReflexReplay**. You can also search for Replay in **Find action**.
 
 ## Make your first recording
 

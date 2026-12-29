@@ -2,11 +2,13 @@
 
 **[Download ReflexCore for Windows][setup]** · [Add-ons](#add-ons) · [Quick start](#your-first-task) · [Release notes][release] · [SHA-256][hashes]
 
-**Windows 11 x64 · 0.7.1 Beta 1 · Build 34**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
+**Windows 11 x64 · 0.7.1 Beta 1 · Build 35**  |  Unsigned prerelease  |  [Verify the installer](docs/WINDOWS-DOWNLOADS.md#download-and-open)
 
 Find files, automatically collect images from Chrome and run supervised desktop tasks on your PC. Studio shows what will happen and checks the result.
 
-[Research highlight · 981 candidate routes in 16.724 ms](#strategy-research-on-a-laptop) · [What's new in Build 34](CHANGELOG.md#071-beta-1-build-34)
+For basic local workflows, download only the Windows Setup. It includes Studio, the native runtime, the Companion renderer and the optional Chrome/Bridge files. [See exactly what is included and which features need separate software](docs/WINDOWS-DOWNLOADS.md#what-ships-and-what-you-need).
+
+[Verify Build 35](docs/WINDOWS-DOWNLOADS.md#build-35) · [See a wrong export caught on disk](docs/BENCHMARKS.md#checking-a-desktop-export) · [What's new in Build 35](CHANGELOG.md#071-beta-1-build-35)
 
 ## Add-ons
 
@@ -14,7 +16,7 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 |---|---|---|
 | Auto-collect images with **Media Hunter** | [Included in Windows Setup][setup] | [Connect Chrome](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio) · [Start auto collection](docs/CHROME-LOCAL-PAGE.md#start-auto-collection) |
 | Resume work in **Codex** | [Connect from Studio](docs/CODEX-INTEGRATION.md#connect-from-studio) · [Manual skills ZIP][developer-zip] | [Set up Tip-Top](docs/TIP-TOP.md) |
-| Try the **CS 1.6** sandbox | [Build 34 add-on EXE][addon] | [Start a private server][cs16] |
+| Try the **CS 1.6** sandbox | [Build 35 add-on EXE][addon] | [Start a private server][cs16] |
 | Inspect a **Game X** field | [Included in Windows Setup][setup] | [Try the sample, then watch a window](docs/PROJECT-ORACLE.md#strategy-games) |
 
 **Media Hunter is an automatic image collector for Chrome.** Set your filters, approve a folder and choose **Watch this page**. As you scroll, it finds matching images, queues downloads and verifies the files without asking about each one. Try the **4K UHD wallpaper** preset or set your own dimensions, shape and file size. [Set up the included extension](docs/CHROME-LOCAL-PAGE.md#check-a-chrome-window-from-studio).
@@ -29,7 +31,7 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 
 *Studio development screenshot from the gallery added in `eeab92d`. Layout can vary by build.* [Screenshot gallery](docs/SCREENSHOTS.md)
 
-## What you can do with the Windows preview
+## What you can do in Build 35
 
 - **Inspect a folder** for empty files or exact duplicates. For an example that runs through the queue, try **Overview → Quick tasks → Run Agent Demo**, then look in **Queue & History**. [Studio guide](docs/STUDIO.md)
 - **[Media Hunter](docs/CHROME-LOCAL-PAGE.md#start-auto-collection)** watches one visible Chrome page for PNG, JPEG and static WebP images. Edit live filters, skip identical copies, set queue priorities and track progress in the widget. Each approval covers up to 16 distinct same-origin links for 30 minutes.
@@ -39,11 +41,13 @@ Find files, automatically collect images from Chrome and run supervised desktop 
 - **Try local models** with a separate Ollama installation, or configure the desktop Companion and widget from Studio. [Local model controls](docs/MODEL-CONSOLE-062.md) · [Companion](docs/REFLEXCOMPANION.md)
 - **Prepare an owned Counter-Strike 1.6 practice server** with the separate add-on and a compatible copy of the game. [CS 1.6 quick start](docs/CS16-QUICK-START.md)
 
-[Beta 1 · Build 34][release] packages [`1e3bdd3`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
+[Beta 1 · Build 35][release] packages [`434148d`][windows-source]. The [capability catalogue](docs/FEATURES.md) lists what ships and how it was checked. The [older portable ZIP][portable] is Preview 4.
 
-**In development after Build 34** · [ReflexReplay](docs/REFLEXREPLAY.md) records mouse gestures in one window, previews the path and plays it on a shortcut. With **Play + check**, you can [catch an incomplete export](docs/BENCHMARKS.md#checking-a-desktop-export) even when the app says it saved every row. [Windows check timings](docs/BENCHMARKS.md#windows-process-and-server-checks) cover two changes to the game adapters.
+### New in Build 35
 
-### New in Build 34
+[ReflexReplay](docs/REFLEXREPLAY.md) records mouse gestures in one window, previews the path and plays it on a shortcut. With **Play + check**, you can [catch an incomplete export](docs/BENCHMARKS.md#checking-a-desktop-export) even when the app says it saved every row. [Windows check timings](docs/BENCHMARKS.md#windows-process-and-server-checks) cover two changes to the game adapters.
+
+### Explore Studio
 
 - **[Project Oracle](docs/PROJECT-ORACLE.md#observe-a-window)** watches a window you select. Follow changing numbers with **Small counters** and inspect repeated readings in **World State**. Basic observation works without a model.
 - **[Shelf and Batch](docs/STUDIO.md#convert-webp-images)** let you preview a WebP conversion in Agent before saving a PNG. **Connect Chrome** is now on Overview.
@@ -67,14 +71,18 @@ The broader architecture follows **observation → World State → decision → 
 
 ## Selected engineering evidence
 
-- **Desktop execution.** On an owned four-action Windows Forms fixture at `f013ada`, median latency was 1,090.35 ms with disposable workers and 877.42 ms with a session worker, 30 measured runs per mode on one laptop. This CPU-only test used zero model calls. [Measured results](docs/BENCHMARKS.md#reference-laptop-results) · [Native session method and runner](docs/BENCHMARKS.md#native-uia-execution-sessions)
-- **Development recovery.** Bridge 0.4.2 resumed a verified task in two fresh Codex sessions. After more than two weeks of use, one operator reports quicker responses, less repeated context and consistent task focus across Codex accounts on the same PC. [Field report and separate recovery measurements](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report)
+| What to check | Result and scope |
+|---|---|
+| [Install or update Build 35](docs/WINDOWS-DOWNLOADS.md#build-35) | The [Windows Setup job](https://github.com/triple6xseven/ReflexCore/actions/runs/52458342969/job/162280931974) passed fresh install, upgrade, repair, rollback and removal on the [release revision][windows-source]. |
+| [Catch an incomplete export](docs/BENCHMARKS.md#checking-a-desktop-export) | In a Windows test app, the screen said “Saved 3/3” while the file held two rows. ReflexReplay matched the screen and rejected the file. With three rows on disk but “Saved 2/3” on screen, the two checks returned the opposite results. |
+| [Measure native session overhead](docs/BENCHMARKS.md#reference-laptop-results) | On an owned four-action Windows Forms fixture, median latency moved from 1,090.35 ms to 877.42 ms, with 30 measured runs per mode and zero model calls. This is a fixture measurement on one laptop. |
+| [Recover a development task](docs/INTELLIGENCE-BRIDGE-BENCHMARKS.md#field-report) | Bridge 0.4.2 recovered one task in two fresh sessions. One operator also reported less repeated context after more than two weeks of use; that is a field report, not a measured token saving. |
 
 See the [evidence overview](docs/EVIDENCE-OVERVIEW.md) for reproduction steps, negative results, and measurement boundaries.
 
 ## Automated QA for game and desktop developers
 
-Automated quality assurance is ReflexCore's first commercialization priority. The planned tool would exercise authorized game builds and Windows apps from the outside, check rendered UI and level progression, and collect reproducible evidence for suspected regressions or softlocks. Initial pilots will focus on a few repeatable smoke tests with explicit pass criteria and independent verification. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
+Build 35 can replay a recorded interaction in one Windows window and check the visible result and an exported file separately. [Make your first recording](docs/REFLEXREPLAY.md#make-your-first-recording) or inspect the [three recorded export cases](docs/BENCHMARKS.md#checking-a-desktop-export). The next step is to test repeatable smoke scenarios with developers on their own apps and game builds; those pilots are planned, not customer deployments. [Developer QA roadmap](docs/ROADMAP.md#developer-qa)
 
 [Project Oracle](docs/PROJECT-ORACLE.md) observes one authorized window. It tracks changes in **World State**, reads [small counters](docs/BENCHMARKS.md#small-counters) and can ask a local model to [match a field to a goal](docs/PROJECT-ORACLE.md#find-a-field). The viewer is read-only.
 
@@ -116,14 +124,14 @@ Beta 1 is intended for supervised use with supported workflows. General unattend
 
 ReflexCore source is [MIT-licensed](LICENSE). See separate [asset attribution](docs/COMPANION-ASSET-LICENSE.md) and [game dependency notices](docs/CS16-INTEGRATION-DEPENDENCIES.md) for third-party components.
 
-[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-Setup-win-x64.exe
-[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/ReflexCore-CS16-Integration-Setup-win-x64.exe
+[setup]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-Setup-win-x64.exe
+[addon]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/ReflexCore-CS16-Integration-Setup-win-x64.exe
 [cs16]: docs/CS16-QUICK-START.md
 [portable]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-alpha.2-windows.4/ReflexCore-Portable-win-x64.zip
-[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.34
-[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt
-[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/1e3bdd3836ebaabcb057ea71d6efedc1a03aba7f
+[release]: https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.35
+[hashes]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/SHA256SUMS.txt
+[windows-source]: https://github.com/triple6xseven/ReflexCore/tree/434148d0a2570ddee9ce2c4dcf37060c89a9291d
 [developer]: docs/CODEX-INTEGRATION.md
-[developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/Reflex-Intelligence-Bridge-0.7.0.zip
+[developer-zip]: https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/Reflex-Intelligence-Bridge-0.7.0.zip
 [wiki]: https://github.com/triple6xseven/ReflexCore/wiki
 [sponsor]: https://github.com/sponsors/triple6xseven

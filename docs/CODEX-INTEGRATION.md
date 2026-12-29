@@ -2,7 +2,7 @@
 
 ## Connect from Studio
 
-Windows Build 34 includes the 0.7.0 skills and the matching MCP server. Use **MCP settings → Connect Codex…** to install them. Use the [separate ZIP](#manual-plugin-download) only for manual setup. Installing both registers the same marketplace from two different folders.
+Windows Build 35 includes the 0.7.0 skills and the matching MCP server. Use **MCP settings → Connect Codex…** to install them. Use the [separate ZIP](#manual-plugin-download) only for manual setup. Installing both registers the same marketplace from two different folders.
 
 1. Install [Codex for Windows](https://developers.openai.com/codex/app/) and open it once. In Studio, open **MCP settings → Connect Codex…**.
 2. To use the desktop tools, select **Connect**. The button says **Connect and enable MCP** when Studio has MCP switched off. Window access and button presses still require a separate grant.
@@ -22,7 +22,7 @@ A fresh checkout has no private sessions. Push your work before changing PCs. Yo
 | An existing ReflexCore registration or customized skill needs review. | Check where `reflexcore-local` came from in Codex. A manual install or a previous Studio folder can use the same name. Keep the existing setup if it works. Studio preserves the original files and stops before changing the registration. |
 | Connected, but **Open in Codex** is missing | Select **Set up a development workspace** and choose **Set up workspace**. A tools-only connection has no checkout. |
 
-- In source after Build 34, Studio limits plugin discovery to `reflexcore-local` so unrelated marketplaces do not delay setup. A deliberately disabled plugin stays disabled. Enable it in Codex before reconnecting.
+- In Build 35, Studio limits plugin discovery to `reflexcore-local` so unrelated marketplaces do not delay setup. A deliberately disabled plugin stays disabled. Enable it in Codex before reconnecting.
 - The CLI checks the plugin files and server settings before applying changes. A repeat with the same configuration preserves edits. A conflicting provider or customized skill needs manual review.
 - A previous Codex configuration is saved as `config.before-reflexcore-<id>.toml` in your Codex home. Keep it private. To roll back, close Codex and compare the backup with the current configuration so you can keep unrelated edits.
 - For a reproducible installation check, run the following in a fresh Windows PowerShell process. It creates a disposable profile and a copy of the required files. Pass a new scratch folder outside the installation. Add `-WithSource` to check GitHub checkout, queue identity, developer recovery and rejection of an unrelated folder.
@@ -33,7 +33,7 @@ A fresh checkout has no private sessions. Push your work before changing PCs. Yo
 
 ## Manual plugin download
 
-**[Download the Bridge 0.7.0 developer ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/Reflex-Intelligence-Bridge-0.7.0.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.34/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
+**[Download the Bridge 0.7.0 developer ZIP](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/Reflex-Intelligence-Bridge-0.7.0.zip)** · [SHA-256](https://github.com/triple6xseven/ReflexCore/releases/download/v0.7.1-beta.1-windows.35/SHA256SUMS.txt) · [All add-ons](WINDOWS-DOWNLOADS.md#add-ons)
 
 [Install Tip-Top and resume a task](TIP-TOP.md#install-and-start). The commands below document developer workflows, including the earlier v0.3 checkpoint protocol.
 
@@ -146,7 +146,7 @@ The installed connection measured 2623 ms and 1064 serialized packet bytes for a
 
 ## Studio connection test source qualification
 
-Bridge **0.7.0** retains the Studio probe and read-only typed submission lookup. The typed queue changes are separate from the existing 0.6.0 shared-window feature and add no authority to that feature. Build 34 includes the same skills as the [0.7.0 ZIP](#manual-plugin-download). A green build, staged payload or matching plugin cache does not update the installed runtime or prove what an open Codex session has loaded.
+Bridge **0.7.0** retains the Studio probe and read-only typed submission lookup. The typed queue changes are separate from the existing 0.6.0 shared-window feature and add no authority to that feature. Build 35 includes the same skills as the [0.7.0 ZIP](#manual-plugin-download). A green build, staged payload or matching plugin cache does not update the installed runtime or prove what an open Codex session has loaded.
 
 1. **Before switching:** verify Windows CI for the exact merged revision and the staged payload against its build evidence. Follow the [single-installation deployment policy](CONTRIBUTOR-PLAYBOOK.md#windows-deployment-policy). Identify the current Studio/tray runtime, its launch target or version pointer, the existing `reflexcore` registration (including any `-RuntimeRoot`), and the plugin marketplace source/version. Keep a verified private rollback. Before the operator-approved switch, close the running components normally, including any separately located MCP launcher, and independently verify that no writer remains bound to the current runtime root. The [Setup process guard](../packaging/ReflexCore-InstallPath.cs) alone does not establish this for a split `-RuntimeRoot` connection. Preserve the current data, including queue, approvals, cancellation markers, receipts and private submission ledger. Leave a pending REVIEW pending.
 2. **Verify the switch:** use [managed Setup](WINDOWS-DOWNLOADS.md#managed-upgrades-and-recovery) for a genuinely managed installation. For a populated source-staged installation using a version pointer, coordinate its existing update path instead; Setup rejects unrecorded populated roots and does not switch the Codex registration. Use the [local plugin setup](MCP.md#local-codex-plugin); do not edit the installed plugin cache, register a second server or point shortcuts at staging. Check that the normal entry point actually started the intended Studio and tray. In a **fresh Codex session**, check that the intended skill is available, then use fresh `tools/list` and [connection evidence](MCP.md#connection-evidence-development-source) on the existing connection. The developer probe requires `developer_tools=true`, `matching_loaded_source`, `get_control_state` and `press_control`; the normal non-developer catalogue must not advertise those controls. A revision stamp or new connection ID is not independent proof of the running runtime, a grant or ledger continuity. Stop on a mismatch.

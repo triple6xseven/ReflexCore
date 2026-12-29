@@ -2,6 +2,10 @@
 
 These are selected Windows and local lab results with bounded verifiers. Each result applies to its stated build, hardware and workload. Use the linked protocols to reproduce it on a compatible source checkout. The long-form records retain sample definitions, failed trials and limits. [Measurement history](BENCHMARKS.md) · [Intelligence Bridge measurements](INTELLIGENCE-BRIDGE-BENCHMARKS.md) · [Release and feature status](FEATURES.md)
 
+## Verify the published Windows build
+
+[Download Build 35](https://github.com/triple6xseven/ReflexCore/releases/tag/v0.7.1-beta.1-windows.35), compare the installer with the release checksum and follow the [first folder check](HANDOFF-FOLDER.md#check-one-folder-without-a-model). Choose a local folder with three files: two equally large and a third smaller. Both largest filenames should appear. This read-only check needs no model or index. The [runtime run](https://github.com/triple6xseven/ReflexCore/actions/runs/52454906364) and [Setup job](https://github.com/triple6xseven/ReflexCore/actions/runs/52458342969/job/162280931974) identify the exact tested source and the install checks.
+
 ## Desktop execution and runtime overhead
 
 A native UI Automation fixture measured a four-action Windows task with a fresh fixture and worker processes on each attempt. On a Windows laptop with Ryzen 5 4600H and 8 GB of RAM, the baseline at `c101774` polled for worker exit. The candidate waited on the worker's process handle. The A/B/B/A sequence included ten measured attempts per build, with one warmup excluded per session. All 20 attempts independently verified the fixture output. Total median moved from **1,092.18 ms to 1,040.01 ms** and p95 from **1,130.63 ms to 1,107.71 ms**. There were zero model calls. At this sample size p95 is the slowest attempt. Cache state was uncontrolled and root-process memory excludes child memory. [Candidate source](https://github.com/triple6xseven/ReflexCore/commit/53bb69bc0e9056d66ac3fa5d248832e36eb4978e) · [Binary hashes, protocol and reproduction command](BENCHMARKS.md#uia-worker-exit-notification)
