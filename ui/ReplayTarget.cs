@@ -6,6 +6,8 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Automation;
 
 namespace ReflexCore.Studio;
 
@@ -17,6 +19,7 @@ internal sealed class ReplayTarget : IDisposable
     readonly VisionWindowSource source;
     internal readonly string App, Name;
     internal IntPtr Window => source.Window;
+    internal VisionWindowSource Source => source;
     internal bool Foreground => GetForegroundWindow() == Window;
     internal static IntPtr Front => GetForegroundWindow();
     internal bool Held { get; private set; }
@@ -92,6 +95,50 @@ internal sealed class ReplayTarget : IDisposable
         return control == 0 ? null : new ReplayStep { X = x, Y = y, Op = op, Ms = at, Wheel = wheel, Surface = control };
     }
 
+    // Hover paint follows the last click. Exclude only a known, small
+    // pushbutton. Checkboxes, custom surfaces and drag destinations can
+    // themselves be the result. Never infer a rectangle around the pointer.
+    internal RectangleF LastButton(ReplayTake take, out IntPtr control)
+    {
+        control = IntPtr.Zero;
+        int n = take.Steps.Count;
+        if (n < 2) return default;
+        var up = take.Steps[n - 1];
+        var down = take.Steps[n - 2];
+        if (up.Op != ReplayOp.Release || down.Op != ReplayOp.Press || up.Surface != down.Surface)
+            return default;
+        using var dpi = new Physical();
+        var p = new Point(origin.X + ReplayTake.Map(up.X, take.Width, Width),
+                          origin.Y + ReplayTake.Map(up.Y, take.Height, Height));
+        if (Surface(p) != up.Surface) return default;
+        var child = WindowFromPoint(p);
+        if (child == Window || child == IntPtr.Zero || GetAncestor(child, 2) != Window) return default;
+        var name = ClassName(child);
+        if (!(name.Equals("Button", StringComparison.OrdinalIgnoreCase) ||
+              name.StartsWith("WindowsForms10.BUTTON.", StringComparison.OrdinalIgnoreCase)) ||
+            !GetWindowRect(child, out var r)) return default;
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        if (w <= 0 || h <= 0 || w * 2 > Width || h * 3 > Height ||
+            r.Left < origin.X || r.Top < origin.Y || r.Right > origin.X + Width || r.Bottom > origin.Y + Height)
+            return default;
+        control = child;
+        return new RectangleF((float)(r.Left - origin.X) / Width, (float)(r.Top - origin.Y) / Height,
+            (float)w / Width, (float)h / Height);
+    }
+
+    // WinForms gives pushbuttons and toggles the same window class and
+    // style. Read the accessible role off the dispatcher, never the label.
+    internal static Task<bool> IsPushButton(IntPtr control, int pid) => Task.Run(() =>
+    {
+        try
+        {
+            var element = AutomationElement.FromHandle(control);
+            return element.Current.ProcessId == pid && element.Current.ControlType == ControlType.Button &&
+                element.GetCurrentPropertyValue(AutomationElement.IsTogglePatternAvailableProperty) is false;
+        }
+        catch (Exception) { return false; }
+    });
+
     internal bool Send(ReplayStep step, ReplayTake take)
     {
         if (!Foreground || take.App != App || !Measure(true) || !take.Fits(Width, Height) ||
@@ -165,6 +212,8 @@ internal sealed class ReplayTarget : IDisposable
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Bounds bounds);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr w, uint flag);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int count);

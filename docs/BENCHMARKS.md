@@ -1,5 +1,17 @@
 # Windows acceptance measurements
 
+## Checking a desktop export
+
+On 29 December 2026 a Windows test app delayed its export by 900 ms. We recorded one click on **Export**, taught [ReflexReplay](REFLEXREPLAY.md#check-a-result-after-playback) the expected three-row result and varied the screen and file independently. The test host supplied the sample path directly to the file reader. Each run below used the Studio **Play + check** control and the app received exactly one export request.
+
+| App reported | Rows on disk | Visual check | File compared with sample |
+|---|---:|---|---|
+| Saved 3/3 | 3 | Match | Identical |
+| Saved 3/3 | 2 | Match | Different |
+| Saved 2/3 | 3 | No match | Identical |
+
+Two further attempts sent no input. One started at the expected view and one had an occupied output path. An earlier 95% visual threshold missed a changed digit. Strict matching then rejected a correct export because of button hover. The reader now checks every sampled tile outside the recognized pushbutton over three fresh frames. These are controlled cases in one desktop app. They do not measure accuracy across apps or demonstrate model training.
+
 ## Background battle on Windows
 
 In one private Game X match on 27 December 2026, the game and Studio both showed **90% damage and one star**. Studio ran in the background for the final part of the match. The operator typed 7 in Windows Calculator and clicked 8 while the controller was active. Calculator showed 78 and the attempt continued. In a separate attempt, **Ctrl+F10** from Calculator stopped control before a match started.

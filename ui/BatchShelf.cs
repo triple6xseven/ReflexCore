@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Microsoft.Win32.SafeHandles;
 using static ReflexCore.Studio.MediaWorkerTransport;
+using static ReflexCore.Studio.OrdinaryFile;
 
 namespace ReflexCore.Studio;
 
@@ -23,7 +24,6 @@ public sealed partial class StudioWindow
         const string Name = "batch-shelf-v1.json";
         const string Digest = @"\A[a-f0-9]{64}\z";
         const int Capacity = 132 * 1024; // 16 x 8192 hex digits, run ID and JSON.
-        const uint OpenLink = 0x00200000, BackupSemantics = 0x02000000;
         static readonly UTF8Encoding Utf8 = new(false, true);
         static readonly object Gate = new();
         public readonly string Run;
@@ -45,31 +45,8 @@ public sealed partial class StudioWindow
         static JavaScriptSerializer Codec() => new() { MaxJsonLength = Capacity, RecursionLimit = 3 };
         string Encoded() => Codec().Serialize(new { run = Run, references = References });
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security,
-            uint disposition, uint flags, IntPtr template);
-        [DllImport("kernel32.dll")]
-        static extern bool GetFileInformationByHandle(SafeFileHandle file, out HandleInfo info);
         [DllImport("kernel32.dll")]
         static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, [In] byte[] info, int size);
-
-        [StructLayout(LayoutKind.Sequential)]
-        struct HandleInfo
-        {
-            public FileAttributes Attributes;
-            public uint CreatedLow, CreatedHigh, AccessLow, AccessHigh, WrittenLow, WrittenHigh;
-            public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
-        }
-
-        static void Validate(SafeFileHandle file, bool directory)
-        {
-            const FileAttributes unsafeFlags = FileAttributes.ReparsePoint | FileAttributes.Offline |
-                (FileAttributes)0x00440000; // Recall on open or data access.
-            if (file.IsInvalid || !GetFileInformationByHandle(file, out var info) ||
-                (info.Attributes & unsafeFlags) != 0 ||
-                ((info.Attributes & FileAttributes.Directory) != 0) != directory || (!directory && info.Links != 1))
-                throw new InvalidDataException();
-        }
 
         // Pin ordinary ancestors for the two private settings files. The
         // inventory capability follows the Windows user across Studio updates.
@@ -83,25 +60,8 @@ public sealed partial class StudioWindow
                 string home = Path.GetFullPath(Environment.GetEnvironmentVariable("LOCALAPPDATA") ??
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)).TrimEnd('\\');
                 string folder = inventory ? Path.Combine(home, "ReflexCore") : Path.GetFullPath(WidgetSettings.Folder).TrimEnd('\\');
-                if (!folder.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase) || folder.StartsWith(@"\\") ||
-                    new DriveInfo(Path.GetPathRoot(folder)).DriveType != DriveType.Fixed) throw new InvalidDataException();
-                var pins = new List<SafeFileHandle>();
-                try
-                {
-                    string current = Path.GetPathRoot(folder);
-                    foreach (string part in folder.Substring(current.Length).Split('\\'))
-                    {
-                        current = Path.Combine(current, part);
-                        if (save && !Directory.Exists(current)) Directory.CreateDirectory(current);
-                        var pin = CreateFile(current, 0x81, 3, IntPtr.Zero, 3, BackupSemantics | OpenLink, IntPtr.Zero);
-                        int code = Marshal.GetLastWin32Error();
-                        pins.Add(pin);
-                        if (!save && pin.IsInvalid && code is 2 or 3) return null;
-                        Validate(pin, true);
-                    }
-                    return operation(Path.Combine(folder, inventory ? "shelf-owner-v1.bin" : Name));
-                }
-                finally { foreach (var pin in pins) pin.Dispose(); }
+                if (!folder.StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
+                return WithFolder(folder, save, _ => operation(Path.Combine(folder, inventory ? "shelf-owner-v1.bin" : Name)));
             }
         }
 

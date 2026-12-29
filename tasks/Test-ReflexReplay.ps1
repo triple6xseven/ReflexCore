@@ -29,12 +29,80 @@ function Assert-Rejected([scriptblock]$Probe) {
     throw 'Invalid replay accepted.'
 }
 
+# The gate can schedule reads only. An idle sample does not count again.
+& {
+    $next = $studio.GetType('ReflexCore.Studio.PendingReadback',$true).GetMethod('Next',$flags)
+    foreach($ms in -1,0,999,1000,1999,2000,120000,120001){
+        foreach($budget in 0,1,32,33){
+            foreach($fresh in $false,$true){foreach($alternate in $false,$true){
+                $expected = if($ms -lt 0 -or $ms -gt 120000 -or $budget -notin 1..32){'Stop'}
+                    elseif($fresh -and $ms -lt 1000){'Wait'}
+                    elseif($alternate -and $ms -ge 2000){'AlternateCheck'}
+                    else{'Reobserve'}
+                if($next.Invoke($null,@([long]$ms,$budget,$fresh,$alternate)).ToString() -cne $expected){
+                    throw 'Unexpected pending observation decision.'
+                }
+            }}
+        }
+    }
+
+    Add-Type -AssemblyName System.Drawing
+    $pixels = New-Object byte[] (120*80*4)
+    $mask = [Drawing.RectangleF]::Empty
+    function Sample { New-ReplayObject ReplayView @(120,80,$pixels,$mask) }
+    $empty = Sample
+    if(Invoke-ReplayMember $empty Matches @((Sample))){throw 'Blank view admitted'}
+    foreach($i in 0..15){$pixels[4*(120*([int][math]::Floor($i/8)*10)+10*($i%8))]=192}
+    $end = Sample
+    if(!(Invoke-ReplayMember $end Matches @((Sample))) -or !(Invoke-ReplayMember $end DistinctFrom @($empty))){
+        throw 'Distinct view lost'
+    }
+    if(Invoke-ReplayMember $end DistinctFrom @((Sample))){throw 'Already matched view authorized input'}
+    $pixels[40]=0
+    $wrong = Sample
+    if(Invoke-ReplayMember $end Matches @($wrong)){throw 'One changed stable tile was ignored'}
+    Assert-Rejected { Invoke-ReplayMember $end Matches @((New-ReplayObject ReplayView @(80,120,$pixels,$mask))) }
+    $mask = [Drawing.RectangleF]::new(0.25,0.5,0.25,0.25)
+    $button = Sample
+    Assert-Rejected { Invoke-ReplayMember $end Matches @($button) }
+    foreach($y in 40..59){foreach($x in 30..59){$pixels[4*(120*$y+$x)]=208}}
+    if(!(Invoke-ReplayMember $button Matches @((Sample))) -or (Invoke-ReplayMember $button DistinctFrom @((Sample)))){
+        throw 'Hover on a pushbutton changed the result'
+    }
+    $pixels[4*(120*40+60)]=208
+    if(Invoke-ReplayMember $button Matches @((Sample))){throw 'Neighbour masked by button'}
+}
+
 $root = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $leaf = 'rc-replay-' + [guid]::NewGuid().ToString('N')
 $dir = Join-Path $root $leaf
 Write-Host "Replay scratch $dir"
 $null = New-Item -ItemType Directory -Path $dir
 try {
+    $export = [IO.Path]::Combine($dir,'export.txt')
+    $remember = $studio.GetType('ReflexCore.Studio.ReplayOutput',$true).GetMethod('Remember',$flags)
+    [IO.File]::WriteAllBytes($export,[byte[]]@())
+    Assert-Rejected { $remember.Invoke($null,@($export)) }
+    [IO.File]::WriteAllText($export,'record-A')
+    $proof = $remember.Invoke($null,@($export))
+    if(Invoke-ReplayMember $proof IsAbsent){throw 'A retained sample would look like a fresh export'}
+    [IO.File]::Move($export,(Join-Path $dir 'sample.txt'))
+    if(!(Invoke-ReplayMember $proof IsAbsent)){throw 'Missing export path was not available'}
+    function Confirm-ReplayFile([string]$Text,[string]$Expected) {
+        $watch = New-ReplayObject 'ReplayOutput+Watch' @($proof)
+        if((Invoke-ReplayMember $watch Poll).ToString() -cne 'Pending'){throw 'One read confirmed an export'}
+        [IO.File]::WriteAllText($export,$Text)
+        $until = [DateTime]::UtcNow.AddSeconds(7)
+        do {
+            Start-Sleep -Milliseconds 50
+            $result = (Invoke-ReplayMember $watch Poll).ToString()
+        } while ($result -eq 'Pending' -and [DateTime]::UtcNow -lt $until)
+        if($result -cne $Expected -or [IO.File]::ReadAllText($export) -cne $Text){throw "Output readback: $result"}
+    }
+    Confirm-ReplayFile 'record-A' 'Matched'
+    [IO.File]::Delete($export)
+    Confirm-ReplayFile 'record-B' 'Different'
+
     $store = New-ReplayObject ReplayStore @($dir)
     $lib = Invoke-ReplayMember $store Load
     if ($lib.Shortcuts -or $lib.Slots.Count -ne 5 -or $lib.Keys.Count -ne 8) { throw 'Wrong defaults.' }
@@ -116,12 +184,12 @@ try {
     [IO.File]::WriteAllBytes($file, [byte[]](42,42,42))
     Assert-Rejected { Invoke-ReplayMember $reader Load }
     Assert-Rejected { Invoke-ReplayMember $reader Save @($lib) }
-    'PASS ReflexReplay: timing, mapping, shortcuts, gesture bounds, feedback, encrypted round-trip, recovery and writer conflicts.'
+    'PASS ReflexReplay: timing, mapping, shortcuts, gestures, ratings, storage, pending effects, view and export checks.'
 }
 finally {
     if ((Resolve-Path -LiteralPath $dir).ProviderPath -ieq (Join-Path $root $leaf) -and
         !((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        foreach ($name in 'replay-v1.bin','replay-v1.bin.previous') {
+        foreach ($name in 'replay-v1.bin','replay-v1.bin.previous','sample.txt','export.txt') {
             $item = Join-Path $dir $name
             if (Test-Path -LiteralPath $item -PathType Leaf) { Remove-Item -LiteralPath $item }
         }
