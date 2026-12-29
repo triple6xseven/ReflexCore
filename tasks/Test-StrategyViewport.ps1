@@ -26,6 +26,39 @@ using ReflexCore.Vision;
 using ReflexCore.Studio;
 
 public static class ViewportFixture {
+    public static void CheckReload() {
+        const string option = "REFLEX_GAME_X_MENU_CONTRAST";
+        string before = Environment.GetEnvironmentVariable(option);
+        var select = typeof(VisionFrameSession).GetMethod("ConfigureCaptureWidth",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        try {
+            foreach (string mode in new string[] { null, "1", "reload" }) {
+                bool reload = mode == "reload";
+                Environment.SetEnvironmentVariable(option,mode);
+                foreach (int cap in new[] {320,640,960,1280}) {
+                    object[] args = {cap};
+                    select.Invoke(null,args);
+                    if ((int)args[0] != (reload && cap == 960 ? 1280 : cap))
+                        throw new Exception("Detail leaked outside the reload stream");
+                }
+                var image = Field(1280,719,0,0,1280,719);
+                for(int row=0;row<719;row++)image[4*(1280*row+502)]=200;
+                var view = StrategyViewport.Resolve(image,1280,719,null);
+                var output = new byte[960*540*4];
+                view.Normalize(image,output);
+                // Field column 376 falls halfway between 501 and 502.
+                if(output[4*(960*309+376)]!=(reload?100:200) ||
+                   output[4*(960*150+376)]!=200 || image[4*(1280*412+502)]!=200)
+                    throw new Exception("Reload crop or source pixels changed");
+                int x,y;
+                if (view.TryClientPoint(1323,744,376,309,out x,out y)!=reload ||
+                    view.TryClientPoint(1323,744,369,309,out x,out y) ||
+                    view.TryClientPoint(1323,745,376,309,out x,out y))
+                    throw new Exception("Reconnect must only reach the measured button");
+            }
+        } finally { Environment.SetEnvironmentVariable(option,before); }
+    }
+
     public static void CheckCaptions() {
         var image = Field(960,540,0,0,960,540);
         var normalized = new byte[image.Length];
@@ -217,4 +250,5 @@ foreach ($size in @(@(480,269),@(481,269),@(480,270),@(639,360),@(640,360),@(704
 [ViewportFixture]::Check(1920,1080,0,0,720,405)
 [ViewportFixture]::Reject()
 [ViewportFixture]::CheckCaptions()
+[ViewportFixture]::CheckReload()
 'Shared viewport passed 30 cases including truncated heights, centred padding and top-left guest surfaces.'

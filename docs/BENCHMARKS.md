@@ -311,6 +311,8 @@ The native worker's sampled working set reached 17.23 MiB and sampled private co
 
 #### Small counters
 
+On 29 December 2026 the earlier Game X reader rejected the inactivity prompt on a 1323 × 744 client. Four of six required words matched on its 960 × 539 capture. With a 1280 × 719 source and bilinear sampling of the same dialog, the unchanged reader found all six words and the same button centre in three fresh frames. This checks one prompt at one size. Reconnection also requires a working private session and two Home readings.
+
 **Game X, private laboratory test.** On the same Windows PC, the selected 882 × 496 source had an inactivity dialog in front of two still visible counters. Each pair used the same frame and alternated the order of the installed ordinary reader (`16042b0`) and a native experiment with the [counter code](../src/world/visual/counters.rs). One warm-up pair excluded, 21 measured over 10.591 s. The harness sampled at roughly half-second intervals. Capture, display and source selection were outside the timed intervals.
 
 | Reader | p50 / p95, ms | CPU time, ms | Peak working set | Max sampled private commit | Both marked values | Inactivity words |
