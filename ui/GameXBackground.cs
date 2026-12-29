@@ -18,9 +18,10 @@ public sealed partial class StudioWindow
         int activeTouch;
         const int StopId = 0x4758;
 
-        static string InputHelp(int touch) => touch switch
+        static string InputHelp(int touch, bool focus) => touch switch
         {
             2 => "Keep playing · Mouse and keyboard stay free. Ctrl+F10 stops the battle controller.",
+            1 when focus => "Random village · Original window size. Move the mouse, press Esc or Ctrl+F10 to stop.",
             1 => "Background · Desktop input stops control. Enable Keep playing to work during battle. Ctrl+F10 stops.",
             _ => "Uses Windows input. Move the mouse or press Esc to take over."
         };
@@ -57,15 +58,23 @@ public sealed partial class StudioWindow
             keepPlaying.IsEnabled = free && !scanning && guestCapable;
             if (!scanning && !guestCapable) keepPlaying.Put(false);
             if (!free || profile == null) return;
+            var input = BattleInput(GameXAction.Random, false, visible && background.On, visible && keepPlaying.On, visible && guestCapable);
             inputHint.Text = visible && (background.On || keepPlaying.On) && !guestCapable
                 ? "Update the signed controller for background battles, or turn off Background mode to use the mouse."
-                : InputHelp(BattleInput(visible, false, background.On, keepPlaying.On));
+                : InputHelp(input.Touch, input.Focus);
         }
 
-        // Never send foreground mouse input while ignoring the operator.
-        // Keep playing selects isolated guest touch for this request only.
-        internal static int BattleInput(bool village, bool bridge, bool shared, bool keep) =>
-            !village || bridge ? 0 : keep ? 2 : shared ? 1 : 0;
+        // The signed GuestTouch path works in game coordinates and never fits
+        // the host window, even on a menu retry. A direct foreground request
+        // still needs focus and stops on input. Never infer Keep playing.
+        internal static (int Touch, bool Focus) BattleInput(GameXAction action, bool bridge, bool shared, bool keep, bool guest)
+        {
+            if (bridge || action is not (GameXAction.Random or GameXAction.Here or GameXAction.Goblins))
+                return (0, true);
+            if (keep) return (2, false);
+            if (shared) return (1, false);
+            return (guest && action == GameXAction.Random ? 1 : 0, true);
+        }
 
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
