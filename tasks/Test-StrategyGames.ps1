@@ -1125,7 +1125,7 @@ try{
         if($outcomes.Count -ne 24 -or [IO.File]::ReadAllText($axPath).Contains($firstId.ToString('N')) -or
            $axSummary -notmatch '23 final screens in 24 attempts' -or
            $axSummary -notmatch 'Abilities 4 sent, 2 dimmed with health visible' -or
-           $axSummary -notmatch '(?s)GX-05 . No final.*Abilities 4 sent, 0 observed.*100% . 3/3 stars'){
+           $axSummary -notmatch '(?s)GX-05 . No final.*Abilities 4 sent, effect unverified.*100% . 3/3 stars'){
             throw 'Unexpected Experimental history, command count or score after a later stop'
         }
         Assert-Rejection {$axSave.Invoke($ax,@($axPath))}

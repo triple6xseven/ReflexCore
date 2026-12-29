@@ -76,7 +76,9 @@ A signed `Reload/1` controller exposes **Reload game**. This command can resume 
 
 **GX-22** means the controller could not confirm the inactivity dialog. Choose **Reload game** while the prompt is visible. Wait for Home before pressing **Random village**. If the prompt is missing, check the connection first.
 
-On the earlier `GuestTouch/1` profile, Studio requests up to 1280 pixels for the separate **Reload game** action and uses bilinear sampling for the dialog text. This keeps small letters readable without changing the window. The newer controller reads the three lines directly from the larger source. Both paths still require all six labels in two fresh observations. The battle capture limit stays at 960 pixels.
+With the earlier `GuestTouch/1` profile, Studio requests up to 1280 pixels for **Reload game** and uses bilinear sampling for the dialog text. With a matching build of the [current controller](controller.ps1.in), an idle session can also read smaller text directly from the original capture. Both paths keep the window size and require all six labels in each of two fresh observations. The battle capture limit stays at 960 pixels.
+
+**Abilities · effect unverified** means the controller reported the commands without a visible change it could confirm. Some profiles only report presses. The number of abilities used successfully is unknown in that case.
 
 In **Strategy Games**, switch on **Experimental**, then pick **Random village**, **Random goblins** or **Fight here**. The switch is off on launch and only appears with a signed `Assault/1` profile. A new ordinary match still costs in-game gold. The toggle itself sends no input. Esc and Stop remain available. Desktop input stops a run unless **Keep playing** is active for a background battle.
 

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- The Game X controller source reads small reconnect prompts from the original capture. This needs a matching signed profile. Studio now labels hero ability commands without visual evidence as **effect unverified**, including in saved results.
+
 - **Reload game** preserves more detail in small inactivity prompts on larger windows with the earlier guest controller. The game window stays at its current size.
 
 - **ReflexReplay** can check the visible result of a recorded task and compare a new export with a sample file. **Remember view** and **Play + check** keep the reference in memory until the panel closes or the selection changes. Studio rechecks each result over at least 1.25 seconds to catch short-lived confirmations and early rewrites. The observer never repeats input.
