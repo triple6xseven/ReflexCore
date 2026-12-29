@@ -845,6 +845,7 @@ public sealed partial class StudioWindow
             int[] scored = null;
             string orders = "";
             string villageScore = null;
+            string panelScore = null;
             bool settledScore = false;
             var source = windows.SelectedItem as VisionWindowSource;
             bool input = action is not (GameXAction.Check or GameXAction.Plan);
@@ -954,6 +955,7 @@ public sealed partial class StudioWindow
                 if (village && update.Kind != "phase")
                 {
                     if (update.Kind == "villageScore") { villageScore = update.Text; scored = update.Numbers; return; }
+                    if (update.Kind == "panelScore") { panelScore = update.Text; return; }
                     var v = update.Numbers;
                     presentation.Observe(update);
                     display?.Present(presentation);
@@ -1105,6 +1107,8 @@ public sealed partial class StudioWindow
                         outcome.Text = villageScore;
                         settledScore = true;
                     }
+                    else if (result.VillageResult == VillageOutcome.FinalUnavailable && panelScore != null)
+                        outcome.Text = panelScore;
                     if (result.Numbers.Length > 0)
                     {
                         operation.FinishReading(result);

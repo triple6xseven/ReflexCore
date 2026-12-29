@@ -17,6 +17,7 @@ internal sealed class VillageContract
     int[][] diagram;
     int[] header;
     bool searching, ready, revised, watching, final;
+    string panel;
     bool reconnecting, resumed, campaign;
     int air, reported, pulses;
     int tracking, nextHero, lastSwitch = -1;
@@ -253,7 +254,13 @@ internal sealed class VillageContract
                 _ => "Private village check stopped. Check the window and profile."
             });
         }
-        if (final && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
+        if ((final || panel != null) && kind != "done" || diagram != null && kind != "line") throw new InvalidDataException();
+        if (kind == "panelScore" && watching && Assault != 0 && Args(3, 100, 100) &&
+            v[2] == damage && v[1] < damage && ValidScore(v[0], v[1]))
+        {
+            panel = $"Final panel  ·  {v[1]}%  ·  {v[0]}/3 stars";
+            return Event(panel);
+        }
         if (watching && kind is not ("meter" or "pulse" or "villageScore" or "done")) throw new InvalidDataException();
         if (Assault != 0 && (request == null || kind is not ("reconnect" or "resumed" or "campaign" or "navigation" or
             "army" or "onField" or "search" or "assault" or "line" or "estimate" or "recovery" or "pocket" or "sectors" or "hand" or "order" or "meter" or "monitor" or "pulse" or "villageScore" or "done" or "framing" or "ground")))
@@ -772,6 +779,7 @@ internal sealed class VillageContract
                 return Event($"Final screen  ·  {v[1]}%  ·  {v[0]}/3 stars");
             case "done" when watching && Args():
                 if (final) return Event("Private battle ended. Final screen confirmed.", VillageOutcome.FinalConfirmed);
+                if (panel != null) return Event($"{panel}. Live meter read {damage}%. Excluded from learning.", VillageOutcome.FinalUnavailable);
                 return Event(Assault != 0 ? "Attack ended. Final score unavailable." :
                     "Private deployment observed. No final score confirmed.", VillageOutcome.FinalUnavailable);
             default: throw new InvalidDataException();

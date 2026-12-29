@@ -1548,6 +1548,27 @@ foreach ($n in 0,1,7,10,16,18,29,30,46,50,78,99) {
     Draw-Total $n
     if ([PracticeHud]::FinalPercent($px) -ne $n) { throw "Centered score $n" }
 }
+# A bright green fringe can join all the glyphs at the usual cuts.
+& {
+    . ([scriptblock]::Create((Section 'function Read-VillageTotal(' 'function Wait-PrivateOutcome')))
+    Draw-Total 66
+    foreach($y in 74..101){foreach($x in 440..520){
+        $p=4*(960*$y+$x)
+        if(!$px[$p+1]){$px[$p]=55;$px[$p+1]=188;$px[$p+2]=122}
+    }}
+    $report=[pscustomobject]@{snapshot=$px;SourceWidth=960;SourceHeight=539}
+    $report|Add-Member ScriptMethod Outcome { @(4614,11974,391,1657,1054,90,75,0) }
+    $battle=@{damage=68}
+    function Read-LocalRegion {}
+    function Test-ReturnLabel {return $button}
+    $button=$true
+    $review=Read-PrivateResult -ReviewMeter
+    if(!$review -or $review.value -ne 66 -or $review.stars -ne 2){throw 'Missed full panel below the live estimate'}
+    if((Read-PrivateResult) -or (Read-PrivateResult -ReviewMeter -ForReturn)){throw 'Meter conflict authorized a final or return'}
+    $button=$false
+    if(Read-PrivateResult -ReviewMeter){throw 'Unbound panel used for review'}
+    [Array]::Clear($px,0,$px.Length)
+}
 # At 832 x 468 the last row of the sign disappears. Sample both axes
 # at pixel centres, including the second projection used by the reader.
 & {

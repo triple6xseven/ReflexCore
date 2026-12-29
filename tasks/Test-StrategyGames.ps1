@@ -309,7 +309,7 @@ function New-VillageRequest {
     }
     # Reuse the same dispatch evidence. The score reader may finish with
     # no final, be interrupted after release, or be stopped by the user.
-    foreach($ending in 'done','blocked 39','blocked 5'){
+    foreach($ending in 'done','blocked 39','blocked 5','conflict'){
         $passive=New-Request Here
         $contract.GetProperty('NativeOnly',$instance).SetValue($passive,$true)
         $contract.GetProperty('Assault',$instance).SetValue($passive,1)
@@ -321,6 +321,21 @@ function New-VillageRequest {
             Send-Receipt $passive $part|Out-Null
         }
         Assert-Rejection {Send-Receipt $passive 'order 2 1 1'}
+        if($ending -eq 'conflict'){
+            Send-Receipt $passive 'meter 68'|Out-Null
+            foreach($invalid in 'panelScore 2 66 69','panelScore 2 69 68','panelScore 3 66 68','villageScore 2 66'){
+                Assert-Rejection {Send-Receipt $passive $invalid}
+            }
+            Send-Receipt $passive 'panelScore 2 66 68'|Out-Null
+            Assert-Rejection {Send-Receipt $passive 'meter 77'}
+            Assert-Rejection {Send-Receipt $passive 'villageScore 3 100'}
+            $ended=Send-Receipt $passive 'done'
+            if($state.GetValue($ended).ToString() -cne 'FinalUnavailable' -or
+                $event.GetField('Text',$instance).GetValue($ended) -notlike '*66%*68%*Excluded from learning*'){
+                throw 'Panel conflict lost or promoted to a confirmed score.'
+            }
+            continue
+        }
         $ended=Send-Receipt $passive $ending
         $text=$event.GetField('Text',$instance).GetValue($ended)
         $receipt=$state.GetValue($ended).ToString()

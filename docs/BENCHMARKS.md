@@ -54,6 +54,12 @@ On 2026-12-27 a supervised **Random village** run in a private Game X simulation
 
 On three paired captures of that same final screen, the original reader returned no score on all three. The revised reader returned 51% and two stars on all three. Scaling to 960 × 539 left a 14 × 15 percent sign. The reader now checks its outline and inner glyph before aligning the digits. This comparison covers one result screen. It does not measure win rate or establish that a different deployment policy would have improved the score.
 
+### Starting from the home screen and reading the result
+
+On 2026-12-29 a local Studio test build with controller 0063 ran **Random village** from the home screen of a private Game X simulation. Experimental and background input were off. The observed client stayed at 1323 × 744. The run lasted 102.7 s with 33 commands and 22 immediate visual changes. The game showed 66% and two stars. Studio retained a live estimate of 68% and could not confirm the final score. Earlier attempts also included interrupted runs and a failed late rejoin.
+
+On three further reads of that same final panel, the revised source reader returned 66% and two stars on all three. A conflicting total is display-only and cannot teach an opening. This is one result panel, not a win-rate estimate. On a separate army screenshot resized seven ways, the revised fifth-frame retry recognized the action label at all seven sizes versus zero with the earlier retry. This measures a caption on one image, not seven matches.
+
 ### Reading a resized score
 
 On 2026-12-28 the [controller](../games/strategy/lab/controller.ps1.in) was checked against the reader in `3e489927`. A 960 × 540 reference panel was sampled at pixel centres at widths of 641, 743, 827, 881 and 939 pixels. Heights were rounded to 16:9. The test used the second digit shape where available, a one-pixel shift left and down, and every whole percentage from 0 to 100. The normalized panel went through the C# score reader without Windows OCR.

@@ -491,7 +491,11 @@ public sealed class PracticeHud {
     if(px==null || px.Length!=960*540*4)return -1;
     int seen=0,value=-1;
     byte[] band=null;
-    foreach(int cut in new[]{-144,-152,-160,-168,-176,-184}){
+    // At full capture width, the fringe of a scaled green digit can
+    // close its upper gap. Read the core only if the usual cuts were
+    // inconclusive. Keep the same shape, margin and conflict checks.
+    foreach(int cut in new[]{-144,-152,-160,-168,-176,-184,-192,-194,-196}){
+       if(cut==-192 && (seen>=3 || sourceWidth!=960))break;
        int left=521,right=-1,top=102,bottom=-1,suffix=-1;
        for(int x=440;x<=520;x++){
           for(int y=74;y<=101;y++)if(On(px,x,y,cut)){
@@ -5645,7 +5649,7 @@ function Test-ReturnLabel {
  return $w -ge 768 -and $w -le 960 -and $h -ge 430 -and $h -le 540 -and
         ($w -ne 960 -or $h -ne 540) -and (Confirm-ReturnButton 198 $w $h)
 }
-function Read-PrivateResult([switch]$ForReturn) {
+function Read-PrivateResult([switch]$ForReturn,[switch]$ReviewMeter) {
  $panel=$report.Outcome()
  if($panel.Count -ne 8 -or $panel[0] -lt 1600 -or $panel[2] -lt 50){return $null}
  if(!$ForReturn){$labels=@(Read-LocalRegion $report.snapshot 350 334 260 155 4 230)}
@@ -5655,7 +5659,14 @@ function Read-PrivateResult([switch]$ForReturn) {
    if(!(Test-ReturnLabel)){return $null}
  }
  $value=Read-VillageTotal $report.snapshot
- if($value -lt 0 -or $value -lt $battle.damage){return $null}
+ if($value -lt 0){return $null}
+ if($value -lt $battle.damage){
+    # A misread live digit can set a high-water mark above the real total.
+    # Only a complete panel with a separately bound button and whole glyphs
+    # may report the conflict. It cannot authorize return or teach a route.
+    if(!$ReviewMeter -or $ForReturn -or !(Test-ReturnLabel) -or
+       [PracticeHud]::FinalPercent($report.snapshot,$report.SourceWidth,$report.SourceHeight) -ne $value){return $null}
+ }
  $stars=0;$gap=$false
  foreach($v in $panel[5..7]){
    if($v -ge 60 -and !$gap){$stars++}elseif($v -le 24){$gap=$true}else{return $null}
@@ -5696,6 +5707,7 @@ function Wait-PrivateOutcome {
  # Check-Stop and Check-Peer still report their own stop/identity codes.
  $phase.state=39
  $pulse=0;$nextPulse=$battle.clock.ElapsedMilliseconds+4000
+ $review=$battle.experimental -and $env:REFLEX_GAME_X_PANEL -ceq '1'
  $miss=0;$confirmed=0;$last=-1
  while($battle.clock.ElapsedMilliseconds -lt 227000){
    if($cancel.WaitOne(370)){Check-Stop}
@@ -5716,14 +5728,16 @@ function Wait-PrivateOutcome {
    }
    $battle.lastPct=-1
    if(++$miss -gt 32){break}
-   $result=Read-PrivateResult
+   $result=Read-PrivateResult -ReviewMeter:$review
    if(!$result){$confirmed=0;$last=-1;continue}
    if($result.key -eq $last){$confirmed++}else{$confirmed=1}
    $last=$result.key
    if($confirmed -ge 3){
      Confirm-Private
      Check-Peer
-     Emit ('villageScore '+$result.stars+' '+$result.value)
+     if($review -and $result.value -lt $battle.damage){
+        Emit ('panelScore '+$result.stars+' '+$result.value+' '+$battle.damage)
+     }else{Emit ('villageScore '+$result.stars+' '+$result.value)}
      return
    }
  }
