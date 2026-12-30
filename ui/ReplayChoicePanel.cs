@@ -25,9 +25,11 @@ public sealed partial class StudioWindow
             Button forget, useChoice, studyCopies;
             Button originals, teachMarked;
             const string TeachSelection = "Teach selection…";
+            const string SavedColumns = "Column roles saved. Use Reuse check in Tasks or Compare exports with one new reference.";
             readonly Button reuseCheck;
             ReplayChoiceStore choiceStore;
             ReplayChoiceMemory memory = new();
+            internal string RememberedColumns => memory.Enabled ? memory.ReportColumns : null;
             ReplayChoiceOffer offer;
             bool showingChoice;
 
@@ -132,6 +134,18 @@ public sealed partial class StudioWindow
                 bool clearing = memory.Enabled;
                 HideChoice();
                 if (!SaveMemory(new ReplayChoiceMemory { Enabled = enabled })) return;
+                if (clearing)
+                {
+                    // An open check can still finish, but rechecking its files must
+                    // not silently recreate the lesson the user just removed.
+                    desk.reference?.RetireTeaching();
+                    reports?.Approved?.RetireTeaching();
+                    previousCheck?.RetireTeaching();
+                    plan?.ApprovedRule?.RetireTeaching();
+                    string saved = "\n" + SavedColumns;
+                    if (desk.fileDetails?.Text.EndsWith(saved, StringComparison.Ordinal) == true)
+                        desk.fileDetails.Text = desk.fileDetails.Text.Substring(0, desk.fileDetails.Text.Length - saved.Length);
+                }
                 if (enabled && plan != null && !cleanup)
                 {
                     OfferChoice();
@@ -146,7 +160,7 @@ public sealed partial class StudioWindow
             {
                 var next = memory.LearnExports(results);
                 if (next == null) return "";
-                return SaveMemory(next) ? "\nColumn roles saved for Tasks. Use Reuse check with one new reference." :
+                return SaveMemory(next) ? "\n" + SavedColumns :
                     "\nCould not save column roles. The file check is unchanged.";
             }
 
@@ -222,8 +236,8 @@ public sealed partial class StudioWindow
                     status.Text = $"{plan.Files.Count} of {plan.Found} files   ·   {ReplayFilePlan.Size(plan.Files.Sum(f => f.Bytes))}";
                     studyCopies.Visibility = memory.CanStudy(plan) ? Visibility.Visible : Visibility.Collapsed;
                     collect.Content = $"Copy {plan.Files.Count} to…";
-                    saveTask.Content = showingChoice ? $"Save {offer.Rule.Label}…" : "Save task…";
-                    saveTask.Visibility = Visibility.Visible;
+                    detail.Text = showingChoice ? $"Selected {offer.Rule.Explanation}." : "All search results are shown.";
+                    ShowSaveTask(plan.Request);
                     return;
                 }
                 plan.UseChoice(showingChoice ? offer : null);
@@ -362,8 +376,7 @@ public sealed partial class StudioWindow
                 }
                 if (next == null)
                 {
-                    if (check != null)
-                        detail.Text = "Column roles remembered. Reuse check with one new reference on another CSV or TSV.";
+                    if (check != null) detail.Text = SavedColumns;
                     return;
                 }
                 var rule = next.LocalRule(plan);

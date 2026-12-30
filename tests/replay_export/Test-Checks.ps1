@@ -182,6 +182,36 @@ try {
     if ($learned.ReportColumns -cne 'fixed number-dot fixed' -or
         $importCheck.Invoke($learned,(,$records))) {throw 'Playback roles missing or repeated.'}
     $script:checks+=2
+    # Forgetting keeps the active check exact, even when it was originally
+    # taught here. Rechecking the same export cannot restore cleared roles.
+    $lesson.GetMethod('RetireTeaching',$instance).Invoke($fromReplay,@())
+    $again=$playback.Invoke($fromReplay,@($fresh,$none)).GetAwaiter().GetResult()
+    $records.SetValue($again,0)
+    if ($again.State.ToString() -cne 'Confirmed' -or $importCheck.Invoke($choices,(,$records))) {
+        throw 'An open lesson stopped checking or reappeared after Forget choices.'
+    }
+    $script:checks++
+    # Bring the roles to another app with one local reference. Approving
+    # that binding allows checks, not another vote for the borrowed rule.
+    $bind=$lesson.GetMethod('BindAsync',[Reflection.BindingFlags]'Static,NonPublic')
+    $local=New-ExportExample 'local.tsv' "city`torders`tregion`nDelta`t15`tEast"
+    $valid=New-ExportExample 'fresh.csv' "city,orders,region`nDelta,9,East"
+    $different=New-ExportExample 'wrong-city.csv' "city,orders,region`nGamma,9,East"
+    $invalid=New-ExportExample 'wrong-number.csv' "city,orders,region`nDelta,many,East"
+    $review=$bind.Invoke($null,@($local.PSObject.BaseObject,$learned.ReportColumns,$none)).GetAwaiter().GetResult()
+    if ($review.Description -cnotlike '*Columns 1, 3*Column 2*' -or
+        $review.GetType().GetMethod('CheckAsync',$instance)) { throw 'Reusing a check skipped review.' }
+    $approved=$review.Approve()
+    Test-ExportCheck $approved $local 'Refused'
+    Test-ExportCheck $approved $different 'Mismatch' -Detail 'Record 2. Fixed column 1 changed.'
+    Test-ExportCheck $approved $invalid 'Mismatch' -Detail 'Record 2. Column 2 needs numbers such as 12 or 12.5.'
+    $saved=$remember.Invoke($null,@($valid.PSObject.BaseObject))
+    $verified=$playback.Invoke($approved,@($saved,$none)).GetAwaiter().GetResult()
+    $records.SetValue($verified,0)
+    if ($verified.State.ToString() -cne 'Confirmed' -or $importCheck.Invoke($choices,(,$records))) {
+        throw 'A borrowed check did not verify or came back after forgetting.'
+    }
+    $script:checks+=2
     Test-ExportCheck $fromReplay $price 'Confirmed'
     Test-ExportCheck $fromReplay $lost 'Mismatch' -Detail 'Record 2. Fixed column 1 changed.'
     $script:checks += 4

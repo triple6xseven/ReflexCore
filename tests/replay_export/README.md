@@ -48,6 +48,10 @@ In the first panel, enable **Learn from my choices**. Preview copying three synt
 
 To test learning without copying, enable learning in a fresh session and find three different CSV files. Make one the newest and largest. Choose **Teach selection…**, click its row and press **Teach 1**. Search a second set where the largest is older. Check that the panel asks which file to keep. Teach it the newest one. In a new process, find five TSV files with the newest file smallest. **Use newest file** should select just that file. Check that neither original folder changed and no additional lesson was recorded for accepting the suggestion.
 
+With an accepted search suggestion, change **From** to an empty folder. Preview again and try `Copy them to Desktop` or `Скопируй их на рабочий стол`. Expect a request for a new search and no previously selected files. Do not confirm a copy.
+
+For the reverse report transfer, in **Tasks** teach three price lists with fixed product codes and changing numeric prices. Verify a copy of a fourth list. Restart the test panel with the same isolated memory. Open **Record & check → Compare exports → Reuse column check…**, supply one TSV with two cities and numeric order counts, then review and approve the roles. Check three CSV exports with the new headers. One should pass, one should fail on a replaced city and one on a word in the numeric column. In **Tasks**, use **Forget choices**. Recheck the good file alone. The comparison must still pass and the saved check count must stay at zero. Repeat the clearing test with a freshly taught three-file comparison still open.
+
 The `--interactive-choices` host shares only the optional choice memory in the sibling `choices` directory under the same scratch parent. Preset stores stay separate. Use a fresh scratch parent to repeat the experiment independently. The original `--interactive` mode keeps both stores inside the individual session.
 
 ## Check real exports without granting input

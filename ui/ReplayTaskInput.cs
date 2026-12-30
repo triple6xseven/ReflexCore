@@ -192,6 +192,7 @@ public sealed partial class StudioWindow
                     input.ToolTip = input.Text;
                     if (!switching && request?.Intent != ReplayIntent.Photos)
                     {
+                        if (input == from && request?.Intent == ReplayIntent.Find) ClearSearch();
                         Invalidate();
                         if (reports?.Proposal != null) ReviewReports();
                         else if (reports != null && reports.Approved == null) NeedReports();

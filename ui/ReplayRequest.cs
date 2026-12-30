@@ -113,6 +113,9 @@ internal sealed class ReplayRequest
         Query = query;
     }
 
+    internal static bool RefersToResults(string text) =>
+        text is { Length: <= 720 } && Follow.IsMatch(text.Trim());
+
     internal static ReplayRequest Parse(string text, ReplayRequest prior = null)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 720) return null;

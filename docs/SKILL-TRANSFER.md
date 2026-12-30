@@ -84,7 +84,9 @@ In the draft [Replay Tasks workflow](REFLEXREPLAY.md#reuse-a-report-check-with-o
 
 ## Learning from file choices
 
-The Windows draft can [learn a selection](REFLEXREPLAY.md#learn-from-your-choices) from marked search results, a verified copy or a folder of matching copies. When several explanations fit, Replay uses a fresh batch to ask for a choice that distinguishes them. It can reuse a rule such as one file per folder even when the folder count changes. The [local store](../ui/ReplayChoiceMemory.cs) retains two examples per group. Checked reports have a separate history, even on the same files. A confirmed task can also reuse the column roles learned in the recorder with a new reference. The user reviews each application. These are explicit rules, separate from the offline fitting experiment above. [Windows observations and limits](../tests/replay_export/RESULTS.md#learning-from-selections).
+The Windows draft can [learn a selection](REFLEXREPLAY.md#learn-from-your-choices) from marked search results, a verified copy or a folder of matching copies. When several explanations fit, Replay uses a fresh batch to ask for a choice that distinguishes them. It can reuse a rule such as one file per folder even when the folder count changes. The [local store](../ui/ReplayChoiceMemory.cs) retains up to two examples per group. Checked reports have a separate history, even on the same files. If an excluded candidate changes during a copy, Replay keeps the verified copies and skips the selection lesson.
+
+Three locally taught reports plus a successful independent check can supply column roles in either direction between **Tasks** and **Record & check**. Each new table needs one reference and user review. [Binding](../ui/ReplayFileLesson.cs) saved roles to that reference does not create teaching evidence. Clearing memory retires the open lesson as a teaching source while keeping its current checks in force. These are explicit rules, separate from the offline fitting experiment above. [Windows observations and limits](../tests/replay_export/RESULTS.md#learning-from-selections).
 
 ## Owned desktop study
 

@@ -69,7 +69,7 @@ internal sealed class ReplayFileLesson
             // Infer on the newly read sample, leaving the previous two untouched.
             var rule = samples[2].Table.Infer(samples[0].Table, samples[1].Table);
             Review = new Proposal(new ReplayFileLesson(ReplayFileLessonMode.StableColumns, null,
-                new[] { samples[2], samples[0], samples[1] }, rule));
+                new[] { samples[2], samples[0], samples[1] }, rule, taughtHere: true));
         }
 
         internal bool Contains(ReplayOutput observed) => observed != null && accepted.Any(s => s.From(observed));
@@ -114,10 +114,18 @@ internal sealed class ReplayFileLesson
     internal ReplayFileLessonMode Mode { get; }
     internal string Description => rule?.Description;
     internal string Columns => rule?.Columns;
+    // Applying a saved check can verify files, but cannot teach the same
+    // roles again or restore a lesson the user has since forgotten.
+    internal string LearnableColumns { get; private set; }
 
-    ReplayFileLesson(ReplayFileLessonMode mode, string[] paths, Sample[] samples, ReplayColumnRule rule = null)
+    // Called while the panel is idle. Leave the actual column checks in force.
+    internal void RetireTeaching() => LearnableColumns = null;
+
+    ReplayFileLesson(ReplayFileLessonMode mode, string[] paths, Sample[] samples, ReplayColumnRule rule = null,
+        bool taughtHere = false)
     {
         Mode = mode;
+        if (taughtHere) LearnableColumns = rule.Columns;
         originals = samples.Select((s, i) => (s.File, paths == null ? null : PathHash(paths[i]),
             paths == null ? s.Bytes : null)).ToArray();
         expected = mode == ReplayFileLessonMode.ExactBytes ? samples[0].Bytes : null;
@@ -305,7 +313,7 @@ internal sealed class ReplayFileLesson
                 if (samples[i].File.Same(samples[j].File)) throw new InvalidDataException("Choose three independent files.");
         }
         var rule = samples[0].Table.Infer(samples[1].Table, samples[2].Table);
-        return new Proposal(new ReplayFileLesson(mode, paths, samples, rule));
+        return new Proposal(new ReplayFileLesson(mode, paths, samples, rule, taughtHere: true));
     }
 
     internal static async Task<Proposal> BindAsync(string path, string columns, CancellationToken stop)
@@ -360,7 +368,7 @@ internal sealed class ReplayFileLesson
         string error = Mode != ReplayFileLessonMode.ExactBytes
             ? table.Difference(read.Sample.Table) ?? rule?.Difference(read.Sample.Table.Series)
             : expected.SequenceEqual(read.Sample.Bytes) ? null : "Contents differ.";
-        return error == null ? new(ReplayFileLessonResult.Confirmed, null, read.Sample.Identity, read.Sample.Bytes, Columns) :
+        return error == null ? new(ReplayFileLessonResult.Confirmed, null, read.Sample.Identity, read.Sample.Bytes, LearnableColumns) :
             new(ReplayFileLessonResult.Mismatch, error);
     }
 }

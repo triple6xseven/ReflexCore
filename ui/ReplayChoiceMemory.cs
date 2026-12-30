@@ -55,6 +55,10 @@ internal sealed class ReplayChoiceMemory
     public string ReportColumns { get; set; }
     public List<Example> Examples { get; set; } = new();
 
+    // Checked reports have a separate history. Renaming an unchecked
+    // batch to a different file type must not give it another vote.
+    static (string, bool) Context(string batch, Family kind) => (batch, kind == Family.CheckedReport);
+
     internal void Validate()
     {
         if (Version != 1 || Salt == Guid.Empty || Examples == null || Examples.Count > 20 ||
@@ -63,7 +67,7 @@ internal sealed class ReplayChoiceMemory
                 x.Batch?.Length != 44 || Convert.FromBase64String(x.Batch).Length != 32 ||
                 x.Count is < 1 or > 100 || (x.Reasons & ~Match.All) != 0 ||
                 x.Count < 2 && (x.Reasons & Match.Each) != 0) ||
-            Examples.Select(x => (x.Batch, x.Kind == Family.CheckedReport)).Distinct().Count() != Examples.Count ||
+            Examples.Select(x => Context(x.Batch, x.Kind)).Distinct().Count() != Examples.Count ||
             Examples.GroupBy(x => x.Kind).Any(g => g.Count() > 2))
             throw new InvalidDataException();
         if (ReportColumns != null) ReplayColumnRule.ParseColumns(ReportColumns);
@@ -163,11 +167,8 @@ internal sealed class ReplayChoiceMemory
     {
         var kind = Role(plan);
         string key = Batch(plan);
-        // A checked table and an ordinary file search can use the same
-        // sources for different purposes. Keep their feedback independent.
-        // Renaming an unchecked batch must still never supply a second vote.
-        var previous = Examples.FirstOrDefault(e => e.Batch == key &&
-            (e.Kind == Family.CheckedReport) == (kind == Family.CheckedReport));
+        var context = Context(key, kind);
+        var previous = Examples.FirstOrDefault(e => Context(e.Batch, e.Kind) == context);
         if (previous != null && previous.Kind == kind && previous.Count == count && previous.Reasons == reasons)
             return null;
         var other = Examples.Where(e => e != previous).ToList();
@@ -216,8 +217,8 @@ internal sealed class ReplayChoiceMemory
         var kind = Role(plan);
         var (mask, count) = Common(Examples.Where(e => e.Kind == kind));
         if (mask == Match.Neither || ReplaySelection.Unique(mask, count) != null) return null;
-        string batch = Batch(plan);
-        if (Examples.Any(e => e.Batch == batch)) return null;
+        var context = Context(Batch(plan), kind);
+        if (Examples.Any(e => Context(e.Batch, e.Kind) == context)) return null;
         ReplayChoiceOffer first = null;
         foreach (var guess in new[] { Match.Newest, Match.Largest, Match.NewestEach, Match.LargestEach })
         {

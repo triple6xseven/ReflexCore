@@ -14,12 +14,13 @@ public sealed partial class StudioWindow
         ReplayFileLesson reference;
         ReplayFileLesson.Proposal fileProposal;
         CancellationTokenSource fileJob;
-        Button readExample, compareFiles, comparePlayback, forgetExample, cancelFiles, useRule;
+        Button readExample, reuseFileCheck, compareFiles, comparePlayback, forgetExample, cancelFiles, useRule;
         bool showingPlaybackFile;
         ReplayFileLesson.PlaybackExamples playbackExamples = new();
         ComboBox fileRule;
         TextBlock fileStatus, fileDetails, ruleSummary;
         const int FileLimit = ReplayFileLesson.FileLimit;
+        const int StableColumnsIndex = 3;
 
         FrameworkElement FilePanel()
         {
@@ -29,13 +30,22 @@ public sealed partial class StudioWindow
             fileRule.Width = 172;
             fileRule.Margin = new Thickness(0, 0, 8, 3);
             readExample = Button("Use example…", () => OpenFiles(true));
+            reuseFileCheck = Button("Reuse check…", () =>
+            {
+                if (ReusableColumns is not string columns || fileJob != null || Busy || choosingOutput) return;
+                fileRule.SelectedIndex = StableColumnsIndex;
+                OpenFiles(true, columns: columns);
+            });
+            const string reuseHelp = "Choose one correct CSV or TSV and review the saved column roles before checking other files.";
+            reuseFileCheck.ToolTip = reuseHelp;
+            AutomationProperties.SetHelpText(reuseFileCheck, reuseHelp);
             compareFiles = Button("Check exports…", () => OpenFiles(false), true);
             comparePlayback = Button("Check last playback file", UsePlaybackFile);
             forgetExample = Button("Forget", () => ForgetFiles());
             cancelFiles = Button("Stop check", CancelFiles);
             useRule = Button("Use rule", ApproveRule, true);
             var actions = new WrapPanel();
-            foreach (var b in new FrameworkElement[] { fileRule, readExample, compareFiles, comparePlayback, forgetExample, cancelFiles })
+            foreach (var b in new FrameworkElement[] { fileRule, readExample, reuseFileCheck, compareFiles, comparePlayback, forgetExample, cancelFiles })
                 actions.Children.Add(b);
             body.Children.Add(actions);
             fileStatus = Detail("");
@@ -61,16 +71,22 @@ public sealed partial class StudioWindow
         {
             1 => ReplayFileLessonMode.Columns,
             2 => ReplayFileLessonMode.TableData,
-            3 => ReplayFileLessonMode.StableColumns,
+            StableColumnsIndex => ReplayFileLessonMode.StableColumns,
             _ => ReplayFileLessonMode.ExactBytes
         };
         bool Table => ComparisonMode != ReplayFileLessonMode.ExactBytes;
         bool FromExamples => ComparisonMode == ReplayFileLessonMode.StableColumns;
+        string ReusableColumns => reference == null && fileProposal == null && playbackExamples.Count == 0
+            ? taskPanel?.RememberedColumns : null;
 
         void RefreshFiles()
         {
             bool idle = !Busy && fileJob == null && !choosingOutput && !disposed;
             fileRule.IsEnabled = readExample.IsEnabled = idle;
+            bool canReuse = ReusableColumns != null;
+            reuseFileCheck.Content = FromExamples ? "Reuse check…" : "Reuse column check…";
+            reuseFileCheck.Visibility = canReuse ? Visibility.Visible : Visibility.Collapsed;
+            reuseFileCheck.IsEnabled = idle && canReuse;
             compareFiles.IsEnabled = idle && reference != null;
             bool teach = reference == null && FromExamples && fileProposal == null;
             bool usable = lastPlaybackFile != null && (!Table || ReplayTableShape.Delimiter(lastPlaybackFile.ComparisonPath) != '\0');
@@ -81,10 +97,13 @@ public sealed partial class StudioWindow
                 ? "Review this report yourself first. Add its fingerprints as one correct example for this session."
                 : "Compare the file observed by Play + check. No replay or input.";
             forgetExample.IsEnabled = idle && (reference != null || fileProposal != null || playbackExamples.Count != 0);
+            forgetExample.Visibility = canReuse ? Visibility.Collapsed : Visibility.Visible;
             cancelFiles.Visibility = fileJob == null ? Visibility.Collapsed : Visibility.Visible;
             readExample.Content = FromExamples ? "Choose 3 files…" : reference == null ? "Use example…" : "Replace example…";
             ruleSummary.Text = fileProposal?.Description ?? reference?.Description ?? "";
-            if (playbackExamples.Count is 1 or 2)
+            if (canReuse && FromExamples)
+                ruleSummary.Text = "Reuse the saved check with one new report, or choose three reports to teach a new rule.";
+            else if (playbackExamples.Count is 1 or 2)
                 ruleSummary.Text = $"Playback examples  ·  {playbackExamples.Count}/3  ·  Add another correct result or choose three files to start over.";
             ruleSummary.Visibility = ruleSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             useRule.Visibility = fileProposal == null ? Visibility.Collapsed : Visibility.Visible;
@@ -102,7 +121,9 @@ public sealed partial class StudioWindow
             }
             fileProposal = null;
             fileStatus.Text = "Rule in use. Check other reports with Check exports.";
-            fileDetails.Text = "The three examples cannot be used as checks.";
+            fileDetails.Text = reference.LearnableColumns == null
+                ? "Choose files other than the reference. The saved check stays unchanged."
+                : "The three examples cannot be used as checks.";
             RefreshFiles();
             compareFiles.Focus();
         }
@@ -116,13 +137,13 @@ public sealed partial class StudioWindow
             reference = null;
             fileProposal = null;
             if (fileStatus == null) return;
-            fileStatus.Text = FromExamples ? "Choose three correct CSV or TSV reports, then review the proposed rule."
+            fileStatus.Text = FromExamples ? "Review the column rule before checking other CSV or TSV reports."
                 : "Choose one correct export, then check files from any app.";
             fileDetails.Text = ComparisonMode switch
             {
                 ReplayFileLessonMode.Columns => "Match names and column order in UTF-8 CSV or TSV. The data can change.",
                 ReplayFileLessonMode.TableData => "Match all columns, values and row order across UTF-8 CSV and TSV files. Keep leading zeros.",
-                ReplayFileLessonMode.StableColumns => "Use the same rows and headers. For example, keep the same items in order and vary the prices in all three files.",
+                ReplayFileLessonMode.StableColumns => "Keep headers and rows in the same order. For example, keep the same items and allow prices to change.",
                 _ => "Compare the complete contents, even if file names differ."
             };
             RefreshFiles();
@@ -164,7 +185,7 @@ public sealed partial class StudioWindow
 
         void UsePlaybackFile() => OpenFiles(reference == null, true);
 
-        async void OpenFiles(bool learn, bool playback = false)
+        async void OpenFiles(bool learn, bool playback = false, string columns = null)
         {
             if (Busy || fileJob != null || disposed || panel == null || choosingOutput || (!learn && reference == null)) return;
             if (playback && (lastPlaybackFile == null || learn && (!FromExamples || fileProposal != null))) return;
@@ -200,12 +221,13 @@ public sealed partial class StudioWindow
                         fileDetails.Text += taskPanel.LearnExports(check);
                     return;
                 }
-                int required = FromExamples ? 3 : 1;
+                int required = FromExamples && columns == null ? 3 : 1;
                 var picker = new Microsoft.Win32.OpenFileDialog
                 {
                     Title = !learn ? $"Choose up to {FileLimit} other exports" :
+                        columns != null ? "Choose one correct CSV or TSV reference" :
                         FromExamples ? "Choose three correct CSV or TSV reports" : "Choose one correct export",
-                    Multiselect = !learn || FromExamples, CheckFileExists = true, CheckPathExists = true,
+                    Multiselect = !learn || required == 3, CheckFileExists = true, CheckPathExists = true,
                     RestoreDirectory = true, DereferenceLinks = false, AddExtension = false,
                     Filter = Table ? "UTF-8 tables (*.csv, *.tsv)|*.csv;*.tsv" : "All files (*.*)|*.*"
                 };
@@ -224,17 +246,21 @@ public sealed partial class StudioWindow
                     RefreshFiles();
                 }
                 if (learn && files.Length != required)
-                { fileStatus.Text = FromExamples ? "Select exactly three files together." : "Select one file."; return; }
+                { fileStatus.Text = required == 3 ? "Select exactly three files together." : "Select one file."; return; }
                 if (files.Length is < 1 or > FileLimit)
                 { fileStatus.Text = $"Choose up to {FileLimit} files."; return; }
                 fileDetails.Text = "";
                 if (learn && FromExamples)
                 {
-                    fileStatus.Text = "Checking three examples for consistent changes…";
-                    var draft = await ReplayFileLesson.ProposeAsync(files, job.Token);
+                    fileStatus.Text = columns == null ? "Checking three examples for consistent changes…" :
+                        "Checking the reference against the saved column roles…";
+                    var draft = columns == null
+                        ? await ReplayFileLesson.ProposeAsync(files, job.Token)
+                        : await ReplayFileLesson.BindAsync(files[0], columns, job.Token);
                     if (fileJob != job) return;
                     fileProposal = draft;
-                    fileStatus.Text = "Review the rule before checking new reports.";
+                    fileStatus.Text = columns == null ? "Review the rule before checking new reports." :
+                        "Check that the saved roles fit the columns in this reference.";
                     fileDetails.Text = "Columns start at 1. Numeric checks cover format only. They place no limit on the amount.";
                     return;
                 }
@@ -274,7 +300,9 @@ public sealed partial class StudioWindow
             {
                 if (fileJob != job) return;
                 fileStatus.Text = ex.Message;
-                fileDetails.Text = playback ? "Earlier examples are unchanged. Use Forget to start over." : "Choose three reports to try again.";
+                fileDetails.Text = playback ? "Earlier examples are unchanged. Use Forget to start over." :
+                    columns != null ? "Choose a different reference or teach a new rule with three reports." :
+                    "Choose three reports to try again.";
             }
             catch (Exception)
             {

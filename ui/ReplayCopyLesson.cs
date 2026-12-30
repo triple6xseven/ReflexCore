@@ -18,6 +18,19 @@ internal sealed partial class ReplayFilePlan
     internal bool CanCompareCopies => CanDemonstrate &&
         Files.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() == Files.Count;
 
+    static bool MatchesPreview(Entry f)
+    {
+        try
+        {
+            return WithFolder(f.Parent, false, _ =>
+            {
+                using var original = CreateFile(f.Path, 0x80, 7, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
+                return ReplayOutput.SameFileVersion(f.Version, Validate(original, false)) ? f : null;
+            }) != null;
+        }
+        catch (Exception ex) when (CannotRead(ex)) { return false; }
+    }
+
     internal Entry[] PickOriginals(string[] paths, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
@@ -33,11 +46,7 @@ internal sealed partial class ReplayFilePlan
         foreach (var f in Files)
         {
             stop.ThrowIfCancellationRequested();
-            if (!InFolder(f.Parent, _ =>
-            {
-                using var original = CreateFile(f.Path, 0x80, 7, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
-                if (!ReplayOutput.SameFileVersion(f.Version, Validate(original, false))) throw DifferentCopy();
-            })) throw DifferentCopy();
+            if (!MatchesPreview(f)) throw DifferentCopy();
         }
         return matches;
     }

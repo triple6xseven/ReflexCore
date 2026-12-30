@@ -315,6 +315,14 @@ try {
     Add-Version 'large.ipa' 90 1
     Add-Version 'new.ipa' 10 4
     Add-Version 'middle.ipa' 30 3
+    # A system file of a different type cannot affect the IPA ranking.
+    $metadata="$box\desktop.ini"
+    Add-Version 'desktop.ini' 102 7
+    [IO.File]::SetAttributes($metadata,[IO.FileAttributes]::System)
+    try { $complete=Read-Plan ('find .ipa in "'+$box+'"') }
+    finally { [IO.File]::SetAttributes($metadata,[IO.FileAttributes]::Normal);[IO.File]::Delete($metadata) }
+    Assert-Task ((Get-PlanField $complete Skipped) -eq 0 -and (Get-PlanField $complete Found) -eq 3 -and
+        (Read-Value $complete CanDemonstrate)) 'Unrelated system metadata suppressed a complete search.'
     # A follow-up may copy listed items, but a search with exclusions
     # cannot teach a ranking over the entire folder.
     $omitted="$box\excluded.ipa"
@@ -439,12 +447,22 @@ try {
     Assert-Task ((Get-PlanField $inventory Verified) -eq 1 -and !(Choice $memory LearnCheck $inventory) -and
         [IO.File]::ReadAllText("$target\stock.tsv") -ceq [IO.File]::ReadAllText("$box\stock.tsv") -and
         !(Test-Path "$target\other.tsv") -and !(Test-Path "$target\new-arrival.tsv")) 'Checked transfer approved the wrong report or voted for itself.'
+    Assert-Task (!(Choice $off LearnCheck $inventory) -and (Read-Value $inventoryRule Columns) -ceq $roles) 'A reused rule must not repopulate empty memory or lose the saved recipe.'
     function New-RankedSet([string]$ext) {
         Add-Version "bulk.$ext" 99 1
         Add-Version "late.$ext" 11 5
         Add-Version "next.$ext" 50 4
         Read-Plan ("copy .$ext"+$scope)
     }
+    # The unselected file became the newest after preview. Its size is
+    # unchanged. Keep both verified copies without teaching the stale order.
+    $stale=New-RankedSet 'psd'
+    foreach($row in (Get-PlanField $stale Files)) { $row.Selected=$row.Name -cne 'bulk.psd' }
+    [IO.File]::SetLastWriteTimeUtc("$box\bulk.psd",$when.AddHours(6))
+    Invoke-Plan $stale
+    Assert-Task ((Get-PlanField $stale Verified) -eq 2 -and (Get-PlanField $stale Failed) -eq 0 -and
+        (Test-Path "$target\late.psd") -and (Test-Path "$target\next.psd") -and !(Test-Path "$target\bulk.psd") -and
+        !(Read-Value $stale SuggestedSelection) -and !(Choice $off Observe $stale)) 'An outdated comparison taught a ranking or lost verified files.'
     # Show Replay a selection made outside the app. A new search can
     # reuse the result without repeating any mouse or keyboard actions.
     $null=New-RankedSet 'pdf'
@@ -522,6 +540,13 @@ try {
     $strictChoice=Choice $off Observe $checked
     $normal=Read-Plan ('find .csv in "'+$orders+'"')
     Assert-Task ($strictChoice -and !(Choice $strictChoice Suggest $normal)) 'Checked ranking leaked into an ordinary search.'
+    # The orders were studied only as checked reports. They can still
+    # distinguish size from date for an unrelated ordinary search.
+    foreach($n in 1..3) { Add-Version "rank$n.csv" $n $n }
+    $correlated=Read-Plan ('find .csv in "'+$box+'"')
+    $ambiguousCsv=$pick.Invoke($strictChoice,@($correlated,[string[]]@("$box\rank3.csv"),$none)).Item1
+    Assert-Task (!(Choice $ambiguousCsv Suggest $normal) -and (Choice $ambiguousCsv Clarify $normal) -and
+        !(Choice $ambiguousCsv Clarify $correlated)) 'A checked lesson hid a useful clarification for regular searches.'
     $contexts=$pick.Invoke($strictChoice,@($normal,[string[]]@("$orders\order3.csv"),$none)).Item1
     Assert-Task ($contexts.Examples.Count -eq 2 -and (Read-Value (Choice $contexts LocalRule $normal) Newest) -and
         !(Read-Value (Choice $contexts LocalRule $checked) Newest)) 'One context erased the other selection.'
@@ -533,6 +558,15 @@ try {
         !$pick.Invoke($reopened,@($normal,[string[]]@("$orders\order3.csv"),$none)).Item1 -and
         (Read-Value (Choice $reopened LocalRule $normal) Newest) -and
         !(Read-Value (Choice $reopened LocalRule $checked) Newest)) 'Reload changed a preference or learned the same selection twice.'
+    $changedOrder=Read-Plan ('copy .csv from "'+$orders+'" to "'+$dest+'"')
+    $restrict.Invoke($changedOrder,@($rule,$none)).GetAwaiter().GetResult() | Out-Null
+    foreach($f in (Get-PlanField $changedOrder Files)) { $f.Selected=$f.Name -ceq 'order1.csv' }
+    [IO.File]::Delete("$orders\order2.csv")
+    Invoke-Plan $changedOrder
+    Assert-Task ((Get-PlanField $changedOrder Verified) -eq 1 -and (Get-PlanField $changedOrder Failed) -eq 0 -and
+        [IO.File]::ReadAllText("$dest\order1.csv") -ceq [IO.File]::ReadAllText("$orders\order1.csv") -and
+        !(Choice $off LearnCheck $changedOrder) -and !(Choice $off Observe $changedOrder) -and
+        !(Read-Value $changedOrder SuggestedSelection)) 'A missing alternative taught a checked lesson or invalidated a verified copy.'
     # A useful next example separates predictions. Repeating the same
     # batch, a tie or another correlated batch tells us nothing new.
     foreach($ext in 'wav','mp3','flac') {

@@ -8,8 +8,8 @@
 
 | Try this | What you can do next |
 |---|---|
-| `Найди все .ipa в загрузках` | Select a match to show its folder. Choose **Copy to…** or type `скопируй их на рабочий стол`. Only the files shown by that search are eligible. |
-| `Найди 2 последних файла .ipa в загрузках` or `Find largest 3 .zip in Downloads` | See the top matches before choosing a destination. **Copy to…** keeps that exact list. **Repeat** scans again with the same limit. |
+| `Найди все .ipa в загрузках` | Select a match to show its folder. Choose the copy button with the file count or type `скопируй их на рабочий стол`. Only the files shown by that search are eligible. |
+| `Найди 2 последних файла .ipa в загрузках` or `Find largest 3 .zip in Downloads` | See the top matches before choosing a destination. **Copy 2 to…** or **Copy 3 to…** keeps that exact list. **Repeat** scans again with the same limit. |
 | `Copy .ipa from Downloads to Desktop` | Review files and total size. Deselect anything you want to keep out. Confirm **Copy**. After a successful run, try `same for .pdf` or `теперь для .pdf`. |
 | `Скопируй 2 последних файла .ipa из загрузок на рабочий стол` | Preview the two most recently modified matches. After a search, `скопируй 2 самых больших из них на рабочий стол` picks from just those results. |
 | `теперь из документов` or `now from Documents` | Change the source of a completed search or copy. Change only the copy destination with `теперь на рабочий стол` or `now to Desktop`. Review the fresh scan before copying. |
@@ -36,7 +36,12 @@ Use a complete unranked search with 3–500 originals. Pick 1–100 files and le
 
 Already made your copies? Under **Teach selection…**, enter their folder and choose **Learn**, or drop the folder on the button. This option needs unique original filenames and a separate folder of unchanged copies totalling at most 512 MiB. Replay checks names and contents without writing to either folder. It cannot tell which app made the copies.
 
-**Reuse check…** transfers the last column roles you taught locally after a verified report copy or a successful check of separate exports in **Record & check**. Start a CSV or TSV copy, supply one correct reference for the new task and review the column order. See [what a column rule can verify](#reuse-a-report-check-with-one-new-example).
+You can teach a column check in either panel. With learning on, teach three correct CSV or TSV reports and verify a separate report by copying it in **Tasks** or checking it in **Record & check**. Replay remembers the last successful set of column roles. To apply it in another task, supply one correct reference for that task and review the column order.
+
+- In **Tasks**, start a CSV or TSV copy and choose **Reuse check…**.
+- In **Record & check → Compare exports**, choose **Reuse column check…**. This switches to **Stable columns**. With that mode already selected, the button reads **Reuse check…**. Finish or clear an open comparison first.
+
+For example, the first column can hold product codes in one task and cities in the next. The new reference supplies the expected names. The second column can allow changing prices or order counts. Check that the meaning fits before choosing **Use rule**. [What a column rule can verify](#reuse-a-report-check-with-one-new-example).
 
 Hover over **Learn from my choices** for a summary. **Forget choices** clears the lessons and leaves learning on. Switching learning off clears them too. Neither action expands an existing selection. The Windows user account protects the local memory with DPAPI. It holds up to 20 selection examples with group, count, possible rules and a salted batch fingerprint, plus one set of column roles. No paths, report values, names or screenshots go into this memory. It runs only when you use these controls.
 
@@ -82,6 +87,8 @@ The new report supplies the headers, row count and exact values of fixed columns
 Each column uses one of `fixed`, `number-dot`, `number-comma` or `nonblank`. At least one fixed column needs a value in every row. At least one column must be allowed to change. Numbers are checked for format only. A missing, unreadable or incompatible reference blocks that task. No unfiltered copy is substituted.
 
 ### Continue in the same session
+
+“Copy them” and “move them” refer to the current **Find** results. Changing the source folder or starting a new search clears the previous list immediately. If the new search is empty, fails or stops, run **Find** again before referring to its results.
 
 After a verified CSV copy, type `теперь для .tsv` or `same for .tsv`. Replay checks the TSV files against the same approved reference. You can point it at another folder with `now from Downloads`. A checked task can switch between CSV and TSV only. To change the expected rows or column names, choose **Change reference** and review a new example.
 
@@ -146,7 +153,7 @@ The playback reference lives only in this open panel. **Forget view**, changing 
 
 1. Expand **Compare exports** and choose a rule from the table below.
 2. Select **Use example…** for one known-good file. For **Stable columns**, select **Choose 3 files…**, pick three correct reports together and check the proposed rule. Column numbers start at 1. Select **Use rule** only if it describes what you want to check.
-3. Select **Check exports…** and choose up to 12 other local files. Read the result beside each name. **Stop check** cancels the outstanding work. **Forget** clears the rule and examples.
+3. Select **Check exports…** and choose up to 12 other local files. Read the result beside each name. **Stop check** cancels the outstanding work. **Forget** clears the open comparison. Use **Tasks → Forget choices** to clear saved lessons. The active comparison can finish without adding its forgotten rule back to memory.
 
 Replay reads one file at a time and uses the wait between reads to check other files. Each file gets its own 5.5-second limit once its check starts. Results stay in selection order. A match for one file says nothing about when the other reports were saved.
 

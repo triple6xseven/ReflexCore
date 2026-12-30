@@ -189,6 +189,9 @@ internal sealed partial class ReplayFilePlan
                         }
                         try
                         {
+                            // Unrelated files (for example desktop.ini) cannot
+                            // change a ranking. A missed subtree still can.
+                            if (!measure && item is FileInfo && !Same(item.Extension, request.Extension)) continue;
                             if ((item.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline |
                                 FileAttributes.System | (FileAttributes)0x00440000)) != 0 ||
                                 item.Name.EndsWith(".") || item.Name.EndsWith(" ") || item.Name.Contains(":"))
@@ -198,7 +201,6 @@ internal sealed partial class ReplayFilePlan
                                 if (!Same(item.FullName, dest)) queue.Push(item.FullName);
                                 continue;
                             }
-                            if (!measure && !Same(item.Extension, request.Extension)) continue;
                             using var handle = CreateFile(item.FullName, 0x80, 7, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
                             var info = Validate(handle, false);
                             var entry = new Entry(item.FullName, info, "");
@@ -430,15 +432,26 @@ internal sealed partial class ReplayFilePlan
         })) throw new DirectoryNotFoundException();
         foreach (var f in Files.Where(f => f.Available)) f.Note = f.Selected ? "Not processed" : "Not selected";
         if (Stopped || stop.IsCancellationRequested || Failed != 0 || Verified != selected.Length) return;
-        if (!Partial && Skipped == 0) VerifiedColumns = ApprovedRule?.Columns;
-        if (!learn) return;
-        if (chosen != null && selected.Length == chosen.Count && selected.All(chosen.Includes))
+        if (learn && chosen != null && selected.Length == chosen.Count && selected.All(chosen.Includes))
         {
             // Repeat keeps the accepted limit, but the suggestion cannot teach itself.
             AppliedSelection = chosen.Rule;
-            return;
         }
-        Demonstration = ReplaySelection.Explain(Files, selected);
-        SuggestedSelection = ReplaySelection.Unique(Demonstration.Value, selected.Length);
+        else if (learn)
+        {
+            // Transfer already verified the winners. An outdated alternative
+            // invalidates only this lesson, never the successful copies.
+            foreach (var f in Files)
+            {
+                if (stop.IsCancellationRequested) return;
+                if (f.Selected || MatchesPreview(f)) continue;
+                f.Note = "Not selected · source changed or unavailable · lesson skipped";
+                return;
+            }
+            if (stop.IsCancellationRequested) return;
+            Demonstration = ReplaySelection.Explain(Files, selected);
+            SuggestedSelection = ReplaySelection.Unique(Demonstration.Value, selected.Length);
+        }
+        if (!Partial && Skipped == 0) VerifiedColumns = ApprovedRule?.LearnableColumns;
     }
 }

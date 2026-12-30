@@ -77,6 +77,15 @@ public sealed partial class StudioWindow
                 again.Visibility = Visibility.Collapsed;
             }
 
+            // Editing a follow-up command must keep its source snapshot. A
+            // different source or a fresh Find revokes it before the scan,
+            // even if that scan stops, fails or returns no usable results.
+            void ClearSearch()
+            {
+                lastSearch = null;
+                ClearRepeat();
+            }
+
             void Remember(ReplayRequest task, ReplayFileLesson check)
             {
                 Previous = task;
@@ -270,6 +279,7 @@ public sealed partial class StudioWindow
                 if (!desk.CanSwitch) return;
                 desk.PausePreview();
                 ShowMode(tasks);
+                if (!tasks) desk.RefreshFiles();
                 if (tasks) { UpdateRule(); ask.Focus(); }
                 else if (!desk.blocked && desk.windows.ItemsSource == null) desk.RefreshWindows();
                 ((ScrollViewer)desk.panel.Content).ScrollToTop();
@@ -331,11 +341,7 @@ public sealed partial class StudioWindow
                         Approved = !imported && previousCheck?.Columns == next.RequiredColumns ? previousCheck : null
                     };
                     restrict.IsChecked = false;
-                    if (!next.FromSearch)
-                    {
-                        lastSearch = null;
-                        ClearRepeat();
-                    }
+                    if (!next.FromSearch) ClearSearch();
                     from.Text = next.Source;
                     source.IsEnabled = !next.FromSearch;
                     to.Text = next.Destination;
@@ -362,10 +368,21 @@ public sealed partial class StudioWindow
                 {
                     if (ReplayTaskFile.HasHeading(ask.Text.Trim())) { desk.OpenRequest(ask.Text.Trim()); return; }
                     var parsed = ReplayRequest.Parse(ask.Text, Previous);
-                    if (parsed == null) { Invalidate(); status.Text = "I couldn’t match this task"; return; }
+                    if (parsed == null)
+                    {
+                        Invalidate();
+                        status.Text = "I couldn’t match this task";
+                        if (Previous?.Intent != ReplayIntent.Find && ReplayRequest.RefersToResults(ask.Text))
+                        {
+                            status.Text = "No current search results";
+                            detail.Text = "Find the files first, then ask to copy or move them.";
+                        }
+                        return;
+                    }
                     Open(ask.Text, parsed);
                     return;
                 }
+                if (request?.Intent == ReplayIntent.Find) ClearSearch();
                 Invalidate();
                 if (request == null) return;
                 if (PreviewWeb()) return;
@@ -454,13 +471,9 @@ public sealed partial class StudioWindow
                             collect.Visibility = Visibility.Visible;
                         }
                     }
-                    if (plan.Template != null)
+                    if (plan.Template is ReplayRequest recipe)
                     {
-                        saveTask.Content = plan.SuggestedSelection == null ? "Save task…" : "Save all matches…";
-                        saveTask.ToolTip = plan.ApprovedRule == null
-                            ? "Save the task without file names, custom paths or selections."
-                            : "Save the task and column checks. On another PC choose one local reference. No report data is saved.";
-                        saveTask.Visibility = Visibility.Visible;
+                        ShowSaveTask(recipe);
                         if (plan.SuggestedSelection is ReplaySelection suggestion)
                         {
                             saveSelection.Content = $"Save {suggestion.Label}…";
@@ -486,6 +499,18 @@ public sealed partial class StudioWindow
                 finally { EndJob(job); }
             }
 
+            void ShowSaveTask(ReplayRequest recipe)
+            {
+                var limit = recipe.Selection;
+                saveTask.Content = limit != null ? $"Save {limit.Label}…" :
+                    plan.SuggestedSelection == null ? "Save task…" : "Save all matches…";
+                string scope = limit != null ? $"Apply the {limit.Label} rule to fresh results." : "Use all matches in the next preview.";
+                saveTask.ToolTip = scope + (recipe.RequiredColumns == null
+                    ? " No file names or custom paths are saved."
+                    : " Keep the column checks. Supply one local reference on the other PC.");
+                saveTask.Visibility = Visibility.Visible;
+            }
+
             void Render(bool written)
             {
                 bool selectable = (plan.Request.Writes || cleanup) && !written;
@@ -495,6 +520,8 @@ public sealed partial class StudioWindow
                     (plan.Request.Selection == null && plan.Found > plan.Files.Count ? $"Showing the largest {plan.Files.Count}. " : "") +
                     (written ? "Preview again to use the current files." : selectable ? "Existing files are never replaced." :
                     plan.Request.Intent == ReplayIntent.Measure ? "Review cleanup in Windows Storage. Nothing was deleted." :
+                    plan.Partial ? "Select a file to see its folder." :
+                    plan.Files.Count == 0 ? $"No {plan.Request.Extension} files to select. Try another folder or file type." :
                     "Select a file or ask “Copy them to Desktop”.");
                 if (!written && request.FromSearch) detail.Text = "Only files from your previous search. Existing files are kept.";
                 if (plan.Skipped > 0) detail.Text = $"Skipped {plan.Skipped:N0} inaccessible or excluded items. " + detail.Text;
