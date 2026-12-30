@@ -21,6 +21,7 @@ namespace ReflexCore.Bridge
     {
         const string Schema = "reflexcore.supervisor.v1";
         const int RecordLimit = 256;
+        public const int StudioStartupMs = 2000;
         readonly Dictionary<SupervisorCommand,EventWaitHandle> signals =
             new Dictionary<SupervisorCommand,EventWaitHandle>();
         static readonly SupervisorCommand[] TrayCommands = { SupervisorCommand.Stop, SupervisorCommand.Exit };
@@ -206,6 +207,19 @@ namespace ReflexCore.Bridge
             public bool IsLive() { return Use(SupervisorCommand.Exit, SignalUse.Probe); }
             public bool Request(SupervisorCommand command) { return Use(command, SignalUse.Set); }
             public bool WithdrawExit() { return Use(SupervisorCommand.Exit, SignalUse.Reset); }
+        }
+
+        // Only a second Studio launcher waits. The owner acquires its mutex
+        // before publishing its events. Never delay tray Stop or Exit here.
+        public static Target ResolveStartingStudio(string rootPath)
+        {
+            var elapsed = Stopwatch.StartNew();
+            for (;;)
+            {
+                var owner = Resolve(rootPath, SupervisorRole.Studio);
+                if (owner != null || elapsed.ElapsedMilliseconds >= StudioStartupMs) return owner;
+                Thread.Sleep(40);
+            }
         }
 
         public static Target Resolve(string rootPath, SupervisorRole role)
