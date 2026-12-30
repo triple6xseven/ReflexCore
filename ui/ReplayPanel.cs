@@ -219,7 +219,12 @@ public sealed partial class StudioWindow
         {
             if (Busy || disposed || panel == null || choosingOutput || fileJob != null ||
                 (forTransfer ? lesson == null : expected == null)) return;
-            if (forTransfer) ClearTransfer(false);
+            if (forTransfer)
+            {
+                ClearTransfer(false);
+                HideNotice();
+                status = transferState.Text;
+            }
             else if (output != null) { output = null; Say("File check removed."); return; }
 
             int epoch = permission;
@@ -258,7 +263,7 @@ public sealed partial class StudioWindow
             catch (Exception)
             {
                 if (!Current()) return;
-                if (forTransfer) transferState.Text = "Refused  ·  Choose a local report.txt for report 042 from this fixture.";
+                if (forTransfer) status = transferState.Text = "Refused  ·  Choose a local report.txt for report 042 from this fixture.";
                 else Say("Choose a nonempty local file up to 4 MiB, without links.");
                 return;
             }
@@ -313,9 +318,7 @@ public sealed partial class StudioWindow
             windows.SelectionChanged += (_, _) =>
             {
                 if (updating || Busy) return;
-                ForgetView();
-                ClearTransfer(false);
-                bindings[library.Active] = windows.SelectedItem as VisionWindowSource;
+                ChangeTarget(windows.SelectedItem as VisionWindowSource);
                 Refresh();
             };
             Space(settings, Row(windows, Button("Refresh", RefreshWindows)), 10);
@@ -419,6 +422,20 @@ public sealed partial class StudioWindow
             return studio.LivingCard(content);
         }
 
+        void ChangeTarget(VisionWindowSource selected)
+        {
+            // Only the demonstrated action can follow a window switch.
+            HideNotice();
+            ForgetView();
+            ClearTransfer(false);
+            pending = null;
+            bindings[library.Active] = selected;
+            status = selected == null ? "Choose a visible window to continue." :
+                lesson != null ? "Window changed. Bind a new result in the selected test app." :
+                library.Selected.Take == null ? "Window selected. Record one demonstration." :
+                "Window selected. Preview the recording before playback.";
+        }
+
         void RefreshWindows()
         {
             if (Busy || panel == null) return;
@@ -428,7 +445,7 @@ public sealed partial class StudioWindow
                 var current = bindings[library.Active];
                 var list = ObservationWindows.Choices();
                 var match = list.FirstOrDefault(c => c.SameWindow(current));
-                if (match == null) { ForgetView(); ClearTransfer(false); }
+                if (current != null && match == null) ChangeTarget(null);
                 windows.ItemsSource = list;
                 windows.SelectedItem = bindings[library.Active] = match;
                 if (list.Count == 0 && !blocked) status = "No visible app windows. Open one and refresh.";
