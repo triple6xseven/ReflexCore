@@ -1,7 +1,5 @@
 using ReflexCore.Vision;
 using System;
-using System.IO;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -34,7 +32,7 @@ public sealed partial class StudioWindow
             Space(body, transferOrigin, 5);
             var buttons = new WrapPanel();
             teach = Button("Teach Export", () => StartExport(ExportMode.Teach));
-            bind = Button("Bind result…", BindResult);
+            bind = Button("Bind result…", () => ChooseOutput(true));
             locate = Button("Preview target", () => StartExport(ExportMode.Preview));
             runExport = Button("Export once", () => StartExport(ExportMode.Send), true);
             revoke = Button("Forget skill", () => { ClearTransfer(true); Say("Export skill and local checks cleared."); });
@@ -80,40 +78,6 @@ public sealed partial class StudioWindow
             revoke.IsEnabled = idle && (lesson != null || proposal != null);
             runExport.IsEnabled = available && proposal?.BelongsTo(lesson, localGoal) == true;
             exportMap.Set(proposal?.Button);
-        }
-
-        async void BindResult()
-        {
-            if (Busy || disposed || panel == null || lesson == null || choosingOutput || fileJob != null) return;
-            ClearTransfer(false);
-            int epoch = permission;
-            var owner = panel;
-            choosingOutput = true;
-            Refresh();
-            try
-            {
-                var picker = new Microsoft.Win32.OpenFileDialog
-                {
-                    Title = "Choose this test window's correct report.txt",
-                    CheckFileExists = true, CheckPathExists = true, RestoreDirectory = true,
-                    DereferenceLinks = false, Multiselect = false, AddExtension = false, Filter = "Report (report.txt)|report.txt"
-                };
-                if (picker.ShowDialog(owner) != true || permission != epoch) return;
-                string path = picker.FileName;
-                if (Path.GetFileName(path) != "report.txt") throw new InvalidDataException();
-                var result = await Task.Run(() => ReplayOutput.Remember(path));
-                if (permission != epoch || owner != panel || Busy || disposed) return;
-                if (!result.MatchesDigest(ReplayExportBinding.ReportDigest)) throw new InvalidDataException();
-                pickedResult = result;
-            }
-            catch (Exception)
-            {
-                if (epoch == permission && panel == owner)
-                    transferState.Text = "Refused  ·  Choose a local report.txt for report 042 from this fixture.";
-                return;
-            }
-            finally { choosingOutput = false; Refresh(); }
-            StartExport(ExportMode.Result);
         }
 
         void StartExport(ExportMode mode)

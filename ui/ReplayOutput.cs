@@ -72,13 +72,15 @@ internal sealed class ReplayOutput
         }) ?? throw new InvalidDataException();
     }
 
-    internal static ReplayOutput Remember(string path)
+    internal static ReplayOutput Remember(string path) => ReadSample(path, default);
+
+    internal static ReplayOutput ReadSample(string path, CancellationToken cancel)
     {
         if (string.IsNullOrEmpty(path) || path.Length < 4 || path[1] != ':' || path[2] != '\\' ||
             path.IndexOf(':', 2) >= 0 || path != Path.GetFullPath(path) ||
             path.Substring(3).Split('\\').Any(p => p.Length == 0 || p.EndsWith(".") || p.EndsWith(" ")))
             throw new InvalidDataException();
-        var sample = Read(path, null, false);
+        var sample = Read(path, null, false, cancel);
         return sample.digest == null ? throw new InvalidDataException() : sample;
     }
 

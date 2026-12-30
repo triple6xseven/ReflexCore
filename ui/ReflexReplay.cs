@@ -163,7 +163,7 @@ public sealed partial class StudioWindow
 
         void Shortcut(int id)
         {
-            if (fileJob != null) return;
+            if (fileJob != null || choosingOutput) return;
             if (Busy)
             {
                 if (id == Record && Listening) SaveRecording();
@@ -514,7 +514,13 @@ public sealed partial class StudioWindow
         internal void Stop()
         {
             CancelFiles();
-            if (choosingOutput && !Busy) ClearTransfer(false);
+            if (choosingOutput)
+            {
+                var cancelled = sampleJob;
+                sampleJob = null;
+                cancelled.Cancel();
+                if (panel != null) Say("Sample selection stopped.");
+            }
             if (Busy) Finish(dispatched ? "Sent once. Result check stopped." : "Stopped. Pointer released.");
         }
 

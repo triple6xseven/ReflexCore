@@ -18,7 +18,8 @@ public sealed partial class StudioWindow
         ComboBox slot, windows, speed;
         TextBox name;
         Button record, play, stop, undo, worked, missed, remember, compare, forget, fileCheck;
-        bool choosingOutput;
+        System.Threading.CancellationTokenSource sampleJob;
+        bool choosingOutput => sampleJob != null;
         TextBlock checkHint;
         ReplayTrace trace;
         FrameworkElement setup, keysPanel;
@@ -80,6 +81,9 @@ public sealed partial class StudioWindow
         Button Button(string label, Action invoke, bool primary = false)
         {
             var b = studio.LivingButton(label, invoke, primary);
+            // The action changes with the caption (Record, Save, Re-record).
+            b.SetBinding(AutomationProperties.NameProperty,
+                new System.Windows.Data.Binding(nameof(ContentControl.Content)) { Source = b });
             b.Margin = new Thickness(0, 0, 8, 3);
             return b;
         }
@@ -195,7 +199,8 @@ public sealed partial class StudioWindow
                 desk.Show();
                 desk.panel.UpdateLayout();
                 desk.scrub.Value = 1;
-                if (desk.trace.Selected != 1 || desk.record.IsEnabled || desk.play.IsEnabled ||
+                if (AutomationProperties.GetName(desk.record) != "Re-record" ||
+                    desk.trace.Selected != 1 || desk.record.IsEnabled || desk.play.IsEnabled ||
                     desk.slot.Items.Count != ReplayLibrary.Count || desk.windows.Items.Count != 0)
                     throw new InvalidOperationException("Replay preview did not open in isolation.");
             }
@@ -208,32 +213,60 @@ public sealed partial class StudioWindow
             output = null;
         }
 
-        async void ChooseOutput()
+        // Both pickers read the same private sample. Stop, a new selection
+        // or a closed panel invalidates a late read before it can bind.
+        async void ChooseOutput(bool forTransfer)
         {
-            if (Busy || choosingOutput || expected == null) return;
-            if (output != null) { output = null; Say("File check removed."); return; }
+            if (Busy || disposed || panel == null || choosingOutput || fileJob != null ||
+                (forTransfer ? lesson == null : expected == null)) return;
+            if (forTransfer) ClearTransfer(false);
+            else if (output != null) { output = null; Say("File check removed."); return; }
+
+            int epoch = permission;
+            var owner = panel;
             var sample = expected;
-            choosingOutput = true;
+            using var job = sampleJob = new System.Threading.CancellationTokenSource();
+            bool Current() => sampleJob == job && panel == owner && !disposed && !Busy &&
+                (forTransfer ? permission == epoch : expected == sample);
+            Refresh();
             try
             {
                 var dialog = new Microsoft.Win32.OpenFileDialog
                 {
-                    Title = "Choose a correct sample output · Local file up to 4 MiB",
+                    Title = forTransfer ? "Choose this test window's correct report.txt" :
+                        "Choose a correct sample output · Local file up to 4 MiB",
                     CheckFileExists = true, CheckPathExists = true, Multiselect = false,
                     RestoreDirectory = true, DereferenceLinks = false, AddExtension = false
                 };
-                if (dialog.ShowDialog(panel) != true) return;
+                if (forTransfer) dialog.Filter = "Report (report.txt)|report.txt";
+                if (dialog.ShowDialog(owner) != true || !Current()) return;
                 string path = dialog.FileName;
-                var proof = await System.Threading.Tasks.Task.Run(() => ReplayOutput.Remember(path));
-                if (disposed || sample != expected || Busy) return;
-                output = proof;
-                Say("Sample remembered. Move it aside before Play + check.");
+                if (forTransfer && System.IO.Path.GetFileName(path) != "report.txt")
+                    throw new System.IO.InvalidDataException();
+                var token = job.Token;
+                var proof = await System.Threading.Tasks.Task.Run(() => ReplayOutput.ReadSample(path, token), token);
+                if (!Current()) return;
+                if (!forTransfer)
+                {
+                    output = proof;
+                    Say("Sample remembered. Move it aside before Play + check.");
+                    return;
+                }
+                if (!proof.MatchesDigest(ReplayExportBinding.ReportDigest)) throw new System.IO.InvalidDataException();
+                pickedResult = proof;
             }
             catch (Exception)
             {
-                if (!disposed && sample == expected) Say("Choose a nonempty local file up to 4 MiB, without links.");
+                if (!Current()) return;
+                if (forTransfer) transferState.Text = "Refused  ·  Choose a local report.txt for report 042 from this fixture.";
+                else Say("Choose a nonempty local file up to 4 MiB, without links.");
+                return;
             }
-            finally { choosingOutput = false; }
+            finally
+            {
+                if (sampleJob == job) { sampleJob = null; Refresh(); }
+            }
+            StartExport(ExportMode.Result);
         }
 
         internal void Show()
@@ -310,8 +343,7 @@ public sealed partial class StudioWindow
             var checks = new WrapPanel();
             remember = Button("Remember view", () => Begin(Remember, bindings[library.Active]));
             compare = Button("Play + check", () => Begin(Compare, bindings[library.Active]));
-            fileCheck = Button("Check file…", ChooseOutput);
-            fileCheck.ToolTip = "Pick a sample export, then move it aside. Play + check looks for the same path and content.";
+            fileCheck = Button("Check file…", () => ChooseOutput(false));
             forget = Button("Forget view", () => { ForgetView(); Say("Expected view and file check cleared."); });
             remember.ToolTip = "Switch to the selected window showing the result you expect. Keep it still for three readings.";
             compare.ToolTip = "Reset the target first. Play once and compare the selected window with the remembered view.";
@@ -434,7 +466,7 @@ public sealed partial class StudioWindow
         {
             if (panel == null) return;
             message.Text = status;
-            bool available = !Busy && !blocked && fileJob == null;
+            bool available = !Busy && !blocked && fileJob == null && !choosingOutput;
             RefreshFiles();
             RefreshTransfer(available);
             keysPanel.IsEnabled = setup.IsEnabled = speed.IsEnabled = available;
@@ -448,6 +480,8 @@ public sealed partial class StudioWindow
             fileCheck.Visibility = forget.Visibility;
             fileCheck.IsEnabled = available;
             fileCheck.Content = output == null ? "Check file…" : "Remove file check";
+            fileCheck.ToolTip = output == null ? "Choose an example, then move it aside. Replay checks for a new file at that path." :
+                "Keep the expected screen and stop checking the file. The file stays on disk.";
             checkHint.Text = expected == null
                 ? "Optional visual check. Remember the final view of the selected window. Only tile fingerprints stay in memory while this panel is open."
                 : (expected.Button.IsEmpty ? "Full view." : "Excludes the last pushbutton to ignore hover.") +
@@ -455,7 +489,7 @@ public sealed partial class StudioWindow
                   : " Move the sample aside and reset the window. Replay checks both the screen and the new file for 5.5 seconds.");
             record.Content = Listening ? "Save" : saved != null ? "Re-record" : "Record";
             record.IsEnabled = Listening || available && selected;
-            stop.IsEnabled = Busy || fileJob != null;
+            stop.IsEnabled = Busy || fileJob != null || choosingOutput;
             undo.IsEnabled = available && library.Selected.Previous != null;
             facts.Text = saved == null ? "No recording yet" :
                 $"{saved.GestureText}  ·  {saved.Duration / 1000.0:0.0}s  ·  {saved.Width} × {saved.Height}";
