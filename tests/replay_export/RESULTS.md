@@ -2,6 +2,14 @@
 
 This study asks two different questions. Can a single demonstrated Export survive a layout change and a second app? Does adapting a table of observation choices resolve more uncertain results than learning from the target examples alone?
 
+## Reusing file tasks in the Windows preview
+
+Two independent Replay host processes used different preset stores and two separate pairs of local folders. The first copied two synthetic files with the `.ipa` extension, then saved a template using the Windows file picker. The 49-byte UTF-8 template contained the version header and `Copy .ipa from Choose to Choose`. The second process imported that text with both folders empty. Preview identified three synthetic files including one new item, with zero files written before confirmation. Independent SHA-256 checks matched all five copies to their respective sources. These were test files, not installable packages. Both processes ran on the same PC.
+
+In another run the operator approved a stable-column rule from three CSV examples. Replay copied a fourth report with a different price and excluded a report where `001` had become `1`. The rule was applied through the Tasks panel in the same session. The text template test did not transfer learned report contents.
+
+These are deterministic operator-reviewed actions. They do not measure free-form reasoning, learned policy improvement or portability to a second physical computer.
+
 ## Following a result through the deadline
 
 The original study below missed the last 3.5 seconds of the screen in its policy projections. A separate problem in ordinary, screen-only **Play + check** allowed a stable banner to end verification after 1.25 seconds. The source preview now samples to the 5.5-second deadline, including when there is no file to check. A disappearing result breaks the match. Esc, manual takeover and losing the target can still end a check early.

@@ -15,6 +15,19 @@
 | `Найди мне фото котиков` | Check the search phrase and destination. **Search Openverse** loads up to three CC0 photo previews. Choose pictures and **Save** to download the originals from Flickr using Media Hunter. |
 | `Draft Reddit Hello world` | Review the title locally. The separate browser button places the title in a Reddit URL, which can enter browser history. Verify the signed-in account, community and title in your browser. You submit the post yourself. |
 
+### Save a task for another PC
+
+After a successful **Find** or verified **Copy**, choose **Save task…**. Open the text file with **Open task…** or drop it on the request field. It describes one operation with one extension. For example, the following file asks each PC for the local Downloads and Desktop locations.
+
+```text
+ReflexReplay 1
+Copy .ipa from Downloads to Desktop
+```
+
+The other supported form is `Find .ipa in Downloads` on the second line. Use Desktop, Downloads, Documents, Pictures or Choose. Custom paths and whole-drive searches become Choose. Use the folder fields or drag local folders onto them. Check the folders and press **Preview**. The receiving PC builds a new list. A second confirmation is required to copy files.
+
+The UTF-8 file contains no personal paths, selections, clicks, file contents or approvals. A filtered copy cannot be exported without its report rule, so that action has no **Save task** button. Move, cleanup, network requests and scripts are outside this format.
+
 ### Transfer an export check to a copy
 
 1. In **Record & check → Compare exports**, teach **Stable columns** using three accepted examples. Review the proposed rule and choose **Use rule**.
@@ -26,7 +39,7 @@ The check can move between applications through their CSV or TSV output. The pan
 ### What a task can change
 
 - File commands use a small set of phrases. Use Downloads, Desktop, Documents, Pictures, Temp, a double-quoted absolute local folder or explicit `everywhere` / `везде` to search fixed local drives. If a folder is missing, choose **Browse**. The word `сюда` asks for a destination.
-- Searches include subfolders. Inaccessible items, links and cloud-only placeholders may be skipped. Results stop at 5,000 matches and label the partial scan. Copies and moves use one destination folder. Existing names stay in place. Copies compare SHA-256 digests. Stop leaves completed actions in place.
+- Searches include subfolders. Inaccessible items, links and cloud-only placeholders may be skipped. Results stop at 5,000 matches and label the partial scan. Copies and moves use one destination folder. **Clear selection** lets you choose a small subset. If two inputs share a name, Copy previews numbered names and Move skips conflicts. Existing names stay in place. Copies compare SHA-256 digests. Stop leaves completed actions in place.
 - Cleanup offers up to 100 of the largest eligible files with creation, modification and access timestamps older than 14 days. Candidates are top-level `.tmp` files in the current Temp directory or `.dxcache` files under the DirectX shader cache. An arbitrary folder can be measured. **Delete permanently** removes only checked, unchanged files it can lock exclusively. This bypasses the Recycle Bin. Storage settings are available for other cleanup. File size does not establish freed disk space.
 - Photo search sends the displayed phrase and requests thumbnails from Openverse after an explicit click. Saving uses the public Flickr image URLs selected in the preview. Service availability, license metadata, image size and format can limit results. Review source rights for your intended use. The task never signs in or posts to Reddit.
 

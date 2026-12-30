@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Save task](docs/REFLEXREPLAY.md#save-a-task-for-another-pc)** exports a verified file search or copy to a small text template. Drop the task into Replay to preview the current files. Standard folders resolve locally. Personal paths and permission to write stay out of the file.
+
 - **[Replay Tasks](docs/REFLEXREPLAY.md#tasks-preview)** accepts English and Russian requests in Overview, Agent and Replay. Search for files, act on the exact results, or filter incoming reports with a rule you approved. Check Temp and DirectX cache sizes, then review individual old files. Photo searches use Openverse and Media Hunter. A Reddit title opens in the browser for manual review and posting.
 
 - **[Teach from a playback file](docs/REFLEXREPLAY.md#teach-from-a-file-you-just-exported)** lets you mark three different reports as correct, review a proposed column rule and check later exports against it. The rule stays in the open Replay panel.
