@@ -382,6 +382,11 @@ public sealed partial class StudioWindow
                     "Sent once. No stable visual match. Check the window.");
                 return;
             }
+            if (visualMatch && file == ReplayOutput.Result.Matched)
+            {
+                Finish("Visual match and file match recorded separately. Timing and file author unverified.");
+                return;
+            }
             string result = file switch
             {
                 ReplayOutput.Result.Matched => "New file matches byte for byte.",

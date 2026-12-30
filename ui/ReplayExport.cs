@@ -13,13 +13,24 @@ internal sealed class ReplayExportLesson
 {
     internal const string Id = "export.report042@1";
     internal const string Action = "Export", Before = "Report 042 ready", After = "Exported 042";
-    ReplayExportLesson() { }
+    // Link later checks to the exact teaching attempt, without its app
+    // signature or pointer trace. The origin is a closed display label.
+    internal readonly Guid DemonstrationId;
+    internal readonly string Origin;
+    ReplayExportLesson(Guid id, string origin) { DemonstrationId = id; Origin = origin; }
 
-    internal static ReplayExportLesson From(ReplayExportObservation seen, ReplayTake recorded)
+    internal static ReplayExportLesson From(Guid id, string fixture, ReplayExportObservation seen, ReplayTake recorded)
     {
-        if (seen?.Fresh != true || !seen.MatchesDemonstration(recorded)) return null;
+        if (id == Guid.Empty || seen?.Fresh != true || !seen.MatchesDemonstration(recorded)) return null;
+        string origin = fixture switch
+        {
+            ReplayExportBinding.FormsDigest => "WinForms",
+            ReplayExportBinding.WpfDigest => "WPF",
+            _ => null
+        };
+        if (origin == null) return null;
         recorded.Validate();
-        return new ReplayExportLesson();
+        return new ReplayExportLesson(id, origin);
     }
 }
 
@@ -27,20 +38,27 @@ internal sealed class ReplayExportLesson
 // fixture. The second fixture must supply its own result and starting view.
 internal sealed class ReplayExportGoal
 {
+    internal readonly ReplayExportLesson Lesson;
     internal readonly ReplayExportObservation Anchor;
     internal readonly ReplayView Result;
     internal readonly ReplayOutput Sample;
 
-    internal ReplayExportGoal(ReplayExportObservation anchor, ReplayView result, ReplayOutput sample)
-    { Anchor = anchor; Result = result; Sample = sample; }
+    internal ReplayExportGoal(ReplayExportLesson lesson, ReplayExportObservation anchor, ReplayView result, ReplayOutput sample)
+    { Lesson = lesson; Anchor = anchor; Result = result; Sample = sample; }
 }
 
 internal sealed class ReplayExportProposal
 {
+    readonly ReplayExportGoal goal;
     internal readonly ReplayExportObservation Button;
     internal readonly ReplayView Start;
-    internal ReplayExportProposal(ReplayExportObservation button, ReplayView start)
-    { Button = button; Start = start; }
+    internal ReplayExportProposal(ReplayExportGoal goal, ReplayExportObservation button, ReplayView start)
+    { this.goal = goal; Button = button; Start = start; }
+
+    // Exploring an unbound target is read-only. Re-teaching the same
+    // action or replacing its local reference invalidates a prior preview.
+    internal bool BelongsTo(ReplayExportLesson lesson, ReplayExportGoal current) =>
+        lesson != null && goal != null && ReferenceEquals(goal, current) && ReferenceEquals(goal.Lesson, lesson);
 }
 
 internal enum ExportMode { Teach = 5, Result, Preview, Send }
@@ -54,6 +72,8 @@ internal sealed class ReplayExportRecord
     public string Build { get; }
     public string Fixture { get; }
     public string Skill => ReplayExportLesson.Id;
+    public Guid DemonstrationId { get; }
+    public string DemonstratedIn { get; }
     public string Binding => ReplayExportAttempt.BindingVersion;
     public int Generation { get; }
     public ExportMode Mode { get; }
@@ -70,6 +90,8 @@ internal sealed class ReplayExportRecord
     {
         if (attempt.Finished == 0) throw new InvalidOperationException();
         AttemptId = attempt.Id;
+        DemonstrationId = attempt.Lesson?.DemonstrationId ?? Guid.Empty;
+        DemonstratedIn = attempt.Lesson?.Origin;
         Build = attempt.Build;
         Fixture = attempt.FixtureDigest;
         Generation = attempt.Generation;
@@ -104,6 +126,7 @@ internal sealed class ReplayExportAttempt : IDisposable
     internal string Status { get; private set; } = "Checking the window…";
     internal string Reason { get; private set; }
     internal ReplayExportLesson Demonstrated { get; private set; }
+    internal ReplayExportLesson Lesson => Demonstrated ?? lesson;
     internal ReplayExportGoal Learned { get; private set; }
     internal ReplayExportProposal Located { get; private set; }
 
@@ -177,7 +200,7 @@ internal sealed class ReplayExportAttempt : IDisposable
         if (FixtureDigest == null || Generation <= 0) return Reject("Choose an owned Replay fixture.");
         if (Mode == ExportMode.Result && (lesson == null || sample == null ||
             !sample.MatchesDigest(ReplayExportBinding.ReportDigest))) return Reject("Select a correct local report sample.");
-        if (Mode == ExportMode.Send && (lesson == null || preview == null || goal == null || Attempted))
+        if (Mode == ExportMode.Send && (preview?.BelongsTo(lesson, goal) != true || Attempted))
             return Reject("Teach the action, bind a result and preview this window first.");
 
         if (preflight != null)
@@ -242,12 +265,12 @@ internal sealed class ReplayExportAttempt : IDisposable
                 Status = "Ready  ·  Click Export once in report 042 now. Esc cancels.";
                 return false;
             case ExportMode.Result:
-                Learned = new ReplayExportGoal(fresh, baseline.View, sample);
+                Learned = new ReplayExportGoal(lesson, fresh, baseline.View, sample);
                 return End("Ready", "Ready  ·  Result bound. Reset this fixture, then preview Export.");
             case ExportMode.Preview:
-                if (goal != null && (!goal.Anchor.SameTarget(fresh) || !goal.Result.DistinctFrom(baseline.View)))
+                if (goal != null && (goal.Lesson != lesson || !goal.Anchor.SameTarget(fresh) || !goal.Result.DistinctFrom(baseline.View)))
                     return Reject("Remember the result in this layout first.");
-                Located = new ReplayExportProposal(fresh, baseline.View);
+                Located = new ReplayExportProposal(goal, fresh, baseline.View);
                 string direction = fresh.X < fresh.Width / 2 ? "left" : "right";
                 return End("Ready", $"Ready  ·  Export report 042  ·  {direction} side ({fresh.X}, {fresh.Y}). No input sent.");
             case ExportMode.Send:
@@ -292,7 +315,7 @@ internal sealed class ReplayExportAttempt : IDisposable
         var up = target.Sample(ReplayOp.Release, now - seenAt, 0);
         if (up == null) return Reject("The selected window changed.");
         recording.Steps.Add(up);
-        Demonstrated = ReplayExportLesson.From(pressed, recording);
+        Demonstrated = ReplayExportLesson.From(Id, FixtureDigest, pressed, recording);
         return Demonstrated == null ? Reject("Could not qualify this click.") :
             End("Demonstrated", "Export learned  ·  Bind the correct result separately in each test window.");
     }

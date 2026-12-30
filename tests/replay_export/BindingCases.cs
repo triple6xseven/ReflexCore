@@ -51,12 +51,49 @@ public sealed class ReplayExportBindingCases
 
     bool Demonstrates(object seen, params object[] samples)
     {
+        return (bool)observation.GetMethod("MatchesDemonstration", Members).Invoke(seen, new[] { Trace(samples) });
+    }
+
+    object Trace(params object[] samples)
+    {
         var recorded = Make(take);
+        take.GetProperty("App").SetValue(recorded, new string('a',64));
         take.GetProperty("Width").SetValue(recorded, client.Width);
         take.GetProperty("Height").SetValue(recorded, client.Height);
         var steps = (IList)take.GetProperty("Steps").GetValue(recorded);
         foreach (var sample in samples) steps.Add(sample);
-        return (bool)observation.GetMethod("MatchesDemonstration", Members).Invoke(seen, new[] { recorded });
+        return recorded;
+    }
+
+    void VerifyLesson(object down, object up)
+    {
+        var assembly = observation.Assembly;
+        var lesson = assembly.GetType("ReflexCore.Studio.ReplayExportLesson", true);
+        var goal = assembly.GetType("ReflexCore.Studio.ReplayExportGoal", true);
+        var proposal = assembly.GetType("ReflexCore.Studio.ReplayExportProposal", true);
+        var binding = assembly.GetType("ReflexCore.Studio.ReplayExportBinding", true);
+        var flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var from = lesson.GetMethod("From", flags);
+        var forms = binding.GetField("FormsDigest", flags).GetRawConstantValue();
+        var wpf = binding.GetField("WpfDigest", flags).GetRawConstantValue();
+        var valid = Trace(down, up);
+        Guid id = Guid.NewGuid();
+        var first = from.Invoke(null, new object[] { id, forms, Seen(), valid });
+        var second = from.Invoke(null, new object[] { Guid.NewGuid(), wpf, Seen(), valid });
+        Check(first != null && id.Equals(lesson.GetField("DemonstrationId", Members).GetValue(first)), "demonstration id");
+        Check(second != null && "WPF".Equals(lesson.GetField("Origin", Members).GetValue(second)), "teaching adapter");
+        Check(from.Invoke(null, new object[] { Guid.Empty, forms, Seen(), valid }) == null, "missing demonstration id");
+        Check(from.Invoke(null, new object[] { id, "unqualified", Seen(), valid }) == null, "unqualified teaching app");
+        Check(from.Invoke(null, new object[] { id, forms, Seen(), Trace(down) }) == null, "partial teaching click");
+        var local = Make(goal, first, Seen(), null, null);
+        var changed = Make(goal, first, Seen(), null, null);
+        var plan = Make(proposal, local, Seen(), null);
+        var exploratory = Make(proposal, null, Seen(), null);
+        var owns = proposal.GetMethod("BelongsTo", Members);
+        Check((bool)owns.Invoke(plan, new[] { first, local }), "same teaching and binding");
+        Check(!(bool)owns.Invoke(plan, new[] { second, local }), "old preview after re-teach");
+        Check(!(bool)owns.Invoke(plan, new[] { first, changed }), "old preview after re-bind");
+        Check(!(bool)owns.Invoke(exploratory, new[] { first, local }), "unbound preview");
     }
 
     object Sample(string kind, int x, int surface = 7)
@@ -107,6 +144,7 @@ public sealed class ReplayExportBindingCases
         Check(!Demonstrates(first, down, up, down, up), "second action");
         Check(!Demonstrates(first, Sample("Wheel", 30), up), "wheel action");
         Check(!Demonstrates(first, down), "incomplete action");
+        VerifyLesson(down, up);
         foreach (string result in new[] { "Unknown", "Ambiguous", "Refused" })
         {
             object denied = Make(observation, Enum.Parse(state, result), "fixture");

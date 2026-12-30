@@ -22,7 +22,7 @@ public sealed partial class StudioWindow
         int permission;
         Button teach, bind, locate, runExport, revoke;
         Expander transfer;
-        TextBlock transferState;
+        TextBlock transferState, transferOrigin;
         ExportMap exportMap;
         bool Exporting => role >= (int)ExportMode.Teach;
 
@@ -30,6 +30,8 @@ public sealed partial class StudioWindow
         {
             var body = new StackPanel { Margin = new Thickness(12) };
             body.Children.Add(Detail("Show one Export click in a test window. In each new layout, bind the correct result, reset the report and preview the target.", 12));
+            transferOrigin = Detail("", 12);
+            Space(body, transferOrigin, 5);
             var buttons = new WrapPanel();
             teach = Button("Teach Export", () => StartExport(ExportMode.Teach));
             bind = Button("Bind result…", BindResult);
@@ -65,14 +67,18 @@ public sealed partial class StudioWindow
         void RefreshTransfer(bool idle)
         {
             var selected = bindings[library.Active];
-            bool fixture = selected != null && (selected.Label.StartsWith("ReplayFormsFixture ", StringComparison.Ordinal) ||
-                selected.Label.StartsWith("ReplayWpfFixture ", StringComparison.Ordinal));
+            string adapter = selected?.Label.StartsWith("ReplayFormsFixture ", StringComparison.Ordinal) == true ? "WinForms" :
+                selected?.Label.StartsWith("ReplayWpfFixture ", StringComparison.Ordinal) == true ? "WPF" : null;
+            bool fixture = adapter != null;
             transfer.Visibility = fixture || lesson != null ? Visibility.Visible : Visibility.Collapsed;
+            transferOrigin.Visibility = lesson == null ? Visibility.Collapsed : Visibility.Visible;
+            transferOrigin.Text = lesson == null ? "" : $"Taught in {lesson.Origin}  →  " +
+                (!fixture ? "Choose a test window" : localGoal == null ? $"Bind a result in {adapter}" : $"Result bound in {adapter}");
             bool available = idle && !choosingOutput && fixture;
             teach.IsEnabled = locate.IsEnabled = available;
             bind.IsEnabled = available && lesson != null;
             revoke.IsEnabled = idle && (lesson != null || proposal != null);
-            runExport.IsEnabled = available && lesson != null && localGoal != null && proposal != null;
+            runExport.IsEnabled = available && proposal?.BelongsTo(lesson, localGoal) == true;
             exportMap.Set(proposal?.Button);
         }
 
@@ -117,7 +123,7 @@ public sealed partial class StudioWindow
             if (mode == ExportMode.Teach) ClearTransfer(true);
             if (mode == ExportMode.Preview) proposal = null;
             if (mode == ExportMode.Result && (lesson == null || pickedResult == null)) return;
-            if (mode == ExportMode.Send && (lesson == null || localGoal == null || proposal == null)) return;
+            if (mode == ExportMode.Send && proposal?.BelongsTo(lesson, localGoal) != true) return;
             if (permission < 1) permission = 1;
             lastExport = null;
             Begin((int)mode, selected);

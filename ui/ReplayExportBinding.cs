@@ -97,9 +97,9 @@ internal static class ReplayExportBinding
         "ReplayWpfFixture" => WpfDigest,
         _ => null
     };
-    const string ReadyText = "Report 042 ready";
+    const string ReadyText = ReplayExportLesson.Before;
     const string WrongReport = "Report 043 ready";
-    const string ExportedText = "Exported 042";
+    const string ExportedText = ReplayExportLesson.After;
     static int readerBusy;
 
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -215,7 +215,7 @@ internal static class ReplayExportBinding
                 return Refused("The provider root does not match the bound fixture window.");
             long started = Stopwatch.GetTimestamp();
             if (!Geometry(selected, out var client, out uint dpi)) return Unknown("Window geometry or DPI is unavailable.");
-            var buttons = Candidates(ControlType.Button, "ExportAction", "Export");
+            var buttons = Candidates(ControlType.Button, "ExportAction", ReplayExportLesson.Action);
             var reports = Candidates(ControlType.Text, "ReportState", ReadyText, WrongReport, ExportedText);
             AutomationElementCollection found;
             using (Properties().Activate())
@@ -239,7 +239,7 @@ internal static class ReplayExportBinding
             if (state == null) return Unknown("The report state is unavailable.");
             var button = action.Cached;
             var report = state.Cached;
-            if (button.ProcessId != selected.Pid || button.ControlType != ControlType.Button || button.Name != "Export" ||
+            if (button.ProcessId != selected.Pid || button.ControlType != ControlType.Button || button.Name != ReplayExportLesson.Action ||
                 button.AutomationId != "ExportAction" || !button.IsEnabled || button.IsOffscreen || button.IsPassword ||
                 action.GetCachedPropertyValue(AutomationElement.IsInvokePatternAvailableProperty) is not true ||
                 action.GetCachedPropertyValue(AutomationElement.IsTogglePatternAvailableProperty) is not false)
@@ -261,7 +261,7 @@ internal static class ReplayExportBinding
             if (rootId?.Length is not (>= 1 and <= 32) || actionId?.Length is not (>= 1 and <= 32) ||
                 stateId?.Length is not (>= 1 and <= 32)) return Unknown("Provider identity is unavailable.");
             stop.ThrowIfCancellationRequested();
-            if (action.Current.Name != "Export" || !action.Current.IsEnabled || action.Current.IsOffscreen ||
+            if (action.Current.Name != ReplayExportLesson.Action || !action.Current.IsEnabled || action.Current.IsOffscreen ||
                 AreaInside(action.Current.BoundingRectangle, client) != area || state.Current.Name != wanted ||
                 state.Current.IsOffscreen) return Refused("The action or report changed while observing.");
             if (!ControlWindow.Current(selected) || !Geometry(selected, out var current, out uint currentDpi) ||
