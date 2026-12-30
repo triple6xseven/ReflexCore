@@ -22,7 +22,7 @@ internal sealed class ReplayRequest
     const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     const string Rank = @"(?<rank>newest|latest|largest|сам(?:ый|ую|ые) (?:новый|новую|новые|свежий|свежую|свежие|большой|большую|большие|крупный|крупную|крупные)|(?:самых )?(?:новых|свежих|больших|крупных)|последн(?:ий|юю|ие|их))";
     const string Quantity = @"(?<count>" + ReplaySelection.Quantity + ")";
-    static readonly Regex Ordered = new(@"\A(?:copy|скопируй|скопировать)(?: me| мне| the)? (?:" +
+    static readonly Regex Ordered = new(@"\A(?:(?<find>find|найди)|copy|скопируй|скопировать)(?: me| мне| the)? (?:" +
         Quantity + " " + Rank + "|" + Rank + "(?: " + Quantity + @")?)(?: файл(?:а|ов)?| files?)? (?<rest>.+)\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Follow = new(@"\A(?:(?:теперь|now) )?(?:(?<copy>скопируй|copy)|перемести|перенеси|move) (?:их|именно их|them|these)" +
         @"(?: (?:to|into|в|на) (?<to>" + Place + @")| (?:сюда|here))\z", Options, TimeSpan.FromMilliseconds(100));
@@ -82,7 +82,8 @@ internal sealed class ReplayRequest
 
     internal ReplayRequest Select(ReplaySelection selection)
     {
-        if (Intent != ReplayIntent.Copy || Selection != null || selection == null) throw new InvalidDataException();
+        if (Intent is not (ReplayIntent.Copy or ReplayIntent.Find) || Selection != null || selection == null)
+            throw new InvalidDataException();
         var result = WithFolders(Source, Destination);
         result.FromSearch = FromSearch;
         result.Selection = selection;
@@ -120,10 +121,22 @@ internal sealed class ReplayRequest
         int count = g["count"].Success ? int.Parse(g["count"].Value, CultureInfo.InvariantCulture) : 1;
         bool largest = rank == "largest" || rank.Contains("больш") || rank.Contains("крупн");
         string rest = g["rest"].Value;
+        var selection = new ReplaySelection(largest ? "largest" : "newest", count);
+        if (g["find"].Success)
+        {
+            var search = ParseCore("find " + rest, null);
+            return search?.Intent == ReplayIntent.Find ? search.Select(selection) : null;
+        }
         if (Regex.IsMatch(rest, @"\A(?:из них |of them |to |into |на |в |сюда\z|here\z)", Options))
             rest = "them " + Regex.Replace(rest, @"\A(?:из них |of them )", "", Options);
         var copy = ParseCore("copy " + rest, prior);
-        return copy?.Intent == ReplayIntent.Copy ? copy.Select(new ReplaySelection(largest ? "largest" : "newest", count)) : null;
+        if (copy?.Intent != ReplayIntent.Copy) return null;
+        if (copy.Selection == null) return copy.Select(selection);
+        // A refinement must also mean the same thing on Repeat and in a
+        // saved task. A second ordering would require two separate limits.
+        if (copy.Selection.Newest != selection.Newest || count > copy.Selection.Count) return null;
+        copy.Selection = selection;
+        return copy;
     }
 
     static ReplayRequest ParseCore(string text, ReplayRequest prior)
@@ -134,9 +147,10 @@ internal sealed class ReplayRequest
             if (prior.Intent == ReplayIntent.Find && follow.Success)
             {
                 string destination = Resolve(follow.Groups["to"].Value);
-                if (destination == Everywhere) return null;
-                return new(follow.Groups["copy"].Success ? ReplayIntent.Copy : ReplayIntent.Move,
-                    prior.Extension, prior.Source, destination) { FromSearch = true };
+                bool copy = follow.Groups["copy"].Success;
+                if (destination == Everywhere || !copy && prior.Selection != null) return null;
+                return new(copy ? ReplayIntent.Copy : ReplayIntent.Move, prior.Extension, prior.Source, destination)
+                    { FromSearch = true, Selection = prior.Selection };
             }
             var again = Regex.Match(text, @"\A(?:same for|again for|так же для|теперь для|повтори для) \.?([a-z0-9]{1,12})\z",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

@@ -50,7 +50,7 @@ public sealed partial class StudioWindow
 
             static string Title(ReplayRequest task) => task.Intent == ReplayIntent.Measure
                 ? "Measure folder size" : task.Selection == null ? $"{task.Intent} {task.Extension}" :
-                $"Copy {task.Selection.Code} {task.Extension}";
+                $"{task.Intent} {task.Selection.Code} {task.Extension}";
 
             bool PickDialog(Func<bool> choose)
             {

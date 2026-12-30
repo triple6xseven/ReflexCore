@@ -475,13 +475,13 @@ public sealed partial class StudioWindow
                 bool selectable = (plan.Request.Writes || cleanup) && !written;
                 status.Text = written ? $"{(plan.Stopped ? "Stopped   ·   " : "")}{plan.Verified} verified   ·   {plan.Failed} unverified" :
                     $"{(plan.Partial ? "First " : "")}{plan.Found:N0} {(plan.Found == 1 ? "file" : "files")}   ·   {ReplayFilePlan.Size(plan.Bytes)}";
-                detail.Text = (plan.Skipped > 0 ? $"Skipped {plan.Skipped:N0} inaccessible or excluded items. " : "") +
-                    (plan.Partial ? "Partial scan. Narrow the folder to see more. " : "") +
+                detail.Text = (plan.Partial ? "Partial scan. Narrow the folder to see more. " : "") +
                     (plan.Request.Selection == null && plan.Found > plan.Files.Count ? $"Showing the largest {plan.Files.Count}. " : "") +
                     (written ? "Preview again to use the current files." : selectable ? "Existing files are never replaced." :
                     plan.Request.Intent == ReplayIntent.Measure ? "Review cleanup in Windows Storage. Nothing was deleted." :
                     "Select a file or ask “Copy them to Desktop”.");
                 if (!written && request.FromSearch) detail.Text = "Only files from your previous search. Existing files are kept.";
+                if (plan.Skipped > 0) detail.Text = $"Skipped {plan.Skipped:N0} inaccessible or excluded items. " + detail.Text;
                 if (!written && plan.Request.Selection is ReplaySelection selection)
                 {
                     status.Text = $"{plan.Files.Count} of {plan.Found:N0} files   ·   {ReplayFilePlan.Size(plan.Files.Sum(f => f.Bytes))}";

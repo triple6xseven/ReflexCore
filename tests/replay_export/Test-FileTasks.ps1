@@ -315,6 +315,19 @@ try {
     Add-Version 'large.ipa' 90 1
     Add-Version 'new.ipa' 10 4
     Add-Version 'middle.ipa' 30 3
+    # A follow-up may copy listed items, but a search with exclusions
+    # cannot teach a ranking over the entire folder.
+    $omitted="$box\excluded.ipa"
+    Add-Version 'excluded.ipa' 11 5
+    [IO.File]::SetAttributes($omitted,[IO.FileAttributes]::System)
+    try { $subset=Read-Plan ('find .ipa in "'+$box+'"') }
+    finally { [IO.File]::SetAttributes($omitted,[IO.FileAttributes]::Normal);[IO.File]::Delete($omitted) }
+    $these=Read-Request ('copy them to "'+$dest+'"') (Get-PlanField $subset Request)
+    $scopeCopy=$plan.GetMethod('Follow',$i).Invoke($subset,@($these,$none))
+    foreach($row in (Get-PlanField $scopeCopy Files)) { $row.Selected=$row.Name -cne 'large.ipa' }
+    Invoke-Plan $scopeCopy
+    Assert-Task ((Get-PlanField $subset Skipped) -eq 1 -and (Get-PlanField $scopeCopy Verified) -eq 2 -and
+        (Get-PlanField $scopeCopy Skipped) -eq 1 -and !(Read-Value $scopeCopy SuggestedSelection)) 'Copy them forgot the incomplete search and proposed a ranking.'
     $scope=' from "'+$box+'" to "'+$target+'"'
     $lessonPlan=Read-Plan ('copy .ipa'+$scope)
     foreach($row in (Get-PlanField $lessonPlan Files)) { $row.Selected=$row.Name -cne 'large.ipa' }
@@ -333,10 +346,29 @@ try {
     Assert-Task ((Read-Value $changed Destination) -ceq $dest -and (Read-Value $changed Source) -ceq $box -and
         (Read-Value (Read-Value $changed Selection) Code) -ceq 'newest 2') 'Changing folders dropped the selection limit.'
     $oldFound=Read-Plan ('find .ipa in "'+$box+'"')
+    $top=Read-Plan ('найди 2 последних файла .ipa в "'+$box+'"')
+    $view=Get-PlanField $top Files
+    Assert-Task ((Get-PlanField $top Found) -eq 3 -and $view.Count -eq 2 -and $view[0].Name -ceq 'new.ipa' -and
+        $view[1].Name -ceq 'middle.ipa' -and !($view|Where-Object Selected)) 'Ranked Find selected a file for writing or lost the requested order.'
+    $query=Read-Value $top Template
+    $null=$saveTask.Invoke($null,@([string]"$dir\latest.txt",$query))
+    $restored=$loadTask.Invoke($null,@([string]"$dir\latest.txt"))
+    Assert-Task ((Read-Value $restored Intent).ToString() -ceq 'Find' -and (Read-Value $restored Source) -ceq '' -and
+        (Read-Value (Read-Value $restored Selection) Code) -ceq 'newest 2') 'The saved search changed its scope or intent.'
+    $both=Read-Request ('copy them to "'+$dir+'"') $query
+    $one=Read-Request 'copy newest of them to Desktop' $query
+    Assert-Task ((Read-Value (Read-Value $one Selection) Count) -eq 1 -and !(Read-Request 'copy newest 3 of them to Desktop' $query) -and
+        !(Read-Request 'copy largest of them to Desktop' $query) -and !(Read-Request 'move them to Desktop' $query)) 'A follow-up widened or replaced the search ranking.'
     $prior=Get-PlanField $oldFound Request
     $newest=Read-Request ('скопируй 2 самых новых из них в "'+$target+'"') $prior
     Assert-Task ((Read-Value $newest FromSearch) -and (Read-Value (Read-Value $newest Selection) Code) -ceq 'newest 2') 'Russian refinement lost the search.'
     Add-Version 'arrived.ipa' 100 8
+    $copyList=$plan.GetMethod('Follow',$i).Invoke($top,@($both,$none))
+    Invoke-Plan $copyList
+    Assert-Task ((Get-PlanField $copyList Verified) -eq 2 -and (Read-Value (Read-Value (Read-Value $copyList Template) Selection) Code) -ceq 'newest 2' -and
+        (Test-Path "$dir\new.ipa") -and (Test-Path "$dir\middle.ipa") -and !(Test-Path "$dir\arrived.ipa")) 'Ranked Copy changed the list or lost its saved cutoff.'
+    $ranked=Get-PlanField (Read-Plan ('find largest 2 .ipa in "'+$box+'"')) Files
+    Assert-Task ($ranked.Count -eq 2 -and $ranked[0].Name -ceq 'arrived.ipa' -and $ranked[1].Name -ceq 'large.ipa') 'A fresh search missed a new candidate.'
     $followPlan=$plan.GetMethod('Follow',$i).Invoke($oldFound,@($newest,$none))
     $set=Get-PlanField $followPlan Files
     Assert-Task ($set.Count -eq 2 -and $set[0].Name -ceq 'new.ipa' -and !($set|Where-Object Selected)) 'A follow-up rescanned or substituted a different file for a conflict.'

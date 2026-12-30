@@ -133,6 +133,9 @@ internal sealed partial class ReplayFilePlan
         // rescanning or approving a file that arrived after the search.
         if (found != null)
         {
+            // A follow-up still has the exclusions of its original search.
+            // Do not infer a folder-wide ranking from an incomplete sample.
+            plan.Skipped = found.Skipped;
             foreach (var old in found.Files)
             {
                 stop.ThrowIfCancellationRequested();
@@ -140,7 +143,7 @@ internal sealed partial class ReplayFilePlan
                 plan.Found++;
                 plan.Bytes += old.Bytes;
             }
-            plan.PrepareOutputs(stop);
+            plan.PrepareList(stop);
             return plan;
         }
         var queue = new Stack<string>(roots);
@@ -191,6 +194,11 @@ internal sealed partial class ReplayFilePlan
                                 }
                                 continue;
                             }
+                            if (request.Selection != null)
+                            {
+                                request.Selection.Consider(plan.Files, entry);
+                                continue;
+                            }
                             plan.Files.Add(entry);
                             if (plan.Files.Count == Limit) { plan.Partial = true; break; }
                         }
@@ -200,19 +208,18 @@ internal sealed partial class ReplayFilePlan
             }
             catch (Exception ex) when (CannotRead(ex) && (!top || roots.Length > 1)) { plan.Skipped++; }
         }
-        if (request.Writes) plan.PrepareOutputs(stop);
-        else plan.Files.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
+        plan.PrepareList(stop);
         return plan;
     }
 
-    void PrepareOutputs(CancellationToken stop)
+    void PrepareList(CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
         // Rank the candidates first. A conflict at the destination must not
         // cause an older or smaller file to take an approved slot.
         if (Request.Selection != null) Request.Selection.Apply(Files, Partial);
         else Files.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
-        AssignOutputs(stop);
+        if (Request.Writes) AssignOutputs(stop);
     }
 
     // Number colliding source names in path order, reserving names such as
