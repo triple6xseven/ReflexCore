@@ -148,6 +148,36 @@ try {
     $all = Get-ChildItem -LiteralPath $nested -File
     Assert-Task ((Get-PlanField $measured Bytes) -eq ($all|Measure-Object Length -Sum).Sum -and
         (Get-PlanField $measured Found) -eq $all.Count -and $items.Count -eq 20 -and $items[0].Bytes -eq 29) 'Cache total or largest entries incorrect.'
+    $priorTemp = $env:TEMP
+    $priorTmp = $env:TMP
+    try {
+        $env:TMP = $env:TEMP = $from
+        $old = [datetime]::UtcNow.AddDays(-31)
+        foreach($file in 'select.tmp','keep.tmp','replace.tmp','busy.tmp','nested\skip.tmp','old.txt') {
+            $path = Join-Path $from $file
+            [IO.File]::WriteAllText($path,'owned temporary fixture')
+            [IO.File]::SetCreationTimeUtc($path,$old)
+            [IO.File]::SetLastWriteTimeUtc($path,$old)
+            [IO.File]::SetLastAccessTimeUtc($path,$old)
+        }
+        [IO.File]::WriteAllText("$from\recent.tmp",'new')
+        $m=Read-Plan 'measure temp'
+        $review=Get-PlanField $m Stale
+        Assert-Task ($review.Count -eq 4 -and @($review|Where-Object Selected).Count -eq 0 -and
+            ($review.Name -contains 'select.tmp') -and ($review.Name -contains 'keep.tmp') -and
+            ($review.Name -contains 'replace.tmp') -and ($review.Name -contains 'busy.tmp')) 'Unexpected cleanup selection.'
+        foreach($item in $review) {
+            if ([IO.Path]::GetDirectoryName($item.Path) -cne $from) {throw 'Expected only the test folder.'}
+            $item.Selected = $item.Name -cne 'keep.tmp'
+        }
+        [IO.File]::WriteAllText("$from\replace.tmp",'newer')
+        $busy = [IO.File]::Open("$from\busy.tmp",'Open','Read','None')
+        try { $null=$plan.GetMethod('RemoveSelected',$i).Invoke($m,@($none)) }
+        finally { $busy.Dispose() }
+        Assert-Task ((Get-PlanField $m Verified) -eq 1 -and (Get-PlanField $m Failed) -eq 2 -and
+            !(Test-Path -LiteralPath "$from\select.tmp") -and (Test-Path -LiteralPath "$from\keep.tmp") -and
+            [IO.File]::ReadAllText("$from\replace.tmp") -ceq 'newer' -and (Test-Path -LiteralPath "$from\busy.tmp")) 'A stale selection removed the wrong file.'
+    } finally { $env:TMP=$priorTmp; $env:TEMP=$priorTemp }
     Assert-Task ((Get-ChildItem $dest -Force -Filter '*.part'|Measure-Object).Count -eq 0) 'Staging file left.'
     "PASS $count file task checks"
 } finally {

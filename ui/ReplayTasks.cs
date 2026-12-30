@@ -42,7 +42,7 @@ public sealed partial class StudioWindow
             readonly ReplayDesk desk;
             readonly StackPanel recordPane, work = new(), inputs = new(), fields = new();
             readonly TextBox ask = Input("Task"), from = Input("Source folder"), to = Input("Destination folder");
-            readonly Button files, recording, preview, apply, stop, again, storage, show;
+            readonly Button files, recording, preview, apply, stop, again, storage, show, review;
             readonly TextBlock status = Heading("What should I find?", 17), detail = Detail("");
             readonly ListBox results = new() { MaxHeight = 178, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
             readonly CheckBox restrict = new() { Content = "Only copy reports that pass my approved rule" };
@@ -50,7 +50,7 @@ public sealed partial class StudioWindow
             ReplayFilePlan plan;
             ReplayRequest request;
             string draft;
-            bool switching;
+            bool switching, cleanup;
             internal ReplayRequest Previous { get; private set; }
 
             static TextBox Input(string caption)
@@ -144,12 +144,19 @@ public sealed partial class StudioWindow
                 var actions = new WrapPanel();
                 apply = desk.Button("Copy", Confirm, true);
                 show = desk.Button("Show in folder", Reveal);
+                review = desk.Button("Review old files", () =>
+                {
+                    if (desk.DoingTask || plan == null || plan.Stale.Count == 0) return;
+                    cleanup = true;
+                    review.Visibility = storage.Visibility = Visibility.Collapsed;
+                    Render(false);
+                });
                 storage = desk.Button("Windows Storage", () =>
                 {
                     try { using var app = Process.Start(new ProcessStartInfo("ms-settings:storagesense") { UseShellExecute = true }); }
                     catch (Exception) { detail.Text = "Open Settings → System → Storage to review temporary files."; }
                 });
-                foreach (var b in new[] { apply, show, storage }) actions.Children.Add(b);
+                foreach (var b in new[] { apply, review, show, storage }) actions.Children.Add(b);
                 Space(card, actions, 8);
                 Space(work, desk.studio.LivingCard(card), 14);
                 Invalidate();
@@ -205,11 +212,12 @@ public sealed partial class StudioWindow
             void Invalidate()
             {
                 plan = null;
+                cleanup = false;
                 lastPhoto = null;
                 ClearGallery();
                 apply.IsEnabled = true;
                 results.ItemsSource = null;
-                results.Visibility = apply.Visibility = storage.Visibility = show.Visibility = Visibility.Collapsed;
+                results.Visibility = apply.Visibility = review.Visibility = storage.Visibility = show.Visibility = Visibility.Collapsed;
                 status.Text = "Ready to preview";
                 detail.Text = "Try “Copy .ipa from Downloads to Desktop” or “Найди .pdf в документах”.";
             }
@@ -270,7 +278,7 @@ public sealed partial class StudioWindow
             {
                 var job = desk.taskJob = new CancellationTokenSource();
                 inputs.IsEnabled = results.IsEnabled = gallery.IsEnabled = false;
-                apply.Visibility = storage.Visibility = show.Visibility = Visibility.Collapsed;
+                apply.Visibility = storage.Visibility = show.Visibility = review.Visibility = Visibility.Collapsed;
                 stop.Visibility = Visibility.Visible;
                 stop.IsEnabled = true;
                 desk.Refresh();
@@ -293,11 +301,12 @@ public sealed partial class StudioWindow
                 var progress = new Progress<string>(text => { if (Current(job) && !job.IsCancellationRequested) status.Text = text; });
                 var task = new ReplayRequest(request.Intent, request.Extension, from.Text, to.Text);
                 var rule = restrict.IsChecked == true ? desk.reference : null;
-                status.Text = write ? "Verifying files…" : "Scanning local files…";
-                detail.Text = write ? "Stop keeps completed files." : "No files changed.";
+                status.Text = cleanup ? "Checking selected files…" : write ? "Verifying files…" : "Scanning local files…";
+                detail.Text = cleanup ? "Stop prevents further removals." : write ? "Stop keeps completed files." : "No files changed.";
                 try
                 {
-                    if (write) await Task.Run(() => plan.Apply(progress, job.Token));
+                    if (cleanup) await Task.Run(() => plan.RemoveSelected(job.Token));
+                    else if (write) await Task.Run(() => plan.Apply(progress, job.Token));
                     else
                     {
                         var scan = await Task.Run(() => ReplayFilePlan.Preview(task, progress, job.Token));
@@ -308,7 +317,7 @@ public sealed partial class StudioWindow
                     }
                     if (!Current(job)) return;
                     Render(write);
-                    if ((write && plan.Verified > 0 && plan.Failed == 0 && !plan.Stopped ||
+                    if (!cleanup && (write && plan.Verified > 0 && plan.Failed == 0 && !plan.Stopped ||
                          !write && !task.Writes && plan.Files.Count > 0) && !plan.Partial && plan.ApprovedRule == null)
                     {
                         Previous = task;
@@ -320,9 +329,11 @@ public sealed partial class StudioWindow
                 catch (Exception e)
                 {
                     if (!Current(job)) return;
+                    bool removing = cleanup;
                     Invalidate();
                     status.Text = e is OperationCanceledException ? "Stopped" : "Could not finish";
-                    detail.Text = write ? "Check both folders before trying again." :
+                    detail.Text = removing ? "Measure the cache again to see the current files." :
+                        write ? "Check both folders before trying again." :
                         rule != null ? "Choose an accessible folder with up to 12 reports and a different destination." :
                         "Choose existing local folders on fixed drives. The source and destination must differ.";
                 }
@@ -331,7 +342,7 @@ public sealed partial class StudioWindow
 
             void Render(bool written)
             {
-                bool selectable = plan.Request.Writes && !written;
+                bool selectable = (plan.Request.Writes || cleanup) && !written;
                 status.Text = written ? $"{(plan.Stopped ? "Stopped   ·   " : "")}{plan.Verified} verified   ·   {plan.Failed} unverified" :
                     $"{(plan.Partial ? "First " : "")}{plan.Found:N0} {(plan.Found == 1 ? "file" : "files")}   ·   {ReplayFilePlan.Size(plan.Bytes)}";
                 detail.Text = (plan.Skipped > 0 ? $"Skipped {plan.Skipped:N0} inaccessible or excluded items. " : "") +
@@ -340,6 +351,13 @@ public sealed partial class StudioWindow
                     (written ? "Preview again to use the current files." : selectable ? "Existing files are never replaced." :
                     plan.Request.Intent == ReplayIntent.Measure ? "Review cleanup in Windows Storage. Nothing was deleted." :
                     "Select a file to show its folder.");
+                if (cleanup)
+                {
+                    status.Text = written ? $"{(plan.Stopped ? "Stopped   ·   " : "")}{plan.Verified} removed   ·   {plan.Failed} unconfirmed" :
+                        $"Review {plan.Stale.Count} old {plan.CacheExtension} files";
+                    detail.Text = written ? "Preview again to measure the remaining files." :
+                        "File dates are over 14 days old. Selected files will be deleted permanently. Preview again to cancel.";
+                }
                 results.ItemsSource = null;
                 var row = new FrameworkElementFactory(selectable ? typeof(CheckBox) : typeof(TextBlock));
                 row.SetBinding(selectable ? ContentControl.ContentProperty : TextBlock.TextProperty, new Binding("Summary"));
@@ -353,21 +371,32 @@ public sealed partial class StudioWindow
                     row.AddHandler(CheckBox.ClickEvent, new RoutedEventHandler((_, _) => UpdateSelection()));
                 }
                 results.ItemTemplate = new DataTemplate { VisualTree = row };
-                results.ItemsSource = plan.Files;
-                results.Visibility = plan.Files.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+                var displayed = cleanup ? plan.Stale : plan.Files;
+                results.ItemsSource = displayed;
+                results.Visibility = displayed.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
                 if (selectable) { apply.Visibility = Visibility.Visible; UpdateSelection(); }
-                else if (plan.Request.Intent == ReplayIntent.Measure) storage.Visibility = Visibility.Visible;
+                else if (plan.Request.Intent == ReplayIntent.Measure)
+                {
+                    if (!cleanup && plan.Stale.Count > 0)
+                    {
+                        review.Content = $"Review {plan.Stale.Count} old {plan.CacheExtension}";
+                        review.Visibility = Visibility.Visible;
+                    }
+                    storage.Visibility = Visibility.Visible;
+                }
                 else if (!written && plan.Files.Count > 0) { show.Visibility = Visibility.Visible; results.SelectedIndex = 0; }
             }
 
             void UpdateSelection()
             {
-                var chosen = plan.Files.Where(f => f.Available && f.Selected).ToArray();
+                var chosen = (cleanup ? plan.Stale : plan.Files).Where(f => f.Available && f.Selected).ToArray();
                 long total = chosen.Sum(f => f.Bytes);
                 bool enough = plan.Request.Intent != ReplayIntent.Copy || total <= plan.Free;
                 apply.Content = enough ? $"{plan.Request.Intent} {chosen.Length:N0}   ·   {ReplayFilePlan.Size(total)}" :
                     $"Need {ReplayFilePlan.Size(total)}   ·   {ReplayFilePlan.Size(plan.Free)} free";
                 apply.IsEnabled = chosen.Length > 0 && enough;
+                if (cleanup) apply.Content = chosen.Length == 0 ? "Choose files to remove" :
+                    $"Delete {chosen.Length} permanently   ·   {ReplayFilePlan.Size(total)}";
             }
         }
     }

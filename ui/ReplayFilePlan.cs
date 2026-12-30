@@ -13,7 +13,7 @@ namespace ReflexCore.Studio;
 
 // A plan is an in-memory list of specific file versions. Changes to a task
 // discard it. No directory enumeration or wildcard evaluation during apply.
-internal sealed class ReplayFilePlan
+internal sealed partial class ReplayFilePlan
 {
     internal sealed class Entry
     {
@@ -92,6 +92,7 @@ internal sealed class ReplayFilePlan
         if (roots.Length == 0) throw new DirectoryNotFoundException();
         string dest = request.Writes ? Folder(request.Destination) : "";
         var plan = new ReplayFilePlan(new(request.Intent, request.Extension, request.Source, dest));
+        if (measure) plan.PrepareCacheReview(roots);
         if (request.Writes && (roots.Any(r => Same(r, dest)) || !InFolder(dest, h => plan.destination = h)))
             throw new InvalidDataException();
         if (request.Writes) plan.Free = new DriveInfo(Path.GetPathRoot(dest)).AvailableFreeSpace;
@@ -144,6 +145,7 @@ internal sealed class ReplayFilePlan
                             // Include every accessible file in cache totals, retaining only the largest rows.
                             if (measure)
                             {
+                                plan.ConsiderForCleanup(entry);
                                 if (plan.Files.Count < 20 || entry.Bytes > plan.Files[19].Bytes)
                                 {
                                     plan.Files.Add(entry);
