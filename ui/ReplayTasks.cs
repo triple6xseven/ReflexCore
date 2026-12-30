@@ -120,6 +120,7 @@ public sealed partial class StudioWindow
                     if (switching) return;
                     draft = null;
                     reports = null;
+                    reuseCheck.Visibility = Visibility.Collapsed;
                     chooseReports.Visibility = Visibility.Collapsed;
                     suggestions.Visibility = Visibility.Visible;
                     fields.Visibility = Visibility.Collapsed;
@@ -143,10 +144,14 @@ public sealed partial class StudioWindow
                 chooseReports.Visibility = Visibility.Collapsed;
                 AcceptFiles(chooseReports, CheckReports, "Drop CSV or TSV examples here.");
                 examples.Children.Add(chooseReports);
+                examples.Children.Add(reuseCheck = desk.Button("Reuse check…", () => ReuseCheck(null)));
+                reuseCheck.Visibility = Visibility.Collapsed;
+                AcceptFiles(reuseCheck, ReuseCheck, "Drop one correct CSV or TSV reference.");
                 again = desk.Button("Repeat", () => Open(Title(Previous), Previous));
                 again.Visibility = Visibility.Collapsed;
                 examples.Children.Add(again);
                 Space(inputs, examples, 8);
+                AddChoiceControls(inputs);
                 fields.Visibility = Visibility.Collapsed;
                 source = Folder("source folder", from);
                 fields.Children.Add(source);
@@ -170,10 +175,13 @@ public sealed partial class StudioWindow
                     bool select = !plan.Files.Any(f => f.Available && f.Selected);
                     foreach (var f in plan.Files) f.Selected = f.Available && select;
                     results.Items.Refresh();
+                    HideChoice();
                     UpdateSelection();
                 });
                 card.Children.Add(Row(status, toggleSelection, stop));
                 Space(card, detail, 5);
+                Space(card, choiceRow, 5);
+                Space(card, compareCopies, 5);
                 Space(card, gallery, 5);
                 results.SetResourceReference(ForegroundProperty, "Text");
                 ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
@@ -208,7 +216,7 @@ public sealed partial class StudioWindow
                 saveTask = desk.Button("Save task…", () => SaveTaskFile(false));
                 saveSelection = desk.Button("Save selection…", () => SaveTaskFile(true));
                 useReports = desk.Button("Use rule & preview", UseReports, true);
-                foreach (var b in new[] { apply, useReports, review, collect, show, storage, saveTask, saveSelection }) actions.Children.Add(b);
+                foreach (var b in new[] { apply, useReports, review, collect, studyCopies, show, storage, saveTask, saveSelection }) actions.Children.Add(b);
                 Space(card, actions, 8);
                 Space(work, desk.studio.LivingCard(card), 14);
                 Invalidate();
@@ -276,6 +284,10 @@ public sealed partial class StudioWindow
                 if (!offered) restrict.IsChecked = false;
                 else restrict.ToolTip = desk.reference.Description;
                 chooseReports.Visibility = table && !offered ? Visibility.Visible : Visibility.Collapsed;
+                reuseCheck.Visibility = table && !offered && reports == null && memory.ReportColumns != null
+                    ? Visibility.Visible : Visibility.Collapsed;
+                reuseCheck.ToolTip = memory.ReportColumns == null ? null :
+                    "Choose one correct report to review this previous check. Column order matters.\n" + memory.ReportColumns;
                 chooseReports.Content = reports?.Approved != null ? "Rule active  ·  Change reference…" :
                     request?.RequiredColumns != null ? "Choose reference…" : "Teach with 3 reports…";
                 chooseReports.ToolTip = reports?.Approved?.Description ?? (request?.RequiredColumns != null
@@ -285,6 +297,7 @@ public sealed partial class StudioWindow
 
             void Invalidate()
             {
+                HideChoice();
                 saveSelection.Visibility = Visibility.Collapsed;
                 nearby = null;
                 useNearby.ToolTip = null;
@@ -384,6 +397,7 @@ public sealed partial class StudioWindow
             CancellationTokenSource StartJob()
             {
                 var job = desk.taskJob = new CancellationTokenSource();
+                HideChoice();
                 inputs.IsEnabled = results.IsEnabled = gallery.IsEnabled = false;
                 saveTask.Visibility = saveSelection.Visibility = toggleSelection.Visibility = collect.Visibility = Visibility.Collapsed;
                 apply.Visibility = storage.Visibility = show.Visibility = review.Visibility = Visibility.Collapsed;
@@ -432,7 +446,7 @@ public sealed partial class StudioWindow
                     if (!cleanup && (write && plan.Verified > 0 && plan.Failed == 0 && !plan.Stopped ||
                          !write && !task.Writes && plan.Files.Count > 0) && !plan.Partial)
                     {
-                        Remember(task, plan.ApprovedRule);
+                        Remember(plan.AppliedSelection == null ? task : plan.Template, plan.ApprovedRule);
                         if (task.Intent == ReplayIntent.Find)
                         {
                             lastSearch = plan;
@@ -454,6 +468,7 @@ public sealed partial class StudioWindow
                             detail.Text = $"Your selection matches the {suggestion.Code} {suggestion.Explanation}. Save this rule for the next preview?";
                         }
                     }
+                    if (write && !cleanup && !job.IsCancellationRequested) LearnChoice();
                 }
                 catch (Exception e)
                 {
@@ -496,6 +511,7 @@ public sealed partial class StudioWindow
                     detail.Text = written ? "Preview again to measure the remaining files." :
                         "File dates are over 14 days old. Selected files will be deleted permanently. Preview again to cancel.";
                 }
+                if (!written && !cleanup) OfferChoice();
                 results.ItemsSource = null;
                 var row = new FrameworkElementFactory(selectable ? typeof(CheckBox) : typeof(TextBlock));
                 row.SetBinding(selectable ? ContentControl.ContentProperty : TextBlock.TextProperty, new Binding("Summary"));
@@ -506,7 +522,7 @@ public sealed partial class StudioWindow
                     row.SetBinding(IsEnabledProperty, new Binding("Available"));
                     row.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty,
                         new Binding("Selected") { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
-                    row.AddHandler(CheckBox.ClickEvent, new RoutedEventHandler((_, _) => UpdateSelection()));
+                    row.AddHandler(CheckBox.ClickEvent, new RoutedEventHandler((_, _) => { HideChoice(); UpdateSelection(); }));
                 }
                 results.ItemTemplate = new DataTemplate { VisualTree = row };
                 var displayed = cleanup ? plan.Stale : plan.Files;

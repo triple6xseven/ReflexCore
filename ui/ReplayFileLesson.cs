@@ -19,8 +19,10 @@ internal readonly struct ReplayFileCheck
     public string Detail { get; }
     internal readonly HandleInfo Version;
     internal readonly byte[] Digest;
-    internal ReplayFileCheck(ReplayFileLessonResult state, string detail = null, HandleInfo version = default, byte[] digest = null)
-    { State = state; Detail = detail; Version = version; Digest = digest; }
+    internal readonly string VerifiedColumns;
+    internal ReplayFileCheck(ReplayFileLessonResult state, string detail = null, HandleInfo version = default,
+        byte[] digest = null, string verifiedColumns = null)
+    { State = state; Detail = detail; Version = version; Digest = digest; VerifiedColumns = verifiedColumns; }
 }
 
 // An operator-selected reference for a file comparison. No path, contents or
@@ -358,7 +360,7 @@ internal sealed class ReplayFileLesson
         string error = Mode != ReplayFileLessonMode.ExactBytes
             ? table.Difference(read.Sample.Table) ?? rule?.Difference(read.Sample.Table.Series)
             : expected.SequenceEqual(read.Sample.Bytes) ? null : "Contents differ.";
-        return error == null ? new(ReplayFileLessonResult.Confirmed, null, read.Sample.Identity, read.Sample.Bytes) :
+        return error == null ? new(ReplayFileLessonResult.Confirmed, null, read.Sample.Identity, read.Sample.Bytes, Columns) :
             new(ReplayFileLessonResult.Mismatch, error);
     }
 }

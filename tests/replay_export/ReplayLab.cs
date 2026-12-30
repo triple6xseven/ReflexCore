@@ -20,7 +20,7 @@ internal sealed partial class ReplayLab
     internal static object Call(object owner, string name, params object[] args) =>
         owner.GetType().GetMethod(name, Instance).Invoke(owner, args);
 
-    ReplayLab(string assembly, string root, string scratch, bool overview)
+    ReplayLab(string assembly, string root, string scratch, bool overview, bool rememberChoices)
     {
         this.scratch = scratch;
         studio = Assembly.LoadFrom(assembly);
@@ -37,10 +37,14 @@ internal sealed partial class ReplayLab
         shell.Width = 845;
         shell.Height = Math.Min(890, work.Height - 50);
         var hwnd = new WindowInteropHelper(shell).EnsureHandle();
-        // This is the normal constructor, with only the library location changed.
+        // Keep recordings disposable. Only the explicit choice lab shares its
+        // opt-in, encrypted examples across sibling sessions.
         var type = window.GetNestedType("ReplayDesk", BindingFlags.NonPublic);
-        desk = Activator.CreateInstance(type, Instance, null, new object[] {
-            shell, hwnd, Path.Combine(scratch, "presets") }, null);
+        var presets = Path.Combine(scratch, "presets");
+        object[] args = rememberChoices
+            ? new object[] { shell, hwnd, presets, Path.Combine(Directory.GetParent(scratch).FullName, "choices") }
+            : new object[] { shell, hwnd, presets };
+        desk = Activator.CreateInstance(type, Instance, null, args, null);
         window.GetField("replay", Instance).SetValue(shell, desk);
     }
 
@@ -61,7 +65,8 @@ internal sealed partial class ReplayLab
     static int Main(string[] args)
     {
         bool study = args.Length == 6 && args[0] == "--study";
-        if (!study && (args.Length != 4 || args[0] != "--interactive")) return 2;
+        bool choices = args.Length == 4 && args[0] == "--interactive-choices";
+        if (!study && !choices && (args.Length != 4 || args[0] != "--interactive")) return 2;
         if (!File.Exists(args[1]) || !Directory.Exists(args[2]) || Directory.Exists(args[3])) return 2;
         var dir = Directory.CreateDirectory(args[3]).FullName;
         try
@@ -69,7 +74,7 @@ internal sealed partial class ReplayLab
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             // Only the interactive preview starts on the real task composer.
             // Keep the study host's original fixture surface and load profile.
-            var host = new ReplayLab(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), dir, !study);
+            var host = new ReplayLab(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), dir, !study, choices);
             app.MainWindow = host.shell;
             host.Open();
             if (study) host.OfferStudy(args[4], args[5]);

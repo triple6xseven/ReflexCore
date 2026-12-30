@@ -2,6 +2,18 @@
 
 This study asks two different questions. Can a single demonstrated Export survive a layout change and a second app? Does adapting a table of observation choices resolve more uncertain results than learning from the target examples alone?
 
+## Learning from selections
+
+On 30 December 2026 three [Windows exercises](README.md#try-a-choice-in-a-fresh-process) each used two separate processes on one PC with learning enabled and a shared test memory. The table identifies the tested draft assemblies by SHA-256 prefix. All examples used synthetic files and an operator controlled the actual panel.
+
+| First task | Later task | Independent disk check | Assembly |
+|---|---|---|---|
+| Kept two of three IPA files in a copy preview | Applied the suggestion to five APK files, where the newest two were the smallest | Both destinations held precisely the two expected copies with matching hashes | `1c123dbb2222` |
+| Compared three CSV originals with two matching files copied outside Replay | Applied the rule to a TSV search, then asked to copy those results after a newer file arrived | Only the two displayed files were copied. Both hashes matched. The later arrival stayed out | `b73b567dcf82` |
+| Checked a fourth price list against three examples in Record & check | Reused the fixed and numeric roles with one new city and orders reference in Tasks | Only one of three TSV files was copied. Its hash matched. A changed city and a nonnumeric count were excluded | `7d531397129f` |
+
+Using each suggestion left the encrypted memory digest unchanged. The results show transfer of specific rules between tasks. The folder exercise did not observe a person using Explorer. It compared the resulting files. The [file task checks](Test-FileTasks.ps1) also cover varying folder counts, ambiguity, conflicts, ties, an interrupted comparison and clearing memory. These exercises do not estimate how often a suggestion will match a person's intent.
+
 ## Reusing file tasks in the Windows preview
 
 Two independent Replay host processes used different preset stores and two separate pairs of local folders. The first copied two synthetic files with the `.ipa` extension, then saved a template using the Windows file picker. The 49-byte UTF-8 template contained the version header and `Copy .ipa from Choose to Choose`. The second process imported that text with both folders empty. Preview identified three synthetic files including one new item, with zero files written before confirmation. Independent SHA-256 checks matched all five copies to their respective sources. These were test files, not installable packages. Both processes ran on the same PC.

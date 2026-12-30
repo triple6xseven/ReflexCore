@@ -30,7 +30,8 @@ internal sealed partial class ReplayFilePlan
         public string Name => System.IO.Path.GetFileName(Path);
         public string OutputName { get; internal set; }
         public string Location { get; internal set; }
-        internal bool ShowTime;
+        internal bool ShowTime, ShowParent;
+        internal string Parent => System.IO.Path.GetDirectoryName(Path);
         internal ulong Written => ((ulong)Version.WrittenHigh << 32) | Version.WrittenLow;
         internal bool KnownTime => Written != 0 && Written <= (ulong)DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc).ToFileTimeUtc();
         string Modified => KnownTime ? DateTime.FromFileTime((long)Written).ToString("yyyy-MM-dd HH:mm:ss",
@@ -41,7 +42,8 @@ internal sealed partial class ReplayFilePlan
         public long Bytes => ((long)Version.SizeHigh << 32) + Version.SizeLow;
         public bool Available => Note == "";
         public bool Selected { get; set; }
-        public string Summary => Name + (OutputName != null && OutputName != Name ? $"   →   {OutputName}" : "") +
+        public string Summary => (ShowParent ? System.IO.Path.GetFileName(Parent) + " / " : "") +
+            Name + (OutputName != null && OutputName != Name ? $"   →   {OutputName}" : "") +
             $"   ·   {Size(Bytes)}" + (ShowTime ? "   ·   " + Modified : "") + (Available ? "" : "   ·   " + Note);
     }
 
@@ -54,7 +56,26 @@ internal sealed partial class ReplayFilePlan
     HandleInfo destination;
     int consumed;
     internal ReplayFileLesson ApprovedRule { get; private set; }
+    internal string VerifiedColumns { get; private set; }
     internal ReplaySelection SuggestedSelection { get; private set; }
+    internal ReplaySelection.Match? Demonstration { get; private set; }
+    internal ReplaySelection AppliedSelection { get; private set; }
+    ReplayChoiceOffer chosen;
+
+    internal bool CanRank => Request.Intent is ReplayIntent.Copy or ReplayIntent.Find &&
+        Request.Selection == null && !Partial && Skipped == 0 && Files.Count >= 3 &&
+        Files.All(f => f.Available && f.KnownTime && (f.Version.IndexHigh | f.Version.IndexLow) != 0);
+
+    internal bool CanLearn => Request.Intent == ReplayIntent.Copy && CanRank;
+
+    // Apply the hint to the current list only. No new scan or file operation.
+    internal void UseChoice(ReplayChoiceOffer offer)
+    {
+        if (Volatile.Read(ref consumed) != 0 || !CanLearn || offer != null && offer.Owner != this)
+            throw new InvalidOperationException();
+        foreach (var f in Files) f.Selected = offer == null || offer.Includes(f);
+        chosen = offer;
+    }
 
     internal ReplayRequest Template
     {
@@ -63,7 +84,8 @@ internal sealed partial class ReplayFilePlan
             if (Stopped || Partial || Failed != 0 || Files.Count == 0) return null;
             if (Request.Intent == ReplayIntent.Find) return Request;
             if (Request.Intent != ReplayIntent.Copy || Verified == 0) return null;
-            return ApprovedRule == null ? Request : Request.RequireColumns(ApprovedRule.Columns);
+            var task = ApprovedRule == null ? Request : Request.RequireColumns(ApprovedRule.Columns);
+            return AppliedSelection == null ? task : task.Select(AppliedSelection);
         }
     }
 
@@ -194,7 +216,7 @@ internal sealed partial class ReplayFilePlan
                                 }
                                 continue;
                             }
-                            if (request.Selection != null)
+                            if (request.Selection is { PerFolder: false })
                             {
                                 request.Selection.Consider(plan.Files, entry);
                                 continue;
@@ -369,8 +391,7 @@ internal sealed partial class ReplayFilePlan
         var selected = Files.Where(f => f.Available && f.Selected).ToArray();
         if (selected.Length == 0 || ApprovedRule != null && selected.Any(f => f.ReviewedDigest == null))
             throw new InvalidDataException();
-        bool learn = Request.Intent == ReplayIntent.Copy && Request.Selection == null && !Partial &&
-            Skipped == 0 && Files.All(f => f.Available);
+        bool learn = CanLearn && selected.Length < Files.Count && selected.Length <= 100;
         if (!InFolder(Request.Destination, current =>
         {
             if (!IsFile(current, destination)) throw new IOException();
@@ -408,7 +429,16 @@ internal sealed partial class ReplayFilePlan
             }
         })) throw new DirectoryNotFoundException();
         foreach (var f in Files.Where(f => f.Available)) f.Note = f.Selected ? "Not processed" : "Not selected";
-        if (learn && !Stopped && !stop.IsCancellationRequested && Failed == 0 && Verified == selected.Length)
-            SuggestedSelection = ReplaySelection.Infer(Files, selected);
+        if (Stopped || stop.IsCancellationRequested || Failed != 0 || Verified != selected.Length) return;
+        if (!Partial && Skipped == 0) VerifiedColumns = ApprovedRule?.Columns;
+        if (!learn) return;
+        if (chosen != null && selected.Length == chosen.Count && selected.All(chosen.Includes))
+        {
+            // Repeat keeps the accepted limit, but the suggestion cannot teach itself.
+            AppliedSelection = chosen.Rule;
+            return;
+        }
+        Demonstration = ReplaySelection.Explain(Files, selected);
+        SuggestedSelection = ReplaySelection.Unique(Demonstration.Value, selected.Length);
     }
 }

@@ -60,7 +60,7 @@ public sealed partial class StudioWindow
                 finally { InPicker = false; }
             }
 
-            void AcceptDrop(TextBox input, Action<string> accept, string hint) =>
+            void AcceptDrop(UIElement input, Action<string> accept, string hint) =>
                 AcceptFiles(input, paths =>
                 {
                     if (paths.Length != 1) throw new InvalidDataException();

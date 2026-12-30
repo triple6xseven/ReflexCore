@@ -82,6 +82,10 @@ This transfers a deterministic verification rule. It does not activate a trained
 
 In the draft [Replay Tasks workflow](REFLEXREPLAY.md#reuse-a-report-check-with-one-new-example), three approved exports teach [ordered column roles](../ui/ReplayColumnRule.cs). A verified copy can save the roles with the [text task](../ui/ReplayTaskFile.cs). The receiving [task panel](../ui/ReplayReportTask.cs) requests one new local reference and explicit review. Headers, fixed values, selection and approval stay local. The [file plan](../ui/ReplayFilePlan.cs) checks the selected versions and rejects a copy without the required rule. A position-based role cannot detect a change of business meaning. [Windows results](../tests/replay_export/RESULTS.md#reusing-file-tasks-in-the-windows-preview).
 
+## Learning from file choices
+
+The Windows draft can [learn a selection](REFLEXREPLAY.md#learn-from-your-choices) from a verified copy or from an existing folder of matching copies. It compares possible explanations across independent examples, including picking one file per folder even when the folder count changes. The [local store](../ui/ReplayChoiceMemory.cs) retains two examples per group and a separate report rule. Disagreement pauses suggestions. A confirmed task can also reuse the column roles learned in the recorder with a new reference. The user reviews each application. These are explicit rules, separate from the offline fitting experiment above. [Windows observations and limits](../tests/replay_export/RESULTS.md#learning-from-selections).
+
 ## Owned desktop study
 
 The [Windows results and hashes](../tests/replay_export/RESULTS.md#second-windows-panel) separate action transfer from learning when to check the result. The first run confirmed 87 of 90 ordinary exports. Its observation policy resolved zero of 48 held-out WPF cases. A second run confirmed 89 of 90 ordinary exports. Sampling both the screen and file until the deadline resolved 32 of 48 WPF cases. A fixed schedule, target-only training and transfer all scored the same 32. The learned advantage remains **unproven**.

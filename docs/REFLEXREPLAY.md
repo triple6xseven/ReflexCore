@@ -18,15 +18,33 @@
 | `Найди мне фото котиков` | Check the search phrase and destination. **Search Openverse** loads up to three CC0 photo previews. Choose pictures and **Save** to download the originals from Flickr using Media Hunter. |
 | `Draft Reddit Hello world` | Review the title locally. The separate browser button places the title in a Reddit URL, which can enter browser history. Verify the signed-in account, community and title in your browser. You submit the post yourself. |
 
+### Learn from your choices
+
+Turn on **Learn from my choices** in **Tasks** to keep examples on this PC. It starts off. You can teach Replay with work you have already done, even if the recorder was closed.
+
+1. Find the originals, for example `Find .csv in Downloads`. Choose **Learn from copies…** and point to a separate folder where you kept some of those files. You can also drop that folder onto the button. Replay compares names and contents without writing to either folder.
+2. Try a new search, such as `Find .tsv in Documents`. If your previous selection uniquely matched the two most recently modified reports, **Use newest 2** appears alongside the reason. Inspect the selection or choose **Undo suggestion**.
+3. Ask to `copy them to Desktop`. Only the displayed selection is carried over. Confirm the copy separately. **Repeat** scans again.
+
+You can also teach directly in a copy preview. Uncheck the files you would leave out, then confirm **Copy**. Replay learns from a fully verified selection. Accepting a suggestion unchanged adds no new evidence. A manual correction can pause the old suggestion. Replay compares the last two independent examples per group. If both size and date could explain the choice, try another batch where the largest files are older.
+
+The rule can travel between related formats such as IPA and APK. A group with no examples can borrow a rule only when at least two other groups agree and none conflict. Checked reports are separate. A match describes your past selections, not why you made them.
+
+For **Learn from copies…**, use a complete unranked search with 3–500 uniquely named originals and a selection of 1–100 files totalling at most 512 MiB. Keep the names and contents unchanged. Replay can verify the match but cannot identify which app made the copies.
+
+**Reuse check…** transfers the last column roles you taught locally after a verified report copy or a successful check of separate exports in **Record & check**. Start a CSV or TSV copy, supply one correct reference for the new task and review the column order. See [what a column rule can verify](#reuse-a-report-check-with-one-new-example).
+
+Hover over **Learn from my choices** for a summary. **Forget choices** clears the lessons and leaves learning on. Switching learning off clears them too. Neither action expands an existing selection. The Windows user account protects the local memory with DPAPI. It holds up to 20 selection examples with group, count, possible rules and a salted batch fingerprint, plus one set of column roles. No paths, report values, names or screenshots go into this memory. It runs only when you use these controls.
+
 ### Save a task for another PC
 
 After a successful **Find** or verified **Copy**, choose **Save task…**. Drop the text file on **Ask Reflex** in Overview or Agent, or paste its text and press **Enter**. In Replay, you can also use **Open task…**. All three paths open the same review. Check the folders, then choose **Preview** to scan the current files.
 
 **Save how you picked the files.** Suppose a search shows three builds and you copy the two most recent ones. If the same choice cannot also be explained by size, Replay offers **Save newest 2…**. Use **Save all matches…** to keep just the file type and any report checks. The saved rule ranks current matches at the next preview. It contains no file names or timestamps.
 
-Replay checks two possible rules, newest by modification time and largest by size. A suggestion requires a verified subset of a complete list with at least three eligible files and no skipped entries or conflicts. Picking all files, ambiguous examples and failed copies teach nothing. You can also specify either rule directly, for example `Copy largest 3 .zip from Downloads to Desktop`. Limits range from 1 to 100. A tie across the cutoff stops the ranked preview. A name conflict or failed report check never brings in a substitute outside the requested limit.
+Replay can pick the newest files by modification time or the largest by size. It also checks whether you picked one winner per folder, with competing files in at least two folders. A suggestion requires a complete list of at least three eligible files with no skipped entries or conflicts. A single ambiguous example cannot determine a rule. Picking all files and failed copies teach nothing.
 
-An explicit ranking scans all accessible matches and keeps only the requested number plus one candidate to check for ties. A search with skipped items shows the omission count through **Copy to…**. You can narrow a ranked search with the same ordering, for example `copy newest 1 of them to Desktop`. Start another search to change the order or increase the limit. Ranked moves are unsupported.
+Use `Copy largest 3 .zip from Downloads to Desktop` for a fixed number from 1 to 100. That search scans all accessible matches and keeps one extra candidate to detect ties. Use `Find newest per folder .apk in Downloads` for one per folder. This requires fewer than 5,000 matches and at most 100 matching folders. A tie at the cutoff stops the ranked preview. A name conflict or failed report check never brings in a substitute. **Copy to…** preserves the skipped count. You can narrow a fixed count with the same ordering, for example `copy newest 1 of them to Desktop`. Start another search to change the order or increase the limit. Ranked moves are unsupported.
 
 **One folder for repeated work.** If the saved copy asks you to choose both folders, put the text file beside two local folders named `In` and `Out`. Put your new files in `In`. For a checked copy, add one correct `Reference.csv` or `Reference.tsv` beside the task. When you open the file, one button offers those inputs. Replay reads the reference only after you choose that button. Review the rule before the scan. With two references, missing folders or pasted text, choose the inputs manually.
 
@@ -203,6 +221,8 @@ The [library](../ui/ReplayLibrary.cs) is protected for the current Windows user 
 When you choose to [share Studio activity](MCP.md#read-current-studio-activity), Codex can read recent event codes for recording, playback, stops and ratings. Sending every gesture only produces `ReplayDispatched`. Rate the outcome in Studio. The activity reader cannot retrieve your recordings, control playback or edit a preset.
 
 ## Implementation
+
+- [Selection rules](../ui/ReplaySelection.cs) compare the eligible files with the chosen subset. [Verified copies](../ui/ReplayCopyLesson.cs) and confirmed tasks feed the same [local memory](../ui/ReplayChoiceMemory.cs). The [panel](../ui/ReplayChoicePanel.cs) binds a suggestion to one preview.
 
 - The [request parser](../ui/ReplayRequest.cs) describes the change to a task. The [task panel](../ui/ReplayTasks.cs) keeps the last approved reference in memory. The [file plan](../ui/ReplayFilePlan.cs) verifies the new inputs and destination before copying. A [saved task](../ui/ReplayTaskFile.cs) never contains the local reference.
 - [Replay transport](../ui/ReflexReplay.cs) owns the shortcut registrations, elapsed clock, cancellation and one playback at a time.

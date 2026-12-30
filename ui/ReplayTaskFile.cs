@@ -15,7 +15,7 @@ internal static class ReplayTaskFile
     const string Heading = "ReflexReplay 1";
     const string CheckedHeading = "ReflexReplay 2";
     const string Role = "(Desktop|Downloads|Documents|Pictures|Choose)";
-    const string Order = @"(?:(?<order>newest|largest) (?<count>" + ReplaySelection.Quantity + @") )?";
+    const string Order = @"(?:(?<order>newest|largest) (?:(?<count>" + ReplaySelection.Quantity + @")|(?<each>per folder)) )?";
     static readonly Regex Format = new(@"\A" + Heading + @"\r?\n(?:Find " + Order + @"(\.[a-z0-9]{1,12}) in " +
         Role + @"|Copy " + Order + @"(\.[a-z0-9]{1,12}) from " + Role + " to " + Role + @")(\r?\n)?\z",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
@@ -117,8 +117,10 @@ internal static class ReplayTaskFile
         {
             var task = new ReplayRequest(intent, parts[offset].Value, Local(parts[offset+1].Value),
                 intent == ReplayIntent.Find ? "" : Local(parts[offset+2].Value));
-            return !parts["order"].Success ? task : task.Select(new ReplaySelection(parts["order"].Value,
-                int.Parse(parts["count"].Value, System.Globalization.CultureInfo.InvariantCulture)));
+            if (!parts["order"].Success) return task;
+            bool each = parts["each"].Success;
+            int count = each ? 1 : int.Parse(parts["count"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            return task.Select(new ReplaySelection(parts["order"].Value, count, each));
         }
         if (!HasHeading(text) || text.Length > 4096) throw new InvalidDataException();
         if (text.Length > 0 && text[0] == '\ufeff') text = text.Substring(1);

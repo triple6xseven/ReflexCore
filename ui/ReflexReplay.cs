@@ -29,6 +29,7 @@ public sealed partial class StudioWindow
         readonly StudioWindow studio;
         readonly HwndSource source;
         readonly ReplayStore store;
+        readonly string choiceFolder;
         readonly DispatcherTimer timer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(12) };
         readonly Stopwatch clock = new();
         readonly byte[] packet = new byte[128];
@@ -60,10 +61,14 @@ public sealed partial class StudioWindow
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
 
         internal ReplayDesk(StudioWindow studio, IntPtr hwnd, string folder)
+            : this(studio, hwnd, folder, folder) { }
+
+        internal ReplayDesk(StudioWindow studio, IntPtr hwnd, string folder, string choiceFolder)
         {
             this.studio = studio;
             source = HwndSource.FromHwnd(hwnd);
             store = new ReplayStore(folder);
+            this.choiceFolder = choiceFolder;
             try { library = store.Load(); }
             catch (Exception)
             {

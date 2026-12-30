@@ -8,33 +8,78 @@ using Entry = ReflexCore.Studio.ReplayFilePlan.Entry;
 namespace ReflexCore.Studio;
 
 // A portable choice never contains file names, timestamps or a destination.
-// There are two hypotheses. Only an unambiguous cut is worth offering.
+// Rank the whole set or take a winner in each folder. Never break ties by name.
 internal sealed class ReplaySelection : IComparer<Entry>
 {
     internal const string Quantity = @"(?:[1-9][0-9]?|100)";
     internal int Count { get; }
     internal bool Newest { get; }
-    internal string Code => (Newest ? "newest " : "largest ") + Count.ToString(CultureInfo.InvariantCulture);
-    internal string Explanation => Newest ? "by last modification time" : "by file size";
+    internal bool PerFolder { get; }
+    internal string Code => (Newest ? "newest " : "largest ") +
+        (PerFolder ? "per folder" : Count.ToString(CultureInfo.InvariantCulture));
+    internal string Explanation => (Newest ? "by last modification time" : "by file size") +
+        (PerFolder ? " in each folder" : "");
 
-    internal ReplaySelection(string order, int count)
+    internal ReplaySelection(string order, int count, bool perFolder = false)
     {
-        if (order is not ("newest" or "largest") || count is < 1 or > 100) throw new InvalidDataException();
+        if (order is not ("newest" or "largest") || count is < 1 or > 100 || perFolder && count != 1)
+            throw new InvalidDataException();
         Newest = order == "newest";
         Count = count;
+        PerFolder = perFolder;
     }
 
     static ulong Length(Entry e) => (ulong)e.Bytes;
 
-    internal static ReplaySelection Infer(IReadOnlyCollection<Entry> files, Entry[] selected)
+    [Flags]
+    internal enum Match
     {
-        if (files.Count < 3 || selected.Length is < 1 or > 100 || selected.Length >= files.Count) return null;
+        Neither = 0, Newest = 1, Largest = 2, Both = Newest | Largest,
+        NewestEach = 4, LargestEach = 8, Each = NewestEach | LargestEach, All = Both | Each
+    }
+
+    static IEnumerable<IGrouping<string, Entry>> Folders(IEnumerable<Entry> files) =>
+        files.GroupBy(f => f.Parent, StringComparer.OrdinalIgnoreCase);
+
+    internal static Match Explain(IReadOnlyCollection<Entry> files, Entry[] selected)
+    {
+        if (files.Count < 3 || selected.Length is < 1 or > 100 || selected.Length >= files.Count) return Match.Neither;
         var chosen = new HashSet<Entry>(selected);
         bool Matches(Func<Entry, ulong> key) =>
             selected.Min(key) > files.Where(f => !chosen.Contains(f)).Max(key);
-        bool newest = files.All(f => f.KnownTime) && Matches(f => f.Written), largest = Matches(Length);
-        return newest == largest ? null : new ReplaySelection(newest ? "newest" : "largest", selected.Length);
+        var mask = files.All(f => f.KnownTime) && Matches(f => f.Written) ? Match.Newest : Match.Neither;
+        if (Matches(Length)) mask |= Match.Largest;
+        if (selected.Length < 2) return mask;
+        // A directory containing only one file cannot demonstrate a preference.
+        // Require independent alternatives in at least two folders.
+        var each = Match.Each;
+        int comparisons = 0;
+        foreach (var group in Folders(files))
+        {
+            var picked = group.Where(chosen.Contains).Take(2).ToArray();
+            if (picked.Length != 1) return mask;
+            if (group.Count() < 2) continue;
+            comparisons++;
+            foreach (var other in group)
+            {
+                if (other == picked[0]) continue;
+                if (!other.KnownTime || !picked[0].KnownTime || other.Written >= picked[0].Written)
+                    each &= ~Match.NewestEach;
+                if (other.Bytes >= picked[0].Bytes) each &= ~Match.LargestEach;
+                if (each == Match.Neither) return mask;
+            }
+        }
+        return comparisons >= 2 ? mask | each : mask;
     }
+
+    internal static ReplaySelection Unique(Match mask, int count) => mask switch
+    {
+        Match.Newest => new ReplaySelection("newest", count),
+        Match.Largest => new ReplaySelection("largest", count),
+        Match.NewestEach => new ReplaySelection("newest", 1, true),
+        Match.LargestEach => new ReplaySelection("largest", 1, true),
+        _ => null
+    };
 
     internal sealed class Unclear : InvalidOperationException
     {
@@ -67,8 +112,23 @@ internal sealed class ReplaySelection : IComparer<Entry>
     {
         if (partial) throw new Unclear("Too many matches to rank. Choose a narrower folder.");
         if (Newest && files.Any(f => !f.KnownTime)) throw MissingTime();
+        if (PerFolder)
+        {
+            var winners = new List<Entry>();
+            foreach (var group in Folders(files))
+            {
+                if (winners.Count == 100) throw new Unclear("More than 100 folders match. Choose a narrower folder.");
+                var pair = group.OrderByDescending(Key).Take(2).ToArray();
+                if (pair.Length == 2 && Key(pair[0]) == Key(pair[1]))
+                    throw new Unclear("Two files tie in the same folder. Preview all files to choose.");
+                winners.Add(pair[0]);
+            }
+            files.Clear();
+            files.AddRange(winners);
+            foreach (var file in files) file.ShowParent = true;
+        }
         files.Sort(this);
-        if (files.Count > Count)
+        if (!PerFolder && files.Count > Count)
         {
             if (Key(files[Count - 1]) == Key(files[Count]))
                 throw new Unclear("Files tie " + Explanation + " at the cutoff. Preview the full list and choose the files yourself.");

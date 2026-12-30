@@ -30,6 +30,24 @@ $exercise = @{ StudioRoot=$repo; Assembly=$dll; ScratchParent=$scratch; Interact
 
 These last two checks use reflection and ordinary test files. They need no interactive permission. The following exercises use an actual desktop. Use an isolated test session. Leave the test window uncovered during capture. **Esc** stops an attempt. Do not mix in real data or a second controller. The launcher prints a new directory and free space for each run. Keep receipts private. Close the lab and its fixtures before retiring disposable output.
 
+## Try a choice in a fresh process
+
+Use the isolated lab to [learn a choice](../../docs/REFLEXREPLAY.md#learn-from-your-choices). From the same PowerShell session, build the host once. Each call to `Start-ChoiceExample` below creates a fresh session. Close the first panel before opening the second.
+
+```powershell
+./tests/replay_export/Build-Lab.ps1 -OutputDirectory "$scratch/bin"
+function Start-ChoiceExample {
+    $session = Join-Path $scratch ([guid]::NewGuid().ToString("N"))
+    Write-Output $session
+    & "$scratch/bin/ReplayLab.exe" --interactive-choices $dll $repo $session
+}
+Start-ChoiceExample
+```
+
+In the first panel, enable **Learn from my choices**. Preview copying three synthetic IPA files with different modification times. Make the oldest file the largest. Uncheck just that file and confirm the two copies. In the next panel, preview copying five different APK files to another empty directory. Make the newest two the smallest. Check that the suggestion selects those two and offers an undo before copying. The files need only have the specified extension. Compare output names and SHA-256 digests with the expected two sources.
+
+The `--interactive-choices` host shares only the optional choice memory in the sibling `choices` directory under the same scratch parent. Preset stores stay separate. Use a fresh scratch parent to repeat the experiment independently. The original `--interactive` mode keeps both stores inside the individual session.
+
 ## Check real exports without granting input
 
 For the optional [batch timing check](RESULTS.md#batch-comparison), run `./tests/replay_export/Measure-FileBatch.ps1 -Assembly $dll -ScratchParent $scratch`. Use a fresh Windows PowerShell process for each assembly. The script creates nine disposable reports, checks each verdict and explanation, and prints timings and SHA-256 digests. It needs no windows or input.

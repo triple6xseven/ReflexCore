@@ -196,6 +196,8 @@ public sealed partial class StudioWindow
                     showingPlaybackFile = true;
                     fileStatus.Text = "Last playback file  ·  " + FileVerdict(check);
                     fileDetails.Text = "Separate file comparison. The original screen and byte checks are unchanged.";
+                    if (!job.IsCancellationRequested && taskPanel != null)
+                        fileDetails.Text += taskPanel.LearnExports(check);
                     return;
                 }
                 int required = FromExamples ? 3 : 1;
@@ -252,11 +254,12 @@ public sealed partial class StudioWindow
                     return;
                 }
                 var checks = reference.StartChecks(files, job.Token);
+                var exports = new ReplayFileCheck[checks.Length];
                 int matches = 0, different = 0;
                 for (int i = 0; i < files.Length; i++)
                 {
                     fileStatus.Text = $"Checking exports  ·  {i} of {files.Length} reviewed…";
-                    var result = await checks[i];
+                    var result = exports[i] = await checks[i];
                     if (fileJob != job) return;
                     if (result.State == ReplayFileLessonResult.Confirmed) matches++;
                     if (result.State == ReplayFileLessonResult.Mismatch) different++;
@@ -264,6 +267,8 @@ public sealed partial class StudioWindow
                     fileDetails.Text += (i == 0 ? "" : "\n") + Path.GetFileName(files[i]) + "  ·  " + FileVerdict(result);
                 }
                 fileStatus.Text = $"{matches} matched  ·  {different} different  ·  {files.Length - matches - different} unresolved";
+                if (!job.IsCancellationRequested && taskPanel != null)
+                    fileDetails.Text += taskPanel.LearnExports(exports);
             }
             catch (InvalidDataException ex) when (learn && FromExamples)
             {

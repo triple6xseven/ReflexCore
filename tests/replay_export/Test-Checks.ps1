@@ -168,6 +168,20 @@ try {
     $result = $playback.Invoke($fromReplay,@($fresh,$none)).GetAwaiter().GetResult()
     if ($result.State.ToString() -cne 'Confirmed') { throw 'New revision in place was not checked.' }
     $script:checks++
+    # Playback compared a fourth export against a reviewed rule. The new
+    # Tasks session may reuse only the roles, never the first app's data.
+    $instance=[Reflection.BindingFlags]'Instance,NonPublic'
+    $choiceType=$studio.GetType('ReflexCore.Studio.ReplayChoiceMemory',$true)
+    $choices=[Activator]::CreateInstance($choiceType,$true)
+    $records=[Array]::CreateInstance($result.GetType(),1)
+    $records.SetValue($result,0)
+    $importCheck=$choiceType.GetMethod('LearnExports',$instance)
+    if ($importCheck.Invoke($choices,(,$records))) {throw 'Export learning was enabled by default.'}
+    $choices.Enabled=$true
+    $learned=$importCheck.Invoke($choices,(,$records))
+    if ($learned.ReportColumns -cne 'fixed number-dot fixed' -or
+        $importCheck.Invoke($learned,(,$records))) {throw 'Playback roles missing or repeated.'}
+    $script:checks+=2
     Test-ExportCheck $fromReplay $price 'Confirmed'
     Test-ExportCheck $fromReplay $lost 'Mismatch' -Detail 'Record 2. Fixed column 1 changed.'
     $script:checks += 4
@@ -180,6 +194,10 @@ try {
     $outcomes = @($jobs | ForEach-Object { $_.GetAwaiter().GetResult() })
     $states = @($outcomes | ForEach-Object { $_.State.ToString() })
     $wanted = @('Refused') * 3 + @('Confirmed') * 2 + @('Mismatch') * 7
+    $mixture=[Array]::CreateInstance($result.GetType(),$outcomes.Length)
+    for($sample=0;$sample -lt $outcomes.Length;$sample++){$mixture.SetValue($outcomes[$sample],$sample)}
+    if ($importCheck.Invoke($choices,(,$mixture))) {throw 'Mixed export results voted for a report rule.'}
+    $script:checks++
     if (($states -join ',') -cne ($wanted -join ',') -or $outcomes[5].Detail -cne 'Record 2. Column 2 has a blank value.' -or
         $outcomes[8].Detail -cne 'Record 2. Fixed column 1 changed.' -or $outcomes[9].Detail -cne 'Record 2. Fixed column 3 changed.') {
         throw "Stable-column check returned $($states -join ',')"

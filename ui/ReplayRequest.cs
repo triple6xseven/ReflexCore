@@ -24,6 +24,8 @@ internal sealed class ReplayRequest
     const string Quantity = @"(?<count>" + ReplaySelection.Quantity + ")";
     static readonly Regex Ordered = new(@"\A(?:(?<find>find|найди)|copy|скопируй|скопировать)(?: me| мне| the)? (?:" +
         Quantity + " " + Rank + "|" + Rank + "(?: " + Quantity + @")?)(?: файл(?:а|ов)?| files?)? (?<rest>.+)\z", Options, TimeSpan.FromMilliseconds(100));
+    static readonly Regex EachFolder = new(@"\A(?:(?<ext>\*?\.[a-z0-9]{1,12}) )?" +
+        @"(?:per folder|in each folder|из каждой папки|в каждой папке|по папкам)(?: (?<tail>.+))?\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Follow = new(@"\A(?:(?:теперь|now) )?(?:(?<copy>скопируй|copy)|перемести|перенеси|move) (?:их|именно их|them|these)" +
         @"(?: (?:to|into|в|на) (?<to>" + Place + @")| (?:сюда|here))\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex ChangeFolder = new(@"\A(?:same|again|now|теперь|так же|повтори) " +
@@ -98,6 +100,7 @@ internal sealed class ReplayRequest
         ReplayColumnRule.ParseColumns(columns);
         var result = WithFolders(Source, Destination);
         result.RequiredColumns = columns;
+        result.FromSearch = FromSearch;
         return result;
     }
 
@@ -121,7 +124,13 @@ internal sealed class ReplayRequest
         int count = g["count"].Success ? int.Parse(g["count"].Value, CultureInfo.InvariantCulture) : 1;
         bool largest = rank == "largest" || rank.Contains("больш") || rank.Contains("крупн");
         string rest = g["rest"].Value;
-        var selection = new ReplaySelection(largest ? "largest" : "newest", count);
+        var each = EachFolder.Match(rest);
+        if (each.Success)
+        {
+            if (g["count"].Success) return null;
+            rest = (each.Groups["ext"].Value + " " + each.Groups["tail"].Value).Trim();
+        }
+        var selection = new ReplaySelection(largest ? "largest" : "newest", count, each.Success);
         if (g["find"].Success)
         {
             var search = ParseCore("find " + rest, null);
@@ -134,7 +143,8 @@ internal sealed class ReplayRequest
         if (copy.Selection == null) return copy.Select(selection);
         // A refinement must also mean the same thing on Repeat and in a
         // saved task. A second ordering would require two separate limits.
-        if (copy.Selection.Newest != selection.Newest || count > copy.Selection.Count) return null;
+        if (copy.Selection.Newest != selection.Newest || copy.Selection.PerFolder != selection.PerFolder ||
+            count > copy.Selection.Count) return null;
         copy.Selection = selection;
         return copy;
     }

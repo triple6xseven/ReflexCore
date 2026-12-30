@@ -392,6 +392,191 @@ try {
     foreach($row in (Get-PlanField $ambiguous Files)) { $row.Selected=$row.Name -ceq 'item3.dat' }
     Invoke-Plan $ambiguous
     Assert-Task (!(Read-Value $ambiguous SuggestedSelection)) 'The largest file was the newest too. Do not infer either rule.'
+    # A verified ranking may be suggested on a new list. It never silently
+    # changes a checkbox, grants a copy or learns from following itself.
+    function Choice($entry,[string]$action,$argument) {
+        $entry.GetType().GetMethod($action,$i).Invoke($entry,@($argument))
+    }
+    function New-MemoryStore {
+        $dll.GetType('ReflexCore.Studio.ReplayChoiceStore',$true).GetConstructors($i)[0].Invoke(@([string]$dir))
+    }
+    function Load-Choices($store) { $store.GetType().GetMethod('Load',$i).Invoke($store,@()) }
+    $memoryStore=New-MemoryStore
+    $off=Load-Choices $memoryStore
+    Assert-Task (!$off.Enabled -and !(Choice $off Observe $lessonPlan) -and !(Choice $off LearnCheck $clean)) 'Choices must be opt-in.'
+    $off.Enabled=$true
+    Assert-Task (!(Choice $off LearnCheck $rp)) 'Partially failed copy taught a report check.'
+    $taught=Choice $off LearnCheck $clean
+    $memory=Choice $taught Observe $lessonPlan
+    Assert-Task ($memory.Examples.Count -eq 1 -and !(Choice $memory Observe $lessonPlan) -and
+        !(Choice $memory Observe $scopeCopy) -and !(Choice $memory Observe $current)) 'Counted repetition, an incomplete scope or an explicit limit.'
+    Choice $memoryStore Save $memory
+    $store2=New-MemoryStore
+    $memory=Load-Choices $store2
+    $payload=$memory|ConvertTo-Json -Compress -Depth 4
+    Assert-Task ($memory.Enabled -and $memory.Examples.Count -eq 1 -and $payload -notmatch '\.ipa|middle\.|[\\/]input files') 'Local choice retained a name or lost a witness.'
+    Assert-Task ($memory.ReportColumns -ceq $roles -and $payload -notmatch '"sku"|"price"|\.csv' -and
+        !(Choice $memory ReuseCheck $imported) -and !(Choice $memory ReuseCheck (Read-Request 'copy .ipa'))) 'Stored raw columns or overrode a required rule.'
+    # The next application uses a different header, fixed ID and separator.
+    # A follow-up still owns only the old search. A new matching file arriving
+    # after Find must not slip in when applying the learned check.
+    $localReference="$dir\inventory.csv"
+    [IO.File]::WriteAllText($localReference,"rack,stock`nA02,44")
+    [IO.File]::WriteAllText("$box\stock.tsv","rack`tstock`nA02`t31")
+    [IO.File]::WriteAllText("$box\other.tsv","rack`tstock`nB10`t31")
+    $searchTsv=Read-Plan ('find .tsv in "'+$box+'"')
+    $copyTsv=Read-Request ('copy them to "'+$target+'"') (Read-Value $searchTsv Template)
+    $fromExperience=Choice $memory ReuseCheck $copyTsv
+    Assert-Task ((Read-Value $fromExperience FromSearch) -and (Read-Value $fromExperience RequiredColumns) -ceq $roles -and
+        !(Read-Value $copyTsv RequiredColumns)) 'Reusing a check widened an old search or mutated the first request.'
+    [IO.File]::Copy("$box\stock.tsv","$box\new-arrival.tsv")
+    $inventory=$plan.GetMethod('Follow',$i).Invoke($searchTsv,@($fromExperience,$none))
+    try { Invoke-Plan $inventory; throw 'Remembered columns authorized an unreviewed copy.' }
+    catch {if($_.Exception.GetBaseException() -isnot [InvalidOperationException]){throw}}
+    $inventoryRule=$bindRule.Invoke($null,@([string]$localReference,$memory.ReportColumns,$none)).GetAwaiter().GetResult().Approve()
+    $restrict.Invoke($inventory,@($inventoryRule,$none)).GetAwaiter().GetResult() | Out-Null
+    Invoke-Plan $inventory
+    Assert-Task ((Get-PlanField $inventory Verified) -eq 1 -and !(Choice $memory LearnCheck $inventory) -and
+        [IO.File]::ReadAllText("$target\stock.tsv") -ceq [IO.File]::ReadAllText("$box\stock.tsv") -and
+        !(Test-Path "$target\other.tsv") -and !(Test-Path "$target\new-arrival.tsv")) 'Checked transfer approved the wrong report or voted for itself.'
+    function New-RankedSet([string]$ext) {
+        Add-Version "bulk.$ext" 99 1
+        Add-Version "late.$ext" 11 5
+        Add-Version "next.$ext" 50 4
+        Read-Plan ("copy .$ext"+$scope)
+    }
+    # Show Replay a selection made outside the app. A new search can
+    # reuse the result without repeating any mouse or keyboard actions.
+    $null=New-RankedSet 'pdf'
+    $null=New-RankedSet 'docx'
+    $finder=Read-Plan ('find .pdf in "'+$box+'"')
+    $docs=Read-Plan ('find .docx in "'+$box+'"')
+    [IO.File]::Copy("$box\late.pdf","$target\late.pdf")
+    [IO.File]::Copy("$box\next.pdf","$target\next.pdf")
+    $study=$off.GetType().GetMethod('Study',$i)
+    $transfer=$study.Invoke($off,@($finder,[string]$target,$none))
+    $shown=$transfer.Item1
+    $proposal=Choice $shown Suggest $docs
+    Assert-Task ($transfer.Item2 -eq 2 -and $proposal -and !(Test-Path "$target\bulk.pdf") -and
+        (Get-PlanField $finder Verified) -eq 0 -and
+        !$study.Invoke($shown,@($finder,[string]$target,$none)).Item1) 'External copies wrote data, caused double counting or lost the rule.'
+    $focused=Choice $docs FocusSearch $proposal
+    Assert-Task ((Get-PlanField $docs Files).Count -eq 3 -and (Get-PlanField $focused Files).Count -eq 2 -and
+        !((Get-PlanField $focused Files)|Where-Object Selected) -and !(Choice $shown CanStudy $focused) -and
+        (Read-Value (Read-Value (Read-Value $focused Template) Selection) Code) -ceq 'newest 2') 'A suggested view changed the original search or enabled self-teaching.'
+    Add-Version 'after.docx' 200 12
+    $copyDocs=Read-Request ('copy them to "'+$dest+'"') (Read-Value $focused Template)
+    $batch=$plan.GetMethod('Follow',$i).Invoke($focused,@($copyDocs,$none))
+    Invoke-Plan $batch
+    Assert-Task ((Get-PlanField $batch Verified) -eq 2 -and (Test-Path "$dest\late.docx") -and (Test-Path "$dest\next.docx") -and
+        !(Test-Path "$dest\after.docx") -and !(Test-Path "$dest\bulk.docx") -and !(Choice $shown Observe $batch)) 'Copy them escaped the selected search snapshot.'
+    try { $null=$study.Invoke($off,@($finder,[string]$target,[Threading.CancellationToken]::new($true)));throw 'Cancelled study became evidence.' }
+    catch {if($_.Exception.GetBaseException() -isnot [OperationCanceledException]){throw}}
+    $count++
+    $different=[IO.File]::ReadAllBytes("$target\late.pdf")
+    $different[0]=1
+    [IO.File]::WriteAllBytes("$target\late.pdf",$different)
+    try { $null=$study.Invoke($off,@($finder,[string]$target,$none));throw 'An unrelated file of the same size was learned.' }
+    catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+    try { $null=$study.Invoke($off,@($finder,[string]$box,$none));throw 'Original folder was learned.' }
+    catch {if($_.Exception.GetBaseException().GetType().Name -ne 'Unclear'){throw}}
+    $count+=2
+    $mobile=New-RankedSet apk
+    $archive=New-RankedSet zip
+    $hint=Choice $memory Suggest $mobile
+    $mobileFiles=Get-PlanField $mobile Files
+    Assert-Task ($hint -and !(Choice $memory Suggest $archive) -and
+        @($mobileFiles|Where-Object Selected).Count -eq 3 -and !(Test-Path "$target\late.apk")) 'Unexpected preselection or premature transfer.'
+    try { Choice $archive UseChoice $hint; throw 'Hint crossed previews.' }
+    catch {if($_.Exception.GetBaseException() -isnot [InvalidOperationException]){throw}}
+    Choice $mobile UseChoice $hint
+    Assert-Task (!(Test-Path "$target\late.apk") -and !($mobileFiles|Where-Object Name -eq 'bulk.apk').Selected) 'A hint wrote data or preferred size.'
+    Choice $mobile UseChoice $null
+    Assert-Task (@($mobileFiles|Where-Object Selected).Count -eq 3) 'Undo did not restore the full list.'
+    Choice $mobile UseChoice $hint
+    Invoke-Plan $mobile
+    Assert-Task ((Get-PlanField $mobile Verified) -eq 2 -and !(Choice $memory Observe $mobile) -and
+        (Read-Value (Read-Value (Read-Value $mobile Template) Selection) Code) -ceq 'newest 2' -and
+        !(Test-Path "$target\bulk.apk")) 'Suggested result taught itself or Repeat lost its limit.'
+    foreach($row in (Get-PlanField $archive Files)) { $row.Selected=$row.Name -cne 'bulk.zip' }
+    Invoke-Plan $archive
+    $broad=Choice $memory Observe $archive
+    $video=New-RankedSet mp4
+    $across=Choice $broad Suggest $video
+    Assert-Task ($across -and (Read-Value (Read-Value $across Rule) Code) -ceq 'newest 2') 'Two families did not transfer to a third.'
+    Choice $video UseChoice $across
+    foreach($row in (Get-PlanField $video Files)){ $row.Selected=$row.Name -ceq 'bulk.mp4' }
+    Invoke-Plan $video
+    $changedMemory=Choice $broad Observe $video
+    $movie=New-RankedSet mov
+    $photo=New-RankedSet jpg
+    $corrected=Choice $changedMemory Suggest $movie
+    Assert-Task (!(Choice $changedMemory Suggest $photo) -and
+        (Read-Value (Read-Value $corrected Rule) Code) -ceq 'largest 1') 'Correction failed to specialize a family or leaked into another.'
+    foreach($row in (Get-PlanField $movie Files)){ $row.Selected=$row.Name -cne 'bulk.mov' }
+    Invoke-Plan $movie
+    $conflict=Choice $changedMemory Observe $movie
+    $otherMovie=New-RankedSet mkv
+    Assert-Task (!(Choice $conflict Suggest $otherMovie)) 'Opposite choices should pause the suggestion.'
+    Add-Version 'tie.mkv' 10 4
+    Assert-Task (!(Choice $broad Suggest (Read-Plan ('copy .mkv'+$scope)))) 'A tie across the learned cutoff was silently resolved.'
+    # A two-project demonstration can also mean "newest 2 overall".
+    # With three projects that explanation fails. A fourth, entirely new
+    # input tree must yield four winners, including an older project.
+    function New-Projects([string]$ext,[int]$projects,[bool]$separate=$false) {
+        for ($j=1;$j -le $projects;$j++) {
+            [void][IO.Directory]::CreateDirectory("$box\team-$j")
+            $hour=if($separate){3*$j}else{1}
+            Add-Version "team-$j\old-$j.$ext" 50 $hour
+            Add-Version "team-$j\release-$j.$ext" 10 ($hour+1)
+        }
+        Read-Plan ("copy .$ext"+$scope)
+    }
+    function Copy-Releases($set) {
+        foreach ($row in (Get-PlanField $set Files)) { $row.Selected=$row.Name -like 'release-*' }
+        Invoke-Plan $set
+    }
+    $two=New-Projects 'msi' 2
+    $three=New-Projects 'msix' 3
+    $four=New-Projects 'aab' 4 $true
+    Copy-Releases $two
+    $pair=Choice $off Observe $two
+    Assert-Task ($pair -and !(Read-Value $two SuggestedSelection) -and !(Choice $pair Suggest $three)) 'Ambiguous directory choice produced a rule.'
+    Copy-Releases $three
+    $projects=Choice $pair Observe $three
+    $each=Choice $projects Suggest $four
+    Assert-Task ($each -and (Read-Value $each Count) -eq 4 -and (Read-Value (Read-Value $each Rule) Code) -ceq 'newest per folder') 'Did not infer a variable project count.'
+    Choice $four UseChoice $each
+    $chosen=@((Get-PlanField $four Files)|Where-Object Selected)
+    Assert-Task ($chosen.Count -eq 4 -and !($chosen|Where-Object Name -like 'old-*') -and !(Test-Path "$target\release-1.aab")) 'The current preview grew or chose across folders.'
+    Invoke-Plan $four
+    $learned=Read-Value $four Template
+    Assert-Task ((Get-PlanField $four Verified) -eq 4 -and !(Choice $projects Observe $four) -and
+        (Read-Value (Read-Value $learned Selection) PerFolder)) 'Variable count was confused with an override.'
+    $null=$saveTask.Invoke($null,@([string]"$dir\per-project.txt",$learned))
+    $restored=$loadTask.Invoke($null,@([string]"$dir\per-project.txt"))
+    Assert-Task ((Read-Value (Read-Value $restored Selection) Code) -ceq 'newest per folder' -and
+        [IO.File]::ReadAllText("$dir\per-project.txt") -notmatch 'team-|release-') 'Save or reload exposed a project or forgot the folder rule.'
+    $largest=Read-Plan ('найди самый большой .msix в каждой папке в "'+$box+'"')
+    $newest=Read-Plan ('find newest per folder .msix in "'+$box+'"')
+    Assert-Task ((Get-PlanField $largest Files).Count -eq 3 -and !((Get-PlanField $largest Files)|Where-Object Name -like 'release-*') -and
+        (Get-PlanField $newest Files).Count -eq 3 -and !((Get-PlanField $newest Files)|Where-Object Name -like 'old-*') -and
+        !(Read-Request 'copy newest 2 per folder .ipa from Downloads to Desktop') -and
+        !(Read-Request 'copy newest of them to Desktop' (Read-Value $newest Template))) 'Folder selection or follow-up changed the meaning of the task.'
+    Add-Version 'team-2\ambiguous.msix' 11 2
+    try { $null=Read-Plan ('find newest .msix per folder in "'+$box+'"');throw 'Tie in a single folder was ignored.' }
+    catch {if($_.Exception.GetBaseException().GetType().Name -ne 'Unclear'){throw}}
+    $count++
+    $checkedEach=$decode.Invoke($null,@([string]$expected.Replace('Copy .csv','Copy largest per folder .csv')))
+    Assert-Task ((Read-Value $checkedEach RequiredColumns) -ceq $roles -and (Read-Value (Read-Value $checkedEach Selection) PerFolder)) 'Grouping removed the required report check.'
+    $plain=[Activator]::CreateInstance($memory.GetType(),$true)
+    Choice $store2 Save $plain
+    try { Choice $memoryStore Save $memory; throw 'Older session resurrected forgotten choices.' }
+    catch {if($_.Exception.GetBaseException() -isnot [IO.IOException]){throw}}
+    $afterForget=Load-Choices (New-MemoryStore)
+    Assert-Task (!$afterForget.Enabled -and $afterForget.Examples.Count -eq 0 -and !$afterForget.ReportColumns -and
+        $afterForget.Salt -ne $memory.Salt -and
+        !(Test-Path "$dir\replay-choices-v1.bin.previous")) 'Forgotten examples survived.'
     Add-Version 'small.log' 1 4
     Add-Version 'medium.log' 5 5
     Add-Version 'large.log' 10 2
@@ -450,15 +635,19 @@ try {
             [IO.File]::ReadAllText("$from\replace.tmp") -ceq 'newer' -and (Test-Path -LiteralPath "$from\busy.tmp")) 'A stale selection removed the wrong file.'
     } finally { $env:TMP=$priorTmp; $env:TEMP=$priorTemp }
     Assert-Task ((Get-ChildItem $dest -Force -Filter '*.part'|Measure-Object).Count -eq 0) 'Staging file left.'
-    "PASS $count file task checks"
 } finally {
     $actual=[IO.Path]::GetFullPath((Resolve-Path -LiteralPath $dir).ProviderPath)
     if ($actual -cne $dir -or [IO.Path]::GetDirectoryName($actual) -cne $root -or
         (Get-Item -LiteralPath $actual).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected scratch root.'}
-    foreach($child in $nested,$from,$dest,"$dir\In","$dir\Out",$dir) {
+    $sources="$dir\In"
+    if ([IO.Directory]::Exists($sources) -and
+        ((Get-Item -LiteralPath $sources).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unexpected input link.'}
+    $teams=1..4|ForEach-Object {Join-Path $sources "team-$_"}
+    foreach($child in @($nested,$from,$dest)+$teams+@($sources,"$dir\Out",$dir)) {
         if (![IO.Directory]::Exists($child)) {continue}
         if ((Get-Item -LiteralPath $child).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected link.'}
         foreach($file in [IO.Directory]::GetFiles($child)) {[IO.File]::Delete($file)}
         [IO.Directory]::Delete($child,$false)
     }
 }
+"PASS $count file task checks"
