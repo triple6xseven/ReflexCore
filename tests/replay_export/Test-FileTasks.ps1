@@ -1,0 +1,139 @@
+﻿# No personal files or network required. Give this test its own empty parent.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$Assembly,[Parameter(Mandatory)][string]$ScratchParent)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath $ScratchParent).ProviderPath
+if (!$root.StartsWith(([IO.Path]::GetFullPath($env:LOCALAPPDATA).TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase) -or
+    ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Expected a local scratch parent.'}
+$dir = Join-Path $root ('file-actions-' + [guid]::NewGuid().ToString('N'))
+Write-Output "File task test $dir. Remove on exit."
+$dll = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $Assembly).ProviderPath)
+$request = $dll.GetType('ReflexCore.Studio.ReplayRequest',$true)
+$plan = $dll.GetType('ReflexCore.Studio.ReplayFilePlan',$true)
+$i = [Reflection.BindingFlags]'Public,NonPublic,Instance'
+$s = [Reflection.BindingFlags]'Public,NonPublic,Static'
+$none = [Threading.CancellationToken]::None
+function Get-PlanField($a,[string]$name) {return ,$a.GetType().GetField($name,$i).GetValue($a)}
+function Read-Request([string]$line,$previous=$null) { $request.GetMethod('Parse',$s).Invoke($null,@($line,$previous)) }
+function Read-Value($a,[string]$name) { $a.GetType().GetProperty($name,$i).GetValue($a,$null) }
+function Read-Plan([string]$text) {
+    $q=Read-Request $text
+    if (!$q) {throw 'Valid task was not recognized.'}
+    $plan.GetMethod('Preview',$s).Invoke($null,@($q,$null,$none))
+}
+function Invoke-Plan($a,$token=$none) {
+    $null=$plan.GetMethod('Apply',$i).Invoke($a,@($null,$token))
+}
+function Assert-Task([bool]$ok,[string]$reason) {
+    if (!$ok) {throw $reason}
+    $script:count++
+}
+$count=0
+$from=Join-Path $dir 'input files'
+$nested=Join-Path $from 'nested'
+$dest=Join-Path $dir 'output'
+if ([IO.Directory]::Exists($dir)) {throw 'Occupied.'}
+[void][IO.Directory]::CreateDirectory($dir)
+try {
+    [void][IO.Directory]::CreateDirectory($nested)
+    [void][IO.Directory]::CreateDirectory($dest)
+    foreach($line in 'Check README.md','find largest files','find empty files','copy ipa and delete originals',
+                     'move *','copy .ipa from downloads to everywhere','copy .ipa and .apk','do not copy ipa') {
+        Assert-Task ($null -eq (Read-Request $line)) 'Unrelated or ambiguous request misrouted.'
+    }
+    $ru=Read-Request 'скопируй все файлы ipa из загрузок на рабочий стол'
+    Assert-Task ((Read-Value $ru Intent).ToString() -ceq 'Copy' -and (Read-Value $ru Extension) -ceq '.ipa' -and
+                 (Read-Value $ru Destination) -ceq [Environment]::GetFolderPath('DesktopDirectory')) 'Russian copy request.'
+    Assert-Task ((Read-Value (Read-Request 'найди все .ipa везде') Source) -ceq 'All local drives') 'Explicit whole PC scope.'
+    Assert-Task ((Read-Value (Read-Request 'measure shader cache') Intent).ToString() -ceq 'Measure') 'Wrong cache action.'
+    $again=Read-Request 'теперь для .pdf' $ru
+    Assert-Task ((Read-Value $again Extension) -ceq '.pdf' -and (Read-Value $again Destination) -ceq (Read-Value $ru Destination)) 'Follow-up lost the destination.'
+    Assert-Task ($null -eq (Read-Request 'same for .ipa')) 'Invented a previous task.'
+    $a=Join-Path $nested 'A.IPA'
+    $b=Join-Path $from 'b.ipa'
+    $d=Join-Path $dest 'A.IPA'
+    [IO.File]::WriteAllText($a,'report')
+    [IO.File]::WriteAllText($b,'other')
+    [IO.File]::WriteAllText("$from\ignored.ipa.exe",'unrelated')
+    [IO.File]::WriteAllText("$dest\b.ipa",'keep')
+    $cmd = 'copy .ipa from "'+$from+'" to "'+$dest+'"'
+    $s1 = Read-Plan $cmd
+    $rows=Get-PlanField $s1 Files
+    Assert-Task ($rows.Count -eq 2 -and @($rows|Where-Object Selected).Count -eq 1 -and !(Test-Path -LiteralPath $d)) 'Preview changed data or approved a conflict.'
+    [IO.File]::Move($a,"$a.old")
+    [IO.File]::WriteAllText($a,'report')
+    Invoke-Plan $s1
+    Assert-Task ((Get-PlanField $s1 Failed) -eq 1 -and !(Test-Path -LiteralPath $d)) 'Replaced input accepted.'
+    try {Invoke-Plan $s1; throw 'Replayed a consumed plan.'}
+    catch {if ($_.Exception.GetBaseException() -isnot [InvalidOperationException]) {throw}}
+    $s2 = Read-Plan $cmd
+    [IO.File]::WriteAllText($d,'late arrival')
+    Invoke-Plan $s2
+    Assert-Task ((Get-PlanField $s2 Failed) -eq 1 -and [IO.File]::ReadAllText($d) -ceq 'late arrival') 'Destination changed after preview.'
+    [IO.File]::Delete($d)
+    $cancel=[Threading.CancellationTokenSource]::new()
+    $cancel.Cancel()
+    $s3 = Read-Plan $cmd
+    Invoke-Plan $s3 $cancel.Token
+    $cancel.Dispose()
+    Assert-Task ((Get-PlanField $s3 Stopped) -and !(Test-Path -LiteralPath $d)) 'Cancellation left a file.'
+    Set-Content -LiteralPath $a -Stream Zone.Identifier -Value '[ZoneTransfer] ZoneId=3' -Encoding Ascii -NoNewline
+    $s4 = Read-Plan $cmd
+    Invoke-Plan $s4
+    Assert-Task ((Get-PlanField $s4 Verified) -eq 1 -and (Test-Path -LiteralPath $d) -and
+        [IO.File]::ReadAllText($d) -ceq [IO.File]::ReadAllText($a)) 'No verified output.'
+    Assert-Task ((Get-Content -LiteralPath $d -Stream Zone.Identifier -Raw) -ceq '[ZoneTransfer] ZoneId=3') 'Copy lost the source zone.'
+    Assert-Task ([IO.File]::ReadAllText("$dest\b.ipa") -ceq 'keep') 'Overwrote pre-existing file.'
+    $s5=Read-Plan $cmd
+    Assert-Task (@((Get-PlanField $s5 Files) | Where-Object Selected).Count -eq 0) 'Repeat attempted an overwrite.'
+    [IO.File]::Delete($d)
+    $s6=Read-Plan $cmd.Replace('copy ','move ')
+    Invoke-Plan $s6
+    Assert-Task ((Get-PlanField $s6 Verified) -eq 1 -and !(Test-Path -LiteralPath $a) -and
+        [IO.File]::ReadAllText($d) -ceq 'report') 'Move was not verified.'
+    $paths = [string[]]@(1..3 | ForEach-Object {
+        $path = Join-Path $dir ("report-$_" + '.csv')
+        [IO.File]::WriteAllText($path,"sku,price" + [Environment]::NewLine + "001,$_" + [Environment]::NewLine)
+        $path
+    })
+    $lesson = $dll.GetType('ReflexCore.Studio.ReplayFileLesson',$true)
+    $offer = $lesson.GetMethod('ProposeAsync',$s).Invoke($null,@($paths,$none)).GetAwaiter().GetResult()
+    $rule = $offer.Approve()
+    $csv = $cmd.Replace('.ipa','.csv')
+    $new = Join-Path $from 'new.csv'
+    $changed = Join-Path $from 'changed.csv'
+    [IO.File]::WriteAllText($new,"sku,price" + [Environment]::NewLine + "001,4")
+    [IO.File]::WriteAllText($changed,"sku,price" + [Environment]::NewLine + "001,5")
+    [IO.File]::WriteAllText("$from\invalid.csv","sku,price" + [Environment]::NewLine + "1,4")
+    $rp=Read-Plan $csv
+    $plan.GetMethod('RestrictAsync',$i).Invoke($rp,@($rule,$none)).GetAwaiter().GetResult() | Out-Null
+    $rows=Get-PlanField $rp Files
+    Assert-Task (@($rows|Where-Object Selected).Count -eq 2) 'The approved rule must select only valid reports.'
+    $savedTime=[IO.File]::GetLastWriteTimeUtc($changed)
+    [IO.File]::WriteAllText($changed,"sku,price" + [Environment]::NewLine + "999,5")
+    [IO.File]::SetLastWriteTimeUtc($changed,$savedTime)
+    Invoke-Plan $rp
+    Assert-Task ((Get-PlanField $rp Verified) -eq 1 -and (Get-PlanField $rp Failed) -eq 1 -and
+        [IO.File]::ReadAllText("$dest\new.csv") -ceq [IO.File]::ReadAllText($new) -and
+        !(Test-Path -LiteralPath "$dest\invalid.csv") -and !(Test-Path -LiteralPath "$dest\changed.csv")) 'Reused stale approval.'
+    1..29 | ForEach-Object { [IO.File]::WriteAllBytes("$nested\item-$_",[byte[]]::new($_)) }
+    $size = Read-Request 'measure temp'
+    $custom = $request.GetConstructors($i)[0].Invoke(@($request.GetProperty('Intent',$i).GetValue($size,$null),'',[string]$nested,''))
+    $measured = $plan.GetMethod('Preview',$s).Invoke($null,@($custom,$null,$none))
+    $items = Get-PlanField $measured Files
+    $all = Get-ChildItem -LiteralPath $nested -File
+    Assert-Task ((Get-PlanField $measured Bytes) -eq ($all|Measure-Object Length -Sum).Sum -and
+        (Get-PlanField $measured Found) -eq $all.Count -and $items.Count -eq 20 -and $items[0].Bytes -eq 29) 'Cache total or largest entries incorrect.'
+    Assert-Task ((Get-ChildItem $dest -Force -Filter '*.part'|Measure-Object).Count -eq 0) 'Staging file left.'
+    "PASS $count file task checks"
+} finally {
+    $actual=[IO.Path]::GetFullPath((Resolve-Path -LiteralPath $dir).ProviderPath)
+    if ($actual -cne $dir -or [IO.Path]::GetDirectoryName($actual) -cne $root -or
+        (Get-Item -LiteralPath $actual).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected scratch root.'}
+    foreach($child in $nested,$from,$dest,$dir) {
+        if (![IO.Directory]::Exists($child)) {continue}
+        if ((Get-Item -LiteralPath $child).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected link.'}
+        foreach($file in [IO.Directory]::GetFiles($child)) {[IO.File]::Delete($file)}
+        [IO.Directory]::Delete($child,$false)
+    }
+}

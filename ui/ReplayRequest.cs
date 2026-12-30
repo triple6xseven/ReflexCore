@@ -1,0 +1,106 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace ReflexCore.Studio;
+
+internal enum ReplayIntent { Find, Copy, Move, Measure }
+
+// Parsing describes a preview. Neither a request nor a previous success can
+// authorize a write. Unrecognized phrases fall through to Studio's task router.
+internal sealed class ReplayRequest
+{
+    internal const string Everywhere = "All local drives";
+    const string Place = @"(?:desktop|downloads|documents|pictures|temp|all local drives|everywhere|загруз(?:ки|ках|ок)|рабоч(?:ий стол|ем столе|его стола)|документах|документы|документов|изображения|везде|""[a-z]:\\[^""\r\n]*"")";
+    const string Pattern = @"\A(?<verb>find|collect|copy|move|найди|собери|скопируй|скопировать|перемести|перенеси|переместить)" +
+        @"(?: (?:me|мне))?(?: (?:all|все))?(?: (?:файлы|files))? (?<explicit>\*?\.|формата )?(?<ext>[a-z0-9]{1,12})(?: (?:files|файлы))?" +
+        @"(?: (?:(?:from|in|из|на|в) )?(?<from>" + Place + @"))?(?: (?:to|into|в|на) (?<to>" + Place + @"))?\z";
+    static readonly Regex Files = new(Pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+    static readonly Regex Measure = new(@"\A(?:(?:how much space does|check|measure|проверь|оцени|проанализируй|сколько занимает|сколько места занимает) )?(?<kind>temp|temporary files|temp folder|shader cache|directx shader cache|временные файлы|папку temp|к[эе]ш шейдеров|к[эе]ш directx)(?: size| take| windows)?[?]?\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    [DllImport("shell32.dll")]
+    static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr user, out IntPtr path);
+
+    internal static string Downloads
+    {
+        get
+        {
+            if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0x4000, IntPtr.Zero, out var p) != 0)
+                return "";
+            try { return Marshal.PtrToStringUni(p) ?? ""; }
+            finally { Marshal.FreeCoTaskMem(p); }
+        }
+    }
+
+    internal static string Desktop => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    internal static string Shaders => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "D3DSCache");
+
+    static string Resolve(string s) => s.ToLowerInvariant() switch
+    {
+        "" => "",
+        "desktop" or "рабочий стол" or "рабочем столе" or "рабочего стола" => Desktop,
+        "downloads" or "загрузки" or "загрузках" or "загрузок" => Downloads,
+        "pictures" or "изображения" => Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+        "documents" or "документах" or "документы" or "документов" => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        "everywhere" or "all local drives" or "везде" => Everywhere,
+        "temp" => Path.GetTempPath(),
+        _ => s.Trim('"')
+    };
+
+    internal ReplayIntent Intent { get; }
+    internal string Extension { get; }
+    internal string Source { get; }
+    internal string Destination { get; }
+    internal bool Writes => Intent == ReplayIntent.Copy || Intent == ReplayIntent.Move;
+
+    internal ReplayRequest(ReplayIntent intent, string extension, string source, string destination = "")
+    {
+        Intent = intent;
+        Extension = extension;
+        Source = source;
+        Destination = destination;
+    }
+
+    internal static ReplayRequest Parse(string text, ReplayRequest prior = null)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 720) return null;
+        text = text.Trim();
+        if (prior != null && prior.Intent != ReplayIntent.Measure)
+        {
+            var again = Regex.Match(text, @"\A(?:same for|again for|так же для|теперь для|повтори для) \.?([a-z0-9]{1,12})\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (again.Success)
+                return new(prior.Intent, "." + again.Groups[1].Value.ToLowerInvariant(), prior.Source, prior.Destination);
+        }
+        var size = Measure.Match(text);
+        if (size.Success)
+        {
+            var name = size.Groups["kind"].Value.ToLowerInvariant();
+            return new(ReplayIntent.Measure, "", name.Contains("shader") || name.StartsWith("к") ? Shaders : Path.GetTempPath());
+        }
+        var file = Files.Match(text);
+        if (!file.Success) return null;
+        var verb = file.Groups["verb"].Value.ToLowerInvariant();
+        var kind = verb switch
+        {
+            "find" or "найди" => ReplayIntent.Find,
+            "move" or "перемести" or "перенеси" or "переместить" => ReplayIntent.Move,
+            _ => ReplayIntent.Copy
+        };
+        var e = file.Groups["ext"].Value.ToLowerInvariant();
+        // Keep ordinary queries like "find README" and "find largest files"
+        // with the indexed-search handler unless the user names a file type.
+        if (!file.Groups["explicit"].Success && !Regex.IsMatch(e, @"\A(ipa|apk|exe|pdf|docx?|xlsx?|pptx?|csv|tsv|md|txt|log|zip|7z|rar|json|jpg|jpeg|png|heic|gif|webp|wav|mp3|mov|mp4|mkv|psd|blend|obj|stl)\z"))
+            return null;
+        var from = file.Groups["from"];
+        var to = file.Groups["to"];
+        string src = Resolve(from.Value), dst = Resolve(to.Value);
+        if (kind != ReplayIntent.Find && !to.Success && from.Success &&
+            Regex.IsMatch(text.Substring(0, from.Index), @" (?:to|into|в|на) \z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase))
+            (src, dst) = ("", src);
+        if (kind == ReplayIntent.Find && to.Success || dst == Everywhere) return null;
+        return new(kind, "." + e, src, dst);
+    }
+}

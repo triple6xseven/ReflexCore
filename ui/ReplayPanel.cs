@@ -25,7 +25,7 @@ public sealed partial class StudioWindow
         FrameworkElement setup, keysPanel;
         bool updating;
         readonly DispatcherTimer hide = new() { Interval = TimeSpan.FromSeconds(4) };
-        internal bool Active => Busy;
+        internal bool Active => Busy || DoingTask;
 
         void HideNotice()
         {
@@ -284,20 +284,22 @@ public sealed partial class StudioWindow
                 panel.Activate();
                 return;
             }
-            var root = new StackPanel { Margin = new Thickness(18, 14, 18, 18) };
+            var shell = new StackPanel { Margin = new Thickness(18, 14, 18, 18) };
             panel = new Window
             {
                 Owner = studio, Title = "ReflexReplay", Icon = studio.Icon,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Width = 654, Height = Math.Min(724, SystemParameters.WorkArea.Height - 24),
                 MinWidth = 540, MinHeight = 380, ShowInTaskbar = false,
-                Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+                Content = new ScrollViewer { Content = shell, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
             };
             panel.Resources.MergedDictionaries.Add(studio.Resources);
             panel.SetResourceReference(BackgroundProperty, "LivingPanel");
-            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; Stop(); ForgetView(); ClearTransfer(true); ForgetFiles(); };
+            panel.Closed += (_, _) => { PausePreview(); panel = null; message = null; Stop(); taskPanel = null; ForgetView(); ClearTransfer(true); ForgetFiles(); };
             panel.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { PausePreview(); Stop(); } };
-            root.Children.Add(Heading("ReflexReplay", 22));
+            var root = new StackPanel();
+            taskPanel = new TaskPanel(this, shell, root);
+            shell.Children.Add(root);
             Space(root, Detail("Record one window. Replay once. Move the mouse or press Esc to stop playback."), 4);
 
             var settings = new StackPanel();
@@ -484,7 +486,8 @@ public sealed partial class StudioWindow
         {
             if (panel == null) return;
             message.Text = status;
-            bool available = !Busy && !blocked && fileJob == null && !choosingOutput;
+            taskPanel?.RefreshMode();
+            bool available = !Busy && !blocked && fileJob == null && !choosingOutput && !DoingTask;
             RefreshFiles();
             RefreshTransfer(available);
             keysPanel.IsEnabled = setup.IsEnabled = speed.IsEnabled = available;

@@ -62,6 +62,7 @@ public sealed partial class StudioWindow
                 return;
             }
             if (RedirectChromeCode(brief)) return;
+            if (replay != null && replay.OpenRequest(brief)) return;
             if (indexedSearch?.Invoke(brief) == true) return;
             if (checkFolder != null) checkFolder();
             else Dispatch(() => actions?.Preview?.Invoke(brief));
@@ -111,7 +112,8 @@ public sealed partial class StudioWindow
             pasteHint.Visibility = Visibility.Collapsed;
             bool secret = RedirectChromeCode(input.Text);
             run.IsEnabled = !secret && !String.IsNullOrWhiteSpace(input.Text) &&
-                (actions?.Preview != null || indexedSearch != null || IsStrategyGamesRequest(input.Text));
+                (actions?.Preview != null || indexedSearch != null || IsStrategyGamesRequest(input.Text) ||
+                    replay?.CanPreview(input.Text) == true);
         };
         input.PreviewKeyDown += (_, e) =>
         {
@@ -185,7 +187,7 @@ public sealed partial class StudioWindow
         if (actions != null)
         {
             var replayButton = LivingButton("ReflexReplay", ShowReplay);
-            replayButton.ToolTip = "Record mouse actions in one window and repeat them with a shortcut.";
+            replayButton.ToolTip = "Use Tasks to find or collect files. Record & check replays one window with a shortcut.";
             replayButton.Margin = new Thickness(8, 0, 0, 3);
             samples.Children.Add(replayButton);
         }

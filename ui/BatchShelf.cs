@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
-using Microsoft.Win32.SafeHandles;
 using static ReflexCore.Studio.MediaWorkerTransport;
 using static ReflexCore.Studio.OrdinaryFile;
 
@@ -44,9 +43,6 @@ public sealed partial class StudioWindow
 
         static JavaScriptSerializer Codec() => new() { MaxJsonLength = Capacity, RecursionLimit = 3 };
         string Encoded() => Codec().Serialize(new { run = Run, references = References });
-
-        [DllImport("kernel32.dll")]
-        static extern bool SetFileInformationByHandle(SafeFileHandle file, int kind, [In] byte[] info, int size);
 
         // Pin ordinary ancestors for the two private settings files. The
         // inventory capability follows the Windows user across Studio updates.
@@ -134,25 +130,6 @@ public sealed partial class StudioWindow
             if (list.Encoded() != text) throw new InvalidDataException();
             if (forget) Remove(handle);
             return list;
-        }
-
-        static void Remove(SafeFileHandle handle)
-        {
-            // FileDispositionInfo on the validated handle, never by a reopened path.
-            if (!SetFileInformationByHandle(handle, 4, new byte[] { 1 }, 1)) throw new IOException();
-        }
-
-        static void Publish(SafeFileHandle handle, string path, bool replace)
-        {
-            // FILE_RENAME_INFO has a pointer-aligned root handle followed by
-            // the byte count and UTF-16 destination. Keep the root handle null.
-            byte[] name = Encoding.Unicode.GetBytes(@"\\?\" + path);
-            int offset = 2 * IntPtr.Size;
-            var info = new byte[offset + 4 + name.Length + 2];
-            if (replace) info[0] = 1;
-            BitConverter.GetBytes(name.Length).CopyTo(info, offset);
-            name.CopyTo(info, offset + 4);
-            if (!SetFileInformationByHandle(handle, 3, info, info.Length)) throw new IOException();
         }
 
         public static BatchShelf Load() => Access(false, path => Read(path));

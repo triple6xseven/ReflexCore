@@ -1,0 +1,316 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+using static ReflexCore.Studio.OrdinaryFile;
+
+namespace ReflexCore.Studio;
+
+// A plan is an in-memory list of specific file versions. Changes to a task
+// discard it. No directory enumeration or wildcard evaluation during apply.
+internal sealed class ReplayFilePlan
+{
+    internal sealed class Entry
+    {
+        internal readonly HandleInfo Version;
+        internal byte[] ReviewedDigest;
+        internal Entry(string path, HandleInfo version, string note)
+        {
+            Path = path;
+            Version = version;
+            Note = note;
+        }
+        public string Path { get; }
+        public string Name => System.IO.Path.GetFileName(Path);
+        public string Note { get; internal set; }
+        public long Bytes => ((long)Version.SizeHigh << 32) + Version.SizeLow;
+        public bool Available => Note == "";
+        public bool Selected { get; set; }
+        public string Summary => $"{Name}   ·   {Size(Bytes)}" + (Available ? "" : "   ·   " + Note);
+    }
+
+    internal const int Limit = 5000;
+    internal readonly ReplayRequest Request;
+    internal readonly List<Entry> Files = new();
+    internal int Skipped, Visited, Found, Verified, Failed;
+    internal long Bytes, Free;
+    internal bool Partial, Stopped;
+    HandleInfo destination;
+    int consumed;
+    internal ReplayFileLesson ApprovedRule { get; private set; }
+
+    ReplayFilePlan(ReplayRequest request) => Request = request;
+
+    internal static string Size(long bytes)
+    {
+        string[] units = { "B", "KiB", "MiB", "GiB", "TiB" };
+        double n = bytes;
+        int i = 0;
+        while (n >= 1024 && i < units.Length - 1) { n /= 1024; ++i; }
+        return $"{n:0.##} {units[i]}";
+    }
+
+    static string Folder(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || raw.Length < 3 || raw[1] != ':' || raw[2] != '\\' ||
+            raw.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || raw.IndexOf(':', 2) >= 0 ||
+            raw.Split('\\').Any(s => s.EndsWith(".") || s.EndsWith(" "))) throw new InvalidDataException();
+        string full = Path.GetFullPath(raw);
+        if (full.Length > 3) full = full.TrimEnd('\\');
+        return full;
+    }
+
+    // Only ordinary local folders. A missed subtree stays visible in the count.
+    static bool InFolder(string root, Action<HandleInfo> body) =>
+        WithFolder(root, false, parent => { body(parent); return root; }) != null;
+
+    static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    static bool CannotRead(Exception error) => error is IOException or UnauthorizedAccessException or
+        InvalidDataException or NotSupportedException or System.Security.SecurityException or ArgumentException;
+
+    static bool Exists(string path)
+    {
+        using var file = CreateFile(path, 0x80, 7, IntPtr.Zero, 3, OpenLink | BackupSemantics, IntPtr.Zero);
+        return !file.IsInvalid || Marshal.GetLastWin32Error() != 2;
+    }
+
+    internal static ReplayFilePlan Preview(ReplayRequest request, IProgress<string> progress, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        bool measure = request.Intent == ReplayIntent.Measure;
+        if (!(measure || request.Writes || request.Intent == ReplayIntent.Find) ||
+            !measure && !System.Text.RegularExpressions.Regex.IsMatch(request.Extension ?? "", @"\A\.[a-z0-9]{1,12}\z"))
+            throw new InvalidDataException();
+        var roots = request.Source == ReplayRequest.Everywhere
+            ? DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady).Select(d => d.Name).ToArray()
+            : new[] { Folder(request.Source) };
+        if (roots.Length == 0) throw new DirectoryNotFoundException();
+        string dest = request.Writes ? Folder(request.Destination) : "";
+        var plan = new ReplayFilePlan(new(request.Intent, request.Extension, request.Source, dest));
+        if (request.Writes && (roots.Any(r => Same(r, dest)) || !InFolder(dest, h => plan.destination = h)))
+            throw new InvalidDataException();
+        if (request.Writes) plan.Free = new DriveInfo(Path.GetPathRoot(dest)).AvailableFreeSpace;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Stack<string>(roots);
+        var timer = Stopwatch.StartNew();
+        while (queue.Count != 0 && !plan.Partial)
+        {
+            stop.ThrowIfCancellationRequested();
+            string folder = queue.Pop();
+            bool top = roots.Contains(folder, StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!InFolder(folder, _ =>
+                {
+                    foreach (var item in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+                    {
+                        stop.ThrowIfCancellationRequested();
+                        if (++plan.Visited % 64 == 0 && timer.ElapsedMilliseconds >= 250)
+                        {
+                            progress?.Report($"Scanned {plan.Visited:N0} items   ·   {plan.Found:N0} found   ·   {Size(plan.Bytes)}");
+                            timer.Restart();
+                        }
+                        try
+                        {
+                            if ((item.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline |
+                                FileAttributes.System | (FileAttributes)0x00440000)) != 0 ||
+                                item.Name.EndsWith(".") || item.Name.EndsWith(" ") || item.Name.Contains(":"))
+                            { plan.Skipped++; continue; }
+                            if (item is DirectoryInfo)
+                            {
+                                if (!Same(item.FullName, dest)) queue.Push(item.FullName);
+                                continue;
+                            }
+                            if (!measure && !Same(item.Extension, request.Extension)) continue;
+                            using var handle = CreateFile(item.FullName, 0x80, 7, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
+                            var info = Validate(handle, false);
+                            string note = "";
+                            if (request.Writes)
+                            {
+                                if ((info.Attributes & FileAttributes.ReadOnly) != 0) note = "Read-only file";
+                                else if (request.Intent == ReplayIntent.Move && plan.destination.Volume != info.Volume)
+                                    note = "Different drive · use Copy";
+                                else if (Exists(Path.Combine(dest, item.Name))) note = "Name already in use";
+                                else if (!names.Add(item.Name)) note = "Same name in this list";
+                            }
+                            var entry = new Entry(item.FullName, info, note) { Selected = request.Writes && note == "" };
+                            plan.Found++;
+                            plan.Bytes += entry.Bytes;
+                            // Include every accessible file in cache totals, retaining only the largest rows.
+                            if (measure)
+                            {
+                                if (plan.Files.Count < 20 || entry.Bytes > plan.Files[19].Bytes)
+                                {
+                                    plan.Files.Add(entry);
+                                    plan.Files.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
+                                    if (plan.Files.Count > 20) plan.Files.RemoveAt(20);
+                                }
+                                continue;
+                            }
+                            plan.Files.Add(entry);
+                            if (plan.Files.Count == Limit) { plan.Partial = true; break; }
+                        }
+                        catch (Exception ex) when (CannotRead(ex)) { plan.Skipped++; }
+                    }
+                })) throw new DirectoryNotFoundException();
+            }
+            catch (Exception ex) when (CannotRead(ex) && (!top || roots.Length > 1)) { plan.Skipped++; }
+        }
+        plan.Files.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
+        return plan;
+    }
+
+    // CopyFileEx keeps alternate streams, including the zone of downloaded
+    // files. The temporary file is renamed only after an independent hash.
+    delegate uint CopyProgress(long size, long done, long streamSize, long streamDone, uint stream,
+        uint reason, IntPtr source, IntPtr target, IntPtr data);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CopyFileEx(string from, string to, CopyProgress callback, IntPtr data, IntPtr cancel, uint flags);
+
+    static byte[] Hash(Stream file, CancellationToken stop)
+    {
+        using var sha = SHA256.Create();
+        byte[] buffer = new byte[128 * 1024];
+        int n;
+        while ((n = file.Read(buffer, 0, buffer.Length)) != 0)
+        {
+            stop.ThrowIfCancellationRequested();
+            sha.TransformBlock(buffer, 0, n, null, 0);
+        }
+        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return sha.Hash;
+    }
+
+    static bool IsFile(HandleInfo a, HandleInfo b) => a.Volume == b.Volume &&
+        a.IndexLow == b.IndexLow && a.IndexHigh == b.IndexHigh && a.CreatedLow == b.CreatedLow && a.CreatedHigh == b.CreatedHigh;
+
+    // The operator approves a rule separately. Transfer only the test for a
+    // correct output. No path, click, account or write permission is learned.
+    internal async Task RestrictAsync(ReplayFileLesson rule, CancellationToken stop)
+    {
+        if (rule?.Mode != ReplayFileLessonMode.StableColumns || Request.Intent != ReplayIntent.Copy ||
+            Request.Extension is not (".csv" or ".tsv") || Interlocked.CompareExchange(ref consumed, 2, 0) != 0)
+            throw new InvalidOperationException();
+        var candidates = Files.Where(f => f.Available).ToArray();
+        if (candidates.Length > ReplayFileLesson.FileLimit)
+            throw new InvalidDataException("Choose a folder with at most 12 reports to check.");
+        if (candidates.Length > 0)
+        {
+            var results = await Task.WhenAll(rule.StartChecks(candidates.Select(f => f.Path).ToArray(), stop))
+                .ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested();
+            for (int i = 0; i < candidates.Length; ++i)
+            {
+                var f = candidates[i];
+                var check = results[i];
+                if (check.State == ReplayFileLessonResult.Confirmed && check.Digest != null &&
+                    ReplayOutput.SameFileVersion(f.Version, check.Version)) f.ReviewedDigest = check.Digest;
+                else
+                {
+                    f.Selected = false;
+                    f.Note = check.Detail ?? "Could not verify with the approved rule";
+                }
+            }
+        }
+        ApprovedRule = rule;
+        Volatile.Write(ref consumed, 0);
+    }
+
+    static void CheckPublished(string path, Microsoft.Win32.SafeHandles.SafeFileHandle original)
+    {
+        // NTFS can inherit a recently deleted name's creation time on rename.
+        // Compare both live handles after publication, not that earlier stamp.
+        var current = Validate(original, false);
+        using var result = CreateFile(path, 0x80, 7, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
+        if (!ReplayOutput.SameFileVersion(current, Validate(result, false))) throw new IOException();
+    }
+
+    static void Transfer(Entry entry, string dest, bool move, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        using var input = CreateFile(entry.Path, move ? 0x10080u : 0x80000000u, 1, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
+        var before = Validate(input, false);
+        if (!ReplayOutput.SameFileVersion(entry.Version, before) || Exists(dest) ||
+            (before.Attributes & (FileAttributes.ReadOnly | FileAttributes.System)) != 0) throw new IOException();
+        if (move)
+        {
+            stop.ThrowIfCancellationRequested();
+            Publish(input, dest, false);
+            CheckPublished(dest, input);
+            if (Exists(entry.Path)) throw new IOException();
+            return;
+        }
+        string temp = Path.Combine(Path.GetDirectoryName(dest), ".replay-" + Guid.NewGuid().ToString("N") + ".part");
+        if (!CopyFileEx(entry.Path, temp, (a,b,c,d,e,f,g,h,i) => stop.IsCancellationRequested ? 1u : 0u,
+            IntPtr.Zero, IntPtr.Zero, 1))
+        {
+            stop.ThrowIfCancellationRequested();
+            throw new IOException();
+        }
+        using var output = CreateFile(temp, 0x80010080, 1, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
+        Validate(output, false);
+        using var source = new FileStream(input, FileAccess.Read);
+        using var target = new FileStream(output, FileAccess.Read);
+        bool published = false;
+        try
+        {
+            var digest = Hash(source, stop);
+            if (entry.ReviewedDigest != null && !digest.SequenceEqual(entry.ReviewedDigest) ||
+                source.Length != target.Length || !digest.SequenceEqual(Hash(target, stop)) ||
+                !ReplayOutput.SameFileVersion(before, Validate(input, false))) throw new IOException();
+            stop.ThrowIfCancellationRequested();
+            Publish(output, dest, false);
+            published = true;
+            CheckPublished(dest, output);
+        }
+        finally { if (!published) Remove(output); }
+    }
+
+    internal void Apply(IProgress<string> progress, CancellationToken stop)
+    {
+        if (!Request.Writes || Interlocked.Exchange(ref consumed, 1) != 0) throw new InvalidOperationException();
+        var selected = Files.Where(f => f.Available && f.Selected).ToArray();
+        if (selected.Length == 0 || ApprovedRule != null && selected.Any(f => f.ReviewedDigest == null))
+            throw new InvalidDataException();
+        if (!InFolder(Request.Destination, current =>
+        {
+            if (!IsFile(current, destination)) throw new IOException();
+            var timer = Stopwatch.StartNew();
+            var drive = new DriveInfo(Path.GetPathRoot(Request.Destination));
+            foreach (var f in selected)
+            {
+                if (stop.IsCancellationRequested) { Stopped = true; break; }
+                if (Verified + Failed == 0 || timer.ElapsedMilliseconds >= 200)
+                {
+                    progress?.Report($"{(Request.Intent == ReplayIntent.Move ? "Moving" : "Copying")} {Verified + Failed + 1} of {selected.Length}   ·   {f.Name}");
+                    timer.Restart();
+                }
+                try
+                {
+                    if (Request.Intent == ReplayIntent.Copy && f.Bytes > drive.AvailableFreeSpace)
+                    {
+                        f.Note = "Not enough free space";
+                        Failed++;
+                        continue;
+                    }
+                    if (!InFolder(Path.GetDirectoryName(f.Path), _ => Transfer(f, Path.Combine(Request.Destination, f.Name),
+                        Request.Intent == ReplayIntent.Move, stop))) throw new IOException();
+                    f.Note = Request.Intent == ReplayIntent.Move ? "Move verified" : "Copy verified";
+                    Verified++;
+                }
+                catch (OperationCanceledException) { Stopped = true; break; }
+                catch (Exception ex) when (CannotRead(ex))
+                {
+                    f.Note = "Could not verify · check both folders";
+                    Failed++;
+                }
+            }
+        })) throw new DirectoryNotFoundException();
+        foreach (var f in Files.Where(f => f.Available)) f.Note = f.Selected ? "Not processed" : "Not selected";
+    }
+}
