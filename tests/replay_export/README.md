@@ -71,7 +71,7 @@ foreach ($name in $examples.Keys) {
 
 1. In the manual panel, open **Compare exports**. Select **Stable columns** and use **Choose 3 files…** for 01, 02 and 03 together.
 2. Expect two fixed columns, one numeric column and two data rows. **Check exports…** should be unavailable until you select **Use rule**.
-3. Choose 04 through 15 together. Expect **3 matched · 9 different · 0 unresolved**. Only 04, 10 and 13 pass. File 05 loses a leading zero, 07 loses a value, 11 loses a whole field, and 14 and 15 violate the demonstrated number format.
+3. Choose 04 through 15 together. Expect **3 matched · 9 different · 0 unresolved**. Only 04, 10 and 13 pass. File 05 loses a leading zero in record 2, column 1. File 07 loses a value in record 3, column 3. File 11 loses a whole field, and 14 and 15 violate the demonstrated number format.
 4. Choose three examples again. Cancelling the picker should preserve the current rule. Submitting a new selection and pressing **Stop check** during the read should leave no rule. Close the panel and discard the generated directory when finished.
 
 These synthetic cases exercise one reviewed rule. They are separate from the desktop training and evaluation runs. See [the comparison with single-example checks](RESULTS.md#price-list-check).

@@ -73,7 +73,11 @@ Choose three price lists with the same products in the same order and three diff
 - A changing column needs three distinct sequences with no blank cells. If two agree and one differs, Replay asks for clearer examples. If everything agrees, choose **CSV / TSV data**.
 - Numeric columns accept digits with an optional leading minus. Decimal fractions need digits on both sides of the separator. Use the same decimal separator across examples. Whole numbers alone imply a dot. If every report has some text in a changing column, the proposal allows any nonblank value there. A switch between numeric-only and mixed or text examples requires review with new examples.
 
-These are deterministic checks of structure and format. A valid number can still be the wrong price. Changing two prices between products can pass. The rule cannot infer units or appropriate ranges. Submitting a new set of examples discards the previous rule, even if the new check stops. Cancelling the file picker leaves it intact. No model is trained and no actions are recorded.
+When the layout and row count agree, Replay checks the complete columns. To help locate a difference, it indexes the first 4,096 data cells in record order. Within that span it reports the first affected record and column, including changes to fixed text or the wrong number format. An error beyond the index still fails the check with a column number. Record 1 is the header.
+
+The same feature works for a build report. Choose three successful runs with the same step numbers, names and outcomes, but different durations. Check that the proposal keeps the first three columns fixed. A later report with a failed step will then differ even if every step is still listed.
+
+These are deterministic checks of structure and format. A valid number can still be the wrong price. Swapping two prices between products can pass. The rule cannot infer units or appropriate ranges. Submitting a new set of examples discards the previous rule, even if the new check stops. Cancelling the file picker leaves it intact. No model is trained and no actions are recorded.
 
 ## Teach Export in two test apps
 

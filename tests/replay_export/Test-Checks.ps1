@@ -120,11 +120,28 @@ try {
     $outcomes = @($jobs | ForEach-Object { $_.GetAwaiter().GetResult() })
     $states = @($outcomes | ForEach-Object { $_.State.ToString() })
     $wanted = @('Refused') * 3 + @('Confirmed') * 2 + @('Mismatch') * 7
-    if (($states -join ',') -cne ($wanted -join ',') -or $outcomes[5].Detail -cne 'Column 2 has a blank value.' -or
-        $outcomes[8].Detail -cne 'Fixed column 1 changed.' -or $outcomes[9].Detail -cne 'Fixed column 3 changed.') {
+    if (($states -join ',') -cne ($wanted -join ',') -or $outcomes[5].Detail -cne 'Record 2. Column 2 has a blank value.' -or
+        $outcomes[8].Detail -cne 'Record 2. Fixed column 1 changed.' -or $outcomes[9].Detail -cne 'Record 2. Fixed column 3 changed.') {
         throw "Stable-column check returned $($states -join ',')"
     }
     $script:checks += $states.Count
+    $twoErrors = New-ExportExample 'two-errors.tsv' ($sourceText.Replace('23','?').Replace('002','2'))
+    Test-ExportCheck $template $twoErrors 'Mismatch' -Detail 'Record 2. Column 2 needs numbers such as 12 or 12.5.'
+    $secondRow = New-ExportExample 'second-row.tsv' ($sourceText.Replace('002','2'))
+    Test-ExportCheck $template $secondRow 'Mismatch' -Detail 'Record 3. Fixed column 1 changed.'
+    # 2,049 x 2 cells. An error in the last indexed cell gets a record
+    # number. The next one must still fail the complete column check.
+    $head = "n,item`n"
+    [string[]]$longExamples = foreach ($p in 1..3) {
+        New-ExportExample "inventory-$p.csv" ($head + "$p,x`n" * 2049)
+    }
+    $wide = $propose.Invoke($null,@($longExamples,$none)).GetAwaiter().GetResult().Approve()
+    $boundary = New-ExportExample 'boundary.csv' ($head + "5,x`n" * 2047 + "5,y`n5,x")
+    $beyond = New-ExportExample 'beyond.csv' ($head + "5,x`n" * 2048 + "5,y")
+    $identicalPrefix = New-ExportExample 'later-blank.csv' ($head + "5,x`n" * 2048 + ",x")
+    Test-ExportCheck $wide $boundary 'Mismatch' -Detail 'Record 2049. Fixed column 2 changed.'
+    Test-ExportCheck $wide $beyond 'Mismatch' -Detail 'Fixed column 2 changed.'
+    Test-ExportCheck $wide $identicalPrefix 'Mismatch' -Detail 'Column 1 has a blank value.'
     Assert-NoRule @($orders) 'Choose three separate'
     Assert-NoRule @($orders,$price,$price) 'Choose three separate'
     $copy = New-ExportExample 'same-again.csv' ([IO.File]::ReadAllText($orders))

@@ -20,12 +20,17 @@ internal sealed class ReplayColumnRule
         internal int Rows;
         internal byte[][] Values;
         internal Format[] Formats;
+        internal (byte[] Digest, Format Kind)[] Cells;
     }
 
     internal sealed class Builder : IDisposable
     {
         readonly List<BinaryWriter> columns = new();
         readonly List<Format> formats = new();
+        // A bounded diagnostic index, never a substitute for checking the
+        // complete columns. Up to 128 KiB of SHA-256 payload per table.
+        const int LocationBudget = 4096;
+        readonly List<(byte[] Digest, Format Kind)> cells = new();
 
         // Inspect syntax only. Never convert, round or compare numeric values.
         // A decimal separator needs a digit on either side.
@@ -47,7 +52,7 @@ internal sealed class ReplayColumnRule
             return kind;
         }
 
-        internal void Write(int index, string value)
+        internal void Write(int index, string value, SHA256 sha)
         {
             if (index == columns.Count)
             {
@@ -56,8 +61,18 @@ internal sealed class ReplayColumnRule
             }
             // Write includes a byte length. Moving a character between two
             // rows must not preserve the column fingerprint.
-            columns[index].Write(value);
-            formats[index] |= Classify(value);
+            var kind = Classify(value);
+            formats[index] |= kind;
+            var column = columns[index];
+            if (cells.Count >= LocationBudget)
+            {
+                column.Write(value);
+                return;
+            }
+            var data = (MemoryStream)column.BaseStream;
+            int start = (int)data.Length;
+            column.Write(value);
+            cells.Add((sha.ComputeHash(data.GetBuffer(), start, (int)data.Length - start), kind));
         }
 
         internal Sample Finish(int rows, SHA256 sha)
@@ -68,7 +83,7 @@ internal sealed class ReplayColumnRule
                 var data = (MemoryStream)columns[i].BaseStream;
                 digests[i] = sha.ComputeHash(data.GetBuffer(), 0, (int)data.Length);
             }
-            return new Sample { Rows = rows, Values = digests, Formats = formats.ToArray() };
+            return new Sample { Rows = rows, Values = digests, Formats = formats.ToArray(), Cells = cells.ToArray() };
         }
 
         public void Dispose()
@@ -78,6 +93,7 @@ internal sealed class ReplayColumnRule
     }
 
     readonly byte[][] fixedValues;
+    readonly byte[][] fixedCells;
     readonly Format[] variable;
     readonly int rows;
     internal string Description { get; }
@@ -126,6 +142,8 @@ internal sealed class ReplayColumnRule
         }
         if (required.Count == fixedValues.Length) throw new InvalidDataException("All values match. Use CSV / TSV data for an exact table check.");
         if (!anchor) throw new InvalidDataException("Keep at least one unchanged column with a value in every row.");
+        fixedCells = a.Cells.Select((cell, index) =>
+            fixedValues[index % fixedValues.Length] == null ? null : cell.Digest).ToArray();
         static string Describe(List<int> ids, string rule) => ids.Count == 0 ? "" :
             (ids.Count == 1 ? "Column " : "Columns ") + string.Join(", ", ids) + "  ·  " + rule + "\n";
         Description = Describe(required, "Same values in order") +
@@ -135,19 +153,33 @@ internal sealed class ReplayColumnRule
             (rows == 1 ? "Keep one data row." : $"Keep all {rows} data rows.");
     }
 
+    string Problem(int column, byte[] expected, byte[] actual, Format kind)
+    {
+        if (expected != null)
+            return expected.SequenceEqual(actual) ? null : $"Fixed column {column + 1} changed.";
+        if ((kind & Format.Blank) != 0) return $"Column {column + 1} has a blank value.";
+        var format = variable[column];
+        if (format != Format.Text && kind != Format.Integer && kind != format)
+            return $"Column {column + 1} needs numbers such as 12 or {(format == Format.Comma ? "12,5" : "12.5")}.";
+        return null;
+    }
+
     internal string Difference(Sample candidate)
     {
         if (candidate.Rows != rows) return $"Data record count changed from {rows} to {candidate.Rows}.";
         for (int i = 0; i < fixedValues.Length; i++)
         {
-            if (fixedValues[i] == null)
+            string problem = Problem(i, fixedValues[i], candidate.Values[i], candidate.Formats[i]);
+            if (problem == null) continue;
+            // Locate the earliest bad cell in record order, even when an
+            // earlier column also has an error later in the file.
+            for (int k = 0; k < fixedCells.Length; k++)
             {
-                var kind = candidate.Formats[i];
-                if ((kind & Format.Blank) != 0) return $"Column {i + 1} has a blank value.";
-                if (variable[i] != Format.Text && kind != Format.Integer && kind != variable[i])
-                    return $"Column {i + 1} needs numbers such as 12 or {(variable[i] == Format.Comma ? "12,5" : "12.5")}.";
+                var cell = candidate.Cells[k];
+                string detail = Problem(k % fixedValues.Length, fixedCells[k], cell.Digest, cell.Kind);
+                if (detail != null) return $"Record {k / fixedValues.Length + 2}. {detail}";
             }
-            else if (!fixedValues[i].SequenceEqual(candidate.Values[i])) return $"Fixed column {i + 1} changed.";
+            return problem;
         }
         return null;
     }

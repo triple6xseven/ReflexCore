@@ -33,11 +33,22 @@ The [price list exercise](README.md#check-a-price-update) fixes two products in 
 
 The first two checks behaved as specified. They answer different questions. Two later probes exposed an overly permissive rule that allowed text or an unexpected decimal comma in the price field. The revised numeric check flags both and accepts a comma when the examples use it. Those two probes are outside the original ten. Swapping two otherwise valid prices can still pass.
 
-In the Windows panel, selecting 01–03 required review before checking 04–15. The panel returned three matches, nine differences and no unresolved files. Changing modes cleared the session. On a subsequent build, cancelling the picker preserved the proposal and stopping a replacement read cleared it without a late result. The final assembly also reproduced all ten original outcomes and both extra format checks in Windows PowerShell.
+In the Windows panel, selecting 01–03 required review before checking 04–15. The panel returned three matches, nine differences and no unresolved files. Changing modes cleared the session. On a subsequent build, cancelling the picker preserved the proposal and stopping a replacement read cleared it without a late result. The replacement and record location builds reproduced all ten original outcomes and both extra format checks in Windows PowerShell.
 
 - Single-example checks at `8aeae41b` used the overlapping-waits DLL above.
 - Studio DLL for interactive batch verification — `57AB9D7750C839059B379127ECC6053189B7C518F7573BFA0C5ECB0A52C69BF7`
-- Studio DLL for replacement checks and final file checks — `70FAF668A7D3D6C20DAB261E3863E2F992BEC5DD295F5A176F5ECE7F67AE131D`
+- Studio DLL for replacement checks and original column messages — `70FAF668A7D3D6C20DAB261E3863E2F992BEC5DD295F5A176F5ECE7F67AE131D`
+- Studio DLL for record locations — `EA350A8E3E44D545C6F6B16C27E3B8E3B866C5A0A8006726D877E37438633015`
+
+### Finding a failed build step
+
+The same rule was checked against public Windows workflow results. Windows PowerShell exported the step number, name, conclusion and elapsed seconds from runs [01](https://github.com/triple6xseven/ReflexCore/actions/runs/52723358385), [02](https://github.com/triple6xseven/ReflexCore/actions/runs/52723581162) and [03](https://github.com/triple6xseven/ReflexCore/actions/runs/52729124724) to CSV. The proposal kept the first three columns fixed and allowed different durations for 43 steps. A separate Python CSV writer exported three other runs to TSV.
+
+Replay accepted the [successful run](https://github.com/triple6xseven/ReflexCore/actions/runs/52729132730) and flagged two failed runs, [05](https://github.com/triple6xseven/ReflexCore/actions/runs/52200456555) and [06](https://github.com/triple6xseven/ReflexCore/actions/runs/52199281993). The original message identified column 3. The revised check located record 38 in that column on both reports. It matched the first changed outcome in GitHub's step list, step 37, **Compile and check Studio**. Both reports still contained all 43 steps.
+
+These are known controls with public outcomes. The checks used the Studio assembly through Windows PowerShell, without interacting with GitHub in the Studio UI. The check compares supplied files. It cannot certify the jobs or detect slower builds from a column explicitly allowed to vary.
+
+The location index holds up to 4,096 cell fingerprints per table (128 KiB of digest bytes before object overhead). On a two-column table, the last indexed error reported record 2,049, column 2. A change to the next record still failed with a column number. A separate dense check used three examples and twelve 4 MiB files with 63 columns and 64,524 data records each. All twelve results matched with and without the index. The earlier, initial indexed and revised indexed checks took 8.21, 8.61 and 7.94 seconds respectively on this machine. Each ran once, excluding example selection, so these numbers establish no speed advantage.
 
 ## What ran
 

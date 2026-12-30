@@ -120,7 +120,7 @@ internal sealed class ReplayTableShape
                         if (!unique.Add(value)) return $"Header {columns} repeats an earlier name.";
                         names.Add(sha.ComputeHash(Utf8.GetBytes(value)));
                     }
-                    else if (series != null) series.Write(columns - 1, value);
+                    else if (series != null) series.Write(columns - 1, value, sha);
                     // Fixed column count plus a byte length before each decoded field
                     // keeps ["a","bc"] distinct from ["ab","c"], even across formats.
                     else writer.Write(value);
