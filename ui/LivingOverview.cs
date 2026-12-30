@@ -47,10 +47,20 @@ public sealed partial class StudioWindow
         var input = new TextBox {
             MaxLength = 8192, MinHeight = 39, MaxHeight = 110, TextWrapping = TextWrapping.Wrap,
             AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            ToolTip = "Enter to preview a task. Shift+Enter for another line. Ctrl+Z restores the previous draft."
+            ToolTip = "Enter to preview. Drop a saved Replay .txt task here or paste its text. Shift+Enter for another line. Ctrl+Z restores the previous draft."
         };
         AutomationProperties.SetName(input, "Ask Reflex");
         input.SetResourceReference(StyleProperty, "LivingInput");
+        AttachReplayDrop(input, paths =>
+        {
+            if (paths.Length != 1 || replay == null) throw new InvalidOperationException();
+            replay.ReviewTask(ReplayTaskFile.Read(paths[0]));
+            pasteHint.Visibility = Visibility.Collapsed;
+        }, () =>
+        {
+            pasteHint.Text = "Drop one local .txt task saved by ReflexReplay.";
+            pasteHint.Visibility = Visibility.Visible;
+        });
         Func<string, bool> indexedSearch = null;
         Action checkFolder = null;
         void Preview()

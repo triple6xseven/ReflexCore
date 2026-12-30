@@ -2,7 +2,7 @@
 
 - **[Reuse a report check](docs/REFLEXREPLAY.md#reuse-a-report-check-with-one-new-example)** lets Replay learn from three CSV or TSV examples directly in Tasks. Save a verified copy with its column checks, then open it in a new session with one local reference. You review the rule and the selected files before copying.
 
-- **[Save task](docs/REFLEXREPLAY.md#save-a-task-for-another-pc)** exports a verified file search or copy to a small text template. Drop the task into Replay to preview the current files. Standard folders resolve locally. Personal paths and permission to write stay out of the file.
+- **[Save task](docs/REFLEXREPLAY.md#save-a-task-for-another-pc)** exports a verified file search or copy to a small text template. Drop the file or paste its text into **Ask Reflex** to review it. Standard folders resolve locally. Personal paths and permission to write stay out of the file.
 
 - **[Replay Tasks](docs/REFLEXREPLAY.md#tasks-preview)** accepts English and Russian requests in Overview, Agent and Replay. Search for files, act on the exact results, or filter incoming reports with a rule you approved. Check Temp and DirectX cache sizes, then review individual old files. Photo searches use Openverse and Media Hunter. A Reddit title opens in the browser for manual review and posting.
 

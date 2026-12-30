@@ -217,6 +217,15 @@ try {
     $imported=$loadTask.Invoke($null,@([string]$reportFile))
     $roles=Read-Value $imported RequiredColumns
     Assert-Task ($roles -ceq 'fixed number-dot' -and !(Read-Request 'same for .txt' $imported)) 'Unfiltered follow-up from a checked copy.'
+    $decode=$portable.GetMethod('Decode',$s)
+    $pasted=$decode.Invoke($null,@([string]($expected.Trim().Replace([Environment]::NewLine,[string][char]10))))
+    Assert-Task ((Read-Value $pasted RequiredColumns) -ceq $roles -and !(Read-Value $pasted Source) -and
+                 !(Read-Value $pasted Destination)) 'Pasting a task changed the rule or filled a private folder.'
+    $simple=$decode.Invoke($null,@([string]([char]0xfeff+"ReflexReplay 1`r`nFind .ipa in Choose")))
+    Assert-Task ((Read-Value $simple Extension) -ceq '.ipa' -and !(Read-Value $simple Source)) 'BOM on a pasted task.'
+    try { $null=$decode.Invoke($null,@([string]($expected+'Delete .csv'))); throw 'Extra pasted instruction accepted.' }
+    catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+    $count++
     foreach($bad in 'fixed','fixed fixed','number-dot nonblank','fixed any','fixed  number-dot',('fixed '*256+'number-dot')) {
         [IO.File]::WriteAllText($privateFile,$expected.Replace('fixed number-dot',$bad))
         try { $null=$loadTask.Invoke($null,@([string]$privateFile)); throw 'Invalid roles were accepted.' }

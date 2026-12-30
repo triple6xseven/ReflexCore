@@ -10,6 +10,37 @@ namespace ReflexCore.Studio;
 
 public sealed partial class StudioWindow
 {
+    // Handle a deliberate file drop. Text selection, normal paste and the
+    // existing draft stay with their original editor.
+    static void AttachReplayDrop(UIElement input, Action<string[]> accept, Action fail)
+    {
+        input.AllowDrop = true;
+        input.PreviewDragOver += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+            e.Effects = e.AllowedEffects & DragDropEffects.Copy;
+            e.Handled = true;
+        };
+        input.PreviewDrop += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+            e.Handled = true;
+            e.Effects = DragDropEffects.None;
+            if ((e.AllowedEffects & DragDropEffects.Copy) == 0) return;
+            try
+            {
+                if (e.Data.GetData(DataFormats.FileDrop, false) is string[] paths)
+                {
+                    accept(paths);
+                    e.Effects = DragDropEffects.Copy;
+                    return;
+                }
+            }
+            catch (Exception) { }
+            fail();
+        };
+    }
+
     sealed partial class ReplayDesk
     {
         sealed partial class TaskPanel
@@ -35,35 +66,11 @@ public sealed partial class StudioWindow
                     accept(paths[0]);
                 }, hint);
 
-            void AcceptFiles(UIElement input, Action<string[]> accept, string hint)
-            {
-                input.AllowDrop = true;
-                input.PreviewDragOver += (_, e) =>
-                {
-                    if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
-                    e.Effects = e.AllowedEffects & DragDropEffects.Copy;
-                    e.Handled = true;
-                };
-                input.PreviewDrop += (_, e) =>
-                {
-                    if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
-                    e.Handled = true;
-                    e.Effects = DragDropEffects.None;
-                    if (!desk.CanSwitch || (e.AllowedEffects & DragDropEffects.Copy) == 0) return;
-                    try
-                    {
-                        if (e.Data.GetData(DataFormats.FileDrop, false) is string[] paths)
-                        {
-                            accept(paths);
-                            e.Effects = DragDropEffects.Copy;
-                            return;
-                        }
-                    }
-                    catch (Exception) { }
-                    Invalidate();
-                    status.Text = hint;
-                };
-            }
+            void AcceptFiles(UIElement input, Action<string[]> accept, string hint) =>
+                AttachReplayDrop(input, paths => { if (desk.CanSwitch) accept(paths); },
+                    () => { if (desk.CanSwitch) { Invalidate(); status.Text = hint; } });
+
+            internal void Import(ReplayRequest task) => Open(Title(task), task, true);
 
             void OpenTaskFile(string path)
             {
@@ -80,8 +87,7 @@ public sealed partial class StudioWindow
                         if (!PickDialog(() => dialog.ShowDialog(desk.panel) == true)) return;
                         path = dialog.FileName;
                     }
-                    var task = ReplayTaskFile.Read(path);
-                    Open(Title(task), task, true);
+                    Import(ReplayTaskFile.Read(path));
                 }
                 catch (Exception)
                 {

@@ -20,7 +20,7 @@ internal sealed partial class ReplayLab
     internal static object Call(object owner, string name, params object[] args) =>
         owner.GetType().GetMethod(name, Instance).Invoke(owner, args);
 
-    ReplayLab(string assembly, string root, string scratch)
+    ReplayLab(string assembly, string root, string scratch, bool overview)
     {
         this.scratch = scratch;
         studio = Assembly.LoadFrom(assembly);
@@ -28,7 +28,7 @@ internal sealed partial class ReplayLab
         for (int i = 0; i < 6; ++i) pages.TabPages.Add("Lab " + i);
         var window = studio.GetType("ReflexCore.Studio.StudioWindow", true);
         shell = (Window)Activator.CreateInstance(window, pages, "Nord", new Action<string>(_ => {}),
-            new Action(() => {}), new Func<string>(() => "Lab"), root);
+            new Action(() => {}), new Func<string>(() => "Lab"), root, null, overview, false);
         shell.Title = "ReflexCore Studio · Isolated Replay lab";
         shell.WindowStartupLocation = WindowStartupLocation.Manual;
         var work = SystemParameters.WorkArea;
@@ -67,7 +67,9 @@ internal sealed partial class ReplayLab
         try
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-            var host = new ReplayLab(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), dir);
+            // Only the interactive preview starts on the real task composer.
+            // Keep the study host's original fixture surface and load profile.
+            var host = new ReplayLab(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), dir, !study);
             app.MainWindow = host.shell;
             host.Open();
             if (study) host.OfferStudy(args[4], args[5]);

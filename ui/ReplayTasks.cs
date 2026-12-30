@@ -22,10 +22,24 @@ public sealed partial class StudioWindow
         bool DoingTask => taskJob != null;
         bool CanSwitch => !Busy && !DoingTask && !choosingOutput && fileJob == null && !disposed;
 
-        internal bool CanPreview(string text) => ReplayRequest.Parse(text, taskPanel?.Previous) != null;
+        internal bool CanPreview(string text) => ReplayTaskFile.HasHeading(text?.TrimStart()) ||
+            ReplayRequest.Parse(text, taskPanel?.Previous) != null;
+
+        internal void ReviewTask(ReplayRequest task)
+        {
+            if (!CanSwitch) { studio.ShowLimitNotice("Finish the current Replay action first."); return; }
+            Show();
+            taskPanel?.Import(task);
+        }
 
         internal bool OpenRequest(string text)
         {
+            if (ReplayTaskFile.HasHeading(text))
+            {
+                try { ReviewTask(ReplayTaskFile.Decode(text)); }
+                catch (InvalidDataException) { studio.ShowLimitNotice("Check the saved Replay task. No action was started."); }
+                return true;
+            }
             var request = ReplayRequest.Parse(text, taskPanel?.Previous);
             if (request == null) return false;
             if (!CanSwitch) { studio.ShowLimitNotice("Finish the current Replay action first."); return true; }
@@ -74,6 +88,10 @@ public sealed partial class StudioWindow
                 Space(shell, work, 12);
                 inputs.Children.Add(Detail("Ask in English or Russian. Press Enter to preview."));
                 preview = desk.Button("Preview", Preview, true);
+                ask.MaxLength = 4096;
+                ask.AcceptsReturn = true;
+                ask.MaxLines = 3;
+                ask.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 Space(inputs, Row(ask, preview), 8);
                 ask.ToolTip = "Copy .ipa from Downloads to Desktop   ·   Найди мне фото котиков   ·   Draft Reddit Hello world";
                 ask.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Preview(); } };
@@ -298,6 +316,7 @@ public sealed partial class StudioWindow
                 if (!desk.CanSwitch) return;
                 if (draft != ask.Text)
                 {
+                    if (ReplayTaskFile.HasHeading(ask.Text.Trim())) { desk.OpenRequest(ask.Text.Trim()); return; }
                     var parsed = ReplayRequest.Parse(ask.Text, Previous);
                     if (parsed == null) { Invalidate(); status.Text = "I couldn’t match this task"; return; }
                     Open(ask.Text, parsed);

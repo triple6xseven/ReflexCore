@@ -67,7 +67,15 @@ internal static class ReplayTaskFile
         using var reader = new BinaryReader(stream, Utf8, true);
         var bytes = reader.ReadBytes((int)stream.Length);
         if (bytes.LongLength != stream.Length) throw new IOException();
-        var text = Utf8.GetString(bytes);
+        return Decode(Utf8.GetString(bytes));
+    });
+
+    internal static bool HasHeading(string text) => text != null &&
+        (text.StartsWith("ReflexReplay ", StringComparison.Ordinal) || text.StartsWith("\ufeffReflexReplay ", StringComparison.Ordinal));
+
+    internal static ReplayRequest Decode(string text)
+    {
+        if (!HasHeading(text) || text.Length > 4096) throw new InvalidDataException();
         if (text.Length > 0 && text[0] == '\ufeff') text = text.Substring(1);
         var report = Checked.Match(text);
         if (report.Success)
@@ -82,7 +90,7 @@ internal static class ReplayTaskFile
         return g[1].Success
             ? new ReplayRequest(ReplayIntent.Find, g[1].Value, Local(g[2].Value))
             : new ReplayRequest(ReplayIntent.Copy, g[3].Value, Local(g[4].Value), Local(g[5].Value));
-    });
+    }
 
     internal static void Save(string path, ReplayRequest request) => InFolder(path, file =>
     {

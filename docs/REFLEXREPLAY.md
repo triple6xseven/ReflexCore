@@ -17,7 +17,9 @@
 
 ### Save a task for another PC
 
-After a successful **Find** or verified **Copy**, choose **Save task…**. Open the text file with **Open task…** or drop it on the request field. It describes one operation with one extension. For example, the following file asks each PC for the local Downloads and Desktop locations.
+After a successful **Find** or verified **Copy**, choose **Save task…**. Drop the text file on **Ask Reflex** in Overview or Agent, or paste its text and press **Enter**. In Replay, you can also use **Open task…**. All three paths open the same review. Check the folders, then choose **Preview** to scan the current files.
+
+Each task describes one operation with one extension. For example, the following file asks each PC for the local Downloads and Desktop locations.
 
 ```text
 ReflexReplay 1
