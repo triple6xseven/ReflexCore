@@ -129,6 +129,34 @@ function Assert-CaptureCopy($Attempt,$Row) {
     }
 }
 
+# A session predating this field has no per-attempt demonstration link.
+# Do not infer one from a shared skill name or an identical target label.
+$linked = $s.PSObject.Properties.Name -ccontains 'lesson_link'
+$demonstration = $null
+$demoJournal = $null
+if ($linked) {
+    if ($s.lesson_link -cne 'owned.export.demo.v1') { throw 'Unexpected lesson identity protocol.' }
+    $teaching = Join-Path $dir 'fixture/truth.tsv'
+    $lines = @((Read-Local $teaching 16384) -split '\r?\n' | Where-Object { $_ })
+    $events = @('start','trial','screen','accepted','screen','file','settled','closed')
+    $values = @($null,'original both 0',
+        'Report 042 ready','Export','Exported 042','042','Export','process')
+    if ($lines.Count -ne $events.Count) { throw 'Expected one completed teaching trial.' }
+    $previous = 0L
+    for ($i=0; $i -lt $events.Count; $i++) {
+        $parts = $lines[$i] -split "\t"
+        if ($i -eq 0) { $demoSession = $parts[0] }
+        if ($parts.Count -ne 5 -or $parts[0] -cne $demoSession -or $parts[0] -cnotmatch '^[0-9a-f]{32}$' -or
+            $parts[1] -cne '0' -or [long]$parts[2] -lt $previous -or
+            $parts[3] -cne $events[$i] -or ($i -gt 0 -and $parts[4] -cne $values[$i]) -or
+            ($i -eq 0 -and $parts[4] -cnotmatch ('^forms ' + [int]$s.fixture_pid + ' [1-9][0-9]{0,15}$'))) {
+            throw 'Teaching journal changed.'
+        }
+        $previous = [long]$parts[2]
+    }
+    $demoJournal = Get-Sha $teaching
+}
+
 # Reconcile row bytes and Accepted events against every independent journal,
 # including any unplanned input between reference and measured trials.
 $outcomes = foreach ($group in ($planned | Group-Object group)) {
@@ -142,6 +170,23 @@ $outcomes = foreach ($group in ($planned | Group-Object group)) {
     if ($files.Count -ne $group.Count -or $metrics.count -ne $group.Count -or
         $metrics.group -cne $group.Name -or $journal[-1] -cnotmatch '\tclosed\tprocess$') {
         throw 'Incomplete split or fixture still open.'
+    }
+    # Re-read the trial setup and final app state separately from the assessor
+    # projection. Matching only the number of accepted clicks misses a change
+    # to the actual report or a receipt attributed to the wrong trial.
+    $trials = @{}
+    $previous = 0L
+    $sessionId = ($journal[0] -split "\t")[0]
+    foreach ($line in $journal) {
+        $parts = $line -split "\t"
+        if ($parts.Count -ne 5 -or $parts[0] -cne $sessionId -or [long]$parts[2] -lt $previous -or
+            $parts[3] -ceq 'command-error') { throw 'Malformed app journal.' }
+        $previous = [long]$parts[2]
+        $trial = [int]$parts[1]
+        if (!$trials.ContainsKey($trial)) { $trials[$trial] = @{} }
+        $state = $trials[$trial]
+        if ($parts[3] -ceq 'trial' -and $state.ContainsKey('trial')) { throw 'Repeated trial.' }
+        $state[$parts[3]] = $parts[4]
     }
     $accepted = @($journal | Where-Object { $_ -cmatch '\taccepted\t' })
     $actions = $positive = $completed = $external = $unresolved = $unexpected = 0
@@ -160,6 +205,16 @@ $outcomes = foreach ($group in ($planned | Group-Object group)) {
         $prefix = $t.session_id + [char]9 + $t.trial + [char]9
         $seen = @($accepted | Where-Object { $_.StartsWith($prefix) -and $_.EndsWith(([char]9).ToString()+'Export') })
         $case = $cases[$a.id]
+        $state = $trials[[int]$t.trial]
+        if (!$state -or $t.session_id -cne $sessionId -or
+            $state['trial'] -cne "$($t.layout) $($t.effect) $($t.seed)" -or !$state.ContainsKey('screen') -or
+            ($state['screen'] -ceq 'Exported 042') -ne ($t.screen -ceq 'match') -or
+            ($state['settled'] -ceq 'Export') -ne $t.settled -or
+            ($t.producer -ceq 'other' -and $state.ContainsKey('file')) -or
+            ($t.producer -ceq 'fixture' -and (($state['file'] -cnotin '042','043') -or
+                ($state['file'] -ceq '042') -ne ($t.bytes -ceq 'match')))) {
+            throw 'App journal disagrees with the assessed trial.'
+        }
         if (!$case -or $a.id -cne $sample.id -or $a.seed -ne $case.seed -or $a.scenario -cne $case.scenario -or
             $t.seed -ne $case.seed -or $t.layout -cne $case.layout -or $t.effect -cne $case.effect -or
             $sample.dispatched -ne [int]($a.record.Sent100ns -gt 0) -or
@@ -173,6 +228,14 @@ $outcomes = foreach ($group in ($planned | Group-Object group)) {
         $actions += $seen.Count
         $elapsed.Add($a.elapsed_ms)
         Assert-CaptureCopy $a $sample
+        if ($linked) {
+            $id = ([guid]$a.record.DemonstrationId).ToString('N')
+            if (!$demonstration) { $demonstration = $id }
+            if ($a.record.DemonstratedIn -cne 'WinForms' -or $id -ceq ([guid]::Empty).ToString('N') -or
+                $id -cne $demonstration -or $id -ceq $a.attempt -or $demoSession -ceq $t.session_id) {
+                throw 'Expected a separate, single Forms demonstration across all groups.'
+            }
+        }
         $proof = $a.record.Evidence
         $ordinary = $case.scenario -ceq 'observe' -and $case.effect -ceq 'both' -and
             $case.layout -cin 'original','swapped','moved','stacked','decoy'
@@ -198,6 +261,7 @@ $outcomes = foreach ($group in ($planned | Group-Object group)) {
 }
 $summary = [ordered]@{
     session_sha256=(Get-Sha $receipt); inspector_sha256=(Get-Sha $Inspector)
+    one_shared_demonstration_checked=($linked -and $null -ne $demonstration); teaching_journal_sha256=$demoJournal
     inspection=$inspection; groups=@($outcomes)
 }
 ConvertTo-Json -InputObject $summary -Depth 6

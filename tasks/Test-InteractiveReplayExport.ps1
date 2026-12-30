@@ -56,6 +56,7 @@ if ($Run -ne 'Manual') {
               else { & "$here/New-Qualification.ps1" -OutputDirectory $plan }
     $ids.manifest = $locked.ManifestSha256
     $ids.freeze = $locked.FreezeSha256
+    $ids.lesson_link = 'owned.export.demo.v1'
     $arguments[0] = '--study'
     $arguments += @((Quote-Argument $locked.Manifest),$ids.manifest)
     Write-Output "Mode $Run. Manifest $($ids.manifest). Freeze $($ids.freeze)."
