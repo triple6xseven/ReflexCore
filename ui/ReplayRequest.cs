@@ -14,10 +14,13 @@ internal sealed class ReplayRequest
     internal const string Everywhere = "All local drives";
     const string Place = @"(?:desktop|downloads|documents|pictures|temp|all local drives|everywhere|загруз(?:ки|ках|ок)|рабоч(?:ий стол|ем столе|его стола)|документах|документы|документов|изображения|везде|""[a-z]:\\[^""\r\n]*"")";
     const string Pattern = @"\A(?<verb>find|collect|copy|move|найди|собери|скопируй|скопировать|перемести|перенеси|переместить)" +
-        @"(?: (?:me|мне))?(?: (?:all|все))?(?: (?:файлы|files))? (?<explicit>\*?\.|формата )?(?<ext>[a-z0-9]{1,12})(?: (?:files|файлы))?" +
-        @"(?: (?:(?:from|in|из|на|в) )?(?<from>" + Place + @"))?(?: (?:to|into|в|на) (?<to>" + Place + @"))?\z";
+        @"(?: (?:me|мне))?(?: (?<here>сюда|here))?(?: (?:all|все))?(?: (?:файлы|files))? (?<explicit>\*?\.|формата )?(?<ext>[a-z0-9]{1,12})(?: (?:files|файлы))?" +
+        @"(?:,? (?:которые найд[её]шь|that you find))?(?: (?:(?:from|in|из|на|в) )?(?<from>" + Place +
+        @"))?(?: (?:to|into|в|на) (?<to>" + Place + @")| (?<here>сюда|here))?\z";
     static readonly Regex Files = new(Pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    static readonly Regex Follow = new(@"\A(?:(?:теперь|now) )?(?:(?<copy>скопируй|copy)|перемести|перенеси|move) (?:их|именно их|them|these)" +
+        @"(?: (?:to|into|в|на) (?<to>" + Place + @")| (?:сюда|here))\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Measure = new(@"\A(?:(?:how much space does|check|measure|проверь|оцени|проанализируй|сколько занимает|сколько места занимает|проанализируй сколько (?:места )?занимает) )?(?:сейчас )?(?<kind>temp|temporary files|temp folder|shader cache|directx shader cache|временные файлы|папку temp|к[эе]ш temp|к[эе]ш шейдеров(?: directx)?|к[эе]ш directx)(?: size| take| windows)?(?: и (?:по|о)?чисти(?: его)?| and clean it)?[?]?\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     static readonly Regex Photos = new(@"\A(?:find|search for|найди|поищи|скачай)(?: (?:me|мне))? (?:photos? of|pictures? of|фото|фотографии|фотки) " +
@@ -60,6 +63,7 @@ internal sealed class ReplayRequest
     internal string Source { get; }
     internal string Destination { get; }
     internal string Query { get; }
+    internal bool FromSearch { get; private set; }
     internal bool Writes => Intent == ReplayIntent.Copy || Intent == ReplayIntent.Move;
 
     internal ReplayRequest(ReplayIntent intent, string extension, string source, string destination = "", string query = "")
@@ -77,6 +81,14 @@ internal sealed class ReplayRequest
         text = text.Trim();
         if (prior != null && (prior.Writes || prior.Intent == ReplayIntent.Find))
         {
+            var follow = Follow.Match(text);
+            if (prior.Intent == ReplayIntent.Find && follow.Success)
+            {
+                string destination = Resolve(follow.Groups["to"].Value);
+                if (destination == Everywhere) return null;
+                return new(follow.Groups["copy"].Success ? ReplayIntent.Copy : ReplayIntent.Move,
+                    prior.Extension, prior.Source, destination) { FromSearch = true };
+            }
             var again = Regex.Match(text, @"\A(?:same for|again for|так же для|теперь для|повтори для) \.?([a-z0-9]{1,12})\z",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (again.Success)
@@ -125,8 +137,10 @@ internal sealed class ReplayRequest
             return null;
         var from = file.Groups["from"];
         var to = file.Groups["to"];
+        var here = file.Groups["here"];
+        if (here.Success && (kind == ReplayIntent.Find || to.Success || here.Captures.Count != 1)) return null;
         string src = Resolve(from.Value), dst = Resolve(to.Value);
-        if (kind != ReplayIntent.Find && !to.Success && from.Success &&
+        if (kind != ReplayIntent.Find && !here.Success && !to.Success && from.Success &&
             Regex.IsMatch(text.Substring(0, from.Index), @" (?:to|into|в|на) \z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase))
             (src, dst) = ("", src);
         if (kind == ReplayIntent.Find && to.Success || dst == Everywhere) return null;

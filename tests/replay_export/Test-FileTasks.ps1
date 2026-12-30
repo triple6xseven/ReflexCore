@@ -49,6 +49,14 @@ try {
     $again=Read-Request 'теперь для .pdf' $ru
     Assert-Task ((Read-Value $again Extension) -ceq '.pdf' -and (Read-Value $again Destination) -ceq (Read-Value $ru Destination)) 'Follow-up lost the destination.'
     Assert-Task ($null -eq (Read-Request 'same for .ipa')) 'Invented a previous task.'
+    $filesInFolder=Read-Request 'найди все .ipa в загрузках'
+    $follow=Read-Request 'скопируй их на рабочий стол' $filesInFolder
+    Assert-Task ((Read-Value $follow Intent).ToString() -ceq 'Copy' -and (Read-Value $follow Source) -ceq
+        (Read-Value $filesInFolder Source) -and (Read-Value $follow Destination) -ceq (Read-Value $ru Destination)) 'Follow-up lost the search.'
+    Assert-Task ($null -eq (Read-Request 'move them to Downloads') -and $null -eq
+        (Read-Request 'move them to Downloads' $ru)) 'Move inferred from an unrelated task.'
+    $here=Read-Request 'скопируй сюда все файлы ipa, которые найдешь везде'
+    Assert-Task ((Read-Value $here Source) -ceq 'All local drives' -and (Read-Value $here Destination) -ceq '') 'Guessed a destination for here.'
     $photo = Read-Request 'найди мне фото котиков и скачай на рабочий стол'
     Assert-Task ((Read-Value $photo Query) -ceq 'cat' -and (Read-Value $photo Destination) -ceq
         [Environment]::GetFolderPath('DesktopDirectory')) 'A photo search must preview the exact destination and query.'
@@ -81,11 +89,21 @@ try {
     [IO.File]::WriteAllText("$from\ignored.ipa.exe",'unrelated')
     [IO.File]::WriteAllText("$dest\b.ipa",'keep')
     $cmd = 'copy .ipa from "'+$from+'" to "'+$dest+'"'
+    $initial=Read-Plan ('find .ipa in "' + $from + '"')
+    $arrived=Join-Path $from 'late.ipa'
+    [IO.File]::WriteAllText($arrived,'late item')
+    $cmd2=Read-Request ('copy them to "'+$dest+'"') (Get-PlanField $initial Request)
+    $bound=$plan.GetMethod('Follow',$i).Invoke($initial,@($cmd2,$none))
+    $known=Get-PlanField $bound Files
+    Assert-Task ($known.Count -eq 2 -and $known.Name -notcontains 'late.ipa') 'A follow-up silently included new files.'
+    [IO.File]::Delete($arrived)
     $s1 = Read-Plan $cmd
     $rows=Get-PlanField $s1 Files
     Assert-Task ($rows.Count -eq 2 -and @($rows|Where-Object Selected).Count -eq 1 -and !(Test-Path -LiteralPath $d)) 'Preview changed data or approved a conflict.'
     [IO.File]::Move($a,"$a.old")
     [IO.File]::WriteAllText($a,'report')
+    Invoke-Plan $bound
+    Assert-Task ((Get-PlanField $bound Failed) -eq 1 -and !(Test-Path -LiteralPath $d)) 'Follow-up approved a replaced input.'
     Invoke-Plan $s1
     Assert-Task ((Get-PlanField $s1 Failed) -eq 1 -and !(Test-Path -LiteralPath $d)) 'Replaced input accepted.'
     try {Invoke-Plan $s1; throw 'Replayed a consumed plan.'}

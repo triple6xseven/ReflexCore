@@ -382,8 +382,10 @@ public sealed partial class StudioWindow
             keysPanel = ShortcutPanel();
             Space(root, keysPanel, 12);
             ShowSlot();
-            if (!blocked) RefreshWindows();
+            bool openTasks = !blocked && !Busy && !library.Slots.Any(s => s.Take != null);
+            if (!blocked && !openTasks) RefreshWindows();
             panel.Show();
+            if (openTasks) taskPanel.Switch(true);
         }
 
         FrameworkElement ShortcutPanel()

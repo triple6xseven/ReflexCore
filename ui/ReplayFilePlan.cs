@@ -79,7 +79,17 @@ internal sealed partial class ReplayFilePlan
         return !file.IsInvalid || Marshal.GetLastWin32Error() != 2;
     }
 
-    internal static ReplayFilePlan Preview(ReplayRequest request, IProgress<string> progress, CancellationToken stop)
+    internal static ReplayFilePlan Preview(ReplayRequest request, IProgress<string> progress, CancellationToken stop) =>
+        Scan(request, progress, stop, null);
+
+    internal ReplayFilePlan Follow(ReplayRequest request, CancellationToken stop)
+    {
+        if (Request.Intent != ReplayIntent.Find || Partial || !request.Writes ||
+            !Same(Request.Source, request.Source) || Request.Extension != request.Extension) throw new InvalidDataException();
+        return Scan(request, null, stop, this);
+    }
+
+    static ReplayFilePlan Scan(ReplayRequest request, IProgress<string> progress, CancellationToken stop, ReplayFilePlan found)
     {
         stop.ThrowIfCancellationRequested();
         bool measure = request.Intent == ReplayIntent.Measure;
@@ -97,6 +107,33 @@ internal sealed partial class ReplayFilePlan
             throw new InvalidDataException();
         if (request.Writes) plan.Free = new DriveInfo(Path.GetPathRoot(dest)).AvailableFreeSpace;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Entry Describe(string path, HandleInfo info)
+        {
+            string note = "";
+            if (request.Writes)
+            {
+                string name = Path.GetFileName(path);
+                if ((info.Attributes & FileAttributes.ReadOnly) != 0) note = "Read-only file";
+                else if (request.Intent == ReplayIntent.Move && plan.destination.Volume != info.Volume)
+                    note = "Different drive · use Copy";
+                else if (Exists(Path.Combine(dest, name))) note = "Name already in use";
+                else if (!names.Add(name)) note = "Same name in this list";
+            }
+            return new Entry(path, info, note) { Selected = request.Writes && note == "" };
+        }
+        // “Copy them” means these results only. Never widen the scope by
+        // rescanning or approving a file that arrived after the search.
+        if (found != null)
+        {
+            foreach (var old in found.Files)
+            {
+                stop.ThrowIfCancellationRequested();
+                plan.Files.Add(Describe(old.Path, old.Version));
+                plan.Found++;
+                plan.Bytes += old.Bytes;
+            }
+            return plan;
+        }
         var queue = new Stack<string>(roots);
         var timer = Stopwatch.StartNew();
         while (queue.Count != 0 && !plan.Partial)
@@ -130,16 +167,7 @@ internal sealed partial class ReplayFilePlan
                             if (!measure && !Same(item.Extension, request.Extension)) continue;
                             using var handle = CreateFile(item.FullName, 0x80, 7, IntPtr.Zero, 3, OpenLink, IntPtr.Zero);
                             var info = Validate(handle, false);
-                            string note = "";
-                            if (request.Writes)
-                            {
-                                if ((info.Attributes & FileAttributes.ReadOnly) != 0) note = "Read-only file";
-                                else if (request.Intent == ReplayIntent.Move && plan.destination.Volume != info.Volume)
-                                    note = "Different drive · use Copy";
-                                else if (Exists(Path.Combine(dest, item.Name))) note = "Name already in use";
-                                else if (!names.Add(item.Name)) note = "Same name in this list";
-                            }
-                            var entry = new Entry(item.FullName, info, note) { Selected = request.Writes && note == "" };
+                            var entry = Describe(item.FullName, info);
                             plan.Found++;
                             plan.Bytes += entry.Bytes;
                             // Include every accessible file in cache totals, retaining only the largest rows.

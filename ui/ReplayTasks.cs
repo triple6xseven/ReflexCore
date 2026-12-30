@@ -42,12 +42,12 @@ public sealed partial class StudioWindow
             readonly ReplayDesk desk;
             readonly StackPanel recordPane, work = new(), inputs = new(), fields = new();
             readonly TextBox ask = Input("Task"), from = Input("Source folder"), to = Input("Destination folder");
-            readonly Button files, recording, preview, apply, stop, again, storage, show, review;
+            readonly Button files, recording, preview, apply, stop, again, storage, show, review, collect;
             readonly TextBlock status = Heading("What should I find?", 17), detail = Detail("");
             readonly ListBox results = new() { MaxHeight = 178, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
             readonly CheckBox restrict = new() { Content = "Only copy reports that pass my approved rule" };
             readonly FrameworkElement source, target;
-            ReplayFilePlan plan;
+            ReplayFilePlan plan, lastSearch;
             ReplayRequest request;
             string draft;
             bool switching, cleanup;
@@ -92,9 +92,10 @@ public sealed partial class StudioWindow
                 {
                     var browse = desk.Button("Browse…", () =>
                     {
-                        using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = label,
-                            ShowNewFolderButton = input == to };
-                        if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) input.Text = dialog.SelectedPath;
+                        var folder = ChooseFolder(label, input == to);
+                        if (folder == null) return;
+                        input.Text = folder;
+                        if (request?.Intent != ReplayIntent.Photos) Preview();
                     });
                     AutomationProperties.SetName(browse, "Browse " + label);
                     void Tail() => input.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
@@ -144,6 +145,15 @@ public sealed partial class StudioWindow
                 var actions = new WrapPanel();
                 apply = desk.Button("Copy", Confirm, true);
                 show = desk.Button("Show in folder", Reveal);
+                collect = desk.Button("Copy to…", () =>
+                {
+                    if (Previous?.Intent != ReplayIntent.Find || lastSearch != plan) return;
+                    string folder = ChooseFolder("Copy search results to", true);
+                    if (folder == null) return;
+                    string text = "Copy them to \"" + folder + "\"";
+                    var copy = ReplayRequest.Parse(text, Previous);
+                    if (copy != null) Open(text, copy);
+                });
                 review = desk.Button("Review old files", () =>
                 {
                     if (desk.DoingTask || plan == null || plan.Stale.Count == 0) return;
@@ -156,10 +166,16 @@ public sealed partial class StudioWindow
                     try { using var app = Process.Start(new ProcessStartInfo("ms-settings:storagesense") { UseShellExecute = true }); }
                     catch (Exception) { detail.Text = "Open Settings → System → Storage to review temporary files."; }
                 });
-                foreach (var b in new[] { apply, review, show, storage }) actions.Children.Add(b);
+                foreach (var b in new[] { apply, review, collect, show, storage }) actions.Children.Add(b);
                 Space(card, actions, 8);
                 Space(work, desk.studio.LivingCard(card), 14);
                 Invalidate();
+            }
+
+            static string ChooseFolder(string label, bool create)
+            {
+                using var dialog = new System.Windows.Forms.FolderBrowserDialog { Description = label, ShowNewFolderButton = create };
+                return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.SelectedPath : null;
             }
 
             void Reveal()
@@ -190,12 +206,13 @@ public sealed partial class StudioWindow
                 work.Visibility = tasks ? Visibility.Visible : Visibility.Collapsed;
             }
 
-            void Switch(bool tasks)
+            internal void Switch(bool tasks)
             {
                 if (!desk.CanSwitch) return;
                 desk.PausePreview();
                 ShowMode(tasks);
                 if (tasks) { UpdateRule(); ask.Focus(); }
+                else if (!desk.blocked && desk.windows.ItemsSource == null) desk.RefreshWindows();
                 ((ScrollViewer)desk.panel.Content).ScrollToTop();
                 RefreshMode();
             }
@@ -214,6 +231,7 @@ public sealed partial class StudioWindow
                 plan = null;
                 cleanup = false;
                 lastPhoto = null;
+                collect.Visibility = Visibility.Collapsed;
                 ClearGallery();
                 apply.IsEnabled = true;
                 results.ItemsSource = null;
@@ -231,7 +249,14 @@ public sealed partial class StudioWindow
                 {
                     ask.Text = draft = text;
                     request = next;
+                    if (!next.FromSearch)
+                    {
+                        lastSearch = null;
+                        Previous = null;
+                        again.Visibility = Visibility.Collapsed;
+                    }
                     from.Text = next.Source;
+                    source.IsEnabled = !next.FromSearch;
                     to.Text = next.Destination;
                     fields.Visibility = next.Intent == ReplayIntent.RedditDraft ? Visibility.Collapsed : Visibility.Visible;
                     source.Visibility = next.Intent == ReplayIntent.Photos ? Visibility.Collapsed : Visibility.Visible;
@@ -278,6 +303,7 @@ public sealed partial class StudioWindow
             {
                 var job = desk.taskJob = new CancellationTokenSource();
                 inputs.IsEnabled = results.IsEnabled = gallery.IsEnabled = false;
+                collect.Visibility = Visibility.Collapsed;
                 apply.Visibility = storage.Visibility = show.Visibility = review.Visibility = Visibility.Collapsed;
                 stop.Visibility = Visibility.Visible;
                 stop.IsEnabled = true;
@@ -309,7 +335,9 @@ public sealed partial class StudioWindow
                     else if (write) await Task.Run(() => plan.Apply(progress, job.Token));
                     else
                     {
-                        var scan = await Task.Run(() => ReplayFilePlan.Preview(task, progress, job.Token));
+                        var scan = await Task.Run(() => request.FromSearch
+                            ? (lastSearch ?? throw new InvalidDataException()).Follow(task, job.Token)
+                            : ReplayFilePlan.Preview(task, progress, job.Token));
                         if (rule != null) await scan.RestrictAsync(rule, job.Token);
                         job.Token.ThrowIfCancellationRequested();
                         if (!Current(job)) return;
@@ -321,6 +349,11 @@ public sealed partial class StudioWindow
                          !write && !task.Writes && plan.Files.Count > 0) && !plan.Partial && plan.ApprovedRule == null)
                     {
                         Previous = task;
+                        if (task.Intent == ReplayIntent.Find)
+                        {
+                            lastSearch = plan;
+                            collect.Visibility = Visibility.Visible;
+                        }
                         again.Content = $"Repeat {task.Intent} {task.Extension}".TrimEnd();
                         again.ToolTip = "Preview again with fresh files. Type “same for .pdf” to change the file type.";
                         again.Visibility = Visibility.Visible;
@@ -350,7 +383,8 @@ public sealed partial class StudioWindow
                     (plan.Found > plan.Files.Count ? $"Showing the largest {plan.Files.Count}. " : "") +
                     (written ? "Preview again to use the current files." : selectable ? "Existing files are never replaced." :
                     plan.Request.Intent == ReplayIntent.Measure ? "Review cleanup in Windows Storage. Nothing was deleted." :
-                    "Select a file to show its folder.");
+                    "Select a file or ask “Copy them to Desktop”.");
+                if (!written && request.FromSearch) detail.Text = "Only files from your previous search. Existing files are kept.";
                 if (cleanup)
                 {
                     status.Text = written ? $"{(plan.Stopped ? "Stopped   ·   " : "")}{plan.Verified} removed   ·   {plan.Failed} unconfirmed" :
