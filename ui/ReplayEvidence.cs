@@ -350,12 +350,14 @@ internal sealed class ReplayFileReadback : IDisposable
         }
     }
 
-    internal void End(long now)
+    internal ReplayOutput End(long now)
     {
         Poll(now);
         if (pending != null) receipt.FileGap("ReadPendingAtDeadline", now);
         else if (receipt.FileReads == 0) receipt.FileGap("NoReadAvailable", now);
+        var observed = previous;
         Dispose();
+        return observed;
     }
 
     public void Dispose()
@@ -376,6 +378,7 @@ internal sealed class ReplayEvidence : IDisposable
     readonly ReplayFileReadback file;
     ReplayCheckpoint screen;
     internal ReplayEvidenceReceipt Receipt { get; }
+    internal ReplayOutput StableOutput { get; private set; }
 
     internal ReplayEvidence(string root, VisionWindowSource source, ReplayView expected, ReplayOutput sample, Guid attemptId,
         bool requirePublication = false)
@@ -407,8 +410,12 @@ internal sealed class ReplayEvidence : IDisposable
         now = VisionFrameInfo.Now100ns();
         if (now - Receipt.Started100ns >= ReplayEvidenceReceipt.Horizon)
         {
-            file?.End(now);
+            var observed = file?.End(now);
             Receipt.Finish(VisionFrameInfo.Now100ns(), false);
+            // A stable mismatch can still be a valid price update. Carry only
+            // this revision into a separate comparison, never a playback verdict.
+            if (Receipt.File is ReplayWitnessState.Confirmed or ReplayWitnessState.Mismatch)
+                StableOutput = observed;
             Release();
             return true;
         }

@@ -118,7 +118,15 @@ internal sealed class ReplayOutput
         Present && BitConverter.ToString(digest).Replace("-", "") == expected;
     internal bool SameBytes(ReplayOutput other) =>
         Present && other?.digest != null && digest.SequenceEqual(other.digest);
+    internal string ComparisonPath => path;
+
+    internal static bool SameFileVersion(HandleInfo a, HandleInfo b) => Same(a, b) &&
+        a.WrittenLow == b.WrittenLow && a.WrittenHigh == b.WrittenHigh &&
+        a.SizeLow == b.SizeLow && a.SizeHigh == b.SizeHigh;
+
+    internal bool Identifies(HandleInfo parent, HandleInfo id, byte[] hash) =>
+        Present && Same(folder, parent) && SameFileVersion(file, id) && digest.SequenceEqual(hash);
+
     internal bool SameRevision(ReplayOutput other) =>
-        SameBytes(other) && Same(file, other.file) &&
-        file.WrittenLow == other.file.WrittenLow && file.WrittenHigh == other.file.WrittenHigh;
+        other?.Present == true && Identifies(other.folder, other.file, other.digest);
 }

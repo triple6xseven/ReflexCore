@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Teach from a playback file](docs/REFLEXREPLAY.md#teach-from-a-file-you-just-exported)** lets you mark three different reports as correct, review a proposed column rule and check later exports against it. The rule stays in the open Replay panel.
+
 - **[Compare exports](docs/REFLEXREPLAY.md#compare-exports-from-different-apps)** checks up to 12 local files. Compare exact contents, column layout or all CSV and TSV values against one example. With **Stable columns**, review a rule inferred from three correct reports. A price list can keep product IDs and names in order while allowing new amounts. Replay explains differences by column or record, overlaps file waits and forgets the examples when you close the panel.
 - **[Play + check](docs/REFLEXREPLAY.md#check-a-result-after-playback)** now watches the screen for 5.5 seconds even without a file. Replay shows the frame age and time left, then reports whether the view still matches. Stop cancels a pending sample read. Screen readers follow the current button labels.
 - **[Export transfer lab](tests/replay_export/README.md)** uses one demonstrated click and a new preview per layout in two dedicated Windows test apps. The user binds the expected result separately in each window. Both apps now announce the file revision they published so a matching copy from a different writer cannot complete the check.

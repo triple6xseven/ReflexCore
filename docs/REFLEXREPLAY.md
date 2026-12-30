@@ -79,6 +79,14 @@ The same feature works for a build report. Choose three successful runs with the
 
 These are deterministic checks of structure and format. A valid number can still be the wrong price. Swapping two prices between products can pass. The rule cannot infer units or appropriate ranges. Submitting a new set of examples discards the previous rule, even if the new check stops. Cancelling the file picker leaves it intact. No model is trained and no actions are recorded.
 
+### Teach from a file you just exported
+
+1. Use **Play + check** with a file check. Inspect the new report yourself. A different price may be correct even if the exact byte check failed.
+2. In **Compare exports**, choose **Stable columns** and select **Add as correct example**. Repeat with two other correct reports. Move each output aside before playing again. You can use the same output name each time.
+3. Review the fixed and changing columns. Select **Use rule** to accept. Try **Check last playback file** on a fourth export, or **Check exports** on reports from another tool.
+
+The three examples must have different contents. Replay rereads the file and rejects changes since playback, including replacement with an identical copy. It keeps only fingerprints and rule data for this session. A screen match, a rating or an unfinished file read cannot add an example. The comparison never rewrites the original playback result.
+
 ## Teach Export in two test apps
 
 *Developer lab.* The [Windows exercise](../tests/replay_export/README.md) opens a disposable Replay library and two independently implemented test apps. Show one click on **Export** for report 042. Each new window and layout needs its own expected result and a fresh **Preview target**. The preview locates the button without sending input. If it says **Ready**, choose **Export once** and return to the test app. **Esc**, **Stop** and manual takeover remain available.

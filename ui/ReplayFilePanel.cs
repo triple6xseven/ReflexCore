@@ -14,7 +14,9 @@ public sealed partial class StudioWindow
         ReplayFileLesson reference;
         ReplayFileLesson.Proposal fileProposal;
         CancellationTokenSource fileJob;
-        Button readExample, compareFiles, forgetExample, cancelFiles, useRule;
+        Button readExample, compareFiles, comparePlayback, forgetExample, cancelFiles, useRule;
+        bool showingPlaybackFile;
+        ReplayFileLesson.PlaybackExamples playbackExamples = new();
         ComboBox fileRule;
         TextBlock fileStatus, fileDetails, ruleSummary;
         const int FileLimit = ReplayFileLesson.FileLimit;
@@ -28,11 +30,12 @@ public sealed partial class StudioWindow
             fileRule.Margin = new Thickness(0, 0, 8, 3);
             readExample = Button("Use example…", () => OpenFiles(true));
             compareFiles = Button("Check exports…", () => OpenFiles(false), true);
+            comparePlayback = Button("Check last playback file", UsePlaybackFile);
             forgetExample = Button("Forget", () => ForgetFiles());
             cancelFiles = Button("Stop check", CancelFiles);
             useRule = Button("Use rule", ApproveRule, true);
             var actions = new WrapPanel();
-            foreach (var b in new FrameworkElement[] { fileRule, readExample, compareFiles, forgetExample, cancelFiles })
+            foreach (var b in new FrameworkElement[] { fileRule, readExample, compareFiles, comparePlayback, forgetExample, cancelFiles })
                 actions.Children.Add(b);
             body.Children.Add(actions);
             fileStatus = Detail("");
@@ -69,10 +72,20 @@ public sealed partial class StudioWindow
             bool idle = !Busy && fileJob == null && !choosingOutput && !disposed;
             fileRule.IsEnabled = readExample.IsEnabled = idle;
             compareFiles.IsEnabled = idle && reference != null;
-            forgetExample.IsEnabled = idle && (reference != null || fileProposal != null);
+            bool teach = reference == null && FromExamples && fileProposal == null;
+            bool usable = lastPlaybackFile != null && (!Table || ReplayTableShape.Delimiter(lastPlaybackFile.ComparisonPath) != '\0');
+            comparePlayback.Visibility = usable && (reference != null || teach) ? Visibility.Visible : Visibility.Collapsed;
+            comparePlayback.IsEnabled = idle && usable && !playbackExamples.Contains(lastPlaybackFile);
+            comparePlayback.Content = teach ? "Add as correct example" : "Check last playback file";
+            comparePlayback.ToolTip = teach
+                ? "Review this report yourself first. Add its fingerprints as one correct example for this session."
+                : "Compare the file observed by Play + check. No replay or input.";
+            forgetExample.IsEnabled = idle && (reference != null || fileProposal != null || playbackExamples.Count != 0);
             cancelFiles.Visibility = fileJob == null ? Visibility.Collapsed : Visibility.Visible;
             readExample.Content = FromExamples ? "Choose 3 files…" : reference == null ? "Use example…" : "Replace example…";
             ruleSummary.Text = fileProposal?.Description ?? reference?.Description ?? "";
+            if (playbackExamples.Count is 1 or 2)
+                ruleSummary.Text = $"Playback examples  ·  {playbackExamples.Count}/3  ·  Add another correct result or choose three files to start over.";
             ruleSummary.Visibility = ruleSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             useRule.Visibility = fileProposal == null ? Visibility.Collapsed : Visibility.Visible;
             useRule.IsEnabled = idle && fileProposal != null;
@@ -82,6 +95,11 @@ public sealed partial class StudioWindow
         {
             if (fileProposal == null || !FromExamples || fileJob != null || Busy || disposed || panel == null) return;
             reference = fileProposal.Approve();
+            if (playbackExamples.Count != 0)
+            {
+                if (playbackExamples.Contains(lastPlaybackFile)) lastPlaybackFile = null;
+                playbackExamples = new();
+            }
             fileProposal = null;
             fileStatus.Text = "Rule in use. Check other reports with Check exports.";
             fileDetails.Text = "The three examples cannot be used as checks.";
@@ -92,6 +110,8 @@ public sealed partial class StudioWindow
         void ForgetFiles()
         {
             CancelFiles();
+            showingPlaybackFile = false;
+            playbackExamples = new();
             reference = null;
             fileProposal = null;
             if (fileStatus == null) return;
@@ -129,12 +149,24 @@ public sealed partial class StudioWindow
             },
             ReplayFileLessonResult.Mismatch => result.Detail,
             ReplayFileLessonResult.Refused => "Choose a separate, valid local file",
-            _ => "Could not verify a stable file"
+            _ => result.Detail ?? "Could not verify a stable file"
         };
 
-        async void OpenFiles(bool learn)
+        void ClearLastPlaybackFile()
+        {
+            lastPlaybackFile = null;
+            if (!showingPlaybackFile) return;
+            showingPlaybackFile = false;
+            fileStatus.Text = "Check exports against the current rule.";
+            fileDetails.Text = "";
+        }
+
+        void UsePlaybackFile() => OpenFiles(reference == null, true);
+
+        async void OpenFiles(bool learn, bool playback = false)
         {
             if (Busy || fileJob != null || disposed || panel == null || choosingOutput || (!learn && reference == null)) return;
+            if (playback && (lastPlaybackFile == null || learn && (!FromExamples || fileProposal != null))) return;
             PausePreview();
             using var job = fileJob = new CancellationTokenSource();
             var local = panel;
@@ -142,6 +174,29 @@ public sealed partial class StudioWindow
             try
             {
                 Refresh();
+                if (playback)
+                {
+                    var observed = lastPlaybackFile;
+                    fileDetails.Text = "";
+                    fileStatus.Text = "Checking the file observed during playback…";
+                    if (learn)
+                    {
+                        var series = await playbackExamples.AddAsync(observed, job.Token);
+                        if (fileJob != job || observed != lastPlaybackFile) return;
+                        playbackExamples = series;
+                        fileProposal = series.Review;
+                        fileStatus.Text = fileProposal == null ? "Example saved until you close Replay." : "Review the proposed rule before using it.";
+                        fileDetails.Text = fileProposal == null ? "Use Play + check with a different report." :
+                            "Columns start at 1. Numeric checks cover format only. They place no limit on the amount.";
+                        return;
+                    }
+                    var check = await reference.CheckPlaybackAsync(observed, job.Token);
+                    if (fileJob != job || observed != lastPlaybackFile) return;
+                    showingPlaybackFile = true;
+                    fileStatus.Text = "Last playback file  ·  " + FileVerdict(check);
+                    fileDetails.Text = "Separate file comparison. The original screen and byte checks are unchanged.";
+                    return;
+                }
                 int required = FromExamples ? 3 : 1;
                 var picker = new Microsoft.Win32.OpenFileDialog
                 {
@@ -152,11 +207,13 @@ public sealed partial class StudioWindow
                     Filter = Table ? "UTF-8 tables (*.csv, *.tsv)|*.csv;*.tsv" : "All files (*.*)|*.*"
                 };
                 if (picker.ShowDialog(local) != true || fileJob != job) return;
+                showingPlaybackFile = false;
                 var files = picker.FileNames;
                 // Once a new selection is submitted, a failed or stopped read
                 // must never leave the old rule available under the new status.
                 if (learn && FromExamples)
                 {
+                    playbackExamples = new();
                     reference = null;
                     fileProposal = null;
                     fileDetails.Text = "";
@@ -210,7 +267,7 @@ public sealed partial class StudioWindow
             {
                 if (fileJob != job) return;
                 fileStatus.Text = ex.Message;
-                fileDetails.Text = "Choose three reports to try again.";
+                fileDetails.Text = playback ? "Earlier examples are unchanged. Use Forget to start over." : "Choose three reports to try again.";
             }
             catch (Exception)
             {

@@ -211,6 +211,7 @@ public sealed partial class StudioWindow
         {
             expected = null;
             output = null;
+            ClearLastPlaybackFile();
         }
 
         // Both pickers read the same private sample. Stop, a new selection
@@ -225,7 +226,7 @@ public sealed partial class StudioWindow
                 HideNotice();
                 status = transferState.Text;
             }
-            else if (output != null) { output = null; Say("File check removed."); return; }
+            else if (output != null) { output = null; ClearLastPlaybackFile(); Say("File check removed."); return; }
 
             int epoch = permission;
             var owner = panel;
@@ -504,6 +505,8 @@ public sealed partial class StudioWindow
                 : (expected.Button.IsEmpty ? "Full view." : "Excludes the last pushbutton to ignore hover.") +
                   (output == null ? " Reset the window. Play + check watches the result for 5.5 seconds. Add a file check for an export."
                   : " Move the sample aside and reset the window. Replay checks both the screen and the new file for 5.5 seconds.");
+            if (lastPlaybackFile != null)
+                checkHint.Text = "Compare exports can check this exact file against a rule. Use Stable columns to teach from reviewed CSV or TSV results.";
             record.Content = Listening ? "Save" : saved != null ? "Re-record" : "Record";
             record.IsEnabled = Listening || available && selected;
             stop.IsEnabled = Busy || fileJob != null || choosingOutput;

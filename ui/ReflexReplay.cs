@@ -40,6 +40,7 @@ public sealed partial class StudioWindow
         ReplayCheckpoint checkpoint;
         ReplayView expected;
         ReplayOutput output;
+        ReplayOutput lastPlaybackFile;
         ReplayEvidence resultCheck;
         bool maskChanged;
         System.Threading.Tasks.Task<bool> buttonRole;
@@ -210,6 +211,7 @@ public sealed partial class StudioWindow
             {
                 PausePreview();
                 role = mode;
+                ClearLastPlaybackFile();
                 target = new ReplayTarget(selected);
                 if (!Exporting && mode != Record && current.App != target.App)
                 { Finish("Choose a window of the recorded app."); return; }
@@ -366,6 +368,7 @@ public sealed partial class StudioWindow
                 return;
             }
             if (!target.Foreground || !target.Measure(true) || Mouse.StopKey) { Stop(); return; }
+            lastPlaybackFile = resultCheck.StableOutput;
             Finish(receipt.PlaybackSummary(!maskChanged));
         }
 

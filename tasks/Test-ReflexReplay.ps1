@@ -117,10 +117,14 @@ try {
                 }
             } while ($tick - $start -lt 55000000 -and $timer.ElapsedMilliseconds -lt 7000)
             if ($tick - $start -lt 55000000) { throw 'Readback clock did not advance.' }
-            Invoke-ReplayMember $reader End @($tick)
+            $observed = Invoke-ReplayMember $reader End @($tick)
             Invoke-ReplayMember $receipt Finish @($now.Invoke($null,$null),$false)
             $result = $receipt.File.ToString()
             if($result -cne $Expected -or [IO.File]::ReadAllText($export) -cne $Text){throw "Output readback: $result"}
+            $current = $remember.Invoke($null,@($export))
+            if(!$observed -or !(Invoke-ReplayMember $observed SameRevision @($current))) {
+                throw 'The playback handoff lost the last stable revision.'
+            }
         } finally { $reader.Dispose() }
     }
     Confirm-ReplayFile 'record-A' 'Confirmed'

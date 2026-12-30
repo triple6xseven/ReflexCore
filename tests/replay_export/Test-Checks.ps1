@@ -25,6 +25,8 @@ $lesson = $studio.GetType('ReflexCore.Studio.ReplayFileLesson', $true)
 $mode = $studio.GetType('ReflexCore.Studio.ReplayFileLessonMode', $true)
 $learn = $lesson.GetMethod('LearnAsync', [Reflection.BindingFlags]'Static,NonPublic')
 $check = $lesson.GetMethod('CheckAsync', [Reflection.BindingFlags]'Instance,NonPublic')
+$playback = $lesson.GetMethod('CheckPlaybackAsync', [Reflection.BindingFlags]'Instance,NonPublic')
+$remember = $studio.GetType('ReflexCore.Studio.ReplayOutput', $true).GetMethod('Remember',[Reflection.BindingFlags]'Static,NonPublic')
 $startBatch = $lesson.GetMethod('StartChecks', [Reflection.BindingFlags]'Instance,NonPublic')
 $propose = $lesson.GetMethod('ProposeAsync', [Reflection.BindingFlags]'Static,NonPublic')
 $files = New-Object 'Collections.Generic.List[string]'
@@ -111,6 +113,64 @@ try {
     $template = $draft.Approve()
     $sourceText = [IO.File]::ReadAllText($same)
     $decimal = New-ExportExample 'decimal.tsv' ($sourceText.Replace('23','-4.25'))
+    # Apply an approved three-example rule to the exact file observed after playback.
+    # Identical bytes at that path in a different file must not inherit the verdict.
+    $current = New-ExportExample 'playback.tsv' ($sourceText.Replace('23','-19.30'))
+    $copy = New-ExportExample 'replacement.tsv' ([IO.File]::ReadAllText($current))
+    $observed = $remember.Invoke($null,@($current.PSObject.BaseObject))
+    $original = $remember.Invoke($null,@($orders.PSObject.BaseObject))
+    $changed = $remember.Invoke($null,@($lost.PSObject.BaseObject))
+    $result = $playback.Invoke($template,@($observed,$none)).GetAwaiter().GetResult()
+    if ($result.State.ToString() -cne 'Confirmed') { throw 'New amounts should fit this approved rule.' }
+    $result = $playback.Invoke($template,@($original,$none)).GetAwaiter().GetResult()
+    if ($result.State.ToString() -cne 'Refused') { throw 'Playback cannot use a training file as the candidate.' }
+    $result = $playback.Invoke($template,@($changed,$none)).GetAwaiter().GetResult()
+    if ($result.State.ToString() -cne 'Mismatch') { throw 'A lost leading zero was accepted.' }
+    $priorOutput = Join-Path $paths 'previous-playback.tsv'
+    $files.Add($priorOutput)
+    [IO.File]::Replace($copy,$current,$priorOutput)
+    $result = $playback.Invoke($template,@($observed,$none)).GetAwaiter().GetResult()
+    if ($result.State.ToString() -cne 'Unknown' -or $result.Detail -cnotlike '*changed after playback*') {
+        throw 'A replacement with identical bytes inherited the playback file check.'
+    }
+    $script:checks += 4
+    # Three versions exported to the same destination can teach a rule
+    # without keeping old paths. Ratings alone never submit a report.
+    $seriesType = $lesson.GetNestedType('PlaybackExamples',[Reflection.BindingFlags]'NonPublic')
+    $series = [Activator]::CreateInstance($seriesType)
+    $path = New-ExportExample 'daily.tsv' ($sourceText.Replace('23','27'))
+    $added = $null
+    foreach ($i in 1..3) {
+        if ($i -eq 2) {
+            [IO.File]::WriteAllText($path,$sourceText.Replace('23','32'),$utf8)
+        } elseif ($i -eq 3) {
+            $other = New-ExportExample "next-$i.tsv" ($sourceText.Replace('23',[string](30 + $i)))
+            $prior = Join-Path $paths "day-$i.bak"
+            $files.Add($prior)
+            [IO.File]::Replace($other,$path,$prior)
+        }
+        $added = $remember.Invoke($null,@($path.PSObject.BaseObject))
+        $series = $series.AddAsync($added,$none).GetAwaiter().GetResult()
+        if ($series.Count -ne $i -or ($null -ne $series.Review) -ne ($i -eq 3)) {
+            throw 'Playback offered a rule at the wrong sample count.'
+        }
+        if ($i -eq 1) {
+            try { $null = $series.AddAsync($added,$none).GetAwaiter().GetResult(); throw 'Repeated file accepted.' }
+            catch { if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) { throw } }
+        }
+    }
+    $fromReplay = $series.Review.Approve()
+    Test-ExportCheck $fromReplay $path 'Refused'
+    $clone = New-ExportExample 'repeated-day.tsv' ($sourceText.Replace('23','27'))
+    Test-ExportCheck $fromReplay $clone 'Refused'
+    [IO.File]::WriteAllText($path,$sourceText.Replace('23','41.00'),$utf8)
+    $fresh = $remember.Invoke($null,@($path.PSObject.BaseObject))
+    $result = $playback.Invoke($fromReplay,@($fresh,$none)).GetAwaiter().GetResult()
+    if ($result.State.ToString() -cne 'Confirmed') { throw 'New revision in place was not checked.' }
+    $script:checks++
+    Test-ExportCheck $fromReplay $price 'Confirmed'
+    Test-ExportCheck $fromReplay $lost 'Mismatch' -Detail 'Record 2. Fixed column 1 changed.'
+    $script:checks += 4
     $blank = New-ExportExample 'blank.tsv' ($sourceText.Replace('23','  '))
     $word = New-ExportExample 'word.tsv' ($sourceText.Replace('23','unknown'))
     $comma = New-ExportExample 'comma.tsv' ($sourceText.Replace('23','4,25'))
