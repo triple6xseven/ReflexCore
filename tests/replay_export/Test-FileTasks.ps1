@@ -281,6 +281,77 @@ try {
     Assert-Task ((Get-PlanField $fresh Verified) -eq 1 -and (Read-Value (Read-Value $fresh Template) RequiredColumns) -ceq $roles -and
         [IO.File]::ReadAllText("$dest\good.csv") -ceq [IO.File]::ReadAllText("$from\good.csv") -and
         !(Test-Path -LiteralPath "$dest\lost.csv")) 'The transferred check failed.'
+    # Teach an ordering from a verified subset. No names or prior folder bindings travel.
+    $box="$dir\In";$target="$dir\Out";$when=[datetime]::UtcNow.AddDays(-2)
+    function Add-Version([string]$name,[int]$bytes,[int]$hours) {
+        $path=Join-Path $box $name
+        [IO.File]::WriteAllBytes($path,[byte[]]::new($bytes))
+        [IO.File]::SetLastWriteTimeUtc($path,$when.AddHours($hours))
+    }
+    Add-Version 'large.ipa' 90 1
+    Add-Version 'new.ipa' 10 4
+    Add-Version 'middle.ipa' 30 3
+    $scope=' from "'+$box+'" to "'+$target+'"'
+    $lessonPlan=Read-Plan ('copy .ipa'+$scope)
+    foreach($row in (Get-PlanField $lessonPlan Files)) { $row.Selected=$row.Name -cne 'large.ipa' }
+    Assert-Task (!(Read-Value $lessonPlan SuggestedSelection)) 'Proposed a choice before a verified operation.'
+    Invoke-Plan $lessonPlan
+    $pick=Read-Value $lessonPlan SuggestedSelection
+    Assert-Task ((Read-Value $pick Code) -ceq 'newest 2' -and !(Test-Path -LiteralPath "$target\large.ipa")) 'Learned the wrong ranking.'
+    $limitTask=$request.GetMethod('Select',$i).Invoke((Read-Value $lessonPlan Template),@($pick))
+    $null=$saveTask.Invoke($null,@([string]"$dir\versions.txt",$limitTask))
+    Assert-Task ([IO.File]::ReadAllText("$dir\versions.txt").Trim() -ceq ("ReflexReplay 1"+[Environment]::NewLine+"Copy newest 2 .ipa from Choose to Choose")) 'Selection recipe leaked a name or lost a limit.'
+    $picked=$loadTask.Invoke($null,@([string]"$dir\versions.txt"))
+    $next=(Read-Request 'теперь для .zip' $picked)
+    Assert-Task ((Read-Value (Read-Value $next Selection) Code) -ceq 'newest 2') 'Changing extension widened the selection.'
+    $limited=$request.GetMethod('WithFolders',$i).Invoke($picked,@([string]$box,[string]$target))
+    $oldFound=Read-Plan ('find .ipa in "'+$box+'"')
+    $prior=Get-PlanField $oldFound Request
+    $newest=Read-Request ('скопируй 2 самых новых из них в "'+$target+'"') $prior
+    Assert-Task ((Read-Value $newest FromSearch) -and (Read-Value (Read-Value $newest Selection) Code) -ceq 'newest 2') 'Russian refinement lost the search.'
+    Add-Version 'arrived.ipa' 100 8
+    $followPlan=$plan.GetMethod('Follow',$i).Invoke($oldFound,@($newest,$none))
+    $set=Get-PlanField $followPlan Files
+    Assert-Task ($set.Count -eq 2 -and $set[0].Name -ceq 'new.ipa' -and !($set|Where-Object Selected)) 'A follow-up rescanned or substituted a different file for a conflict.'
+    $current=$plan.GetMethod('Preview',$s).Invoke($null,@($limited,$null,$none))
+    $set=Get-PlanField $current Files
+    Assert-Task ($set.Count -eq 2 -and $set[0].Name -ceq 'arrived.ipa' -and $set[0].Selected -and !$set[1].Selected) 'A saved rule must rank current inputs before conflicts.'
+    Invoke-Plan $current
+    Assert-Task ((Get-PlanField $current Verified) -eq 1 -and !(Read-Value $current SuggestedSelection) -and !(Test-Path "$target\large.ipa")) 'Ranked replay expanded the selection.'
+    $big=Get-PlanField (Read-Plan ('скопируй 2 самых больших .ipa'+$scope)) Files
+    Assert-Task ($big.Count -eq 2 -and $big[1].Name -ceq 'large.ipa') 'Largest order not respected.'
+    $recent=Read-Request 'скопируй 2 последних файла .ipa из загрузок на рабочий стол'
+    Assert-Task ((Read-Value (Read-Value $recent Selection) Code) -ceq 'newest 2' -and
+                 (Read-Value $recent Destination) -ceq (Read-Value $ru Destination)) 'Lost explicit destination or count.'
+    Assert-Task (!(Read-Request 'copy the newest to Desktop') -and !(Read-Request 'move newest 2 .ipa from Downloads to Desktop')) 'Invented a search or a ranked move.'
+    Add-Version 'tie.ipa' 19 8
+    try { $null=Read-Plan ('copy latest .ipa'+$scope);throw 'Chose between equal timestamps.' }
+    catch {if($_.Exception.GetBaseException().GetType().Name -cne 'Unclear'){throw}}
+    $count++
+    foreach($k in 1,2,3) {Add-Version ("item$k.dat") ($k*7) $k}
+    $ambiguous=Read-Plan ('copy .dat'+$scope)
+    foreach($row in (Get-PlanField $ambiguous Files)) { $row.Selected=$row.Name -ceq 'item3.dat' }
+    Invoke-Plan $ambiguous
+    Assert-Task (!(Read-Value $ambiguous SuggestedSelection)) 'The largest file was the newest too. Do not infer either rule.'
+    Add-Version 'small.log' 1 4
+    Add-Version 'medium.log' 5 5
+    Add-Version 'large.log' 10 2
+    $bySize=Read-Plan ('copy .log'+$scope)
+    foreach($row in (Get-PlanField $bySize Files)) { $row.Selected=$row.Name -ceq 'large.log' }
+    Invoke-Plan $bySize
+    Assert-Task ((Read-Value (Read-Value $bySize SuggestedSelection) Code) -ceq 'largest 1') 'Missed a unique largest file.'
+    $contested=Read-Plan ('copy .log'+$scope)
+    foreach($row in (Get-PlanField $contested Files)) { $row.Selected=$row.Name -ceq 'medium.log' }
+    Invoke-Plan $contested
+    Assert-Task (!(Read-Value $contested SuggestedSelection)) 'Learned from a selection with preexisting conflicts.'
+    $checkedPick=$decode.Invoke($null,@([string]$expected.Replace('Copy .csv','Copy largest 3 .csv')))
+    Assert-Task ((Read-Value $checkedPick RequiredColumns) -ceq $roles -and (Read-Value (Read-Value $checkedPick Selection) Code) -ceq 'largest 3') 'Ranking dropped the report check.'
+    foreach($badPick in 'newest 0','newest 101','largest -1','first 2','largest 1 newest 3') {
+        try { $null=$decode.Invoke($null,@([string]$expected.Replace('Copy .csv',"Copy $badPick .csv")));throw 'Invalid ranking accepted.' }
+        catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+        $count++
+    }
+
     1..29 | ForEach-Object { [IO.File]::WriteAllBytes("$nested\item-$_",[byte[]]::new($_)) }
     $size = Read-Request 'measure temp'
     $custom = $request.GetConstructors($i)[0].Invoke(@($request.GetProperty('Intent',$i).GetValue($size,$null),'',[string]$nested,'',''))

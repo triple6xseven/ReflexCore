@@ -10,6 +10,7 @@
 |---|---|
 | `Найди все .ipa в загрузках` | Select a match to show its folder. Choose **Copy to…** or type `скопируй их на рабочий стол`. Only the files shown by that search are eligible. |
 | `Copy .ipa from Downloads to Desktop` | Review files and total size. Deselect anything you want to keep out. Confirm **Copy**. After a successful run, try `same for .pdf` or `теперь для .pdf`. |
+| `Скопируй 2 последних файла .ipa из загрузок на рабочий стол` | Preview the two most recently modified matches. After a search, `скопируй 2 самых больших из них на рабочий стол` picks from just those results. |
 | `Перемести .zip из загрузок в документы` | Review the list. Moves rename files on the same volume and check their new identity. A cross-volume move requires a separate copy. |
 | `Measure Temp` or `сколько занимает кэш шейдеров` | Inspect total logical file size and the largest 20 files. If old candidates exist, choose **Review**. All start unchecked. |
 | `Найди мне фото котиков` | Check the search phrase and destination. **Search Openverse** loads up to three CC0 photo previews. Choose pictures and **Save** to download the originals from Flickr using Media Hunter. |
@@ -18,6 +19,10 @@
 ### Save a task for another PC
 
 After a successful **Find** or verified **Copy**, choose **Save task…**. Drop the text file on **Ask Reflex** in Overview or Agent, or paste its text and press **Enter**. In Replay, you can also use **Open task…**. All three paths open the same review. Check the folders, then choose **Preview** to scan the current files.
+
+**Save how you picked the files.** Suppose a search shows three builds and you copy the two most recent ones. If the same choice cannot also be explained by size, Replay offers **Save newest 2…**. Use **Save all matches…** to keep just the file type and any report checks. The saved rule ranks current matches at the next preview. It contains no file names or timestamps.
+
+Replay checks two possible rules, newest by modification time and largest by size. A suggestion requires a verified subset of a complete list with at least three eligible files and no skipped entries or conflicts. Picking all files, ambiguous examples and failed copies teach nothing. You can also specify either rule directly, for example `Copy largest 3 .zip from Downloads to Desktop`. Limits range from 1 to 100. A tie across the cutoff or an incomplete scan stops the ranked preview. A name conflict or failed report check never brings in a substitute outside the requested limit.
 
 **One folder for repeated work.** If the saved copy asks you to choose both folders, put the text file beside two local folders named `In` and `Out`. Put your new files in `In`. For a checked copy, add one correct `Reference.csv` or `Reference.tsv` beside the task. When you open the file, one button offers those inputs. Replay reads the reference only after you choose that button. Review the rule before the scan. With two references, missing folders or pasted text, choose the inputs manually.
 

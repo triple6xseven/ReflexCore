@@ -49,7 +49,8 @@ public sealed partial class StudioWindow
             internal bool InPicker { get; private set; }
 
             static string Title(ReplayRequest task) => task.Intent == ReplayIntent.Measure
-                ? "Measure folder size" : $"{task.Intent} {task.Extension}";
+                ? "Measure folder size" : task.Selection == null ? $"{task.Intent} {task.Extension}" :
+                $"Copy {task.Selection.Code} {task.Extension}";
 
             bool PickDialog(Func<bool> choose)
             {
@@ -126,24 +127,31 @@ public sealed partial class StudioWindow
                 }
             }
 
-            void SaveTaskFile()
+            readonly Button saveSelection;
+
+            void SaveTaskFile(bool withSelection)
             {
                 if (!desk.CanSwitch || plan?.Template is not ReplayRequest task) return;
+                if (withSelection)
+                {
+                    if (plan.SuggestedSelection == null) return;
+                    task = task.Select(plan.SuggestedSelection);
+                }
                 try
                 {
                     var dialog = new Microsoft.Win32.SaveFileDialog
                     {
                         Title = "Save file task without personal paths or selections",
                         Filter = TaskFilter, DefaultExt = ".txt", AddExtension = true, OverwritePrompt = false,
-                        FileName = $"Replay {task.Intent} {task.Extension.TrimStart('.')}.txt",
+                        FileName = $"Replay {Title(task).Replace(" .", " ")}.txt",
                         RestoreDirectory = true, DereferenceLinks = false
                     };
                     if (!PickDialog(() => dialog.ShowDialog(desk.panel) == true)) return;
                     ReplayTaskFile.Save(dialog.FileName, task);
-                    detail.Text = task.RequiredColumns == null
-                        ? "Saved task. Open it on another PC to choose folders and preview new matches."
-                        : "Saved task and column checks. Choose one correct report when you reopen it. No report data was saved.";
-                    saveTask.Visibility = Visibility.Collapsed;
+                    detail.Text = (task.Selection == null ? "Task saved. " : $"Saved the {task.Selection.Code} {task.Selection.Explanation}. ") +
+                        (task.RequiredColumns == null ? "Reopen the file to preview fresh matches." :
+                        "Choose one correct report when you reopen it. No report data was saved.");
+                    (withSelection ? saveSelection : saveTask).Visibility = Visibility.Collapsed;
                 }
                 catch (Exception) { detail.Text = "Task not saved. Choose a new .txt name in a local folder."; }
             }

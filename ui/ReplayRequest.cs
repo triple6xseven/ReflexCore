@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -19,6 +20,10 @@ internal sealed class ReplayRequest
         @"))?(?: (?:to|into|в|на) (?<to>" + Place + @")| (?<here>сюда|here))?\z";
     static readonly Regex Files = new(Pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    const string Rank = @"(?<rank>newest|latest|largest|сам(?:ый|ую|ые) (?:новый|новую|новые|свежий|свежую|свежие|большой|большую|большие|крупный|крупную|крупные)|(?:самых )?(?:новых|свежих|больших|крупных)|последн(?:ий|юю|ие|их))";
+    const string Quantity = @"(?<count>" + ReplaySelection.Quantity + ")";
+    static readonly Regex Ordered = new(@"\A(?:copy|скопируй|скопировать)(?: me| мне| the)? (?:" +
+        Quantity + " " + Rank + "|" + Rank + "(?: " + Quantity + @")?)(?: файл(?:а|ов)?| files?)? (?<rest>.+)\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Follow = new(@"\A(?:(?:теперь|now) )?(?:(?<copy>скопируй|copy)|перемести|перенеси|move) (?:их|именно их|them|these)" +
         @"(?: (?:to|into|в|на) (?<to>" + Place + @")| (?:сюда|here))\z", Options, TimeSpan.FromMilliseconds(100));
     static readonly Regex Measure = new(@"\A(?:(?:how much space does|check|measure|проверь|оцени|проанализируй|сколько занимает|сколько места занимает|проанализируй сколько (?:места )?занимает) )?(?:сейчас )?(?<kind>temp|temporary files|temp folder|shader cache|directx shader cache|временные файлы|папку temp|к[эе]ш temp|к[эе]ш шейдеров(?: directx)?|к[эе]ш directx)(?: size| take| windows)?(?: и (?:по|о)?чисти(?: его)?| and clean it)?[?]?\z",
@@ -68,9 +73,19 @@ internal sealed class ReplayRequest
     internal bool FromSearch { get; private set; }
     internal bool Writes => Intent == ReplayIntent.Copy || Intent == ReplayIntent.Move;
     internal string RequiredColumns { get; private set; }
+    internal ReplaySelection Selection { get; private set; }
 
     internal ReplayRequest WithFolders(string source, string destination) =>
-        new(Intent, Extension, source, destination, Query) { RequiredColumns = RequiredColumns };
+        new(Intent, Extension, source, destination, Query) { RequiredColumns = RequiredColumns, Selection = Selection };
+
+    internal ReplayRequest Select(ReplaySelection selection)
+    {
+        if (Intent != ReplayIntent.Copy || Selection != null || selection == null) throw new InvalidDataException();
+        var result = WithFolders(Source, Destination);
+        result.FromSearch = FromSearch;
+        result.Selection = selection;
+        return result;
+    }
 
     internal ReplayRequest RequireColumns(string columns)
     {
@@ -96,6 +111,21 @@ internal sealed class ReplayRequest
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 720) return null;
         text = text.Trim();
+        var ordered = Ordered.Match(text);
+        if (!ordered.Success) return ParseCore(text, prior);
+        var g = ordered.Groups;
+        string rank = g["rank"].Value.ToLowerInvariant();
+        int count = g["count"].Success ? int.Parse(g["count"].Value, CultureInfo.InvariantCulture) : 1;
+        bool largest = rank == "largest" || rank.Contains("больш") || rank.Contains("крупн");
+        string rest = g["rest"].Value;
+        if (Regex.IsMatch(rest, @"\A(?:из них |of them |to |into |на |в |сюда\z|here\z)", Options))
+            rest = "them " + Regex.Replace(rest, @"\A(?:из них |of them )", "", Options);
+        var copy = ParseCore("copy " + rest, prior);
+        return copy?.Intent == ReplayIntent.Copy ? copy.Select(new ReplaySelection(largest ? "largest" : "newest", count)) : null;
+    }
+
+    static ReplayRequest ParseCore(string text, ReplayRequest prior)
+    {
         if (prior != null && prior.RequiredColumns == null && (prior.Writes || prior.Intent == ReplayIntent.Find))
         {
             var follow = Follow.Match(text);
@@ -109,7 +139,8 @@ internal sealed class ReplayRequest
             var again = Regex.Match(text, @"\A(?:same for|again for|так же для|теперь для|повтори для) \.?([a-z0-9]{1,12})\z",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (again.Success)
-                return new(prior.Intent, "." + again.Groups[1].Value.ToLowerInvariant(), prior.Source, prior.Destination);
+                return new(prior.Intent, "." + again.Groups[1].Value.ToLowerInvariant(), prior.Source, prior.Destination)
+                    { Selection = prior.Selection };
         }
         var photo = Photos.Match(text);
         if (photo.Success)

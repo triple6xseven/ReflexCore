@@ -15,11 +15,12 @@ internal static class ReplayTaskFile
     const string Heading = "ReflexReplay 1";
     const string CheckedHeading = "ReflexReplay 2";
     const string Role = "(Desktop|Downloads|Documents|Pictures|Choose)";
+    const string Order = @"(?:(?<order>newest|largest) (?<count>" + ReplaySelection.Quantity + @") )?";
     static readonly Regex Format = new(@"\A" + Heading + @"\r?\n(?:Find (\.[a-z0-9]{1,12}) in " +
-        Role + @"|Copy (\.[a-z0-9]{1,12}) from " + Role + " to " + Role + @")(\r?\n)?\z",
+        Role + @"|Copy " + Order + @"(\.[a-z0-9]{1,12}) from " + Role + " to " + Role + @")(\r?\n)?\z",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     static readonly UTF8Encoding Utf8 = new(false, true);
-    static readonly Regex Checked = new(@"\A" + CheckedHeading + @"\r?\nCopy (\.csv|\.tsv) from " + Role +
+    static readonly Regex Checked = new(@"\A" + CheckedHeading + @"\r?\nCopy " + Order + @"(\.csv|\.tsv) from " + Role +
         " to " + Role + @"\r?\nCheck columns ([a-z -]+)(?:\r?\n)?\z", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     static string Name(string path)
@@ -35,10 +36,11 @@ internal static class ReplayTaskFile
 
     internal static string Describe(ReplayRequest request)
     {
+        string order = request.Selection == null ? "" : request.Selection.Code + " ";
         string command = request.Intent switch
         {
             ReplayIntent.Find => $"Find {request.Extension} in {Name(request.Source)}",
-            ReplayIntent.Copy => $"Copy {request.Extension} from {Name(request.Source)} to {Name(request.Destination)}",
+            ReplayIntent.Copy => $"Copy {order}{request.Extension} from {Name(request.Source)} to {Name(request.Destination)}",
             _ => throw new InvalidDataException()
         };
         if (!Format.IsMatch(Heading + "\n" + command)) throw new InvalidDataException();
@@ -111,21 +113,26 @@ internal static class ReplayTaskFile
 
     internal static ReplayRequest Decode(string text)
     {
+        static ReplayRequest OrderedCopy(GroupCollection parts, int offset)
+        {
+            var copy = new ReplayRequest(ReplayIntent.Copy, parts[offset].Value, Local(parts[offset+1].Value), Local(parts[offset+2].Value));
+            return !parts["order"].Success ? copy : copy.Select(new ReplaySelection(parts["order"].Value,
+                int.Parse(parts["count"].Value, System.Globalization.CultureInfo.InvariantCulture)));
+        }
         if (!HasHeading(text) || text.Length > 4096) throw new InvalidDataException();
         if (text.Length > 0 && text[0] == '\ufeff') text = text.Substring(1);
         var report = Checked.Match(text);
         if (report.Success)
         {
             var r = report.Groups;
-            return new ReplayRequest(ReplayIntent.Copy, r[1].Value, Local(r[2].Value), Local(r[3].Value))
-                .RequireColumns(r[4].Value);
+            return OrderedCopy(r, 1).RequireColumns(r[4].Value);
         }
         var match = Format.Match(text);
         if (!match.Success) throw new InvalidDataException();
         var g = match.Groups;
         return g[1].Success
             ? new ReplayRequest(ReplayIntent.Find, g[1].Value, Local(g[2].Value))
-            : new ReplayRequest(ReplayIntent.Copy, g[3].Value, Local(g[4].Value), Local(g[5].Value));
+            : OrderedCopy(g, 3);
     }
 
     internal static void Save(string path, ReplayRequest request) => InFolder(path, file =>

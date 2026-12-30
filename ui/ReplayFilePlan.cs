@@ -30,13 +30,19 @@ internal sealed partial class ReplayFilePlan
         public string Name => System.IO.Path.GetFileName(Path);
         public string OutputName { get; internal set; }
         public string Location { get; internal set; }
+        internal bool ShowTime;
+        internal ulong Written => ((ulong)Version.WrittenHigh << 32) | Version.WrittenLow;
+        internal bool KnownTime => Written != 0 && Written <= (ulong)DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc).ToFileTimeUtc();
+        string Modified => KnownTime ? DateTime.FromFileTime((long)Written).ToString("yyyy-MM-dd HH:mm:ss",
+            System.Globalization.CultureInfo.InvariantCulture) : "Unknown";
         public string DisplayPath => Location ?? Path;
+        public string Hint => DisplayPath + Environment.NewLine + "Modified   ·   " + Modified;
         public string Note { get; internal set; }
         public long Bytes => ((long)Version.SizeHigh << 32) + Version.SizeLow;
         public bool Available => Note == "";
         public bool Selected { get; set; }
         public string Summary => Name + (OutputName != null && OutputName != Name ? $"   →   {OutputName}" : "") +
-            $"   ·   {Size(Bytes)}" + (Available ? "" : "   ·   " + Note);
+            $"   ·   {Size(Bytes)}" + (ShowTime ? "   ·   " + Modified : "") + (Available ? "" : "   ·   " + Note);
     }
 
     internal const int Limit = 5000;
@@ -48,6 +54,7 @@ internal sealed partial class ReplayFilePlan
     HandleInfo destination;
     int consumed;
     internal ReplayFileLesson ApprovedRule { get; private set; }
+    internal ReplaySelection SuggestedSelection { get; private set; }
 
     internal ReplayRequest Template
     {
@@ -133,7 +140,7 @@ internal sealed partial class ReplayFilePlan
                 plan.Found++;
                 plan.Bytes += old.Bytes;
             }
-            plan.AssignOutputs(stop);
+            plan.PrepareOutputs(stop);
             return plan;
         }
         var queue = new Stack<string>(roots);
@@ -193,9 +200,19 @@ internal sealed partial class ReplayFilePlan
             }
             catch (Exception ex) when (CannotRead(ex) && (!top || roots.Length > 1)) { plan.Skipped++; }
         }
-        if (request.Writes) plan.AssignOutputs(stop);
-        plan.Files.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
+        if (request.Writes) plan.PrepareOutputs(stop);
+        else plan.Files.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
         return plan;
+    }
+
+    void PrepareOutputs(CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        // Rank the candidates first. A conflict at the destination must not
+        // cause an older or smaller file to take an approved slot.
+        if (Request.Selection != null) Request.Selection.Apply(Files, Partial);
+        else Files.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
+        AssignOutputs(stop);
     }
 
     // Number colliding source names in path order, reserving names such as
@@ -345,6 +362,8 @@ internal sealed partial class ReplayFilePlan
         var selected = Files.Where(f => f.Available && f.Selected).ToArray();
         if (selected.Length == 0 || ApprovedRule != null && selected.Any(f => f.ReviewedDigest == null))
             throw new InvalidDataException();
+        bool learn = Request.Intent == ReplayIntent.Copy && Request.Selection == null && !Partial &&
+            Skipped == 0 && Files.All(f => f.Available);
         if (!InFolder(Request.Destination, current =>
         {
             if (!IsFile(current, destination)) throw new IOException();
@@ -382,5 +401,7 @@ internal sealed partial class ReplayFilePlan
             }
         })) throw new DirectoryNotFoundException();
         foreach (var f in Files.Where(f => f.Available)) f.Note = f.Selected ? "Not processed" : "Not selected";
+        if (learn && !Stopped && !stop.IsCancellationRequested && Failed == 0 && Verified == selected.Length)
+            SuggestedSelection = ReplaySelection.Infer(Files, selected);
     }
 }

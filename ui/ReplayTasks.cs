@@ -185,9 +185,10 @@ public sealed partial class StudioWindow
                     try { using var app = Process.Start(new ProcessStartInfo("ms-settings:storagesense") { UseShellExecute = true }); }
                     catch (Exception) { detail.Text = "Open Settings → System → Storage to review temporary files."; }
                 });
-                saveTask = desk.Button("Save task…", SaveTaskFile);
+                saveTask = desk.Button("Save task…", () => SaveTaskFile(false));
+                saveSelection = desk.Button("Save selection…", () => SaveTaskFile(true));
                 useReports = desk.Button("Use rule & preview", UseReports, true);
-                foreach (var b in new[] { apply, useReports, review, collect, show, storage, saveTask }) actions.Children.Add(b);
+                foreach (var b in new[] { apply, useReports, review, collect, show, storage, saveTask, saveSelection }) actions.Children.Add(b);
                 Space(card, actions, 8);
                 Space(work, desk.studio.LivingCard(card), 14);
                 Invalidate();
@@ -264,6 +265,7 @@ public sealed partial class StudioWindow
 
             void Invalidate()
             {
+                saveSelection.Visibility = Visibility.Collapsed;
                 nearby = null;
                 useNearby.ToolTip = null;
                 useNearby.Visibility = Visibility.Collapsed;
@@ -359,7 +361,7 @@ public sealed partial class StudioWindow
             {
                 var job = desk.taskJob = new CancellationTokenSource();
                 inputs.IsEnabled = results.IsEnabled = gallery.IsEnabled = false;
-                saveTask.Visibility = toggleSelection.Visibility = collect.Visibility = Visibility.Collapsed;
+                saveTask.Visibility = saveSelection.Visibility = toggleSelection.Visibility = collect.Visibility = Visibility.Collapsed;
                 apply.Visibility = storage.Visibility = show.Visibility = review.Visibility = Visibility.Collapsed;
                 stop.Visibility = Visibility.Visible;
                 stop.IsEnabled = true;
@@ -412,16 +414,24 @@ public sealed partial class StudioWindow
                             lastSearch = plan;
                             collect.Visibility = Visibility.Visible;
                         }
-                        again.Content = task.Intent == ReplayIntent.Measure ? "Measure again" : $"Repeat {task.Intent} {task.Extension}";
+                        again.Content = task.Intent == ReplayIntent.Measure ? "Measure again" : $"Repeat {Title(task)}";
                         again.ToolTip = "Preview again with fresh files. Type “same for .pdf” to change the file type.";
                         again.Visibility = Visibility.Visible;
                     }
                     if (plan.Template != null)
                     {
+                        saveTask.Content = plan.SuggestedSelection == null ? "Save task…" : "Save all matches…";
                         saveTask.ToolTip = plan.ApprovedRule == null
                             ? "Save the task without file names, custom paths or selections."
                             : "Save the task and column checks. On another PC choose one local reference. No report data is saved.";
                         saveTask.Visibility = Visibility.Visible;
+                        if (plan.SuggestedSelection is ReplaySelection suggestion)
+                        {
+                            saveSelection.Content = $"Save {suggestion.Code}…";
+                            saveSelection.ToolTip = "Apply this limit to fresh results " + suggestion.Explanation + ". No file names are saved.";
+                            saveSelection.Visibility = Visibility.Visible;
+                            detail.Text = $"Your selection matches the {suggestion.Code} {suggestion.Explanation}. Save this rule for the next preview?";
+                        }
                     }
                 }
                 catch (Exception e)
@@ -430,6 +440,7 @@ public sealed partial class StudioWindow
                     bool removing = cleanup;
                     Invalidate();
                     status.Text = e is OperationCanceledException ? "Stopped" : "Could not finish";
+                    if (e is ReplaySelection.Unclear) { detail.Text = e.Message; return; }
                     detail.Text = removing ? "Measure the cache again to see the current files." :
                         write ? "Check both folders before trying again." :
                         rule != null ? "Choose an accessible folder with up to 12 reports and a different destination." :
@@ -445,11 +456,16 @@ public sealed partial class StudioWindow
                     $"{(plan.Partial ? "First " : "")}{plan.Found:N0} {(plan.Found == 1 ? "file" : "files")}   ·   {ReplayFilePlan.Size(plan.Bytes)}";
                 detail.Text = (plan.Skipped > 0 ? $"Skipped {plan.Skipped:N0} inaccessible or excluded items. " : "") +
                     (plan.Partial ? "Partial scan. Narrow the folder to see more. " : "") +
-                    (plan.Found > plan.Files.Count ? $"Showing the largest {plan.Files.Count}. " : "") +
+                    (plan.Request.Selection == null && plan.Found > plan.Files.Count ? $"Showing the largest {plan.Files.Count}. " : "") +
                     (written ? "Preview again to use the current files." : selectable ? "Existing files are never replaced." :
                     plan.Request.Intent == ReplayIntent.Measure ? "Review cleanup in Windows Storage. Nothing was deleted." :
                     "Select a file or ask “Copy them to Desktop”.");
                 if (!written && request.FromSearch) detail.Text = "Only files from your previous search. Existing files are kept.";
+                if (!written && plan.Request.Selection is ReplaySelection selection)
+                {
+                    status.Text = $"{plan.Files.Count} of {plan.Found:N0} files   ·   {ReplayFilePlan.Size(plan.Files.Sum(f => f.Bytes))}";
+                    detail.Text = $"Ranked {selection.Explanation}. " + detail.Text;
+                }
                 if (!written && plan.ApprovedRule != null)
                     detail.Text = $"{plan.Files.Count(f => f.Available)} eligible after checks. " + detail.Text;
                 if (cleanup)
@@ -462,7 +478,7 @@ public sealed partial class StudioWindow
                 results.ItemsSource = null;
                 var row = new FrameworkElementFactory(selectable ? typeof(CheckBox) : typeof(TextBlock));
                 row.SetBinding(selectable ? ContentControl.ContentProperty : TextBlock.TextProperty, new Binding("Summary"));
-                row.SetBinding(ToolTipProperty, new Binding("DisplayPath"));
+                row.SetBinding(ToolTipProperty, new Binding("Hint"));
                 row.SetResourceReference(ForegroundProperty, "Text");
                 if (selectable)
                 {
