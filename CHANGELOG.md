@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Tray** opens Studio once on a double-click. A second launcher now allows the first Studio time to publish its window controls.
+
 ## 0.7.1 Beta 1 Build 35
 
 [Windows Setup and matching add-on](docs/WINDOWS-DOWNLOADS.md) · [Package checks](docs/WINDOWS-DOWNLOADS.md#build-35)

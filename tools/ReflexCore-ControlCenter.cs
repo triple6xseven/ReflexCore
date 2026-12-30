@@ -51,7 +51,7 @@ namespace ReflexCore.Control
             {
                 if(!first)
                 {
-                    var target=SupervisorEndpoint.Resolve(root,SupervisorRole.Studio);
+                    var target=SupervisorEndpoint.ResolveStartingStudio(root);
                     if(initialTab=="LocalMatchPreview")
                     {
                         MessageBox.Show(target==null ? "Close the other Studio window when ready, then open the local preview again."
@@ -63,7 +63,7 @@ namespace ReflexCore.Control
                         initialTab=="Diagnostics"?SupervisorCommand.Diagnostics:
                         initialTab=="Overview"?SupervisorCommand.Overview:SupervisorCommand.Agent;
                     if(target==null || !target.Request(page))
-                        MessageBox.Show("The open Studio does not own this installation.", "ReflexCore Studio");
+                        MessageBox.Show("This installation could not reach Studio. If another version is open, close it before trying again.", "ReflexCore Studio");
                     return;
                 }
                 Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
