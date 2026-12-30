@@ -1,5 +1,9 @@
 # Windows acceptance measurements
 
+## Watching an export until the deadline
+
+On 30 December 2026 two local Windows apps accepted 138 exports and zero unintended previews across 160 starts. A separate observer confirmed 89 of 90 ordinary exports. All 129 uninterrupted observation windows sampled the screen in the final 650 ms. On the same 48 held-out WPF recordings, checking both sources through the last pair of reads resolved 26 successes and six mismatches. The original observation schedule resolved none. Learning the reading order tied the fixed schedule. [Results, cancellations and limits](../tests/replay_export/RESULTS.md#second-windows-panel)
+
 ## Comparing eight local reports
 
 On 30 December 2026 the median time to [compare eight small CSV and TSV reports](REFLEXREPLAY.md#compare-exports-from-different-apps) fell from **10.08 s to 1.27 s** on one Windows PC. Replay now overlaps the waits between reads. It still reads one file at a time, checks each twice and preserves the order of the results. Both versions returned the expected verdict and explanation for all 40 measured comparisons. This measures the comparison code with an example already loaded. [Method, timings and a failure on large files](../tests/replay_export/RESULTS.md#batch-comparison)

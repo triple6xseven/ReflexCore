@@ -80,7 +80,7 @@ This transfers a deterministic verification rule. It does not activate a trained
 
 ## Owned desktop study
 
-The [Windows results and hashes](../tests/replay_export/RESULTS.md) separate action transfer from learning when to check the result. Across the two test apps, 87 of 90 ordinary exports had independent confirmation. The other three stopped on input. The adapted table resolved zero of 48 held-out WPF results and scored no gains over target-only training. The verdict is **not proven**.
+The [Windows results and hashes](../tests/replay_export/RESULTS.md#second-windows-panel) separate action transfer from learning when to check the result. The first run confirmed 87 of 90 ordinary exports. Its observation policy resolved zero of 48 held-out WPF cases. A second run confirmed 89 of 90 ordinary exports. Sampling both the screen and file until the deadline resolved 32 of 48 WPF cases. A fixed schedule, target-only training and transfer all scored the same 32. The learned advantage remains **unproven**.
 
 The [source-only exercise](../tests/replay_export/README.md) separates three questions.
 

@@ -25,6 +25,40 @@ The denominators differ because the challenges also include partial and interrup
 | WPF fixture | `629239956ca9b785dce7a6a26bb9e27989b524016b4b0123ba504f6b765a60d7` |
 | Assessor | `f51d78f2b371a40920961680e6f65207c7cafae9dc544b05e9292fa2e0561caf` |
 
+## Second Windows panel
+
+On 30 December 2026, one WinForms demonstration supplied all four groups below. The lab bound the expected result separately in each test window. The same 160 planned starts include 16 refusals and 15 cancellations. Nine cancellations followed dispatch, so these counts overlap. Both apps together accepted 138 Exports and zero Previews. All four matching files from other writers were withheld. No interrupted case was repeated. Input interrupted cases 107 and 134, with continuation at the next case.
+
+| Group | Starts | Exports | Ordinary effects confirmed | Fresh frame in last 650 ms of full windows | Whole case p50 / p95 (ms) |
+|---|---:|---:|---:|---:|---:|
+| WinForms training | 48 | 39 | 27/27 | 36/36 | 9,534 / 9,670 |
+| WPF training | 16 | 13 | 9/9 | 12/12 | 9,335 / 9,917 |
+| WinForms retention | 48 | 43 | 26/27 | 40/40 | 9,543 / 9,828 |
+| WPF holdout | 48 | 43 | 27/27 | 41/41 | 9,368 / 9,620 |
+
+The table below replays the **same recorded observations** with 22 decisions per start and a 5.5 s deadline. Entries count independently supported confirmations and mismatches separately. No policy issued input or made an unsupported claim. WPF truth included 27 confirmed effects, seven mismatches, seven unknowns, three cancellations and four unavailable cases. WinForms had one fewer confirmed effect and one more cancellation.
+
+| Reading policy | WPF confirmed + mismatched | WinForms confirmed + mismatched |
+|---|---:|---:|
+| Original fixed or adapted without scheduling | 0 + 0 | 0 + 0 |
+| Fixed with both reads in each late pair | 26 + 6 | 17 + 5 |
+| Opposite ordering | 26 + 6 | 13 + 3 |
+| Source only, target only or adapted with paired reads | 26 + 6 | 17 + 5 |
+
+The adapted counts changed, but neither source training nor target training changed a held-out decision against the scheduled fixed policy. Only one context gathered votes. Its four votes for each order tied. Against the opposite order, the adapted policy gained two and lost two WPF cases. **The schedule addressed missing observations. Transfer did not improve the decision rate.** The fitter remains test-only.
+
+The four sessions ran for 2,446.1 s including 1,072.6 s paused. Host and fixture CPU times summed to 203.0 and 172.1 s. Peak working sets were 142.36 and 87.04 MiB. Capture and assessment processes are separate. Fitting and projection took 394,790 µs on this run. These figures do not predict speed on a different PC.
+
+| Pinned artifact | SHA-256 |
+|---|---|
+| Manifest | `f928437d98233107590ca9871a7f9ef0dab1eec9ab030e82fda6ec2a58534aa5` |
+| Study freeze | `1682ddc2a8c9a337e480d6979f7b30d1d522a4a95ead22849c6985d338eec219` |
+| Studio | `52426e4292e39aab0f185d6720d43f26be95de853928ca7978c4a68508e03c2f` |
+| Teaching journal | `e48c065c87655efa1438801c753c273942ec9fc76d2d46be4632875fa1483197` |
+| Acquisition | `384b6af5ac0d21cb5dbae6703d0bbae12a7b4715e4aba66ba62abcfafe2add3a` |
+| Recipe | `bc3b3938110ebff388086d0941b479dba88073dc2d19f9e076b5ce546734b369` |
+| Report | `41f22edc705314d243b7fbb75198594506bf81ddf9f9fb3a4598217390242a89` |
+
 ## Batch comparison
 
 On 30 December 2026, [Measure-FileBatch.ps1](Measure-FileBatch.ps1) ran in two fresh Windows PowerShell 5.1 processes on the same PC, serial first. Each loaded the same 19-byte example before timing the Studio CSV / TSV data check. The eight reports were 18–27 bytes each. All nine file hashes agreed across runs. For each batch the probe checked two matches and six differences, including a leading zero, a reordered header and a short record following a quoted newline. It checked the explanations in selection order too.
