@@ -57,6 +57,7 @@ if ($Run -ne 'Manual') {
     $ids.manifest = $locked.ManifestSha256
     $ids.freeze = $locked.FreezeSha256
     $ids.lesson_link = 'owned.export.demo.v1'
+    $ids.publication = 'owned.export.publication.v1'
     $arguments[0] = '--study'
     $arguments += @((Quote-Argument $locked.Manifest),$ids.manifest)
     Write-Output "Mode $Run. Manifest $($ids.manifest). Freeze $($ids.freeze)."

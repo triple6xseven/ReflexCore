@@ -20,10 +20,10 @@ Use **Play + check** to catch regressions in a repeatable desktop task, such as 
 
 1. Record the steps. Leave the correct result visible and still in the selected window. Choose **Remember view**, switch to that window and wait for three readings.
 2. For a repeatable export, choose **Check file…** and select the correct sample. Move the sample aside yourself so the next run can create the same filename. Replay only reads the chosen path. It will stop before input if the path is occupied.
-3. Reset the application to a visibly different starting state. Select **Play + check**, then switch to the same window. Replay checks that the current view differs from the expected result and sends the take once. It then looks for at least three fresh matching frames spanning 1.25 seconds. A mismatch starts the count over. An uncertain result never triggers another click.
+3. Reset the application to a visibly different starting state. Select **Play + check**, then switch to the same window. Replay checks the starting view and sends the take once. Watch the frame age and the countdown. A visual match needs at least three fresh matching frames spanning 1.25 seconds. A changed view or a gap starts the count over. An uncertain result never triggers another click.
 4. Read the visual and file results separately. An app can display the right confirmation while writing an incomplete file. A file can match even when a clock, animation or focus highlight changes the window. **Worked** and **Missed** remain your decisions.
 
-**On this branch**, adding a file check keeps both checks active for 5.5 seconds after playback. Build 35 can report two matches that occurred at different times. Here is how to read the new messages.
+**On this branch**, Replay watches for 5.5 seconds after playback even when you only check the screen. A brief success banner can disappear before that deadline. Replay reports the latest stable view if it still has a fresh sample. A stopped capture or missing frame can leave the result unverified. If you also select a file, Replay checks it during the same window. Build 35 can report two matches that occurred at different times.
 
 | What Replay reports | What you can conclude |
 | --- | --- |
@@ -87,7 +87,9 @@ The panel shows where you taught the action and where the result is bound. The l
 
 The adapters already know the meaning of the Export button and the expected report. A demonstration selects this operation. It does not teach Replay to discover unfamiliar commands or infer their effects.
 
-The lab checks both channels for up to 5.5 seconds after one dispatch. A joint observation requires a matching frame between stable, matching file reads and fresh evidence at the end. A transient banner followed by a late export can leave the result unestablished. Another program can write identical bytes. Only the [separate lab assessment](SKILL-TRANSFER.md#owned-desktop-study) checks which fixture accepted an action and what it published.
+The lab checks both channels for 5.5 seconds after one dispatch. A joint observation requires a matching frame between stable, matching file reads and fresh evidence at the end. A transient banner followed by a late export can leave the result unestablished.
+
+The two test apps also announce the revision they wrote on the selected window. A copy with identical bytes and a different file identity cannot supply a matching read. This cooperation applies only to these test apps. It cannot authenticate a hostile process. The [separate lab assessment](SKILL-TRANSFER.md#owned-desktop-study) still checks which app accepted the action and what it published. Ordinary **Play + check** has no publisher information.
 
 ## Optional shortcuts
 

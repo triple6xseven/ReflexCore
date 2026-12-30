@@ -48,6 +48,7 @@ internal sealed class ReplayEvidenceReceipt
     const long Settle = PendingReadback.SettleMs * Ms;
     readonly List<ReplayObservation> rows = new(80);
     readonly Func<long> clock;
+    readonly bool fileRequested;
     long generation, sequence, lastCapture, screenFrom, opened;
     bool screenMatch, generationChanged, fileMatch;
     int streak;
@@ -74,7 +75,8 @@ internal sealed class ReplayEvidenceReceipt
 
     internal string PlaybackSummary(bool maskValid)
     {
-        if (StopReason != "ObservationWindowEnded") return "Check incomplete. No joint result.";
+        if (StopReason != "ObservationWindowEnded")
+            return fileRequested ? "Check incomplete. No joint result." : "Visual check incomplete.";
         if (maskValid && SampledOverlap)
             return "Screen matched between matching file reads. File author unknown.";
         string Describe(ReplayWitness witness, ReplayWitnessState state) => state switch
@@ -85,14 +87,33 @@ internal sealed class ReplayEvidenceReceipt
             _ => "unverified"
         };
         string screen = maskValid ? Describe(ReplayWitness.Screen, Screen) : "unverified (button changed)";
+        if (!fileRequested) return $"Screen {screen} at the end of the check. Verify the task result.";
         return $"Screen {screen} · File {Describe(ReplayWitness.File, File)} · No joint result.";
+    }
+
+    internal bool PublicationMissing { get; private set; }
+
+    internal string Progress()
+    {
+        long now = clock();
+        string screen = streak == 0 || now - lastCapture > Fresh ? "waiting for frame" :
+            $"last frame {(now - lastCapture) / Ms} ms ago";
+        string file = PublicationMissing ? "waiting for app" :
+            fileFrom == 0 || now - fileTo > Fresh ? "waiting for file" : "read";
+        double left = Math.Max(0, Horizon - (now - Started100ns)) / (1000.0 * Ms);
+        if (!fileRequested) return $"Screen · {screen}   {left:0.0}s left";
+        return $"Screen · {screen}   File · {file}   {left:0.0}s left";
     }
 
     internal ReplayEvidenceReceipt(Guid attemptId, long started)
         : this(attemptId, started, VisionFrameInfo.Now100ns) { }
 
     internal ReplayEvidenceReceipt(Guid attemptId, long started, Func<long> clock)
+        : this(attemptId, started, clock, true) { }
+
+    internal ReplayEvidenceReceipt(Guid attemptId, long started, Func<long> clock, bool fileRequested)
     {
+        this.fileRequested = fileRequested;
         this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
         if (attemptId == Guid.Empty || started <= 0) throw new ArgumentOutOfRangeException();
         AttemptId = attemptId;
@@ -181,6 +202,7 @@ internal sealed class ReplayEvidenceReceipt
     {
         if (Ended100ns != 0) return;
         fileFrom = fileTo = fileLastStart = 0;
+        PublicationMissing = reason is "UnpublishedMatch" or "UnpublishedDifference";
         File = ReplayWitnessState.Unknown;
         Record(ReplayWitness.File, reason, from, to, available);
     }
@@ -213,6 +235,7 @@ internal sealed class ReplayEvidenceReceipt
             fileFrom = to;
         }
         fileMatch = match.Value;
+        PublicationMissing = false;
         fileLastStart = from;
         fileTo = to;
         bool settled = from - fileFrom >= Settle;
@@ -245,7 +268,7 @@ internal sealed class ReplayEvidenceReceipt
             if (File == ReplayWitnessState.Pending) File = ReplayWitnessState.Unknown;
         }
         Record(ReplayWitness.Screen, StopReason, now, now);
-        Record(ReplayWitness.File, StopReason, now, now);
+        if (fileRequested) Record(ReplayWitness.File, StopReason, now, now);
     }
 }
 
@@ -264,16 +287,21 @@ internal sealed class ReplayFileReadback : IDisposable
     readonly ReplayOutput sample;
     readonly ReplayEvidenceReceipt receipt;
     readonly Action<int> afterChunk;
+    readonly IntPtr publisher;
     Task<Sample> pending;
     ReplayOutput previous;
     long next;
     bool disposed;
 
     internal ReplayFileReadback(ReplayOutput sample, ReplayEvidenceReceipt receipt, Action<int> afterChunk = null)
+        : this(sample, receipt, afterChunk, IntPtr.Zero) { }
+
+    internal ReplayFileReadback(ReplayOutput sample, ReplayEvidenceReceipt receipt, Action<int> afterChunk, IntPtr publisher)
     {
         this.sample = sample ?? throw new ArgumentNullException(nameof(sample));
         this.receipt = receipt ?? throw new ArgumentNullException(nameof(receipt));
         this.afterChunk = afterChunk;
+        this.publisher = publisher;
     }
 
     internal void Poll(long now)
@@ -286,9 +314,11 @@ internal sealed class ReplayFileReadback : IDisposable
             pending = null;
             var output = result.Output;
             bool? match = output?.Present == true ? sample.SameBytes(output) : (bool?)null;
-            receipt.FileSample(result.From, result.To, match, output?.SameRevision(previous) == true,
-                output == null ? "Unreadable" : "Absent");
-            previous = output;
+            bool missing = match.HasValue && publisher != IntPtr.Zero && !output.AnnouncedBy(publisher);
+            string gap = missing ? (match.Value ? "UnpublishedMatch" : "UnpublishedDifference") :
+                output == null ? "Unreadable" : "Absent";
+            receipt.FileSample(result.From, result.To, missing ? null : match, output?.SameRevision(previous) == true, gap);
+            previous = missing ? null : output;
             next = result.To + 290 * ReplayEvidenceReceipt.Ms;
         }
         if (now < next || receipt.FileReads >= ReplayEvidenceReceipt.MaxFileReads ||
@@ -347,11 +377,15 @@ internal sealed class ReplayEvidence : IDisposable
     ReplayCheckpoint screen;
     internal ReplayEvidenceReceipt Receipt { get; }
 
-    internal ReplayEvidence(string root, VisionWindowSource source, ReplayView expected, ReplayOutput sample, Guid attemptId)
+    internal ReplayEvidence(string root, VisionWindowSource source, ReplayView expected, ReplayOutput sample, Guid attemptId,
+        bool requirePublication = false)
     {
         if (expected == null) throw new ArgumentNullException(nameof(expected));
-        Receipt = new ReplayEvidenceReceipt(attemptId, VisionFrameInfo.Now100ns());
-        file = new ReplayFileReadback(sample, Receipt);
+        if (requirePublication && (sample == null || source == null || source.Window == IntPtr.Zero))
+            throw new ArgumentException();
+        Receipt = new ReplayEvidenceReceipt(attemptId, VisionFrameInfo.Now100ns(), VisionFrameInfo.Now100ns, sample != null);
+        if (sample != null)
+            file = new ReplayFileReadback(sample, Receipt, null, requirePublication ? source.Window : IntPtr.Zero);
         try { screen = ReplayCheckpoint.ForExportResult(root, source, expected, Receipt); }
         catch (Exception) { Receipt.ScreenGap("CaptureUnavailable", VisionFrameInfo.Now100ns()); }
     }
@@ -373,19 +407,19 @@ internal sealed class ReplayEvidence : IDisposable
         now = VisionFrameInfo.Now100ns();
         if (now - Receipt.Started100ns >= ReplayEvidenceReceipt.Horizon)
         {
-            file.End(now);
+            file?.End(now);
             Receipt.Finish(VisionFrameInfo.Now100ns(), false);
             Release();
             return true;
         }
-        file.Poll(now);
+        file?.Poll(now);
         Receipt.Expire(now);
         return false;
     }
 
     void Release()
     {
-        file.Dispose();
+        file?.Dispose();
         screen?.Dispose();
         screen = null;
     }

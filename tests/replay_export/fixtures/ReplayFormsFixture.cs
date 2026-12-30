@@ -69,7 +69,8 @@ internal sealed class FormsFixture : Form
         session.SwapView = PlaceButtons;
         session.ReferenceView = () => { pending.Clear(); Display(FixtureSession.Success); };
         session.CloseView = Close;
-        Shown += (s, e) => { Reset(); timer.Start(); session.SignalReady(); };
+        Shown += (s, e) => { Reset(); timer.Start(); session.SignalReady(Handle); };
+        HandleDestroyed += (s, e) => session.Detach();
         timer.Tick += (s, e) => Tick();
         FormClosed += (s, e) => timer.Dispose();
     }

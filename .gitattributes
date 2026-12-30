@@ -3,5 +3,6 @@ tools/ReflexCore-SharedControl.cs text eol=lf
 tools/ReflexCore-SharedProvider.cs text eol=lf
 # Reproducible, opt-in Replay fixture identities (Roslyn plus manifest).
 ui/OrdinaryFile.cs text eol=lf
+ui/ReplayPublication.cs text eol=lf
 tests/replay_export/fixtures/*.cs text eol=lf
 tests/replay_export/fixtures/app.manifest text eol=lf

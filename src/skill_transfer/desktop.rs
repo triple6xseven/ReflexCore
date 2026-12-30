@@ -269,6 +269,11 @@ impl Stream {
                     return Err("screen discontinuity without a recorded gap".into());
                 }
                 if self.polarity != Some(positive) {
+                    // Even a reversal between two scheduled polls breaks
+                    // the physical streak. Never reveal its value to policy.
+                    if self.polarity.is_some() {
+                        self.discontinuities += 1;
+                    }
                     self.reset();
                     self.reading.start = from;
                 }
@@ -373,6 +378,8 @@ impl Stream {
                 Channel::File,
                 "Absent"
                 | "Unreadable"
+                | "UnpublishedMatch"
+                | "UnpublishedDifference"
                 | "InvalidOrLateRead"
                 | "FileReadGap"
                 | "ReadPendingAtDeadline"
@@ -383,7 +390,11 @@ impl Stream {
             {
                 if matches!(
                     e.reason.as_str(),
-                    "Absent" | "Unreadable" | "InvalidOrLateRead"
+                    "Absent"
+                        | "Unreadable"
+                        | "UnpublishedMatch"
+                        | "UnpublishedDifference"
+                        | "InvalidOrLateRead"
                 ) {
                     if e.sequence != self.sequence + 1 {
                         return Err("unavailable desktop file completion reused a read".into());

@@ -88,8 +88,8 @@ internal static class ReplayExportBinding
 {
     // Pinned, deterministically compiled test apps only. A matching name or
     // accessibility tree alone never admits a process.
-    internal const string FormsDigest = "2E16C5A51BC2E6E21C0BBA7D954ED80AD8556248102C40FA65F3702CA378B838";
-    internal const string WpfDigest = "F28793B048E75238A00A2AB32F4204B026DE6ECFABAA9C8C0B39B61B05E6BC4B";
+    internal const string FormsDigest = "91BF3600E401B8B24C88D91BBDE044B43137943F9A139AD6D2A0E015B8E6DE07";
+    internal const string WpfDigest = "629239956CA9B785DCE7A6A26BB9E27989B524016B4B0123BA504F6B765A60D7";
     internal const string ReportDigest = "47734EFE4C0FD6556838086E8824A2BDD928693EFC78F1F72E6A8851F7BAB5E4";
     internal static string Digest(string app) => app switch
     {

@@ -32,7 +32,7 @@ try {
         $arguments = @('-nologo', '-noconfig', '-nostdlib+', '-langversion:latest', '-deterministic+',
             '-optimize+', '-target:winexe', '-platform:anycpu', '-warnaserror+', "-pathmap:$repo=/_/src",
             "-out:$name.exe", "-win32manifest:$PSScriptRoot/app.manifest")
-        & $dotnet $compiler @arguments @referenceArgs "$repo/ui/OrdinaryFile.cs" "$PSScriptRoot/FixtureSession.cs" "$PSScriptRoot/$name.cs"
+        & $dotnet $compiler @arguments @referenceArgs "$repo/ui/OrdinaryFile.cs" "$repo/ui/ReplayPublication.cs" "$PSScriptRoot/FixtureSession.cs" "$PSScriptRoot/$name.cs"
         if ($LASTEXITCODE -ne 0) { throw "Fixture compilation failed: $name" }
         Get-FileHash -LiteralPath "$name.exe" -Algorithm SHA256
     }

@@ -23,6 +23,11 @@ internal sealed class FixtureSession : IDisposable
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool CreateDirectory(string path, IntPtr security);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool SetProp(IntPtr window, string name, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr RemoveProp(IntPtr window, string name);
+
     internal static int Run(string app, string[] args, Action<FixtureSession> show)
     {
         try
@@ -88,6 +93,8 @@ internal sealed class FixtureSession : IDisposable
     int seq, archives;
     OrdinaryFile.HandleInfo? published;
     FileStream locked;
+    IntPtr window;
+    string notice;
     string Report => Path.Combine(root, "report.txt");
 
     FixtureSession(string root, string app, string layout, string effect, int seed)
@@ -111,7 +118,18 @@ internal sealed class FixtureSession : IDisposable
             Stopwatch.GetTimestamp().ToString(CultureInfo.InvariantCulture), kind, value));
     }
 
-    internal void SignalReady() => Ack(true);
+    internal void SignalReady(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) throw new InvalidOperationException();
+        window = handle;
+        Ack(true);
+    }
+
+    internal void Detach()
+    {
+        if (notice != null) RemoveProp(window, notice);
+        notice = null;
+    }
 
     void Ack(bool ok)
     {
@@ -192,11 +210,31 @@ internal sealed class FixtureSession : IDisposable
             if (lockFile) { locked = stream; stream = null; }
         }
         finally { stream?.Dispose(); }
+        // Last-write time is final only after closing the writer. Publish
+        // neither the expected answer nor a verdict, just this exact revision.
+        if (!lockFile)
+        {
+            using var handle = OrdinaryFile.CreateFile(Report, 0x80000000u, 1, IntPtr.Zero, 3,
+                OrdinaryFile.OpenLink, IntPtr.Zero);
+            var file = OrdinaryFile.Validate(handle, false);
+            var prior = published.Value;
+            if (file.Volume != prior.Volume || file.IndexLow != prior.IndexLow || file.IndexHigh != prior.IndexHigh ||
+                file.CreatedLow != prior.CreatedLow || file.CreatedHigh != prior.CreatedHigh ||
+                file.SizeHigh != 0 || file.SizeLow != bytes.Length) throw new IOException("Publication changed.");
+            using var input = new FileStream(handle, FileAccess.Read);
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var digest = sha.ComputeHash(input);
+            if (!digest.SequenceEqual(sha.ComputeHash(bytes))) throw new IOException("Publication changed.");
+            string key = ReplayPublication.Key(file, digest);
+            if (!SetProp(window, key, new IntPtr(1))) throw new IOException("Publication unavailable.");
+            notice = key;
+        }
         Record("file", lockFile ? "locked" : (correct ? "042" : "043"));
     }
 
     void RetireOutput()
     {
+        Detach();
         if (locked != null) { locked.Dispose(); locked = null; }
         if (!published.HasValue) return;
         // Keep the sample's object alive across a reset, preventing NTFS file ID reuse.
@@ -214,6 +252,7 @@ internal sealed class FixtureSession : IDisposable
 
     public void Dispose()
     {
+        Detach();
         locked?.Dispose();
         Record("closed", "process");
         log.Dispose();

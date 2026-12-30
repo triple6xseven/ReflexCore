@@ -40,7 +40,7 @@ public sealed partial class StudioWindow
         ReplayCheckpoint checkpoint;
         ReplayView expected;
         ReplayOutput output;
-        ReplayEvidence combinedCheck;
+        ReplayEvidence resultCheck;
         bool maskChanged;
         System.Threading.Tasks.Task<bool> buttonRole;
         IntPtr buttonHandle;
@@ -331,11 +331,10 @@ public sealed partial class StudioWindow
                         {
                             dispatched = true;
                             studio.logs.Record(OperationalEvent.ReplayDispatched);
-                            if (output == null) checkpoint = new ReplayCheckpoint(studio.projectRoot, target.Source, expected);
-                            else combinedCheck = new ReplayEvidence(studio.projectRoot, target.Source, expected, output, Guid.NewGuid());
+                            resultCheck = new ReplayEvidence(studio.projectRoot, target.Source, expected, output, Guid.NewGuid());
                             lastProgress = -1000;
                             clock.Restart();
-                            Say(combinedCheck == null ? "Sent once. Checking the result…" :
+                            Say(output == null ? "Sent once. Watching the screen for 5.5 seconds…" :
                                 "Sent once. Checking the screen and file for 5.5 seconds…");
                             return;
                         }
@@ -355,34 +354,19 @@ public sealed partial class StudioWindow
         {
             bool SameButton() => buttonHandle == IntPtr.Zero ||
                 (target.LastButton(take, out var child) == expected.Button && child == buttonHandle);
-            if (combinedCheck != null)
+            // A stable early banner can disappear. Keep sampling to the same
+            // deadline, even when the user has not selected an output file.
+            var receipt = resultCheck.Receipt;
+            int reads = receipt.ScreenReads;
+            bool done = resultCheck.Step();
+            if (done || reads != receipt.ScreenReads) maskChanged |= !SameButton();
+            if (!done)
             {
-                // Never credit a masked frame if the original pushbutton
-                // moved or was replaced. File observations remain independent.
-                var receipt = combinedCheck.Receipt;
-                int reads = receipt.ScreenReads;
-                bool done = combinedCheck.Step();
-                if (done || reads != receipt.ScreenReads) maskChanged |= !SameButton();
-                if (!done)
-                {
-                    if (now - lastProgress >= 250)
-                        Progress($"Checking screen and file  ·  {Math.Max(0, 5500 - now) / 1000.0:0.0}s left", now);
-                    return;
-                }
-                if (!target.Foreground || !target.Measure(true) || Mouse.StopKey) { Stop(); return; }
-                Finish(receipt.PlaybackSummary(!maskChanged));
-                return;
-            }
-            if (!checkpoint.Step())
-            {
-                if (now - lastProgress >= 250)
-                    Progress(checkpoint.Count == 3 ? "Checking that the result holds…" :
-                        $"Checking result  ·  {checkpoint.Count}/3 frames", now);
+                if (now - lastProgress >= 250) Progress(receipt.Progress(), now);
                 return;
             }
             if (!target.Foreground || !target.Measure(true) || Mouse.StopKey) { Stop(); return; }
-            Finish(checkpoint.Matched && SameButton() ? "Visual match · 3 fresh frames. Check the task result." :
-                "Sent once. No stable visual match. Check the window.");
+            Finish(receipt.PlaybackSummary(!maskChanged));
         }
 
         void CheckView(int now)
@@ -538,8 +522,8 @@ public sealed partial class StudioWindow
             take = null;
             checkpoint?.Dispose();
             checkpoint = null;
-            combinedCheck?.Dispose();
-            combinedCheck = null;
+            resultCheck?.Dispose();
+            resultCheck = null;
             maskChanged = false;
             dispatched = false;
             buttonRole = null;

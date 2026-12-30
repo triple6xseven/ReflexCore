@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -345,6 +346,60 @@ public sealed class ReplayEvidenceCases
         return (Task)reader.GetType().GetField("pending", Instance).GetValue(reader);
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateWindowEx(int ex, string cls, string name, int style,
+        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool SetProp(IntPtr hwnd, string key, IntPtr value);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr RemoveProp(IntPtr hwnd, string key);
+    [DllImport("user32.dll")]
+    static extern bool DestroyWindow(IntPtr hwnd);
+
+    void ReadPublication(object sample, IntPtr hwnd, bool published)
+    {
+        var receipt = Make(receiptType, Guid.NewGuid(), RealTime());
+        var watcher = Make(readerType, sample, receipt, null, hwnd);
+        using ((IDisposable)watcher)
+        {
+            long start = RealTime();
+            Call(watcher, "Poll", start);
+            Check(Worker(watcher).Wait(5000), "worker completed publication read");
+            Call(watcher, "Poll", start);
+            Check((bool)Get(receipt, "PublicationMissing") == !published &&
+                Has(receipt, "File", published ? "MatchesExpected" : "UnpublishedMatch",
+                    published ? "Pending" : "Unknown"), "only the announced revision enters the streak");
+            Check(((string)Call(receipt, "Progress")).Contains("waiting for app") == !published,
+                "progress reflects the publisher gap");
+        }
+    }
+
+    void CheckPublication(object sample, object first)
+    {
+        var key = (string)outputType.Assembly.GetType("ReflexCore.Studio.ReplayPublication", true)
+            .GetMethod("Key", Static).Invoke(null, new object[] {
+                outputType.GetField("file", Instance).GetValue(first),
+                outputType.GetField("digest", Instance).GetValue(first) });
+        var hwnd = CreateWindowEx(0, "STATIC", "", 0, 0, 0, 0, 0, new IntPtr(-3),
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        Check(hwnd != IntPtr.Zero, "owned message-only window");
+        try
+        {
+            ReadPublication(sample, hwnd, false);
+            Check(SetProp(hwnd, key, new IntPtr(1)), "announce one revision");
+            Check((bool)Call(first, "AnnouncedBy", hwnd) && !(bool)Call(sample, "AnnouncedBy", hwnd),
+                "different file with identical bytes cannot borrow publication");
+            ReadPublication(sample, hwnd, true);
+            RemoveProp(hwnd, key);
+            ReadPublication(sample, hwnd, false);
+        }
+        finally
+        {
+            RemoveProp(hwnd, key);
+            DestroyWindow(hwnd);
+        }
+    }
+
     void CancelDuringRead(object sample, string path)
     {
         for (int i = 0; i < 100; i++)
@@ -420,6 +475,7 @@ public sealed class ReplayEvidenceCases
             Check((bool)Call(sample, "IsAbsent") && !(bool)Get(Observe(sample), "Present"), "absent destination");
             File.WriteAllBytes(path, data);
             var first = Observe(sample);
+            CheckPublication(sample, first);
             Check((bool)Call(sample, "SameBytes", first) && (bool)Call(first, "SameRevision", Observe(sample)),
                 "stable exact new output");
             data[data.Length - 1]++;
@@ -450,10 +506,42 @@ public sealed class ReplayEvidenceCases
         }
     }
 
+    void ScreenOnly()
+    {
+        foreach (bool lateMatch in new[] { false, true })
+        {
+            clock = Start;
+            var receipt = Make(receiptType, Guid.NewGuid(), clock, new Func<long>(() => clock), false);
+            Call(receipt, "OpenSource", clock);
+            int seq = 0;
+            foreach (int ms in new[] { 200, 550, 940, 1450, 1700, 2100, 2500, 2900, 3300, 3349,
+                3350, 3700, 4100, 4500, 4900, 5350 })
+            {
+                Frame(receipt, ++seq, ms, ms < 2100 ? !lateMatch : lateMatch);
+                if (ms == 1450 || ms == 3350)
+                    Check(Get(receipt, "Screen").ToString() == ((ms == 3350) == lateMatch ? "Confirmed" : "Mismatch"),
+                        "screen streak spans 1250ms on the capture clock");
+                if (ms == 3349) Check(Get(receipt, "Screen").ToString() == "Pending", "short flash");
+                Check(((string)Call(receipt, "PlaybackSummary", true)).Contains("incomplete"),
+                    "no screen-only credit before deadline");
+            }
+            Check(!((string)Call(receipt, "Progress")).Contains("File"), "no phantom file progress");
+            clock = At(5500);
+            Call(receipt, "Finish", clock, false);
+            string summary = (string)Call(receipt, "PlaybackSummary", true);
+            Check(summary.StartsWith(lateMatch ? "Screen matches" : "Screen no longer matches") &&
+                !summary.Contains("File") && (int)Get(receipt, "FileReads") == 0 && !(bool)Get(receipt, "SampledOverlap"),
+                "late reversal controls the screen-only verdict");
+            Check(((string)Call(receipt, "PlaybackSummary", false)).Contains("button changed"),
+                "mask changes invalidate screen-only results");
+        }
+    }
+
     public static int Run(Assembly studio, string newScratchRoot)
     {
         var test = new ReplayEvidenceCases(studio);
         test.Timelines();
+        test.ScreenOnly();
         test.Gaps();
         test.Budgets();
         test.RetireCaptures();

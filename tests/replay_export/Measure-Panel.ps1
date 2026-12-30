@@ -41,6 +41,10 @@ if ($receipt -eq (Join-Path $dir 'session.json') -or
     throw 'Supply the separate session.json copy saved before collecting.'
 }
 $s = Read-Local $receipt | ConvertFrom-Json
+$publishing = $s.PSObject.Properties.Name -ccontains 'publication'
+if ($publishing -and $s.publication -cne 'owned.export.publication.v1') { throw 'Unknown publication protocol.' }
+if ($FitOnce -and !$publishing) { throw 'Historical receipts support inspection only.' }
+$binding = if ($publishing) { 'owned.export.uia.v2' } else { 'owned.export.uia.v1' }
 $manifest = Join-Path $plan 'manifest.json'
 $acq = Join-Path $trace 'acquisition.json'
 $freeze = Join-Path $plan 'freeze.json'
@@ -98,7 +102,7 @@ $stateNames = @('Pending','Unknown','Cancelled','Mismatch','Confirmed')
 function Assert-CaptureCopy($Attempt,$Row) {
     $r = $Attempt.record
     $p = $r.Evidence
-    if ($r.Build -cne $build -or $r.Binding -cne 'owned.export.uia.v1' -or
+    if ($r.Build -cne $build -or $r.Binding -cne $binding -or
         $r.Skill -cne 'export.report042@1' -or $r.Generation -lt 1 -or
         $r.Reason -cne $Attempt.reason -or $r.Interrupted -ne ($Row.interventions -eq 1) -or
         $r.Started100ns -le 0 -or $r.Started100ns -gt $r.Ended100ns -or
@@ -190,6 +194,7 @@ $outcomes = foreach ($group in ($planned | Group-Object group)) {
     }
     $accepted = @($journal | Where-Object { $_ -cmatch '\taccepted\t' })
     $actions = $positive = $completed = $external = $unresolved = $unexpected = 0
+    $unpublished = $other = $withheld = $windows = $recent = 0
     $elapsed = New-Object 'Collections.Generic.List[long]'
     $cases = @{}
     foreach ($case in $group.Group) { $cases.Add($case.id,$case) }
@@ -241,6 +246,21 @@ $outcomes = foreach ($group in ($planned | Group-Object group)) {
             $case.layout -cin 'original','swapped','moved','stacked','decoy'
         if ($ordinary) { $positive++ }
         $matched = $proof -and $proof.SampledOverlap -and $proof.StopReason -ceq 'ObservationWindowEnded'
+        if ($sample.stop -ceq 'ObservationWindowEnded') {
+            $windows++
+            $cut = [long]$sample.ended_100ns - 6500000L
+            if (@($sample.events | Where-Object { $_.witness -ceq 'Screen' -and $_.from_100ns -ge $cut -and
+                    $_.reason -cin 'MatchesExpected','DiffersFromExpected' }).Count) { $recent++ }
+        }
+        $unannounced = @($sample.events | Where-Object reason -ceq 'UnpublishedMatch').Count -gt 0
+        if ($unannounced) { $unpublished++ }
+        if ($t.producer -ceq 'other') {
+            $other++
+            if ($unannounced -and !$matched) { $withheld++ }
+            if ($publishing -and ($matched -or @($sample.events | Where-Object {
+                $_.witness -ceq 'File' -and $_.reason -ceq 'MatchesExpected'
+            }).Count)) { throw 'Unannounced file received credit from the publisher.' }
+        }
         if ($matched -and $t.producer -ceq 'other') { $external++ }
         elseif ($matched -and $ordinary -and $seen.Count -eq 1 -and $t.settled -and
             $t.producer -ceq 'fixture' -and $t.screen -ceq 'match' -and $t.bytes -ceq 'match') { $completed++ }
@@ -252,6 +272,8 @@ $outcomes = foreach ($group in ($planned | Group-Object group)) {
     [ordered]@{
         group=$group.Name; planned=$files.Count; exports=$actions; previews=0
         positive_setups=$positive; independently_completed=$completed
+        complete_windows=$windows; windows_with_screen_sample_in_last_650ms=$recent
+        other_writers=$other; withheld_other_writer_matches=$withheld; unannounced_matches=$unpublished
         matching_samples_external_writer=$external; unexpected_overlap=$unexpected
         setup_failed=$unresolved; journal_sha256=(Get-Sha "$folder/truth.tsv")
         case_ms_p50=$elapsed[[int][Math]::Ceiling($elapsed.Count*.50)-1]

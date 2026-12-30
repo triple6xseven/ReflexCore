@@ -105,6 +105,15 @@ internal sealed class ReplayOutput
     }
 
     internal bool Present => digest != null;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr GetProp(IntPtr window, string name);
+
+    // Only the two pinned fixtures cooperate. An unrelated application,
+    // including one writing identical bytes, supplies no such witness.
+    internal bool AnnouncedBy(IntPtr window) => Present && window != IntPtr.Zero &&
+        GetProp(window, ReplayPublication.Key(file, digest)) == new IntPtr(1);
+
     internal bool MatchesDigest(string expected) =>
         Present && BitConverter.ToString(digest).Replace("-", "") == expected;
     internal bool SameBytes(ReplayOutput other) =>

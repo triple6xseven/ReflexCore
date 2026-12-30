@@ -110,7 +110,7 @@ internal sealed class ReplayExportRecord
 // lab assessor binds the immutable evidence to the fixture's trial journal.
 internal sealed class ReplayExportAttempt : IDisposable
 {
-    internal const string BindingVersion = "owned.export.uia.v1";
+    internal const string BindingVersion = "owned.export.uia.v2";
     internal readonly Guid Id = Guid.NewGuid();
     internal readonly string Build = typeof(ReplayExportAttempt).Module.ModuleVersionId.ToString("N");
     internal readonly string FixtureDigest;
@@ -146,6 +146,7 @@ internal sealed class ReplayExportAttempt : IDisposable
     uint inputMark;
     ReplayTake recording;
     int seenAt;
+    int lastProgress;
     bool closed;
 
     internal ReplayExportAttempt(string root, ReplayTarget target, ExportMode mode, int generation,
@@ -190,11 +191,17 @@ internal sealed class ReplayExportAttempt : IDisposable
             if (!evidence.Step())
             {
                 Intent = "Reobserve + AlternateCheck";
-                Status = "Checking after one export  ·  " + Channels;
+                if (now - lastProgress >= 250)
+                {
+                    Status = Receipt.Progress();
+                    lastProgress = now;
+                }
                 return false;
             }
             return End(Receipt.StopReason, Channels + (Receipt.SampledOverlap ?
-                "  ·  Matching frame between matching file reads. File author unknown." : "  ·  Joint result not established."));
+                "  ·  Screen matched between reads of the file published by this test window." :
+                Receipt.PublicationMissing ? "  ·  This window did not confirm the file revision. No joint result." :
+                "  ·  Joint result not established."));
         }
         if (now >= (Mode == ExportMode.Teach ? 30000 : 9000)) return Reject("The observation expired.");
         if (FixtureDigest == null || Generation <= 0) return Reject("Choose an owned Replay fixture.");
@@ -335,7 +342,7 @@ internal sealed class ReplayExportAttempt : IDisposable
         SentAt = VisionFrameInfo.Now100ns();
         baseline.Dispose();
         baseline = null;
-        evidence = new ReplayEvidence(root, target.Source, goal.Result, goal.Sample, Id);
+        evidence = new ReplayEvidence(root, target.Source, goal.Result, goal.Sample, Id, requirePublication: true);
         Status = "Sent once. Checking the screen and file for 5.5 seconds…";
         return false;
     }

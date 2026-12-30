@@ -56,6 +56,7 @@ internal sealed class WpfFixture : Window
         pulse.Interval = TimeSpan.FromMilliseconds(120);
         pulse.Tick += (s, e) => { session.Poll(); band.InvalidateVisual(); };
         ContentRendered += FirstPaint;
+        Closing += (s, e) => session.Detach();
         Closed += (s, e) => { pulse.Stop(); publication.Cancel(); publication.Dispose(); };
     }
 
@@ -64,7 +65,7 @@ internal sealed class WpfFixture : Window
         ContentRendered -= FirstPaint;
         Reset();
         pulse.Start();
-        session.SignalReady();
+        session.SignalReady(new System.Windows.Interop.WindowInteropHelper(this).Handle);
     }
 
     Button MakeButton(string id)

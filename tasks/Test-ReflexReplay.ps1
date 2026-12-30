@@ -46,14 +46,8 @@ function Assert-Rejected([scriptblock]$Probe) {
         }
     }
 
-    # Three frames of a short-lived success banner do not establish a result.
-    # A mismatch restarts the span and a late first frame cannot borrow time.
-    $tracker = New-ReplayObject ResultFrames
-    foreach($ms in 1100,1300,1500,1700,1800,2160,3000,3049,3050){
-        $accepted = Invoke-ReplayMember $tracker Add @(([long]$ms * 10000),($ms -ne 1700))
-        if($accepted -ne ($ms -eq 3050)){throw "Unstable view result at $ms ms"}
-    }
-
+    # The shared screen-only and file readback clock is exercised by
+    # tests/replay_export/EvidenceCases.cs through ReplayEvidenceReceipt.
     Add-Type -AssemblyName System.Drawing
     $pixels = New-Object byte[] (120*80*4)
     $mask = [Drawing.RectangleF]::Empty
