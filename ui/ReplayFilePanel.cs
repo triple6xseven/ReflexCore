@@ -32,11 +32,11 @@ public sealed partial class StudioWindow
             readExample = Button("Use example…", () => OpenFiles(true));
             reuseFileCheck = Button("Reuse check…", () =>
             {
-                if (ReusableColumns is not string columns || fileJob != null || Busy || choosingOutput) return;
+                if (ReusableColumns is not string[] columns || fileJob != null || Busy || choosingOutput) return;
                 fileRule.SelectedIndex = StableColumnsIndex;
                 OpenFiles(true, columns: columns);
             });
-            const string reuseHelp = "Choose one correct CSV or TSV and review the saved column roles before checking other files.";
+            const string reuseHelp = "Choose one correct CSV or TSV. Review the saved rule for its column count before checking other files.";
             reuseFileCheck.ToolTip = reuseHelp;
             AutomationProperties.SetHelpText(reuseFileCheck, reuseHelp);
             compareFiles = Button("Check exports…", () => OpenFiles(false), true);
@@ -76,7 +76,7 @@ public sealed partial class StudioWindow
         };
         bool Table => ComparisonMode != ReplayFileLessonMode.ExactBytes;
         bool FromExamples => ComparisonMode == ReplayFileLessonMode.StableColumns;
-        string ReusableColumns => reference == null && fileProposal == null && playbackExamples.Count == 0
+        string[] ReusableColumns => reference == null && fileProposal == null && playbackExamples.Count == 0
             ? taskPanel?.RememberedColumns : null;
 
         void RefreshFiles()
@@ -185,7 +185,7 @@ public sealed partial class StudioWindow
 
         void UsePlaybackFile() => OpenFiles(reference == null, true);
 
-        async void OpenFiles(bool learn, bool playback = false, string columns = null)
+        async void OpenFiles(bool learn, bool playback = false, string[] columns = null)
         {
             if (Busy || fileJob != null || disposed || panel == null || choosingOutput || (!learn && reference == null)) return;
             if (playback && (lastPlaybackFile == null || learn && (!FromExamples || fileProposal != null))) return;
@@ -256,7 +256,7 @@ public sealed partial class StudioWindow
                         "Checking the reference against the saved column roles…";
                     var draft = columns == null
                         ? await ReplayFileLesson.ProposeAsync(files, job.Token)
-                        : await ReplayFileLesson.BindAsync(files[0], columns, job.Token);
+                        : await ReplayFileLesson.BindReferenceAsync(files[0], columns, job.Token);
                     if (fileJob != job) return;
                     fileProposal = draft;
                     fileStatus.Text = columns == null ? "Review the rule before checking new reports." :

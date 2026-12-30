@@ -69,7 +69,13 @@ public sealed partial class StudioWindow
 
             void AcceptFiles(UIElement input, Action<string[]> accept, string hint) =>
                 AttachReplayDrop(input, paths => { if (desk.CanSwitch) accept(paths); },
-                    () => { if (desk.CanSwitch) { Invalidate(); status.Text = hint; } });
+                    () =>
+                    {
+                        if (!desk.CanSwitch) return;
+                        Invalidate();
+                        if (reports?.Proposal != null) ReviewReports();
+                        status.Text = hint;
+                    });
 
             readonly Button useNearby;
             ReplayTaskFile.Nearby nearby;

@@ -22,6 +22,24 @@ For the reverse path, **Tasks** learned a fixed first column and numeric second 
 
 With the original three-file lesson still open, rechecking after **Forget choices** did restore its roles on `fff6fa999a9c`. On `d6547a4750d8` the same valid price list passed and the cleared memory digest stayed unchanged. The panel and the local store both showed zero saved checks. This tests forgetting while retaining the current comparison. It does not measure transfer to unrelated spreadsheet layouts.
 
+### Keeping a second report check
+
+On 30 December 2026 the Windows Tasks panel on `0fa6e154` learned from three CSV summaries of local Studio builds. Their columns were project, warning count, error count and elapsed seconds. Only duration varied. Copying a fourth summary produced a byte-for-byte match. The panel recorded one check. For a different use of those roles we supplied one [successful Windows job](https://github.com/triple6xseven/ReflexCore/actions/runs/52723358385) as a local reference with 43 rows and the columns number, step, result and seconds.
+
+| Other Windows job | Durations that differed | Replay result |
+|---|---:|---|
+| [52200456555](https://github.com/triple6xseven/ReflexCore/actions/runs/52200456555) | 25 | Fixed column 3 changed on record 38 |
+| [52199281993](https://github.com/triple6xseven/ReflexCore/actions/runs/52199281993) | 30 | Fixed column 3 changed on record 38 |
+| [52735401560](https://github.com/triple6xseven/ReflexCore/actions/runs/52735401560) | 28 | Matched |
+| [52835229705](https://github.com/triple6xseven/ReflexCore/actions/runs/52835229705) | 22 | Matched |
+| [52835238930](https://github.com/triple6xseven/ReflexCore/actions/runs/52835238930) | 31 | Matched |
+
+An independent CSV/TSV comparison found the same first differences. Both failures were at step 37, *Compile and check Studio*. The header counts as record 1. This small, selected set tests the order and format of job records. Replay cannot tell why a job failed or whether a longer duration is acceptable.
+
+In the original build, teaching a second width replaced the first check. On Windows assembly `8c3beea8ef78`, a new process loaded a copy of the original protected profile, learned a price check from three examples and verified another file. A second process read both lessons. Using the job reference reproduced all five outcomes above. Using a fresh city reference accepted one orders file and located both the changed city and the nonnumeric count in two other files. The eight comparisons used the compiled methods without driving the UI. Neither the stored profile nor the held-out reports supplied additional lessons.
+
+The [file task regression](Test-FileTasks.ps1) also exercises the opposite teaching order, an intervening package selection, replacing a rule and retiring a fourth width. Different checked roles preserve opposite rankings after reload. A third, unseen rule of the same width gets no ranking. These are local preferences with explicit review, separate from the offline policy experiment.
+
 ## Reusing file tasks in the Windows preview
 
 Two independent Replay host processes used different preset stores and two separate pairs of local folders. The first copied two synthetic files with the `.ipa` extension, then saved a template using the Windows file picker. The 49-byte UTF-8 template contained the version header and `Copy .ipa from Choose to Choose`. The second process imported that text with both folders empty. Preview identified three synthetic files including one new item, with zero files written before confirmation. Independent SHA-256 checks matched all five copies to their respective sources. These were test files, not installable packages. Both processes ran on the same PC.

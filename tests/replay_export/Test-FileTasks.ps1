@@ -415,7 +415,26 @@ try {
     $off.Enabled=$true
     Assert-Task (!(Choice $off LearnCheck $rp)) 'Partially failed copy taught a report check.'
     $taught=Choice $off LearnCheck $clean
-    $memory=Choice $taught Observe $lessonPlan
+    # A previous save can release the mutex before its last handle closes.
+    # Having a handle open does not mean a writer is in the critical section.
+    $idleGate=[Threading.Mutex]::new($false,'Local\ReflexCore.Replay.Save')
+    try { Choice $memoryStore Save $taught }
+    finally { $idleGate.Dispose() }
+    $taught=Load-Choices $memoryStore
+    Assert-Task ($taught.Version -eq 1 -and $taught.ReportColumns -ceq $roles) 'A single check must still use the original format.'
+    # A four-column export lesson and then an ordinary file choice must
+    # preserve the first two-column task lesson, even across a restart.
+    [string[]]$builds=foreach($n in 1..4) {
+        $p=Join-Path $dir "build-$n.csv"
+        [IO.File]::WriteAllText($p,"project,warnings,errors,elapsed`nStudio,0,0,$n.25")
+        $p
+    }
+    $proposal=$lesson.GetMethod('ProposeAsync',$s).Invoke($null,@([string[]]$builds[0..2],$none)).GetAwaiter().GetResult()
+    $outcome=$lesson.GetMethod('CheckAsync',$i).Invoke($proposal.Approve(),@($builds[3],$none)).GetAwaiter().GetResult()
+    $batch=[Array]::CreateInstance($outcome.GetType(),1)
+    $batch.SetValue($outcome,0)
+    $both=$taught.GetType().GetMethod('LearnExports',$i).Invoke($taught,(,$batch))
+    $memory=Choice $both Observe $lessonPlan
     Assert-Task ($memory.Examples.Count -eq 1 -and !(Choice $memory Observe $lessonPlan) -and
         !(Choice $memory Observe $scopeCopy) -and !(Choice $memory Observe $current)) 'Counted repetition, an incomplete scope or an explicit limit.'
     Choice $memoryStore Save $memory
@@ -423,8 +442,31 @@ try {
     $memory=Load-Choices $store2
     $payload=$memory|ConvertTo-Json -Compress -Depth 4
     Assert-Task ($memory.Enabled -and $memory.Examples.Count -eq 1 -and $payload -notmatch '\.ipa|middle\.|[\\/]input files') 'Local choice retained a name or lost a witness.'
-    Assert-Task ($memory.ReportColumns -ceq $roles -and $payload -notmatch '"sku"|"price"|\.csv' -and
-        !(Choice $memory ReuseCheck $imported) -and !(Choice $memory ReuseCheck (Read-Request 'copy .ipa'))) 'Stored raw columns or overrode a required rule.'
+    Assert-Task ($memory.ReportColumns -ceq 'fixed fixed fixed number-dot' -and $memory.EarlierColumns.Count -eq 1 -and
+        $memory.EarlierColumns[0] -ceq $roles -and $memory.Version -eq 2 -and $memory.Salt -eq $off.Salt) 'The second lesson or a file choice erased the first report check.'
+    Assert-Task ($payload -notmatch '"sku"|"price"|\.csv|elapsed|Studio' -and
+        !(Choice $memory ChecksFor $imported) -and !(Choice $memory ChecksFor (Read-Request 'copy .ipa'))) 'Stored raw columns or overrode a required rule.'
+    $bindSaved=$lesson.GetMethod('BindReferenceAsync',$s)
+    [string[]]$available=Read-Value $memory SavedChecks
+    $review=$bindSaved.Invoke($null,@($builds[3],$available,$none)).GetAwaiter().GetResult()
+    $validReview=$review.GetType().GetMethod('AvailableIn',$i)
+    Assert-Task ($validReview.Invoke($review,(,$available)) -and !$validReview.Invoke($review,(,[string[]]@($roles))) -and
+        $validReview.Invoke($proposal,(,[string[]]@())) -and (Read-Value $review.Approve() Columns) -ceq $memory.ReportColumns) 'A pending reference survived a replacement or a fresh lesson was lost.'
+    foreach($bad in "id,other,score`nA,b,2","id,score`nA,unknown") {
+        [IO.File]::WriteAllText("$dir\wrong.csv",$bad)
+        try { $null=$bindSaved.Invoke($null,@("$dir\wrong.csv",$available,$none)).GetAwaiter().GetResult(); throw 'Wrong width or invalid numeric value accepted.' }
+        catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+        $count++
+    }
+    $three=Choice $memory RememberColumns 'fixed nonblank fixed'
+    $replaced=Choice $three RememberColumns 'fixed nonblank'
+    $bounded=Choice $replaced RememberColumns 'fixed fixed fixed fixed nonblank'
+    Assert-Task (((Read-Value $replaced SavedChecks) -join '/') -ceq 'fixed nonblank/fixed nonblank fixed/fixed fixed fixed number-dot' -and
+        ((Read-Value $bounded SavedChecks) -join '/') -ceq 'fixed fixed fixed fixed nonblank/fixed nonblank/fixed nonblank fixed') 'Checks were duplicated or the wrong width was evicted.'
+    $replaced.EarlierColumns[0]=$roles
+    try { $replaced.GetType().GetMethod('Validate',$i).Invoke($replaced,@()); throw 'Conflicting rules for one width accepted.' }
+    catch {if($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]){throw}}
+    $count++
     # The next application uses a different header, fixed ID and separator.
     # A follow-up still owns only the old search. A new matching file arriving
     # after Find must not slip in when applying the learned check.
@@ -434,14 +476,15 @@ try {
     [IO.File]::WriteAllText("$box\other.tsv","rack`tstock`nB10`t31")
     $searchTsv=Read-Plan ('find .tsv in "'+$box+'"')
     $copyTsv=Read-Request ('copy them to "'+$target+'"') (Read-Value $searchTsv Template)
-    $fromExperience=Choice $memory ReuseCheck $copyTsv
+    [string[]]$checks=Choice $memory ChecksFor $copyTsv
+    $inventoryRule=$bindSaved.Invoke($null,@([string]$localReference,$checks,$none)).GetAwaiter().GetResult().Approve()
+    $fromExperience=$request.GetMethod('RequireColumns',$i).Invoke($copyTsv,@((Read-Value $inventoryRule Columns)))
     Assert-Task ((Read-Value $fromExperience FromSearch) -and (Read-Value $fromExperience RequiredColumns) -ceq $roles -and
         !(Read-Value $copyTsv RequiredColumns)) 'Reusing a check widened an old search or mutated the first request.'
     [IO.File]::Copy("$box\stock.tsv","$box\new-arrival.tsv")
     $inventory=$plan.GetMethod('Follow',$i).Invoke($searchTsv,@($fromExperience,$none))
     try { Invoke-Plan $inventory; throw 'Remembered columns authorized an unreviewed copy.' }
     catch {if($_.Exception.GetBaseException() -isnot [InvalidOperationException]){throw}}
-    $inventoryRule=$bindRule.Invoke($null,@([string]$localReference,$memory.ReportColumns,$none)).GetAwaiter().GetResult().Approve()
     $restrict.Invoke($inventory,@($inventoryRule,$none)).GetAwaiter().GetResult() | Out-Null
     Invoke-Plan $inventory
     Assert-Task ((Get-PlanField $inventory Verified) -eq 1 -and !(Choice $memory LearnCheck $inventory) -and
@@ -558,6 +601,35 @@ try {
         !$pick.Invoke($reopened,@($normal,[string[]]@("$orders\order3.csv"),$none)).Item1 -and
         (Read-Value (Choice $reopened LocalRule $normal) Newest) -and
         !(Read-Value (Choice $reopened LocalRule $checked) Newest)) 'Reload changed a preference or learned the same selection twice.'
+    # One user chooses the largest checked price list but the newest build.
+    # The same two-column table with a text role is a third, unseen context.
+    $buildFolder=Join-Path $dir 'timings'
+    [void][IO.Directory]::CreateDirectory($buildFolder)
+    foreach($n in 1..3) {
+        $p=Join-Path $buildFolder "timing$n.csv"
+        [IO.File]::WriteAllText($p,"project,warnings,errors,elapsed`nStudio,0,0," + ('1' * (4-$n)))
+        [IO.File]::SetLastWriteTimeUtc($p,$when.AddHours($n))
+    }
+    $timings=Read-Plan ('copy .csv from "'+$buildFolder+'" to "'+$target+'"')
+    $restrict.Invoke($timings,@($review.Approve(),$none)).GetAwaiter().GetResult() | Out-Null
+    Assert-Task (!(Choice $reopened Suggest $timings)) 'A different checked schema inherited a price list ranking.'
+    foreach($f in (Get-PlanField $timings Files)) { $f.Selected=$f.Name -ceq 'timing3.csv' }
+    Invoke-Plan $timings
+    $rankings=Choice $reopened Observe $timings
+    Choice $separate Save $rankings
+    $rankings=Load-Choices ($memoryStore.GetType().GetConstructors($i)[0].Invoke(@([string]$orders)))
+    $textOnly=$bindRule.Invoke($null,@($paths[0],'fixed nonblank',$none)).GetAwaiter().GetResult().Approve()
+    $otherRule=Read-Plan ('copy .csv from "'+$orders+'" to "'+$dest+'"')
+    $restrict.Invoke($otherRule,@($textOnly,$none)).GetAwaiter().GetResult() | Out-Null
+    Assert-Task ((Read-Value (Choice $rankings LocalRule $timings) Newest) -and
+        !(Read-Value (Choice $rankings LocalRule $checked) Newest) -and !(Choice $rankings Suggest $otherRule) -and
+        !$rankings.ReportColumns -and $rankings.Examples.Count -eq 3) 'Separate checked rankings mixed, or checking an imported rule made it reusable.'
+    # Old checked selections predate the role association. Do not guess.
+    $reopened.Version=1
+    # Windows PowerShell coerces a direct string assignment to "".
+    foreach($e in $reopened.Examples){$e.GetType().GetProperty('Columns').SetValue($e,$null,$null)}
+    $reopened.GetType().GetMethod('Validate',$i).Invoke($reopened,@())
+    Assert-Task (!(Choice $reopened LocalRule $checked) -and (Read-Value (Choice $reopened LocalRule $normal) Newest)) 'An old checked preference leaked or ordinary choices disappeared.'
     $changedOrder=Read-Plan ('copy .csv from "'+$orders+'" to "'+$dest+'"')
     $restrict.Invoke($changedOrder,@($rule,$none)).GetAwaiter().GetResult() | Out-Null
     foreach($f in (Get-PlanField $changedOrder Files)) { $f.Selected=$f.Name -ceq 'order1.csv' }
@@ -698,7 +770,7 @@ try {
     try { Choice $memoryStore Save $memory; throw 'Older session resurrected forgotten choices.' }
     catch {if($_.Exception.GetBaseException() -isnot [IO.IOException]){throw}}
     $afterForget=Load-Choices (New-MemoryStore)
-    Assert-Task (!$afterForget.Enabled -and $afterForget.Examples.Count -eq 0 -and !$afterForget.ReportColumns -and
+    Assert-Task (!$afterForget.Enabled -and $afterForget.Examples.Count -eq 0 -and !$afterForget.ReportColumns -and !$afterForget.EarlierColumns.Count -and
         $afterForget.Salt -ne $memory.Salt -and
         !(Test-Path "$dir\replay-choices-v1.bin.previous")) 'Forgotten examples survived.'
     Add-Version 'small.log' 1 4
@@ -767,7 +839,7 @@ try {
     if ([IO.Directory]::Exists($sources) -and
         ((Get-Item -LiteralPath $sources).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unexpected input link.'}
     $teams=1..4|ForEach-Object {Join-Path $sources "team-$_"}
-    foreach($child in @($nested,$from,$dest)+$teams+@($sources,"$dir\Out","$dir\two contexts",$dir)) {
+    foreach($child in @($nested,$from,$dest)+$teams+@($sources,"$dir\Out","$dir\two contexts","$dir\timings",$dir)) {
         if (![IO.Directory]::Exists($child)) {continue}
         if ((Get-Item -LiteralPath $child).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected link.'}
         foreach($file in [IO.Directory]::GetFiles($child)) {[IO.File]::Delete($file)}

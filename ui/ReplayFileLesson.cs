@@ -293,6 +293,8 @@ internal sealed class ReplayFileLesson
         readonly ReplayFileLesson proposed;
         internal Proposal(ReplayFileLesson lesson) => proposed = lesson;
         public string Description => proposed.Description;
+        internal bool AvailableIn(string[] saved) =>
+            proposed.LearnableColumns != null || saved?.Contains(proposed.Columns) == true;
         public ReplayFileLesson Approve() => proposed;
     }
 
@@ -316,16 +318,27 @@ internal sealed class ReplayFileLesson
         return new Proposal(new ReplayFileLesson(mode, paths, samples, rule, taughtHere: true));
     }
 
-    internal static async Task<Proposal> BindAsync(string path, string columns, CancellationToken stop)
+    internal static Task<Proposal> BindAsync(string path, string columns, CancellationToken stop) =>
+        BindReferenceAsync(path, new[] { columns }, stop);
+
+    // Choose by the width of the same stable sample the user will review.
+    // An incompatible value is a failure, never a reason to try another rule.
+    internal static async Task<Proposal> BindReferenceAsync(string path, string[] checks, CancellationToken stop)
     {
         const ReplayFileLessonMode mode = ReplayFileLessonMode.StableColumns;
-        ReplayColumnRule.ParseColumns(columns);
+        var choices = (string[])checks?.Clone();
+        int[] widths = ReplayColumnRule.CheckWidths(choices);
         var read = await Pair(path, mode, null, stop).ConfigureAwait(false);
         stop.ThrowIfCancellationRequested();
         var sample = read.Sample;
         if (sample?.Table == null) throw new InvalidDataException("Choose a stable local CSV or TSV report.");
         if (sample.Table.Error != null) throw new InvalidDataException(sample.Table.Error);
-        var rule = sample.Table.Bind(columns);
+        int width = sample.Table.Series.Values.Length;
+        int match = Array.IndexOf(widths, width);
+        if (match < 0)
+            throw new InvalidDataException(widths.Length == 1 ? $"Choose a report with {widths[0]} columns." :
+                $"No saved check for this report. Choose a table with {string.Join(" or ", widths)} columns.");
+        var rule = sample.Table.Bind(choices[match]);
         return new Proposal(new ReplayFileLesson(mode, new[] { path }, new[] { sample }, rule));
     }
 

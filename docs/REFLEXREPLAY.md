@@ -36,14 +36,20 @@ Use a complete unranked search with 3–500 originals. Pick 1–100 files and le
 
 Already made your copies? Under **Teach selection…**, enter their folder and choose **Learn**, or drop the folder on the button. This option needs unique original filenames and a separate folder of unchanged copies totalling at most 512 MiB. Replay checks names and contents without writing to either folder. It cannot tell which app made the copies.
 
-You can teach a column check in either panel. With learning on, teach three correct CSV or TSV reports and verify a separate report by copying it in **Tasks** or checking it in **Record & check**. Replay remembers the last successful set of column roles. To apply it in another task, supply one correct reference for that task and review the column order.
+You can teach a column check in either panel. With learning on, teach three correct CSV or TSV reports and verify a separate report by copying it in **Tasks** or checking it in **Record & check**. Replay keeps up to three checks for different column counts, so you can switch between a two-column price list and a four-column build report without teaching them again.
 
 - In **Tasks**, start a CSV or TSV copy and choose **Reuse check…**.
 - In **Record & check → Compare exports**, choose **Reuse column check…**. This switches to **Stable columns**. With that mode already selected, the button reads **Reuse check…**. Finish or clear an open comparison first.
 
-For example, the first column can hold product codes in one task and cities in the next. The new reference supplies the expected names. The second column can allow changing prices or order counts. Check that the meaning fits before choosing **Use rule**. [What a column rule can verify](#reuse-a-report-check-with-one-new-example).
+Choose one correct reference for the new task. Replay uses its column count to find a check, then shows which columns must stay fixed and which can change. If the width is unknown or a value fails, choose another reference or start a fresh task to teach three examples. A new lesson of the same width replaces that check. A fourth width retires the oldest.
 
-Hover over **Learn from my choices** for a summary. **Forget choices** clears the lessons and leaves learning on. Switching learning off clears them too. Neither action expands an existing selection. The Windows user account protects the local memory with DPAPI. It holds up to 20 selection examples with group, count, possible rules and a salted batch fingerprint, plus one set of column roles. No paths, report values, names or screenshots go into this memory. It runs only when you use these controls.
+For example, the first column can hold product codes in one task and cities in the next. The new reference supplies the expected names. The second column can allow changing prices or order counts. Review the meaning and order before choosing **Use rule**. Two tables with different meanings can have the same structure. [What a column rule can verify](#reuse-a-report-check-with-one-new-example).
+
+Replay also keeps file preferences separate for different ordered roles. You can pick the largest price list and the newest build report without mixing the two choices. An older checked selection with no recorded roles needs a fresh example. Other file preferences still work.
+
+Hover over **Learn from my choices** for a summary. **Forget choices** clears the lessons and leaves learning on. Switching learning off clears them too. Both discard pending suggestions based on forgotten checks. An approved comparison can finish and the current selection stays intact.
+
+The Windows user account protects the local memory with DPAPI. It holds up to 20 selection examples with group, count, possible rules, ordered roles for checked reports and a salted batch fingerprint, plus up to three reusable column checks. No paths, report values, names or screenshots go into this memory. It runs only when you use these controls.
 
 ### Save a task for another PC
 

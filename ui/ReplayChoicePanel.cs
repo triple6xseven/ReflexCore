@@ -29,7 +29,7 @@ public sealed partial class StudioWindow
             readonly Button reuseCheck;
             ReplayChoiceStore choiceStore;
             ReplayChoiceMemory memory = new();
-            internal string RememberedColumns => memory.Enabled ? memory.ReportColumns : null;
+            internal string[] RememberedColumns => memory.SavedChecks;
             ReplayChoiceOffer offer;
             bool showingChoice;
 
@@ -90,13 +90,27 @@ public sealed partial class StudioWindow
                 learn.IsChecked = memory.Enabled;
                 int count = memory.Examples.Count;
                 learn.Content = "Learn from my choices" + (count > 0 ? "   ·   " + ReplayTake.Count(count, "example") : "") +
-                    (memory.ReportColumns == null ? "" : "   ·   1 report check");
+                    (memory.CheckCount == 0 ? "" : "   ·   " + ReplayTake.Count(memory.CheckCount, "report check"));
                 forget.Visibility = count > 0 || memory.ReportColumns != null ? Visibility.Visible : Visibility.Collapsed;
                 learn.ToolTip = "Learn from selected originals, verified copies and checked exports. " +
                     "Only groups, private batch tags, counts and rules stay on this PC. Switch off to forget." +
                     memory.Summary();
                 AutomationProperties.SetHelpText(learn, (string)learn.ToolTip);
                 UpdateRule();
+            }
+
+            void RefreshPendingChecks()
+            {
+                // Teaching on either tab can replace a pending check on the other.
+                // An approved task keeps its own reference until explicitly changed.
+                var saved = memory.SavedChecks;
+                if (desk.fileProposal?.AvailableIn(saved) == false) desk.ForgetFiles();
+                if (reports?.Reusing != true) return;
+                if (saved != null && reports.Proposal?.AvailableIn(saved) != false) return;
+                // Keep requiring a check, even when every lesson was forgotten.
+                reports = new ReportReview { Reusing = saved != null };
+                useReports.Visibility = Visibility.Collapsed;
+                NeedReports();
             }
 
             void DisableLearning()
@@ -109,6 +123,7 @@ public sealed partial class StudioWindow
                 AutomationProperties.SetHelpText(learn, "");
                 forget.Visibility = Visibility.Collapsed;
                 memory = new ReplayChoiceMemory();
+                RefreshPendingChecks();
                 UpdateRule();
             }
 
@@ -122,6 +137,7 @@ public sealed partial class StudioWindow
                     return false;
                 }
                 memory = value;
+                RefreshPendingChecks();
                 ShowMemory();
                 return true;
             }
@@ -145,6 +161,12 @@ public sealed partial class StudioWindow
                     string saved = "\n" + SavedColumns;
                     if (desk.fileDetails?.Text.EndsWith(saved, StringComparison.Ordinal) == true)
                         desk.fileDetails.Text = desk.fileDetails.Text.Substring(0, desk.fileDetails.Text.Length - saved.Length);
+                }
+                if (reports != null && reports.Approved == null)
+                {
+                    if (reports.Proposal != null) ReviewReports();
+                    else NeedReports();
+                    return;
                 }
                 if (enabled && plan != null && !cleanup)
                 {
@@ -176,12 +198,10 @@ public sealed partial class StudioWindow
             void ReuseCheck(string[] paths)
             {
                 if (!desk.CanSwitch || draft == null || reports != null || ActiveRule != null) return;
-                var required = memory.ReuseCheck(request);
-                if (required == null) return;
+                if (memory.ChecksFor(request) == null) return;
                 Invalidate();
                 ClearRepeat();
-                request = required;
-                reports = new ReportReview();
+                reports = new ReportReview { Reusing = true };
                 UpdateRule();
                 NeedReports();
                 if (paths == null) ChooseReports();

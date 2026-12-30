@@ -146,6 +146,18 @@ internal sealed class ReplayColumnRule
         return roles;
     }
 
+    internal const int CheckLimit = 3;
+
+    internal static int[] CheckWidths(string[] checks)
+    {
+        if (checks == null || checks.Length is < 1 or > CheckLimit)
+            throw new InvalidDataException("Choose a saved report check.");
+        var widths = checks.Select(c => ParseColumns(c).Length).ToArray();
+        if (widths.Distinct().Count() != widths.Length)
+            throw new InvalidDataException("Multiple saved checks for the same column count.");
+        return widths;
+    }
+
     internal ReplayColumnRule(Sample a, string columns)
     {
         string[] roles = ParseColumns(columns);

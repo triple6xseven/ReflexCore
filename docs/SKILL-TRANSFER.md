@@ -88,6 +88,8 @@ The Windows draft can [learn a selection](REFLEXREPLAY.md#learn-from-your-choice
 
 Three locally taught reports plus a successful independent check can supply column roles in either direction between **Tasks** and **Record & check**. Each new table needs one reference and user review. [Binding](../ui/ReplayFileLesson.cs) saved roles to that reference does not create teaching evidence. Clearing memory retires the open lesson as a teaching source while keeping its current checks in force. These are explicit rules, separate from the offline fitting experiment above. [Windows observations and limits](../tests/replay_export/RESULTS.md#learning-from-selections).
 
+Replay can retain three checks of different widths. The reader chooses by the width of the same stable sample used for review. It rejects duplicate widths and incompatible values. Selecting files within a checked task is a separate preference keyed by the exact ordered roles. A choice attached to an imported check cannot make that check a new default. The local store reads v1 profiles and writes v2 when a second width or a scoped selection requires it. Older clients reject v2. Earlier checked selections that lack roles need a new example to qualify.
+
 ## Owned desktop study
 
 The [Windows results and hashes](../tests/replay_export/RESULTS.md#second-windows-panel) separate action transfer from learning when to check the result. The first run confirmed 87 of 90 ordinary exports. Its observation policy resolved zero of 48 held-out WPF cases. A second run confirmed 89 of 90 ordinary exports. Sampling both the screen and file until the deadline resolved 32 of 48 WPF cases. A fixed schedule, target-only training and transfer all scored the same 32. The learned advantage remains **unproven**.

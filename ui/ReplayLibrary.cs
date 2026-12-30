@@ -196,8 +196,18 @@ internal abstract class ReplayLocalFile<T> where T : class, new()
         CheckPath(folder.FullName);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var backup = path + ".previous";
-        using var gate = new System.Threading.Mutex(true, @"Local\ReflexCore.Replay.Save", out var owns);
-        if (!owns) throw new IOException("Replay is being saved.");
+        // Keep the lock shared with older Replay versions. An existing
+        // handle does not imply ownership. Allow a short overlap to finish,
+        // then compare the on-disk version while we own the mutex.
+        using var gate = new System.Threading.Mutex(false, @"Local\ReflexCore.Replay.Save");
+        try
+        {
+            if (!gate.WaitOne(80)) throw new IOException("Replay is being saved.");
+        }
+        catch (System.Threading.AbandonedMutexException)
+        {
+            // We now own the lock. The same version check below still applies.
+        }
         try
         {
             if (File.Exists(backup)) CheckPath(backup);

@@ -297,10 +297,10 @@ public sealed partial class StudioWindow
                 reuseCheck.Visibility = table && !offered && reports == null && memory.ReportColumns != null
                     ? Visibility.Visible : Visibility.Collapsed;
                 reuseCheck.ToolTip = memory.ReportColumns == null ? null :
-                    "Choose one correct report to review this previous check. Column order matters.\n" + memory.ReportColumns;
+                    "Choose one reference. Review the saved roles matching its column count and order." + memory.CheckSummary();
                 chooseReports.Content = reports?.Approved != null ? "Rule active  ·  Change reference…" :
-                    request?.RequiredColumns != null ? "Choose reference…" : "Teach with 3 reports…";
-                chooseReports.ToolTip = reports?.Approved?.Description ?? (request?.RequiredColumns != null
+                    NeedsReference ? "Choose reference…" : "Teach with 3 reports…";
+                chooseReports.ToolTip = reports?.Approved?.Description ?? (NeedsReference
                     ? "Choose or drop one correct local report to set the column names, fixed values and row count."
                     : "Choose or drop three correct CSV or TSV reports. Review which columns may change.");
             }

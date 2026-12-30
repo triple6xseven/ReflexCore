@@ -35,15 +35,18 @@ internal sealed class ReplayChoiceOffer
     internal bool Includes(Entry file) => selected.Contains(file);
 }
 
-// Keep only the last two independent choices per family. A correction can
+// Keep two independent choices per file family or reviewed column rule. A correction can
 // suspend an older rule immediately. Two new demonstrations can replace it.
 internal sealed class ReplayChoiceMemory
 {
+    const int ExampleLimit = 20;
     internal enum Family { Unknown, Package, Archive, Report, CheckedReport, Document, Image, Video, Audio, Design, Log }
 
     internal sealed class Example
     {
         public Family Kind { get; set; }
+        public string Columns { get; set; }
+        internal (Family Kind, string Columns) Group => (Kind, Columns);
         public string Batch { get; set; }
         public int Count { get; set; }
         public Match Reasons { get; set; }
@@ -53,24 +56,44 @@ internal sealed class ReplayChoiceMemory
     public Guid Salt { get; set; } = Guid.NewGuid();
     public bool Enabled { get; set; }
     public string ReportColumns { get; set; }
+    // Keep v1 until multiple widths or a scoped selection need v2.
+    // An older reader must not mix incompatible selection histories.
+    public string[] EarlierColumns { get; set; } = Array.Empty<string>();
+    internal int CheckCount => ReportColumns == null ? 0 : 1 + EarlierColumns.Length;
+    internal string[] SavedChecks => Enabled && ReportColumns != null
+        ? new[] { ReportColumns }.Concat(EarlierColumns).ToArray() : null;
     public List<Example> Examples { get; set; } = new();
 
     // Checked reports have a separate history. Renaming an unchecked
     // batch to a different file type must not give it another vote.
-    static (string, bool) Context(string batch, Family kind) => (batch, kind == Family.CheckedReport);
+    static (string, bool, string) Context(string batch, (Family Kind, string Columns) group) =>
+        (batch, group.Kind == Family.CheckedReport, group.Columns);
+
+    static (Family Kind, string Columns) Group(ReplayFilePlan plan) => (Role(plan), plan.ApprovedRule?.Columns);
+    IEnumerable<Example> Matching(ReplayFilePlan plan)
+    {
+        var group = Group(plan);
+        return Examples.Where(e => e.Group == group);
+    }
 
     internal void Validate()
     {
-        if (Version != 1 || Salt == Guid.Empty || Examples == null || Examples.Count > 20 ||
+        if (EarlierColumns == null || EarlierColumns.Length >= ReplayColumnRule.CheckLimit ||
+            Version is not (1 or 2) || Version == 1 && EarlierColumns.Length != 0 ||
+            ReportColumns == null && EarlierColumns.Length != 0 ||
+            Salt == Guid.Empty || Examples == null || Examples.Count > ExampleLimit ||
             !Enabled && (Examples.Count != 0 || ReportColumns != null) ||
             Examples.Any(x => x == null || x.Kind == Family.Unknown || !Enum.IsDefined(typeof(Family), x.Kind) ||
+                x.Columns != null && (Version == 1 || x.Kind != Family.CheckedReport) ||
                 x.Batch?.Length != 44 || Convert.FromBase64String(x.Batch).Length != 32 ||
                 x.Count is < 1 or > 100 || (x.Reasons & ~Match.All) != 0 ||
                 x.Count < 2 && (x.Reasons & Match.Each) != 0) ||
-            Examples.Select(x => Context(x.Batch, x.Kind)).Distinct().Count() != Examples.Count ||
-            Examples.GroupBy(x => x.Kind).Any(g => g.Count() > 2))
+            Examples.Select(x => Context(x.Batch, x.Group)).Distinct().Count() != Examples.Count ||
+            Examples.GroupBy(x => x.Group).Any(g => g.Count() > 2))
             throw new InvalidDataException();
-        if (ReportColumns != null) ReplayColumnRule.ParseColumns(ReportColumns);
+        foreach (var e in Examples)
+            if (e.Columns != null) ReplayColumnRule.ParseColumns(e.Columns);
+        if (SavedChecks is string[] checks) ReplayColumnRule.CheckWidths(checks);
     }
 
     // Keep only the roles learned from approved examples. A new task has
@@ -88,18 +111,24 @@ internal sealed class ReplayChoiceMemory
     ReplayChoiceMemory RememberColumns(string columns)
     {
         if (!Enabled || columns == null || columns == ReportColumns) return null;
+        int width = ReplayColumnRule.ParseColumns(columns).Length;
+        // A new teaching replaces the old rule for that width. Never try
+        // progressively more permissive rules until a file passes.
+        var earlier = (SavedChecks ?? Array.Empty<string>())
+            .Where(c => ReplayColumnRule.ParseColumns(c).Length != width).Take(ReplayColumnRule.CheckLimit - 1).ToArray();
         return new ReplayChoiceMemory
         {
-            Enabled = true, Salt = Salt, ReportColumns = columns,
+            Version = earlier.Length == 0 ? Version : 2, Enabled = true, Salt = Salt,
+            ReportColumns = columns, EarlierColumns = earlier,
             Examples = new List<Example>(Examples)
         };
     }
 
-    internal ReplayRequest ReuseCheck(ReplayRequest request)
+    internal string[] ChecksFor(ReplayRequest request)
     {
-        if (!Enabled || ReportColumns == null || request?.Intent != ReplayIntent.Copy ||
+        if (request?.Intent != ReplayIntent.Copy ||
             request.RequiredColumns != null || request.Extension is not (".csv" or ".tsv")) return null;
-        return request.RequireColumns(ReportColumns);
+        return SavedChecks;
     }
 
     static Family Role(ReplayFilePlan plan) => plan.Request.Extension switch
@@ -165,17 +194,21 @@ internal sealed class ReplayChoiceMemory
 
     ReplayChoiceMemory Record(ReplayFilePlan plan, Match reasons, int count)
     {
-        var kind = Role(plan);
+        var group = Group(plan);
         string key = Batch(plan);
-        var context = Context(key, kind);
-        var previous = Examples.FirstOrDefault(e => Context(e.Batch, e.Kind) == context);
-        if (previous != null && previous.Kind == kind && previous.Count == count && previous.Reasons == reasons)
+        var context = Context(key, group);
+        var previous = Examples.FirstOrDefault(e => Context(e.Batch, e.Group) == context);
+        if (previous != null && previous.Group == group && previous.Count == count && previous.Reasons == reasons)
             return null;
         var other = Examples.Where(e => e != previous).ToList();
-        var last = other.FirstOrDefault(e => e.Kind == kind);
-        var next = new ReplayChoiceMemory { Enabled = true, Salt = Salt, ReportColumns = ReportColumns };
-        next.Examples.Add(new Example { Kind = kind, Batch = key, Count = count, Reasons = reasons });
-        next.Examples.AddRange(other.Where(e => e.Kind != kind || e == last));
+        var last = other.FirstOrDefault(e => e.Group == group);
+        var next = new ReplayChoiceMemory
+        {
+            Version = group.Columns == null ? Version : 2, Enabled = true, Salt = Salt, ReportColumns = ReportColumns,
+            EarlierColumns = EarlierColumns.ToArray()
+        };
+        next.Examples.Add(new Example { Kind = group.Kind, Columns = group.Columns, Batch = key, Count = count, Reasons = reasons });
+        next.Examples.AddRange(other.Where(e => e.Group != group || e == last).Take(ExampleLimit - 1));
         return next;
     }
 
@@ -200,9 +233,9 @@ internal sealed class ReplayChoiceMemory
         return ReplaySelection.Unique(reasons, count);
     }
 
-    internal ReplaySelection LocalRule(ReplayFilePlan plan) => Resolve(Examples.Where(e => e.Kind == Role(plan)));
+    internal ReplaySelection LocalRule(ReplayFilePlan plan) => Resolve(Matching(plan));
 
-    internal string NextExample(ReplayFilePlan plan) => Common(Examples.Where(e => e.Kind == Role(plan))).Reasons switch
+    internal string NextExample(ReplayFilePlan plan) => Common(Matching(plan)).Reasons switch
     {
         Match.Both => "Both date and size fit. Try another set where the largest files are older.",
         Match.Neither => "No consistent pattern yet. Suggestions for similar files are paused.",
@@ -214,11 +247,10 @@ internal sealed class ReplayChoiceMemory
     internal string Clarify(ReplayFilePlan plan)
     {
         if (!CanStudy(plan) || Examples.Count == 0) return null;
-        var kind = Role(plan);
-        var (mask, count) = Common(Examples.Where(e => e.Kind == kind));
+        var (mask, count) = Common(Matching(plan));
         if (mask == Match.Neither || ReplaySelection.Unique(mask, count) != null) return null;
-        var context = Context(Batch(plan), kind);
-        if (Examples.Any(e => Context(e.Batch, e.Kind) == context)) return null;
+        var context = Context(Batch(plan), Group(plan));
+        if (Examples.Any(e => Context(e.Batch, e.Group) == context)) return null;
         ReplayChoiceOffer first = null;
         foreach (var guess in new[] { Match.Newest, Match.Largest, Match.NewestEach, Match.LargestEach })
         {
@@ -234,18 +266,23 @@ internal sealed class ReplayChoiceMemory
 
     internal string Summary()
     {
-        var lines = Examples.GroupBy(e => e.Kind).OrderBy(g => g.Key)
-            .Select(g => "\n" + (g.Key == Family.CheckedReport ? "Checked report" : g.Key.ToString()) +
+        var lines = Examples.GroupBy(e => e.Group).OrderBy(g => g.Key.Kind)
+            .Select(g => g.Key.Kind == Family.CheckedReport && g.Key.Columns == null ?
+                "\nEarlier checked files   ·   teach again to specify a column rule" :
+                "\n" + (g.Key.Kind == Family.CheckedReport ? "Checked " + g.Key.Columns : g.Key.Kind.ToString()) +
                 "   ·   " + (Resolve(g)?.Label ?? "waiting for a clearer example"));
-        return string.Concat(lines) + (ReportColumns == null ? "" : "\nReport check   ·   " + ReportColumns);
+        return string.Concat(lines) + CheckSummary();
     }
+
+    internal string CheckSummary() => string.Concat((SavedChecks ?? Array.Empty<string>()).Select(c =>
+        $"\n{ReplayColumnRule.ParseColumns(c).Length} columns   ·   {c}"));
 
     internal ReplayChoiceOffer Suggest(ReplayFilePlan plan)
     {
         if (!Enabled || Examples.Count == 0 || !plan.CanRank) return null;
         var kind = Role(plan);
         if (kind == Family.Unknown) return null;
-        var same = Examples.Where(e => e.Kind == kind).ToArray();
+        var same = Matching(plan).ToArray();
         ReplaySelection rule;
         string evidence;
         if (same.Length != 0)

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **[Replay keeps up to three report checks](docs/REFLEXREPLAY.md#learn-from-your-choices)** in the Windows draft. A new reference selects the check by column count for review. Each ordered rule has separate file preferences, so choosing the largest price list can coexist with choosing the newest build report. Refresh pending suggestions across both panels when the underlying lesson changes. [Results with five Windows jobs and three orders files](tests/replay_export/RESULTS.md#keeping-a-second-report-check).
+
 - **[ReflexReplay can learn from your file choices](docs/REFLEXREPLAY.md#learn-from-your-choices)** in the Windows draft. With learning enabled, mark results in Tasks, show Replay a folder of existing copies or confirm a copy. If date and size both fit, Replay can ask for another example when the choices differ. It can suggest the newest or largest files in a different batch, including one per folder. Pass a verified column check between Tasks and Record & check in either direction with one fresh reference. Clearing memory keeps the current check usable. Changing folders clears the old search selection. [Windows results](tests/replay_export/RESULTS.md#learning-from-selections).
 
 - **[Find the newest or largest files](docs/REFLEXREPLAY.md#tasks-preview)** ranks matches across a folder and its subfolders, even beyond the first 5,000 results. A follow-up copy uses just the list displayed. Searches with skipped items no longer teach a selection rule.
