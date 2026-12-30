@@ -2,6 +2,29 @@
 
 This study asks two different questions. Can a single demonstrated Export survive a layout change and a second app? Does adapting a table of observation choices resolve more uncertain results than learning from the target examples alone?
 
+## Following a result through the deadline
+
+The original study below missed the last 3.5 seconds of the screen in its policy projections. A separate problem in ordinary, screen-only **Play + check** allowed a stable banner to end verification after 1.25 seconds. The source preview now samples to the 5.5-second deadline, including when there is no file to check. A disappearing result breaks the match. Esc, manual takeover and losing the target can still end a check early.
+
+On 30 December 2026 a fresh 42-case Windows qualification linked one WinForms demonstration to both test processes. It included 26 single dispatches, 14 refusals and two cancellations before dispatch. Two of the 26 dispatched cases were cancelled during observation. Neither cancellation was replaced. The app journals reported 26 accepted Exports and zero Previews.
+
+| App | Ordinary exports independently confirmed | Complete windows with a frame in the last 650 ms | External matching file withheld |
+|---|---:|---:|---:|
+| WinForms | 3/3 | 12/12 | 1/1 |
+| WPF | 3/3 | 12/12 | 1/1 |
+
+The denominators differ because the challenges also include partial and interrupted effects. There were no unexpected joint matches. The [publication check](desktop_wire.md#checking-which-window-published-a-file) needs a cooperating test app. This small panel supplied no training examples.
+
+| Qualification input | SHA-256 |
+|---|---|
+| Manifest | `0c8666585e74bbb5d7652c313e0c5138384a1f39692bbdf3488c40d64aeed948` |
+| Capture record | `b4c7efbec0673a949cd552b78bfebf39d0a0a642b54995b0ee638ab0ba73e2c2` |
+| Teaching journal | `d61240ffe63a4ab8e37fbcd449a697285d8bf3d602650e72153b652a1a4ec2ec` |
+| Studio assembly | `52426e4292e39aab0f185d6720d43f26be95de853928ca7978c4a68508e03c2f` |
+| WinForms fixture | `91bf3600e401b8b24c88d91bbde044b43137943f9a139ad6d2a0e015b8e6de07` |
+| WPF fixture | `629239956ca9b785dce7a6a26bb9e27989b524016b4b0123ba504f6b765a60d7` |
+| Assessor | `f51d78f2b371a40920961680e6f65207c7cafae9dc544b05e9292fa2e0561caf` |
+
 ## Batch comparison
 
 On 30 December 2026, [Measure-FileBatch.ps1](Measure-FileBatch.ps1) ran in two fresh Windows PowerShell 5.1 processes on the same PC, serial first. Each loaded the same 19-byte example before timing the Studio CSV / TSV data check. The eight reports were 18–27 bytes each. All nine file hashes agreed across runs. For each batch the probe checked two matches and six differences, including a leading zero, a reordered header and a short record following a quoted newline. It checked the explanations in selection order too.

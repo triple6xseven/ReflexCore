@@ -38,7 +38,7 @@ fn pinned_owned_desktop_panel() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(freeze["schema"], "reflexcore.desktop-export.freeze.v1");
     assert_eq!(
         freeze["protocol"],
-        "reflexcore.desktop.admitted-table.screen-first-alternating.v1"
+        "reflexcore.desktop.admitted-table.cadence.v2"
     );
     assert_eq!(freeze["manifest_sha256"], pins.manifest_sha256);
     // Compare the sources compiled into this exact test against the plan
@@ -57,6 +57,14 @@ fn pinned_owned_desktop_panel() -> Result<(), Box<dyn std::error::Error>> {
         "src/skill_transfer/desktop.rs",
         "src/skill_transfer/desktop/admission.rs",
         "src/skill_transfer/desktop/fit.rs",
+        "src/skill_transfer/desktop/fit/cadence.rs",
+        "ui/ReplayPublication.cs",
+        "ui/ReplayEvidence.cs",
+        "ui/ReplayCheckpoint.cs",
+        "ui/ReplayExport.cs",
+        "tests/replay_export/fixtures/FixtureSession.cs",
+        "tests/replay_export/Measure-Panel.ps1",
+        "tasks/Test-InteractiveReplayExport.ps1",
         "src/skill_transfer/desktop/study_test.rs",
         "src/skill_transfer/contract.rs",
         "src/skill_transfer/policy.rs",

@@ -585,13 +585,138 @@ mod tests {
                 result[split]["alternating_reference"]["totals"]["independently_confirmed_effects"],
                 48
             );
-            for arm in ["fixed", "frozen", "scratch", "adapted"] {
+            assert_eq!(
+                result[split]["fixed"]["totals"]["late_screen_file_reads"][0],
+                0
+            );
+            assert_eq!(
+                result[split]["fixed"]["totals"]["independently_confirmed_effects"],
+                0
+            );
+            for arm in ["scheduled_fixed", "frozen", "scratch", "adapted"] {
                 assert_eq!(result[split][arm]["totals"]["starts"], 48);
+                assert_eq!(
+                    result[split][arm]["totals"]["full_windows_with_both_in_final_pair"],
+                    48
+                );
+                assert_eq!(
+                    result[split][arm]["totals"]["independently_confirmed_effects"],
+                    48
+                );
+                assert_eq!(
+                    result[split][arm]["totals"]["late_screen_file_reads"],
+                    json!([336, 336])
+                );
             }
         }
         assert_eq!(result["new_input_dispatches_by_policies"], 0);
         assert_eq!(result["active_in_core"], false);
         assert_eq!(result["verdict"], "not_proven");
+    }
+
+    #[test]
+    fn a_phase_preference_transfers_from_unique_training_wins_without_replaying_input() {
+        // A 4800ms reading expires by the deadline. The final update is
+        // delivered after the penultimate slot. Only polling that channel
+        // last keeps it fresh. Mirror the shape across the two channels.
+        let row = |channel, id: usize, group: Group| {
+            let mut r = example();
+            r.id = format!("paired_{}-{id:02}", group as usize);
+            r.fixture = group.fixture();
+            if !group.training() {
+                r.family = "desktop.moved.both.observe".into();
+            }
+            for (event, at) in r
+                .capture
+                .deliveries
+                .iter_mut()
+                .filter(|u| u.channel == channel)
+                .skip(19)
+                .zip([4800, 5300, 5400])
+            {
+                event.when = at * MS;
+                let sample = event.sample.as_mut().unwrap();
+                sample.from = event.when - MS;
+                sample.to = event.when;
+            }
+            r.capture.deliveries.sort_by_key(|u| u.when);
+            r
+        };
+        // Train with two screen-last examples. The remaining captures are
+        // equivalent for the two teachers, so none may cast a deciding vote.
+        let groups = Group::ALL.map(|group| {
+            (0..group.count())
+                .map(|i| {
+                    if (group == Group::SourceTrain && i < 2) || !group.training() {
+                        row(Channel::Screen, i, group)
+                    } else {
+                        let mut r = example();
+                        r.fixture = group.fixture();
+                        r.id = format!("paired_{}-{i:02}", group as usize);
+                        r
+                    }
+                })
+                .collect()
+        });
+        let panel = Panel {
+            groups,
+            acquisition_sha256: "2".repeat(64),
+        };
+        let result = serde_json::to_value(super::super::fit::study(&panel).unwrap()).unwrap();
+        let recipe = &result["recipe"];
+        assert_eq!(
+            recipe["source_train"]["paired_support"],
+            json!([46, 0, 2, 0])
+        );
+        assert_eq!(
+            recipe["target_train"]["paired_support"],
+            json!([16, 0, 0, 0])
+        );
+        assert_eq!(
+            recipe["adapted"]["phase_preferences"][1],
+            json!([0, 0, 2, 0])
+        );
+        assert_eq!(
+            recipe["scratch"]["phase_preferences"][1],
+            json!([0, 0, 0, 0])
+        );
+        let holdout = &result["target_holdout"];
+        assert_eq!(
+            holdout["adapted"]["totals"]["independently_confirmed_effects"],
+            48
+        );
+        assert_eq!(
+            holdout["alternating_reference"]["totals"]["independently_confirmed_effects"],
+            0
+        );
+        assert_eq!(result["new_input_dispatches_by_policies"], 0);
+        // Frozen does just as well. This is a mechanism test, not improvement.
+        assert_eq!(result["verdict"], "not_proven");
+    }
+
+    #[test]
+    fn a_reverted_banner_between_reads_cannot_extend_the_last_streak() {
+        let mut row = example();
+        let switch = 4_900 * MS;
+        // The teacher polls the screen at 4750 and 5250, never at 5000.
+        // The capture changed to a mismatch and back between these polls.
+        for update in row
+            .capture
+            .deliveries
+            .iter_mut()
+            .filter(|u| u.channel == Channel::Screen && u.when > switch)
+        {
+            let sample = update.sample.as_mut().unwrap();
+            sample.positive = update.when > 5_000 * MS;
+            sample.discontinuities += if sample.positive { 2 } else { 1 };
+        }
+        assert_eq!(
+            row.project(&Schedule(alternating))
+                .unwrap()
+                .episode
+                .terminal,
+            Outcome::Unknown
+        );
     }
 
     #[test]
@@ -1075,12 +1200,15 @@ mod tests {
             event("Screen", "Unknown", "ObservationWindowEnded", 5500, 0, 0),
             event("File", "Unknown", "ObservationWindowEnded", 5500, 2, 3),
         ];
-        assert!(timeline(&raw_trial(good.clone(), 0, 3)).is_ok());
-        let mut changed = good.clone();
-        changed[3]["generation"] = json!(1);
-        assert!(timeline(&raw_trial(changed, 0, 3)).is_err());
-        let mut changed = good;
-        changed[3]["sequence"] = json!(2);
-        assert!(timeline(&raw_trial(changed, 0, 3)).is_err());
+        for reason in ["Unreadable", "UnpublishedMatch", "UnpublishedDifference"] {
+            let mut rows = good.clone();
+            rows[2]["reason"] = json!(reason);
+            assert!(timeline(&raw_trial(rows.clone(), 0, 3)).is_ok());
+            let mut changed = rows.clone();
+            changed[3]["generation"] = json!(1);
+            assert!(timeline(&raw_trial(changed, 0, 3)).is_err());
+            rows[3]["sequence"] = json!(2);
+            assert!(timeline(&raw_trial(rows, 0, 3)).is_err());
+        }
     }
 }

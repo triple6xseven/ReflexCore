@@ -13,6 +13,8 @@ use crate::skill_transfer::{
 };
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
+mod cadence;
+use cadence::{Cadence, Preferences, FORK_MS};
 
 /// A fixed demonstrator, deliberately independent of the app, layout, trial
 /// identity and eventual effect. The projected stream contains only reads
@@ -91,6 +93,9 @@ struct TrainingAudit {
     starts: usize,
     independently_resolved_eligible: usize,
     teacher_outcomes: Outcomes,
+    shifted_teacher_outcomes: Outcomes,
+    // Both, screen-first only, file-first only, neither (per physical start).
+    paired_support: [usize; 4],
     independent_ground_truth: Outcomes,
     eligible_corpus_sha256: Option<String>,
     charged_starts_sha256: String,
@@ -99,6 +104,7 @@ struct TrainingAudit {
 struct Allocation {
     audit: TrainingAudit,
     eligible: Option<QualifiedTraining>,
+    preferences: Preferences,
 }
 
 enum TrainingSplit {
@@ -131,28 +137,56 @@ fn collect_training(panel: &Panel, split: TrainingSplit) -> TransferResult<Alloc
     let mut eligible = Vec::new();
     let mut charged = Vec::new();
     let mut teacher_outcomes = Outcomes::default();
+    let shifted = Cadence::new(&FixedPolicy, Preferences::default())?;
+    let mut shifted_teacher_outcomes = Outcomes::default();
+    let mut preferences = Preferences::default();
+    let mut paired_support = [0; 4];
     let mut ground_truth = Outcomes::default();
     for row in rows {
         let episode = row.project(&Observer)?.episode;
         validate_projection(row, &Observer, &episode)?;
+        let other = row.project(&shifted)?.episode;
+        validate_projection(row, &shifted, &other)?;
+        if episode
+            .decisions
+            .iter()
+            .take_while(|d| d.observation.pending_ms < FORK_MS)
+            .ne(other
+                .decisions
+                .iter()
+                .take_while(|d| d.observation.pending_ms < FORK_MS))
+        {
+            return Err("desktop teachers did not share a prefix".into());
+        }
         let truth = row.truth();
         ground_truth.count(truth);
         teacher_outcomes.count(episode.terminal);
-        let qualifies = row.dispatches() == 1
+        shifted_teacher_outcomes.count(other.terminal);
+        let qualified = row.dispatches() == 1
             && episode.interventions == 0
+            && other.interventions == 0
             && resolved(truth)
-            && row.full_sampled_finding() == Some(truth)
-            && episode.terminal == truth;
+            && row.full_sampled_finding() == Some(truth);
+        let screen = qualified && episode.terminal == truth;
+        let file = qualified && other.terminal == truth;
+        paired_support[2 * usize::from(!screen) + usize::from(!file)] += 1;
         charged.push((
             row.id(),
             truth,
             row.full_sampled_finding(),
             row.dispatches(),
             episode.digest()?,
-            qualifies,
+            other.digest()?,
+            screen,
+            file,
         ));
-        if qualifies {
-            eligible.push(episode);
+        if screen || file {
+            // Do not multiply a row's support by the number of schedules.
+            let selected = if screen { episode } else { other };
+            if screen != file {
+                preferences.credit(&selected.decisions)?;
+            }
+            eligible.push(selected);
         }
     }
     let eligible_count = eligible.len();
@@ -167,14 +201,17 @@ fn collect_training(panel: &Panel, split: TrainingSplit) -> TransferResult<Alloc
             starts: count,
             independently_resolved_eligible: eligible_count,
             teacher_outcomes,
+            shifted_teacher_outcomes,
+            paired_support,
             independent_ground_truth: ground_truth,
             eligible_corpus_sha256: digest,
             charged_starts_sha256: canonical_digest(
-                "reflexcore.desktop.charged-starts.v1",
+                "reflexcore.desktop.charged-starts.v2",
                 &charged,
             )?,
         },
         eligible,
+        preferences,
     })
 }
 
@@ -192,6 +229,8 @@ struct TableParameters {
 struct Stage {
     status: &'static str,
     effective_policy_sha256: String,
+    observation_policy_sha256: String,
+    phase_preferences: Preferences,
     // These hashes cover just the actual lookup counts and contexts,
     // excluding episode IDs, parent and corpus metadata in TableArtifact.
     parameter_sha256: Option<String>,
@@ -205,10 +244,13 @@ fn stage(
     status: &'static str,
     effective: &dyn Policy,
     fitted: Option<&CapsuleV1>,
+    cadence: Option<&Cadence<'_>>,
 ) -> TransferResult<Stage> {
     let mut stage = Stage {
         status,
         effective_policy_sha256: effective.revision(),
+        observation_policy_sha256: cadence.map_or_else(|| effective.revision(), Policy::revision),
+        phase_preferences: cadence.map(|c| c.preferences).unwrap_or_default(),
         parameter_sha256: None,
         parameter_rows: 0,
         parameter_bytes_json: 0,
@@ -233,6 +275,8 @@ struct Recipe {
     protocol: &'static str,
     contract_sha256: String,
     demonstrator_sha256: String,
+    shifted_demonstrator_sha256: String,
+    cadence_source_sha256: String,
     comparison_source_sha256: String,
     bounded_table_source_sha256: String,
     receipt_validation_source_sha256: String,
@@ -256,6 +300,7 @@ struct Case {
     actual_capture_dispatch_count: u16,
     projected_observation_latency_ms: u32,
     intents: [usize; 4],
+    late_screen_file_reads: [usize; 2],
     effective_intents_sha256: String,
     #[serde(skip)]
     decisions: Vec<Decision>,
@@ -290,6 +335,10 @@ struct Totals {
     interventions: usize,
     actual_capture_dispatches: usize,
     projected_intents_wait_reobserve_alternate_stop: [usize; 4],
+    full_windows: usize,
+    full_windows_with_both_late: usize,
+    full_windows_with_both_in_final_pair: usize,
+    late_screen_file_reads: [usize; 2],
     projected_observation_latency_ms_p50: u32,
     projected_observation_latency_ms_p95: u32,
 }
@@ -312,6 +361,23 @@ impl Totals {
             usize::from(case.independent_truth == Outcome::Confirmed && !resolved(case.terminal));
         self.interventions += usize::from(case.interventions);
         self.actual_capture_dispatches += usize::from(case.actual_capture_dispatch_count);
+        for (sum, n) in self
+            .late_screen_file_reads
+            .iter_mut()
+            .zip(case.late_screen_file_reads)
+        {
+            *sum += n;
+        }
+        if case.projected_observation_latency_ms == 5500 && case.interventions == 0 {
+            self.full_windows += 1;
+            self.full_windows_with_both_late +=
+                usize::from(case.late_screen_file_reads.iter().all(|&n| n > 0));
+            let tail = case.decisions.iter().rev().take(2);
+            self.full_windows_with_both_in_final_pair += usize::from(
+                tail.clone().any(|d| d.intent == Intent::Reobserve)
+                    && tail.clone().any(|d| d.intent == Intent::AlternateCheck),
+            );
+        }
         for (total, count) in self
             .projected_intents_wait_reobserve_alternate_stop
             .iter_mut()
@@ -330,6 +396,7 @@ fn score(row: &Row, policy: &dyn Policy) -> TransferResult<Case> {
         return Err("projection exceeded the desktop trace horizon".into());
     }
     let mut intents = [0; 4];
+    let mut late_screen_file_reads = [0; 2];
     let mut trace = Vec::with_capacity(episode.decisions.len());
     for d in &episode.decisions {
         let index = match d.intent {
@@ -339,6 +406,9 @@ fn score(row: &Row, policy: &dyn Policy) -> TransferResult<Case> {
             Intent::Stop => 3,
         };
         intents[index] += 1;
+        if d.observation.pending_ms >= FORK_MS && (1..=2).contains(&index) {
+            late_screen_file_reads[index - 1] += 1;
+        }
         trace.push((d.observation, d.intent));
     }
     Ok(Case {
@@ -351,6 +421,7 @@ fn score(row: &Row, policy: &dyn Policy) -> TransferResult<Case> {
         actual_capture_dispatch_count: row.dispatches(),
         projected_observation_latency_ms: projection.latency_ms,
         intents,
+        late_screen_file_reads,
         effective_intents_sha256: canonical_digest(
             "reflexcore.desktop.exposed-intents.v1",
             &trace,
@@ -464,6 +535,9 @@ impl Paired {
 
 #[derive(Serialize)]
 struct Comparison {
+    adapted_vs_scheduled_fixed: Paired,
+    adapted_vs_alternating: Paired,
+    adapted_vs_unscheduled: Paired,
     adapted_vs_frozen: Paired,
     adapted_vs_scratch: Paired,
     adapted_vs_fixed: Paired,
@@ -473,9 +547,9 @@ struct Comparison {
     frozen: Arm,
     scratch: Arm,
     adapted: Arm,
-    // Diagnose loss of information in a memoryless compression of a
-    // sequence. This reference is declared before collecting the panel.
-    // It neither acts as an oracle nor contributes to the promotion gate.
+    // Both untrained orders and the same table without a scheduling rule.
+    scheduled_fixed: Arm,
+    unscheduled_adapted: Arm,
     alternating_reference: Arm,
 }
 fn compare(
@@ -483,15 +557,22 @@ fn compare(
     frozen: &dyn Policy,
     scratch: &dyn Policy,
     adapted: &dyn Policy,
+    raw: &dyn Policy,
 ) -> TransferResult<Comparison> {
     if rows.len() != 48 {
         return Err("desktop evaluation requires every frozen start".into());
     }
     let fixed = arm(rows, &FixedPolicy)?;
+    let scheduled_fixed = arm(rows, &Cadence::new(&FixedPolicy, Preferences::default())?)?;
+    let alternating_reference = arm(rows, &Observer)?;
+    let unscheduled_adapted = arm(rows, raw)?;
     let frozen = arm(rows, frozen)?;
     let scratch = arm(rows, scratch)?;
     let adapted = arm(rows, adapted)?;
     Ok(Comparison {
+        adapted_vs_scheduled_fixed: paired(&adapted, &scheduled_fixed)?,
+        adapted_vs_alternating: paired(&adapted, &alternating_reference)?,
+        adapted_vs_unscheduled: paired(&adapted, &unscheduled_adapted)?,
         adapted_vs_frozen: paired(&adapted, &frozen)?,
         adapted_vs_scratch: paired(&adapted, &scratch)?,
         adapted_vs_fixed: paired(&adapted, &fixed)?,
@@ -501,7 +582,9 @@ fn compare(
         frozen,
         scratch,
         adapted,
-        alternating_reference: arm(rows, &Observer)?,
+        scheduled_fixed,
+        alternating_reference,
+        unscheduled_adapted,
     })
 }
 
@@ -627,43 +710,84 @@ pub(crate) fn study(panel: &Panel) -> TransferResult<Report> {
             "no_eligible_rows_used_fixed"
         }
     };
+    let frozen_plan = Cadence::new(frozen, source.preferences)?;
+    let scratch_plan = Cadence::new(scratch, target.preferences)?;
+    let combined = if adapted_capsule.is_some() {
+        source.preferences.adapt(target.preferences)?
+    } else if prior.is_some() {
+        source.preferences
+    } else {
+        target.preferences
+    };
+    let adapted_plan = Cadence::new(adapted, combined)?;
     let recipe = Recipe {
-        protocol: "reflexcore.desktop.admitted-table.screen-first-alternating.v1",
+        protocol: "reflexcore.desktop.admitted-table.cadence.v2",
         contract_sha256: crate::skill_transfer::contract::Contract::pending().digest()?,
         demonstrator_sha256: Observer.revision(),
+        shifted_demonstrator_sha256: Cadence::new(&FixedPolicy, Preferences::default())?.revision(),
+        cadence_source_sha256: sha256(include_bytes!("fit/cadence.rs")),
         comparison_source_sha256: sha256(include_bytes!("fit.rs")),
         bounded_table_source_sha256: sha256(include_bytes!("../policy.rs")),
         receipt_validation_source_sha256: sha256(include_bytes!("../desktop.rs")),
         projection_source_sha256: sha256(include_bytes!("admission.rs")),
         source_train: source.audit,
         target_train: target.audit,
-        fixed: stage("fixed", &FixedPolicy, None)?,
-        frozen: stage(root_status(prior.is_some()), frozen, frozen_capsule)?,
+        fixed: stage("fixed", &FixedPolicy, None, None)?,
+        frozen: stage(
+            root_status(prior.is_some()),
+            frozen,
+            frozen_capsule,
+            Some(&frozen_plan),
+        )?,
         scratch: stage(
             root_status(scratch_capsule.is_some()),
             scratch,
             scratch_capsule.as_ref(),
+            Some(&scratch_plan),
         )?,
-        adapted: stage(adapted_status, adapted, adapted_capsule.as_ref())?,
+        adapted: stage(
+            adapted_status,
+            adapted,
+            adapted_capsule.as_ref(),
+            Some(&adapted_plan),
+        )?,
     };
-    let target_holdout = compare(panel.rows(Group::TargetHoldout), frozen, scratch, adapted)?;
-    let source_retention = compare(panel.rows(Group::SourceRetention), frozen, scratch, adapted)?;
+    let evaluate = |group| {
+        compare(
+            panel.rows(group),
+            &frozen_plan,
+            &scratch_plan,
+            &adapted_plan,
+            adapted,
+        )
+    };
+    let target_holdout = evaluate(Group::TargetHoldout)?;
+    let source_retention = evaluate(Group::SourceRetention)?;
     let changed = recipe.adapted.parameter_sha256.is_some()
         && recipe.adapted.parameter_sha256 != recipe.frozen.parameter_sha256
         && recipe.adapted.parameter_sha256 != recipe.scratch.parameter_sha256;
     let passes = changed
         && target_holdout.adapted_vs_frozen.two_clean_gains()
         && target_holdout.adapted_vs_scratch.two_clean_gains()
+        && target_holdout.adapted_vs_scheduled_fixed.no_regression()
+        && target_holdout.adapted_vs_alternating.no_regression()
+        && target_holdout.adapted_vs_unscheduled.no_regression()
         && target_holdout.adapted_vs_fixed.no_regression()
         && source_retention.adapted_vs_frozen.no_regression()
         && source_retention.adapted_vs_fixed.no_regression()
+        && source_retention.adapted_vs_alternating.no_regression()
+        && source_retention.adapted_vs_scheduled_fixed.no_regression()
         && [&target_holdout.adapted, &source_retention.adapted]
             .iter()
-            .all(|a| a.totals.false_or_unsupported_confirmations == 0);
-    let recipe_sha256 = canonical_digest("reflexcore.desktop.fit-recipe.v1", &recipe)?;
+            .all(|a| {
+                a.totals.false_or_unsupported_confirmations == 0
+                    && a.totals.false_or_unsupported_mismatches == 0
+                    && a.totals.full_windows_with_both_in_final_pair == a.totals.full_windows
+            });
+    let recipe_sha256 = canonical_digest("reflexcore.desktop.fit-recipe.v2", &recipe)?;
     let after = process_snapshot();
     Ok(Report {
-        schema: "reflexcore.desktop.offline-transfer-report.v1",
+        schema: "reflexcore.desktop.offline-transfer-report.v2",
         scope: "Read-intent projections of shared measured captures. Acquisition dispatches are counted once per capture and repeated in each arm's denominators. Latencies are trace time, scorer CPU and memory are process measurements.",
         active_in_core: false,
         new_input_dispatches_by_policies: 0,

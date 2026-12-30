@@ -70,10 +70,10 @@ foreach ($group in $sizes.Keys) {
             $scenario = $fields[2]
         }
         $cases.Add([ordered]@{
-            id = ('run3-{0}-{1:d2}' -f $group, ($i + 1)); group = $group
+            id = ('run4-{0}-{1:d2}' -f $group, ($i + 1)); group = $group
             layout = $layout; effect = $effect; scenario = $scenario
-            # Disjoint from the two interrupted allocations and qualification.
-            seed = 3404 + 367 * $cases.Count
+            # Disjoint from the three previous allocations and qualification.
+            seed = 3504 + 373 * $cases.Count
         })
     }
 }
@@ -86,6 +86,10 @@ $manifestHash = Get-Digest $manifestBytes
 $research = [ordered]@{}
 foreach ($path in @('tests/replay_export/New-Panel.ps1', 'src/skill_transfer/desktop.rs',
         'src/skill_transfer/desktop/admission.rs', 'src/skill_transfer/desktop/fit.rs',
+        'src/skill_transfer/desktop/fit/cadence.rs', 'ui/ReplayPublication.cs',
+        'ui/ReplayEvidence.cs', 'ui/ReplayCheckpoint.cs', 'ui/ReplayExport.cs',
+        'tests/replay_export/fixtures/FixtureSession.cs', 'tests/replay_export/Measure-Panel.ps1',
+        'tasks/Test-InteractiveReplayExport.ps1',
         'src/skill_transfer/desktop/study_test.rs', 'src/skill_transfer/contract.rs',
         'src/skill_transfer/policy.rs', 'src/skill_transfer/corpus.rs', 'src/skill_transfer/capsule.rs',
         'src/skill_transfer/wire.rs', 'tests/replay_export/ReplayStudy.cs', 'tests/replay_export/ReplayAssessment.cs')) {
@@ -93,7 +97,7 @@ foreach ($path in @('tests/replay_export/New-Panel.ps1', 'src/skill_transfer/des
 }
 $freeze = [ordered]@{
     schema = 'reflexcore.desktop-export.freeze.v1'
-    protocol = 'reflexcore.desktop.admitted-table.screen-first-alternating.v1'
+    protocol = 'reflexcore.desktop.admitted-table.cadence.v2'
     manifest_sha256 = $manifestHash
     starts = $sizes
     working_positive_setups_per_16 = 9
@@ -101,8 +105,9 @@ $freeze = [ordered]@{
     slot_ms = 250
     full_capture_and_independent_truth_required = $true
     resumption = 'Charge interruptions. Only an explicit fresh handoff can start the NEXT case. No retry or substitution.'
-    diagnostic_reference = 'Observer alternates screen then file on the same captured rows. Report separately. Never a replacement for a fitted candidate.'
-    paired_gate = 'At least two additional resolutions versus each of frozen and scratch, a different permitted intent on a shared prefix, no losses or new unsupported confirmations/mismatches or interventions, no safety or source retention regression versus fixed, and zero unsupported adapted confirmations on either panel.'
+    paired_teachers = 'At 2000 ms after eight identical reads choose screen-first or file-first, then alternate attempts. Score both against the same captured training start. At most one qualified trajectory per start. Only unique successes vote on ordering. Ties use the original order for the demonstration only.'
+    context = 'First eight reads only. Any stale screen and any fresh file. At least two votes for a unique winner. Transfer at most eight parent votes per context. Missing or tied support defers to the fitted table.'
+    paired_gate = 'Two clean gains over frozen and scratch with an intent change at a shared prefix. No regression versus fixed, either deterministic order, or the unscheduled table on target. Preserve source versus frozen, fixed and both orders. Zero unsupported positives or mismatches and both channels in every completed final pair.'
     data_use = 'Fits finish before scoring any holdout or retention projection. Include all starts. No rerun or selection of losses. A passing result is a limited paired-panel signal.'
     research_sources = $research
 }

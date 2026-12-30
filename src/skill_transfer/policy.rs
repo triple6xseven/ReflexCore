@@ -289,7 +289,7 @@ impl Policy for TablePolicy {
 
 // A unique winner with sufficient support is distinct from fixed fallback.
 // The same helper drives inference and the compression invariant.
-fn learned_intent(counts: [u16; 4]) -> Option<Intent> {
+pub(super) fn learned_intent(counts: [u16; 4]) -> Option<Intent> {
     let best = *counts.iter().max()?;
     if best < MIN_SUPPORT || counts.iter().filter(|&&c| c == best).count() != 1 {
         return None;
@@ -318,7 +318,7 @@ fn prior_signature(
 /// Otherwise minimize exact quota error under the original decision class
 /// and support, including the no-Wait mask at the terminal time boundary.
 /// New evidence may still change the preferred intent; rounding alone may not.
-fn prior(counts: [u16; 4], preserve_without_wait: bool) -> TransferResult<[u16; 4]> {
+pub(super) fn prior(counts: [u16; 4], preserve_without_wait: bool) -> TransferResult<[u16; 4]> {
     let total: u32 = counts.iter().map(|&count| u32::from(count)).sum();
     if total <= u32::from(PRIOR_LIMIT) {
         return Ok(counts);

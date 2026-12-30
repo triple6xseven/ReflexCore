@@ -2,7 +2,7 @@
 
 The opt-in research harness writes a frozen manifest before acquisition. A separately built assessor consumes the owned app's session/trial journal and reads the resulting bytes. The CLI only inspects the structure of the acquisition document. Only the test target accepts the two documents and six independently measured SHA-256 pins. These pins identify this controlled local run. A supplied hash does not establish a file's origin.
 
-The split also reserves full fault mechanisms. Training uses screen-only, file-only and neither. Evaluation reserves late overwrite, disappearing banners, non-overlap, missing or locked files and another writer. Ordinary success, cancellation and occupied-path controls may recur on different layouts. The alternating screen/file demonstrator is a separate diagnostic reference on the same recorded inputs. Its results cannot substitute for a fitted candidate.
+The split also reserves full fault mechanisms. Training uses screen-only, file-only and neither. Evaluation reserves late overwrite, disappearing banners, non-overlap, missing or locked files and another writer. Ordinary success, cancellation and occupied-path controls may recur on different layouts. The two fixed reading orders are diagnostic references on the same recorded inputs.
 
 The following fragments describe field spellings; they are not measured samples or a fitted dataset. Both documents are JSON in UTF-8 without a BOM. Hash each complete file as written. Hash strings use 64 lowercase hex digits. Times are local QPC converted to 100 ns units.
 
@@ -35,6 +35,12 @@ acquisition = {
 
 The assessor records the actual challenge in `truth.challenge`. A pre-dispatch cancellation has no dispatch, a cancellation during capture has one. A blocked path requires the assessor's independent sample entry and zero input. An external writer requires a missing fixture output and a separate writer marker. A failed setup with no dispatch stays charged to the original case as `setup-failed`, with no training credit. A planned intervention alone is insufficient.
 
+## Checking which window published a file
+
+The acquisition envelope remains v1. A new session identifies binding `owned.export.uia.v2` and publisher protocol `owned.export.publication.v1`. After closing its output, a cooperating fixture reopens the file and marks its own window with an opaque key over the file identity, timestamps, size and digest. Replay derives the same key from each independent read at the bound path. A missing marker gives a gap, `UnpublishedMatch` or `UnpublishedDifference`. Neither supplies a vote or a usable file sample. The separate assessor still checks the journal and final bytes.
+
+This is a convention between two known test programs. A window property cannot authenticate a writer. Ordinary playback has no such protocol. Inspecting an earlier receipt does not give it this witness.
+
 ## What the projection observes
 
 Every policy starts with the same 22 slots of 250 ms and a budget of 22 requested reads. Each slot advances the trace clock once. Reobserve requests Screen and AlternateCheck requests File. Each channel has its own cursor. A read consumes at most the latest delivery available by the end of the slot, including an unseen fresh value from a previous slot. It cannot consume that value twice. A newer unavailable delivery clears the channel’s selected samples. A request without a new delivery yields a stale observation. Wait advances time without receiving evidence. Stop ends the projection at the start of its slot. A recorded cancellation takes precedence when its timestamp is reached. A cancellation or refusal before capture has no policy decisions.
@@ -44,3 +50,13 @@ The verifier builds a separate sample streak from each policy’s selected raw p
 A definitive projected observation requires a fresh read in the final slot, fresh samples from both witnesses at 5500 ms, and a qualified screen capture inside the interval between stable file checks. For the screen, at least three selected frames must span 1250 ms. For the file, the interval from the first selected check’s completion to the latest selected check’s start must span at least 1250 ms. A differing file must still differ at or after 4000 ms. Both predicates matching gives a sampled confirmation. A qualified differing predicate gives a sampled mismatch. The assessor scores these projections against the final independent evidence. These finite samples establish neither continuous agreement between observations nor who wrote the bytes.
 
 Only intervention-free, single-dispatch training projections resolved in agreement with both the complete capture and the independent assessor can supply table votes. The scorer separately checks that the complete recorded receipt also ended with qualified, overlapping samples of the same outcome. For example, an unrequested later screen gap can invalidate a projected confirmation during scoring. The policy never receives this additional check. Every charged training start is included in the allocation audit, and every holdout and retention start is scored in every arm. Studio never selects or activates a policy from this experiment.
+
+## Comparing reading orders
+
+The v2 experiment starts with four screen/file pairs. At 2,000 ms a single choice sets the order of the remaining seven pairs. Attempts alternate even if a reading fails. Both orders still request each channel 11 times on a full window.
+
+* Evaluate both orders against each training start. At most one qualifying trajectory from that start enters the general table. When both qualify, use the original screen-first trajectory. The support array records both, screen only, file only and neither, in that order.
+* Only a unique resolution votes on order. Two bits select one of four contexts from the common prefix. Was any requested screen reading stale? Did any requested file check return a fresh sample? A unique winner needs at least two votes. Ties or weak support fall back to the underlying policy. Adaptation carries at most eight source votes per context into the target counts.
+* Compare the adapted policy with the frozen source, target-only fit, both fixed orders, original fixed policy and adapted table without scheduling. Score all starts, including refusals and interruptions. Record unsupported mismatches separately from unsupported confirmations.
+
+The [frozen protocol](New-Panel.ps1) sets the gate before acquisition. A changed parameter digest is insufficient. The comparison needs at least two clean gains and a changed decision at a common observation against each learning baseline, no paired regressions against the specified controls, and both channels requested in the final pair of every complete window. The adapted policy must make zero unsupported claims on either evaluation set.

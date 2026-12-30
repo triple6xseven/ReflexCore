@@ -4,6 +4,8 @@ See the [Windows results](RESULTS.md) for the button swap, timing counterexample
 
 This source-only exercise loads the real [ReflexReplay panel](../../docs/REFLEXREPLAY.md) with a disposable preset library. The normal recorder still follows gestures. The separate lab command re-identifies one specific Export action on report 042. A new layout needs a new result reference. The second app does **not** need another demonstration of the click.
 
+The lab now keeps watching for 5.5 seconds after dispatch, even if a success message appears early. It checks which file revision the selected app announced on its own window. Try the external writer case in **Qualify**. Matching bytes alone should leave the file result unconfirmed. This convention requires a cooperating fixture and does not apply to ordinary playback.
+
 ## Build and isolate the test
 
 Use Windows PowerShell 5.1 on an unlocked interactive Windows desktop. The two test executables use the .NET Framework 4.8 developer pack and the .NET SDK 8.0.427 compiler. The [binding](../../ui/ReplayExportBinding.cs) checks the exact fixture binaries. A different compiler or manifest can produce a refusal. Keep the executable checks intact.
@@ -149,6 +151,8 @@ $review.inspection
 $review.one_shared_demonstration_checked
 $review.groups
 ```
+
+In each group, compare `complete_windows` with `windows_with_screen_sample_in_last_650ms`. A full window with an old final frame should remain unresolved. Check `other_writers` against `withheld_other_writer_matches` and look for `unexpected_overlap`. A completed time window can contain a mismatch, a missing file or an unresolved export.
 
 Only the full, precommitted **Panel** supports a single offline fit. Confirm the acquisition hash against the original bytes and retain the prior, recipe, report and marker. Do not edit the manifest or rerun a loss.
 

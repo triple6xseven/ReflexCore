@@ -3,7 +3,7 @@
 - **[Compare exports](docs/REFLEXREPLAY.md#compare-exports-from-different-apps)** checks up to 12 local files. Compare exact contents, column layout or all CSV and TSV values against one example. With **Stable columns**, review a rule inferred from three correct reports. A price list can keep product IDs and names in order while allowing new amounts. Replay explains differences by column or record, overlaps file waits and forgets the examples when you close the panel.
 - **[Play + check](docs/REFLEXREPLAY.md#check-a-result-after-playback)** now watches the screen for 5.5 seconds even without a file. Replay shows the frame age and time left, then reports whether the view still matches. Stop cancels a pending sample read. Screen readers follow the current button labels.
 - **[Export transfer lab](tests/replay_export/README.md)** uses one demonstrated click and a new preview per layout in two dedicated Windows test apps. The user binds the expected result separately in each window. Both apps now announce the file revision they published so a matching copy from a different writer cannot complete the check.
-- **[Desktop observation study](docs/SKILL-TRANSFER.md#owned-desktop-study)** adds read-only receipt inspection and a separate test-only comparison of four observation policies on frozen captures.
+- **[Desktop observation study](docs/SKILL-TRANSFER.md#owned-desktop-study)** compares learned and fixed reading orders on the same recorded screen and file events. The CLI inspects receipts. Only the opt-in test fits a table.
 
 ## 0.7.1 Beta 1 Build 35
 
