@@ -81,6 +81,54 @@ try {
 }
 finally { $proc.Dispose() }
 
+# Reconcile the raw capture with its projection, including the values behind
+# identical event counts. Never load a provider or a path from the receipt.
+$assemblyPath = (Resolve-Path -LiteralPath $StudioAssembly).ProviderPath
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $build = [Reflection.Assembly]::ReflectionOnlyLoadFrom($assemblyPath).ManifestModule.ModuleVersionId.ToString('N')
+} else {
+    $pe = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($assemblyPath))
+    try {
+        $metadata = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+        $build = $metadata.GetGuid($metadata.GetModuleDefinition().Mvid).ToString('N')
+    } finally { $pe.Dispose() }
+}
+$witnessNames = @('Screen','File')
+$stateNames = @('Pending','Unknown','Cancelled','Mismatch','Confirmed')
+function Assert-CaptureCopy($Attempt,$Row) {
+    $r = $Attempt.record
+    $p = $r.Evidence
+    if ($r.Build -cne $build -or $r.Binding -cne 'owned.export.uia.v1' -or
+        $r.Skill -cne 'export.report042@1' -or $r.Generation -lt 1 -or
+        $r.Reason -cne $Attempt.reason -or $r.Interrupted -ne ($Row.interventions -eq 1) -or
+        $r.Started100ns -le 0 -or $r.Started100ns -gt $r.Ended100ns -or
+        ($r.Sent100ns -gt 0) -ne ($null -ne $p) -or
+        ($r.Sent100ns -gt 0 -and (!$r.Attempted -or $r.Mode -ne 8 -or $r.Sent100ns -lt $r.Started100ns))) {
+        throw 'Attempt identity or delivery changed.'
+    }
+    if (!$p) {
+        if ($Row.events.Count -or $Row.screen_reads -or $Row.file_reads -or $Row.opens -or
+            $Row.started_100ns -or $Row.ended_100ns) { throw 'Unexpected evidence without a capture.' }
+        return
+    }
+    if ($p.AttemptId -cne $r.AttemptId -or $p.Started100ns -lt $r.Sent100ns -or
+        $p.Ended100ns -gt $r.Ended100ns -or $p.StopReason -cne $r.Reason -or
+        $p.ScreenReads -ne $Row.screen_reads -or $p.FileReads -ne $Row.file_reads -or
+        $p.SourceOpens -ne $Row.opens -or $p.StopReason -cne $Row.stop -or
+        $p.Started100ns -ne $Row.started_100ns -or $p.Ended100ns -ne $Row.ended_100ns -or
+        $p.Observations.Count -ne $Row.events.Count) { throw 'The trace differs from its capture receipt.' }
+    for ($i=0; $i -lt $p.Observations.Count; $i++) {
+        $seen = $p.Observations[$i]
+        $event = $Row.events[$i]
+        if ($seen.Witness -notin 0,1 -or $seen.State -notin 0,1,2,3,4 -or
+            $witnessNames[$seen.Witness] -cne $event.witness -or $stateNames[$seen.State] -cne $event.state -or
+            $seen.Reason -cne $event.reason -or $seen.From100ns -ne $event.from_100ns -or
+            $seen.To100ns -ne $event.to_100ns -or $seen.Available100ns -ne $event.available_100ns -or
+            $seen.SourceAttempt -ne $event.source_attempt -or $seen.Generation -ne $event.generation -or
+            $seen.Sequence -ne $event.sequence) { throw 'A projected observation differs from its source.' }
+    }
+}
+
 # Reconcile row bytes and Accepted events against every independent journal,
 # including any unplanned input between reference and measured trials.
 $outcomes = foreach ($group in ($planned | Group-Object group)) {
@@ -124,13 +172,8 @@ $outcomes = foreach ($group in ($planned | Group-Object group)) {
         $cases.Remove($a.id)
         $actions += $seen.Count
         $elapsed.Add($a.elapsed_ms)
+        Assert-CaptureCopy $a $sample
         $proof = $a.record.Evidence
-        if ($proof -and ($proof.ScreenReads -ne $sample.screen_reads -or
-            $proof.FileReads -ne $sample.file_reads -or $proof.SourceOpens -ne $sample.opens -or
-            $proof.StopReason -cne $sample.stop -or $proof.Started100ns -ne $sample.started_100ns -or
-            $proof.Ended100ns -ne $sample.ended_100ns -or $proof.Observations.Count -ne $sample.events.Count)) {
-            throw 'The trace differs from its capture receipt.'
-        }
         $ordinary = $case.scenario -ceq 'observe' -and $case.effect -ceq 'both' -and
             $case.layout -cin 'original','swapped','moved','stacked','decoy'
         if ($ordinary) { $positive++ }
